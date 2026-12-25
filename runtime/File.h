@@ -45,6 +45,11 @@ enum SystemCall {
     CALL_PEEKINPUT,                     // the next bytes of the standard input, which stay the next ones
     CALL_SKIPINPUT,                     // and the count of them that the program used
     CALL_FFLUSH,                        // writes the text of the prints that the process still holds
+    CALL_PIPE,                          // the programs of `Command.c`
+    CALL_SPAWN,
+    CALL_WAITID,
+    CALL_KILL,
+    CALL_LSEEK,                         // where a file stands that another program uses too, or a move to another place
 };
 const char *get_call_name(int64_t call);
 int64_t find_call(const char *name, size_t size);   // 0 for a name that no function has
@@ -90,6 +95,12 @@ enum { REPLY_FOLDER = 1 };              // the result of `openread` for a folder
 extern const int64_t INPUT_LIMIT;       // the bytes of the files that one test can read
 Reply ask_system(int64_t call, const char *path);
 bool record_input(int64_t call, const char *path, const Reply *reply);
+
+// The programs that a program starts, in `Command.c`. Each one gives the number of an error below 0.
+int64_t make_pipe(Array *numbers, int64_t flags);
+int64_t start_program(const Machine *machine, const Text *text, Array *numbers);
+int64_t find_program_end(const Machine *machine, int64_t file);
+int64_t send_program_signal(int64_t file, int64_t signal);
 
 // The folder for files that nobody needs later, and the count of its bytes without a `/` at its end.
 const char *find_temporary_place(int *count);

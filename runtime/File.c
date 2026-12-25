@@ -152,7 +152,8 @@ int64_t (*call_test_files)(char **table, int64_t call, char *first, char *second
 // The names in the order of `enum SystemCall`, which starts with 1.
 static const char *const CALL_NAMES[] = {"open", "close", "pread", "pwrite", "pwrite", "ftruncate", "futimens", "stat", "lstat", "fstat", "scandir", "readlink", "realpath",
                                          "getcwd", "mkdir", "rmdir", "unlink", "rename", "symlink", "chmod", "mkdtemp", "getrandom", "tempdir", "getmode", "getlinkmode",
-                                         "getsize", "openread", "poll", "write", "write", "print_error", "getenv", "setenv", "unsetenv", "environ", "getpid", "peekinput", "skipinput", "fflush"};
+                                         "getsize", "openread", "poll", "write", "write", "print_error", "getenv", "setenv", "unsetenv", "environ", "getpid", "peekinput", "skipinput", "fflush",
+                                         "pipe", "spawn", "waitid", "kill", "lseek"};
 
 const char *get_call_name(int64_t call) { return CALL_NAMES[call - 1]; }
 
@@ -173,7 +174,7 @@ bool is_question_call(int64_t call) {
 // Whether a call changes no file and no folder. `READING_CALLS` in `compiler/File.gl` has the same functions.
 static bool is_reading_call(int64_t call) {
     switch (call) {
-        case CALL_CLOSE: case CALL_PREAD: case CALL_FSTAT: case CALL_GETRANDOM: case CALL_TEMPDIR: return true;
+        case CALL_CLOSE: case CALL_PREAD: case CALL_FSTAT: case CALL_GETRANDOM: case CALL_TEMPDIR: case CALL_LSEEK: return true;
         default: return is_question_call(call);
     }
 }
@@ -192,7 +193,7 @@ int64_t answer_question(int64_t call, const char *path, Array *array) {
     return call == CALL_GETMODE || call == CALL_GETLINKMODE ? status.st_mode : describe_status(&status, array);
 }
 
-static bool is_outside_call(int64_t call) { return call >= CALL_POLL && call != CALL_PRINT_ERROR && call != CALL_FFLUSH; }
+static bool is_outside_call(int64_t call) { return call >= CALL_POLL && call != CALL_PRINT_ERROR && call != CALL_FFLUSH && call != CALL_LSEEK; }
 
 static bool has_zero(const char *text) { return memchr(((const Text *)text)->bytes, 0, ((const Text *)text)->count); }
 
@@ -201,7 +202,8 @@ int count_names(int64_t call) {
         case CALL_RENAME: case CALL_SYMLINK: case CALL_SETENV: return 2;
         case CALL_CLOSE: case CALL_PREAD: case CALL_PWRITE_TEXT: case CALL_PWRITE_BYTES: case CALL_FTRUNCATE: case CALL_FUTIMENS: case CALL_FSTAT: case CALL_GETCWD:
         case CALL_GETRANDOM: case CALL_TEMPDIR: case CALL_POLL: case CALL_WRITE_TEXT: case CALL_WRITE_BYTES: case CALL_PRINT_ERROR: case CALL_ENVIRON: case CALL_GETPID:
-        case CALL_PEEKINPUT: case CALL_SKIPINPUT: case CALL_FFLUSH: return 0;
+        case CALL_PEEKINPUT: case CALL_SKIPINPUT: case CALL_FFLUSH: case CALL_PIPE: case CALL_SPAWN:
+        case CALL_WAITID: case CALL_KILL: case CALL_LSEEK: return 0;
         default: return 1;
     }
 }
@@ -317,6 +319,11 @@ int64_t call_system(char **table, int64_t call, char *first, char *second, int64
         case CALL_GETPID: return getpid();
         case CALL_PEEKINPUT: return peek_input((Array *)first);
         case CALL_SKIPINPUT: return skip_input(number);
+        case CALL_PIPE: return make_pipe((Array *)first, number);
+        case CALL_SPAWN: return start_program(machine, (const Text *)first, (Array *)second);
+        case CALL_WAITID: return find_program_end(machine, number);
+        case CALL_KILL: return send_program_signal(number, other);
+        case CALL_LSEEK: return give_result(lseek((int)number, other < 0 ? 0 : other, other < 0 ? SEEK_CUR : SEEK_SET));
     }
     fail("a call of the system without a number");
 }

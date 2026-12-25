@@ -25,14 +25,15 @@ function list_system_calls()
     return ["open TII", "close I", "pread IBI", "pwrite ITI", "pwrite IBI", "ftruncate II", "futimens I", "stat TN", "lstat TN", "fstat IN", "scandir TB",
             "readlink TB", "realpath TB", "getcwd B", "mkdir TI", "rmdir T", "unlink T", "rename TT", "symlink TT", "chmod TI", "mkdtemp TB",
             "getrandom B", "tempdir B", "getmode T", "getlinkmode T", "getsize T", "openread T", "poll II", "write ITI", "write IBI", "print_error T",
-            "getenv TB", "setenv TT", "unsetenv T", "environ B", "getpid ", "peekinput B", "skipinput I", "fflush "]
+            "getenv TB", "setenv TT", "unsetenv T", "environ B", "getpid ", "peekinput B", "skipinput I", "fflush ",
+            "pipe NI", "spawn TN", "waitid I", "kill II", "lseek II"]
 end
 
 # The functions that change no file and no folder, as `is_reading_call` in `runtime/File.c`. An open file is a part of the memory of the run, so a `close` and a read that moves its place change this memory.
-const READING_CALLS = " close pread stat lstat fstat scandir readlink realpath getcwd getrandom tempdir getmode getlinkmode getsize openread "
+const READING_CALLS = " close pread stat lstat fstat scandir readlink realpath getcwd getrandom tempdir getmode getlinkmode getsize openread lseek "
 
 # The functions that reach the outside, as `is_outside_call` in `runtime/File.c`.
-const OUTSIDE_CALLS = " write getenv setenv unsetenv environ getpid peekinput skipinput "
+const OUTSIDE_CALLS = " write getenv setenv unsetenv environ getpid peekinput skipinput pipe spawn waitid kill "
 
 function get_call_effect(names::TextTable, node::Node)
     name = combine_texts([" ", get_text(names, node.children[1].name), " "])

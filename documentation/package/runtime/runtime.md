@@ -414,6 +414,18 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 
 The variables of the server in the language are in [server.md](../server/server.md#the-variables-of-the-environment).
 
+## The programs that a program starts
+
+`call_system(:spawn, …)` starts a program, and [the library](../library/library.md#commands-and-programs) makes `run` and `open` from it ([decision 247](../../design/architecture-decisions.md#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)).
+
+- **`vfork`** makes the new process. It uses the memory of the run process, which stands still until `execvp` starts the program or fails. So an error at the start comes back as its number.
+- **The new process** gets its three files, the signals as at the start of a process, its folder and its environment. Each other open file closes, also one that a C library opened.
+- **`pidfd_open`** gives an open file that becomes ready at the end of the program. `:waitid` then gives the exit code, or 256 times the signal.
+- **The files 1 and 2 in a run of the server** are no output of the program. So a program that writes there gets a pipe in their place. The run process reads it in each wait for files and at the end of a program, and gives the text to
+  the output of the run. In a test, `/dev/null` stands there.
+- **At the end of a test,** `end_programs` sends `SIGKILL` to each program that still runs, and to the whole session of one with `detach`. A test that breaks a limit ends its process, and then the system ends its programs (`PR_SET_PDEATHSIG`).
+- **`SIGPIPE`** is off from the first pipe on. When nobody reads the output of an executable any more, `end_at_closed_pipe` turns it on again and ends the process with it.
+
 ## The build
 
 `sh runtime/compile.sh <path of giulia>` compiles the program with the C compiler of the machine. It writes the new file beside the old one and then
@@ -441,6 +453,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [MadeType.h](../../../runtime/MadeType.h) | the types that only the run makes, with their descriptions and names, and the arrays and the structs of these types |
 | [Random.c](../../../runtime/Random.c) | the random numbers: the generator, the ranges, the seeds and the state of a new task, with the rules of Julia ([tasks.md](tasks.md#the-line)) |
 | [File.c](../../../runtime/File.c) | `call_system`: the functions of Linux for files and folders, with one place for each path and each answer ([language.md](../compiler/language.md#a-call-of-the-system)) |
+| [Command.c](../../../runtime/Command.c) | the programs that a program starts: a pipe, the start, the end and a signal, and the text that they write in a run of the server ([below](#the-programs-that-a-program-starts)) |
 | [Task.c](../../../runtime/Task.c) | the tasks of a run: the line, the switch, the stacks, and the functions of the language for them ([tasks.md](tasks.md)) |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers, a text and the calls that waited, and the rows that each test added to the table of selections |
 | [Output.c](../../../runtime/Output.c) | keeps the first 5,050 and the last 4,950 bytes of what a program prints, for the answers of `evaluate` and `explain` |

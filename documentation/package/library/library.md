@@ -53,6 +53,10 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `position`, `seek`, `seekstart`, `seekend`, `skip`, `mark`, `reset`, `unmark`, `ismarked`, `filesize`, `truncate` | its position and its size |
 | [library/standard.gl](../../../library/library/standard.gl) | `stdout`, `stderr`, `devnull` with `write`, `print`, `println`, `show`, `flush` | the output of the process |
 | | `stdin` with `eof`, `peek`, `read`, `readline`, `readlines`, `eachline`, `readuntil`, `readavailable`, `bytesavailable`; `readline()`, `readlines()`, `eachline()` | the input of the process |
+| [library/command.gl](../../../library/library/command.gl) | `Cmd` with the keywords `dir`, `env`, `ignorestatus` and `detach`, `ignorestatus`, `detach`, `setenv`, `addenv` | a command, and an environment as a `Vector{String}` with texts such as `A=1` |
+| [library/process.gl](../../../library/library/process.gl) | `pipeline` with the keywords `stdin`, `stdout`, `stderr` and `append`, `run`, `open`, `success`, `read`, `readchomp`, `readlines`, `eachline` | a command, or commands that are connected |
+| | `wait`, `kill`, `getpid`, `process_running`, `process_exited`, `process_signaled`, and each read and write of a stream | a `Process` or a `ProcessChain` |
+| | `Pipe()`, `closewrite`, `RawFD` | a stream between two programs, and the number of an open file |
 | [library/environment.gl](../../../library/library/environment.gl) | `ENV` with `ENV[name]`, `ENV[name] = value`, `get`, `haskey`, `delete!`, `keys`; `homedir`, `getpid` | the environment of the process |
 
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
@@ -244,6 +248,39 @@ end
 - **`devnull`** takes each text and gives none.
 - **What is different:** `isopen(stdin)` is always `true` and `iswritable(stdin)` always `false`, where Julia gives `true` for a file as the input. The types have other names than in Julia, where they depend on the terminal. `readavailable` and `bytesavailable` work for `stdin` only.
 - **What is missing:** `redirect_stdout`, `redirect_stderr`, `close` of a standard stream, `displaysize`, and `read(stdin, Char)`.
+
+### Commands and programs
+
+[A command](../compiler/language.md#a-command) is a value of the type `Cmd`. The groups `library/command.gl` and `library/process.gl` have the functions of Julia that change it, connect it and start its program:
+
+```julia
+function read_branch(folder::String)::String
+    command = Cmd(`git branch --show-current`; dir = folder)
+    return readchomp(pipeline(command; stderr = devnull))   # the other tasks run while git runs
+end
+
+function follow_log(path::String)
+    process = open(`tail -f $path`, "r")
+    for line in eachline(process)                           # each line when it comes
+        println(stderr, "log: ", line)
+    end
+end
+```
+
+- **Each program that runs has a task,** which waits for its end and notes the exit code ([decision 247](../../design/architecture-decisions.md#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)). So `process_running` asks nobody, and many tasks can
+  `wait` for one program.
+- **A program gets three files and nothing else** of the process that starts it. `run(command)` gives it the standard streams of this process. `run(command; wait = false)` gives it none, as in Julia, so its text goes nowhere.
+- **A stream without an open file,** such as an `IOBuffer`, gets its bytes from a task that reads a pipe. `run` waits for this task too, so the buffer is complete after it.
+- **An `IOStream` writes the bytes that it holds before a program gets its file.** So the text of the program stands behind them. A program that reads from it starts at its position.
+  In stock Julia, both hold only after a `flush` or before the first read.
+- **An error at the start** is the `IOError` of Julia, such as `could not spawn` with the command for a program that does not exist. A program that ends with another code than 0 gives a `ProcessFailedException`.
+- **A write into a program that ended** throws an `IOError`, and no signal ends the process.
+- **In a run of the server,** the text of a program goes where a print goes: into the output of `evaluate`, `explain` or `giulia run`. Its standard input is empty.
+- **A test** that starts a program needs `declares(outside_effect)`. At its end, each program that it left behind ends with `SIGKILL`.
+- **The print of a command hides the value of a variable** whose name says that it is a secret, such as `GITHUB_TOKEN`, as in Julia.
+- **`addenv` keeps the variables in the order in which each name came first.** Julia gives them in the order of a hash table.
+- **`eachline(command)` ends with a wait** for the program, so a loop over the lines of a program that fails throws at its end.
+- **What is missing:** `&` between two commands, `cpus`, `uid` and `gid` of a `Cmd`, `addenv` and `setenv` with pairs, `run` with a number of a file above 2, and the signal of a group of programs.
 
 ### The environment
 

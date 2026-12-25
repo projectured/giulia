@@ -1532,6 +1532,14 @@ The number is fixed. Each part ends with green tests, the documents up to date a
   - [ ] **`withenv` and the loop over `ENV`,** when the type `Pair` is on `main`. The branch `dictionaries` brings it, and lands after this part.
 - [ ] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
   *Done when* each one has a test against stock Julia, also for the errors, no test leaves a program behind, and 10,000 programs one after the other leave no open file and no dead process.
+  It has four pieces. The facts of the build stand at each one:
+  - [ ] **The literal** ([decision 246](../../documentation/design/architecture-decisions.md#246-a-command-is-a-literal-and-its-meaning-is-a-method-of-cmd_gen), [language.md](../../documentation/package/compiler/language.md#a-command)).
+    `compiler/Command.gl` reads the words and puts the call of `cmd_gen` in the place of the literal. `in` is the name of a field now, because the input of a program is `process.in` in Julia.
+  - [ ] **The calls of the run process** ([decision 247](../../documentation/design/architecture-decisions.md#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)): `:pipe`, `:spawn`, `:waitid` and `:kill` in `runtime/Command.c`.
+    The new name `:lseek` is not in the design: a program and an open `IOStream` share one place in the file, so the stream must move there before the start of the program and ask for it afterwards. The design had `:read`, and `:pread` with a place below 0 does it.
+  - [ ] **The library:** `library/command.gl` and `library/process.gl` ([library.md](../../documentation/package/library/library.md#commands-and-programs)). `addenv` with a pair waits for the type `Pair`. These parts of Julia stay out, because the editor
+    does not use them: `&`, `cpus`, `uid` and `gid`.
+  - [ ] **The proof:** the tests against stock Julia, a server, an executable, 10,000 programs, and the size of an executable with one `run`.
 - [ ] **Part 3: watched folders.** *Done when* a test changes, adds, renames and removes files, and gets the events of stock Julia.
 - [ ] **Part 4: sockets.** *Done when* two tasks of one program send each other 100 MB through a port and through a path, and each error is that of Julia.
 - [ ] **Part 5: the proof.** A random comparison `programs` with stock Julia: commands with values in them, exit codes, signals, pipelines, streams that close early, and sockets between tasks. Then these measures:

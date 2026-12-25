@@ -68,6 +68,10 @@ function parse_command!(parser::Parser, token::Token)::Node
     end
     if is_after_space
         pop!(bytes)
+        # The space ended the literal of the program, and without it this `\\` would stand before the last backtick.
+        if length(bytes) > 0 && bytes[length(bytes)] == 92
+            return finish_other(parser, token, COMMAND_END_FORM)
+        end
     end
     written = make_text(bytes)
     reading = read_command_words(parser.names, written, values)

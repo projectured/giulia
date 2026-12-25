@@ -884,7 +884,7 @@ function parse_prefix!(parser::Parser)::Node
         take_token!(parser)
         parse_prefix!(parser)
         return finish_other(parser, start, NOT_IN_LANGUAGE)
-    elseif start.kind != TOKEN_SIGN || is_bracket_or_other_start(start.name)
+    elseif start.kind != TOKEN_SIGN || is_bracket_or_other_start(start.name) || is_field_in(parser)
         return parse_typed!(parser)
     end
     take_token!(parser)
@@ -1378,7 +1378,7 @@ function parse_field!(parser::Parser, start::Token, object::Node)::Node
     if token.kind == TOKEN_NAME && is_condition_name(parser.names, object, token)
         take_token!(parser)
         return finish_node(parser, start, NODE_NAME, NAME_CONDITION, Node[])
-    elseif token.kind == TOKEN_NAME || token.kind == TOKEN_KEYWORD && token.name != NAME_TRUE && token.name != NAME_FALSE
+    elseif token.kind == TOKEN_NAME || is_sign(token, NAME_IN) || token.kind == TOKEN_KEYWORD && token.name != NAME_TRUE && token.name != NAME_FALSE
         take_token!(parser)
         return finish_node(parser, start, NODE_FIELD, token.name, [object])
     elseif is_sign(token, NAME_LEFT_PARENTHESIS)
@@ -1465,9 +1465,17 @@ function finish_arguments!(parser::Parser, start::Token, arguments::Vector{Node}
     return arguments
 end
 
+# Whether `in::Type` stands here, the field of a struct. The reader accepts the name only there.
+function is_field_in(parser::Parser)
+    return is_sign(get_token(parser), NAME_IN) && is_sign(peek_token(parser), NAME_DECLARE)
+end
+
 function parse_value!(parser::Parser)::Node
     start = get_token(parser)
     if start.kind == TOKEN_NAME && !((start.name == NAME_ABSTRACT || start.name == NAME_PRIMITIVE) && is_block_start(parser))
+        take_token!(parser)
+        return finish_node(parser, start, NODE_NAME, start.name, Node[])
+    elseif is_field_in(parser)
         take_token!(parser)
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
     elseif start.kind == TOKEN_INTEGER
@@ -1690,7 +1698,7 @@ function parse_symbol!(parser::Parser, start::Token)::Node
     is_open = token.name == NAME_LEFT_PARENTHESIS || token.name == NAME_LEFT_BRACKET || token.name == NAME_LEFT_BRACE
     is_end = token.name == NAME_RIGHT_PARENTHESIS || token.name == NAME_RIGHT_BRACKET || token.name == NAME_RIGHT_BRACE || token.name == NAME_COMMA ||
              token.name == NAME_SEMICOLON
-    if token.kind == TOKEN_NAME
+    if token.kind == TOKEN_NAME || token.kind == TOKEN_SIGN && token.name == NAME_IN
         take_token!(parser)
         return finish_node(parser, start, NODE_SYMBOL, token.name, Node[])
     elseif token.kind == TOKEN_END_OF_TEXT || is_sign && is_end

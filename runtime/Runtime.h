@@ -820,6 +820,14 @@ void prepare_pages(size_t size, void (*leave)(void));
 void set_value_print(PrintValue *print_value);
 void set_output(TakeOutput *take_output, TakeOutput *take_error_output, void (*finish)(bool is_signal));
 void finish_output(bool is_signal);
+
+// The programs that a program starts, in `Command.c`. An executable gives them its own files 1 and 2, and each other process takes their text as that of a print.
+void give_files_to_programs(void);
+int get_program_outputs(int files[2]);          // the pipes with this text; gives the count of them
+void take_program_output(const Machine *machine);
+void end_programs_with_process(void);           // no program lives longer than this process, as in a test
+void end_programs(void);
+void end_at_closed_pipe(void);                  // ends the process at an output that nobody reads any more, when a pipe of the program changed the signal for it
 int64_t read_instruction_sets(void);
 int write_instruction_sets(int64_t sets, char *text, size_t room);
 void move_array(char **table, Array *array, int64_t size);

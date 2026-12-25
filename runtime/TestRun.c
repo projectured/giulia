@@ -61,6 +61,7 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     record_selections(copy->selections, SELECTION_LIMIT);
     record_inputs((char *)copy->inputs, INPUT_SIZE);
     use_test_clock(!has_outside_effect);
+    end_programs_with_process();
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
     copy->fault->depends_on_memory = was_stack_full() || was_reference_emptied() || has_made_types();
@@ -74,6 +75,7 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
         copy->fault->size = fault->size < FAULT_TEXT_LIMIT ? fault->size : FAULT_TEXT_LIMIT;
         memcpy(copy->fault->bytes, fault->text, copy->fault->size);
     }
+    end_programs();
     _exit(outcome == COMPLETE && !result ? FAILED : outcome);
 }
 

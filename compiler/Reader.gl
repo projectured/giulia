@@ -796,6 +796,13 @@ function check_name!(reading::Reading, name::Int, line::Int)
     end
 end
 
+# As `check_name!`, for the name of a field, which can be `in`: a running program has the input `process.in`.
+function check_field_name!(reading::Reading, name::Int, line::Int)
+    if name != NAME_IN
+        check_name!(reading, name, line)
+    end
+end
+
 # As `check_name!`, for the name of a value or of a called function, which can be an operator.
 function check_used_name!(reading::Reading, name::Int, line::Int)
     if !is_method_operator(name)
@@ -872,7 +879,11 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
             # The other checks then see a name with a type.
             nodes[index] = Node(NODE_TYPED_NAME, 0, [make_node(NODE_NAME, NAME_INT, Node[])], node.first, node.last, node.line, 0, 0, 0)
         else
-            check_name!(reading, typed.name, typed.line)
+            if role == "field"
+                check_field_name!(reading, typed.name, typed.line)
+            else
+                check_name!(reading, typed.name, typed.line)
+            end
             if role == "field" && typed.name == NAME_CONDITION
                 add_error!(reading, typed.line, "`Base.Condition` is a type of the language, so it can not be a field")
             end
@@ -1700,9 +1711,9 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         check_inner_type!(reader, node)
     elseif node.kind == NODE_FIELD
         check_expression!(reader, node.children[1], assigned)
-        check_name!(reader.reading, node.name, node.line)
+        check_field_name!(reader.reading, node.name, node.line)
     elseif node.kind == NODE_FIELD_NAME
-        check_name!(reader.reading, node.name, node.line)
+        check_field_name!(reader.reading, node.name, node.line)
     elseif node.kind == NODE_NAMED_TUPLE
         read_part_names!(reader.reading, node)
         for part in node.children

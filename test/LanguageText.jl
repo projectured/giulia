@@ -299,6 +299,37 @@ const NAMED_TUPLE_PROGRAM = """
     end
     """
 
+# Each form of a command, and the one name of a sign that a field can have.
+const COMMAND_PROGRAM = """
+    # A program that runs, with its input as `in`.
+    mutable struct Runner
+        in::IO
+        commands::Vector{Cmd}
+        out::IO
+    end
+
+    function make_runner(in_file::IO)
+        return Runner(in_file, [`git`, ``], stdout)
+    end
+
+    # Make the command of a log.
+    function make_log(folder::String, names::Vector{String}, limit::Int)
+        command = `git -C \$folder log "--format=%h %s" -n\$(limit + 1) '*.jl' \$names` # each name is a word
+        limit > 5 && (command = `\$command --name='\$folder' "\$folder/a b"c\\ d ''`)
+        run(command; wait = false).exitcode == 0 && return getfield(command, :in)
+        return success(`grep -c "\\"\\\$x\\\\" \$(names[1])/\$(limit)é`)
+    end
+
+    function close_input(runner::Runner)
+        write(runner.in, "end")
+        runner.in = stdout
+        for in_file in [runner.in, runner.out]
+            close(in_file)
+        end
+        return runner.in === runner.out && !(runner.in isa IOBuffer)
+    end
+    """
+
 # The server finds the library by its name, so a program names one that each machine has.
 const C_PROGRAM = """
     const LIBC = "libc.so.6"
@@ -459,6 +490,17 @@ function make_random_literal(random)
     make_part() = rand(random) < 0.02 ? rand(random, REFUSED_TEXT_PARTS) : rand(random) < (quotes == "\"" ? 0.1 : 0.01) ? rand(random, TEXT_VALUES) : rand(random, TEXT_PARTS)
     parts = [make_part() for _ in 1:rand(random, 0:12)]
     return quotes * join(parts) * quotes
+end
+
+# The parts of a command: words, spaces, quotes and values, and some that the language or stock Julia refuses.
+const COMMAND_PARTS = ["a", "word", "-n", "--name=1", "/", ".", "é", "😀", " ", " ", " ", "  ", "\n", "\t", "'", "'", "\"", "\"", "'a b'", "\"a b\"", "''", "\"\"", "\\ ", "\\\\", "\\'", "\\\"",
+                       "\\\$", "\\`", "\\a", "\\é", "'*'", "\"~\"", "a~", "\$a", "\$b", "\$(a)", "\$(a + 1)", "\$(b)c", "\"\$a\"", "'\$a'", "\$(\"x \$b\")", "\$(f(\")\"))", "=", ":", ",", "@", "%", "^", "!", "1", "end"]
+const REFUSED_COMMAND_PARTS = ["|", "*", "?", ";", "&", "#", "{", "}", "(", ")", "[", "]", "<", ">", " ~", "\\\n", "\"\n\"", "\$", "\$ a", "\$1", "\u00a0", "\x01", "\\\\`", "\\\\\\`"]
+
+"A command with random parts. The language refuses some of them, and Julia too."
+function make_random_command(random)
+    make_part() = rand(random, rand(random) < 0.02 ? REFUSED_COMMAND_PARTS : COMMAND_PARTS)
+    return "`" * join(make_part() for _ in 1:rand(random, 0:12)) * "`"
 end
 
 "The text of each definition of the compiler."

@@ -1,0 +1,461 @@
+# The commands and the programs of the library, compared with stock Julia: the words and the print of a command, the pipelines, the streams of a program, its end, and
+# the exceptions.
+
+load_helpers("FileComparison", "InstanceUse", "LanguageRun", "LanguageText", "NewServerUse")
+
+# Each group has its name, because the first comment of a text for a server belongs to a group.
+const PROCESS_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "task.gl", "file.gl", "stream.gl", "output.gl", "standard.gl", "environment.gl", "command.gl", "process.gl")
+read_draft(name) = (path = joinpath(@__DIR__, "..", "build", "draft", name); isfile(path) ? read(path, String) : read_library_file(name))  # DRAFT
+const PROCESS_LIBRARY = join(("# group library/$name\n" * read_draft(name) for name in PROCESS_GROUPS), "\n")
+
+const DESCRIBE_TEXT = """
+    # The result of an action, or its exception as Julia shows it.
+    function describe_result(action::Function)::String
+        try
+            return repr(action())
+        catch exception
+            return sprint(showerror, exception)
+        end
+    end
+    """
+
+const COMMAND_CASES = DESCRIBE_TEXT * """
+    struct Label
+        name::String
+    end
+    function Base.show(io::IO, label::Label)
+        print(io, "<", label.name, ">")
+    end
+
+    function list_commands(text::String)::Vector{Cmd}
+        number = ncodeunits(text)
+        words = [text, "b c", ""]
+        empty = String[]
+        inner = `git -C \$text`
+        return [`git`, `git log \$text`, `git log \$text/\$number`, `a\$(text)b\$(text)c`, `git \$words`, `x\$words`, `\$(words)y`, `\$words\$words`, `git \$empty`, `git a\$(empty)b`, `\$empty`,
+                `git \$inner log`, `\$inner log`, `\$inner/log`, `git \$(1.5) \$('c') \$(:name) \$(true) \$([1, 2])x`, `git \$((1, "a", 'b'))`, `git \$(Label(text))`, `git '\$text' "\$text \\\$" \\\$`,
+                `git '' a`, `git \$("")`, `git \$("")\$("")`, `git ' ' '*' '~' '~a' a~ '"' "'" '\\' \\\\ '\\`'`, `é 😀 'é é'`, Cmd([text, "x y"]), Cmd(["it's", "a\\\$b", "a`b", "a'`", "~", "a\\nb", "a\\tb"]), ``]
+    end
+    function show_commands(text::String)::String
+        lines = String[]
+        for command in list_commands(text)
+            push!(lines, string(repr(command), " | ", length(command.exec), " ", repr(command.exec)))
+        end
+        return join(lines, "\\n")
+    end
+    function show_changes(text::String)::String
+        command = `git log`
+        changed = [ignorestatus(command), detach(command), Cmd(command; dir = text), setenv(command, ["A=1", "B=x y"]), setenv(command, ["A=1"]; dir = text), setenv(command; dir = text),
+                   addenv(command, ["A=1", "A=3"]; inherit = false), addenv(setenv(command, ["A=1"]), ["A=5"]), setenv(command, ["GITHUB_TOKEN=x", "PATH=y", "MY_PASSWORD=z", "A", "KEYS=1", ""]),
+                   setenv(command, ["A=1"]; dir = "x\\"y"), setenv(setenv(command, ["A=1"]), nothing), Cmd(Cmd([text]); dir = text, ignorestatus = true, detach = true)]
+        lines = String[]
+        for one in changed
+            push!(lines, string(one, " ", one.ignorestatus, " ", one.flags, " ", repr(one.dir)))
+        end
+        return join(lines, "\\n")
+    end
+    function show_command_errors(text::String)::String
+        zero = String(copy(UInt8[97, 0]))
+        inner = setenv(`git`, ["A=1"])
+        return join([describe_result(() -> `git \$zero`), describe_result(() -> `git \$nothing`), describe_result(() -> `git \$inner`), describe_result(() -> `\$inner log`),
+                     describe_result(() -> addenv(`git`, ["A"]; inherit = false)), describe_result(() -> setenv(`git`, [zero])), describe_result(() -> pipeline(`git`; append = true))], "\\n")
+    end
+    function show_pipelines(text::String)::String
+        command = `git log`
+        return join([repr(pipeline(command, `wc -l`)), repr(pipeline(command, text)), repr(pipeline(text, command)), repr(pipeline(command; stdout = text, append = true)),
+                     repr(pipeline(command, `sort`, text)), repr(pipeline(command; stderr = `wc`)), repr(pipeline(command; stdin = text, stdout = `wc`, stderr = text))], "\\n")
+    end
+    """
+
+const PROCESS_CASES = DESCRIBE_TEXT * """
+    function read_programs(folder::String)::String
+        return join([describe_result(() -> read(`echo hello world`, String)), describe_result(() -> read(`printf 'a\\nb'`)), describe_result(() -> readchomp(`echo hello`)),
+                     describe_result(() -> readchomp(`printf 'a\\n\\n'`)), describe_result(() -> readlines(`printf 'a\\nb\\r\\n\\nc'`)), describe_result(() -> read(`true`, String)),
+                     describe_result(() -> read(Cmd(`ls`; dir = folder), String)), describe_result(() -> read(Cmd(`pwd`; dir = folder), String)),
+                     describe_result(() -> read(setenv(`/usr/bin/env`, ["A=1", "B=x y"]), String)), describe_result(() -> read(addenv(`sh -c 'echo \$A'`, ["A=1"]), String)),
+                     describe_result(() -> read(addenv(setenv(`/bin/sh -c 'echo \$A \$B \$C'`, ["A=1", "B=2"]), ["C=3", "B=5"]), String)),
+                     describe_result(() -> read(`sh -c 'echo \$0 "\$1"' 'a b' "\$folder x"`, String)), describe_result(() -> read(ignorestatus(`sh -c 'echo a; exit 3'`), String))], "\\n")
+    end
+    function check_ends(folder::String)::String
+        lines = [describe_result(() -> success(`true`)), describe_result(() -> success(`false`)), describe_result(() -> success(`sh -c 'kill -9 \$\$'`)),
+                 describe_result(() -> success(pipeline(`true`, `false`))), describe_result(() -> success(pipeline(`false`, `true`))), describe_result(() -> success(pipeline(`true`, `true`)))]
+        for code in [0, 1, 2, 77, 127, 128, 255]
+            push!(lines, describe_result(() -> run(ignorestatus(`sh -c "exit \$code"`)).exitcode))
+            push!(lines, describe_result(() -> run(`sh -c "exit \$code"`)))
+        end
+        for signal in [1, 2, 3, 6, 9, 15]
+            push!(lines, describe_result(() -> run(ignorestatus(`sh -c "kill -\$signal \\\$\\\$"`)).termsignal))
+            push!(lines, describe_result(() -> run(`sh -c "kill -\$signal \\\$\\\$"`)))
+        end
+        return join(lines, "\\n")
+    end
+    function fail_to_start(folder::String)::String
+        plain = joinpath(folder, "plain")
+        write(plain, "echo script \\\$1")
+        without_mode = describe_result(() -> run(`\$plain`))
+        chmod(plain, 493)
+        return join([describe_result(() -> run(`no-such-program-here a`)), describe_result(() -> run(`./no-such-program`)), describe_result(() -> run(Cmd(`true`; dir = joinpath(folder, "missing")))),
+                     describe_result(() -> run(``)), describe_result(() -> run(`\$folder`)), without_mode, describe_result(() -> read(`\$plain a`, String)),
+                     describe_result(() -> read(Cmd(`./plain b`; dir = folder), String)), describe_result(() -> read(`no-such-program-here`)), describe_result(() -> success(`no-such-program-here`)),
+                     describe_result(() -> open(`no-such-program-here`, "r")), describe_result(() -> run(pipeline(`true`, `no-such-program-here`))),
+                     describe_result(() -> run(Cmd([String(copy(UInt8[97, 0]))]))), describe_result(() -> run(setenv(`true`, ["PATH=/nowhere"]))),
+                     describe_result(() -> run(pipeline(`true`; stdin = joinpath(folder, "missing")))), describe_result(() -> run(pipeline(`true`; stdout = joinpath(folder, "missing", "x")))),
+                     describe_result(() -> open(`true`, "x"))], "\\n")
+    end
+    function connect_programs(folder::String)::String
+        path = joinpath(folder, "out")
+        lines = String[]
+        run(pipeline(`echo first`; stdout = path))
+        push!(lines, read(path, String))
+        run(pipeline(`echo second`; stdout = path, append = true))
+        push!(lines, read(path, String))
+        run(pipeline(`echo third`, path))
+        push!(lines, read(path, String))
+        run(pipeline(`printf 'b\\na\\nc\\n'`, `sort`, path))
+        push!(lines, read(path, String))
+        push!(lines, read(pipeline(path, `tr a-c x-z`), String))
+        push!(lines, read(pipeline(`printf 'b\\na\\nc\\n'`, `sort`, `tr a-c x-z`), String))
+        run(pipeline(`sh -c 'echo out; echo err >&2'`; stdout = path, stderr = joinpath(folder, "err")))
+        push!(lines, string(read(path, String), read(joinpath(folder, "err"), String)))
+        push!(lines, read(pipeline(`sh -c 'echo out; echo err >&2'`; stderr = devnull), String))
+        push!(lines, read(pipeline(pipeline(`sh -c 'echo out; echo err >&2'`; stderr = `tr e E`); stdout = devnull), String))
+        push!(lines, describe_result(() -> run(pipeline(`true`, `false`))))
+        push!(lines, describe_result(() -> run(pipeline(`false`, `sh -c 'exit 3'`))))
+        push!(lines, describe_result(() -> run(ignorestatus(pipeline(`true`, `false`)))))
+        push!(lines, describe_result(() -> success(run(pipeline(ignorestatus(`false`), `true`)))))
+        return join(lines, "\\n")
+    end
+    function use_buffers(folder::String)::String
+        output = IOBuffer()
+        errors = IOBuffer()
+        run(pipeline(`sh -c 'echo out; echo err >&2; echo more'`; stdout = output, stderr = errors))
+        texts = [String(take!(output)), String(take!(errors))]
+        run(pipeline(`head -c 300000 /dev/zero`; stdout = output))
+        push!(texts, string(length(take!(output))))
+        path = joinpath(folder, "log")
+        stream = open(path, "w")
+        write(stream, "before\\n")
+        flush(stream)
+        run(pipeline(`echo during`; stdout = stream))
+        write(stream, "after\\n")
+        flush(stream)
+        run(pipeline(`sh -c 'echo out; echo err >&2'`; stdout = stream, stderr = stream))
+        close(stream)
+        push!(texts, read(path, String))
+        stream = open(path)
+        push!(texts, read(pipeline(`cat`; stdin = stream), String))
+        push!(texts, string(eof(stream)))
+        close(stream)
+        stream = open(path, "a")
+        write(stream, "last\\n")
+        flush(stream)
+        run(pipeline(`echo appended`; stdout = stream))
+        close(stream)
+        push!(texts, read(path, String))
+        return join(texts, "|")
+    end
+    function use_streams(folder::String)::String
+        texts = String[]
+        process = open(`cat`, "r+")
+        for line in ["a", "", "é"]
+            println(process, line)
+            push!(texts, readline(process))
+        end
+        push!(texts, string(isopen(process), isreadable(process), iswritable(process), process_running(process)))
+        write(process, "rest")
+        close(process.in)
+        push!(texts, read(process, String))
+        wait(process)
+        push!(texts, string(process, process.exitcode, success(process), eof(process), process_exited(process), process_signaled(process)))
+        push!(texts, describe_result(() -> write(process, "x")))
+        push!(texts, describe_result(() -> getpid(process)))
+        push!(texts, describe_result(() -> open(`cat`, "w") isa IO))
+        path = joinpath(folder, "written")
+        process = open(pipeline(`tr a-z A-Z`; stdout = path), "w")
+        write(process, "some text")
+        close(process)
+        wait(process)
+        push!(texts, read(path, String))
+        push!(texts, open(`cat`, "r+") do stream
+            write(stream, "inside")
+            close(stream.in)
+            return read(stream, String)
+        end)
+        push!(texts, describe_result(() -> open(stream -> readline(stream), `printf 'a\\nb\\n'`)))
+        push!(texts, describe_result(() -> open(stream -> read(stream, String), `sh -c 'echo a; exit 4'`)))
+        push!(texts, describe_result(() -> open(stream -> error("wrong"), `cat`, "w")))
+        push!(texts, describe_result(() -> open(`cat`, devnull; read = false).exitcode == 0 || true))
+        lines = String[]
+        for line in eachline(`printf 'a\\nb\\nc'`)
+            push!(lines, line)
+        end
+        push!(texts, join(lines, ","))
+        push!(texts, describe_result(() -> count_lines(`sh -c 'echo a; echo b; exit 5'`)))
+        pipe = Pipe()
+        process = run(pipeline(`sh -c 'echo out; echo err >&2'`; stdout = pipe, stderr = pipe); wait = false)
+        close(pipe.in)
+        push!(texts, read(pipe, String))
+        wait(process)
+        return join(texts, "|")
+    end
+    function count_lines(command::Cmd)::Int
+        count = 0
+        for line in eachline(command)
+            count = count + 1
+        end
+        return count
+    end
+    function stop_programs(folder::String)::String
+        texts = String[]
+        for signal in [15, 9, 2]
+            process = run(`sleep 100`; wait = false)
+            push!(texts, string(process, process_running(process), process.exitcode, " ", process.termsignal, getpid(process) > Int32(1)))
+            kill(process, signal)
+            wait(process)
+            push!(texts, string(process, process_running(process), process.exitcode, " ", process.termsignal, success(process)))
+            kill(process)
+        end
+        process = run(`sleep 100`; wait = false)
+        kill(process)
+        push!(texts, describe_result(() -> success(process)))
+        chain = run(pipeline(`sleep 100`, `sleep 100`); wait = false)
+        push!(texts, string(process_running(chain)))
+        kill(chain)
+        wait(chain)
+        push!(texts, string(process_running(chain), process_exited(chain), success(chain)))
+        process = run(detach(`sh -c 'ps -o sid= -p \$\$ | tr -d " "; echo \$\$'`), devnull, devnull; wait = false)
+        wait(process)
+        ids = split_lines(read(detach(`sh -c 'ps -o sid= -p \$\$ | tr -d " "; echo \$\$'`), String))
+        push!(texts, string(ids[1] == ids[2]))
+        return join(texts, "|")
+    end
+    function split_lines(text::String)::Vector{String}
+        lines = String[]
+        line = ""
+        for letter in text
+            if letter == '\\n'
+                push!(lines, line)
+                line = ""
+            else
+                line = string(line, letter)
+            end
+        end
+        return lines
+    end
+    # Many bytes go through a program while it takes them and gives them back. A pipe holds only a part of them.
+    function move_many_bytes(folder::String)::String
+        bytes = UInt8[]
+        for index in 1:400000
+            push!(bytes, UInt8(index % 251))
+        end
+        process = open(`cat`, "r+")
+        writer = @async begin
+            write(process, bytes)
+            close(process.in)
+        end
+        back = read(process)
+        wait(writer)
+        return string(length(back), back == bytes, success(process))
+    end
+    function break_pipe(folder::String)::String
+        process = open(`true`, "w")
+        wait(process)
+        first = describe_result(() -> write(process, "text"))
+        close(process)
+        return string(first, "|", describe_result(() -> write(process, "text")))
+    end
+    # A task goes on while another one waits for a program.
+    function run_beside(folder::String)::String
+        order = String[]
+        other = @async begin
+            sleep(0.05)
+            push!(order, "task")
+        end
+        run(`sleep 0.3`)
+        push!(order, "program")
+        wait(other)
+        first = run(`sleep 0.2`; wait = false)
+        second = run(`sleep 0.1`; wait = false)
+        waiter = @async begin
+            wait(first)
+            push!(order, "first")
+        end
+        wait(second)
+        push!(order, "second")
+        wait(first)
+        wait(waiter)
+        return join(order, " ")
+    end
+    """
+
+"The cases of a program text whose results differ from those of stock Julia. Each call gets a folder of its own, and each side has the same path."
+function list_different_cases(program, julia_module, names)
+    different = []
+    for name in names
+        results = map((true, false)) do is_julia
+            folder = "/tmp/giulia-process-test-$(getpid())"
+            rm(folder; recursive = true, force = true)
+            mkdir(folder)
+            try
+                is_julia || return only(run_calls(program, [name => folder]; time_limit = 20.0)).text
+                return Base.invokelatest(() -> getglobal(julia_module, Symbol(name))(folder))
+            catch exception
+                return "the call threw " * sprint(showerror, exception)
+            finally
+                rm(folder; recursive = true, force = true)
+            end
+        end
+        lines = [split(result, r"[\n|]") for result in results]
+        lines[1] == lines[2] && continue
+        push!(different, (name, map(length, lines), first(filter(pair -> pair[1] != pair[2], collect(zip(lines...))), 6)))
+    end
+    return different
+end
+
+list_case_names(text) = [found[1] for found in eachmatch(r"^function (\w+)\((?:text|folder)::String\)::String"m, text) if !contains(text, "Vector{String}\nfunction $(found[1])")]
+
+@testset "a command has the words, the print and the changes of stock Julia" begin
+    program = compile_program(join((PROCESS_LIBRARY, COMMAND_CASES), "\n"))
+    julia_module = define_in_julia("const IOError = Base.IOError\n" * COMMAND_CASES)
+    names = list_case_names(COMMAND_CASES)
+    @test length(names) == 4
+    @test find_differences(program, COMMAND_CASES, [name => text for name in names for text in ("a", "x y", "/tmp")]; known = nothing) == []
+end
+
+@testset "a program gives the output, the end and the exceptions that it gives in stock Julia" begin
+    program = compile_program(join((PROCESS_LIBRARY, PROCESS_CASES), "\n"))
+    julia_module = define_in_julia("const IOError = Base.IOError\nconst process_signaled = Base.process_signaled\n" * PROCESS_CASES)
+    names = list_case_names(PROCESS_CASES)
+    @test length(names) == 10
+    @test list_different_cases(program, julia_module, names) == []
+end
+
+# A program and a script of Julia with the same text. The texts of both outputs show the order of what the programs and the process itself write.
+const EXECUTABLE_TEXT = """
+    function use_programs(arguments::Vector{String})::Int
+        println("first")
+        run(`echo one`)
+        println("second")
+        run(`sh -c 'echo two; echo three >&2'`)
+        println(stderr, "error text")
+        for line in eachline(`printf 'a\\nb\\n'`)
+            println("line ", line)
+        end
+        run(`head -n 1`)
+        run(pipeline(`printf 'b\\na\\n'`, `sort`))
+        run(Cmd(`sh -c 'pwd; echo \$A'`; dir = arguments[1], env = ["A=1", "PATH=/usr/bin:/bin"]))
+        process = run(`sh -c 'echo nobody; exit 7'`; wait = false)
+        wait(process)
+        println(process.exitcode)
+        try
+            run(`false`)
+        catch exception
+            println(sprint(showerror, exception))
+        end
+        return 5
+    end
+
+    # Writes until nobody reads. It started a program before, so the process holds back the signal of a closed pipe.
+    function write_lines(arguments::Vector{String})::Int
+        run(`true`)
+        while true
+            println("a line")
+        end
+    end
+
+    # Runs many programs one after the other, and gives the count of the open files and of the programs that ended without a wait, beyond those of the start.
+    function run_many(arguments::Vector{String})::Int
+        run(`true`)
+        before = length(readdir("/proc/self/fd"))
+        for index in 1:parse(Int, arguments[1])
+            if index % 3 == 0
+                read(`echo a`, String)
+            elseif index % 3 == 1
+                run(`true`)
+            else
+                success(pipeline(`true`, `true`))
+            end
+        end
+        states = read(`ps -o stat= --ppid \$(getpid())`, String)
+        dead = 0
+        for letter in states
+            if letter == 'Z'
+                dead = dead + 1
+            end
+        end
+        println(length(readdir("/proc/self/fd")) - before, " ", dead)
+        return 0
+    end
+    """
+
+# `SECONDS` stands for a number that no other program of the machine has, so that a test can look for the programs that are left.
+const SERVER_TESTS = """
+    function test_without_statement()
+        run(`true`)
+        return true
+    end
+    function test_output()
+        declares(outside_effect)
+        run(`echo from the test`)
+        return read(`echo a`, String) == "a\\n"
+    end
+    function test_left_programs()
+        declares(outside_effect)
+        run(`sleep SECONDS`; wait = false)
+        run(detach(`sh -c 'sleep SECONDS & sleep SECONDS'`); wait = false)
+        return true
+    end
+    function test_left_programs_of_a_fault()
+        declares(outside_effect)
+        run(`sleep SECONDS`; wait = false)
+        return parse(Int, "no number") == 1
+    end
+    """
+
+@testset "a program that starts programs in a server and as an executable" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            answer = send("set", "main"; input = join((PROCESS_LIBRARY, "# group use.gl\n", EXECUTABLE_TEXT), "\n"))
+            @test first(answer) == 0
+            first(answer) == 0 || return
+            send("start", "main", "first")
+            run_code(code) = (answer = ask_json(send, "evaluate", "first", code); (answer["outcome"], answer["value"], get(answer, "output", ""), get(answer, "error_output", "")))
+            @test run_code("println(\"a\"); run(`echo b`); println(\"c\"); run(`sh -c 'echo d; echo e >&2'`); println(stderr, \"f\"); 0") == ("passed", "0", "a\nb\nc\nd\n", "e\nf\n")
+            @test run_code("run(`cat`); length(read(`cat`))") == ("passed", "0", "", "")
+            # Stock Julia 1.14 throws `shutdown: socket operation on non-socket` here.
+            @test run_code("process = open(`cat`, \"r+\"); write(process, \"text\"); closewrite(process); count = length(read(process)); wait(process); count") == ("passed", "4", "", "")
+            # A program goes on at the place of a stream. Stock Julia gives it only the bytes that the process does not hold.
+            write(joinpath(folder, "lines"), "a\nb\nc\n")
+            @test run_code("stream = open(\"$folder/lines\"); line = readline(stream); rest = read(pipeline(`cat`; stdin = stream), String); string(line, rest, eof(stream))") ==
+                  ("passed", repr("ab\nc\ntrue"), "", "")
+            send("stop", "first")
+            seconds = "98765.$(getpid())"
+            answer = send("set", "main"; input = replace(SERVER_TESTS, "SECONDS" => seconds))
+            @test contains(answer[2], "\"passed\": 2, \"outside_count\": 3")
+            reasons = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\",(?: \"exception\": \"ArgumentError\",)? \"reason\": \"((?:[^\"\\]|\\.)*)\"", answer[2]))
+            @test sort(collect(keys(reasons))) == ["test_left_programs_of_a_fault()", "test_without_statement()"]
+            @test contains(get(reasons, "test_without_statement()", ""), "has no effect outside of the program unless it declares `outside_effect`, and its run called the function `call_system`")
+            @test !success(`pgrep -f $("sleep $seconds")`)
+
+            paths = Dict(name => joinpath(folder, name) for name in ("use_programs", "write_lines", "run_many"))
+            for (name, path) in paths
+                @test first(send("build", "main", "$name(Vector{String})", path)) == 0
+            end
+            script = joinpath(folder, "driver.jl")
+            write(script, EXECUTABLE_TEXT, "\nexit(use_programs(ARGS))\n")
+            results = map((`$(paths["use_programs"])`, `$(Base.julia_cmd()) --startup-file=no $script`)) do command
+                output, errors = IOBuffer(), IOBuffer()
+                process = run(pipeline(ignorestatus(`$command $folder`); stdin = IOBuffer("the input\nrest\n"), stdout = output, stderr = errors))
+                return (process.exitcode, String(take!(output)), String(take!(errors)))
+            end
+            @test results[1] == results[2]
+            writer = open(pipeline(ignorestatus(`$(paths["write_lines"])`), `head -n 1`))
+            with_time_limit(first(writer.processes)) do
+                @test read(writer, String) == "a line\n"
+                wait(writer)
+            end
+            @test first(writer.processes).termsignal == Base.SIGPIPE
+            @test readchomp(`$(paths["run_many"]) 300`) == "0 0"
+        end
+    end
+end

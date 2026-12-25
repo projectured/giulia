@@ -384,16 +384,22 @@ void wake_file_tasks(TaskLine *tasks, int64_t file, int64_t result) {
 
 // Waits until a time of the clock, or until a file is ready that a task waits for. Each task whose file is ready goes to the end of the line. The kernel gets
 // all files at each wait, so nothing outside of the list says what a task waits for, also in a copy of the process.
-static void wait_for_files(TaskLine *tasks, int64_t time) {
+static void wait_for_files(char **table, int64_t time) {
     static struct pollfd *files;
     static int64_t room;
+    TaskLine *tasks = get_machine(table)->tasks;
     int64_t count = 0;
     for (const Task *task = tasks->polling.first; task; task = task->next) {
         if (count == room) files = reallocate(files, (room = 2 * room + 16) * sizeof *files);
         files[count++] = (struct pollfd){.fd = task->record->file, .events = (short)task->record->events};
     }
-    if (time == 0) poll(files, count, 0);
-    else sleep_in_run(time, files, count);
+    // The text that the programs of this run print comes without a task that waits for it.
+    int outputs[2], output_count = get_program_outputs(outputs);
+    if (count + output_count > room) files = reallocate(files, (room = 2 * room + 16) * sizeof *files);
+    for (int index = 0; index < output_count; index++) files[count + index] = (struct pollfd){.fd = outputs[index], .events = POLLIN};
+    if (time == 0) poll(files, count + output_count, 0);
+    else sleep_in_run(time, files, count + output_count);
+    if (output_count > 0) take_program_output(get_machine(table));
     tasks->look_time = read_steady_time();
     Task *task = tasks->polling.first;
     for (int64_t index = 0; index < count; index++) {
@@ -410,8 +416,9 @@ static void wait_for_files(TaskLine *tasks, int64_t time) {
 // Lets the tasks go on whose file is ready, while other tasks can run. The run looks at the files only after a pause, because a look is a call of the system.
 static const int64_t LOOK_PAUSE = 1000000;
 
-static void look_at_files(TaskLine *tasks) {
-    if (tasks->polling.first && read_steady_time() - tasks->look_time >= LOOK_PAUSE) wait_for_files(tasks, 0);
+static void look_at_files(char **table) {
+    const TaskLine *tasks = get_machine(table)->tasks;
+    if (tasks->polling.first && read_steady_time() - tasks->look_time >= LOOK_PAUSE) wait_for_files(table, 0);
 }
 
 static bool take_stop(char **table);
@@ -420,11 +427,11 @@ static bool take_stop(char **table);
 static void continue_line(char **table) {
     TaskLine *tasks = get_machine(table)->tasks;
     wake_sleepers(tasks);
-    if (tasks->first) look_at_files(tasks);
+    if (tasks->first) look_at_files(table);
     while (!tasks->first) {
         if (!tasks->sleeping.first && !tasks->polling.first) stop_in_run(table, FAULT_WAIT, 0, 0);
         int64_t time = tasks->sleeping.first ? tasks->sleeping.first->record->wake_time : INT64_MAX;
-        if (tasks->polling.first) wait_for_files(tasks, time);
+        if (tasks->polling.first) wait_for_files(table, time);
         else wait_for_time(tasks, time);
         if (is_stop_asked) take_stop(table);
         wake_sleepers(tasks);
@@ -566,7 +573,7 @@ void yield_task(char **table) {
     TaskLine *tasks = get_machine(table)->tasks;
     if (is_stop_asked) take_stop(table);
     wake_sleepers(tasks);
-    look_at_files(tasks);
+    look_at_files(table);
     if (tasks->first) wait_in_list(table, (TaskList *)&tasks->first, NULL, WAIT_LINE);
 }
 

@@ -297,6 +297,38 @@ function make_named_tuple_program()::String
         "end"])
 end
 
+# Each form of a command, and the one name of a sign that a field can have.
+function make_command_program()::String
+    return make_lines([
+        "# A program that runs, with its input as `in`.",
+        "mutable struct Runner",
+        "    in::IO",
+        "    commands::Vector{Cmd}",
+        "    out::IO",
+        "end",
+        "",
+        "function make_runner(in_file::IO)",
+        "    return Runner(in_file, [`git`, ``], stdout)",
+        "end",
+        "",
+        "# Make the command of a log.",
+        "function make_log(folder::String, names::Vector{String}, limit::Int)",
+        "    command = `git -C \$folder log \"--format=%h %s\" -n\$(limit + 1) '*.jl' \$names` # each name is a word",
+        "    limit > 5 && (command = `\$command --name='\$folder' \"\$folder/a b\"c\\ d ''`)",
+        "    run(command; wait = false).exitcode == 0 && return getfield(command, :in)",
+        "    return success(`grep -c \"\\\"\\\$x\\\\\" \$(names[1])/\$(limit)é`)",
+        "end",
+        "",
+        "function close_input(runner::Runner)",
+        "    write(runner.in, \"end\")",
+        "    runner.in = stdout",
+        "    for in_file in [runner.in, runner.out]",
+        "        close(in_file)",
+        "    end",
+        "    return runner.in === runner.out && !(runner.in isa IOBuffer)",
+        "end"])
+end
+
 # Each piece comes into the place of the `|` in each text of `make_places`.
 function make_pieces()::Vector{String}
     return [

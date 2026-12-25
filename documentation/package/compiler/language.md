@@ -12,7 +12,7 @@ A program holds structs, abstract types, functions and constants. The top level 
 
 | Definition | Form |
 | --- | --- |
-| a struct that can not change | `struct Name` … `end` or `struct Name <: Supertype` … `end`, with one field in each line |
+| a struct that can not change | `struct Name` … `end` or `struct Name <: Supertype` … `end`, with one field in each line. A field can have the name `in`, as `process.in` of [a program](../library/library.md#commands-and-programs). |
 | a struct that can change | `mutable struct Name` … `end`, also with `<: Supertype` |
 | the condition of a struct | `maintains(List, list -> list.count <= length(list.items))`: what each value of the struct keeps. The name before `->` is that of the value, and the condition gives a `Bool`. It is a definition of its own with the name `maintains(List)`, and a struct has one: `&&` joins more conditions. For a struct with type parameters, `maintains(Box, box -> …)` is the condition of each type of the struct, and `maintains(Box{Int}, box -> …)` is that of one type. The condition can not name `T`. A value of an open type can be the condition, as in an `if`: the run throws a `TypeError` when it is no `Bool`. The condition only reads and it ends, as a `requires`, and it gives the same result each time. It reads only the value: its fields and its arrays, with the arrays and the structs that can not change in them. A struct that can change is another object: the condition can compare it with `===` and not read it. The value itself goes to no method. No method calls the condition, and stock Julia does not check it. The compiler checks these rules and finds the steps of the methods that can break the condition ([server.md](../server/server.md#the-steps-that-can-break-the-condition-of-a-struct)), and a run at the safety level 2 checks the values ([below](#the-check-of-the-condition-of-a-struct)). |
 | an abstract type | `abstract type Name end`, or `abstract type Name <: Supertype end` |
@@ -404,6 +404,29 @@ of a value that is no number, character, text or symbol is that of [its own `pri
   ([decision 181](../../design/architecture-decisions.md#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language)).
 - The text of a constant, and the first value of a scoped value, have no value in them.
 - `"$(DEPTH[])"` reads the scoped value `DEPTH` when the program makes the text. `"$DEPTH"` is an error, because `DEPTH` alone is no value.
+
+## A command
+
+`` `git -C $folder log --format='%h %s'` `` is a command: the name of a program and its words. No shell reads it, so a value in it is safe with each sign that it has ([decision 246](../../design/architecture-decisions.md#246-a-command-is-a-literal-and-its-meaning-is-a-method-of-cmd_gen)).
+[The library](../library/library.md#commands-and-programs) has the type `Cmd` and the functions that start the program. The words are those of stock Julia:
+
+| In the text | What it gives |
+| --- | --- |
+| a space | the end of a word |
+| `'a b'` | one word with the space in it. Nothing else has a meaning between two `'`. |
+| `"a $name"` | one word with the value of `name` in it. A `\` stands before `"`, `$` and `\`. |
+| `\` before a sign | the sign itself |
+| `$name`, `$(value)` | the text of the value as a part of its word. It never ends a word, also when it has a space. |
+| a value that is a `Vector` or a tuple | a word for each element, so `x$names` gives `xa` and `xb` for `["a", "b"]` |
+| a value that is a `Cmd` | its words |
+| ` `` ` | a command without a word |
+
+- **The literal calls `Base.cmd_gen`,** as a `for` calls `iterate`. Its one argument is a tuple with a tuple for each word, which has the parts of the word: `(("git",), ("-C",), (folder,), …)`. Without a method of it, the literal is an error, and the message
+  names the library.
+- **A value can not have a backtick in its code,** also not in a text there. Write the value into a variable first.
+- **Two forms of Julia are not in the language:** a `|` between two commands, and a `~` at the start of a word for the folder of the user. Write `pipeline(first, second)` and `$(homedir())`. The other signs of a shell, such as `*` and `>`, are errors in both.
+- **A letter outside of ASCII is a part of a word.** A control byte and a wide space are errors, because nobody sees them in the text. Give such a letter as a value.
+- **The store keeps the quotes and the `\` of the text.** Only the space between two words changes: it is one space in the printed form, also for a new line or a tab.
 
 ## A print
 
@@ -886,6 +909,7 @@ end
 - **An operation that Giulia does not have, and Julia has,** ends the run: "Giulia has no `*` of `Int64` and `Vector{Int64}` yet, and Julia has one". No `catch` takes this end. Where Julia
   has no method either, the operation throws the `MethodError` of Julia.
 - **`wait`, `fetch` and `notify`** need a task or a condition whose type the compiler knows, as in `wait(task::Task)`. The value of a `notify` can have an open type.
+  A first value that can only have types of the program, such as `Union{Process,ProcessChain}`, selects its own method when the program runs.
 - **An index** is a whole number of any type. Another number throws an `ArgumentError`, as in Julia. An `end` in the index is the last index of the value that the run has there. For a value
   without one, such as a symbol or a struct, it throws the `MethodError` of `lastindex`.
 - **A condition** with an open type, such as `if x`, `while x` and the left value of `&&`, tests for a `Bool`. Another value throws a `TypeError`. `a && b` with an open `b` gives the value of `b`
@@ -1287,13 +1311,18 @@ count = call_system(:pread, file, bytes, 0)      # `bytes` has `count` elements 
 | `:peekinput` | a `Vector{UInt8}`, which gets the next bytes of the standard input. They stay the next ones. The result is their count, 0 at the end of the input, or -11 when a read would wait. |
 | `:skipinput` | how many of these bytes the program used |
 | `:fflush` | no value. The text of the prints that an executable holds in its [buffer](../runtime/executable.md#the-output) goes out. |
+| `:pipe` | a `Vector{Int}`, which gets the two ends of a new pipe: the one for the reads and the one for the writes. The second value says which end never waits: 1 for the reads, 2 for the writes, 3 for both. |
+| `:spawn` | a `String` with the words of a command, its folder and the variables of its environment, each one with a byte 0 after it, and a `Vector{Int}` with the numbers of its input, its output and its error output, the flag 8 for a session of its own, the count of the words, and the count of the variables, or -1 for the environment of this process. The number of the new process and an open file for it come back in the first two places. |
+| `:waitid` | the open file of a program. The result is its exit code, 256 times the signal that ended it, or -11 while it runs. Only one call gets the end. `:poll` with the event 1 waits for it. |
+| `:kill` | the open file of a program, and a signal |
+| `:lseek` | the number of an open file, and its new place, or -1 for no move. The result is the place where the file stands. |
 
 - **The result** is a number that is not negative, or the number of an error of Linux below 0, such as -2 for a path that does not exist. A path with a byte 0 gives -4096.
 - **An array for an answer** has exactly the bytes of the answer after the call. When it is too small, it does not change, and the result is the number of bytes that the answer needs.
 - **A signal can end a call** that waits, with the result -4. The library then calls again.
 - **The facts of a method.** Each call can give another result each time. A call that changes files or folders is an effect outside of the program. A call that only reads them is no such effect, but it changes the memory of the run, as a read of the
-  clock does: `:openread`, `:close`, `:pread`, `:stat`, `:lstat`, `:fstat`, `:getmode`, `:getlinkmode`, `:getsize`, `:scandir`, `:readlink`, `:realpath`, `:getcwd`, `:getrandom` and `:tempdir`. `:print_error` and `:fflush` are an effect as [a print](#a-print), and
-  the other names of the outside are an effect as a C function: `:poll`, `:write`, `:getenv`, `:setenv`, `:unsetenv`, `:environ`, `:getpid`, `:peekinput` and `:skipinput`.
+  clock does: `:openread`, `:close`, `:pread`, `:stat`, `:lstat`, `:fstat`, `:getmode`, `:getlinkmode`, `:getsize`, `:scandir`, `:readlink`, `:realpath`, `:getcwd`, `:getrandom`, `:tempdir` and `:lseek`. `:print_error` and `:fflush` are an effect as [a print](#a-print), and
+  the other names of the outside are an effect as a C function: `:poll`, `:write`, `:getenv`, `:setenv`, `:unsetenv`, `:environ`, `:getpid`, `:peekinput`, `:skipinput`, `:pipe`, `:spawn`, `:waitid` and `:kill`.
 - **A test needs no statement for a call with files,** as for a print. It has [files of its own](../library/library.md#the-files-of-a-test), and what it reads from the machine is [an input of its result](../library/library.md#the-files-of-the-machine-in-a-test).
   It has no outside of its own, so a test that reaches one of the names of the outside needs `declares(outside_effect)`. `:print_error` and `:fflush` need no statement.
 
@@ -1762,6 +1791,14 @@ reach the method.
 | ``write `$(name)` when another letter, a digit, …`` | a name in a text with a sign after it that Julia can read as a part of the name, such as `"$nameé"` |
 | ``` `$(…)` holds one value``` | `"$()"`, `"$(a, b)"`, `"$(a; b)"` |
 | ``write the comment outside of the text`` | a comment in the code of a text |
+| ``no shell reads a command, so one of the signs `#{}()[]<>\|&*?;` needs quotes, …`` | such a sign in a command, as in `` `cat *` `` and `` `a \| b` `` |
+| ``no shell reads a command, so write `$(homedir())` for the folder of the user, …`` | a `~` at the start of a word of a command |
+| ``a quote in this command has no end`` | `` `echo 'a` `` |
+| ``a command can not end with `\` `` | a `\` at the end of a command, also with a space behind it |
+| ``a word of a command has no new line: …``, ``a command has only letters and spaces: …`` | a new line in quotes in a command, and a byte that nobody sees |
+| ``the code of a value in a command has no backtick; …`` | a command in `$(…)` of a command |
+| ``write one `\` before a backtick in a command`` | another count of `\` there, because Julia reads them in another way |
+| ``a command has one backtick on each side`` | a command between three backticks |
 | `` `show` needs an `IO` first, as in `show(io, value)`, x gives Int`` | a value as the first value of `show` |
 | ``a method of `Base.show` has two arguments, as in `Base.show(io::IO, label::Label)` `` | another count of arguments, or a keyword, in an own method of `show`, `print` or `showerror` |
 | `` `showerror` needs 2 or 3 values, as in `showerror(io, exception)` and …`` | another count of values |

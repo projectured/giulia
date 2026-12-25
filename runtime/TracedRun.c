@@ -621,6 +621,7 @@ static void write_calls(const CallList *list, int64_t first) {
 void compare_test_runs(const char *code_path, const char *agent_folder) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
+    end_programs_with_process();
     read_request(&header, sizeof header);
     program = open_program(code_path, header.slot_count);
     enter_agent_folder(agent_folder);
@@ -666,4 +667,5 @@ void compare_test_runs(const char *code_path, const char *agent_folder) {
     if (header.can_print) continue_run(new_side, &no_call);
     write_kept_output(&output);
     write_kept_output(&error_output);
+    end_programs();
 }

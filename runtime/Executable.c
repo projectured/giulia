@@ -184,6 +184,7 @@ static bool empty_output_buffer(void) {
 _Noreturn static void stop_at_output_error(void) {
     char reason[120];
     int size = snprintf(reason, sizeof reason, "cannot write the output: %.80s", strerror(errno));
+    if (errno == EPIPE) end_at_closed_pipe();
     __fpurge(stdout);
     stop_run(reason, size);
 }
@@ -226,6 +227,7 @@ static void write_error_output(const char *bytes, int64_t size) {
         } else if (errno == EAGAIN) {
             poll(&(struct pollfd){.fd = STDERR_FILENO, .events = POLLOUT}, 1, -1);
         } else if (errno != EINTR) {
+            if (errno == EPIPE) end_at_closed_pipe();
             return;
         }
     }
@@ -241,6 +243,7 @@ static void prepare_output(void) {
     is_output_buffered = !isatty(STDOUT_FILENO);
     if (is_output_buffered) setvbuf(stdout, output_buffer, _IOFBF, sizeof output_buffer);
     set_output(write_output, write_error_output, finish_program_output);
+    give_files_to_programs();
     static const int signals[] = {SIGTERM, SIGHUP, SIGABRT, SIGBUS, SIGFPE, SIGILL};
     for (size_t index = 0; is_output_buffered && index < sizeof signals / sizeof *signals; index++) {
         struct sigaction before, end = {.sa_handler = end_at_signal, .sa_flags = SA_ONSTACK};

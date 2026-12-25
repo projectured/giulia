@@ -568,7 +568,7 @@ function read_node_start!(reader::TextReader, names::TextTable)
     name = 0
     if kind == NODE_INTEGER || kind == NODE_BOOL || kind == NODE_CHARACTER
         name = read_integer(reader.text, first, last - 1)
-    elseif last > first || kind == NODE_TEXT
+    elseif last > first || kind == NODE_TEXT || kind == NODE_COMMAND
         name = get_number!(names, get_text_part(reader.text, first, last - 1))
     end
     reader.place = last + 1
