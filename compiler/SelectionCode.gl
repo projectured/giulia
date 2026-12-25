@@ -134,7 +134,7 @@ end
 
 function write_slot_mark!(writer::LlvmWriter)
     mark = add_value!(writer, ["getelementptr i8, ptr %table, i64 -\$0"])
-    add_line!(writer, ["store i8 1, ptr ", mark, MARK_KIND])
+    add_line!(writer, ["store i8 1, ptr ", mark])
 end
 
 function write_pointer_arguments(count::Int)

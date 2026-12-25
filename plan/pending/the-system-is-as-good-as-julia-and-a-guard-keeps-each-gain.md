@@ -1719,6 +1719,15 @@ plans the memory management got this rule.
 - **The instructions of a round** are those of the probe: `Fannkuch` 0.880, `Bodies` 0.959, `Quicksort` 0.965, `MatrixProduct` 0.993, and the others 1.000.
 - **The new places since the probe:** `setfield!` and `getfield` with a name, and the array that a function makes.
 - **The planted faults:** three versions of the compiler had a wrong kind at one place each: the count at `pop!`, the count at `push!`, and the write of a field. Each one failed in
-  [MemoryKindTest.jl](../../test/MemoryKindTest.jl), in the test of the text and in the test of the results. The second one also stopped the compiler itself.
-- [Decision 207](../../documentation/design/architecture-decisions.md#207-a-read-and-a-write-say-their-kind-of-memory) and
-  [machine-code.md](../../documentation/package/compiler/machine-code.md#the-kinds-of-the-memory) have the rule.
+  `MemoryKindTest.jl`, in the test of the text and in the test of the results. The second one also stopped the compiler itself.
+- Decision 207 and `machine-code.md` have the rule, on the branch `write-notes`.
+
+**Not on `main`: the shared entry of 2026-12-25 took this part out again, with the word of the owner.** The complete tests found a loss that the measures do not show. LLVM knows the length of `[depth]` now, so a register
+keeps the address of the new array through the call of a recursion. Each frame of the stack then holds a word that points into a page with new values. For each such word, `find_value` of
+[Machine.c](../../runtime/Machine.c) walks from the start of the page.
+
+- **The loss:** one call of `run_array` in [FullStackProgram.gl](../../test/FullStackProgram.gl), with 280,000 frames, needs 15,707 million instructions in place of 268 million. The test goes over its limit of 1 s.
+- **The same weakness is there without the kinds:** a recursion whose frames use their array after the call needs 2,520 million instructions when a search comes after each 300,000 values. With the usual limits of a search, no
+  search falls into this recursion, and it needs 25 million.
+- **The next step, as an own land with its own yes:** a search writes the start of each value of such a page into the marks, one time for each page. The marks are free then, because the search clears them after it read the
+  stack. The step also gets a test, and `write-notes` comes back with it.

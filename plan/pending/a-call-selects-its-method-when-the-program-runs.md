@@ -490,6 +490,8 @@ result was 1,820 kB then.
    Built on 2026-12-25 in `keep_test_plan!` of [TestRun.gl](../../server/TestRun.gl). The proposals of the assistant in it:
    - The request makes the whole plan of the tests: which tests must run, and what they reach. The copy takes this plan, so no search runs two times. This removes the loss of the probe with 10 methods.
    - The next edit writes the new answers into the store. Nothing new was necessary for this, because the answers of a read go the same way.
+   - The search records no answer about a test that the program does not have, because the list of the possible tests belongs to the store and not to a program. The first form recorded an empty
+     answer for each one, and the next edit wrote them: 3,007 rows in place of 7 for a new branch beside a branch with 3,000 tests. A check of the session "Giulia adversarial" found this.
    - The answer about the version of a library of C can be only in the memory of the holder now, so `update_libraries!` compares it too. The test "a new version of a library of C runs the tests that
      call it again" found this.
    - `list_tests` reads only the start of the tree of each test, and `find_kept_result` makes one result and not two. Before, each edit of a program with 1,000 tests left 4.4 MB of garbage in the

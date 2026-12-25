@@ -141,7 +141,8 @@ this program, and reads from the store only what the holder does not have.
   ([decision 210](../../design/architecture-decisions.md#210-one-function-without-machine-code-takes-the-result-only-from-the-tests-that-reach-it)).
 - **The tests.** A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit
   says why under `tests`. The request itself finds which tests must run and what they reach, before it makes the copy (`keep_test_plan!`). The answers of the compiler for this stay
-  in the next holder, and the next edit answers only what it changed. After a fault in this search, the copy and each later request read the program from the store again, so
+  in the next holder, and the next edit answers only what it changed. The store has one list of the possible tests of all branches, and the search records no answer about a test that
+  the program does not have. After a fault in this search, the copy and each later request read the program from the store again, so
   the edit and its answer hold. For named tests and for another safety level, the copy makes the search. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
   the test asked. Each request asks such a question at most one time, in the folder of its agent. With `--again`, the copy runs
   also the tests with a kept result. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
