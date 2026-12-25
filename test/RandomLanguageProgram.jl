@@ -315,7 +315,7 @@ function write_open(write, generator, name, type, values...; is_statement = fals
 end
 
 "The operations that take one value or two values of random types."
-const OPEN_NAMES = ["+", "-", "*", "/", "&", "|", "<<", ">>>", "xor", "div", "rem", "<", "<=", ">", ">=", "==", "!=", "isless", "isequal", "getindex", "codeunit",
+const OPEN_NAMES = ["+", "-", "*", "/", "&", "|", "<<", ">>", ">>>", "xor", "div", "rem", "<", "<=", ">", ">=", "==", "!=", "isless", "isequal", "getindex", "codeunit",
                     "!", "sqrt", "round", "length", "copy", "ncodeunits", "Int", "UInt8", "Int32", "Float64", "Float32", "Char", "Symbol"]
 
 "An operation on values of random types. Most often, both are numbers. Julia has no method for some of them, and for some others only Giulia has none."
@@ -1329,6 +1329,12 @@ all its values.
 make_variable_value(generator, variables, type, depth) =
     is_exact(type) ? make_value(generator, variables, type, depth) : "as_$(make_tag(type))($(make_value(generator, variables, type, depth)))"
 
+"A call of `string` with a whole number and one or two of its keywords, in each order."
+function write_digits(generator, part)
+    keywords = ["base = $(choose(generator, (2, 8, 10, 16, 36, 62)))", "pad = $(choose(generator, (1, 8, "($(part("Int")) & 15)")))"]
+    return "string($(part(choose(generator, NUMBER_TYPES))); $(join(shuffle(generator.random, keywords)[1:choose(generator, 1:2)], ", ")))"
+end
+
 "A value of a type whose values have a text in the language."
 function make_text_value(generator, make_value_part)
     type = choose(generator, [NUMBER_TYPES; "Int"; "String"; "String"; "Bool"; "Char"; "Symbol"; FLOAT_TYPES; "Nothing"])
@@ -1437,11 +1443,11 @@ function make_value(generator, variables, type, depth)
     if type in NUMBER_TYPES
         append!(choices, fill(() -> operate(part(type), choose(generator, ("+", "-", "*", "&", "|")), part(type)), 3))
         push!(choices, () -> apply("xor", part(type), part(type)),
-              () -> operate(part(type), choose(generator, ("<<", ">>>")), string(choose(generator, (0, 1, 3, 8, 40, -2, part("Int"))))),
+              () -> operate(part(type), choose(generator, ("<<", ">>", ">>>")), string(choose(generator, (0, 1, 3, 8, 40, -2, part("Int"))))),
               () -> divide(part(type), type == "Int" ? string(choose(generator, (2, 3, 10, -1))) : "$type($(choose(generator, (2, 3, 10))))"),
               () -> make_conversion(generator, type, part), () -> apply("-", part(type)), () -> "parse($type, $(make_number_source(generator, type, part)))",
               () -> operate(part(type), "^", string(choose(generator, (0, 1, 2, 3, "($(part("Int")) & 7)", "($(part("UInt16")) & 7)")))),
-              () -> operate(part(type), choose(generator, ("<<", ">>>")), part(choose(generator, NUMBER_TYPES))))
+              () -> operate(part(type), choose(generator, ("<<", ">>", ">>>")), part(choose(generator, NUMBER_TYPES))))
         isempty(SMALLER_TYPES[type]) || append!(choices, fill(() -> write_mixed(("+", "-", "*", "&", "|")), 2))
         # The rest and the quotient have the size of the larger type and the sign of the first one.
         others = filter(other -> sizeof(getglobal(Base, Symbol(other))) <= sizeof(getglobal(Base, Symbol(type))), NUMBER_TYPES)
@@ -1452,6 +1458,7 @@ function make_value(generator, variables, type, depth)
         # An exponent from -63 to 63, because Julia computes a power with another exponent with `log` and `exp`.
         push!(choices, () -> make_literal(generator, type), () -> choose(generator, type == "Float64" ? ("Inf", "NaN") : ("Inf32", "NaN32")),
               () -> make_conversion(generator, type, part), () -> apply("-", part(type)), () -> "parse($type, $(make_number_source(generator, type, part)))", () -> apply("round", part(type)),
+              () -> "round($(part(type)); digits = $(choose(generator, (0, 1, 2, 3, 6, -1, -2, "($(part("Int")) & 31)"))))",
               () -> apply("sqrt", has_chance(generator, 0.9) ? (value = part(type); "$value * $value") : part(type)),
               () -> operate(part(type), "^", string(choose(generator, (0, 1, 2, 3, -1, -2, 5, -3, "rem($(part("Int")), 64)", "($(part("UInt8")) & 63)")))),
               () -> "reinterpret($type, $(part(type == "Float64" ? "UInt64" : "UInt32")))",
@@ -1494,6 +1501,7 @@ function make_value(generator, variables, type, depth)
     elseif type == "String"
         push!(choices, () -> make_literal(generator, type), () -> "make_number_text($(part("Int")))", () -> "combine_texts([$(part("String")), $(part("String"))])",
               () -> "String(copy($(part("Vector{UInt8}"))))", () -> "string($(join((make_text_value(generator, part) for _ in 1:choose(generator, 0:3)), ", ")))",
+              () -> write_digits(generator, part),
               () -> make_joined_text(generator, part), () -> make_joined_text(generator, part))
     elseif is_array(type)
         element = get_element(type)

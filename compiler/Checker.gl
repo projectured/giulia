@@ -3163,7 +3163,7 @@ function find_language_operation_type!(checker::FunctionChecker, node::Node, typ
             return NAME_FLOAT64
         end
         return type
-    elseif node.name == NAME_SHIFT_LEFT || node.name == NAME_SHIFT_RIGHT
+    elseif node.name >= NAME_SHIFT_LEFT && node.name <= NAME_SHIFT_RIGHT
         type = check_number_pair!(checker, node, left, right, false)
         if type != 0 && left == NAME_BOOL
             return NAME_INT
@@ -3847,6 +3847,8 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
             return find_wait_type!(checker, node, types)
         elseif is_own && !has_number(types, 0)
             return find_keyword_call_type!(checker, node, types)
+        elseif !is_own && node.name == NAME_ROUND
+            return find_rounded_type!(checker, node, types)
         elseif !is_own
             add_check_error!(checker, node, combine_texts(["`", name, "` takes a keyword only with a method of the program"]))
         end
@@ -3982,6 +3984,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return find_with_type!(checker, node)
     elseif node.name == NAME_RETHROW
         return NAME_NOTHING
+    elseif node.name == NAME_STRING_CALL && count_keywords(node) > 0
+        return find_digits_type!(checker, node)
     elseif node.name == NAME_STRING_CALL
         return find_joined_text_type!(checker, node)
     elseif node.name == NAME_DROP
@@ -4175,6 +4179,104 @@ function find_repr_type!(checker::FunctionChecker, node::Node)
     node.name = NAME_STRING_CALL
     node.children = [part]
     return find_joined_text_type!(checker, node)
+end
+
+# `string(number; base = 16, pad = 2)` becomes a call of a function of `NUMBER_FUNCTIONS`: with a number that has a sign, with one that has none, or with a value of an open
+# type. The values keep their order in the text, so a `pad` before the `base` has a function of its own when both have an effect.
+function find_digits_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    value = node.children[1]
+    type = find_value_type!(checker, value)
+    base = make_inner_node(node, NODE_INTEGER, 10, Node[])
+    pad = make_inner_node(node, NODE_INTEGER, 1, Node[])
+    has_types = type != 0
+    for index in 2:length(node.children)
+        argument = get_argument(node.children[index])
+        keyword = get_text(names, node.children[index].name)
+        found = find_value_type!(checker, argument)
+        check_found_type!(checker, argument, found, NAME_INT, combine_texts(["the keyword `", keyword, "` of `string`"]))
+        has_types = has_types && found == NAME_INT
+        if keyword == "base"
+            base = argument
+        else
+            pad = argument
+        end
+    end
+    if type != 0 && !is_open_type(checker.program, type) && !is_integer_type(type)
+        add_check_error!(checker, value, combine_texts(["`string` takes the keywords `base` and `pad` only with a whole number, ", describe_value(checker, value), " gives ",
+            get_text(names, type)]))
+        return NAME_STRING
+    elseif !has_types
+        return NAME_STRING
+    end
+    base.type = NAME_INT
+    pad.type = NAME_INT
+    if get_text(names, node.children[2].name) == "pad" && !is_literal(pad) && !is_literal(base)
+        node.name = get_number!(names, "%write_padded")
+        node.children = [value, pad, base]
+        return find_helper_type!(checker, node, [type, NAME_INT, NAME_INT])
+    end
+    name = "%write_open"
+    if !is_open_type(checker.program, type)
+        name = "%write_unsigned"
+        wide = NAME_UINT64
+        if is_signed(type)
+            name = "%write_signed"
+            wide = NAME_INT
+        end
+        value = make_converted_node(value, type, wide)
+        type = wide
+    end
+    node.name = get_number!(names, name)
+    node.children = [value, base, pad]
+    return find_helper_type!(checker, node, [type, NAME_INT, NAME_INT])
+end
+
+# `round(x; digits = 2)` becomes a call of a function of `NUMBER_FUNCTIONS`. A whole number gives a `Float64`, as in Julia.
+function find_rounded_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    program = checker.program
+    names = program.names
+    if length(types) != 2 || get_text(names, node.children[2].name) != "digits"
+        add_check_error!(checker, node, "`round` takes only the keyword `digits` with one number, as in `round(x; digits = 2)`")
+        return 0
+    end
+    value = node.children[1]
+    digits = get_argument(node.children[2])
+    type = types[1]
+    check_found_type!(checker, digits, types[2], NAME_INT, "the keyword `digits` of `round`")
+    if type == 0
+        return 0
+    elseif is_open_type(program, type)
+        if length(find_possible_methods(program, get_slot!(names, NAME_ROUND, [type]))) > 0
+            add_check_error!(checker, node, combine_texts(["the program has a method of `round`, so `round(x; digits = 2)` needs a value whose type the compiler knows, ",
+                describe_value(checker, value), " gives ", get_text(names, type), "; test the type first, as in `x isa Float64`"]))
+            return 0
+        end
+        node.name = get_number!(names, "%round_open_digits")
+    elseif check_real_type!(checker, value, type, "round") == 0
+        return 0
+    elseif type == NAME_FLOAT32
+        node.name = get_number!(names, "%round_single_digits")
+    else
+        node.name = get_number!(names, "%round_digits")
+        value = make_converted_node(value, type, NAME_FLOAT64)
+        type = NAME_FLOAT64
+    end
+    node.children = [value, digits]
+    if types[2] != NAME_INT
+        return 0
+    end
+    return find_helper_type!(checker, node, [type, NAME_INT])
+end
+
+# A number of the type `type` as one of the type `wide`, which has each value of `type`.
+function make_converted_node(value::Node, type::Int, wide::Int)
+    if type == wide
+        return value
+    end
+    converted = make_inner_node(value, NODE_CALL, wide, [value])
+    converted.type = wide
+    return converted
 end
 
 # The type of `%text(x)` or `repr(x)`, which call the method of the language for the type of the value.

@@ -90,6 +90,213 @@ const GET_METHODS = """
     end
     """
 
+# The functions behind the calls `string(x; base = 16, pad = 2)` and `round(x; digits = 2)`, which `find_digits_type!` and `find_rounded_type!` write into the tree. They
+# compute what `base/intfuncs.jl` and `base/floatfuncs.jl` of Julia compute. A base below 0 gives each number its digits without a sign.
+#
+# A power of 10 above the largest float goes in two halves, each with the root of the power. For an odd count of digits, the root is the nearest float of the root of 10 with
+# a power of 10. When the root is too large too, the value keeps all its digits.
+const NUMBER_FUNCTIONS = """
+    function write_signed(value::Int, base::Int, pad::Int)::String
+        if base <= 0
+            return write_negative_base(value, base, pad)
+        elseif value < 0
+            return write_magnitude(UInt64(0) - reinterpret(UInt64, value), true, base, pad)
+        end
+        return write_magnitude(UInt64(value), false, base, pad)
+    end
+
+    function write_unsigned(value::UInt64, base::Int, pad::Int)::String
+        if base <= 0
+            return write_negative_base(Int(value), base, pad)
+        end
+        return write_magnitude(value, false, base, pad)
+    end
+
+    function write_open(value::Any, base::Int, pad::Int)::String
+        if value isa Int
+            return write_signed(value, base, pad)
+        elseif value isa Int32
+            return write_signed(Int(value), base, pad)
+        elseif value isa Int16
+            return write_signed(Int(value), base, pad)
+        elseif value isa Int8
+            return write_signed(Int(value), base, pad)
+        elseif value isa UInt64
+            return write_unsigned(value, base, pad)
+        elseif value isa UInt32
+            return write_unsigned(UInt64(value), base, pad)
+        elseif value isa UInt16
+            return write_unsigned(UInt64(value), base, pad)
+        elseif value isa UInt8
+            return write_unsigned(UInt64(value), base, pad)
+        elseif value isa Bool
+            return write_unsigned(UInt64(value), base, pad)
+        end
+        throw(refuse_string(value))
+    end
+
+    function write_padded(value::Any, pad::Int, base::Int)::String
+        return write_open(value, base, pad)
+    end
+
+    function write_magnitude(magnitude::UInt64, is_negative::Bool, base::Int, pad::Int)::String
+        check_base(base)
+        digits = UInt8[]
+        divisor = UInt64(base)
+        rest = magnitude
+        for place in 1:64
+            if rest == UInt64(0)
+                break
+            end
+            push!(digits, get_digit(Int(rem(rest, divisor)), base))
+            rest = div(rest, divisor)
+        end
+        return join_digits(digits, is_negative, pad)
+    end
+
+    function write_negative_base(value::Int, base::Int, pad::Int)::String
+        if base == 0 && value < 0
+            throw(DomainError(value, "For negative `x`, `base` must be negative."))
+        end
+        check_base(base)
+        digits = UInt8[]
+        rest = value
+        for place in 1:65
+            if rest == 0
+                break
+            end
+            digit = rem(rest, base)
+            rest = div(rest, base)
+            if digit < 0
+                digit = digit - base
+                rest = rest + 1
+            end
+            push!(digits, get_digit(digit, base))
+        end
+        return join_digits(digits, false, pad)
+    end
+
+    function check_base(base::Int)
+        if base > -2 && base < 2 || base < -62 || base > 62
+            throw(DomainError(base, "base must satisfy 2 ≤ abs(base) ≤ 62"))
+        end
+    end
+
+    function get_digit(number::Int, base::Int)::UInt8
+        if number < 10
+            return UInt8(48 + number)
+        elseif base >= -36 && base <= 36
+            return UInt8(87 + number)
+        elseif number < 36
+            return UInt8(55 + number)
+        end
+        return UInt8(61 + number)
+    end
+
+    function join_digits(digits::Vector{UInt8}, is_negative::Bool, pad::Int)::String
+        for place in (length(digits) + 1):pad
+            push!(digits, UInt8(48))
+        end
+        if is_negative
+            push!(digits, UInt8(45))
+        end
+        count = length(digits)
+        for place in 1:div(count, 2)
+            digit = digits[place]
+            digits[place] = digits[count + 1 - place]
+            digits[count + 1 - place] = digit
+        end
+        return String(copy(digits))
+    end
+
+    function round_digits(value::Float64, digits::Int)::Float64
+        if value - value != 0.0 || digits > 616
+            return value
+        elseif digits < -308
+            return value * 0.0
+        elseif digits < 0
+            step = 10.0 ^ (-digits)
+            rounded = round(value / step) * step
+            if rounded - rounded != 0.0
+                return value * 0.0
+            end
+            return rounded
+        end
+        rounded = value
+        if digits <= 308
+            step = 10.0 ^ digits
+            rounded = round(value * step) / step
+        else
+            root = 10.0 ^ div(digits, 2)
+            if rem(digits, 2) == 1
+                root = parse(Float64, string("3.1622776601683793319988935444327e", div(digits, 2)))
+            end
+            rounded = round(value * root * root) / root / root
+        end
+        if rounded - rounded != 0.0
+            return value
+        end
+        return rounded
+    end
+
+    function round_single_digits(value::Float32, digits::Int)::Float32
+        if value - value != 0.0f0 || digits > 77
+            return value
+        elseif digits < -38
+            return value * 0.0f0
+        elseif digits < 0
+            step = 10.0f0 ^ (-digits)
+            rounded = round(value / step) * step
+            if rounded - rounded != 0.0f0
+                return value * 0.0f0
+            end
+            return rounded
+        end
+        rounded = value
+        if digits <= 38
+            step = 10.0f0 ^ digits
+            rounded = round(value * step) / step
+        else
+            root = 10.0f0 ^ div(digits, 2)
+            if rem(digits, 2) == 1
+                root = parse(Float32, string("3.1622776601683793319988935444327e", div(digits, 2)))
+            end
+            rounded = round(value * root * root) / root / root
+        end
+        if rounded - rounded != 0.0f0
+            return value
+        end
+        return rounded
+    end
+
+    function round_open_digits(value::Any, digits::Int)::Union{Float64,Float32}
+        if value isa Float64
+            return round_digits(value, digits)
+        elseif value isa Float32
+            return round_single_digits(value, digits)
+        elseif value isa Int
+            return round_digits(Float64(value), digits)
+        elseif value isa Int32
+            return round_digits(Float64(value), digits)
+        elseif value isa Int16
+            return round_digits(Float64(value), digits)
+        elseif value isa Int8
+            return round_digits(Float64(value), digits)
+        elseif value isa UInt64
+            return round_digits(Float64(value), digits)
+        elseif value isa UInt32
+            return round_digits(Float64(value), digits)
+        elseif value isa UInt16
+            return round_digits(Float64(value), digits)
+        elseif value isa UInt8
+            return round_digits(Float64(value), digits)
+        elseif value isa Bool
+            return round_digits(Float64(value), digits)
+        end
+        throw(refuse_round(value))
+    end
+    """
+
 # The text with the methods that the language has of a function, or "".
 function get_language_text(names::TextTable, name::Int)
     if name == NAME_WRITE
@@ -98,13 +305,15 @@ function get_language_text(names::TextTable, name::Int)
         return TAKE_METHODS
     elseif name == NAME_GET
         return GET_METHODS
+    elseif is_print_helper(names, name) && find_helper_definition(names, NUMBER_FUNCTIONS, name) != 0
+        return NUMBER_FUNCTIONS
     elseif is_shown_name(name) || is_print_helper(names, name)
         return PRINT_FUNCTIONS
     end
     return ""
 end
 
-# Whether a name is a function of the print of the language, such as `%enter`, which has one definition.
+# Whether a name is a function of the texts of the language, such as `%enter`, which has one definition.
 function is_print_helper(names::TextTable, name::Int)
     return name > LAST_SIGN && get_byte(get_text(names, name), 1) == 37
 end
@@ -196,19 +405,25 @@ function find_language_definition(names::TextTable, name::Int, call::Int)
     return ""
 end
 
-# The slot of the one definition of a function such as `%enter`, or 0 when the text has none.
-function find_helper_slot(names::TextTable, name::Int)
-    text = get_language_text(names, name)
+# The place of the one definition of a function such as `%enter` in a text, or 0 when the text has none.
+function find_helper_definition(names::TextTable, text::String, name::Int)
     helper = get_text(names, name)
     start = combine_texts([DEFINITION_START, get_text_part(helper, 2, ncodeunits(helper)), "("])
     first = find_definition(text, 1)
-    while first != 0
-        if has_text_at(text, first, start)
-            return get_number!(names, combine_texts([LANGUAGE_SLOT_START, "%", read_definition_slot(text, first)]))
-        end
+    while first != 0 && !has_text_at(text, first, start)
         first = find_definition(text, find_definition_end(text, first))
     end
-    return 0
+    return first
+end
+
+# The slot of the one definition of a function such as `%enter`, or 0 when the text has none.
+function find_helper_slot(names::TextTable, name::Int)
+    text = get_language_text(names, name)
+    first = find_helper_definition(names, text, name)
+    if first == 0
+        return 0
+    end
+    return get_number!(names, combine_texts([LANGUAGE_SLOT_START, "%", read_definition_slot(text, first)]))
 end
 
 # The tree of a definition of the language. The reader gets another name, because a program can not define a method with only types of the language.
@@ -224,13 +439,18 @@ function read_language_tree(program::Program, name::Int, source::String)
 end
 
 # Give each call of a function that is no name of the language the name that only the compiler has, such as `%append_text`, because a program can have a function with
-# the same name. The type `Backtrace` has no name that a program can write. The text `"%CLASS_STEPS"` becomes the table with this name.
+# the same name. The type `Backtrace` has no name that a program can write. The text `"%CLASS_STEPS"` becomes the table with this name. `refuse_string(x)` and
+# `refuse_round(x)` stand for the exception of a call that no method fits.
 function name_machine_calls!(names::TextTable, node::Node)
     if node.kind == NODE_CALL && node.name > LAST_SIGN
         name = get_text(names, node.name)
         node.name = get_number!(names, combine_texts(["%", name]))
         if name == "make_context"
             node.name = NAME_IO_CONTEXT
+        elseif name == "refuse_string"
+            node.name = make_selection_slot(names, METHODS_SLOT_START, get_slot!(names, NAME_STRING_CALL, [NAME_ANY]))
+        elseif name == "refuse_round"
+            node.name = make_selection_slot(names, METHODS_SLOT_START, get_slot!(names, NAME_ROUND, [NAME_ANY]))
         end
     elseif node.kind == NODE_NAME && node.name > LAST_SIGN && get_text(names, node.name) == "Backtrace"
         node.name = NAME_BACKTRACE

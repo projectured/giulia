@@ -815,7 +815,7 @@ const LIMIT_VALUES = Dict(
     "Int8" => "Int8(" .* ["0", "1", "-1", "2", "-3", "7", "100", "127", "-128"] .* ")",
     "Int16" => "Int16(" .* ["0", "1", "-1", "2", "-3", "7", "255", "256", "32767", "-32768"] .* ")",
     "UInt16" => "UInt16(" .* ["0", "1", "2", "3", "7", "255", "256", "32768", "65535"] .* ")")
-const SHIFT_DISTANCES = [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+const SHIFT_DISTANCES = ["(-9223372036854775807 - 1)", -9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
 const OPERATORS_OF_NUMBERS = ["+", "-", "*", "<", "<=", ">", ">=", "==", "!=", "&", "|"]
 
 "A program that gives the result of each operator for each two values of a type, and its calls. An operation that can fail is one call."
@@ -827,7 +827,7 @@ function make_number_program()
         lines = ["append_text!(bytes, describe($text))\nappend_byte!(bytes, 32)\n" for (_, text) in operations]
         push!(parts, "function run_$type(text::String)\nbytes = UInt8[]\nfor left in get_$type()\nfor right in get_$type()\n$(join(lines))end\nend\nreturn make_text(bytes)\nend\n")
         push!(calls, "run_$type" => "")
-        shifts = ["append_text!(bytes, describe(left $operator distance))\nappend_byte!(bytes, 32)\n" for operator in ("<<", ">>>")]
+        shifts = ["append_text!(bytes, describe(left $operator distance))\nappend_byte!(bytes, 32)\n" for operator in ("<<", ">>", ">>>")]
         push!(parts, "function shift_$type(text::String)\nbytes = UInt8[]\nfor left in get_$type()\nfor distance in [$(join(SHIFT_DISTANCES, ", "))]\n$(join(shifts))end\nend\nreturn make_text(bytes)\nend\n")
         push!(calls, "shift_$type" => "")
         for operation in ("div", "rem")

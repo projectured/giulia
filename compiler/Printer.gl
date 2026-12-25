@@ -1406,5 +1406,5 @@ function needs_left_parentheses(printer::Printer, node::Node, value::Node)
 end
 
 function is_bit_operator(name::Int)
-    return name == NAME_AMPERSAND || name == NAME_BAR || name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT
+    return name == NAME_AMPERSAND || name == NAME_BAR || name >= NAME_SHIFT_LEFT && name <= NAME_SHIFT_RIGHT
 end

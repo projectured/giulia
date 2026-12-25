@@ -276,6 +276,7 @@ function test_names_have_their_texts()
         NamedText(NAME_AMPERSAND, "&"),
         NamedText(NAME_RATIONAL, "//"),
         NamedText(NAME_SHIFT_LEFT, "<<"),
+        NamedText(NAME_SIGNED_SHIFT, ">>"),
         NamedText(NAME_SHIFT_RIGHT, ">>>"),
         NamedText(NAME_POWER, "^"),
         NamedText(NAME_DECLARE, "::"),

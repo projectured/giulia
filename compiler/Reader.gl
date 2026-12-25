@@ -1808,7 +1808,7 @@ function read_call_keywords!(reading::Reading, node::Node)
         if child.kind == NODE_KEYWORD
             if child.name == 0 || is_method_operator(child.name)
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
-            elseif is_language_name(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && (!takes_methods(node.name) || node.name >= FIRST_SIGN || is_shown_name(node.name)) || is_name_of_new(reading.names, node.name)
+            elseif is_language_name(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && node.name != NAME_STRING_CALL && (!takes_methods(node.name) || node.name >= FIRST_SIGN || is_shown_name(node.name)) || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
             for other in 1:(index - 1)
@@ -2073,7 +2073,7 @@ function is_operator(name::Int)
            name == NAME_QUOTIENT_SIGN || name == NAME_REST_SIGN ||
            name >= NAME_LESS && name <= NAME_NOT_IDENTICAL ||
            name == NAME_ISA || name == NAME_SUBTYPE || name == NAME_AND || name == NAME_OR || name == NAME_AMPERSAND || name == NAME_BAR ||
-           name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT || name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN
+           name >= NAME_SHIFT_LEFT && name <= NAME_SHIFT_RIGHT || name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN
 end
 
 const EACHINDEX_FORM = "`eachindex(items)` with one array stands only behind the `in` of a `for`, because a range is no value yet; the places of an array go from 1 to `length(items)`"
@@ -2123,6 +2123,15 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     elseif node.name == NAME_REPR && length(node.children) > 0 && node.children[length(node.children)].kind == NODE_KEYWORD
         if length(node.children) != 2 || get_text(reader.reading.names, node.children[2].name) != "context"
             add_code_error!(reader.reading, node, "`repr` takes only the keyword `context`, as in `repr(value; context = io)`")
+        end
+    elseif node.name == NAME_STRING_CALL && length(node.children) > 0 && node.children[length(node.children)].kind == NODE_KEYWORD
+        is_known = node.children[1].kind != NODE_KEYWORD
+        for index in 2:length(node.children)
+            keyword = get_text(reader.reading.names, node.children[index].name)
+            is_known = is_known && node.children[index].kind == NODE_KEYWORD && (keyword == "base" || keyword == "pad")
+        end
+        if !is_known
+            add_code_error!(reader.reading, node, "`string` takes only the keywords `base` and `pad` with one value, as in `string(number; base = 16, pad = 2)`")
         end
     elseif takes_methods(node.name) && node.name != NAME_PRINT
         # A method of the program can take other values, so the checker counts them. It knows their types.

@@ -490,8 +490,9 @@ function write_shift!(writer::LlvmWriter, node::Node)
         result = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_SHIFT_LEFT), "(i64 ", wide, ", i64 ", distance, ", i1 ", get_flag_text(is_signed(type)), ")"])
         return write_narrow!(writer, type, result)
     end
-    wide = write_wide!(writer, type, value, false)
-    result = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_SHIFT_RIGHT), "(i64 ", wide, ", i64 ", distance, ")"])
+    keeps_sign = node.name == NAME_SIGNED_SHIFT && is_signed(type)
+    wide = write_wide!(writer, type, value, keeps_sign)
+    result = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_SHIFT_RIGHT), "(i64 ", wide, ", i64 ", distance, ", i1 ", get_flag_text(keeps_sign), ")"])
     return write_narrow!(writer, type, result)
 end
 
