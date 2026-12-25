@@ -908,7 +908,10 @@ function parse_prefix!(parser::Parser)::Node
         # `+(a, b)` is a call, and `-(a)` is the operator before a value in parentheses.
         place = parser.place
         arguments = parse_arguments!(parser)
-        if length(arguments) != 1 || arguments[1].kind == NODE_OTHER || arguments[1].kind == NODE_KEYWORD || has_last_comma(parser) || !is_prefix_operator(start.name)
+        if !is_prefix_operator(start.name)
+            return parse_value_rest!(parser, start, finish_node(parser, start, NODE_CALL, start.name, add_do_block!(parser, arguments)))
+        elseif length(arguments) != 1 || arguments[1].kind == NODE_OTHER || arguments[1].kind == NODE_KEYWORD || has_last_comma(parser)
+            # As in Julia, no `do` stands after the call of an operator that can also stand before one value, such as `-(a, b)`.
             return parse_value_rest!(parser, start, finish_node(parser, start, NODE_CALL, start.name, arguments))
         end
         if !parser.has_fault
@@ -1099,6 +1102,18 @@ function parse_do!(parser::Parser)::Node
     return finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), block])
 end
 
+# The arguments of a call, and before them the closure of the `do` block that can stand behind the call.
+function add_do_block!(parser::Parser, arguments::Vector{Node})::Vector{Node}
+    if !is_keyword(get_token(parser), NAME_DO)
+        return arguments
+    end
+    values = [parse_do!(parser)]
+    for argument in arguments
+        push!(values, argument)
+    end
+    return values
+end
+
 # What follows a value directly: the arguments of a call, the name of a field, or a bracket. Nothing follows the `end` of a construct such as
 # `function (x) … end` or `@async begin … end`.
 function parse_suffixes!(parser::Parser, start::Token, value::Node)::Node
@@ -1155,11 +1170,8 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
     else
         push!(values, called)
     end
-    if is_keyword(get_token(parser), NAME_DO)
-        push!(values, parse_do!(parser))
-    end
-    for argument in arguments
-        push!(values, argument)
+    for value in add_do_block!(parser, arguments)
+        push!(values, value)
     end
     if called.kind == NODE_INTEGER || called.kind == NODE_FLOAT || called.kind == NODE_BOOL
         return finish_other(parser, start, PRODUCT_FORM)

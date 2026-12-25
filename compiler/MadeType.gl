@@ -392,6 +392,10 @@ function write_run_array!(writer::LlvmWriter, node::Node)
         for value in node.children
             add_named_types!(writer, value.type)
         end
+        if !names_unknown_type(writer.checker.program.names, node.type)
+            # The builder of an executable finds in this type which arrays the program can make.
+            get_type_number!(writer, node.type)
+        end
     end
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ",
         make_number_text(length(node.children)), ", ptr ", write_language_types!(writer), ")"])

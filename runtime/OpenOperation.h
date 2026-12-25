@@ -929,7 +929,7 @@ static bool find_next_source_part(char **table, SourceWalk *walk) {
             walk->value = source;
             walk->type = get_type(source);
             return true;
-        } else if (list.kind == VALUE_STRUCT && is_entry_type(table, list.type, list.part)) {
+        } else if (list.kind == VALUE_STRUCT && is_entry_type(table, list.type, list.part, record_type_name)) {
             // A pair gives its two values.
             if (passed == 2) continue;
             read_source_place(table, walk, list.part->fields[2 * passed + 1], source + list.part->fields[2 * passed]);
@@ -1057,7 +1057,7 @@ static char *iterate_value(char **table, char *value, int64_t *place, int64_t ne
         }
     } else if (is_julia_number(table, &operand, types) || operand.kind == VALUE_CHAR) {
         if (passed == 0) return value;
-    } else if (operand.kind == VALUE_STRUCT && is_entry_type(table, operand.type, operand.part)) {
+    } else if (operand.kind == VALUE_STRUCT && is_entry_type(table, operand.type, operand.part, record_type_name)) {
         // A pair gives its two values.
         if (passed < 2) return make_open_value(table, operand.part->fields[2 * passed + 1], value + operand.part->fields[2 * passed]);
     } else if (!can_have_method(&operand)) {

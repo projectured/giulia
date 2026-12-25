@@ -75,6 +75,10 @@ the `TypeError` of Julia. Such a test tells the checker nothing about the variab
 - `S <: T` with an open side needs a test of each open side before the question, and Julia tests the left side first.
 - `length` of a text needs a helper of its own, because a text can have wrong bytes. Its count is the one of a loop over the characters.
 - `(a, b = b) -> b` and a closure in a default value are refused. No method of the editor has one.
+- An executable did not have a method that takes the array of `[value]`: the code of a method without type parameters names no type of such an array. Now the code names the open type of
+  the array, such as `Vector`, and the builder counts each array type below it as made. The random comparison `executables` did not find this, because its programs have no
+  method that only such an array selects. `ExecutableSlotsTest` has a program for it, and one for each other new source of a value.
+- The reader of Julia code in the tests needs each new form too: `test/JuliaReader.jl` takes a default value of a closure, and a value behind `isa`.
 
 ## 3. The checks
 
@@ -90,6 +94,12 @@ compiler that compiles itself, the measures of the record, and one round of rand
 - The new seed has 22 functions more, and the second clone of a chain writes the same seed.
 - **The cost:** against the fourth entry, no exact row is more than 1.2 % worse but one. "The compiler as a file compiles its source, instructions" is 4.9 % worse: the source grew by
   0.6 %, and the run passes the limit of one more search for free memory, 10 in place of 9. One search needs about 640 million instructions, which is 4.1 %. The same row for a fixed older source did not change.
+
+**After the merge with `open-property`** (2a9354ba5), which has the own properties, the dictionaries, a union as a value and the smaller executables:
+
+- The test of `value isa T` has 7 types more that contain `Union`, and a union as a value. The answers are those of Julia.
+- "Giulia converter 2" counted the 127 tests of the key press on 0755d0ffb, the first state of this merge: no test gives another result than Julia, and none of the forms of this plan is the cause of a refusal that it knows.
+- The check of the whole text of the key press needed 0.5 % more instructions with this branch than without it (11002fbe3 against 91204d6eb), and 33 definitions more pass.
 
 ## 4. The steps
 

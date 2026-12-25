@@ -710,26 +710,30 @@ typedef struct {
     void (*switch_task)(char **table, TaskRecord *next);
 } Machine;
 
+// Gets a type whose name decides something in a run, because the result of a test then depends on this name. It is NULL for a print, whose text is no part of a result.
+typedef void RecordName(char **table, int64_t type);
+
 // Whether a type is a `Pair{A,B}`, a `Dict{K,V}` or an `IdDict{K,V}` of the library, by its name. The first two fields of a pair have its two types, and those of a dictionary
-// are the array of its keys and the array of its values.
-static inline bool is_entry_type(char *const *table, int64_t type, const JuliaPart *part) {
+// are the array of its keys and the array of its values. `record` gets the type when its name decides.
+static inline bool is_entry_type(char **table, int64_t type, const JuliaPart *part, RecordName *record) {
     if ((part->kind != VALUE_STRUCT && part->kind != VALUE_MUTABLE_STRUCT) || part->count < 2) return false;
     Text *const *names = ((const Machine *)table[0])->names;
     const Text *name = names ? names[type] : NULL;
     if (!name) return false;
+    if (record) record(table, type);
     if (part->kind == VALUE_STRUCT) return name->count > 5 && memcmp(name->bytes, "Pair{", 5) == 0;
     return name->count > 7 && (memcmp(name->bytes, "Dict{", 5) == 0 || memcmp(name->bytes, "IdDict{", 7) == 0);
 }
 
 // Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
-static inline bool is_implicit_type(char *const *table, int64_t type) {
+static inline bool is_implicit_type(char **table, int64_t type, RecordName *record) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    if (part->kind == VALUE_ARRAY) return is_implicit_type(table, part->count);
-    if (is_entry_type(table, type, part)) return is_implicit_type(table, part->fields[1]) && is_implicit_type(table, part->fields[3]);
+    if (part->kind == VALUE_ARRAY) return is_implicit_type(table, part->count, record);
+    if (is_entry_type(table, type, part, record)) return is_implicit_type(table, part->fields[1], record) && is_implicit_type(table, part->fields[3], record);
     if (part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE)
         return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT || has_one_value(table, type);
     for (int64_t index = 0; index < part->count; index++)
-        if (!is_implicit_type(table, part->fields[2 * index + 1])) return false;
+        if (!is_implicit_type(table, part->fields[2 * index + 1], record)) return false;
     return true;
 }
 

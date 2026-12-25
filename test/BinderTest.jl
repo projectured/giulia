@@ -336,6 +336,27 @@ const MOTION = """
         @test isempty(check.errors) && check.result_type == after.checks[slot].result_type
     end
 
+    # A merge of git can do this. The constant can get its content before the struct loses the field, and the compiler must then forget the field.
+    @testset "a constant takes the long number of a field" begin
+        before = start_program("struct Box\n size::Int\n more::Int\nend\nfunction area(x::Any)\n return x.size\nend")
+        after = set(first(change(before, "set"; input = "struct Box\n more::Int\nend")), "const size = 5")
+        field, box, constant = only(Giulia.find_things(before, "Box.size")), only(Giulia.find_things(before, "Box")), only(Giulia.find_things(after, "size"))
+        move(text::String) = replace(text, constant => field)
+        move(content::Giulia.Content) = Giulia.make_content(move(content.text))
+        parts = (Dict(move(thing) => move(value) for (thing, value) in getfield(after.program, part)) for part in fieldnames(Giulia.Program)[2:end])
+        program = Giulia.Program(after.program.definitions, parts...)
+        changed = Giulia.find_changed_things(before.program, program)
+        @test issubset([field, box], changed)
+        for order in ([field, box], [box, field])
+            questions = Giulia.use_program!(Giulia.Questions(), before.program)
+            foreach(thing -> Giulia.set_thing!(questions.bound, program, thing), [order; collect(setdiff(changed, order))])
+            Giulia.set_known!(questions, program, changed)
+            Compiler.update_program!(questions.program)
+            name = Compiler.get_question!(questions.program, Compiler.ASK_FIELD_STRUCTS, Compiler.get_number!(questions.program.names, "size"))
+            @test questions.program.answers.texts[questions.program.questions[name].answer] == ""
+        end
+    end
+
     @testset "a method of a function of the language" begin
         checked = start_program("""
             struct Color

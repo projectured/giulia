@@ -13,6 +13,7 @@
 #   a field of another value, and an open tuple                                              `add_made_fields!`
 #   an element of an array, a part of a tuple, a `T` in the braces of another type           `add_inner_types!`
 #   a type that the run makes, such as `Held{typeof(x)}`, and for an array `Vector{T}`       `read_forms!`, and for an array `has_run_types`
+#   an array of values whose types only the run knows, such as `[value]`                     the code names the open type of the array: `read_code!`
 #   a type as a value that only the run knows, such as `fieldtype(typeof(x), name)`          the code names `Type`: `list_inner_types`
 #   a value of a type from a list of types, such as `make_value(subtypes(Shape)[1])`         the list names its types: `read_type_list!`
 #   the result of a closure or of a function that is a value                                 the code of its slot `called f(Any)` names the type: `add_called_entries!`
@@ -54,7 +55,7 @@ struct SlotNeeds
     kept::Vector{Int}
     named::Vector{Int}
     made::Vector{Int}
-    made_names::Vector{Int}                  # `Vector`, or the name of a struct with type parameters
+    made_names::Vector{Int}                  # an array type for each array below it, such as `Vector`, or the name of a struct with type parameters
     methods::Vector{SelectableMethod}
 end
 
@@ -108,7 +109,7 @@ function add_made!(program::Program, lists::ExecutableLists, type::Int)
 end
 
 # `Tuple` and `NamedTuple` stand for all tuples, because the value has the types of its parts. The name of a struct with type parameters, and `Vector`, stand for each type
-# with this name.
+# with this name, and `Vector{<:Item}` stands for each array of items.
 function add_made_type!(lists::ExecutableLists, type::Int)
     if find_value(lists.made_places, type) == 0
         set_value!(lists.made_places, type, 1)
@@ -444,8 +445,14 @@ function read_code!(program::Program, needs::SlotNeeds, slot::Int, direct::Vecto
     end
     for named in direct
         if is_type_slot(program.names, named)
+            type = get_slot_type(program.names, named)
             push!(needs.named, named)
-            push!(needs.made, get_slot_type(program.names, named))
+            if is_array_type(program.names, type) && is_open_type(program, type)
+                # The code of `[value]` with an open value names `Vector`, or `Vector{<:Item}`, and the run makes an array of a type below it.
+                push!(needs.made_names, type)
+            else
+                push!(needs.made, type)
+            end
         else
             push!(needs.kept, named)
         end

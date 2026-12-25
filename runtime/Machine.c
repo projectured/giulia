@@ -625,6 +625,7 @@ typedef struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } EmptyExce
 static EmptyException full_stack_exception, interrupt_exception;
 static int64_t get_program_type(int64_t type);
 static int64_t get_type_place(char **table, int64_t type);
+static void check_type_value(char **table, int64_t type);
 
 // The bytes that the name of the type of a thrown tuple can have in the text of a fault.
 enum { TUPLE_NAME_LIMIT = 200 };
@@ -2786,6 +2787,7 @@ static void read_type_values(char **table, const int64_t *methods, const int64_t
         if (!is_type_value(types[index])) continue;
         const TypeDescription *value = (const TypeDescription *)(types[index] & ~TYPE_VALUE_MARK);
         int64_t type = find_julia_part(value)->type;
+        check_type_value(table, type);
         found[index] = TYPE_VALUE_MARK | methods[3 + get_type_place(table, type)] << 32 | type;
     }
 }

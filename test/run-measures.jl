@@ -521,6 +521,34 @@ function measure_closures()
     end
 end
 
+"The methods of the function that the open calls of a program select."
+const OPEN_METHOD_COUNT = 300
+
+"""
+A program as an editor in work: `draw` has `OPEN_METHOD_COUNT` methods, each one with an error, and 10 functions call it with values of open types. So each of
+these calls can select each method, and no function can run.
+"""
+function make_open_call_program()
+    types(index) = "struct View$index <: View\n    value::Int\nend\nstruct Item$index <: Item\n    value::Int\nend\n"
+    method(index) = "function draw(view::View$index, item::Item$index)\n    return view.value + missing_$index\nend\n"
+    caller(index) = "function draw_$index(view::View, item::Item)\n    return draw(view, item) + $index\nend\n"
+    return "abstract type View end\nabstract type Item end\n" * join(types(index) for index in 0:OPEN_METHOD_COUNT) *
+           join(method(index) for index in 1:OPEN_METHOD_COUNT) * join(caller(index) for index in 1:10)
+end
+
+"Add a method to `draw`. The server compares each pair of its methods for each open call, and looks for the functions that each error stops."
+function measure_open_calls()
+    with_counted_server(; program = make_open_call_program()) do server
+        method(index) = "function draw(view::View0, item::Item$index)\n    return view.value + missing_0\nend\n"
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            measure_run!(() -> send_edit(server.folder, "set"; input = method(index)), samples, server, index, warm_count)
+        end
+        return make_request_results("a new method of a function with $OPEN_METHOD_COUNT methods that have an error", samples)
+    end
+end
+
 """
 The memory in kB that a process has alone, from `smaps_rollup`: the clean pages of files, which the system can drop, and the other pages. A page of a
 library that no other process maps counts as clean memory of this process alone.
@@ -1034,7 +1062,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],
