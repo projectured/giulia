@@ -5112,6 +5112,25 @@ ordered this part on 2026-12-24. The points below are proposals of the assistant
 - **Shown by:** [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), which compares each question for 60 types with stock Julia, for a type in the text, for `typeof` of a value and for a type of the run.
   [TypeQuestionServerTest.jl](../../test/TypeQuestionServerTest.jl) counts the blocks and the tests of each edit in both servers, and asks in an instance and in an executable. The comparison `prints` asks about pairs of random types.
 
+## 218. A set holds its keys, and an index without a type parameter holds their hashes
+
+**Built** on 2026-12-24, as part 4.1 of step 4 of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#idset-comes-first) ([set.gl](../../library/library/set.gl)). **The owner** approved the design with this form of the index
+on 2026-12-24, and ordered the build. The other points are proposals of the assistant. [library.md](../package/library/library.md#the-sets) has the rules for a program.
+
+- **`IdSet{T}` is ordinary code of the library,** so the compiler and the run process have no rule for it. It needs `===`, `objectid`, and own methods with type parameters for `push!`, `in`, `length` and `==`.
+- **The search works with hashes and numbers only.** `find_place(index, key_hash, last)` gives the next place whose key has the hash. Only the comparison of the two keys with `===` stands in the methods of the set, and only it has open types when the run
+  knows the type of the key. `Set`, `IdDict` and `Dict` can use the same index.
+- **The search goes on behind its last place.** So many keys with one hash cost each search one pass and not one pass for each key.
+- **`push!` asks for the type of the key first,** with `key::T`. So a wrong key gives a `TypeError`, as in Julia, and changes nothing.
+- **A program can not make a set from an array and an index,** because both structs have only an inner constructor without values.
+- **The index has no count and no mark for a removed key.** No function of this part removes a key, so the count is the length of the array. The functions that remove a key bring both.
+- **Rejected:** a table with a type parameter that holds the keys too. Each step of its search then has open types when only the run knows the type of the key. In [the probe](../../probe/identity-set.jl), a `push!` or an `in` needed 132 to 144 ns
+  with it and 68 to 72 ns with the index, where stock Julia needed 30 to 36 ns.
+- **Rejected:** a table with keys of the type `Any`. It takes a key of another type, and `==` of two sets gave a wrong answer.
+- **Cost for a program without a set:** each function has the same machine code as before, but a call of `push!`, `in`, `length` or `==` with a value of an open type has one method more in its list. An executable with exact types only keeps its size,
+  283,681 bytes in the measure. One with the four calls on open values takes the code of the set too, although it never makes a set: 303,841 bytes in place of 295,201. This holds for each own method of a function of the language, and not only for a set.
+- **Shown by:** [SetLibraryTest.jl](../../test/SetLibraryTest.jl), against the `IdSet` of stock Julia.
+
 ## Open decisions
 
 | Question | Used now |
