@@ -142,7 +142,7 @@ end
 # The kinds of types in `runtime/TracedRun.h`.
 const TYPE_KINDS = Dict("nothing" => 1, "Nothing" => 1, "Int" => 2, "UInt8" => 3, "Int32" => 4, "UInt32" => 5, "UInt64" => 6, "Int8" => 7, "Int16" => 8,
                         "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15,
-                        "DataType" => 21)
+                        "DataType" => 21, "UnionAll" => 21)
 const KIND_ADDRESS = 16
 const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION, KIND_TUPLE, KIND_OPEN_TUPLE, KIND_NAMED_TUPLE, KIND_OPEN_NAMED_TUPLE =
     17, 18, 19, 20, 22, 23, 24, 25, 26

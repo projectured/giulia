@@ -357,6 +357,13 @@ function evaluate_in_instance(store::Store, holder::Holder, instance::TakenInsta
     if outcome == INSTANCE_REFUSED
         refuse_request(store, combine_texts(["the request does not fit the instance: ", text]))
     end
+    shown = make_json_writer()
+    if outcome == OUTCOME_PASSED && request.value_type != 0 && printed.whole_size > 0
+        # These fields need the names of the program, so they come before the store of an edit, which gives the request a newer state.
+        write_text_field!(shown, "value", show_answer_print(bound, printed))
+        write_text_field!(shown, "type", show_names(bound, get_text(program.names, request.value_type)))
+        write_waiting_calls!(shown, bound, calls)
+    end
     is_edited = outcome == OUTCOME_PASSED && length(holder.edit.programs) > 0
     ending = RequestEnd(true, true, Answer(true, ""))
     if is_edited
@@ -382,10 +389,8 @@ function evaluate_in_instance(store::Store, holder::Holder, instance::TakenInsta
         end
         write_shown_fault!(writer, bound, fault)
         write_waiting_calls!(writer, bound, calls)
-    elseif request.value_type != 0 && printed.whole_size > 0
-        write_text_field!(writer, "value", show_answer_print(bound, printed))
-        write_text_field!(writer, "type", show_names(bound, get_text(program.names, request.value_type)))
-        write_waiting_calls!(writer, bound, calls)
+    else
+        write_made_fields!(writer, shown)
     end
     write_texts_field!(writer, "changed", changed)
     if is_edited && !ending.is_kept && !state.has_backup
@@ -1008,7 +1013,7 @@ function find_instance_work(store::Store)
         end
     end
     # The state of the store that this request reads must have the program of the last answer too.
-    run_commands!(store.database, "COMMIT; BEGIN")
+    take_newest_state!(store)
     programs = Int[]
     for number in add_new_numbers!(numbers, list_requested_programs(store))
         branch_program = find_instance_branch_program(store, number)
@@ -1156,8 +1161,8 @@ end
 # The field of a struct of the program can have another name now, or the struct another abstract type above it. The run process has the names of the fields
 # of a struct of the language only from such a request. An edit can take away a type in the braces of a struct, and then the struct with this type is no type.
 function list_struct_slots!(program::Program, slots::Vector{Int})
-    for number in take_numbers!(prepare_query!(program.store.store, QUERY_TYPE_SLOTS,
-                                               "SELECT slots.slot FROM slots JOIN texts ON texts.number = slots.slot WHERE texts.text LIKE 'type %'"))
+    for number in take_numbers!(prepare_shared_query!(program.store.store, QUERY_TYPE_SLOTS,
+                                                      "SELECT slots.slot FROM slots JOIN texts ON texts.number = slots.slot WHERE texts.text LIKE 'type %'"))
         slot = load_name!(program, number)
         type = get_slot_type(program.names, slot)
         if can_have_layout(program.names, type) && has_layout(program, type) && has_type(program, type) && !has_number(slots, slot)
@@ -1398,6 +1403,8 @@ function find_instance(store::Store, name::String)
         state = ask_instance_state(store, connection)
         if state.name == name
             push!(taken, TakenInstance(connection, state))
+            # The instance can name a program or a slot that the request before this one added.
+            take_newest_state!(store)
         else
             close_file(connection)
             connection = connect_to_instance(name)

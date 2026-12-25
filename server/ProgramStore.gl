@@ -82,7 +82,7 @@ function read_line(store::Store, place::Int, query::String, number::Int)
         statement = prepare_query!(store, place, query)
         bind_number!(statement, 1, number)
         if !next_row!(statement)
-            error(combine_texts(["the store has no program or check ", make_number_text(number)]))
+            error(combine_texts(["the store has no program or check ", make_number_text(number), ", because a `collect` deleted it; send the request again"]))
         end
         push!(line.lines, read_number_column(statement, 2))
         push!(line.last_numbers, number)
@@ -243,7 +243,7 @@ function mark_new_reads!(link::ProgramStore, is_used::Vector{Int}, reads::Vector
 end
 
 function read_last_text_number(store::Store)
-    statement = prepare_query!(store, QUERY_LAST_TEXT, "SELECT COALESCE(MAX(number), 0) FROM texts")
+    statement = prepare_shared_query!(store, QUERY_LAST_TEXT, "SELECT COALESCE(MAX(number), 0) FROM texts")
     return take_number!(statement)
 end
 
@@ -256,7 +256,7 @@ function take_new_text_numbers!(program::Program)
     old_last_text = link.last_text
     numbers = make_number_map()
     count = 0
-    statement = prepare_query!(link.store, QUERY_NEW_TEXTS, "SELECT number, text FROM texts WHERE number > ? ORDER BY number")
+    statement = prepare_shared_query!(link.store, QUERY_NEW_TEXTS, "SELECT number, text FROM texts WHERE number > ? ORDER BY number")
     bind_number!(statement, 1, link.last_text)
     while next_row!(statement)
         number = read_number_column(statement, 1)
