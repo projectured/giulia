@@ -2273,7 +2273,7 @@ end
 function write_name!(writer::LlvmWriter, node::Node)::String
     checker = writer.checker
     if node.target == 0 && is_type_of_types(node.type)
-        return write_type_value!(writer, node.name)
+        return write_named_type!(writer, node)
     elseif node.target == 0 && (node.name == NAME_INF || node.name == NAME_INF32)
         return make_float_constant_text(9218868437227405312)
     elseif node.target == 0 && (node.name == NAME_NAN || node.name == NAME_NAN32)

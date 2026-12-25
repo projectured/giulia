@@ -23,7 +23,7 @@ enum { PARAMETER_LIMIT = 8, MEMBER_LIMIT = 16, CHOICE_LIMIT = 16 };
 enum { TYPE_FAMILY = -1 };
 
 // The members of a union, or one type. A tuple in the place of an open type has its types in its value, and its type number is that of `Tuple` or of `NamedTuple`. Such a number is
-// negative here, because the same number in braces is the type `Tuple` itself. A value that is a type has the number of `DataType` and its own number (`is_type_value`).
+// negative here, because the same number in braces is the type `Tuple` itself. A value that is a type has the number of `DataType` or `UnionAll` and its own number (`is_type_value`).
 typedef struct {
     int64_t count;
     int64_t types[MEMBER_LIMIT];
@@ -53,7 +53,7 @@ _Noreturn static RARE void stop_match(char **table, const char *reason) {
     stop(table, FAULT_NOT_YET, 0, 0);
 }
 
-// The type of a value: `DataType` for a value that is a type.
+// The type of a value: `DataType` or `UnionAll` for a value that is a type.
 static int64_t get_stored_type(int64_t type) { return is_type_value(type) ? (type & ~TYPE_VALUE_MARK) >> 32 : type; }
 
 static const TypeDescription *read_member(TypeMatch *match, int64_t type) { return read_type(match->table, type < 0 ? -type : get_stored_type(type), match->reads); }

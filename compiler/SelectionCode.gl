@@ -284,7 +284,7 @@ function write_value_key!(writer::LlvmWriter, type::Int, argument::String, key::
     names = program.names
     stored_type = get_stored_type(names, type)
     is_open = is_open_type(program, stored_type)
-    if takes_types && stored_type == NAME_DATA_TYPE
+    if takes_types && is_type_of_types(stored_type)
         value = add_value!(writer, ["load i64, ptr ", argument])
         add_line!(writer, ["store i64 ", add_value!(writer, ["or i64 ", value, ", ", make_number_text(TYPE_VALUE_MARK)]), ", ptr ", key])
         return
@@ -294,9 +294,21 @@ function write_value_key!(writer::LlvmWriter, type::Int, argument::String, key::
     end
     number = write_value_type_number!(writer, argument)
     add_line!(writer, ["store i64 ", number, ", ptr ", key])
-    if takes_types && can_meet(program, stored_type, NAME_DATA_TYPE)
+    is_type = ""
+    if takes_types
+        for type_of_types in [NAME_DATA_TYPE, NAME_UNION_ALL]
+            if can_meet(program, stored_type, type_of_types)
+                has_type = add_value!(writer, ["icmp eq i64 ", number, ", \$", make_number_text(add_slot!(checker, get_type_slot(names, type_of_types)))])
+                if is_type == ""
+                    is_type = has_type
+                else
+                    is_type = add_value!(writer, ["or i1 ", is_type, ", ", has_type])
+                end
+            end
+        end
+    end
+    if is_type != ""
         # The code reads the number again from its place when the value is no type, so it has no branch.
-        is_type = add_value!(writer, ["icmp eq i64 ", number, ", \$", make_number_text(add_slot!(checker, get_type_slot(names, NAME_DATA_TYPE)))])
         source = add_value!(writer, ["select i1 ", is_type, ", ptr ", argument, ", ptr ", key])
         mark = add_value!(writer, ["select i1 ", is_type, ", i64 ", make_number_text(TYPE_VALUE_MARK), ", i64 0"])
         found = add_value!(writer, ["load i64, ptr ", source])
@@ -1093,6 +1105,7 @@ function compute_methods_block(program::Program, slot::Int)
         count = count + TYPES_MARK
         words[1] = make_number_text(count)
         push!(words, add_type_word!(checker, NAME_DATA_TYPE))
+        push!(words, add_type_word!(checker, NAME_UNION_ALL))
     end
     for index in 1:length(methods)
         method = methods[index]

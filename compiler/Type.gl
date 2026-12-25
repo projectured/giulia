@@ -64,6 +64,11 @@ function is_type_of_types(type::Int)
     return type == NAME_DATA_TYPE || type == NAME_UNION_ALL
 end
 
+# Whether one of some types is the type of a type as a value.
+function has_type_of_types(types::Vector{Int})
+    return has_number(types, NAME_DATA_TYPE) || has_number(types, NAME_UNION_ALL)
+end
+
 # The type that a type has as a value, as `typeof` gives it: `UnionAll` for `NamedTuple`, which stands for each type with names and parts. `is_type_of_many` of
 # `runtime/MadeType.h` has the same answer.
 function get_type_of_type(type::Int)
@@ -665,8 +670,8 @@ function get_type_of_value(names::TextTable, type::Int)
     return get_type_arguments(names, type)[1]
 end
 
-# The type of the value that an argument of a type holds: `DataType` for `Type{Label}`, and the open type `Type` for `Type{<:Item}`, because its value can also be a type
-# without its braces. Each other type is itself.
+# The type of the value that an argument of a type holds: `DataType` for `Type{Label}`, `UnionAll` for `Type{NamedTuple}`, and the open type `Type` for `Type{<:Item}`, because
+# its value can have both types. Each other type is itself.
 function get_stored_type(names::TextTable, type::Int)::Int
     if is_union_type(names, type)
         stored_types = Int[]
@@ -681,7 +686,7 @@ function get_stored_type(names::TextTable, type::Int)::Int
     if is_limit(names, value) || names_unknown_type(names, value)
         return NAME_TYPE_TYPE
     end
-    return NAME_DATA_TYPE
+    return get_type_of_type(value)
 end
 
 # The same for each type of a list.

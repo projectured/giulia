@@ -42,7 +42,7 @@ function compute_selection(program::Program, slot::Int)
     if is_in_place
         push!(texts, get_text(names, make_selection_slot(names, LANGUAGE_SLOT_START, slot)))
     end
-    if has_number(types, NAME_DATA_TYPE) && selects_by_types(program, find_possible_methods(program, slot))
+    if has_type_of_types(types) && selects_by_types(program, find_possible_methods(program, slot))
         push!(texts, get_text(names, make_selection_slot(names, SELECT_SLOT_START, slot)))
     end
     return join_texts(texts, "\n")
@@ -60,7 +60,7 @@ end
 # Whether only the run knows the method of a call with values of the type `DataType` and without values of open types.
 function is_selected_by_type(program::Program, slot::Int)
     call = get_positional_slot(program.names, slot)
-    if !has_number(get_slot_types(program.names, call), NAME_DATA_TYPE) || is_shown_name(find_function_name(program, call))
+    if !has_type_of_types(get_slot_types(program.names, call)) || is_shown_name(find_function_name(program, call))
         return false
     end
     lines = read_lines(program, ask(program, ASK_SELECTION, call))

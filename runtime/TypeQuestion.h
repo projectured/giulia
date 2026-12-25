@@ -4,7 +4,7 @@
 
 // `compiler/TypeQuestion.gl` has the same numbers.
 enum TypeQuestion { TYPE_QUESTION_NAME = 1, TYPE_QUESTION_FUNCTION_NAME, TYPE_QUESTION_SUPERTYPE, TYPE_QUESTION_BELOW, TYPE_QUESTION_ABSTRACT, TYPE_QUESTION_CONCRETE,
-                    TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE, TYPE_QUESTION_VALUE, TYPE_QUESTION_BITS };
+                    TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE, TYPE_QUESTION_VALUE, TYPE_QUESTION_BITS, TYPE_QUESTION_DATA_TYPE };
 
 // The list behind the places of a description: a count, and then the types above the type, the members of a union, or the types of the parts of a `Tuple` that repeats one.
 static const int64_t *get_type_list(const TypeDescription *description) { return description->places + description->place_count; }
@@ -128,6 +128,10 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     case TYPE_QUESTION_BITS:
         if (has_open_variable(table, part->type)) stop_field(table, "`isbitstype` takes no type of a closure that uses a variable of an open type, because Julia has another type for each value; ask the value with `isbits`");
         return is_bits_type(table, part->type);
+    case TYPE_QUESTION_DATA_TYPE:
+        if (is_type_of_many(table, part->type))
+            stop_field(table, "a type parameter that only the run knows stands for %s, which has the type `UnionAll`, and its use as a value is not in the language yet", name_type(table, part->type));
+        return (int64_t)asked;
     default: fail("the code asks an unknown question about a type");
     }
 }

@@ -3608,7 +3608,7 @@ function list_selecting_types(program::Program, name::Int, values::Vector{Node},
     selecting = copy(types)
     for index in 1:length(types)
         value = values[index]
-        if types[index] == NAME_DATA_TYPE && value.kind == NODE_NAME && value.target == 0 && has_program_methods(name) && stands_for_type(program, value.name) &&
+        if is_type_of_types(types[index]) && value.kind == NODE_NAME && value.target == 0 && has_program_methods(name) && stands_for_type(program, value.name) &&
            !names_unknown_type(names, value.name)
             selecting[index] = make_braces_type(names, NAME_TYPE_TYPE, [value.name])
         end
@@ -4700,7 +4700,7 @@ end
 
 # Whether only the run knows the type parameters of a method for values of some types: one has an open type, or it is a type that only the run knows and the method has a `Type{T}`.
 function leaves_parameter_open(program::Program, method::Int, types::Vector{Int})
-    return has_open_type(program, types) || has_number(types, NAME_DATA_TYPE) && selects_by_types(program, [method])
+    return has_open_type(program, types) || has_type_of_types(types) && selects_by_types(program, [method])
 end
 
 # The exact code that an `invoke` calls, or 0 when its method has no type parameters. The written types select the method, and the values give the type of each type

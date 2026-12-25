@@ -163,7 +163,9 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 
 - **A type in the text of the call** selects its method when the compiler runs. Each other value that is a type, such as `kind::DataType` or `typeof(value)`, selects its method when the program runs, but only when a method of `f` has a
   `Type{…}` that can take it.
-- **The value is a `DataType` in the method,** and a value of the type `Type` for `Type{<:Item}` and for a `Type{T}` whose `T` only the run knows. The `T` of `f(value::T) where {T}` is `DataType` for `f(Label)`, as in Julia.
+- **The value is a `DataType` in the method, or a `UnionAll` for `NamedTuple`,** and a value of the type `Type` for `Type{<:Item}` and for a `Type{T}` whose `T` only the run knows. The `T` of `f(value::T) where {T}` is `DataType`
+  for `f(Label)`, as in Julia.
+- **A `T` that only the run knows can stand for `NamedTuple`.** A use of this `T` as a value, as in `typeof(T)` or `Any[T]`, then ends the run, and no `catch` takes this end.
 - **`Type{…}` stands only as the type of an argument,** and as a member of a union there, as in `f(theme::Union{Theme,Type{<:Theme}})`. The checker refuses it as the type of a field, of an element, of a variable, of a keyword and of a
   result, behind `isa`, and in a method of a function of the language, such as `Base.show`.
 

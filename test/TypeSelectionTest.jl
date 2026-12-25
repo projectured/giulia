@@ -230,6 +230,104 @@ end
     @test find_call_differences(TYPE_METHODS * questions, calls) == []
 end
 
+const FAMILY_METHODS = """
+    struct Label
+        size::Int
+    end
+    struct Kinds
+        type::UnionAll
+        any_type::Type
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function pick(type::DataType)
+        return string("data ", type)
+    end
+    function pick(type::UnionAll)
+        return string("family ", type)
+    end
+    function pick(::Type{Label})
+        return "the label"
+    end
+    function name(type::DataType)
+        return string("data ", type)
+    end
+    function name(::Type{NamedTuple})
+        return "the tuples with names"
+    end
+    function name(type)
+        return "another value"
+    end
+    function show_kind(type::UnionAll)
+        return string("family ", type)
+    end
+    function show_kind(::Type{NamedTuple})
+        return "the tuples with names"
+    end
+    function show_kind(::Type{Label})
+        return "the label"
+    end
+    function take(::Type{T}) where {T<:NamedTuple}
+        return "below"
+    end
+    function take(::UnionAll)
+        return "a family"
+    end
+    function take(::Type)
+        return "a type"
+    end
+    function take_one(::Union{Type{Label},UnionAll})
+        return "a label or a family"
+    end
+    function take_one(::Type)
+        return "a type"
+    end
+    function data_only(type::DataType)
+        return "data"
+    end
+    function data_only(::Type{Label})
+        return "the label"
+    end
+    function catch_call(run)
+        try
+            return run()
+        catch exception
+            return string(exception isa MethodError)
+        end
+    end
+    function double(value::Int)
+        return 2 * value
+    end
+    function own(::Type{T}) where {T}
+        return string("own ", T === typeof(double), T === Label)
+    end
+    function own(type::DataType)
+        return "data"
+    end
+    function other(::Type{Label})
+        return "the label"
+    end
+    function other(type::DataType)
+        return string("data ", type === typeof(double))
+    end
+    function ask_types(value::T) where {T}
+        return string(own(T), ", ", other(T))
+    end
+    """
+
+@testset "`NamedTuple` selects as a `UnionAll`, and the type of a function as a `DataType`" begin
+    calls = ["$name($change($type))" for name in ("pick", "name", "show_kind", "take", "take_one", "other") for change in ("", "hide")
+             for type in ("NamedTuple", "Label", "Int", "typeof((a = 1,))") if type == "Label" || name != "show_kind" && name != "other" || name == "show_kind" && type == "NamedTuple"]
+    append!(calls, ["other(hide(NamedTuple))", "other(Int)", "other(hide(Int))"])
+    append!(calls, ["catch_call(() -> data_only(hide($type)))" for type in ("NamedTuple", "Label", "Int")])
+    append!(calls, ["$name(Kinds(NamedTuple, $type).$field)" for name in ("name", "take", "take_one") for field in ("type", "any_type") for type in ("NamedTuple", "Label")])
+    append!(calls, ["pick(Kinds(NamedTuple, Label).type)", "show_kind(Kinds(NamedTuple, Label).type)", "pick(Kinds(NamedTuple, Label).any_type)"])
+    append!(calls, ["ask_types($change($value))" for change in ("", "hide") for value in ("double", "Label(1)", "1", "(a = 1,)")])
+    append!(calls, ["$name($change(typeof(double)))" for name in ("own", "other") for change in ("", "hide")])
+    @test find_call_differences(FAMILY_METHODS, calls) == []
+end
+
 @testset "random methods with types as values" begin
     differences, counts = compare_random_selections(Xoshiro(1), 300; takes_types = true)
     @test differences == []

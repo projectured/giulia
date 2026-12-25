@@ -315,6 +315,7 @@ const TYPE_QUESTION_STRUCT = 7
 const TYPE_QUESTION_MUTABLE = 8
 const TYPE_QUESTION_VALUE = 9                # the type as a value of the type `Type`, which is `other`
 const TYPE_QUESTION_BITS = 10
+const TYPE_QUESTION_DATA_TYPE = 11          # the address of the type, whose type as a value must be `DataType`
 
 function write_type_question_call!(writer::LlvmWriter, node::Node)::String
     requires(asks_type(node.name))
@@ -379,11 +380,23 @@ end
 # A type that a question asks about, as the address of its description. The type in the text can be a union, which is no value elsewhere. A value of an open type, such
 # as `Type`, holds this address in a box.
 function write_side!(writer::LlvmWriter, asked::Node)
+    if is_named_type(asked)
+        return write_type_value!(writer, asked.name)
+    end
     value = write_value!(writer, asked)
     if is_type_of_types(asked.type)
         return value
     end
     return write_converted!(writer, value, asked.type, NAME_DATA_TYPE)
+end
+
+# A type in the text as a value. In a general code, a type parameter has the type `DataType`, so the run ends when it stands for a type such as `NamedTuple`.
+function write_named_type!(writer::LlvmWriter, node::Node)
+    address = write_type_value!(writer, node.name)
+    if !is_unknown_type(writer.checker.program.names, node.name)
+        return address
+    end
+    return add_value!(writer, ["inttoptr i64 ", write_type_answer!(writer, node, TYPE_QUESTION_DATA_TYPE, address, "null"), " to ptr"])
 end
 
 # The address of a description that only the run knows, as a value of the type `Type`. The run process makes its box, because the type of the value is `DataType` or `UnionAll`.
