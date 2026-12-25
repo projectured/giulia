@@ -1,6 +1,6 @@
 # Which functions `giulia build` puts into an executable: a method of an open call only when the program can make a value for it.
 
-load_helpers("NewServerUse")
+load_helpers("LanguageText", "NewServerUse")
 
 const VALUES = """
     struct Small
@@ -346,6 +346,31 @@ const SOURCES = [
         end
         """, "values = Any[arguments, 2]\n    println(name_kind(values[1]), length(arguments))", "texts0\n")]
 
+# The library has the pairs, the sets and the dictionaries. An open call selects their methods too. The methods of `name_kind` say which value came out.
+const LIBRARY = string(join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]), "\n"), """
+    @noinline function name_kind(value::Pair)::String
+        return "pair"
+    end
+
+    @noinline function name_kind(value::AbstractSet)::String
+        return "set"
+    end
+
+    @noinline function name_kind(value::Dict)::String
+        return "dictionary"
+    end
+    """)
+const LIBRARY_SOURCES = [
+    ("a pair of two open values", "values = Any[\"a\", 2]\n    pair = Any[values[1] => values[2], 2][1]\n    println(name_kind(pair), pair)", "pair\"a\" => 2\n"),
+    ("an entry of a dictionary", "counts = Dict{Any,Any}()\n    counts[Any[\"a\", 2][1]] = Small(1)\n    values = Any[counts, 2]\n    for entry in counts\n" *
+        "        push!(values, entry)\n        push!(values, entry.second)\n    end\n    println(name_kind(values[1]), name_kind(values[3]), name_kind(values[4]), length(values[1]), values[1][\"a\"])", "dictionarypairsmall1<1>\n"),
+    ("the keys and the values of an open dictionary", "counts = Dict{String,Small}()\n    items = Any[counts, 2]\n    items[1][\"a\"] = Small(3)\n    println(name_kind(keys(items[1])), keys(items[1]))\n" *
+        "    for value in values(counts)\n        push!(items, value)\n    end\n    println(name_kind(items[3]))", "set[\"a\"]\nsmall\n"),
+    ("the exception of a missing key", "values = Any[Dict{Any,Int}(), Small(4)]\n    try\n        println(values[1][values[2]])\n    catch exception\n" *
+        "        println(name_kind(exception.key), exception isa KeyError)\n    end", "smalltrue\n"),
+    ("a set", "keys = Set{Any}()\n    values = Any[keys, 2]\n    push!(values[1], Small(5))\n    println(name_kind(values[1]), Small(5) in values[1], 5 in values[1], values[1])\n" *
+        "    for key in keys\n        println(name_kind(key))\n    end", "settruefalseSet(Any[<5>])\nsmall\n")]
+
 const PARSE_NUMBER = """
 
     function parse_number(arguments::Vector{String})::Int
@@ -432,6 +457,28 @@ const ENDS = """
                         @test run_file(path) == (0, output, "")
                     end
                 end
+            end
+        end
+    end
+
+    @testset "an executable has the methods of the library for the values that its program makes" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                for (index, (name, body, output)) in enumerate(LIBRARY_SOURCES)
+                    @testset "$name" begin
+                        _, path = build_main(send, folder, "library-$index", make_program(LIBRARY, body))
+                        @test run_file(path) == (0, output, "")
+                    end
+                end
+                # The calls take values of each type, but the program makes no set and no dictionary.
+                body = "values = Any[[1], \"a\", 2]\n    push!(values[1], 2)\n    println(length(values[1])::Int, values[1] == values[2], values[1])"
+                without, path = build_main(send, folder, "without-library", make_program("", body))
+                @test run_file(path) == (0, "2false[1, 2]\n", "")
+                beside, path = build_main(send, folder, "beside-library", make_program(LIBRARY, body))
+                @test run_file(path) == (0, "2false[1, 2]\n", "")
+                # The count has the descriptions of the types that the lists of the methods name. A program with a dictionary has many functions more.
+                counts = [read_number_field(answer, "functions") for answer in (without, beside, first(build_main(send, folder, "with-dictionary", make_program(LIBRARY, "$body\n    println(Dict{String,Int}())"))))]
+                @test counts[2] <= counts[1] + 20 && counts[3] >= counts[2] + 40
             end
         end
     end
