@@ -1124,7 +1124,7 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - **The checks before the land, on 2026-12-25:** 46 near files with 8,368 checks, 300 random programs and 400 random edits without a difference, and a seed that stays equal in the second clone.
   - **An executable needs a rule for the own properties.** The branch `dictionaries` lets `giulia build` leave out each method that no value of the program can reach. After the merge, a file with an open use of an own property ended with
     signal 11, because the block `properties …` was not in it. `read_property_call!` in [ExecutableSlots.gl](../../server/ExecutableSlots.gl) keeps this block, and the code of an own method when the program can make a value of its struct.
-  - **The entry has four parts,** because one seed and one test run then serve all of them: the open properties, `dictionaries`, `union-as-a-value` and `closure-text-once`. Two of the merges needed a repair without a conflict in the text:
+  - **The entry first had four parts,** because one seed and one test run then serve all of them: the open properties, `dictionaries`, `union-as-a-value` and `closure-text-once`. Two of the merges needed a repair without a conflict in the text:
     - `Type` stands for `DataType`, `UnionAll` and `Union` in an executable, and `get_new_type` of [Machine.c](../../runtime/Machine.c) knows the three. No program reaches the second place today, because an own `setproperty!` can not have an argument
       such as `kind::Type{Int}`. A method for `Union` is in the tests.
     - The reader of Julia code in [JuliaReader.jl](../../test/JuliaReader.jl) takes `Union` alone as a type.
@@ -1132,6 +1132,14 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
     1.4 % more. Two rows of instructions are more than 2 % worse:
     - **A new name of a field with 1,000 open uses: 3.6 % more.** The search for the uses now looks for the structs whose own method hands the name on.
     - **The compiler as a file compiles its own source: 5.4 % more.** Its source is 1.6 % longer, and the run then has 10 searches of the collector in place of 9. The compiler of the fourth entry needs the same 16.46 G instructions for the new source.
+  - **The entry also has the repair of fault 126 and `first-check`,** the quick search for the callers of a function with an error. This search listed only the methods that an open call can select, and not the codes of an own method for one name.
+    The merge has no conflict there, and `list_selected_slots` in [ShowAnswer.gl](../../server/ShowAnswer.gl) now lists these codes too.
+  - **An error that only a code for one name has was lost at the edit.** Such an error comes from the type of one field, as in `hold(getfield(sheet, name))` when `hold` promises to change nothing and breaks that only for a `Vector{Int}`. The answer
+    had no error, and a test then ended with "a fault in the server: … the machine code has no function". There were two reasons:
+    - A code with the written type `::Any` has its calls in an answer of its own kind (`ASK_PROPERTY_BODY`), and the search for callers did not read this kind. `main` has this part of the fault, also for a known struct.
+    - An open use has the type `Any` without a question about the codes behind it, so nobody asked for their check. The server now asks for it at the edit, only in a program with an own `getproperty` or `setproperty!`.
+  - **Fault 128: `uses` lost each name that an own method with a type parameter hands on,** as `getproperty(barrier::T, name::Symbol) where {T<:Wrap}`. The check of such a method knows no types. Its general code does, and the search reads that now.
+  - **A known limit of the lists:** when a merge gives the names of two fields of a struct to each other, no name is lost, so the answer has no `open_uses`. An open use `x.size` then reads the other field, and its tests run again.
 
 ### What this step needs, and what needs it
 
