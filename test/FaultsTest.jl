@@ -11,7 +11,7 @@ end
     @testset "random faults of the reader" begin
         # A fault can make a loop without an end, and then `RequestTest` runs until its limit: 14 s need 350 G instructions, and `RequestTest` needs about 1 s.
         # So the limit is short. `WorkersTest` tests what a process says that reaches its limit.
-        answer, exit_code = run_faults("random", 6, "--seed", 7, "--limit", 8, "--in", "Reader", "--processes", 2, "--", "RequestTest")
+        answer, exit_code = run_faults("random", 6, "--seed", 12, "--limit", 8, "--in", "Reader", "--processes", 2, "--", "RequestTest")
         summary = match(r"^(\d+) different faults: (\d+) found, (\d+) missed, "m, answer)
         fault_count, found_count, missed_count = parse.(Int, summary.captures)
         @test fault_count == found_count + missed_count && 1 <= found_count && fault_count <= 6

@@ -1047,6 +1047,9 @@ const STOP_BODIES = [
     "item = values[1].missing[N]", "item = values[1].missing[end]", "values[1][N] = N", "values[1][end] = N", "values[1][V] = N", "[N, 2][V] = N",
     "numbers[end] = values[N]", "[N, 2][end] = values[1]", "[N, 2][end - [N, 1][end]] = values[1]", "[[N, 2]][end][end] = values[1]",
     "[V][end] = N", "[N, 2][end] = V", "[N, 2][end - V] = N", "[[N, 2][end], 2][end - V] = N", "[values[1], values[1]][end][end - N] = N",
+    # The values and the lists of a call, of an array and of a tuple with names come from left to right.
+    "items = [V, (N, 2)...]", "items = [N, (V, 2)...]", "items = Any[(N, 2)..., V]", "items = Int[N, [V]...]", "size = (; a = N, (b = V,)...)", "size = (; (a = V,)..., b = N)", "count = helper((V,)...)",
+    "count = helper([V]...)", "count = Slot(N, (V,)...).items", "count = helper((N,)...; size = V)", "count = helper(V; (size = N,)...)", "count = helper(N; (size = V,)...)", "count = (item -> item)((V,)...)",
     # The values of a `with` stand in pairs, and its function runs after them.
     "count = with(() -> DEPTH[], DEPTH => V)", "count = with(() -> DEPTH[], DEPTH => V, OTHER => N)", "count = with(() -> DEPTH[], DEPTH => N, OTHER => V)",
     "count = with(() -> DEPTH[], DEPTH => N, OTHER => values[1])", "count = with(() -> V, DEPTH => N)", "count = with(values[1], DEPTH => N)", "count = N + with(read_depth, DEPTH => V)",
@@ -1076,7 +1079,7 @@ const STOP_BODIES = [
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
-const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONTINUE, :NODE_DECLARES, :NODE_END, :NODE_FUNCTION_NAME, :NODE_KEEPS,
+const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONTINUE, :NODE_DECLARES, :NODE_END, :NODE_FUNCTION_NAME, :NODE_KEEPS, :NODE_LIST_ARRAY,
                             :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PROVIDES, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
                             :NODE_TYPED_ARRAY]
 const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_ASK, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_DROP, :NAME_END_TEXT, :NAME_FIX_ADDRESS, :NAME_FREE_ADDRESS, :NAME_GETINDEX,

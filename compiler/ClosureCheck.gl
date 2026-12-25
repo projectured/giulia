@@ -152,7 +152,7 @@ function find_closure_type!(checker::FunctionChecker, node::Node)
             push!(checker.closures, closure)
         end
         closure.slot = slot
-        closure.required_count = count_required_arguments(node)
+        closure.required_count = count_required_arguments(names, node)
         closure.layout = layout
         closure.result_type = node.children[2].name
         closure.is_open = true

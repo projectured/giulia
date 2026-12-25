@@ -165,7 +165,7 @@ end
     end
     for (name, values) in (("enumerate", "a"), ("zip", "a, b"))
         @test only(find_messages(in_method("for i in $name($values; c = 1)\n end"))) == "`c = 1`: `$name` takes no keyword"
-        @test "`a...`: this is not in the language" in find_messages(in_method("for i in $name(a...)\n end"))
+        @test only(find_messages(in_method("for i in $name(a...)\n end"))) |> contains("the call of `$name` with a list is not in the language yet; give it each value")
     end
 
     find_first_errors(text) = unique(last.(find_errors(ask_about(JOINED_STRUCTS * text))))

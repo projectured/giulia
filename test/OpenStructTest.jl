@@ -189,6 +189,32 @@ const CELL_KINDS = """
     @test find_call_differences(OPEN_STRUCTS * CELL_KINDS, ["string($call)" for call in calls]) == []
 end
 
+# `Type` and `Val` stand for other types too, so their type is `UnionAll`. In a text they are no values yet, and only a run gets them from the braces of a value.
+const HELD_TYPES = """
+    function ask_held(::Fixed{K}) where {K}
+        return string(hide(K), " ", K isa DataType, K isa UnionAll, K isa Type, " ", nameof(K), isabstracttype(K), isconcretetype(K), isstructtype(K), ismutabletype(K), isbitstype(K))
+    end
+    function compare_held(::Fixed{K}) where {K}
+        return string(K <: Type, Int <: K, K <: Any, K === Int, K === hide(K), typeof(hide(K)), " ", pick(K), " ", name(K), " ", Any[hide(K), 1])
+    end
+    function get_above(::Fixed{K}) where {K}
+        return supertype(K)
+    end
+    function strip_held(::Fixed{K}) where {K}
+        return get_type_without_braces(K) === K
+    end
+    """
+
+@testset "a type parameter that stands for `Type` or for `Val`" begin
+    calls = ["$call(hide(Fixed{$type}(1)))" for type in ("Type", "Val", "Any", "Int", "Label") for call in ("ask_held", "compare_held")]
+    append!(calls, ["$call(hide(Fixed{$type}(1)))" for type in ("Any", "Label") for call in ("get_above", "strip_held")])
+    @test find_call_differences(OPEN_STRUCTS * HELD_TYPES, ["string($call)" for call in calls]) == []
+    ends = ["get_above(hide(Fixed{Type}(1)))" => "`supertype` takes no Type, because the type above it in Julia is `Core.AnyType`, which is no value in the language",
+            "strip_held(hide(Fixed{Type}(1)))" => "`get_type_without_braces` takes no Type yet", "strip_held(hide(Fixed{Val}(1)))" => "`get_type_without_braces` takes no Val yet"]
+    text, runs = make_call_program(OPEN_STRUCTS * HELD_TYPES, ["string($call)" for (call, _) in ends])
+    @test [result.text for result in run_calls(compile_program(text), runs)] == [message for (_, message) in ends]
+end
+
 @testset "the text names a struct type without its type parameters where the language has no answer" begin
     refusals = ["return fieldnames(Box)" => "`fieldnames` takes no Box without a type for each type parameter yet",
                 "return hasfield(Cell, :count)" => "`hasfield` takes no Cell without a type for each type parameter yet",

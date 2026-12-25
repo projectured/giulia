@@ -34,7 +34,7 @@ static int64_t find_type_family(char **table, int64_t type) {
 static bool is_concrete_type(char **table, int64_t type) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     mark_type(table, type);
-    if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE) return false;
+    if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE || part->kind == VALUE_VAL) return false;
     if (part->kind != VALUE_TUPLE) return true;
     check_stack();
     for (int64_t index = 0; index < part->count; index++)
@@ -59,13 +59,14 @@ static int64_t find_supertype(char **table, int64_t type, int64_t any_type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
     const int64_t *supertypes = get_type_list(description);
-    const char *missing = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "a `DenseVector`" : part->kind == VALUE_POINTER ? "a `Ref`" : part->kind == VALUE_DATA_TYPE ? "`Type`" : NULL;
+    const char *missing = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "a `DenseVector`" : part->kind == VALUE_POINTER ? "a `Ref`" : part->kind == VALUE_DATA_TYPE ? "`Type`" :
+                          is_type_of_types(table, type) ? "`Core.AnyType`" : NULL;
     // An `IOContext` can change only in this language, and it is the only one of them with a type above it.
     if (part->kind == VALUE_MUTABLE_STRUCT && part->seed && supertypes[0]) missing = "`Base.AbstractPipe`";
     if (missing)
         stop_field(table, "`supertype` takes no %s, because the type above it in Julia is %s, which is no value in the language", name_type(table, type), missing);
     refuse_backtrace(table, type, "supertype");
-    if (description->kind == DESCRIPTION_UNION && !is_any_type(table, type)) stop_field(table, "`supertype` takes no union, as in Julia");
+    if (has_members(description)) stop_field(table, "`supertype` takes no union, as in Julia");
     // Two types that leave a type parameter open are the same in Julia only when their type parameters have the same names.
     if (is_type_of_many(table, type) && supertypes[0] && is_type_of_many(table, supertypes[1]))
         stop_field(table, "`supertype` takes no %s, because the type above it in Julia is %s with the type parameters of %s, which is no value in the language", name_type(table, type),
@@ -84,8 +85,8 @@ static int64_t find_type_without_braces(char **table, int64_t type, int64_t arra
     const JuliaPart *part = find_julia_part(description);
     if (part->kind == VALUE_ARRAY || is_open_array(table, type)) return (int64_t)table[array_type];
     refuse_backtrace(table, type, "get_type_without_braces");
-    if (description->kind == DESCRIPTION_UNION && !is_any_type(table, type)) stop_field(table, "`get_type_without_braces` takes no union, as in Julia");
-    if (part->kind == VALUE_POINTER || part->kind == VALUE_VAL || part->kind == VALUE_TUPLE || part->kind == VALUE_OPEN_TUPLE || description->kind == DESCRIPTION_REPEATED ||
+    if (has_members(description)) stop_field(table, "`get_type_without_braces` takes no union, as in Julia");
+    if (is_type_of_types(table, type) || part->kind == VALUE_POINTER || part->kind == VALUE_VAL || part->kind == VALUE_TUPLE || part->kind == VALUE_OPEN_TUPLE || description->kind == DESCRIPTION_REPEATED ||
         has_part_names(part))
         stop_field(table, "`get_type_without_braces` takes no %s yet", name_type(table, type));
     const int64_t family = find_type_family(table, type);
@@ -114,7 +115,7 @@ static int64_t find_type_name(char **table, int64_t type) {
     const JuliaPart *part = find_julia_part(description);
     if (part->kind == VALUE_FUNCTION) stop_field(table, "`nameof` takes no type of a function; write `nameof(f)` for the name of the function");
     refuse_backtrace(table, type, "nameof");
-    if (description->kind == DESCRIPTION_UNION && !is_any_type(table, type)) stop_field(table, "`nameof` takes no union, as in Julia");
+    if (has_members(description)) stop_field(table, "`nameof` takes no union, as in Julia");
     const char *name = part->kind == VALUE_ARRAY || is_open_array(table, type) ? "Array" : part->kind == VALUE_POINTER ? "Ptr" : has_part_names(part) ? "NamedTuple" :
                        part->kind == VALUE_TUPLE || part->kind == VALUE_OPEN_TUPLE || description->kind == DESCRIPTION_REPEATED ? "Tuple" : NULL;
     if (!name) {
@@ -147,7 +148,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     case TYPE_QUESTION_SUPERTYPE: return find_supertype(table, part->type, other_type);
     case TYPE_QUESTION_BELOW: return is_subtype(table, part->type, other_type);
     case TYPE_QUESTION_HOLDS: return can_hold_value(table, part->type, other);
-    case TYPE_QUESTION_ABSTRACT: return (description->kind == DESCRIPTION_ABSTRACT && !is_open_struct(part)) || is_any_type(table, part->type);
+    case TYPE_QUESTION_ABSTRACT: return (description->kind == DESCRIPTION_ABSTRACT && !is_open_struct(part)) || (description->kind == DESCRIPTION_UNION && !has_members(description));
     case TYPE_QUESTION_CONCRETE: return is_concrete_type(table, part->type);
     case TYPE_QUESTION_STRUCT:
         // The kinds up to that of a character are those of the primitive types and that of a text, which is a struct in Julia.
@@ -156,7 +157,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
     case TYPE_QUESTION_VALUE: return make_type_value(table, part->type, other_type);
     case TYPE_QUESTION_BITS:
         if (has_open_variable(table, part->type)) stop_field(table, "`isbitstype` takes no type of a closure that uses a variable of an open type, because Julia has another type for each value; ask the value with `isbits`");
-        return is_bits_type(table, part->type);
+        return part->kind != VALUE_VAL && is_bits_type(table, part->type);
     case TYPE_QUESTION_DATA_TYPE:
         check_type_value(table, part->type);
         return (int64_t)asked;

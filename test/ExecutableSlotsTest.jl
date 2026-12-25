@@ -108,6 +108,8 @@ const SOURCES = [
     ("a constructor", "", "print_kinds(Any[Small(1), Other(\"a\"), 2])", "small\nother\nanother\n"),
     ("a part of a tuple", "", "println(Any[(Small(1), \"a\"), 2][1])", "(<1>, \"a\")\n"),
     ("a part of a tuple with names", "", "println(Any[(a = Small(1),), 2][1])", "(a = <1>,)\n"),
+    ("the parts of a tuple with names that `map` makes", "", "values = Any[map(number -> Small(number), (a = 1, b = 2)), 2]\n    println(values[1])\n    println(name_kind(values[1][:b]))",
+     "(a = <1>, b = <2>)\nsmall\n"),
     ("a field and an element of a field", """
         struct Outer
             small::Small
@@ -588,6 +590,7 @@ const LIBRARY_SOURCES = [
         "    for value in values(counts)\n        push!(items, value)\n    end\n    println(name_kind(items[3]))", "set[\"a\"]\nsmall\n"),
     ("the exception of a missing key", "values = Any[Dict{Any,Int}(), Small(4)]\n    try\n        println(values[1][values[2]])\n    catch exception\n" *
         "        println(name_kind(exception.key), exception isa KeyError)\n    end", "smalltrue\n"),
+    ("the names of an open tuple", "values = Any[(a = Small(1),), :a, :b]\n    println(haskey(values[1], values[2]), haskey(values[1], values[3]), name_kind(values[1][values[2]]))", "truefalsesmall\n"),
     ("a set", "keys = Set{Any}()\n    values = Any[keys, 2]\n    push!(values[1], Small(5))\n    println(name_kind(values[1]), Small(5) in values[1], 5 in values[1], values[1])\n" *
         "    for key in keys\n        println(name_kind(key))\n    end", "settruefalseSet(Any[<5>])\nsmall\n")]
 

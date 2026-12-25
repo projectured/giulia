@@ -3153,6 +3153,12 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     - *The merge with the own lists and the ranges:* a value in braces has one word in the compiler and in the run process, for `Val{3}` and for the number of dimensions of `AbstractArray{T,1}`: `make_val_word` writes it and
       `is_part_value` tests it. An executable counts `Symbol`, `Int` and `Bool` as made when the program makes a `Val`, because a method with `::Val{K}` gets the value as `K`. In such a method, `getproperty(value, K::Symbol)`
       needs the `::Symbol`: the check of the method alone does not know what `K` is.
+    - *The merge with the lists in a call:* `f(items...)` takes a `Val` and a type as elements, and a `MethodError` of such a call names them as Julia does, such as `::Val{:dark}`. A list whose count only the run knows still
+      has no call of a method with a type parameter or with an argument for one type, and the compiler says so.
+    - *A type parameter that stands for `Type` or for `Val`* (fault 139) has the type `UnionAll` as a value. Before, `T isa DataType` gave `true`. `supertype(T)` and `get_type_without_braces(T)` end the run for `Type`, because the answer
+      of Julia is `Core.AnyType`, which the language does not have. `Type` as a value in a text still waits for the part after the JSON editor.
+    - *Two files that only GitHub runs* had an old text about `Val`: `TestProgramTest` expected that `hasmethod(f, Tuple{Val{:a}})` is refused, and the fixed text of `ReaderProgramTest` used the `K` of `Val{K}` as a type. Both have
+      the rule of step 4.3 now. A branch that changes the checker or the reader runs these two files before its land.
     - *Cost for the compiler* against step 4.3: 0.38 % more instructions for the fixed source, 0.00 % for its own source, and 0.04 % fewer for a round over its own source.
   - *After the JSON editor:* `Type` as a value, `K{Int}` with a variable, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
 - [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a

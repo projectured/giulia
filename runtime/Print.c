@@ -685,8 +685,8 @@ static void show_symbol(Printer *printer, const Text *symbol) {
     }
 }
 
-// `Val{:dark}()`, from the 8 bytes of a `Val`.
-static void show_val(Printer *printer, int64_t key) {
+// `Val{:dark}`, from the 8 bytes of a `Val`.
+static void put_val_type(Printer *printer, int64_t key) {
     put(printer, "Val{");
     if (get_val_kind(key) == VAL_SYMBOL) {
         show_symbol(printer, (const Text *)get_val_word(key));
@@ -696,7 +696,7 @@ static void show_val(Printer *printer, int64_t key) {
         char bytes[24];
         put_bytes(printer, bytes, snprintf(bytes, sizeof bytes, "%" PRId64, get_val_word(key)));
     }
-    put(printer, "}()");
+    put(printer, "}");
 }
 
 char *make_symbol_text(const Text *symbol, size_t *size) {
@@ -796,7 +796,10 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
     }
     case VALUE_SYMBOL: show_symbol(printer, (const Text *)read_address(value)); break;
     case VALUE_TEXT: show_text(printer, (const Text *)read_address(value)); break;
-    case VALUE_VAL: show_val(printer, *(const int64_t *)value); break;
+    case VALUE_VAL:
+        put_val_type(printer, *(const int64_t *)value);
+        put(printer, "()");
+        break;
     case VALUE_ARRAY: show_array(printer, type, (const Array *)read_address(value), typeinfo); break;
     case VALUE_STRUCT: show_struct(printer, type, value, value); break;
     case VALUE_MUTABLE_STRUCT: show_struct(printer, type, read_address(value), read_address(value)); break;
@@ -834,6 +837,7 @@ static char *write_type(char **table, const char *value, bool writes_marks) {
     Printer printer = {.table = table, .writes_marks = writes_marks};
     int64_t type = *(const int32_t *)(value - HEADER_SIZE);
     if (get_kind(&printer, type) == VALUE_OPEN_TUPLE) put_tuple_type(&printer, type, (const Tuple *)value);
+    else if (get_kind(&printer, type) == VALUE_VAL) put_val_type(&printer, *(const int64_t *)value);
     else put_name(&printer, type);
     put_bytes(&printer, "", 1);
     return printer.text;
