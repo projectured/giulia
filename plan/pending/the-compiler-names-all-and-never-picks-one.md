@@ -122,6 +122,11 @@ then the order of the names".
 
 - **Rejected:** the order of stock Julia. A run must then know the fields of each type when it writes a text. The difference stays in the list of `language.md`.
 
+**F. The cause of a fact is the first call in the text of the method that leads to it, and the first name in the alphabet where the text gives no order** (points 4 and 5 of section 3.4). The owner,
+2026-12-25: "yes, the first call in the text, otherwise the first name".
+
+- **Rejected:** all causes. Each cause is a way through many methods, so the list has no limit.
+
 All other choices are proposals of the assistant. The owner approved the proposals 1 to 6 with the plan on 2026-12-22.
 
 | | Proposal | Rejected |
@@ -209,8 +214,7 @@ giulia show main show_area
 
 ### 3.4 Five reasons that the rule does not fit
 
-At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here, and the owner decides. The proposals are those of the assistant. The points 1 to
-3 are decided (decisions C, D and E of section 2), and the points 4 and 5 are open.
+At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here. The plan stopped at them, and the owner decided about each one on 2026-12-25 (decisions C to F of section 2). The rest of each point is the text of the assistant.
 
 **1. The type that a type parameter gets (fault 89).** This is the worst one, because the run itself gives another value. Two computers can get different results from one program. A kept result of a
 test is then not the one that another store would get, and [GAR-RESULT-OF-JULIA](../../documentation/rule/architecture-invariants.md#gar-result-of-julia) does not hold.
@@ -316,14 +320,14 @@ in an error text of a run, and in each answer of the server.
 [architecture-decisions.md](../../documentation/design/architecture-decisions.md) says "The methods of a cycle have the order of their names, so the same program gives the same cause". This is not right:
 the names in the compiler are the long numbers.
 
-- *Proposal:* the lines of a function are an order of the program, so the cause is the first line of the method that leads to the effect. After the values are known, one more walk finds this
-  line for each method of the cycle.
+- **Decided (F):** the text of a function is an order of the program, so the cause is the first call in the text that leads to the effect. After the values are known, one more walk finds this call for
+  each method of the cycle. A way that comes back to the method before it reaches the effect does not count.
 - *Rejected:* a list of all causes. A cause is a way through many methods, and all ways together are a tree without a limit.
 
 **5. The cause of the depth of the calls.** `set_depths!` of `Bound.gl` keeps the first call with the largest depth. With two conditions, `calls maintains(List)` stands in 10 of 20 stores and
 `calls maintains(Stack)` in the other 10. The conditions of two types have no order in the program.
 
-- *Proposal:* the cause is the first call by its line. Where the lines give no order, the server takes the first name in the alphabet when it shows the way, as in proposal 6 of section 2.
+- **Decided (F):** the cause is the first call in the text. Where the text gives no order, the server takes the first name in the alphabet when it shows the way, as in proposal 6 of section 2.
 
 ## 4. The steps
 
@@ -335,7 +339,7 @@ the owner.
   the three examples of section 1, 500 random programs, and random programs in which methods with open types call each other without a written type.
   *Done when* the table of section 3.1 has each place that makes a difference, each with a small program that shows it, and the reason for the 4,409 and 4,428 errors of the
   converter is known. When a reason does not fit the rule of section 2, the step stops the plan.
-- [ ] **Step 2: each place names all.** Section 3. *Needs* step 1, and `open-types-proof` on `main`.
+- [ ] **Step 2: each place names all.** Section 3, with the decisions C to F for the places of section 3.4. *Needs* step 1. `open-types-proof` is on `main`.
   *Done when* the 20 stores of step 1 give equal answers for each text, each place of section 3.1 has a test that fails without its change, and the report of the converter has
   the same numbers with three seeds. The measures of section 5 are in this plan.
 - [ ] **Step 3: the guard.** The comparison of step 1 becomes the random comparison `numbers`, and the rule becomes the invariant `GAR-NO-ORDER-FROM-NUMBERS`: no answer depends on the order of
