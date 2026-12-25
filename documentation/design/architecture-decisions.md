@@ -2041,9 +2041,12 @@ assistant.
   after a store.
 - **Rejected:** a function of the compiler for each type that compares two of its values. Each type then needs one more slot, and its description
   the slot of the function.
-- **Cost:** a call of the run process for each `===` of two values of open types. A description has two numbers more, and two for each part.
+- **Two values of a struct with a field of an open type** need the run process only for these fields. The code compares the fields of exact types itself, and calls the same function
+  with the addresses of the two fields. So a struct such as `PaintKey(text::String, paint::Paint)` is a key of a set and of a dictionary.
+- **Cost:** a call of the run process for each `===` of two values of open types, and for each field of an open type. A description has two numbers more, and two for each part.
 - **Shown by:** `run_open_identity` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which compares each two of 21 values with `===` and
   gives the result of stock Julia. It found that a field of type `Any` must count as a pointer, not as a part.
+  [StructIdentityTest.jl](../../test/StructIdentityTest.jl) compares structs with such fields.
 
 ## 109. A method of a type is a method of its struct, and the default constructor is one of them
 
@@ -3660,7 +3663,7 @@ end
 - **`exact_types` is a fact for restrictions only.** No step of the method, and none of what it calls, has a cost that depends on a type that only the run knows: a call that
   selects its method ([decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)), a call of a value whose code the run finds
   ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)), a value that gets a box
-  ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)), a `===` of two values of open types, an `objectid` of a value whose type is open, a
+  ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)), a `===` of two values or of two fields of open types, an `objectid` of a value whose type is open, a
   `hasmethod` that asks the run, and a field that the run finds by its name ([decision 158](#158-a-run-gets-the-names-of-the-fields-beside-its-table)). The compiler sees each such step, so no `declares` has this word. An exception is in a box each time, so a throw is no such step. The same is true for
   a value that a `with` gives a scoped value of an exact type ([decision 159](#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set)). A value without
   data, such as one of a struct without fields, needs no box, and neither does a number of the text.

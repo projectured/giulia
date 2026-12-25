@@ -190,7 +190,7 @@ A run process that is compiled with `-DCHECK_MADE_TYPES` also builds each type o
 
 ### The other questions about a type
 
-`===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type. All tuples have one type number in such a place, so
+`===` with two values of open types asks the process too, and so does `===` of two structs for each field of an open type: `is_same_value` compares the two values by the description of their type. All tuples have one type number in such a place, so
 the process reads the types of the parts in the tuple itself (`Tuple` and `find_next_part` in [Runtime.h](../../../runtime/Runtime.h)). `===`, `objectid`, the print and the search use this one walk over the parts.
 All tuples with names have another number, and the first part of each one is a symbol with its names, so this walk compares the names too.
 
