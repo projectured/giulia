@@ -826,7 +826,7 @@ function finish_update!(parser::Parser, start::Token, sign::Int, place::Node, va
     operator = get_number!(parser.names, get_text_part(get_text(parser.names, sign), 1, ncodeunits(get_text(parser.names, sign)) - 1))
     if get_rank(operator) < RANK_SUM
         return finish_other(parser, start, NOT_IN_LANGUAGE)
-    elseif place.kind == NODE_OTHER
+    elseif place.kind == NODE_OTHER || has_kind(place.children, NODE_OTHER)
         return finish_node(parser, start, NODE_ASSIGNMENT, 0, [place, value])
     elseif place.kind != NODE_NAME && place.kind != NODE_FIELD && place.kind != NODE_INDEX && place.kind != NODE_EMPTY_ARRAY
         return finish_other(parser, start, PLACE_FORM)
@@ -849,10 +849,10 @@ function finish_update!(parser::Parser, start::Token, sign::Int, place::Node, va
     return finish_node(parser, start, NODE_ASSIGNMENT, 0, [place, operation])
 end
 
-# The first use of a value that a short form uses two times, but that runs one time. A name and a literal stand two times in the tree. Each other value goes into a
-# variable that no text can name.
+# The first use of a value that a short form uses two times, but that runs one time. A name, a type and a literal stand two times in the tree. Each other value goes
+# into a variable that no text can name.
 function keep_value!(parser::Parser, value::Node)
-    if value.kind == NODE_NAME || is_literal(value)
+    if value.kind == NODE_NAME || value.kind == NODE_PARAMETERS || is_literal(value)
         return value
     end
     parser.kept_count = parser.kept_count + 1
@@ -863,11 +863,18 @@ end
 
 # The second use of a value, after the first one of `keep_value!`.
 function get_kept_value(first_use::Node)
-    node = first_use
     if first_use.kind == NODE_ASSIGNMENT
-        node = first_use.children[1]
+        return copy_parsed_node(first_use.children[1])
     end
-    return Node(node.kind, node.name, Node[], node.first, node.last, node.line, 0, 0, 0)
+    return copy_parsed_node(first_use)
+end
+
+function copy_parsed_node(node::Node)::Node
+    children = Node[]
+    for child in node.children
+        push!(children, copy_parsed_node(child))
+    end
+    return Node(node.kind, node.name, children, node.first, node.last, node.line, 0, 0, 0)
 end
 
 # An operation whose operators have at least the rank `lowest`.
@@ -913,7 +920,7 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
         elseif token.kind == TOKEN_DOTTED_SIGN || token.name == NAME_SUPERTYPE_SIGN || rank == RANK_ARROW
             left = finish_other(parser, start, NOT_IN_LANGUAGE)
         elseif rank == RANK_COMPARISON && is_comparison
-            left = finish_other(parser, start, "compare two values at a time")
+            left = append_comparison!(parser, left, token.name, right)
         elseif token.name == NAME_COLON && is_range
             # `first:step:last` is one range, and a `:` after it starts another one.
             left = finish_node(parser, start, NODE_CALL, NAME_COLON, [left.children[1], left.children[2], right])
@@ -923,6 +930,21 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
         is_comparison = rank == RANK_COMPARISON
         is_range = token.name == NAME_COLON && length(left.children) == 2
     end
+end
+
+# A chain of comparisons and one more. The tree of `low <= x < high` is that of `low <= x && x < high`.
+function append_comparison!(parser::Parser, chain::Node, operator::Int, value::Node)::Node
+    if is_chain(chain)
+        chain.children[2] = append_comparison!(parser, chain.children[2], operator, value)
+        chain.last = value.last
+        return chain
+    elseif chain.kind == NODE_OTHER || chain.children[2].kind == NODE_OTHER
+        return chain
+    end
+    first_use = keep_value!(parser, chain.children[2])
+    chain.children[2] = first_use
+    next = Node(NODE_CALL, operator, [get_kept_value(first_use), value], first_use.first, value.last, first_use.line, 0, 0, 0)
+    return Node(NODE_CALL, NAME_AND, [chain, next], chain.first, value.last, chain.line, 0, 0, 0)
 end
 
 # Whether the space before an operator ends a value in `[…]`. Julia reads `[a -b]` as two values, but `{T <:Item}` as one.

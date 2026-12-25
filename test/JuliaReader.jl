@@ -48,9 +48,24 @@ write_long_forms(definition) = (KEPT_COUNT[] = 0; write_long_form(definition))
 
 write_long_form(value) = value
 
+"The comparisons of a chain such as `a < b < c`, as `a < b && b < c`. The values get their numbers in the order of the compiler."
+function write_long_chain(args)
+    compare(operator, left, right) = operator in (:<:, :>:) ? Expr(operator, left, right) : Expr(:call, operator, left, right)
+    left, middle = write_long_form(args[1]), write_long_form(args[3])
+    comparisons = []
+    for index in 4:2:length(args)
+        right = write_long_form(args[index+1])
+        first_use = keep_value(middle)
+        push!(comparisons, compare(args[index-2], left, first_use))
+        left, middle = get_kept_value(first_use), right
+    end
+    return foldr((first, rest) -> Expr(:&&, first, rest), [comparisons; compare(args[end-1], left, middle)])
+end
+
 function write_long_form(expression::Expr)
     (; head, args) = expression
     # In a call or a tuple, `x = 1` gives a name to a value, and `x += 1` does not.
+    head === :comparison && return write_long_chain(args)
     parts = head in (:call, :tuple, :parameters) ? map(part -> Meta.isexpr(part, keys(UPDATES)) ? part : write_long_form(part), args) : map(write_long_form, args)
     haskey(UPDATES, head) || return Expr(head, parts...)
     place, value = parts
@@ -60,9 +75,9 @@ function write_long_form(expression::Expr)
     return Expr(:(=), new_place, Expr(:call, UPDATES[head], old_value, value))
 end
 
-"The first use of a value that runs one time: the value, or the assignment of the value to a variable that no text can name."
+"The first use of a value that runs one time: a name, a type or a literal, or the assignment of the value to a variable that no text can name."
 function keep_value(value)
-    (value isa Symbol && !(value in (:end, :begin)) || is_literal(value) || value isa QuoteNode) && return value
+    (value isa Symbol && !(value in (:end, :begin)) || is_literal(value) || value isa QuoteNode || Meta.isexpr(value, :curly)) && return value
     return Expr(:(=), Symbol("kept ", KEPT_COUNT[] += 1), value)
 end
 

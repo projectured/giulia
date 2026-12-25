@@ -7,7 +7,8 @@ const NOTE_LAST = 3                          # the comment in the last lines of 
 const NOTE_DIGITS = 4                        # an integer that is not written in the usual way, such as `1_000`
 const NOTE_TEXT = 5                          # a text in `"""…"""`, or a text or a character with a letter by its number, such as `"\x41"`, with its
                                              # quotes (`get_written_text`)
-const NOTE_FORM = 6                          # the short form of a construct, by its sign: `=` for a method without `function` and `end`, and for an update such as `x += 1`
+const NOTE_FORM = 6                          # the short form of a construct, by its sign: `=` for a method without `function` and `end`, and for an update such as `x += 1`;
+                                             # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`
 
 struct Note
     node::Int
@@ -60,6 +61,8 @@ function read_spellings!(reader::NoteReader, node::Node)
         push!(reader.notes, Note(node.number, NOTE_FORM, "="))
     elseif is_update(node)
         push!(reader.notes, Note(node.number, NOTE_FORM, "="))
+    elseif is_chain(node)
+        push!(reader.notes, Note(node.number, NOTE_FORM, "<"))
     end
     for child in node.children
         read_spellings!(reader, child)
@@ -74,6 +77,23 @@ function is_update(node::Node)
     place = node.children[1]
     old_value = node.children[2].children[1]
     return old_value.first == place.first && old_value.last == place.last
+end
+
+# Whether an `&&` stands for a chain of comparisons such as `low <= x < high`. The value in the middle then has the same letters of the text in both comparisons.
+function is_chain(node::Node)
+    if node.kind != NODE_CALL || node.name != NAME_AND || length(node.children) != 2 || !is_comparison_of_two(node.children[1])
+        return false
+    end
+    next = node.children[2]
+    if next.kind == NODE_CALL && next.name == NAME_AND && length(next.children) == 2
+        next = next.children[1]
+    end
+    value = node.children[1].children[2]
+    return is_comparison_of_two(next) && next.children[1].first == value.first && next.children[1].last == value.last
+end
+
+function is_comparison_of_two(node::Node)
+    return node.kind == NODE_CALL && get_rank(node.name) == RANK_COMPARISON && length(node.children) == 2
 end
 
 # Whether a letter by its number, such as `\x41`, is in the quotes from `first` to `last`.

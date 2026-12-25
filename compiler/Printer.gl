@@ -49,7 +49,45 @@ end
 
 function print_definition_tree!(printer::Printer, tree::Node)
     printer.has_lines = has_closure(tree) || has_note(printer, NOTE_TEXT)
-    print_statement!(printer, tree)
+    written_tree = tree
+    if has_note(printer, NOTE_FORM)
+        written_tree = make_written_tree(printer, tree)
+    end
+    print_statement!(printer, written_tree)
+end
+
+# A chain of comparisons such as `low <= x < high` in a tree that the printer writes: `name` is the first operator, and the children are the first value and a
+# `NODE_CHAIN_PART` for each operator with the value behind it.
+const NODE_CHAIN = 1001
+const NODE_CHAIN_PART = 1002
+
+# A tree with one node for each chain, and with each value that runs one time in the place where the text has it.
+function make_written_tree(printer::Printer, node::Node)::Node
+    if node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME && starts_with(get_text(printer.names, node.children[1].name), KEPT_NAME_START)
+        return make_written_tree(printer, node.children[2])
+    end
+    children = Node[]
+    is_in_chain = node.kind == NODE_CALL && node.name == NAME_AND && find_note(printer, node, NOTE_FORM) == "<"
+    if !is_in_chain
+        for child in node.children
+            push!(children, make_written_tree(printer, child))
+        end
+        return Node(node.kind, node.name, children, node.first, node.last, node.line, node.number, node.type, node.target)
+    end
+    push!(children, make_written_tree(printer, node.children[1].children[1]))
+    rest = node
+    while is_in_chain
+        push!(children, make_chain_part(printer, rest.children[1]))
+        rest = rest.children[2]
+        is_in_chain = rest.name == NAME_AND
+    end
+    push!(children, make_chain_part(printer, rest))
+    return Node(NODE_CHAIN, node.children[1].name, children, node.first, node.last, node.line, node.number, 0, 0)
+end
+
+function make_chain_part(printer::Printer, comparison::Node)
+    value = make_written_tree(printer, comparison.children[2])
+    return Node(NODE_CHAIN_PART, comparison.name, [value], comparison.first, comparison.last, comparison.line, comparison.number, 0, 0)
 end
 
 # The text of a note, or "" when the node has none of this kind.
@@ -401,24 +439,10 @@ end
 # Print `total += value` from the operation `total + value`. The old value has each part of the place as the text has it.
 function print_update!(printer::Printer, operation::Node, rest::Int)
     sign = combine_texts([get_text(printer.names, get_function_sign(operation.name)), "="])
-    place = operation.children[1]
-    parts = Node[]
-    for part in place.children
-        push!(parts, get_written_value(printer.names, part))
-    end
-    written_place = Node(place.kind, place.name, parts, place.first, place.last, place.line, place.number, place.type, place.target)
-    print_value!(printer, written_place, false, count_letters(sign) + 1)
+    print_value!(printer, operation.children[1], false, count_letters(sign) + 1)
     print!(printer, " ")
     print!(printer, sign)
     print_value_after_sign!(printer, operation.children[2], rest)
-end
-
-# The value that the text has at the first use of a value. A value that runs one time, but that the tree uses two times, is in a variable there.
-function get_written_value(names::TextTable, node::Node)
-    if node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME && starts_with(get_text(names, node.children[1].name), KEPT_NAME_START)
-        return node.children[2]
-    end
-    return node
 end
 
 # Print ` = value`. A value that does not fit starts a new line.
@@ -929,6 +953,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_c_call!(printer, node, rest)
     elseif node.kind == NODE_CALL
         print_call!(printer, node, rest)
+    elseif node.kind == NODE_CHAIN
+        print_chain!(printer, node, rest)
     elseif node.kind == NODE_INVOKE
         parts = [make_node(NODE_NAME, node.children[1].name, Node[]), node.children[2]]
         for value in node.children[1].children
@@ -1184,6 +1210,26 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     print_next_value!(printer, right, needs_parentheses(node, right, false), rest, " ", column)
 end
 
+# Print a chain of comparisons, as `low <= x < high`.
+function print_chain!(printer::Printer, node::Node, rest::Int)
+    column = get_next_column(printer)
+    value = node.children[1]
+    for index in 2:length(node.children)
+        part = node.children[index]
+        operator = get_text(printer.names, part.name)
+        width = 1 + count_letters(operator)
+        if index == 2
+            print_value!(printer, value, needs_left_parentheses(printer, node, value), width)
+        else
+            print_next_value!(printer, value, needs_parentheses(node, value, false), width, " ", column)
+        end
+        print!(printer, " ")
+        print!(printer, operator)
+        value = part.children[1]
+    end
+    print_next_value!(printer, value, needs_parentheses(node, value, false), rest, " ", column)
+end
+
 # Print the parts of a tuple, or the types of a `ccall`, in parentheses. One part has a `,` after it.
 function print_type_list!(printer::Printer, types::Vector{Node}, rest::Int)
     print!(printer, "(")
@@ -1372,9 +1418,11 @@ function find_escape_letter(byte::Int)
     return 0
 end
 
-# Whether a node has an operator between two values, or a `-` before one. A call of `div` or `rem` has its sign only between two values.
+# Whether a node has an operator between two values, or a `-` before one. A chain has the rank of its first operator. A call of `div` or `rem` has its sign only between two values.
 function is_operation(node::Node)
-    if node.kind != NODE_CALL || get_rank(node.name) == 0 || is_test_call(node)
+    if node.kind == NODE_CHAIN
+        return true
+    elseif node.kind != NODE_CALL || get_rank(node.name) == 0 || is_test_call(node)
         return false
     end
     return get_function_sign(node.name) == node.name || length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD
