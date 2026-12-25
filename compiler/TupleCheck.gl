@@ -93,10 +93,7 @@ end
 
 # The layout of a tuple type from those of its parts.
 function get_tuple_layout!(checker::FunctionChecker, type::Int)::Layout
-    names = checker.program.names
-    layout = make_layout(false)
-    layout.field_names = list_layout_names(names, type)
-    layout.field_types = get_part_types(names, type)
+    layout = make_tuple_fields(checker.program.names, type)
     add_checked_types!(checker, layout)
     return layout
 end
@@ -188,6 +185,10 @@ function find_loop_type!(checker::FunctionChecker, values::Node, type::Int)
         return NAME_SYMBOL
     elseif type != 0 && is_open_tuple_type(names, type)
         return find_chosen_type(checker, list_tuple_types(names, type))
+    elseif type != 0 && is_array_type(names, type)
+        return find_item_type(names, type)
+    elseif gives_open_elements(checker.program, type)
+        return find_open_element_type(checker.program, type)
     elseif type == 0 || !is_tuple_type(names, type)
         return find_element_of_type!(checker, values, type, "`for`", true)
     end
@@ -197,6 +198,34 @@ function find_loop_type!(checker::FunctionChecker, values::Node, type::Int)
         return 0
     end
     return find_chosen_type(checker, parts)
+end
+
+# Whether only the run knows which elements a value of a type gives one after the other, in a loop or in `a, b = value`.
+function gives_open_elements(program::Program, type::Int)
+    return type != 0 && is_open_type(program, type) && find_open_element_type(program, type) != 0
+end
+
+# The type of the elements of a value of an open type, or 0 when no value of the type gives elements. An array and a tuple give their parts, a text gives its characters, and a
+# number and a character give themselves, as in Julia.
+function find_open_element_type(program::Program, type::Int)
+    names = program.names
+    types = Int[]
+    for member in get_member_types(names, type)
+        if is_array_type(names, member)
+            push!(types, find_item_type(names, member))
+        elseif holds_tuples(names, member)
+            if length(list_tuple_types(names, member)) > 0
+                push!(types, find_common_type(list_tuple_types(names, member)))
+            end
+        elseif member == NAME_STRING
+            push!(types, NAME_CHAR)
+        elseif member == NAME_CHAR || is_real_type(member)
+            push!(types, member)
+        elseif is_open_type(program, member) && !is_own_type(names, member) && member != NAME_FUNCTION_TYPE
+            return NAME_ANY
+        end
+    end
+    return find_widest_type(program, types)
 end
 
 # ---------------------------------------------------------------------------------------------------------------- a value that is taken apart
@@ -222,9 +251,10 @@ function find_taken_types!(checker::FunctionChecker, node::Node, user::String, t
         for index in 1:count
             push!(types, get_part_type_at(parts, index))
         end
-    elseif type != 0 && is_open_type(program, type)
-        add_check_error!(checker, node, combine_texts(["only a tuple or an array gives its parts, ", user, " gives ", get_text(names, type),
-            "; test it with `isa` first"]))
+    elseif gives_open_elements(program, type)
+        for index in 1:count
+            push!(types, find_open_element_type(program, type))
+        end
     elseif type != 0
         add_check_error!(checker, node, combine_texts(["only a tuple or an array gives its parts, ", user, " gives ", get_text(names, type)]))
     end
@@ -341,16 +371,6 @@ function make_part_statement(names::TextTable, argument::Node, place::Int)
     return make_node(NODE_ASSIGNMENT, 0, [argument.children[3], value])
 end
 
-# The type of an argument of a closure. One whose parts get names has a type with parts.
-function find_argument_type!(checker::FunctionChecker, argument::Node)
-    type = find_type!(checker, argument.children[1].name, argument)
-    if has_part_names(argument) && type != 0 && is_open_type(checker.program, type) && !is_open_tuple_type(checker.program.names, type)
-        add_check_error!(checker, argument, "an argument in parentheses needs the type of a tuple or of an array, as in `((a, b)::Tuple{Int,Int}, c) -> a + b`")
-        return 0
-    end
-    return type
-end
-
 # -------------------------------------------------------------------------------------------------------- the types that only the run knows
 
 # Whether one of the types can have a value that is a tuple whose types only the run knows. An abstract type of a program has no tuple below it.
@@ -445,21 +465,19 @@ function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     end
     written = list_written_places(names, call)
     for method in find_possible_methods(program, call)
-        method_types = get_method_types(program, get_positional_slot(names, method))
+        method = get_positional_slot(names, method)
+        method_types = get_method_types(program, method)
         for place in 1:length(types)
-            if names_tuple(names, types[place]) && !is_open_type(program, types[place]) && !is_exact_type(program, types[place]) &&
-               needs_tuple_type(program, get_positional_slot(names, method), place)
-                add_check_error!(checker, node, combine_texts(["the selection of ", get_text(names, get_shown_method(names, get_positional_slot(names, method))), " for a value of the type ",
+            needs_type = names_tuple(names, types[place]) && !is_open_type(program, types[place]) && !is_exact_type(program, types[place]) && needs_tuple_type(program, method, place)
+            needs_test = !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
+            if needs_type || needs_test && has_slot_mark(names, [method_types[place]])
+                add_check_error!(checker, node, combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ",
                     get_text(names, types[place]), NOT_IN_RUN_YET]))
                 return false
-            elseif !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
-                if length(ask_signature(program, get_positional_slot(names, method)).parameters) > 0 && add_form_error!(checker, node, call)
-                    return false
-                end
+            elseif needs_test
                 add_check_error!(checker, node, combine_texts(["only the run knows whether ", get_text(names, get_positional_slot(names, get_shown_call(names, call))),
-                    " fits ", get_text(names, get_shown_method(names, get_positional_slot(names, method))),
-                    ", and a call selects no method by the types in a tuple yet; test value ", make_number_text(place), " with `isa ",
-                    get_text(names, method_types[place]), "` first"]))
+                    " fits ", get_text(names, get_shown_method(names, method)), ", and a call selects no method by the types in a tuple yet; test value ", make_number_text(place),
+                    " with `isa ", get_text(names, method_types[place]), "` first"]))
                 return false
             end
         end

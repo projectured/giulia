@@ -1,6 +1,6 @@
 # The methods with type parameters in both servers: what an answer says about them, the warnings about a call that stops the run, and the errors.
 
-load_helpers("Example", "NamedProgram", "NewServerUse", "ServerUse")
+load_helpers("Example", "HistoryComparison", "NamedProgram", "NewServerUse", "ServerUse")
 
 const LARGEST_PROGRAM = """
     struct Label
@@ -294,6 +294,129 @@ end
     end
 end
 
+@testset "the facts of a struct with type parameters name each condition and the exact codes that can break it" begin
+    text = """
+        struct Box{T}
+            items::Vector{T}
+            count::Int
+        end
+        maintains(Box, box -> box.count <= length(box.items))
+        struct Pile{T}
+            items::Vector{T}
+        end
+        maintains(Pile{Int}, pile -> length(pile.items) < 9)
+        maintains(Pile{String}, pile -> length(pile.items) < 5)
+        function add!(box::Box{T}, item::T) where {T}
+            push!(box.items, item)
+            return box
+        end
+        function grow!(pile::Pile{T}, item::T) where {T}
+            push!(pile.items, item)
+            return nothing
+        end
+        function use()
+            add!(Box([1], 0), 2)
+            add!(Box(["a"], 0), "b")
+            grow!(Pile([1]), 2)
+            grow!(Pile(["a"]), "b")
+            grow!(Pile([1.5]), 2.5)
+            return 1
+        end
+        """
+    with_new_server(mktempdir()) do send
+        send("set", "main"; input = text)
+        ask(arguments...) = last(send(first(arguments), "main", Base.tail(arguments)...))
+        step(method, type, name) = "{\"method\": \"$method where {$type}\", \"line\": 2, \"step\": \"`push!` changes an array of $name\"}"
+        make(line, name) = "{\"method\": \"use()\", \"line\": $line, \"step\": \"makes a value of the type $name\"}"
+        condition(slot, steps...) = "{\"condition\": \"$slot\", \"can_break\": [$(join(steps, ", "))]}"
+        add, grow = "add!(Box{#1}, #1)", "grow!(Pile{#1}, #1)"
+        @test contains(ask("explain", "Box", "--facts"), "\"conditions\": [" * condition("maintains(Box)", step(add, "Int", "Box"), step(add, "String", "Box"), make(2, "Box"), make(3, "Box")) * "]")
+        numbers = condition("maintains(Pile{Int})", step(grow, "Int", "Pile{Int}"), make(4, "Pile{Int}"))
+        texts = condition("maintains(Pile{String})", step(grow, "String", "Pile{String}"), make(5, "Pile{String}"))
+        @test contains(ask("explain", "Pile", "--facts"), "\"conditions\": [$numbers, $texts]")
+        @test contains(ask("show", "maintains(Pile{Int})"), "\"text\": \"maintains(Pile{Int}, pile -> length(pile.items) < 9)\"")
+        @test contains(ask("uses", "maintains(Box)"), "{\"slot\": \"$add\", \"lines\": [\"push!(box.items, item)\"]}")
+    end
+end
+
+# The compiler gives the condition of `Row` the type parameters of the struct, and their limits name `Row` again. The run selects the method in `use`, whose general code has an
+# error, so the checker knows this code only as the one that blocks the call, also when the caller has an error of its own.
+@testset "the uses of a struct whose limit names it, and of a method that the run selects" begin
+    text = """
+        struct Row{T<:Row}
+            items::Vector{T}
+        end
+        maintains(Row, row -> length(row.items) < 9)
+        function draw(value::Int)
+            return 1
+        end
+        function draw(value::T) where {T}
+            return missing_value
+        end
+        function use(value)
+            return draw(value)
+        end
+        function use_wrong(value)
+            size = missing_size
+            return draw(value)
+        end
+        """
+    with_new_server(mktempdir()) do send
+        send("set", "main"; input = text)
+        ask(arguments...) = last(send(first(arguments), "main", Base.tail(arguments)...))
+        @test contains(ask("uses", "Row"), "{\"slot\": \"maintains(Row)\", \"lines\": [\"maintains(Row, row -> length(row.items) < 9)\"]}")
+        @test contains(ask("show", "draw(Any)"), "\"callers\": [\"use(Any)\", \"use_wrong(Any)\"]")
+        @test all(contains(ask("uses", "draw(Any)"), "{\"slot\": \"$slot\", \"lines\": [\"return draw(value)\"]}") for slot in ("use(Any)", "use_wrong(Any)"))
+    end
+end
+
+# The type `Box{Float64}` stands in no text of the program. The run of a test and that of a profile make it.
+@testset "a run that can not make a type says so, and changes nothing" begin
+    text = """
+        struct Box{T}
+            value::T
+        end
+        mutable struct Counter
+            count::Int
+        end
+        function wrap(value::T) where {T}
+            return Box{T}(value)
+        end
+        function count_wraps(value, counter::Counter)
+            counter.count = counter.count + 1
+            wrap(value)
+            return counter.count
+        end
+        function get_limit()
+            return 1
+        end
+        function find_value()::Any
+            return 2.5
+        end
+        function test_count()
+            return count_wraps(find_value(), Counter(0)) == get_limit()
+        end
+        """
+    with_new_server(mktempdir()) do send
+        ask(arguments...; options...) = last(send(first(arguments), "main", Base.tail(arguments)...; options...))
+        ask("set"; input = text)
+        @test contains(ask("test", "--again"), "\"passed\": 1,")
+        @test contains(ask("profile", "test_count", "--time", "1"), "\"function\": \"test_count()\"")
+        ask("set"; input = "function get_limit()\n    return 2\nend")
+        @test contains(ask("test", "--again"), "\"outcome\": \"failed\"")
+        answer = ask("explain", "test_count")
+        @test contains(answer, "\"note\": \"the run for the explanation stopped before the end of the test, because the test makes a type that no text of the program names\"")
+        @test contains(answer, "\"reason\": \"a type that no text of the program names, in a run for an explanation, is not in the language yet\"")
+        ask("start", "worker")
+        evaluate(code) = last(send("evaluate", "worker", code))
+        evaluate("counter = Counter(0)")
+        @test contains(evaluate("count_wraps(find_value(), counter)"), "\"reason\": \"a type that no text of the program names, in a run whose program can change, is not in the language yet\"")
+        @test contains(evaluate("counter.count"), "\"value\": \"0\"")
+        # The text of this request names the type.
+        @test contains(evaluate("wrap(2.5)"), "\"value\": \"Box{Float64}(2.5)\"")
+    end
+end
+
 @testset "a method with type parameters that calls itself in both servers" begin
     with_both_servers() do ask
         answer = ask("set"; input = """
@@ -423,6 +546,23 @@ end
             @test (caller, count("walk(Any) calls itself", answer), contains(answer, message)) == (caller, 1, true)
             @test (caller, contains(ask("explain", "test_walk()"), "test_walk() can not run, because walk(Any) where {Box{Int}} has an error")) == (caller, true)
         end
+        # The circle goes through a call that selects its method when the program runs. `climb(value)` calls itself with a larger type each time.
+        answer = ask("set"; input = """
+            function descend(value::Any)
+                return climb(1)
+            end
+            function climb(value::T) where {T}
+                if value isa Nothing
+                    descend(open_value(value))
+                end
+                return climb(Box(value))
+            end
+            """)
+        @test contains(answer, "{\"slot\": \"descend(Any)\", \"line\": 2, \"message\": \"descend(Any) calls itself through climb(Any), and none of them has a written result type\"}")
+        @test contains(ask("show", "climb"), "\"blocked_by\": \"descend(Any)\"")
+        # The edit takes the type parameter away, and the program before has a call of `climb` with 6 types inside each other.
+        @test !contains(ask("set"; input = "function climb(value)\n    return 1\nend\n"), "\"error\":")
+        @test contains(ask("show", "climb"), "\"errors\": [], \"blocked_by\": null")
     end
 end
 
@@ -452,6 +592,235 @@ end
         @test ask("explain", "test_measure()") == "{\"error\": \"test_measure() can not run, because keeps measure has an error\"}\n"
         ask("set"; input = "keeps(measure, reads_only)")
         @test contains(ask("test"), "\"passed\": 1, \"problems\": []")
+    end
+end
+
+# The text knows the struct of `holder.size` for `holder::Holder{T}`, so the use has the number of the field. In a general code, the run finds the struct of the value.
+@testset "a general code reads the fields of a struct with type parameters" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            mutable struct Holder{T}
+                items::Vector{T}
+                size::Int
+                next::Union{Nothing,Holder{T}}
+            end
+            abstract type Thing end
+            mutable struct Node <: Thing
+                value::Int
+            end
+            function count_items(holder::Holder{T}, key::S)::Int where {T, S}
+                return holder.size
+            end
+            function count_items(holder::Holder{T})::Int where {T}
+                return length(holder.items)
+            end
+            function count_all(holder::Holder{T}, key::S)::Int where {T,S}
+                next = holder.next
+                if next === nothing
+                    return holder.size
+                end
+                return holder.size + next.size + count_all(next, key)
+            end
+            function add_item(holder::Holder{T}, key::S)::Int where {T,S}
+                holder.size = holder.size + 1
+                holder.size = holder.size + 1
+                return holder.size
+            end
+            function use_names(holder::Holder{T}, key::S)::Int where {T,S}
+                setfield!(holder, :size, getfield(holder, :size) + 1)
+                if isdefined(holder, :next)
+                    return getfield(holder, :size)
+                end
+                return 0
+            end
+            function use_closure(holder::Holder{T}, key::S)::Int where {T,S}
+                read_size = () -> holder.size
+                add_size = (count::Int) -> holder.size + count
+                return read_size() + add_size(1)
+            end
+            function hide(value)::Any
+                return value
+            end
+            function make_holder()
+                return Holder{Int}([1, 2], 2, Holder{Int}([3], 1, nothing))
+            end
+            function count_for(holder::Holder{Int}, thing::Thing)::Int
+                return count_items(holder, thing)
+            end
+            function test_struct()
+                return count_for(make_holder(), Node(1)) == 2
+            end
+            function test_length()
+                return count_items(hide(make_holder())) == 2
+            end
+            function test_all()
+                return count_all(hide(make_holder()), hide(1)) == 4
+            end
+            function test_write()
+                holder = make_holder()
+                return add_item(hide(holder), hide("a")) == 4 && holder.size == 4
+            end
+            function test_names()
+                holder = make_holder()
+                return use_names(hide(holder), hide("a")) == 3 && holder.size == 3
+            end
+            function test_closure()
+                return use_closure(hide(make_holder()), hide(1)) == 5
+            end
+            """)
+        @test contains(answer, "\"passed\": 6, \"problems\": []")
+        # A new name of the field reaches each use, and the code stays. A new test finds the field by its name of now.
+        @test contains(ask("rename", "Holder.size", "count"), "\"errors\": []")
+        @test contains(ask("show", "add_item"), "holder.count")
+        # The two fields of one type change their places, and no code changes. The call of the test reads the other one now.
+        answer = ask("set"; input = """
+            struct Span{T}
+                first::Int
+                last::Int
+                value::T
+            end
+            function get_first(span::Span{T}, key::S)::Int where {T,S}
+                return span.first
+            end
+            function test_again()
+                return count_for(make_holder(), Node(2)) == 2 && add_item(hide(make_holder()), hide(2)) == 4
+            end
+            function test_span()
+                return get_first(hide(Span{Int}(1, 2, 3)), hide("a")) == 1
+            end
+            """)
+        @test contains(answer, "\"passed\": 8, \"problems\": []")
+        answer = ask("set"; input = "struct Span{T}\n    last::Int\n    first::Int\n    value::T\nend")
+        @test contains(answer, "{\"test\": \"test_span()\", \"outcome\": \"failed\"")
+    end
+end
+
+@testset "a general code in both servers" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            function describe(values::Vector{T}) where {T}
+                return "array"
+            end
+            function describe(value)
+                return "other"
+            end
+            function fill(value::T, count::Int) where {T}
+                if count > 3
+                    other = T(value)
+                    return 0
+                elseif count > 2
+                    items = T[]
+                    push!(items, value)
+                end
+                return count
+            end
+            function count_boxes(value)
+                return 0
+            end
+            function count_boxes(boxes::Vector{T}) where {T}
+                return count_boxes(boxes[1]) + 1
+            end
+            function use(value)
+                return describe(value)
+            end
+            function use_fill(value, count::Int)
+                return fill(value, count)
+            end
+            function test_array()
+                return use([1]) == "array"
+            end
+            function test_other()
+                return use(1) == "other"
+            end
+            function test_small()
+                return use_fill("a", 1) == 1
+            end
+            function test_large()
+                return use_fill("a", 3) == 3
+            end
+            function test_parts()
+                return use_fill("a", 4) == 4
+            end
+            """)
+        stop = "\"reason\": \"the type T in a call that selects its method in the run"
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 4, \"problems\": [{\"test\": \"test_parts()\", \"outcome\": \"stopped\", $stop")
+        # The slot of the code is in no text for the person, and the place of the stop is that of the definition.
+        answer = ask("explain", "test_parts()")
+        @test contains(answer, "\"call\": \"fill(\\\"a\\\", 4)\", \"expression\": \"T\", \"callers\": [{\"call\": \"use_fill(\\\"a\\\", 4)\", \"expression\": \"fill(value, count)\"}")
+        # A run selects among the methods that the program has now.
+        answer = ask("set"; input = "function describe(values::Vector{Int})\n    return \"numbers\"\nend")
+        @test contains(answer, "{\"test\": \"test_array()\", \"outcome\": \"failed\"")
+        answer = ask("delete", "describe(Vector{Int})")
+        @test contains(answer, "\"passed\": 4")
+        answer = ask("set"; input = "function describe(values::Vector{T}) where {T}\n    return \"list\"\nend")
+        @test contains(answer, "{\"test\": \"test_array()\", \"outcome\": \"failed\"")
+        answer = ask("delete", "describe(Vector)")
+        @test contains(answer, "{\"test\": \"test_array()\", \"outcome\": \"failed\"") && contains(answer, "\"used\": [\"describe(Any)\"")
+        # With a value of an open type, the method can call itself, and no call with an exact type does.
+        answer = ask("set"; input = "function use_boxes(value)\n    return count_boxes(value)\nend")
+        @test contains(answer, "for a call that selects in the run: count_boxes(Vector) calls itself and has no written result type")
+        answer = ask("set"; input = "function count_boxes(boxes::Vector{T})::Int where {T}\n    return count_boxes(boxes[1]) + 1\nend\nfunction test_boxes()\n    return use_boxes([[1]]) == 2\nend")
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 4, ")
+    end
+end
+
+@testset "a circle through the general code of a method that stops is an error of the method" begin
+    # The general code of `draw(Kept)` stops at the text of `T`, so the check of this code does not see the call that closes the circle.
+    make_program(result) = """
+        struct Plain
+            value::Any
+        end
+        struct Kept{T}
+            value::Any
+        end
+        function draw(plain::Plain)::Nothing
+            draw(plain.value)
+            return nothing
+        end
+        function draw(kept::Kept{T})$result where {T}
+            print(T)
+            draw(kept.value)
+            return nothing
+        end
+        function draw(value::Int)::Nothing
+            print(value)
+            return nothing
+        end
+        function test_plain()
+            draw(Plain(Plain(1)))
+            return true
+        end
+        """
+    with_both_servers() do ask
+        answer = ask("set", "--all"; input = make_program(""))
+        @test contains(answer, "\"errors\": [{\"slot\": \"draw(Kept)\", \"line\": 3, \"message\": \"draw(Kept) calls itself and has no written result type\"}]")
+        @test contains(ask("show", "draw(Plain)"), "\"blocked_by\": \"draw(Kept)\"")
+        answer = ask("set"; input = "function draw(kept::Kept{T})::Nothing where {T}\n    print(T)\n    draw(kept.value)\n    return nothing\nend")
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1")
+    end
+    # Two methods that wait for each other name each other.
+    with_both_servers() do ask
+        answer = ask("set", "--all"; input = """
+            struct Left{T}
+                value::Any
+            end
+            struct Right{T}
+                value::Any
+            end
+            function draw(left::Left{T}) where {T}
+                print(T)
+                paint(left.value)
+                return nothing
+            end
+            function paint(right::Right{T}) where {T}
+                print(T)
+                draw(right.value)
+                return nothing
+            end
+            """)
+        for (method, other) in (("draw(Left)", "paint(Right)"), ("paint(Right)", "draw(Left)"))
+            @test contains(answer, "\"message\": \"$method calls itself through $other, and none of them has a written result type\"")
+        end
     end
 end
 
@@ -614,5 +983,21 @@ end
         @test contains(answer, warning("width")) && contains(answer, error)
         answer = ask("set"; input = "function find_size()\n    return 1\nend")
         @test contains(answer, warning("width")) && contains(answer, error) && !contains(answer, "find_nothing")
+    end
+end
+
+# The random comparison `histories` of `run-comparisons.jl` does such edits with much work.
+@testset "after an edit, an older slot of a method blocks no function, and each blocked test has an error" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            # The struct, the method, a written result type, the calls with a keyword, and the number of the blocked tests. No other test fails.
+            for (row, method, has_result, has_keyword, count) in ((1, 1, false, false, 0), (1, 2, false, false, 0), (2, 6, false, true, 8), (1, 6, false, true, 0), (2, 2, false, true, 8), (1, 7, true, true, 0),
+                                                                  (2, 2, true, false, 6), (1, 18, true, false, 6), (1, 2, true, false, 0), (1, 14, true, false, 6), (1, 11, true, false, 0))
+                _, answer = set_state(send, "main", RowState(row, method, has_result, has_keyword, "get_item"))
+                found = read_branch(send, "main", answer)
+                @test length(found.blocked) == count && isempty(found.problems) && found.blocked_count >= length(list_waiting(found))
+                @test startswith(found.errors, count == 0 ? "[]" : "[{")
+            end
+        end
     end
 end

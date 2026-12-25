@@ -138,6 +138,8 @@
 #                                                        It gives 1, and 0 for a text without such a number when `can_miss` is 1. Else it ends the run
 #   140    is_given(table, entry, values, count, uncounted)   says whether one of `count` arguments at `values`, pairs of a type and an address, is or holds the
 #                                                        value of an entry. `count_memory` counts `uncounted` bytes less from then on
+# The test of a value of an open type for a type such as `Box{<:Item}` uses the next one:
+#   141    is_subtype(table, type, other)                   whether a type is below another one: it compares the types in the braces
 # The random numbers use the next three:
 #   143    draw_number(table, first, last, types)        gives a number of a range, or ends the run for an empty one
 #   144    fill_array(table, array, values, first, last, types)   writes random elements into a new array: those of `values`, or when it is null, floats
@@ -145,7 +147,7 @@
 #   145    seed_numbers(table, seed)                     starts the numbers of the task again
 # `call_system` uses the next one:
 #   146    call_system(table, call, first, second, number, other)   calls a function of Linux for files, whose number is the place in `list_system_calls`
-# `write` into an `IOBuffer` uses the next one. The entries 141, 142, 147 to 152, 154 and 158 are empty.
+# `write` into an `IOBuffer` uses the next one. The entries 142, 147 to 152, 154 and 158 are empty.
 #   153    append_text(table, array, text)               adds the bytes of a text to the end of an array of bytes
 # The print of a value of an open type uses the next three. `runtime/ShownValue.h` has the questions.
 #   155    read_part(table, value, index)                gives the field of a struct at a place, as a value of an open type
@@ -158,12 +160,23 @@
 #                                                        not the type of the field, it writes nothing and gives this type
 #   161    ask_fields(table, slot, question, asked, name)   gives the answer of a `FIELD_QUESTION_` of `FieldName.gl`
 #   162    list_field_names(table, slot, asked, tuple_type, symbol_type)   gives an open tuple with the names of all fields of a type
-# `isa` and the place of a tuple whose count of parts only the run knows use the next one. The entries 163 to 168 and 170 to 178 are empty.
+# The code of a method with type parameters that compiles one time for each type uses the next five and the entry 170. The entries 163 and 171 to 178 are empty.
+#   164    make_type(table, form, types)                 gives the number of the type of a form, in which the type parameters have the types at `types`
+#   165    make_struct(table, type, values, count, types)   gives a struct of a type from the `count` values of its first fields, which are values of open types; when a
+#                                                        field has no value, `nothing` stands behind the values
+#   166    make_array(table, type, count, filler)        gives an array of a type with some elements without a value
+#   167    collect_values(table, type, values, count, types)   gives an array of a type with some values
+#   168    selected_types                                the types that the last selection of a method found for its type parameters, or null
+# `isa` and the place of a tuple whose count of parts only the run knows use this one too:
 #   169    holds_value(table, type, value)               whether a value of an open type is one of a type
+#   170    iterate_value(table, value, place, needed, types)   gives the next element of a value of an open type, or null after the last one
 # A tuple such as `(steps..., step)` uses the next one:
 #   179    collect_tuple(table, type, count, values, are_lists)   gives an open tuple with the values and with the elements of each value that is a list
 # A call that no method takes uses the last one:
 #   180    refuse_call(table, kind, first, count, called)   gives the function that the code calls with the values, and that throws the `MethodError`
+# The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 181 to 189 are empty.
+#   190    ask_type(table, question, asked, other)       gives the answer of a `TYPE_QUESTION_` of `TypeQuestion.gl`
+#   191    list_types(table, slot, asked, type, element) gives the array of `subtypes(T)` or `list_argument_types(f, place)` from the list in a slot
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -205,7 +218,8 @@ const FAULT_TYPE = 26                        # `value::Type` of a value of anoth
                                              # for a condition the number of `Bool` with a `-` before it
 const FAULT_NO_VALUE = 27                    # a use of the value of a call whose function gives none
 const FAULT_ARGUMENT = 28                    # an argument that Julia refuses: `ARGUMENT_STEP`, or `ARGUMENT_COUNT`, which only the machine gives
-const FAULT_UNDEFINED = 29                   # an element of an array that the program reads before its first write
+const FAULT_UNDEFINED = 29                   # an element or a field that the program reads before its first write: 0 and 0 for an element of an array, else the
+                                             # number of the type of the struct, and the slot `field X` of the field
 const FAULT_FIELD = 30                       # a value whose type has no field with the name of a use: the number of the type, and the address of the symbol
 const FAULT_LANGUAGE_LIMIT = 31              # what Julia allows and Giulia does not, when only the run finds it: 0, because the machine has the text, or
                                              # the address of a called value whose method depends on the types in a tuple; and 0
@@ -254,6 +268,9 @@ const TOUCH_VALUE_PLACE = 138
 const IS_GIVEN_PLACE = 140
 # The place of the first of the four functions for a call such as `getfield(x, name)`.
 const CALLED_FIELD_PLACE = 159
+# The place of the function for a question about a type, such as `supertype(T)`.
+const TYPE_QUESTION_PLACE = 190
+const LIST_TYPES_PLACE = 191
 const TOUCHED_NUMBER_PLACE = 5                # the word of an entry of the list that has its number
 # The mark of a method in this list: the number of the newest entry at the start of the method, and the number of the entry up to which the values of the
 # method need no check before the next call.
@@ -388,11 +405,23 @@ const HELPER_APPEND_TEXT = 101
 const HELPER_READ_PART = 102                  # the print of a value of an open type
 const HELPER_DESCRIBE_VALUE = 103
 const HELPER_GET_PART_TYPE = 104
-const HELPER_HOLDS_VALUE = 120               # whether a value of an open type is one of a type; the numbers from 105 to 119 are empty
-const HELPER_COMPUTE_OPEN_HASH = 125         # the numbers from 121 to 124 and from 126 to 130 are empty
+const HELPER_MAKE_TYPE = 116                 # the types that only the run makes; the numbers from 105 to 115 are empty
+const HELPER_MAKE_STRUCT = 117
+const HELPER_MAKE_RUN_ARRAY = 118
+const HELPER_COLLECT_VALUES = 119
+const HELPER_HOLDS_VALUE = 120               # whether a value of an open type is one of a type
+const HELPER_ITERATE_VALUE = 121             # the next element of a value of an open type
+const HELPER_IS_SUBTYPE = 122                # whether a type is below another one
+const HELPER_COMPUTE_OPEN_HASH = 125         # the numbers 123 and 124 and from 126 to 130 are empty
 const HELPER_COLLECT_TUPLE = 131             # a tuple with the elements of a list, such as `(steps..., step)`
 const HELPER_REFUSE_CALL = 132                # the function that throws the `MethodError` of a call and gets its values
-const HELPER_COUNT = 132
+const HELPER_ASK_TYPE = 140                  # the answer to a question about a type; the numbers from 133 to 139 are empty
+const HELPER_LIST_TYPES = 141
+const HELPER_COUNT = 141
+# The words of the machine for them: the first function, and the types that the last selection found for the type parameters of a method.
+const MAKE_TYPE_PLACE = 164
+const SELECTED_TYPES_PLACE = 168
+const ITERATE_VALUE_PLACE = 170
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -410,8 +439,9 @@ function get_helper_name(helper::Int)
              "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@compute_operation", "@test_operation", "@convert_value",
              "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "@take_called_field", "@write_called_field", "@ask_fields",
              "@list_field_names", "@draw_number", "@fill_array", "@seed_numbers", "@call_system",
-             "@append_text", "@read_part", "@describe_value", "@get_part_type", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
-             "@holds_value", "", "", "", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call"]
+             "@append_text", "@read_part", "@describe_value", "@get_part_type", "", "", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
+             "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
+             "", "", "", "", "", "", "", "@ask_type", "@list_types"]
     return names[helper]
 end
 
@@ -668,6 +698,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_PARSE_NUMBER
         return combine_texts(["define internal i1 @parse_number(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 %can_miss, ptr %word) alwaysinline #0 {\n", read_machine(139),
             "  %is_found = call i1 %f(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 zeroext %can_miss, ptr %word)\n  ret i1 %is_found\n}\n"])
+    elseif helper == HELPER_IS_SUBTYPE
+        return combine_texts(["define internal i1 @is_subtype(ptr %table, i64 %type, i64 %other) alwaysinline #0 {\n", read_machine(141),
+            "  %is_below = call i1 %f(ptr %table, i64 %type, i64 %other)\n  ret i1 %is_below\n}\n"])
     elseif helper == HELPER_DRAW_NUMBER
         return combine_texts(["define internal i64 @draw_number(ptr %table, i64 %first, i64 %last, ptr %types) alwaysinline #0 {\n", read_machine(DRAW_NUMBER_PLACE),
             "  %number = call i64 %f(ptr %table, i64 %first, i64 %last, ptr %types)\n  ret i64 %number\n}\n"])
@@ -680,15 +713,36 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_CALL_SYSTEM
         return combine_texts(["define internal i64 @call_system(ptr %table, i64 %call, ptr %first, ptr %second, i64 %number, i64 %other) alwaysinline #0 {\n",
             read_machine(CALL_SYSTEM_PLACE), "  %result = call i64 %f(ptr %table, i64 %call, ptr %first, ptr %second, i64 %number, i64 %other)\n  ret i64 %result\n}\n"])
+    elseif helper == HELPER_MAKE_TYPE
+        return combine_texts(["define internal i64 @make_type(ptr %table, ptr %form, ptr %types) alwaysinline #0 {\n", read_machine(MAKE_TYPE_PLACE),
+            "  %type = call i64 %f(ptr %table, ptr %form, ptr %types)\n  ret i64 %type\n}\n"])
+    elseif helper == HELPER_MAKE_STRUCT
+        return combine_texts(["define internal ptr @make_struct(ptr %table, i64 %type, ptr %values, i64 %count, ptr %types) alwaysinline #0 {\n", read_machine(MAKE_TYPE_PLACE + 1),
+            "  %object = call ptr %f(ptr %table, i64 %type, ptr %values, i64 %count, ptr %types)\n  ret ptr %object\n}\n"])
+    elseif helper == HELPER_MAKE_RUN_ARRAY
+        return combine_texts(["define internal ptr @make_run_array(ptr %table, i64 %type, i64 %count, ptr %filler) alwaysinline #0 {\n", read_machine(MAKE_TYPE_PLACE + 2),
+            "  %array = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %filler)\n  ret ptr %array\n}\n"])
+    elseif helper == HELPER_COLLECT_VALUES
+        return combine_texts(["define internal ptr @collect_values(ptr %table, i64 %type, ptr %values, i64 %count, ptr %types) alwaysinline #0 {\n", read_machine(MAKE_TYPE_PLACE + 3),
+            "  %array = call ptr %f(ptr %table, i64 %type, ptr %values, i64 %count, ptr %types)\n  ret ptr %array\n}\n"])
     elseif helper == HELPER_HOLDS_VALUE
         return combine_texts(["define internal i1 @holds_value(ptr %table, i64 %type, ptr %value) alwaysinline #0 {\n", read_machine(HOLDS_VALUE_PLACE),
             "  %is_held = call i1 %f(ptr %table, i64 %type, ptr %value)\n  ret i1 %is_held\n}\n"])
+    elseif helper == HELPER_ITERATE_VALUE
+        return combine_texts(["define internal ptr @iterate_value(ptr %table, ptr %value, ptr %place, i64 %needed, ptr %types) alwaysinline #0 {\n", read_machine(ITERATE_VALUE_PLACE),
+            "  %element = call ptr %f(ptr %table, ptr %value, ptr %place, i64 %needed, ptr %types)\n  ret ptr %element\n}\n"])
     elseif helper == HELPER_COLLECT_TUPLE
         return combine_texts(["define internal ptr @collect_tuple(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks) alwaysinline #0 {\n",
             read_machine(COLLECT_TUPLE_PLACE), "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks)\n  ret ptr %tuple\n}\n"])
     elseif helper == HELPER_REFUSE_CALL
         return combine_texts(["define internal ptr @refuse_call(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called) alwaysinline #0 {\n",
             read_machine(REFUSE_CALL_PLACE), "  %refused = call ptr %f(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called)\n  ret ptr %refused\n}\n"])
+    elseif helper == HELPER_ASK_TYPE
+        return combine_texts(["define internal i64 @ask_type(ptr %table, i64 %question, ptr %asked, ptr %other) alwaysinline #0 {\n", read_machine(TYPE_QUESTION_PLACE),
+            "  %answer = call i64 %f(ptr %table, i64 %question, ptr %asked, ptr %other)\n  ret i64 %answer\n}\n"])
+    elseif helper == HELPER_LIST_TYPES
+        return combine_texts(["define internal ptr @list_types(ptr %table, i64 %slot, ptr %asked, i64 %type, i64 %element) alwaysinline #0 {\n",
+            read_machine(LIST_TYPES_PLACE), "  %list = call ptr %f(ptr %table, i64 %slot, ptr %asked, i64 %type, i64 %element)\n  ret ptr %list\n}\n"])
     end
     return write_trace_helper(helper)
 end
@@ -762,7 +816,8 @@ start:
   %type_entry = getelementptr ptr, ptr %table, i64 %type
   %description = load ptr, ptr %type_entry
   %list_place_address = getelementptr i64, ptr %description, i64 2
-  %list_place = load i64, ptr %list_place_address
+  %list_place_word = load i32, ptr %list_place_address
+  %list_place = zext i32 %list_place_word to i64
   %has_list = icmp ne i64 %list_place, 0
   br i1 %has_list, label %list, label %none
 list:

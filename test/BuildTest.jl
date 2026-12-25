@@ -1200,6 +1200,138 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    # The value comes from the command line, so only the run knows its type. The run makes `Box{Float64}` and `Queue{String}`, which no text of the program names.
+    @testset "an executable selects methods with type parameters, makes their types, and names them in the reason of its end" begin
+        program = """
+            struct Box{T}
+                value::T
+            end
+            mutable struct Queue{T}
+                values::Vector{T}
+                size::Int
+            end
+            maintains(Queue, queue -> length(queue.values) <= queue.size)
+            function find_value(name::String)::Any
+                if name == "number"
+                    return 7
+                elseif name == "text"
+                    return "seven"
+                end
+                return 2.5
+            end
+            function wrap(value::T) where {T}
+                return Box{T}(value)
+            end
+            function measure(box::Box{T})::Int where {T<:Integer}
+                return 10
+            end
+            function measure(box::Box{T})::Int where {T}
+                return 20
+            end
+            function measure(box::Box{Box{T}})::Int where {T}
+                return 30 + measure(box.value)
+            end
+            function fill_list(value::T; count::Int = 2, other::T = value)::Vector{T} where {T}
+                values = T[]
+                for index in 1:count
+                    push!(values, other)
+                end
+                return values
+            end
+            function count_same(values::Vector{T}, value::T)::Int where {T}
+                is_same = other -> other isa T && other == value
+                count = 0
+                for other in values
+                    if is_same(other)
+                        count = count + 1
+                    end
+                end
+                return count
+            end
+            function put!(queue::Queue{T}, value::T)::Int where {T}
+                requires(length(queue.values) < 3)
+                push!(queue.values, value)
+                return length(queue.values)
+            end
+            function make_queue(value::T, size::Int) where {T}
+                return Queue{T}(fill_list(value), size)
+            end
+            function count_numbers(values::Vector{T})::Int where {T<:Number}
+                return length(values)
+            end
+            struct Two{A,B}
+                first::A
+                second::B
+            end
+            function make_two(value::T)::Any where {T}
+                return Two{T,T}(value, value)
+            end
+            function repeat_two(value, count::Int)::Int
+                for step in 1:count
+                    value = make_two(value)
+                end
+                return 0
+            end
+            function put_first!(queue::Queue{T}, value::T)::Int where {T}
+                requires(length(queue.values) == 0)
+                push!(queue.values, value)
+                return 1
+            end
+            function start(arguments::Vector{String})::Int
+                kind, value = arguments[1], find_value(arguments[2])
+                if kind == "wrap"
+                    return measure(wrap(value))
+                elseif kind == "twice"
+                    return measure(wrap(wrap(value)))
+                elseif kind == "fill"
+                    return count_same(fill_list(value; count = 3), value)
+                elseif kind == "queue"
+                    queue = make_queue(value, 4)
+                    return put!(queue, value) + put!(queue, value)
+                elseif kind == "full"
+                    return put!(make_queue(value, 2), value)
+                elseif kind == "small"
+                    return length(make_queue(value, 1).values)
+                elseif kind == "exact"
+                    return put_first!(Queue{Int}([1], 2), 1)
+                elseif kind == "method"
+                    return count_numbers(fill_list(value))
+                elseif kind == "ten"
+                    return repeat_two(value, 10)
+                elseif kind == "sixty"
+                    return repeat_two(value, 60)
+                end
+                throw(wrap(value))
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "start")
+                @test first(send("build", "main", "start(Vector{String})", path)) == 0
+                names = ("number", "text", "real")
+                run_all(kind) = [run_file(`$path $kind $name`) for name in names]
+                for (kind, results) in ("wrap" => (10, 20, 20), "twice" => (40, 50, 50), "fill" => (3, 3, 3))
+                    @test run_all(kind) == [(result, "", "") for result in results]
+                end
+                in_run = "for a call that selects in the run"
+                types, values = ("Int64", "String", "Float64"), ("7", "\"seven\"", "2.5")
+                get_reason(result) = (result[1], chopsuffix(result[3], "\nstart: made from program 2 of main\n"))
+                @test get_reason.(run_all("queue")) == fill((1, "start: the caller broke `length(queue.values) < 3` of `put!(Queue{T}, T) $in_run`"), 3)
+                in_queue(count, size) = [(1, "start: `$(count == 3 ? "put!(Queue{T}, T)" : "make_queue(T, Int)") $in_run` broke `length(queue.values) <= queue.size` of `Queue`, " *
+                                             "with queue = Queue{$type}([$(join(fill(value, count), ", "))], $size)") for (type, value) in zip(types, values)]
+                @test get_reason.(run_all("full")) == in_queue(3, 2)
+                @test get_reason.(run_all("small")) == in_queue(2, 1)
+                @test get_reason.(run_all("throw")) == [(1, "start: Box{$type}($value)") for (type, value) in zip(types, values)]
+                @test get_reason.(run_all("method")) == [(2, ""), (1, "start: no method fits the call count_numbers(Vector) with the types of its values"), (2, "")]
+                # Each step gives a type whose name is two times as long, and the memory of a file has no other limit.
+                @test run_all("ten") == fill((0, "", ""), 3)
+                @test get_reason.(run_all("sixty")) == fill((1, "start: the run made types whose names have more than 16 MB"), 3)
+                @test get_reason.(run_all("exact")) == fill((1, "start: the caller broke `length(queue.values) == 0` of `put_first!(Queue{T}, T) with T = Int`"), 3)
+            end
+        end
+    end
+
     @testset "a second build compiles only the function that an edit changed, and one program gives the same bytes" begin
         mktempdir() do folder
             with_new_server(folder) do send

@@ -18,7 +18,10 @@ struct LanguageStruct
     is_mutable::Bool
     field_types::Vector{String}
     supertypes::Vector{String}               # the abstract types above it, the nearest one first
+    filled_count::Int                        # the values that its short `new` gives, or -1 for a struct without methods of its own
 end
+
+LanguageStruct(name, is_mutable, field_types, supertypes) = LanguageStruct(name, is_mutable, field_types, supertypes, -1)
 
 struct LanguageKeyword
     name::String
@@ -100,6 +103,10 @@ const FIELD_NAME_FUNCTIONS = """
         return getfield(value, name)
     end
 
+    function has_field_value(value, name::Symbol)
+        return isdefined(value, name)
+    end
+
     function change_field!(value, name::Symbol, new_value)
         return setfield!(value, name, new_value)
     end
@@ -108,7 +115,9 @@ const FIELD_NAME_FUNCTIONS = """
         texts = String[]
         for name in fieldnames(typeof(value))
             push!(texts, string(name, hasfield(typeof(value), name), isdefined(value, name)))
-            push!(texts, describe(getfield(value, name), depth))
+            if isdefined(value, name)
+                push!(texts, describe(getfield(value, name), depth))
+            end
         end
         push!(texts, string(fieldcount(typeof(value))))
         return join_texts(texts, ", ")
@@ -146,6 +155,9 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     tuple_random = MersenneTwister(hash(rand(copy(own_random), UInt32)) % UInt32)
     has_open_tuples = rand(tuple_random) < 0.35
     has_open_tuples && foreach(_ -> add_open_tuple_type!(tuple_random, generator), 1:rand(tuple_random, 1:3))
+    # The structs whose `new` leaves fields without a value have random numbers of their own too.
+    empty_random = MersenneTwister(hash(rand(copy(own_random), UInt64)) % UInt32)
+    has_empty_fields = rand(empty_random) < 0.6
     for index in 1:struct_count
         name, is_mutable = "S$index", rand(random) < 0.5
         field_types = [choose(generator, types) for _ in 1:rand(random, 0:4)]
@@ -158,7 +170,10 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
                      generator.abstracts[choose(generator, sort!(collect(keys(generator.abstracts))))]
         # Julia has a method of its own for `$name(1)` or `$name('a')`, so no value of a field `Any` wins against it.
         field_types == ["Any"] && has_own_maker(generator, supertypes) && (field_types = ["Int"])
-        push!(generator.structs, LanguageStruct(name, is_mutable, field_types, supertypes))
+        # Julia has methods of its own for a struct below one of its abstract types, and a method here that takes each value would meet them.
+        can_be_empty = has_empty_fields && is_mutable && !isempty(field_types) && !has_own_maker(generator, supertypes)
+        filled_count = can_be_empty && rand(empty_random) < 0.7 ? rand(empty_random, 0:(length(field_types) - 1)) : -1
+        push!(generator.structs, LanguageStruct(name, is_mutable, field_types, supertypes, filled_count))
         push!(types, name, name, "Vector{$name}")
         add_open_types!(generator, name)
         has_tuples && has_chance(generator, 0.5) && add_tuple_type!(generator, name)
@@ -166,7 +181,8 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
         has_open_tuples && rand(tuple_random) < 0.4 && add_open_tuple_type!(tuple_random, generator, name)
         head = isempty(supertypes) ? name : "$name <: $(first(supertypes))"
         fields = join("    $(write_typed_name(generator, "x$place", type))\n" for (place, type) in enumerate(field_types))
-        push!(parts, "$(is_mutable ? "mutable " : "")struct $head\n$(fields)end\n")
+        methods = filled_count < 0 ? "" : make_empty_methods(generator, last(generator.structs))
+        push!(parts, "$(is_mutable ? "mutable " : "")struct $head\n$(fields)$(methods)end\n")
     end
     has_parameters && append!(parts, [make_parameter_struct!(generator, "P$index") for index in 1:choose(generator, 0:2)])
     for (index, type) in enumerate(("Int", "Int", "Bool", "String", "Float64", "Char", "Symbol"))
@@ -221,6 +237,38 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     foreach(type -> is_array(type) && push!(types, get_element(type)), types)          # it also comes to the types that it adds
     return join(parts, "\n") * join(make_description(generator, type) for type in unique(filter(!is_open, types))) *
            join(make_field_description(place) for place in 1:maximum(owner -> length(owner.field_types), generator.structs; init = 0)) * make_open_descriptions(generator), runs, generator
+end
+
+"""
+Whether a field of a type holds an address in Julia. Then it has no value after a `new` that gives it none, and a read of it throws. Another field has any bits in Julia
+then, and 0 in the language.
+"""
+function has_address(generator, type)
+    (type in REAL_TYPES || type in ADDRESS_TYPES || type in ("Char", "Nothing")) && return false
+    is_union(type) && return any(member -> has_address(generator, member), get_members(type))
+    is_tuple(type) && return any(part -> has_address(generator, part), get_parts(type))
+    owner = is_open(type) || is_array(type) ? nothing : find_struct_of(generator, type)
+    return owner === nothing || owner.is_mutable || any(field -> has_address(generator, field), owner.field_types)
+end
+
+"The places of the fields that the short `new` of a struct leaves without a value."
+function list_empty_places(generator, owner)
+    owner.filled_count < 0 && return Int[]
+    return filter(place -> has_address(generator, owner.field_types[place]), (owner.filled_count + 1):length(owner.field_types))
+end
+
+"""
+The two methods in the text of a struct with a short `new`: one gives a value to each field, and one gives values to the first fields only. The second one then writes each
+field that would have any bits in Julia.
+"""
+function make_empty_methods(generator, owner)
+    (; name, field_types, filled_count) = owner
+    write_arguments(count) = join(("x$place" for place in 1:count), ", ")
+    written = setdiff((filled_count + 1):length(field_types), list_empty_places(generator, owner))
+    writes = join("        value.x$place = $(make_smallest_value(generator, Dict{String,String}(), field_types[place]))\n" for place in written)
+    values, first_values = write_arguments(length(field_types)), write_arguments(filled_count)
+    return "    function $name($values)\n        return new($values)\n    end\n" *
+           "    function $name($first_values)\n        value = new($first_values)\n$(writes)        return value\n    end\n"
 end
 
 "The generator with operations on values of open types: in no function, in some of them, or in most of them."
@@ -572,6 +620,14 @@ end
 "Questions about the types of values: `isa`, `typeof`, `===`, `x === nothing`, and `hasmethod` of a family."
 function list_type_questions(generator, make_value_part)
     questions = Function[]
+    owners = [owner for owner in generator.structs if !isempty(list_empty_places(generator, owner))]
+    # The type of the object and the name of the field stand in the text, or only the run knows one of them.
+    function ask_for_value()
+        owner = choose(generator, owners)
+        field, value = "x$(choose(generator, list_empty_places(generator, owner)))", make_value_part(owner.name)
+        return choose(generator, ("isdefined($value, :$field)", "isdefined($value, Symbol(\"$field\"))", "has_field_value($value, :$field)"))
+    end
+    isempty(owners) || append!(questions, fill(ask_for_value, 3))
     open_types = sort!(unique(filter(is_open, generator.types)))
     isempty(open_types) && return questions
     # A test of a variable tells the compiler the type of the variable in the branch, so the tested value is the result of a call.
@@ -777,11 +833,14 @@ function make_arguments_text(generator, callee, variables)
         push!(arguments, "$(write_typed_name(generator, "a$place", type))$default")
         variables["a$place"] = type
     end
-    keyword_texts = String[]
+    keyword_texts, defaults = String[], String[]
     for keyword in callee.keywords
-        default = keyword.has_default ? " = $(make_value(generator, variables, keyword.type, 2))" : ""
+        # The compiler knows an earlier keyword with the type of its default value, so it refuses `steps[1]` in a default value when `steps::Tuple = ()`.
+        readable = filter(((name, type),) -> !(name in defaults && is_open_tuple(type)), variables)
+        default = keyword.has_default ? " = $(make_value(generator, readable, keyword.type, 2))" : ""
         push!(keyword_texts, "$(keyword.name)::$(keyword.type)$default")
         variables[keyword.name] = keyword.type
+        keyword.has_default && push!(defaults, keyword.name)
     end
     return join(arguments, ", ") * (isempty(callee.keywords) ? "" : "; " * join(keyword_texts, ", "))
 end
@@ -834,7 +893,8 @@ function make_run(generator, name, takes_faults = false)
         push!(parts, write_description(keyword.type, keyword.name, 4))
     end
     given = isempty(keywords) ? "" : "; " * join((keyword.name for keyword in keywords), ", ")
-    call = write_call(callee.name, ["b$place" for place in 1:count], given)
+    values = ["b$place" for place in 1:count]
+    call = has_general_call(generator, callee, values) ? write_general_call(generator, callee, values, given) : write_call(callee.name, values, given)
     push!(lines, callee.result_type == "" ? call : "result = $call")
     callee.result_type == "" || pushfirst!(parts, write_description(callee.result_type, "result", 4))
     body = "    $(join(lines, "\n    "))\n    return join_texts([$(join([parts; "text"], ", "))], \"; \")\n"
@@ -884,12 +944,18 @@ function make_description(generator, type)
         fields, name = is_tuple(type) ? (get_parts(type), "") : (find_struct_of(generator, type).field_types, type)
         get_field(place) = is_tuple(type) ? write_part("value", type, place) : "value.x$place"
         # Some parts of a struct have a description that finds the field by its name.
-        describe_part(place, field) = !is_tuple(type) && has_chance(generator, 0.3) ? "describe_x$place(value, depth - 1)" : write_description(field, get_field(place), "depth - 1")
+        empty_places = is_tuple(type) ? Int[] : list_empty_places(generator, find_struct_of(generator, type))
+        describe_part(place, field) = place in empty_places ? "describe_empty_x$place(value, depth - 1)" :
+                                      !is_tuple(type) && has_chance(generator, 0.3) ? "describe_x$place(value, depth - 1)" : write_description(field, get_field(place), "depth - 1")
         parts = [describe_part(place, field) for (place, field) in enumerate(fields)]
         # The description of each third struct finds its fields itself, and the one of another struct asks for its first field.
         finds_names = !is_tuple(type) && !isempty(fields) && mod(sum(codeunits(name)) + length(fields), 3) == 0
         finds_names || is_tuple(type) || isempty(fields) || !is_exact(first(fields)) || is_tuple(first(fields)) ||
             push!(parts, "string(hasfield($name, :x1), fieldtype($name, :x1) === $(first(fields)), fieldcount($name))")
+        for place in (finds_names ? Int[] : empty_places)
+            start = "function describe_empty_x$place(value::$type, depth::Int)::String\nif isdefined(value, :x$place)\n" *
+                    "return $(write_description(fields[place], "value.x$place", "depth"))\nend\nreturn \"#undef\"\nend\n" * start
+        end
         isempty(fields) ? "return \"$name()\"\n" :
             finds_names ? "if depth == 0\nreturn \"...\"\nend\nreturn combine_texts([\"$name(\", describe_fields(value, depth - 1), \")\"])\n" :
             "if depth == 0\nreturn \"...\"\nend\nreturn combine_texts([\"$name(\", join_texts([$(join(parts, ", "))], \", \"), \")\"])\n"
@@ -1181,6 +1247,24 @@ function make_index(generator, variables, array, depth)
 end
 
 """
+Whether a call gets a value of an open type, so that the program selects the method when it runs and runs its general code. The function has a method with type parameters, where
+the name of a type in braces, such as `P1{Int}`, has the parts of the call. No method of the function takes a tuple, because a call selects no method by the types in a tuple yet.
+"""
+function has_general_call(generator, callee, values)
+    methods = filter(other -> first(split(other.name, '{')) == first(split(callee.name, '{')), generator.functions)
+    can_select = any(other -> other.parameters != "", methods) && !any(other -> any(is_tuple, other.argument_types), [methods; callee])
+    has_known_result = is_exact(callee.result_type) && !is_tuple(callee.result_type) || callee.result_type in ("", "Any")
+    return can_select && has_known_result && !isempty(values) && has_open_chance(generator)
+end
+
+"The text of such a call: one value or more has an open type, and the run tests the type of the result."
+function write_general_call(generator, callee, values, given; is_statement = false)
+    open_place = rand(generator.open_random, 1:length(values))
+    call = write_call(callee.name, [place == open_place ? "as_Any0($value)" : open_value(generator, value) for (place, value) in enumerate(values)], given)
+    return is_statement || callee.result_type in ("", "Any") ? call : "($call::$(callee.result_type))"
+end
+
+"""
 A call that gives the arguments without a default value and some of the others, each keyword without a default value and some of the others,
 in a random order. The keywords come after a `;` or after a `,`.
 """
@@ -1195,6 +1279,9 @@ function make_call(generator, variables, callee, depth; is_statement = false)
         return is_statement ? call : "($call::$(callee.result_type))"
     end
     given = make_given_keywords(generator, variables, callee, depth)
+    if has_general_call(generator, callee, values)
+        return write_general_call(generator, callee, values, isempty(given) ? "" : "; $given"; is_statement)
+    end
     if isempty(given) && (is_operator_name(callee.name) || any(==(callee.name) ∘ first, OWN_FUNCTIONS)) && callee.result_type != ""
         # A statement can be a call and no value, so it has no test of the type of its result.
         return write_open((values...) -> write_call(callee.name, values), generator, callee.name, is_statement ? "Any" : callee.result_type, values...; is_statement)
@@ -1262,7 +1349,9 @@ function make_smallest_value(generator, variables, type)
     is_array(type) && return "$(get_element(type))[]"
     is_tuple(type) && return write_typed_tuple(type, [make_smallest_value(generator, variables, part) for part in get_parts(type)])
     type in ADDRESS_TYPES && return type == "Ptr{Nothing}" ? "C_NULL" : "$type(C_NULL)"
-    return "$type($(join((make_smallest_value(generator, variables, field) for field in find_struct_of(generator, type).field_types), ", ")))"
+    (; field_types, filled_count) = find_struct_of(generator, type)
+    filled_count >= 0 && has_chance(generator, 0.5) && (field_types = field_types[1:filled_count])
+    return "$type($(join((make_smallest_value(generator, variables, field) for field in field_types), ", ")))"
 end
 
 """
@@ -1407,7 +1496,8 @@ function make_value(generator, variables, type, depth)
         append!(choices, fill(() -> make_open_value(generator, variables, type, depth), 3))
         is_open_tuple(type) && append!(choices, fill(() -> make_list_tuple(generator, type, part), 4))
     elseif !(type in NUMBER_TYPES || type in FLOAT_TYPES || type in ADDRESS_TYPES || type == "Char" || type == "Symbol")
-        (; field_types, supertypes) = find_struct_of(generator, type)
+        (; field_types, supertypes, filled_count) = find_struct_of(generator, type)
+        filled_count >= 0 && push!(choices, () -> "$type($(join(map(placed, field_types[1:filled_count]), ", ")))")
         make_field_value = length(field_types) == 1 && has_own_maker(generator, supertypes) ? part : placed
         append!(choices, fill(() -> "$type($(join(map(make_field_value, field_types), ", ")))", 2))
     end

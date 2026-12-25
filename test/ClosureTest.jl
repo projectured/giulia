@@ -1349,3 +1349,124 @@ end
     through(name) = threw("call_through(Int, Bool)", "throws, NotFound", name)
     @test list_results("rethrow") == list_results("finally") == ["a number", through("DivideError"), "caught", "another value", through("MethodError")]
 end
+
+# A struct or a tuple that holds a closure of the method. While the body of the method is checked, only the checker knows the variables of the closure, so no question
+# about the struct can wait for them.
+const HELD_CLOSURE_HEAD = TEXT_FUNCTIONS * """
+    struct Holder{F}
+        action::F
+    end
+    mutable struct Slot{F}
+        action::F
+        count::Int
+    end
+    struct Chain{F}
+        action::F
+        next::Union{Nothing,Chain{F}}
+    end
+    @noinline function get_open(value)
+        return value
+    end
+    function make_holder(count::Int)
+        if count > 5
+            return nothing
+        end
+        return Holder(() -> count)
+    end
+    function run_result(text::String)
+        return string(make_holder(ncodeunits(text)) === nothing, make_holder(7) === nothing)
+    end
+    """
+
+const HELD_CLOSURES = [
+    "holder" => "Holder(read)", "slot" => "Slot(read, 2)", "chain" => "Chain(read, Chain(read, nothing))", "tuple" => "(Holder(read), 1)", "named" => "(action = Holder(read), size = 2)",
+    "vector" => "[Slot(read, 1)]", "nested" => "Holder((Holder(read), [read]))"]
+
+const USES_OF_HELD = [
+    "open" => "held = Any[made]\nresult = length(held)",
+    "same" => "if get_open(made) === made\n    result = 3\nend",
+    "maybe" => "held = nothing\nif count > 0\n    held = made\nend\nif held !== nothing\n    result = 4\nend",
+    "type" => "if ismutable(made)\n    result = 5\nend\nif isbits(made)\n    result = result + 1\nend",
+    "names" => "result = length(fieldnames(typeof(made)))",
+    "field" => "name = Symbol(\"action\")\nheld = getfield(made, name)\nif hasfield(typeof(made), name)\n    result = 6\nend",
+    "task" => "task = @async made\nheld = fetch(task)\nresult = 7"]
+
+@testset "a struct that holds a closure of the method goes to each place, beside a call of the closure" begin
+    # `===` compares no struct with a field of an open type, and a tuple and an array have no names of fields.
+    is_refused(held, use) = (held, use) == ("chain", "same") || held in ("tuple", "vector") && use in ("names", "field")
+    cases = [(held, use) for held in HELD_CLOSURES for use in USES_OF_HELD if !is_refused(first(held), first(use))]
+    text = HELD_CLOSURE_HEAD * join("""
+        function use_$(held)_$(use)(count::Int)::Int
+            read = () -> count
+            made = $made
+            result = 0
+            $statements
+            return result + read()
+        end
+        function run_$(held)_$(use)(text::String)
+            return string(use_$(held)_$(use)(ncodeunits(text)))
+        end
+        """ for ((held, made), (use, statements)) in cases)
+    calls = ["run_result" => "a"; ["run_$(held)_$(use)" => "ab" for ((held, _), (use, _)) in cases]]
+    @test find_differences(compile_program(text), text, calls) == []
+end
+
+# Fault 76: the type of the object of an open use can name a closure in its braces, as `Keeping{T}` in an exact code. This name has parentheses.
+const CLOSURE_IN_OPEN_TYPE = TEXT_FUNCTIONS * """
+    abstract type Keeping{T} end
+    struct Keeper{T} <: Keeping{T}
+        action::T
+    end
+    mutable struct Counter{T} <: Keeping{T}
+        action::T
+        count::Int
+    end
+    struct Place{T}
+        item::Keeping{T}
+    end
+    function make_adder(count::Int)
+        return x -> x + count
+    end
+    function add_three(x::Int)
+        return x + 3
+    end
+    @noinline function pick(action::T, is_counter::Bool)::Keeping{T} where {T}
+        if is_counter
+            return Counter{T}(action, 4)
+        end
+        return Keeper{T}(action)
+    end
+    function use_array(action::T)::Int where {T}
+        items = Keeping{T}[Keeper{T}(action), Counter{T}(action, 2)]
+        return items[1].action(5) + items[2].action(6) + items[2].count
+    end
+    function use_field(action::T)::Int where {T}
+        return Place{T}(Keeper{T}(action)).item.action(5)
+    end
+    function use_result(action::T)::Int where {T}
+        return pick(action, true).action(5) + pick(action, false).action(6)
+    end
+    function use_write(action::T)::Int where {T}
+        item = pick(action, true)
+        item.count = 9
+        item.action = action
+        return item.count + item.action(1)
+    end
+    function use_names(action::T)::Int where {T}
+        item = pick(action, false)
+        name = Symbol("action")
+        if isdefined(item, :action) && isdefined(item, name) && !isdefined(item, :count)
+            return length(fieldnames(typeof(item)))
+        end
+        return 0
+    end
+    """
+
+@testset "an open use of a field whose object has a type with a closure in its braces" begin
+    uses, actions = ["array", "field", "result", "write", "names"], ["closure" => "make_adder(ncodeunits(text))", "function" => "add_three", "text" => "x -> x + ncodeunits(text)"]
+    text = CLOSURE_IN_OPEN_TYPE * join("function run_$(use)_$(name)(text::String)\n    return string(use_$use($action))\nend\n" for use in uses for (name, action) in actions)
+    program = compile_program(text)
+    calls = ["run_$(use)_$(name)" => "ab" for use in uses for (name, _) in actions]
+    @test find_differences(program, text, calls) == []
+    @test only(run_calls(program, ["run_array_closure" => "ab"])).text == "17"
+end

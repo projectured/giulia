@@ -1,6 +1,6 @@
 # The random comparison of the queries: after random edits, each query gives what a search in the texts of the whole program gives.
 
-using Giulia: AnswerEntries, QueryParameters, compare_programs, describe_thing, find_things, find_uses, get_thing_slot, is_group, list_program, show_names, show_text
+using Giulia: AbstractTypeDefinition, AnswerEntries, QueryParameters, StructDefinition, compare_programs, describe_thing, find_things, find_uses, get_thing_slot, is_group, list_program, show_names, show_text
 
 load_helpers("BinderComparison", "NamedProgram")
 
@@ -125,6 +125,10 @@ function compare_uses(checked)
     uses = Dict(thing => find_written_uses(get_definition_text(program, thing)) for thing in definitions)
     shown(thing) = only(show_names(checked, [get_thing_slot(program, thing)]))
     exact(thing) = only(show_names(checked, [replace(get_thing_slot(program, thing), "~" => "~~")]))
+    made_codes = Dict{String,Vector{String}}()
+    for (slot, check) in checked.checks
+        check isa FunctionCheck && Giulia.is_exact_slot(slot) && check.definition !== nothing && push!(get!(() -> String[], made_codes, check.definition), slot)
+    end
     count = 0
     for thing in collect(keys(program.names))
         haskey(program.contents, thing) && is_group(program.contents[thing]) && continue
@@ -143,8 +147,10 @@ function compare_uses(checked)
         # A type without a thing has no exact name, so the name of a method can mean more than one.
         found = Set(entry.slot for use in ask_query(find_uses, checked, [exact(method)]).uses if use.thing == shown(method) for entry in use.definitions)
         # A method of the language calls the methods of the program for the text: `a < b` calls `isless(a, b)`.
+        # The own check of a method with type parameters does not know a call whose types depend on them, so the codes that the compiler made from it count too.
         function reaches(user, part, fits = ==)
-            waiting, seen = [Giulia.find_definition_slot(program, user)], Set{String}()
+            own_slot = Giulia.find_definition_slot(program, user)
+            waiting, seen = [own_slot; get(made_codes, own_slot, String[])], Set{String}()
             while !isempty(waiting)
                 check = get(checked.checks, pop!(waiting), nothing)
                 for called in setdiff(check isa FunctionCheck ? [check.called_slots; check.value_slots] : String[], seen)
@@ -168,20 +174,95 @@ function compare_uses(checked)
                                        program.contents[other].definition.name == program.contents[method].definition.name, definitions)
         can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing")
         selects_in_run(user) = reaches(user, "select $(program.contents[method].definition.name)(", startswith)
-        # The own check of a method with type parameters does not know the method for a value of the type `T`, so each use that can call the method is one.
-        has_type_parameters(user) = contains(get_definition_text(program, user), ") where {")
+        # The own check of a method with type parameters does not know the method for a value of the type `T`, so each use that can call the method is one. The condition of a struct
+        # has the type parameters of the struct.
+        function has_type_parameters(user)
+            text = get_definition_text(program, user)
+            condition = match(r"^maintains\(var\"(~\w+)\","m, text)
+            condition === nothing && return contains(text, ") where {")
+            holder = String(condition[1])
+            return haskey(program.contents, holder) && contains(get_definition_text(program, holder), r"^(mutable )?struct var\"~\w+\"\{"m)
+        end
         is_expected(user) = !is_valid(checked.checks[Giulia.find_definition_slot(program, user)]) || has_type_parameters(user) ||
                             is_only_method && (can_have_dead_code(user) || selects_in_run(user))
         all(is_expected, others) ||
             error("$(exact(method)) has too many uses: $found")
     end
     for (kind, names) in RANDOM_NAMES, name in names
-        is_field = kind == "field"
-        expected = Set(shown(user) for user in definitions if (name, is_field) in uses[user])
-        reference = is_field ? "A.$name" : name
-        answer = isempty(expected) && isempty(find_things(checked, reference)) ? (;) : ask_query(find_uses, checked, [reference])
+        kind == "field" && continue
+        expected = Set(shown(user) for user in definitions if (name, false) in uses[user])
+        answer = isempty(expected) && isempty(find_things(checked, name)) ? (;) : ask_query(find_uses, checked, [name])
         found = haskey(answer, :unbound) ? only(answer.unbound).definitions : []
-        Set(entry.slot for entry in found) == expected || error("the open uses of $reference are $found, and not $expected")
+        Set(entry.slot for entry in found) == expected || error("the unbound uses of $name are $found, and not $expected")
+    end
+    for name in RANDOM_NAMES["field"]
+        users = Dict(shown(user) => user for user in definitions if (name, true) in uses[user])
+        isempty(users) || (count += compare_field_uses(checked, name, users, exact))
+    end
+    return count
+end
+
+"""
+The types of the objects in which the checks of a definition looked for a field by its name, from the questions of the compiler: those of the text itself, and
+those of each exact code.
+"""
+function find_asked_types(checked, name)
+    (; program) = Giulia.use_questions!(checked)
+    get_text(number) = program.names.texts[number]
+    asked = Dict{String,Vector{String}}()
+    for question in program.questions
+        # An edit can leave a code that nothing calls now, and the checks do not have it.
+        question.kind == Compiler.ASK_BODY && haskey(checked.checks, get_text(question.name)) || continue
+        fields = [get_text(program.questions[number].name) for number in question.reads[1:2:end] if program.questions[number].kind == Compiler.ASK_FIELD]
+        types = [text[ncodeunits(name)+2:end-1] for text in fields if startswith(text, "$name(")]
+        definition = isempty(types) ? 0 : Compiler.find_code_definition(program, question.name)
+        definition == 0 || append!(get!(asked, get_text(definition), String[]), types)
+    end
+    return asked
+end
+
+"""
+Compare the open uses of a field in each struct and each abstract type of a program with the questions of the compiler. `users` has the definitions whose text uses the
+field by its name, by their names in an answer. Return how many uses there are.
+"""
+function compare_field_uses(checked, name, users, exact)
+    (; program) = checked
+    count, unbound_users = 0, nothing
+    asked = find_asked_types(checked, name)
+    for (type, content) in program.contents
+        content.definition isa Union{StructDefinition,AbstractTypeDefinition} || continue
+        reference = "$(exact(type)).$name"
+        answer = try
+            ask_query(find_uses, checked, [reference])
+        catch exception
+            exception isa EditException || rethrow()
+            (;)
+        end
+        list_found(list) = haskey(answer, list) ? only(getproperty(answer, list)).definitions : []
+        open, unbound = list_found(:open_uses), list_found(:unbound)
+        for entry in [open; unbound]
+            haskey(users, entry.slot) || error("$(entry.slot) uses no field $name by its name, and it is in the uses of $reference")
+            check_lines(checked, users[entry.slot], entry.lines, name)
+        end
+        # What the compiler does not know about an object does not depend on the type that somebody asks for.
+        unbound_slots = [entry.slot for entry in unbound]
+        something(unbound_users, unbound_slots) == unbound_slots || error("the unbound uses of $reference are $unbound_slots, and those of another type $unbound_users")
+        unbound_users = unbound_slots
+        found = Set(entry.slot for entry in open)
+        # A query can move the questions of the program to another memory.
+        questions = Giulia.use_questions!(checked).program
+        get_number(text) = Compiler.get_number!(questions.names, text)
+        for (shown, user) in users
+            slot = Giulia.find_definition_slot(program, user)
+            fits = any(object -> Compiler.can_meet(questions, get_number(object), get_number(type)), get(asked, slot, String[]))
+            fits && !(shown in found) && error("the object of a use in $shown can be a $(exact(type)), and the uses of $reference are $found")
+            # A definition with an error can use the field of a struct that does not have it. A method with type parameters knows the limit of each one, and `hasfield`
+            # can ask about each type.
+            text = get_definition_text(program, user)
+            is_expected = fits || !is_valid(checked.checks[slot]) || contains(text, ") where {") || contains(text, r"\b(hasfield|fieldtype|isdefined)\(")
+            shown in found && !is_expected && error("no object of a use in $shown can be a $(exact(type)), and it is in the uses of $reference")
+        end
+        count += length(open)
     end
     return count
 end

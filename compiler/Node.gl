@@ -53,7 +53,8 @@ const NODE_TRY = 39                          # its block, its `catch` block and 
 const NODE_CLOSURE = 41                      # a function inside another one: its arguments, its result type and its block, as `NODE_FUNCTION`; `name`
                                              # is the name of a local function, which is a statement, or 0 for a value such as `x -> x + 1`
 const NODE_VALUE_CALL = 42                   # the call of a value, as `cell.compute(x)`, or as `f(x)` where `f` is a variable: the value, and what it gets
-const NODE_TYPED_VALUE = 43                  # `value::Type`: the value, and the type
+const NODE_TYPED_VALUE = 43                  # `value::Type`: the value, and the type; in a general code `name` is 1 for the value of a `return` that changes into the
+                                             # written type of the result
 const NODE_TUPLE = 44                        # the parts of a tuple, or the places that get the parts of a value: on the left side of an assignment, as the
                                              # third child of a `for` without a name, and as the names in an argument of a closure
 const NODE_NOINLINE = 45                     # the `@noinline` of a method. It is the last child, so the other nodes have the same numbers without it.
@@ -332,6 +333,21 @@ end
 # Whether a name is a function of the language that finds the fields of a struct by their names, such as `getfield` and `fieldnames`.
 function finds_fields(name::Int)
     return name >= NAME_GETFIELD && name <= NAME_FIELDCOUNT
+end
+
+# Whether a name is a function of the language that asks a question about a type, such as `supertype`. `S <: T` is an operator.
+function asks_type(name::Int)
+    return name >= NAME_NAMEOF && name <= NAME_ISMUTABLETYPE
+end
+
+# Whether a name is a function of the language that gives an array of types: `subtypes` or `list_argument_types`.
+function lists_types(name::Int)
+    return name == NAME_SUBTYPES || name == NAME_LIST_ARGUMENT_TYPES
+end
+
+# Whether a name tests which kind of type a type is, such as `isabstracttype`.
+function tests_kind_of_type(name::Int)
+    return name >= NAME_ISABSTRACTTYPE && name <= NAME_ISMUTABLETYPE
 end
 
 # Whether the second value of such a function names a field, as in `hasfield(Label, :size)`.

@@ -41,11 +41,13 @@ compiler/LlvmOperation.gl
 compiler/LlvmTuple.gl
 compiler/OpenOperation.gl
 compiler/FieldName.gl
+compiler/TypeQuestion.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
+compiler/MadeType.gl
 compiler/CodeText.gl
 compiler/Request.gl
 compiler/Place.gl
@@ -98,6 +100,7 @@ server/AnswerList.gl
 server/TestRun.gl
 server/ShowAnswer.gl
 server/EditAnswer.gl
+server/LostField.gl
 server/BranchRule.gl
 server/MergeAnswer.gl
 server/MergeReport.gl

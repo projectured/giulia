@@ -64,8 +64,33 @@ end
 | first | error | error | waits for `draw` |
 | second | error | waits for `draw` | error |
 
-**This comes from reading the code, and no run showed it yet.** It is probably the reason why the converter of the editor counted 4,409 errors in one run and 4,428 in
-another one, for the same text. Step 1 finds out.
+**A run showed it on 2026-12-25:** the same text in 16 new branches of one store gave two different answers. It is probably the reason why the converter of the editor
+counted 4,409 errors in one run and 4,428 in another one, for the same text. Step 1 finds out.
+
+### The third case: a circle beside a method with an error
+
+An adversarial test found this case on 2026-12-25. One method has an error, and the other one calls itself and has no written result type:
+
+```julia
+function get_part(x::Inner)
+    missing_function(x)
+    return 1
+end
+function get_part(x::Outer)
+    return get_part(x.value)        # `value::Any`, so the run selects the method
+end
+```
+
+| Branch | `get_part(Inner)` | `get_part(Outer)` | Blocked functions |
+|---|---|---|---|
+| in some branches | error | error: "calls itself and has no written result type" | 0 |
+| in the other branches | error | no error, it waits for `get_part(Inner)` | 1 |
+
+So the number of the errors and the number of the blocked functions change with the random numbers too. Of 24 branches, 14 gave one answer and 10 gave the other one. The
+agent that repairs `get_part(Inner)` first sees a new error in some branches only. The rule of section 2 must hold here too: both facts are in the answer of each branch.
+
+**`uses` and `callers` change too.** For a blocked function, these questions follow the name in `blocked_by`, and this name is another method in each store. The random
+comparison of 2026-12-25 found 4 such programs. So the probe of step 1 also compares the answers of `uses` and `callers`.
 
 A function with one method has no such choice. The tests `test_checker_gives_the_same_answers_in_each_order_…` of `CheckerTest.gl` show this for calls of functions with one
 method each.
@@ -147,8 +172,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 the owner.
 
 - [ ] **Step 1: the probe.** It changes nothing in the compiler or in a server. A program in `probe/` gives one text to 20 new stores with other values of `GIULIA_SEED`, and compares
-  each answer with its names: the errors, the warnings, the types, what blocks a function, the results of the tests, and the texts of the runs that stop. The texts are
-  the two examples of section 1, 500 random programs, and random programs in which methods with open types call each other without a written type.
+  each answer with its names: the errors, the warnings, the types, what blocks a function, the uses and the callers, the results of the tests, and the texts of the runs that stop. The texts are
+  the three examples of section 1, 500 random programs, and random programs in which methods with open types call each other without a written type.
   *Done when* the table of section 3.1 has each place that makes a difference, each with a small program that shows it, and the reason for the 4,409 and 4,428 errors of the
   converter is known. When a reason does not fit the rule of section 2, the step stops the plan.
 - [ ] **Step 2: each place names all.** Section 3. *Needs* step 1, and `open-types-proof` on `main`.

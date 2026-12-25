@@ -254,7 +254,7 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
     bytes = UInt8[]
     for index in 1:length(slots)
         slot = slots[index]
-        method = get_shown_method(names, get_positional_slot(names, slot))
+        method = describe_run_method(program, slot)
         tree = find_method_tree(program, slot)
         fact = 0
         if tree.kind == NODE_FUNCTION
@@ -272,7 +272,7 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
         end
         for declared in active
             definition = show_definition(bound, find_code_thing(bound, slot))
-            reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, method), declared, ""))
+            reason = show_names(bound, describe_broken_declaration(program, definition, method, declared, ""))
             for word in [FAULT_DECLARES, slot_numbers[index] + declared * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
                 append_word!(bytes, word)
             end
@@ -282,7 +282,7 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
             definition = show_definition(bound, find_code_thing(bound, slot))
             for argument in 0:length(tree.children[1].children)
                 place = FACT_READS_ONLY + DECLARATION_ARGUMENT_UNIT * argument
-                reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, method), place, ""))
+                reason = show_names(bound, describe_broken_declaration(program, definition, method, place, ""))
                 for word in [FAULT_DECLARES, slot_numbers[index] + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
                     append_word!(bytes, word)
                 end
@@ -305,7 +305,7 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
             end
             for kind in kinds
                 place = get_measure_place(loop, kind)
-                reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, method), place, ""))
+                reason = show_names(bound, describe_broken_declaration(program, definition, method, place, ""))
                 for word in [FAULT_DECLARES, slot_numbers[index] + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
                     append_word!(bytes, word)
                 end
@@ -331,7 +331,7 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
                     count = provides_count
                 end
                 if get_condition_level(statement) <= level
-                    reason = show_names(bound, describe_broken_condition(program, definition, get_text(names, method), kind, count, ""))
+                    reason = show_names(bound, describe_broken_condition(program, definition, method, kind, count, ""))
                     result = ""
                     if statement.name != 0
                         result = get_text(names, statement.name)
@@ -361,7 +361,7 @@ function append_struct_conditions!(bytes::Vector{UInt8}, bound::BoundProgram, sl
         place = find_number_place(slots, condition)
         if place != 0 && has_slot_start(names, condition, MAINTAINS_SLOT_START)
             definition = show_definition(bound, find_code_thing(bound, condition))
-            reason = show_names(bound, describe_broken_struct(program, definition, get_text(names, get_positional_slot(names, slots[index])), ""))
+            reason = show_names(bound, describe_broken_struct(program, definition, describe_run_method(program, slots[index]), ""))
             value = get_text(names, read_source(program, definition).children[1].children[1].name)
             for word in [FAULT_MAINTAINS, slot_numbers[index] + slot_numbers[place] * CONDITION_PLACE_UNIT, ncodeunits(reason), ncodeunits(value)]
                 append_word!(bytes, word)

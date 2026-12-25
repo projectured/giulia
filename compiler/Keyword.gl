@@ -209,16 +209,17 @@ function compute_keyword_result_type(program::Program, slot::Int)
     elseif !has_keywords(tree) && !is_exact_slot(names, call) && has_keyword_method(program, call)
         return NO_FUNCTION
     end
-    message = find_keyword_error(program, slot, tree)
-    if message != ""
-        return make_call_error([message])
-    elseif make_fitting_slot(program, call, slot) != slot
-        return NO_FUNCTION
-    end
     body = get_body_slot(names, call, list_keywords(tree))
-    if is_exact_slot(names, slot) && slot != body
-        # A default value that never fits ends the small code.
-        return compute_method_result_type(program, slot, ask_tree(program, slot))
+    if slot != body
+        message = find_keyword_error(program, slot, tree)
+        if message != ""
+            return make_call_error([message])
+        elseif make_fitting_slot(program, call, slot) != slot
+            return NO_FUNCTION
+        elseif is_exact_slot(names, slot)
+            # A default value that never fits ends the small code.
+            return compute_method_result_type(program, slot, ask_tree(program, slot))
+        end
     end
     return compute_method_result_type(program, body, tree)
 end
@@ -240,7 +241,7 @@ function find_keyword_error(program::Program, slot::Int, tree::Node)
         end
         declared = keyword.children[1].name
         if !can_meet(program, types[index], declared) && !is_keyword_unchecked(program, tree, declared)
-            return combine_texts(["the keyword ", name, " of ", shown, " needs ", get_text(names, declared), ", the call gives ", get_text(names, types[index])])
+            return combine_texts(["the keyword ", name, " of ", shown, " needs ", show_unknown_types(get_text(names, declared)), ", the call gives ", get_text(names, types[index])])
         end
     end
     missing = find_missing_keyword(keywords, given)
@@ -260,6 +261,10 @@ end
 # select another method. So the method of the default values gives the error of the call only when the second call has an error too.
 function compute_default_result_type(program::Program, slot::Int)
     names = program.names
+    code = ask_tree(program, slot)
+    if code.kind != NODE_FUNCTION
+        return NO_FUNCTION
+    end
     method = find_keyword_method(program, get_positional_slot(names, slot))
     tree = ask_tree(program, method)
     put_exact_types!(names, slot, tree)
@@ -290,7 +295,7 @@ function compute_default_result_type(program::Program, slot::Int)
             end
         end
     end
-    return compute_method_result_type(program, slot, ask_tree(program, slot))
+    return compute_method_result_type(program, slot, code)
 end
 
 # The selection of a slot with keywords: the slot of the method that the values before the `;` select. Two methods or none are the answer for the
@@ -371,6 +376,9 @@ function make_keyword_tree(program::Program, slot::Int)
     if !has_keywords(tree) || has_type_parameters(tree)
         return make_node(NODE_NONE, 0, Node[])
     elseif slot == get_body_slot(names, call, list_keywords(tree))
+        for keyword in list_keywords(tree)
+            keyword.children[1].name = open_unknown_type(names, keyword.children[1].name)
+        end
         return tree
     end
     return make_small_code_tree(program, slot, tree)
@@ -528,13 +536,18 @@ function make_made_function(tree::Node, arguments::Vector{Node}, statements::Vec
     return make_function_tree(tree.name, arguments, statements)
 end
 
-# The slot of the body of a method with keywords: all keywords in the order of the definition, with their declared types.
+# The slot of the body of a method with keywords: all keywords in the order of the definition, with their declared types. The body of a general code has these types as the text of
+# the method writes them, as in `keep(T; other::T) where {*}`. No value has the type `T`, so a call never reaches the body without the test of the keyword.
 function get_body_slot(names::TextTable, method::Int, keywords::Vector{Node})
     given = Int[]
     types = Int[]
     for keyword in keywords
+        type = keyword.children[1].name
+        if names_unknown_type(names, type)
+            type = get_number!(names, show_unknown_types(get_text(names, type)))
+        end
         push!(given, keyword.name)
-        push!(types, keyword.children[1].name)
+        push!(types, type)
     end
     return make_keyword_slot(names, method, given, types)
 end

@@ -156,12 +156,15 @@ collect_programs(ask) = Tuple(parse(Int, found[2]) for found in eachmatch(COUNTS
                 @test contains(last(send("explain", "other", "test_wrap()")), "\"passed_in\": 2")
                 @test contains(last(send("set", "main"; input = make_own("own"))), "\"errors\": []")
                 @test contains(last(send("merge", "main", "other")), "\"errors\": []") && contains(last(send("show", "other")), "function own(")
+                # A `collect` makes the table of the open uses again, and the next server reads it.
+                send("collect")
             finally
                 kill(process, Base.SIGKILL), wait(process)
             end
             # An equal number changes nothing, and a store of a version before these tables is refused.
             numbers = run_store_query(folder, "SELECT COUNT(*), (SELECT COUNT(*) FROM records) FROM states")
             process = start_new_server(folder; seed = 1)
+            @test contains(last(send_command(folder, "uses", "main", "Row.width")), "\"open_uses\": [{\"field\": \"Row.width\", \"definitions\": [{\"slot\": \"find_width(Any)\"")
             kill(process, Base.SIGKILL), wait(process)
             @test run_store_query(folder, "SELECT COUNT(*), (SELECT COUNT(*) FROM records) FROM states") == numbers
             run_store_query(folder, "DROP TABLE kept"), run_store_query(folder, "PRAGMA user_version = 106")

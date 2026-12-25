@@ -196,9 +196,11 @@ end
     end
 end
 
-# Stock Julia gives `false` for two methods without a winner. The rule of the language finds no winner for some pairs where Julia finds one, so
-# the run stops with the message of a call.
-@testset "a hasmethod that the run process answers stops for two methods without a winner" begin
+const HIDDEN_WINNER_TEXT = "; Julia can prefer one of them, and the language does not know which one"
+
+# For two methods without a winner, `hasmethod` gives `false` as in stock Julia. The types `Union{Box, Nothing}` and `Shape` have no order in the language, and Julia has a
+# winner for them, so the run stops there and no `catch` takes this end.
+@testset "a hasmethod that the run process answers gives false without a winner, and stops where only Julia has one" begin
     program = """
         abstract type Shape end
         struct Box <: Shape
@@ -220,11 +222,98 @@ end
             end
             return "no"
         end
+        function measure(shape::Union{Box, Nothing})
+            return 1
+        end
+        function measure(shape::Shape)
+            return 2
+        end
+        function run_other_question(text::String)
+            shapes = Shape[]
+            push!(shapes, Box(1))
+            shape = shapes[1]
+            try
+                if hasmethod(measure, Tuple{typeof(shape)})
+                    return "yes"
+                end
+            catch
+                return "an exception"
+            end
+            return "no"
+        end
         """
-    result = only(run_calls(compile_program(program), ["run_question" => ""]))
-    @test result.outcome == Giulia.stopped
-    @test result.text == "the call combine(Shape, Shape) fits combine(Box, Shape) and combine(Shape, Box) with the types of its values, " *
-                         "and none of them accepts fewer types"
+    results = run_calls(compile_program(program), ["run_question" => "", "run_other_question" => ""])
+    @test (results[1].outcome, results[1].text) == (Giulia.passed, "no")
+    @test (results[2].outcome, results[2].text) ==
+          (Giulia.stopped, "the call measure(Shape) fits measure(Shape) and measure(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types" * HIDDEN_WINNER_TEXT)
+    @test find_differences(program, ["run_question" => ""]) == []
+end
+
+# An open call without a winner throws a `MethodError` only where stock Julia throws one too. Where Julia has a winner, no `catch` takes the end of the run.
+@testset "a catch takes the end of a call without a winner only when Julia has no winner" begin
+    program = """
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        struct Ball <: Shape
+            size::Int
+        end
+        function hide(value)::Any
+            return value
+        end
+        function get_kind(value::Union{Int,Nothing})
+            return "a union"
+        end
+        function get_kind(value::Integer)
+            return "an integer"
+        end
+        function get_form(shape::Union{Box,Nothing}, count::Int)
+            return "a union"
+        end
+        function get_form(shape::Shape, count::Int)
+            return "a shape"
+        end
+        function get_form(shape::Ball, count::Integer)
+            return "a ball"
+        end
+        function get_label(label::Union{Nothing,Box}, value)
+            return "any value"
+        end
+        function get_label(label::Union{Nothing,Box,Int}, value::Int)
+            return "a number"
+        end
+        function add_part(first::Int, second)
+            return "the first"
+        end
+        function add_part(first, second::Int)
+            return "the second"
+        end
+        function add_part(first::Union{Box,Nothing}, second)
+            return "a union"
+        end
+        """
+    calls = ["get_kind(hide(nothing))", "get_kind(hide(true))", "get_form(hide(nothing), 1)", "get_form(hide(Ball(1)), hide(true))", "get_label(hide(Box(1)), hide(\"a\"))",
+             "get_label(hide(1), hide(1))", "add_part(hide(1), hide(\"a\"))", "add_part(hide(nothing), hide(\"a\"))",
+             # Julia has no winner here.
+             "get_form(hide(Ball(1)), 1)", "get_label(hide(nothing), hide(1))", "add_part(hide(1), hide(1))", "add_part(hide(\"a\"), hide(\"a\"))",
+             # Only Julia has one here.
+             "get_kind(hide(1))", "get_form(hide(Box(1)), 1)"]
+    definitions = join("""
+        function run_$index(text::String)
+            try
+                return $call
+            catch exception
+                if exception isa MethodError
+                    return "no method"
+                end
+                return "another"
+            end
+        end
+        """ for (index, call) in enumerate(calls))
+    differences = find_differences(program * definitions, ["run_$index" => "" for index in eachindex(calls)])
+    @test [(calls[parse(Int, chopprefix(name, "run_"))], result.outcome, endswith(result.text, HIDDEN_WINNER_TEXT)) for ((name, _), _, result) in differences] ==
+          [(call, Giulia.stopped, true) for call in calls[(end - 1):end]]
 end
 
 # A value of the type `Ball` fits all three methods. `measure(Any)` loses to both unions, and the two unions have no winner, so the text names them,
@@ -261,7 +350,20 @@ end
     result = only(run_calls(compile_program(program), ["run_measure" => ""]))
     @test result.outcome == Giulia.stopped
     @test result.text == "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, " *
-                         "and none of them accepts fewer types"
+                         "and none of them accepts fewer types" * HIDDEN_WINNER_TEXT
+end
+
+# Four methods fit the value, and none of them wins. The text names the two whose names come first, whatever the order of the definitions.
+@testset "the text of a stop does not depend on the order of the methods" begin
+    types = ["Box", "Cube", "Disk", "Edge"]
+    structs = join("struct $type\n    size::Int\nend\n" for type in ["Ball"; types])
+    methods = ["function measure(shape::Union{Ball,$type})\n    return 1\nend\n" for type in types]
+    texts = map((methods, reverse(methods), methods[[3, 1, 4, 2]])) do ordered
+        program = structs * join(ordered) * "function hide(value)::Any\n    return value\nend\nfunction run_measure(text::String)\n    return string(measure(hide(Ball(1))))\nend\n"
+        only(run_calls(compile_program(program), ["run_measure" => ""])).text
+    end
+    @test texts[1] == "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, and none of them accepts fewer types" * HIDDEN_WINNER_TEXT
+    @test allequal(texts)
 end
 
 # Each function has another form of the call with a value of an open type: one method for all values, a type without a method, two places, a union, a default
@@ -3493,28 +3595,8 @@ end
     @test find_differences(text, calls) == []
 end
 
-@testset "the comparison knows a call for which only Julia finds a winner" begin
-    program_module = define_in_julia("""
-        abstract type Shape end
-        struct Box <: Shape
-            value::Int
-        end
-        function pick(shape::Shape, options::Any)::Int
-            return 1
-        end
-        function pick(shape::Union{Nothing,Box}, options::NamedTuple)::Int
-            return 2
-        end
-        function join(first::Box, second::Shape)::Int
-            return 1
-        end
-        function join(first::Shape, second::Box)::Int
-            return 2
-        end
-        """)
-    write_reason(call, first, second) = "the call $call fits $first and $second with the types of its values, and none of them accepts fewer types"
-    # `(;)` is a value of the type `NamedTuple`, and each other tuple with names is one of an exact type.
-    @test is_no_winner(program_module, write_reason("pick(Union{Nothing,Box}, NamedTuple)", "pick(Shape, Any)", "pick(Union{Nothing,Box}, NamedTuple)"))
-    @test is_no_winner(program_module, write_reason("pick(Box, @NamedTuple{size::Int})", "pick(Shape, Any)", "pick(Union{Nothing,Box}, NamedTuple)"))
-    @test !is_no_winner(program_module, write_reason("join(Box, Box)", "join(Box, Shape)", "join(Shape, Box)"))
+@testset "the comparison knows a call for which only Julia can find a winner" begin
+    reason = "the call pick(Union{Nothing,Box}) fits pick(Shape) and pick(Union{Nothing,Box}) with the types of its values, and none of them accepts fewer types"
+    # Without the second part of the text, the run threw a `MethodError`, and Julia must throw one too.
+    @test is_no_winner(reason * HIDDEN_WINNER_TEXT) && !is_no_winner(reason)
 end

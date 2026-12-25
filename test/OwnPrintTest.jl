@@ -71,14 +71,13 @@ make_method(name, type, body, ending = "") = "function Base.$name(io::IO, value:
         @test [error["slot"] for error in errors] == ["$name(IO, Label)"] && outcomes == blocked_outcomes
         @test check_program(added)[1]["test_$name()"] == "failed"
         @test first(check_program(base)) == first_outcomes
-        # The run process can not select a method with a type parameter for an open value, so the error stands at each form with such a value.
+        # The run process also selects a method with a type parameter for an open value.
         outcomes, errors = check_program(base * make_method(name, "Box{T}", "\"box\"", " where {T}"))
-        @test all(error -> startswith(error["slot"], "write_") && contains(error["message"], "the selection of $name(IO, Box) for a value of the type Any is not in the language yet"), errors)
-        @test issetequal([error["slot"] for error in errors], ["write_$(test[6:end-2])(Any)" for test in list_form_tests(TABLE) if outcomes[test] == "blocked"])
+        @test isempty(errors) && !in("blocked", values(outcomes))
     end
 end
 
-@testset "a request and an executable beside an own `show` that the run can not call" begin
+@testset "a request and an executable beside an own `show` with a type parameter, and beside one with an error" begin
     program = """
         struct Holder
             value::Any
@@ -97,23 +96,23 @@ end
             fail(Holder(1))
         end
         """
-    for (method, message) in (make_method("show", "Box{T}", "\"box\"", " where {T}") => "the selection of show(IO, Box) for a value of the type Any is not in the language yet",
-                              make_method("show", "Holder", "value.size") => "the request can not run, because show(IO, Holder) has an error")
+    for (method, message, output_text, end_text) in ((make_method("show", "Box{T}", "\"box\"", " where {T}"), "", "box\n", "program: Holder(1)\n"),
+                                                     (make_method("show", "Holder", "value.size"), "the request can not run, because show(IO, Holder) has an error", "Box{Int64}(1)\n", "program: Holder\n"))
         mktempdir() do folder
             with_new_server(folder) do send
                 @test first(send("set", "main"; input = program * method)) == 0
                 @test first(send("start", "main", "work")) == 0
                 @test ask_json(send, "evaluate", "work", "string(1)")["value"] == "\"1\""
-                for request in ("string(Any[1])", "action = print", "(part -> string(part))(Any[1])")
+                for (request, value) in ("string(Any[1])" => "\"Any[1]\"", "action = print" => "typeof(print)", "(part -> string(part))(Any[1])" => "\"Any[1]\"", "string(Any[Box(1)])" => "\"Any[box]\"")
                     code, answer = send("evaluate", "work", request)
-                    @test code == 1 && contains(answer, message)
+                    @test message == "" ? code == 0 && contains(answer, "\"value\": $(repr(value))") : code == 1 && contains(answer, message)
                 end
-                # The own `show` can not write the value that ends the run, so the executable writes the name of its type.
+                # An own `show` with an error can not write the value that ends the run, so the executable writes the name of its type.
                 path = joinpath(folder, "program")
                 @test first(send("build", "main", "main()", path)) == 0
                 output, errors = IOBuffer(), IOBuffer()
                 run(pipeline(ignorestatus(`$path`); stdout = output, stderr = errors))
-                @test String(take!(output)) == (contains(method, "Box") ? "box\n" : "Box{Int64}(1)\n") && startswith(String(take!(errors)), "program: Holder\n")
+                @test String(take!(output)) == output_text && startswith(String(take!(errors)), end_text)
             end
         end
     end

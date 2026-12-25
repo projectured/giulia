@@ -67,15 +67,20 @@ function write_field_touch!(writer::LlvmWriter, node::Node, object::String, read
         if find_field_struct(writer.checker.program, type) == struct_type
             write_touch!(writer, struct_type, object, struct_type != type, read)
         else
-            test = write_type_test!(writer, object, struct_type)
-            number = make_label_number!(writer)
-            add_line!(writer, ["br i1 ", test, ", label %is_struct", number, ", label %is_other", number])
-            add_label!(writer, "is_struct", number)
-            write_touch!(writer, struct_type, object, true, read)
-            add_line!(writer, ["br label %is_other", number])
-            add_label!(writer, "is_other", number)
+            write_tested_touch!(writer, struct_type, object, read)
         end
     end
+end
+
+# Put a value of an open type into the list when it is one of a struct.
+function write_tested_touch!(writer::LlvmWriter, struct_type::Int, object::String, read::Int)
+    test = write_type_test!(writer, object, struct_type)
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", test, ", label %is_struct", number, ", label %is_other", number])
+    add_label!(writer, "is_struct", number)
+    write_touch!(writer, struct_type, object, true, read)
+    add_line!(writer, ["br label %is_other", number])
+    add_label!(writer, "is_other", number)
 end
 
 # Put a value into the list at the read of an array that a step changes. For an array that only goes to methods, the constant of `add_changed_reads!` says whether
@@ -209,17 +214,46 @@ function use_given_memory!(writer::LlvmWriter, used::Vector{String}, type::Strin
     return memory
 end
 
-# Whether an argument of a type can be or hold a value that the function puts into the list.
+# Whether an argument of a type can be or hold a value that the function puts into the list. An argument can be a closure of the function, or name one in its type. Only
+# the checker knows the variables of such a closure: the question about them asks for the answer that is computed now.
 function can_hold_touched(checker::FunctionChecker, type::Int)
+    names = checker.program.names
     for step in checker.struct_steps
-        if step.kind != BREAK_MAKE && step.type == type
+        if step.kind != BREAK_MAKE && is_subtype(checker.program, type, step.type)
             return true
         end
     end
-    return can_hold_another(checker.program, type, false)
+    if !names_closure(names, type)
+        return can_hold_another(checker.program, type, false)
+    elseif is_vector_type(names, type)
+        return can_change_in_check(checker, get_element_type(names, type))
+    end
+    return is_open_type(checker.program, type) || has_changing_field(checker, get_layout!(checker, type))
 end
 
-# The constant with the condition of a struct, `TouchedCondition` of `runtime/Runtime.h`.
+# Whether a write can change a value of a type, or an object that it holds, as `can_change` says, also for a type that names a closure of the function.
+function can_change_in_check(checker::FunctionChecker, type::Int)::Bool
+    names = checker.program.names
+    if !names_closure(names, type) || is_vector_type(names, type) || is_open_type(checker.program, type)
+        return can_change(checker.program, type)
+    end
+    layout = get_layout!(checker, type)
+    return layout.is_mutable || has_changing_field(checker, layout)
+end
+
+function has_changing_field(checker::FunctionChecker, layout::Layout)::Bool
+    for type in layout.field_types
+        if can_change_in_check(checker, type)
+            return true
+        end
+    end
+    return false
+end
+
+# The number of bytes in the constant of an open type, such as `Box`, whose values can not change: the run finds the number with the type of the value.
+const SIZE_OF_VALUE = "-1"
+
+# The constant with the condition of a struct, `TouchedCondition` of `runtime/Runtime.h`. That of an open type has no number of a type.
 function write_touched_condition!(writer::LlvmWriter, type::Int)
     checker = writer.checker
     names = checker.program.names
@@ -227,15 +261,21 @@ function write_touched_condition!(writer::LlvmWriter, type::Int)
     if place == 0
         push!(writer.touched_types, type)
         place = length(writer.touched_types)
-        condition = get_condition_slot(names, type)
+        condition = find_condition_slot(checker.program, type)
+        number = "0"
         add_ended_slot!(writer, type)
         size = "0"
-        if !get_layout!(checker, type).is_mutable
+        if !is_open_type(checker.program, type)
+            number = get_type_number!(writer, type)
+        end
+        if !get_layout!(checker, type).is_mutable && is_open_type(checker.program, type)
+            size = SIZE_OF_VALUE
+        elseif !get_layout!(checker, type).is_mutable
             size = get_size(get_llvm_type!(checker, type))
         end
         append_text!(writer.constants, combine_texts(["@c\$0_", make_number_text(place), " = private unnamed_addr constant ", TOUCHED_CONDITION_TYPE, " { i32 \$0, i32 \$",
             make_number_text(add_slot!(checker, condition)), ", i64 \$", make_number_text(add_slot!(checker, make_selection_slot(names, OPEN_SLOT_START, condition))),
-            ", i64 ", get_type_number!(writer, type), ", i64 ", size, " }, align 8\n"]))
+            ", i64 ", number, ", i64 ", size, " }, align 8\n"]))
     end
     return combine_texts(["@c\$0_", make_number_text(place)])
 end
@@ -288,20 +328,37 @@ function write_touched_check!(writer::LlvmWriter, limit::String, old::String)
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_CHECK_TOUCHED), "(ptr %table, ptr ", limit, ", i64 ", old, ")"])
 end
 
-# Check the condition of a value that a call of the struct made.
+# Check the condition of a value that a call of the struct made. A general code asks for each struct with a condition of its own whether the value is one.
 function write_made_check!(writer::LlvmWriter, node::Node, value::String)
-    checker = writer.checker
-    if !has_struct_checks(writer) || !has_struct_condition(checker, node.type)
+    if !has_struct_checks(writer)
         return
     end
-    condition = make_number_text(add_slot!(checker, get_condition_slot(checker.program.names, node.type)))
+    for type in list_made_conditions(writer.checker, node.type)
+        if is_subtype(writer.checker.program, node.type, type)
+            write_condition_check!(writer, node, type, value)
+        else
+            test = write_type_test!(writer, value, type)
+            number = make_label_number!(writer)
+            add_line!(writer, ["br i1 ", test, ", label %is_struct", number, ", label %is_other", number])
+            add_label!(writer, "is_struct", number)
+            write_condition_check!(writer, node, type, write_converted!(writer, value, node.type, type))
+            add_line!(writer, ["br label %is_other", number])
+            add_label!(writer, "is_other", number)
+        end
+    end
+end
+
+# End the run when the condition of a struct is false for a new value.
+function write_condition_check!(writer::LlvmWriter, node::Node, type::Int, value::String)
+    checker = writer.checker
+    condition = make_number_text(add_slot!(checker, find_condition_slot(checker.program, type)))
     note_node!(writer, node)
-    is_good = add_value!(writer, ["call i1 @f\$", condition, "(ptr %table, ", get_llvm_type!(checker, node.type), " ", value, ")"])
+    is_good = add_value!(writer, ["call i1 @f\$", condition, "(ptr %table, ", get_llvm_type!(checker, type), " ", value, ")"])
     number = make_label_number!(writer)
     add_line!(writer, ["br i1 ", is_good, ", label %kept", number, ", label %broken", number])
     add_label!(writer, "broken", number)
-    shown = write_converted!(writer, value, node.type, NAME_ANY)
-    add_ended_slot!(writer, node.type)
+    shown = write_converted!(writer, value, type, NAME_ANY)
+    add_ended_slot!(writer, type)
     place = add_value!(writer, ["shl i64 \$", condition, ", 32"])
     first = add_value!(writer, ["add i64 \$0, ", place])
     second = add_value!(writer, ["ptrtoint ptr ", shown, " to i64"])
@@ -316,7 +373,7 @@ function has_made_check(checker::FunctionChecker, slot::Int)
         return false
     end
     for step in checker.struct_steps
-        if step.kind == BREAK_MAKE && get_condition_slot(checker.program.names, step.type) == slot
+        if step.kind == BREAK_MAKE && find_condition_slot(checker.program, step.type) == slot
             return true
         end
     end

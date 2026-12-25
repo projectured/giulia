@@ -23,6 +23,8 @@ struct WaitingCalls;
 typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end);
 
 enum { SLOT_LIMIT = 1 << 24 };         // the most slots of a program
+enum { MADE_TYPE_LIMIT = 1 << 16 };    // the most types that one run can make; their numbers are above those of the slots
+enum { MADE_NAME_LIMIT = 1 << 24 };    // the most bytes of the names of these types together
 
 typedef struct {
     int code_file;
@@ -56,20 +58,36 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
 // place and the size of each part. Only `isa`, a call with values of open types, a write into a field that the run finds, `===` and the walk over a
 // tuple read what follows the places. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT` or `DESCRIPTION_UNION`. The second one
-// is a union or `Any`: it has the type numbers of its members in the place of the supertypes, and `Any` has a 0 there. `DESCRIPTION_TUPLE` is the kind
+// is a union, `Any` or `Type`: it has the type numbers of its members in the place of the supertypes, `Any` has a 0 there, and `Type` has `DataType`. `DESCRIPTION_TUPLE` is the kind
 // of two descriptions only, those of the slots `type Tuple` and `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
 // `DESCRIPTION_TASK` is `Task`, a struct whose stack keeps values alive too. `DESCRIPTION_REPEATED` is a type such as `Tuple{Int,Vararg{String}}`, which no value
-// has: the types of its parts are in the place of the supertypes, and the last one is that of each part from there on.
+// has: the types of its parts are in the place of the supertypes, and the last one is that of each part from there on. The description of `Tuple` has the type number of
+// `Any` at its end, which is the type of each part.
 enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK,
                        DESCRIPTION_UNION, DESCRIPTION_TASK, DESCRIPTION_REPEATED = 10 };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
     int64_t size;                       // of a struct or a box, or of one element of an array
-    int64_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0 for a value that no call takes; only the code reads the list
+    int32_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0 for a value that no call takes; only the code reads the list
+    int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0
     int64_t place_count;
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
+
+// The types in the braces of a type of the program, such as `Box{Int}`, and of a type that leaves the elements of an array open, such as `Vector{<:Item}`.
+typedef struct {
+    int64_t family;                     // the type number of the name before the braces, or 0 for `Vector`
+    int64_t count;
+    struct {
+        int64_t is_limit;               // 1 for `<:Item` and for a type parameter that the type leaves open, and 0 for the type itself
+        int64_t type;                   // the type number
+    } parts[];
+} BracesPart;
+
+static inline const BracesPart *find_braces_part(const TypeDescription *description) {
+    return description->braces_place ? (const BracesPart *)((const char *)description + description->braces_place) : NULL;
+}
 
 // The type number of the part at a place of a tuple, from 1 on, in a description of the kind `DESCRIPTION_REPEATED`.
 static inline int64_t get_repeated_type(const TypeDescription *description, int64_t index) {
@@ -94,6 +112,11 @@ enum ValueKind {
 // open type, it lies in a box.
 static inline bool is_address_kind(int64_t kind) {
     return kind == VALUE_TEXT || kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_OPEN_TUPLE;
+}
+
+// Whether the parts of a value of a kind lie in the value itself: the fields of a struct that can not change, the variables of a closure, or the parts of a tuple whose type names them.
+static inline bool has_inline_parts(int64_t kind) {
+    return kind == VALUE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE;
 }
 
 typedef struct {
@@ -132,7 +155,7 @@ static inline int64_t find_needed_type(char *const *table, int64_t type) {
 static inline bool has_one_value(char *const *table, int64_t type) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (part->kind == VALUE_NOTHING) return true;
-    if (part->kind != VALUE_STRUCT && part->kind != VALUE_FUNCTION && part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE) return false;
+    if (!has_inline_parts(part->kind)) return false;
     for (int64_t index = 0; index < part->count; index++)
         if (!has_one_value(table, part->fields[2 * index + 1])) return false;
     return true;
@@ -323,7 +346,8 @@ typedef struct {
 typedef struct {
     int32_t method, condition;          // the slot of the method, or 0 for a request, and that of the condition, as `maintains(List)`
     int64_t entry;                      // the slot `open maintains(List)`, whose code gets the address of the value
-    int64_t type, size;                 // the number of the struct, and the bytes of a value of a struct that can not change, else 0
+    int64_t type;                       // the number of the struct, or 0 for each type of a struct such as `Box`: the value then has the number before it
+    int64_t size;                       // the bytes of a value of a struct that can not change, or -1 when its type says them, else 0
 } TouchedCondition;
 
 // A value whose condition a method can break, in the list of the run. The frames of the methods that a method called are below its mark. A mark is two words in
@@ -595,8 +619,10 @@ typedef struct {
     bool (*parse_number)(char **table, const Text *text, int64_t kind, int64_t bits, bool can_miss, int64_t *word);
     // A method gives no value with a broken condition to another method. This one says whether arguments are or hold the value of an entry.
     int64_t (*is_given)(char **table, const TouchedValue *entry, const int64_t *values, int64_t count, int64_t uncounted);
-    // The entries 141 and 142 are empty.
-    void *empty_entries[2];
+    // The test of a value of an open type for a type such as `Box{<:Item}` uses this one. It says whether the first type is below the second one.
+    bool (*is_subtype)(char **table, int64_t type, int64_t other);
+    // The entry 142 is empty.
+    void *first_empty_entry;
     // The random numbers use the next three. `draw_number` gives a number from `first` to `last`. `fill_array` writes random elements into a new array: those
     // of `values`, or without it floats into an array of floats, and else numbers from `first` to `last`. `types` is that of the tasks.
     int64_t (*draw_number)(char **table, int64_t first, int64_t last, const int64_t *types);
@@ -624,11 +650,24 @@ typedef struct {
     const char *(*write_called_field)(char **table, int64_t slot, char *value, const Text *name, char *new_value);
     int64_t (*ask_fields)(char **table, int64_t slot, int64_t question, const char *asked, const Text *name);
     char *(*list_field_names)(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type);
-    // The entries 163 to 168 are empty, and so are those from 170 to 172 and from 174 to 178.
-    void *next_empty_entries[6];
+    // The entry 163 is empty.
+    void *next_empty_entry;
+    // The code of a method with type parameters that compiles one time for each type uses the next six. `make_type` gives the number of the type of a form of
+    // `MadeType.h`, in which the type parameters have the types at `types`. `make_struct` gives a struct of a type from the `count` values of its first fields, which are
+    // values of open types, with the `types` of `convert_value`. When a field has no value, the value `nothing` stands behind them. `make_array` gives an array of a type with some elements without a value, and `collect_values` one with some values.
+    // `selected_types` has the types that the last selection of a method found for its type parameters, a 0 for one without a type, or it is NULL.
+    int64_t (*make_type)(char **table, const int64_t *form, const int64_t *types);
+    char *(*make_struct)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
+    Array *(*make_array)(char **table, int64_t type, int64_t count, const char *filler);
+    Array *(*collect_values)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
     // `holds_value` says whether a value is one of a type.
+    const int64_t *selected_types;
     bool (*holds_value)(char **table, int64_t type, const char *value);
-    void *more_empty_entries[3];
+    // A loop over a value of an open type, and `a, b = value`, use this one. It gives the next element of the value, or NULL after the last one. `place` starts with a 0. The run
+    // throws when the value does not have its element `needed`, which is 0 in a loop. `types` is that of the operations.
+    char *(*iterate_value)(char **table, char *value, int64_t *place, int64_t needed, const int64_t *types);
+    // The entries 171, 172 and 174 to 178 are empty.
+    void *more_empty_entries[2];
     // `hash` of a value of an open type, which `test_operation` does not leave to a method of the program. For an array or a tuple, it is the start for the tree of the elements.
     int64_t (*compute_open_hash)(char **table, char *value, int64_t seed, const int64_t *types);
     void *last_empty_entries[5];
@@ -638,6 +677,12 @@ typedef struct {
     // A call that no method takes uses this one. It gives the function that the code calls in place of a method, with the values of the call. This function
     // throws the `MethodError`. `kind` says what the number `first` is, and `count` is the count of the values, or -1 minus it when a value has a wrong type.
     char *(*refuse_call)(char **table, int64_t kind, int64_t first, int64_t count, int64_t called);
+    // The entries 181 to 189 are empty.
+    void *entries_without_use[9];
+    // The questions about a type that only the run knows, such as `supertype(T)`, use the next one. `runtime/TypeQuestion.h` describes it.
+    int64_t (*ask_type)(char **table, int64_t question, const char *asked, const char *other);
+    // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`.
+    char *(*list_types)(char **table, int64_t slot, const char *asked, int64_t array_type, int64_t element_type);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads
@@ -664,6 +709,7 @@ typedef struct {
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs, below 0 for a condition
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
+//   FAULT_UNDEFINED                                    the number of a struct and the slot of the name of its field, or a number of `enum UndefinedRead`
 //   FAULT_LANGUAGE_LIMIT                               the address of a called value whose method depends on the types in a tuple, or 0 when the
 //                                                      machine has the text of the reason
 //   FAULT_MAINTAINS                                    the slot of the method, and the slot of the condition times `CONDITION_PLACE_UNIT`, and the address of
@@ -685,6 +731,9 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
              FAULT_STACK, FAULT_TYPE = 26, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
              FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_NOT_YET, FAULT_MAINTAINS, FAULT_NO_NUMBER, FAULT_OVERFLOW, FAULT_FILE = 39 };
+// What a program read before its first write, when the code does not give a field: an element of an array, a field whose text the machine has, or an element or a field
+// whose `UndefRefError` the program threw itself.
+enum UndefinedRead { UNDEFINED_ELEMENT, UNDEFINED_FIELD = -1, UNDEFINED_THROWN = -2 };
 // The step 0 of a loop, a count of elements that is negative or too large, an index of an array that is no whole number, whose text the machine has, and a type
 // without a definite number of fields, as an abstract type.
 enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_FIELDS };
@@ -737,6 +786,11 @@ bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
 
 void prepare_calls(size_t memory_size);
+// Lets each run of the process make types (`MadeType.h`), and says whether a run made one.
+void allow_made_types(void);
+void refuse_made_types(const char *reason);
+void forget_known_types(void);
+bool has_made_types(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);

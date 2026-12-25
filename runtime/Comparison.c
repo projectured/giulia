@@ -125,11 +125,16 @@ static int64_t read_open_value(const SideInput *input, const char *place, const 
     return type;
 }
 
-// Whether the program did not write an element of an array yet: the address in it is 0. In an element that is a struct or a tuple, each address is 0 then.
+// Whether the program did not write an element of an array or a field yet: the address in it is 0. In a struct or a tuple that lies there, each address is 0 then.
 // The result of a function that gave no value is the address 0 too.
-static bool is_undefined(const SideInput *input, int64_t type, const char *value) {
-    switch (input->types[type].kind) {
+static bool is_undefined(const SideInput *input, int64_t type_number, const char *value) {
+    const Type *type = &input->types[type_number];
+    switch (type->kind) {
     case TYPE_TEXT: case TYPE_ARRAY: case TYPE_MUTABLE_STRUCT: case TYPE_SYMBOL: case TYPE_DATA_TYPE: case TYPE_OPEN: case TYPE_OPEN_TUPLE: case TYPE_OPEN_NAMED_TUPLE: return !*(char *const *)value;
+    case TYPE_STRUCT: case TYPE_FUNCTION: case TYPE_TUPLE: case TYPE_NAMED_TUPLE:
+        for (int64_t index = 0; index < type->shown_count; index++)
+            if (is_undefined(input, type->fields[index].type, value + type->fields[index].offset)) return true;
+        return false;
     default: return false;
     }
 }
