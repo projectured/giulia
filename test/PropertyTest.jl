@@ -523,8 +523,8 @@ const PROPERTY_COUNTS = [
     @test [body => found for (body, expected) in PROPERTY_BODIES for found in [check_property_body(body)] if found != expected] == []
     read_errors(text) = Compiler.read_definitions(text, Compiler.make_program().names).error_messages
     @test [body => found for (body, expected) in PROPERTY_COUNTS for found in [read_errors("function f(sheet)\n$body\nend\n")] if found != [expected]] == []
-    # A program defines no method of these functions.
-    for (name, arguments) in ("getproperty" => "x::Sheet, name::Symbol", "setproperty!" => "x::Sheet, name::Symbol, y", "hasproperty" => "x::Sheet, name::Symbol", "propertynames" => "x::Sheet")
+    # A program defines no method of these two functions.
+    for (name, arguments) in ("hasproperty" => "x::Sheet, name::Symbol", "propertynames" => "x::Sheet")
         @test only(read_errors("function Base.$name($arguments)\n    return 1\nend\n")) |> contains("`$name` of Julia takes no method of a program here")
         @test only(read_errors("function $name($arguments)\n    return 1\nend\n")) == "$name is a function of the language"
     end

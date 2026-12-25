@@ -1464,6 +1464,10 @@ function write_assignment!(writer::LlvmWriter, node::Node)
         object = write_value!(writer, target.children[1])
         value = write_value!(writer, source)
         write_field_store!(writer, node, target, object, value, source.type)
+    elseif is_property_place(target)
+        object = write_value!(writer, target.children[1])
+        value = write_value!(writer, source)
+        write_property_store!(writer, target, object, value, source.type)
     else
         array = ""
         if target.name != 0
@@ -1477,7 +1481,10 @@ end
 
 # Give a field or an element a value of a type, after the code computed the value. `array` is the array of an index whose code stands before that of the value, or "".
 function write_place!(writer::LlvmWriter, place::Node, array::String, value::String, type::Int)
-    if calls_method(place)
+    if is_property_place(place)
+        write_property_store!(writer, place, write_value!(writer, place.children[1]), value, type)
+        return
+    elseif calls_method(place)
         write_index_call!(writer, place, array, value, type)
         return
     end
@@ -2210,6 +2217,12 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_joined_text!(writer, node)
     elseif node.kind == NODE_NAME
         return write_name!(writer, node)
+    elseif node.kind == NODE_FIELD_NAME && node.type == NAME_NOTHING_TYPE
+        # The code of an own `getproperty` for one name gets no name.
+        return "zeroinitializer"
+    elseif node.kind == NODE_FIELD_NAME
+        names = writer.checker.program.names
+        return write_value!(writer, make_node(NODE_SYMBOL, get_number!(names, ask_shown_name(writer.checker.program, node.name)), Node[]))
     elseif node.kind == NODE_FIELD
         return write_field!(writer, node)
     elseif node.kind == NODE_EMPTY_ARRAY && node.target != 0
@@ -2615,6 +2628,8 @@ function write_call!(writer::LlvmWriter, node::Node)
     types = Int[]
     if makes_run_struct(checker, node)
         return write_run_struct!(writer, node)
+    elseif node.kind == NODE_CALL && is_property_name(node.name)
+        return write_property_call!(writer, node)
     elseif node.target == 0
         types = get_layout!(checker, node.type).field_types
     else

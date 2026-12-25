@@ -23,6 +23,7 @@ compiler/Tuple.gl
 compiler/NamedTuple.gl
 compiler/Selection.gl
 compiler/OpenField.gl
+compiler/OwnProperty.gl
 compiler/Keyword.gl
 compiler/Closure.gl
 compiler/CharacterClass.gl

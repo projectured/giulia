@@ -722,6 +722,65 @@ const PROPERTY_STORE_PROGRAM = """
     end
 end
 
+const OWN_PROPERTY_STORE_PROGRAM = """
+    mutable struct Cell
+        value::Any
+    end
+    struct Document
+        title::Cell
+        size::Cell
+    end
+    struct Label
+        size::Int
+    end
+    function Base.getindex(cell::Cell)
+        return cell.value
+    end
+    function Base.getproperty(document::Document, name::Symbol)
+        return getfield(document, name)[]
+    end
+    function Base.setproperty!(document::Document, name::Symbol, value)
+        getfield(document, name).value = value
+        return value
+    end
+    function get_title(document::Document)
+        return document.title
+    end
+    function change_size!(document::Document, size::Int)
+        document.size = size
+        return document.size
+    end
+    function test_title()
+        return get_title(Document(Cell("a"), Cell(1))) == "a"
+    end
+    function test_size()
+        return change_size!(Document(Cell("a"), Cell(1)), 5) === 5
+    end
+    function test_label()
+        return Label(3).size == 3
+    end
+    """
+
+@testset "a new name of a field reaches an own `getproperty` and compiles nothing" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = OWN_PROPERTY_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 3,")
+        @test contains(ask("uses", "Document.size"), "document.size = size")
+        answer = ask("rename", "Document.size", "height")
+        @test contains(answer, "\"compiled_count\": 0, \"ran_count\": 0")
+        @test contains(ask("show", "change_size!"), "document.height = size\\n    return document.height")
+        @test contains(ask("test"), "\"passed\": 3")
+        # A new `getproperty` compiles its readers, and a test that reads no such property does not run again.
+        answer = ask("set"; input = "function Base.getproperty(document::Document, name::Symbol)\n    if name === :title\n        return \"b\"\n    end\n    return getfield(document, name)[]\nend\n")
+        @test find_broken_tests(answer) == ["test_title"]
+        # Without the method, the field itself is the value again.
+        answer = ask("delete", "getproperty(Document, Symbol)")
+        @test sort(find_broken_tests(answer)) == ["test_size", "test_title"]
+        # The first own method of another struct reaches its users.
+        answer = ask("set"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return 4\nend\n")
+        @test "test_label" in find_broken_tests(answer)
+    end
+end
+
 @testset "a run finds the names of now" begin
     program = replace(FOUND_FIELD_RUN, "return value.size" => "return getfield(value, Symbol(\"size\"))")
     @test program != FOUND_FIELD_RUN
@@ -787,6 +846,36 @@ end
             @test evaluate("getfield(box, Symbol(\"width\"))", "hasfield(typeof(box), Symbol(\"width\"))", "isdefined(box, Symbol(\"width\"))", "fieldnames(typeof(box))",
                            "hasfield(typeof(box), Symbol(\"weight\"))", "fieldcount(typeof(box))") == [fill("Box has more than one field width", 4); "false"; "2"]
             send("stop", "a")
+        end
+    end
+end
+
+@testset "an instance and an executable use an own `getproperty`" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            @test first(send("set", "main"; input = OWN_PROPERTY_STORE_PROGRAM)) == 0
+            ask_json(send, "start", "main", "a")
+            describe(answer) = get(answer, "value", get(answer, "errors", answer))
+            evaluate(codes...) = [describe(ask_json(send, "evaluate", "a", code)) for code in codes]
+            @test evaluate("document = Document(Cell(\"a\"), Cell(1))", "document.title", "document.size = 7", "document.size", "setproperty!(document, :size, 8)",
+                           "getproperty(document, Symbol(\"size\"))", "document") == ["Document(Cell(\"a\"), Cell(1))", "\"a\"", "7", "7", "8", "8", "Document(Cell(\"a\"), Cell(8))"]
+            @test only(only(evaluate("document.depth")))["message"] == "Document has no field depth, and its `getproperty` always throws for this name"
+            # A new method and a new name reach the instance.
+            send("set", "main"; input = "function Base.getproperty(document::Document, name::Symbol)\n    return string(getfield(document, name)[])\nend\n")
+            @test ask_json(send, "update", "a")["code"] == 0 && evaluate("document.title", "document.size") == ["\"a\"", "\"8\""]
+            send("rename", "main", "Document.size", "height")
+            @test ask_json(send, "update", "a")["code"] == 0 && evaluate("document.height") == ["\"8\""]
+            send("stop", "a")
+            @test first(send("set", "main"; input = """
+                function find_size(arguments::Vector{String})::Int
+                    document = Document(Cell("abc"), Cell(1))
+                    document.height = arguments[1]
+                    return ncodeunits(document.height::String) + ncodeunits(document.title::String)
+                end
+                """)) == 0
+            path = joinpath(folder, "find-size")
+            @test first(send("build", "main", "find_size(Vector{String})", path)) == 0
+            @test run(ignorestatus(`$path abcd`)).exitcode == 7
         end
     end
 end

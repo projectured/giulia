@@ -956,19 +956,19 @@ of 10,000 small functions again. Here the exception covers only the functions th
 
 ### An open use
 
-**The first look at the times,** on 2026-12-25 at 08:23, with other jobs on the machine. Each number is the time of one read, from 20 million reads of 16 objects. In an open form, the objects have 4 structs. The exact run comes later.
+**The times,** on 2026-12-25 at 09:40, alone on the machine. Each number is the time of one read, from 20 million reads of 16 objects. In an open form, the objects have 4 structs. The first look at 08:23, with other jobs on the machine, gave numbers up to 7 % larger.
 
 | Form | Giulia | Julia, own `getproperty` |
 |---|---|---|
-| known struct, the two reads written out | 0.57 ns | 1.35 ns |
-| known struct, a copy in a copy | 0.55 ns | |
-| known struct, a copy with a call of `getindex` | 1.70 ns | |
-| known struct, the ordinary code, which gets the name as a value | 16.7 ns | |
-| open, the ordinary code | 26.4 ns | 9.6 ns |
-| open, the ordinary code with a test of the name | 33.3 ns | |
-| open, a call that selects the code for this name, which calls `getindex` | 8.5 ns | |
-| the same with a copy of `getindex` | 7.9 ns | |
-| open, a plain field without a cell, as on `main` | 12.5 ns | 10.0 ns |
+| known struct, the two reads written out | 0.54 ns | 1.32 ns |
+| known struct, a copy in a copy | 0.53 ns | |
+| known struct, a copy with a call of `getindex` | 1.65 ns | |
+| known struct, the ordinary code, which gets the name as a value | 16.1 ns | |
+| open, the ordinary code | 25.3 ns | 9.4 ns |
+| open, the ordinary code with a test of the name | 31.0 ns | |
+| open, a call that selects the code for this name, which calls `getindex` | 8.3 ns | |
+| the same with a copy of `getindex` | 7.7 ns | |
+| open, a plain field without a cell, as on `main` | 12.1 ns | 9.8 ns |
 
 So the ordinary code needs about three times the time of Julia. [Section 3](#3-what-the-measures-showed) said 1 to 2 ns more for this code, from a C program. This does not hold in the real run process.
 
@@ -1020,7 +1020,7 @@ The limits are proposals. The run is alone on the machine, with the rule of meas
 
 ### The parts
 
-Their number is fixed. Each part ends with its test files green in both servers, and one commit.
+Their number is fixed; part 2b came later, with the word of the owner. Each part ends with its test files green in both servers, and one commit.
 
 - [x] **Part 1: the four functions.** Done on 2026-12-25. The new names, and their meaning without own methods. Until part 2, an own method is still refused.
   - `getproperty(x, :size)` with a symbol is the use `x.size` in each part of the compiler, so it also reads the field of a task. `setproperty!(x, :size, v)` is the assignment, and gives the value that the field then has.
@@ -1030,9 +1030,28 @@ Their number is fixed. Each part ends with its test files green in both servers,
   - `getproperty(x, 1)` is refused. A number is the place of a part, and Julia finds it only in a tuple.
   - A write to a field that the struct does not have computes the object and the value first, and then throws the `FieldError`, as in Julia. This holds in an exact code and in a general code.
   - A symbol beside its struct follows a `rename`. The lists `open_uses` and `texts` have the uses of the four functions, and the tests that looked for the name run again.
-- [ ] **Part 2: a known struct.** The rules for a definition, the flag of the struct, the code for one name, the branches that go away, the copy in a copy, reads and writes, unions, and the error for a missing name.
+- [x] **Part 2: a known struct.** Done on 2026-12-25. The rules for a definition, the flag of the struct, the code for one name, the branches that go away, the copy in a copy, reads and writes, unions, and the error for a missing name.
   *Done when* the machine code of `object.entries` has no call, and `document.title` with a test of `:selection` has the code of a method without this test.
+  - **The slot of a code for one name is that of an exact code,** with the name as its last entry: `getproperty(Document, Symbol) where {:~k3f9a2m7qd of JsonObject}`. So it needs no start `named` of its own, as the design said first. The
+    places in the compiler and in both servers that know the exact codes know this code too, and a place in it that always throws is a stop, as in each exact code.
+  - **The argument `name` has the type `Nothing` there,** because each use of it in the method is a constant. So each node keeps its number, and the call passes nothing.
+  - **A written result type `Any` counts as none in this code.** A method whose results have different types for different names needs `::Any`, and `document.title` then still has the type of its own result. In Julia, `::Any` changes nothing either.
+  - **The methods of the language read the fields themselves:** `show` of a struct with an own `getproperty` prints the fields, as in Julia.
+  - **An assignment is a statement in the language,** so the rule about the value of `(x.size = 5)` has no use here.
+  - **The count for a copy leaves out the code for other names.** A method with a test of `:selection` has more than 20 nodes, and its code for `:title` has the size of `getfield(document, name)[]`. A test of two known symbols has no code.
+  - **A new name of a field compiles nothing** and repeats no test, when all its uses have a known struct and the method does not use the name as a value.
+  - **A code for one name can stop because of its types,** as `getfield(label, name) + 1` for a field with a text. The use of this name then has a warning with the method, its line and the name.
+  - **Two cases wait for part 3,** because only the run knows the method: a new value of an open type when each own `setproperty!` takes only some types, and a use in the general code of a method with type parameters.
+- [ ] **Part 2b: a field by its number.** `getfield(x, 1)`, `getfield(x, i)`, `isdefined(x, 1)` and `isdefined(x, i)`, as [a field by its number](#a-field-by-its-number) says.
+  *Done when* each form gives what stock Julia gives, also for a wrong number, and the first test of the editor that waits lacks only what plan B has.
 - [ ] **Part 3: an open use.** The three lists, the ordinary code for a name that is a value, the record of a test, the report, an instance, an executable and a traced run. Measures 2 and 3 are done here.
+  Its technical decisions, by the assistant, before the code:
+  - **An open use with a possible own method is a call that selects,** with the slot `select getproperty(Item, Nothing) where {:size}`. So its result type, its block of methods, its record and its traced run come from the
+    code that each open call has. The block holds the first list: the codes for this name.
+  - **The second list is the block `methods getproperty(Any, Symbol)`,** one for the program.
+  - **One search in the run process looks into all three lists and keeps one row,** also for a plain field. So a plain field needs no second search, which measure 3 does not allow.
+  - **A struct with type parameters comes to the second list,** also for its fields. Only 2 of the 613 documents have type parameters.
+  - **The record of a test keeps the row `found size(JsonObject)`.** The answer of `ASK_FIELD` for an exact type, which is its key, also names the own methods that the type selects.
 - [ ] **Part 4: the lists.** `rename`, `set`, `merge` and `uses` with a name that a struct hands on, and own methods of `hasproperty` and `propertynames`.
 - [ ] **Part 5: the proof and the cost.** Random programs with own methods of the four forms, against stock Julia. Random edits that add, change and delete them, against an empty store. Faults put in on purpose must be found. Then
   the measures, and the documents.
@@ -1043,7 +1062,7 @@ Their number is fixed. Each part ends with its test files green in both servers,
 - **It changes the same files as the branch `types-that-select`:** the checker, the layout and the code of a method. So the two do not run at the same time without a merge after each part.
 - **The land needs a new seed,** because the four names change the numbers of the names.
 - **The first test of the editor that waits,** "a struct of untracked cells" in `UntrackedCellTest.jl`, needs four things: this step; a type without its parameters as a value, and a method for `Type{<:UntrackedCell}`, which plan B has; and
-  `getfield(x, 1)` with the number of a field, which no plan has yet (see the proposal below). No one of them needs another one, so they can come in each order. The test passes only with all four.
+  `getfield(x, 1)` with the number of a field, which is part 2b of this step. No one of them needs another one, so they can come in each order. The test passes only with all four.
 - **The converter** can then keep the names of the fields. Today it gives such a field another name.
 - **The documents of the editor** also need `new{typeof(a)}(...)`, which plan B has.
 
@@ -1053,9 +1072,9 @@ Their number is fixed. Each part ends with its test files green in both servers,
 - `getproperty` with three arguments, and `getproperty` of a type, as in `Label.name`.
 - A `maintains` for a struct with an own `getproperty` or `setproperty!`. It is refused with a message. The editor has none.
 
-### A proposal: a field by its number
+### A field by its number
 
-The owner did not decide this yet. It is not one of the five parts. The session that coordinates the lands asked on 2026-12-25 to join it to this step, after part 2.
+The owner approved this small extra part on 2026-12-25 at 09:15, in the window of the session that coordinates the lands: "add `getfield(x, 1)`", after part 2. The rules below are a proposal of the assistant.
 
 In Julia, `getfield(x, 1)` reads the first field, and `isdefined(x, 1)` asks about it. The editor needs two forms:
 
@@ -1063,12 +1082,12 @@ In Julia, `getfield(x, 1)` reads the first field, and `isdefined(x, 1)` asks abo
 - **A number that is a value:** `getfield(a, i)` for each `i` in `1:fieldcount(T)`, in six files. `ReferenceRules.jl` compares two steps of a reference this way, and the JSON editor needs the references. `DocumentDefaults.jl` and
   `DocumentReflection.jl` also ask `isdefined(value, i)`.
 
-The proposal of the assistant:
+The rules:
 
 - `getfield(x, 1)` of a known struct holds the number of the field that stands at this place, so it costs the same as `x.size`. An edit that changes the order of the fields compiles this function again.
 - For a number that is a value, the run process reads the field at this place. A wrong number throws the `BoundsError` of Julia, and a `catch` can take it.
 - `rename` changes nothing in such a use, because it has no name. The record of a test holds the order of the fields in place of a name.
-- `setfield!(x, 1, value)` and `fieldtype(T, i)` are not in the proposal. `SdlBackend.jl` has the only use of the second one, and the JSON editor does not need it.
+- `setfield!(x, 1, value)` and `fieldtype(T, i)` are not in this part. `SdlBackend.jl` has the only use of the second one, and the JSON editor does not need it.
 
 ### The decisions of the owner about step 4
 
@@ -1077,6 +1096,6 @@ The owner agreed to these four recommendations of the assistant on 2026-12-25:
 | | Question | Decision |
 |---|---|---|
 | 1 | Can the code for one name hold a copy in a copy, against decision 18? | Yes. Without it, each read of a small cell needs 1.1 ns more. |
-| 2 | Does an open use get the code for its name in this step, or later? | In this step. It is 8.5 ns in place of 26.4 ns, and Julia needs 9.6 ns. |
+| 2 | Does an open use get the code for its name in this step, or later? | In this step. It is 8.5 ns in place of 26.4 ns, and Julia needs 9.6 ns (first look; the exact times are 8.3, 25.3 and 9.4 ns). |
 | 3 | Is a name that the struct does not have, and for which its method never gives a value, an error at the edit? | Yes, as for a plain struct. |
 | 4 | When does the code start: before or after `types-that-select`? | Do not wait. The session that coordinates the lands proposed this order on 2026-12-25: each branch merges only `main`, a trial merge after each part shows the files that conflict, and the branch that is ready first lands first. The other one then merges `main` and makes its seed. |

@@ -166,6 +166,8 @@ Texts and other constants lie in the block, after the code.
 A method with type parameters has more than one code. The slot of each code is that of the method with a list behind it:
 
 - **An exact code** holds for one list of types: `describe(Vector) where {Int}` for `describe([1, 2])`. The compiler checks and writes it as a method without type parameters.
+- **The code of an own `getproperty` for one name** is such a code too: `getproperty(Document, Symbol) where {:~k3f9a2m7qd of JsonObject}` for `object.entries`. The last entry has the number of the field and the struct. A name that the struct does
+  not have stands there itself. The name is a constant in this code, so the call passes no value for it. A caller also copies the small functions that such a code calls.
 - **The general code** has the slot `describe(Vector) where {*}`, with one `*` for each type parameter. A call that selects its method when the program runs reaches this code, for each list of types. Each place of the method has its
   open type there: `Vector` for `Vector{T}`, `Vector{<:Item}` for `Vector{T}` with `T<:Item`, and the limit of `T` for `T`. So each of these values is one pointer, and the operations with it are those of
   each value of an open type.

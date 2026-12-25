@@ -34,7 +34,7 @@ end
 
 # The use of a field that a node is or stands for, or the node itself.
 function get_field_use(node::Node)
-    if node.kind == NODE_CALL && (node.name == NAME_GETFIELD || node.name == NAME_GETPROPERTY) && length(node.children) == 2
+    if node.kind == NODE_CALL && (node.name == NAME_GETFIELD || node.name == NAME_GETPROPERTY) && length(node.children) == 2 && !calls_method(node)
         use = make_field_use(node)
         use.type = node.type
         return use
@@ -295,12 +295,16 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
     if node.children[2].kind == NODE_FIELD_NAME
         if node.name == NAME_GETFIELD && !check_field_owner!(checker, node, type)
             type = 0
+        elseif node.name == NAME_GETPROPERTY && has_own_property(checker, node.name, type)
+            return find_property_type!(checker, node, type, 0)
         end
         return find_symbol_field_type!(checker, node, type)
     end
     name_type = find_value_type!(checker, node.children[2])
     if name_type == 0 || !check_field_owner!(checker, node, type) || !check_name_value!(checker, node, name_type)
         return 0
+    elseif node.name == NAME_GETPROPERTY && has_own_property(checker, node.name, type)
+        return find_named_property_type!(checker, node, type, 0)
     elseif is_named_tuple_type(names, type)
         parts = get_part_types(names, type)
         if length(parts) == 0
@@ -357,6 +361,14 @@ function find_setfield_type!(checker::FunctionChecker, node::Node)
         is_good = false
     end
     field_type = 0
+    if is_good && node.name == NAME_SETPROPERTY && has_own_property(checker, node.name, type) && takes_new_value(checker, type, found)
+        if name.kind == NODE_FIELD_NAME
+            return find_property_type!(checker, node, type, found)
+        elseif name_type == 0 || !check_name_value!(checker, node, name_type)
+            return 0
+        end
+        return find_named_property_type!(checker, node, type, found)
+    end
     if name.kind == NODE_FIELD_NAME && is_good
         field_type = find_symbol_field_type!(checker, node, type)
         is_good = field_type != 0

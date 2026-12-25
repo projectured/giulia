@@ -1548,7 +1548,42 @@ All rules of [the section above](#the-functions-that-find-a-field-by-its-name) h
 - **A field without a value is a property.** `hasproperty(cell, :value)` is then `true`, and `isdefined(cell, :value)` is `false`.
 - **`getproperty(task, :result)` is `task.result`.** With a name that is a value, a `Task` is refused.
 - **`propertynames` takes one value.** The second one of Julia, `propertynames(value, true)`, is refused.
-- **A program can not write a method of them yet.** [The plan](../../../plan/pending/a-field-is-found-by-its-name.md#19-the-design-of-step-4) brings the own `getproperty` of a struct.
+- **A program can write methods of `getproperty` and `setproperty!`,** as the next section says. It can not write methods of `hasproperty` and `propertynames` yet.
+  [The plan](../../../plan/pending/a-field-is-found-by-its-name.md#19-the-design-of-step-4) brings them.
+
+## The own properties of a struct
+
+A struct says with its own methods what `value.name` and `value.name = other` mean:
+
+```julia
+struct Document
+    title::Cell
+    size::Cell
+end
+
+function Base.getproperty(document::Document, name::Symbol)
+    return getfield(document, name)[]
+end
+
+function Base.setproperty!(document::Document, name::Symbol, value)
+    getfield(document, name)[] = value
+    return value
+end
+```
+
+`document.title` and `getproperty(document, :title)` then give what the cell holds.
+
+- **The first argument has a struct or an abstract type of the program, and the second one the type `Symbol`.** Each other form is refused. In Julia, `getproperty(document::Document, name)` is ambiguous with the method of Julia, and each use of
+  it throws a `MethodError`.
+- **The method that fits best runs,** as in each call. So a struct can get its method from the abstract type above it.
+- **The compiler makes a code of the method for each name that the text of a use has.** The name is a constant there. So `document.title` has the type that the method gives for `:title`, and code behind a test such as `name === :selection` costs
+  nothing for another name. A small method and the small functions that it calls are copied into the function that has the use.
+- **A name that the struct does not have** can have a meaning, because the method decides it. When the method throws for this name in each case, the use is an error.
+- **`setproperty!(document, :size, 5)` gives the result of the method,** as in Julia. The statement `document.size = 5` does not use it.
+- **When no own `setproperty!` takes the new value,** the assignment changes the field itself.
+- **These functions never use an own method:** `getfield`, `setfield!`, `isdefined`, `hasfield`, `fieldnames` and `show`. `hasproperty` and `propertynames` find the fields.
+- **A `maintains` is refused** for a struct with one of these methods.
+- **An open use does not call the method yet:** where the compiler does not know the struct, `value.title` gives the field itself.
 
 ## The exceptions of the faults
 
@@ -1825,6 +1860,8 @@ reach the method.
 | ``there is no method ∘(Turn, Int); `f ∘ g` needs a method of the program, …``, and the same for `\|>` and `in` | one of the three signs without a method of the program for its values |
 | ``there is no method !(Function); the opposite of a function needs a method of the program, …`` | `!` of a function, without a method of the program for it |
 | ``a method of `Base.setindex!` has the object, the new value and then the parts of the index`` | an own method of `setindex!` with fewer than two arguments |
+| ``a method of `Base.getproperty` has a struct or an abstract type of the program and then the type Symbol, …`` | an own method of `getproperty` or `setproperty!` with other arguments |
+| ``Label has no field depth, and its `getproperty` always throws for this name`` | the use of a name for which the own method gives no value |
 | ``write `object[index]` for `getindex`, …`` | a call of `getindex` or `setindex!` by its name |
 | ``there is no getindex(Stack, Color); the methods for these values are getindex(Stack, Int)`` | an operation whose own methods for this struct do not fit the values |
 | ``there is no method isless(Stack, Stack) for the order of two values; write `Base.isless` `` | an order of two structs without an own `isless` or `<` |
@@ -1964,7 +2001,7 @@ Each of them has a plan:
 | Not in the language | Plan |
 | --- | --- |
 | a call that selects a method with type parameters when the program runs, `Type{T}`, `Val{:name}` | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
-| a `getproperty` of the program | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
+| an own `getproperty` for a use whose struct only the run knows, and own methods of `hasproperty` and `propertynames` | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | a call that selects by the types in a tuple, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | `@lock` and `@sync`, a channel for one type, threads, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |

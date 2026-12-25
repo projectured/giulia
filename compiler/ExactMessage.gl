@@ -99,7 +99,7 @@ function describe_run_method(program::Program, slot::Int)
     return get_text(names, get_shown_method(names, get_positional_slot(names, slot)))
 end
 
-# The types of an exact code: `with T = Label`. A general code runs for each type.
+# The types of an exact code: `with T = Label`. A general code runs for each type. The code of an own `getproperty` for one name has this name: `with :title of Label`.
 function describe_exact_types(program::Program, slot::Int)
     names = program.names
     if is_general_code(names, slot)
@@ -114,6 +114,10 @@ function describe_exact_types(program::Program, slot::Int)
         else
             push!(texts, combine_texts([get_text(names, parameters[index].name), " without a type"]))
         end
+    end
+    name = find_slot_name(names, slot)
+    if name != 0
+        push!(texts, combine_texts([":", ask_shown_name(program, name), " of ", get_text(names, get_slot_struct(names, slot))]))
     end
     return combine_texts(["with ", join_texts(texts, ", ")])
 end

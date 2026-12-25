@@ -1397,7 +1397,16 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         return
     end
     object = add_value_steps!(facts, checker, target.children[1])
-    if calls_method(target)
+    if is_property_place(target) && calls_method(target)
+        slot = checker.called_slots[target.target]
+        add_property_throw!(facts, checker, target)
+        add_select_step!(facts, checker, slot, target)
+        types = get_called_types(checker, slot)
+        arguments = [place_value!(facts, checker, object, target.children[1].type, types[1], target.children[1]), 0,
+                     place_value!(facts, checker, value, type, types[3], source)]
+        add_call_step!(facts, checker, target, slot, arguments)
+        return
+    elseif calls_method(target)
         slot = checker.called_slots[target.target]
         add_select_step!(facts, checker, slot, target)
         types = get_called_types(checker, slot)
@@ -1491,6 +1500,14 @@ function add_field_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     add_throw!(facts, checker, NAME_FIELD_ERROR, node)
     if find_field_struct(program, type) == 0
         add_open_step!(facts, STEP_OPEN_USE, make_field_slot(program.names, node.name), node.number)
+    end
+end
+
+# The call of an own `getproperty` or `setproperty!` with a value of a union, such as `Union{Nothing,Label}`: each value that is not of the struct has no field.
+function add_property_throw!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    type = node.children[1].type
+    if type != 0 && is_open_type(checker.program, type)
+        add_throw!(facts, checker, NAME_FIELD_ERROR, node)
     end
 end
 
@@ -2012,7 +2029,12 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         for child in node.children
             push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
         end
+        if kind == NODE_CALL && is_property_name(node.name)
+            add_property_throw!(facts, checker, node)
+        end
         return add_method_steps!(facts, checker, node, arguments)
+    elseif kind == NODE_FIELD_NAME
+        return 0                             # the name in the call of an own `getproperty`
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
         if kind == NODE_INDEX
