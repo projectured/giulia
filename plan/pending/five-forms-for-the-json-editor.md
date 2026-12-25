@@ -100,6 +100,10 @@ compiler that compiles itself, the measures of the record, and one round of rand
 - The test of `value isa T` has 7 types more that contain `Union`, and a union as a value. The answers are those of Julia.
 - "Giulia converter 2" counted the 127 tests of the key press on 0755d0ffb, the first state of this merge: no test gives another result than Julia, and none of the forms of this plan is the cause of a refusal that it knows.
 - The check of the whole text of the key press needed 0.5 % more instructions with this branch than without it (11002fbe3 against 91204d6eb), and 33 definitions more pass.
+- **The cost of 3e74b6782 against the joined entry:** "the compiler as a file compiles its source, instructions" is 0.1 % better, because both runs have 10 searches for free memory now. One of the
+  97 exact rows is more than 2 % worse: the largest memory of the same run, 493,572 kB before and 505,624 kB now, which is 2.4 % more. The compiler of this branch needs 493,592 kB for the source
+  of the joined entry, so the cause is only the source of the compiler, which grew by 0.6 %. `load` of 10,000 functions into an empty store needs 1.8 % more instructions, and each other row is
+  less than 1 % worse.
 
 ## 4. The steps
 
