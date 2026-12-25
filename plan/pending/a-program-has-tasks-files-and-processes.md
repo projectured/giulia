@@ -1530,16 +1530,33 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - Of 38 random faults in `Constant.gl`, `StructConstantTest` finds 29 and `ReaderComparisonTest` 2 more. The faults that both missed gave two new cases and one new text for the readers. Six others change nothing that a program sees.
     - A test that reads `ENV` or `stdin` or asks `getpid()` without the statement has an error at this step. A test that only writes to `stdout`, `stderr` or `devnull` needs no statement.
   - [ ] **`withenv` and the loop over `ENV`,** when the type `Pair` is on `main`. The branch `dictionaries` brings it, and lands after this part.
-- [ ] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
+- [x] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
   *Done when* each one has a test against stock Julia, also for the errors, no test leaves a program behind, and 10,000 programs one after the other leave no open file and no dead process.
-  It has four pieces. The facts of the build stand at each one:
-  - [ ] **The literal** ([decision 246](../../documentation/design/architecture-decisions.md#246-a-command-is-a-literal-and-its-meaning-is-a-method-of-cmd_gen), [language.md](../../documentation/package/compiler/language.md#a-command)).
-    `compiler/Command.gl` reads the words and puts the call of `cmd_gen` in the place of the literal. `in` is the name of a field now, because the input of a program is `process.in` in Julia.
-  - [ ] **The calls of the run process** ([decision 247](../../documentation/design/architecture-decisions.md#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)): `:pipe`, `:spawn`, `:waitid` and `:kill` in `runtime/Command.c`.
-    The new name `:lseek` is not in the design: a program and an open `IOStream` share one place in the file, so the stream must move there before the start of the program and ask for it afterwards. The design had `:read`, and `:pread` with a place below 0 does it.
-  - [ ] **The library:** `library/command.gl` and `library/process.gl` ([library.md](../../documentation/package/library/library.md#commands-and-programs)). `addenv` with a pair waits for the type `Pair`. These parts of Julia stay out, because the editor
-    does not use them: `&`, `cpus`, `uid` and `gid`.
-  - [ ] **The proof:** the tests against stock Julia, a server, an executable, 10,000 programs, and the size of an executable with one `run`.
+  It has four pieces. The facts of the build stand at each one, and each choice there is one of the assistant:
+  - [x] **The literal** ([decision 246](../../documentation/design/architecture-decisions.md#246-a-command-is-a-literal-and-its-meaning-is-a-method-of-cmd_gen), [language.md](../../documentation/package/compiler/language.md#a-command)).
+    `compiler/Command.gl` reads the words and puts the call of `cmd_gen` in the place of the literal. Two rules of the language came with it:
+    - `in` is the name of a field and `:in` is a symbol, because the input of a program is `process.in` in Julia. An argument and a variable can not have this name.
+    - `wait`, `fetch` and `notify` select their method in the run when the first value can only have types of the program, such as `Union{Process,ProcessChain}`.
+    - Tests: `test/CommandTest.jl` has the words, the print and the errors, and the random comparisons of the language have a program with commands.
+  - [x] **The calls of the run process** ([decision 247](../../documentation/design/architecture-decisions.md#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)): `:pipe`, `:spawn`, `:waitid` and `:kill` in `runtime/Command.c`.
+    - The new name `:lseek` is not in the design: a program and an open `IOStream` share one place in the file, so the stream must move there before the start of the program and ask for it afterwards. The design had `:read`, and `:pread` with a place below 0 does it.
+    - `vfork` and `execvp` start a program, and not a function of a C library.
+    - A program that writes to file 1 or 2 in a run of the server gets a pipe, and its text goes to the output of the run ([runtime.md](../../documentation/package/runtime/runtime.md#the-programs-that-a-program-starts)). This is not in the design.
+  - [x] **The library:** `library/command.gl` and `library/process.gl` ([library.md](../../documentation/package/library/library.md#commands-and-programs)). `addenv` with a pair waits for the type `Pair`. These parts of Julia stay out, because the editor
+    does not use them: `&`, `cpus`, `uid`, `gid`, and `kill` with a number of a process. The facts of the build:
+    - `EachLine` has a type parameter for its stream, so `eachline` of a command gives each line when the loop asks for it.
+    - A program goes on at the place of an `IOStream`, also when the stream holds bytes. In stock Julia the program needs a `flush`, and a stream with a used line gives it nothing.
+    - `closewrite(process)` closes the input of the program. Stock Julia 1.14 throws `shutdown: socket operation on non-socket`.
+    - `addenv` keeps the first order of the names. Julia gives them in the order of a hash table.
+    - `IOError` got the `showerror` of Julia, `chomp` and `isspace` are new. The look at each character found that `U+2028` and `U+2029` are spaces since Julia 1.14.
+  - [x] **The proof.** On 2026-12-25:
+    - `test/ProcessTest.jl` compares 14 programs with stock Julia: the print, the pipelines, buffers and files as streams, 32 ends of a program, 17 errors at the start, signals, `detach`, and 400,000 bytes through `cat`. It has a server with tests that leave programs behind,
+      and an executable with the output, the errors and the exit code of a script of Julia.
+    - 10,000 turns with 13,333 programs, one after the other, leave no open file and no dead process. They need 6.2 s, and 5.8 s in stock Julia.
+    - An executable that only prints one text has 295 kB, one that reads a file has 400 kB, and one with ``run(`true`)`` has 455 kB.
+
+**Parts 3 to 5 wait.** On 2026-12-25 the owner decided that the JSON editor goes first, and work that it does not need stops after its land. The JSON editor uses parts 1 and 2: it asks the environment and starts `xrdb` and `xrandr`.
+
 - [ ] **Part 3: watched folders.** *Done when* a test changes, adds, renames and removes files, and gets the events of stock Julia.
 - [ ] **Part 4: sockets.** *Done when* two tasks of one program send each other 100 MB through a port and through a path, and each error is that of Julia.
 - [ ] **Part 5: the proof.** A random comparison `programs` with stock Julia: commands with values in them, exit codes, signals, pipelines, streams that close early, and sockets between tasks. Then these measures:
