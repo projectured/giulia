@@ -314,6 +314,33 @@ end
     end
 end
 
+@testset "a loop that calls `iterate` makes its values in each pass" begin
+    text = COLLECTIONS * """
+        mutable struct Cell
+            value::Int
+        end
+        function make_cell(value::Int)
+            return Cell(value)
+        end
+        function make_in_body(items::Stack)
+            total = 0
+            for item in items
+                total = total + Cell(item).value
+            end
+            return total
+        end
+        function make_in_call(items::Stack)
+            total = 0
+            for item in items
+                total = total + make_cell(item).value
+            end
+            return total
+        end
+        """
+    # No number of bytes holds for each count of passes.
+    @test read_made_bytes(ask_about(text), ["make_cell(Int)", "make_in_body(Stack)", "make_in_call(Stack)"]) == [16, nothing, nothing]
+end
+
 @testset "the facts of a loop that calls `iterate`" begin
     text = COLLECTIONS * """
         struct Taken
