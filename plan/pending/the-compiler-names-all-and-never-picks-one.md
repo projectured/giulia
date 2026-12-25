@@ -122,17 +122,43 @@ All other choices are proposals of the assistant. The owner approved them with t
 
 ### 3.1 The places that pick one today
 
-Found by reading the code. Step 1 adds what it finds.
+The probe of step 1 found them ([same-answers.jl](../../probe/same-answers.jl)). Each place has a small program there with the name in the second column. The third column has the counts of 20 new stores.
+`12 / 8` says that 12 stores gave one answer and 8 stores gave another one.
 
-| Place | What it picks | What it does after step 2 |
-|---|---|---|
-| `find_select_obstacle`, `Checker.gl` | the first method without a type | gives all of them. The field `obstacle` of the answer about a function becomes a list. |
-| `compute_select_result_type`, `Selection.gl` | the first method without an answer, or with an error of the call | asks for the types of all methods with `ask_each`, and gives each error |
-| `answer_circle!`, `Question.gl` | the first loop that the search closes | gives the answer to the whole group (section 3.2) |
-| `find_slot_without_winner`, `Selection.gl` | the first list of types without a winner. It looks at 64 lists at most, so with more lists the order also decides which ones it sees. | gives all lists. With more than 64, the warning says that the compiler did not look at all of them, and names none. |
-| `find_winner` and `stop_selection`, `Machine.c` | the first two methods without a winner | names all of them |
-| the members of a `Union` in a shown text | nothing, but they come in the order of the numbers | the server puts them in the order of the alphabet |
-| `add_missing_function!` and `add_missing_method!`, `Checker.gl`: the methods of a name that no call fits | nothing, but they come in the order of the numbers | the server puts them in the order of the alphabet |
+**Places where the content of an answer changes.** The rule of section 2 fits all of them. Section 3.4 has five other places, which it does not fit.
+
+| Place | The small program | Stores | What it picks | What it does after step 2 |
+|---|---|---|---|---|
+| `find_select_obstacle`, `Checker.gl`, and through it `==` and `isequal` | a call that waits for two methods with an error | 13 / 7 | the first method without a type. In a circle it takes the first method of the circle, or the first one that can fit. | gives all of them. The field `obstacle` of the answer about a function becomes a list. |
+| `compute_select_result_type`, `Selection.gl` | a circle beside a method with an error | 11 / 9 | the first method without an answer, or with an error of the call | asks for the types of all methods with `ask_each`, and gives each error |
+| `answer_circle!`, `Question.gl` | three methods in a circle | 11 / 9 | the first loop that the search closes | gives the answer to the whole group (section 3.2) |
+| `find_slot_without_winner`, `Selection.gl` | two lists of types without a winner | 11 / 9 | the first list of types without a winner | gives all lists |
+| the same place, with more than 64 lists | more lists of types than the search looks at | 17 / 3 | the 64 lists that it looks at. In 3 stores the warning is missing. | the warning says that the compiler did not look at all lists, and names none |
+| `find_winner` and `is_named_before`, `Machine.c` | a run with three methods without a winner | 11 / 5 / 4 | the two methods with the first names. In a test, these names are the long numbers. In the file of `build`, they are the shown names, so its text is the same one in each store. | names all of them |
+| `find_call_obstacle`, `Instance.gl` | an instance with a function that has two methods with an error | 15 / 5 | the first method that can not run | the refused request names all of them |
+| `find_type!` of a union, `Checker.gl` | a union of two structs with an error | 10 / 10 | the first struct with an error | gives all of them |
+| `find_refused_method`, `Selection.gl` | two methods with a type that the checker refuses | 12 / 8 | the first method with such a type | gives all of them |
+| `find_question_type!`, `Checker.gl` | a question about two methods with a type that the checker refuses | 12 / 8 | the first refused method of a `hasmethod` | gives all of them |
+| `find_question_obstacle`, `SelectionCode.gl` | a question about two methods with a type that does not exist | 11 / 9 | the first method with an error | gives all of them |
+| `check_tuple_selection!`, `TupleCheck.gl` | a tuple that selects between two methods | 12 / 8 | the first method with a tuple | the error names all of them |
+| `find_tuple_method`, `TupleCheck.gl` | a function of the language with two methods for tuples as a value | 12 / 8 | the first method with a tuple | the error names all of them |
+| `find_ambiguous_method`, `OpenOperation.gl` | two methods of push! that Julia finds ambiguous | 13 / 7 | the first method that Julia finds ambiguous | the error names all of them |
+| `find_own_equality`, `LanguageMethod.gl` | a hash of a type with two methods of == | 15 / 5 | the first method of `==` | the error names all of them |
+| `describe_inner_union`, `BracesType.gl` | a union in braces with two types below a third one | 13 / 7 | the first type that is below another one. The advice `write Union{Ring,Shape}` then leads to a second error. | the advice leaves out each type that is below another one: `write Shape` |
+| `check_open_places!`, `Checker.gl` | a union of two types below a type of the language | 15 / 5 | the last type below a type of the language | the error names all of them |
+
+**Places where only the order changes.** The server puts these names in the order of the alphabet when it shows an answer:
+
+- the methods in `there is no area(Int); area exists as …` (`add_missing_function!` and `add_missing_method!`, `Checker.gl`)
+- the methods in `… fits … and …, and none of them accepts fewer types` (`select_method!` and `add_winner_warning!`, `Checker.gl`)
+- the methods in `the methods for this value are …` (`add_missing_value_method!`, `ClosureCheck.gl`)
+- the errors of the keywords, joined with `; ` (`compute_select_result_type`, `Selection.gl`)
+- the members of a union in each shown text, also in the name of a method: `show_area(Union{Ring,Box})`. Two such names are one method. The lists of `show`, `uses` and `callers` stand in another
+  order with them.
+
+**Places without a difference.** The probe also has a program for each of these: two circles with one method in both, circles of structs, abstract types, constants and names of types, `subtypes`,
+`list_argument_types`, two methods of `show`, `hash` and `iterate` with an error, two methods with the same default values, and `error_in` of a test that reaches two errors.
+So proposal 6 is on `main` in part: the server already takes the first name in the alphabet. `error_in` changes only when it follows a `blocked_by` of the first table.
 
 Where a function has one obstacle today, it has a list of one afterwards. "After its first obstacle, a function asks for no other result type" stays: a function waits
 for one call, and this call can have many methods.
@@ -166,6 +192,109 @@ giulia show main show_area
 {…, "blocked_by": ["area(Box)", "area(Ring)"]}
 ```
 
+### 3.4 Five reasons that the rule does not fit
+
+At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here, and the owner decides. The proposals are those of the assistant.
+
+**1. The type of a call.** It changes which programs have an error.
+
+```julia
+function make_part(shape::Box)::Box … end
+function make_part(shape::Ring)::Ring … end
+function make_part(shape::Tube)::Shape … end          # Box, Ring and Tube are below Shape
+
+function copy_part(shape)
+    return make_part(shape)
+end
+```
+
+| Stores | The type of `copy_part(Any)` |
+|---|---|
+| 16 of 20 | `Shape` |
+| 4 of 20 | `Any` |
+
+`compute_select_result_type` joins the types of the methods one after the other with `join_results`. `Box` and `Shape` give `Shape`, and then `Ring` changes nothing. But `Box` and `Ring` give `Any`, and
+then `Shape` changes nothing. A tuple has the same fault in each part: `Tuple{Shape,Int}` in 12 stores, and `Tuple{Any,Int}` in 8. The results `Box`, `Nothing` and `Shape` give `Union{Nothing,Shape}` in
+15 stores, and `Any` in 5.
+
+So one program has errors in 12 of 20 stores, and none in the other 8:
+
+```julia
+function count_part(shape)
+    return take_number(copy_part(shape))              # take_number(count::Int)
+end
+function add_part(shape)
+    return copy_part(shape) + 1
+end
+```
+
+The errors are `there is no take_number(Shape); take_number exists as take_number(Int)` and `` `+` needs a value of an exact type, copy_part(Any) gives Shape; test it with `isa` first ``. With the type
+`Any`, the run selects the method, and the program has no error.
+
+- *Proposal:* the type of the call is the type of the results that has the values of all others, and `Any` when there is none. `find_widest_type` of `OpenField.gl` does this for the type of
+  a field, and no order changes it. The parts of tuples follow the same rule. So each store gives `Shape`, and `count_part` has its error in each store.
+- *Rejected:* `Any` when no two of the types are equal. The checker then finds fewer errors, and a use of the result is an open one more often.
+
+**2. The text of a union in a run** (fault 85 of the list of the coordinator).
+
+```julia
+function test_text()
+    return string(typeof(Union{Tube,Box,Ring}[Box(1)])) == "Vector{Union{Box, Ring, Tube}}"
+end
+```
+
+Stock Julia gives `true`, for each order in which the program writes the three types. In Giulia the test passed in 2 of 20 stores in one run of the probe, and in 5 of 20 in another one. With three
+members, one order of six is the right one.
+
+[language.md](../../documentation/package/compiler/language.md) promises `Nothing` first and the others in the order of their names. `make_union_type` of `Type.gl` sorts the members by their
+texts, and these texts have the long numbers. The names of the language have no number, so `Union{Int,String}` is right. The same order shows in a value that `show` or `print` writes, in the name of a method
+in an error text of a run, and in each answer of the server.
+
+- *Proposal:* the promise of `language.md` holds. The run and the server put the members in the order of the names when they make a text. A program that prints a union can then still differ from
+  Julia, as the document says. `subtypes(T)` already works so: the run puts the types in the order of their names of now, and the record of the test has the names, so a test runs again after a rename.
+- *Other way:* the order of Julia. It is `Nothing` and the other types without fields, then the types whose values hold no pointer, and then the others. Each group has the order of the names. The
+  comparisons with Julia then need no exception for unions: today `sort_unions` of [LanguageRun.jl](../../test/LanguageRun.jl) hides the order in the comparisons of the language, of the
+  executables and of the instances. It needs more work, because a run must know the group of each type. Stock Julia writes `Union{Nothing, Empty, Small, Box, Tube}` for
+  a struct without fields, one with an `Int`, and two with a field of the type `Any`.
+
+**3. The cause of a fact in a cycle of calls.** `giulia explain main visit --facts` names one step as the cause of a fact. The program is "the facts of a cycle of exact calls":
+
+| Stores | The cause of `no_outside_effect` for `visit(Box)` |
+|---|---|
+| 18 of 20 | calls `visit_left(Box)` |
+| 2 of 20 | calls `visit_right(Box)` |
+
+`compute_cycle_facts` of `Cycle.gl` solves the methods of the cycle in the order of the long numbers, and keeps the first step that it finds. The decision about the cause in
+[architecture-decisions.md](../../documentation/design/architecture-decisions.md) says "The methods of a cycle have the order of their names, so the same program gives the same cause". This is not right:
+the names in the compiler are the long numbers.
+
+- *Proposal:* the lines of a function are an order of the program, so the cause is the first line of the method that leads to the effect. After the values are known, one more walk finds this
+  line for each method of the cycle.
+- *Rejected:* a list of all causes. A cause is a way through many methods, and all ways together are a tree without a limit.
+
+**4. The cause of the depth of the calls.** `set_depths!` of `Bound.gl` keeps the first call with the largest depth. With two conditions, `calls maintains(List)` stands in 10 of 20 stores and
+`calls maintains(Stack)` in the other 10. The conditions of two types have no order in the program.
+
+- *Proposal:* the cause is the first call by its line. Where the lines give no order, the server takes the first name in the alphabet when it shows the way, as in proposal 6 of section 2.
+
+**5. The type that a type parameter gets.** Here the run itself gives another value, so this fault is worse than another text.
+
+```julia
+function get_first(parts::Vector{Union{Vector{T},Vector{S}}}) where {T,S}
+    return T
+end
+function test_first()
+    return get_first(Union{Vector{Box},Vector{Ring}}[]) === Box
+end
+```
+
+Stock Julia gives `Box` for both orders in which a program writes the union. In Giulia the test passed in 13 of 20 stores and failed in 7. `equal_union!` of `TypeMatch.gl` gives `T` the first member of the
+union that fits, and the members have the order of the long numbers. The compiler can not take the first name in place of this, because it does not know the names, and a rename must change no answer.
+
+- *Proposal:* the call is an error when two choices give a type parameter two types. The error names both: `get_first(…) can give T the type Box and the type Ring`. This is the rule of section 2: name all,
+  and never pick one. Stock Julia then runs a program that Giulia refuses, so `language.md` needs one more line in its list of differences.
+- *Rejected:* the order in which the program writes the union. A union has one form for each order, as in Julia, so the order of the text is not in the type.
+
 ## 4. The steps
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. A step that finds a fault of the design stops the plan and asks
@@ -181,8 +310,8 @@ the owner.
   the same numbers with three seeds. The measures of section 5 are in this plan.
 - [ ] **Step 3: the guard.** The comparison of step 1 becomes the random comparison `numbers`, and the rule becomes the invariant `GAR-NO-ORDER-FROM-NUMBERS`: no answer depends on the order of
   the long numbers.
-  *Done when* the function `sort_selection_names` of the tests, which hides such differences and comes with `open-types-proof`, is gone, all comparisons give no difference, and the comparison finds each of the
-  places of section 3.1 when its change is taken back.
+  *Done when* the function `sort_selection_names` of [ServerUse.jl](../../test/ServerUse.jl), which hides such differences, is gone, all comparisons give no difference, and the comparison finds each of the
+  places of section 3.1 when its change is taken back. `sort_unions` of [LanguageRun.jl](../../test/LanguageRun.jl) then hides only the order of Julia, or it is gone too (point 2 of section 3.4).
 
 ## 5. The measures
 
@@ -206,11 +335,13 @@ If a limit does not hold, the report names the cause, and the owner decides.
 - **The port of the editor,** a plan of another repository: its converter sets a fixed seed today, so that two reports have the same numbers. After step 2 it needs none.
 - **[command-reference.md](../../documentation/guide/command-reference.md)** gets the list in `blocked_by`, and [questions.md](../../documentation/package/compiler/questions.md) the group. A new decision
   has the rule of section 2.
+- **[architecture-decisions.md](../../documentation/design/architecture-decisions.md):** the decision about the cause of a fact says that the methods of a cycle have the order of their names, and that the
+  same program so gives the same cause. This is not right today (point 3 of section 3.4).
 
 ## 7. Not in this plan
 
 - **The compiler finds the type of a method that calls itself,** as Julia does. This changes a rule of the language, and not only which methods get an error.
-- **Two programs that stop a request** and leave a store that refuses each later edit. The converter found them. They have another cause, and an agent can correct them without a plan.
+- **Two programs that stopped a request** and left a store that refused each later edit. The converter found them. They had another cause, and `main` has the repair.
 
 ## 8. Risks
 
