@@ -2651,11 +2651,35 @@ static bool is_same_value(char **table, const char *value, const char *other) {
 // The code of `objectid` for an exact type computes the number from the type that the compiler knows. A value of an open type carries its type
 // in the 8 bytes before it, so these functions read the part for Julia of its description and give the number that the code for this type gives.
 
-// The hash of Fowler, Noll and Vo of the bytes of a text, with a last step that brings the high bits down, as the helper `compute_text_hash`.
-static uint64_t compute_text_hash(const Text *text) {
-    uint64_t hash = 1469598103934665603u;
-    for (int64_t index = 0; index < text->count; index++) hash = (hash ^ (uint8_t)text->bytes[index]) * 1099511628211u;
-    return hash ^ (hash >> 32);
+static uint64_t mix_text_parts(uint64_t hash, uint64_t first, uint64_t second) {
+    unsigned __int128 product = (unsigned __int128)(first ^ 0x9e3779b97f4a7c15u) * (second ^ hash);
+    return (uint64_t)product ^ (uint64_t)(product >> 64);
+}
+
+// `size` bytes at a place as a number, the first byte in the low bits.
+static uint64_t read_text_part(const char *bytes, size_t size) {
+    uint64_t part = 0;
+    memcpy(&part, bytes, size);
+    return part;
+}
+
+// The hash of the bytes of a text. It gives the number of the helper `compute_text_hash` of the machine code, which says how the steps work.
+__attribute__((noinline)) static uint64_t compute_text_hash(const Text *text) {
+    const char *bytes = text->bytes, *end = bytes + text->count;
+    uint64_t hash = ((uint64_t)text->count + 1) * 0x2d358dccaa6c78a5u, first = 0, second = 0;
+    if (text->count >= 8) {
+        for (; end - bytes > 16; bytes += 16) hash = mix_text_parts(hash, read_text_part(bytes, 8), read_text_part(bytes + 8, 8));
+        if (text->count > 16) bytes = end - 16;
+        first = read_text_part(bytes, 8);
+        second = read_text_part(end - 8, 8);
+    } else if (text->count >= 4) {
+        first = read_text_part(bytes, 4);
+        second = read_text_part(end - 4, 4);
+    } else if (text->count > 0) {
+        first = read_text_part(bytes, 1) | read_text_part(bytes + text->count / 2, 1) << 8;
+        second = read_text_part(end - 1, 1);
+    }
+    return mix_text_parts(hash, first, second);
 }
 
 // The last step of SplitMix64 on the bits of a value and a seed, as the helper `mix_object_id`.

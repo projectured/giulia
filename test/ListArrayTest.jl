@@ -154,7 +154,7 @@ const LIST_ARRAY_CALLS = [
     "Union{Int,String}[[1, 2]..., \"a\"]", "Vector{Int}[[[1], [2]]..., [3]]", "Tuple{Int,Int}[[(1, 2)]..., (3, 4)]",
     "gather()", "gather(1)", "gather(1, 2)", "gather(1, 2.5)", "gather(\"a\", \"b\")", "gather([1], [2])", "gather(nothing)", "gather('a', 'b')", "gather(:a, :b)", "gather_behind(1, [2, 3])",
     "gather_behind(1, Int[])", "gather_behind(1, [2.5])", "gather_behind(\"a\", [\"b\"])", "copy_numbers([1, 2])", "copy_numbers(Int[])", "add_number(1, [2, 3])", "add_number(1, Int[])",
-    "add_last(1, [2.5])", "add_last(1, Float64[])", "[(1, 2)...]", "[(1, 2.5)...]", "[()...]", "[1, ()...]", "[(\"a\",)..., \"b\"]", "[5...]", "[\"ab\"...]", "[hide([1, 2])...]", "[hide((1, 2))..., 3]",
+    "add_last(1, [2.5])", "add_last(1, Float64[])", "[(1, 2)...]", "[(1 => 2)...]", "[(1 => \"a\")..., 3]", "[hide(1 => 2)..., 3]", "[(1, 2.5)...]", "[()...]", "[1, ()...]", "[(\"a\",)..., \"b\"]", "[5...]", "[\"ab\"...]", "[hide([1, 2])...]", "[hide((1, 2))..., 3]",
     "collect_same(1, 2, 3)", "collect_same(\"a\")", "double([1, 2])", "double(String[])", "double([(1, 2)])", "copy_same([\"a\"])", "copy_same(String[])", "nest([1], [[2]])", "nest([1], (5,))",
     "collect_in_order(2)", "collect_in_order(\"a\")", "add_later([1, 2])"]
 const LIST_ARRAY_VALUES = [
@@ -170,7 +170,7 @@ end
 const LIST_ARRAY_ERRORS = [
     "return items[places...]" => "an index with the elements of a list, such as `items[places...]`, is not in the language yet",
     "return String[places...]" => "",
-    "return [nothing...]" => "`...` needs a tuple, an array, a text, a character or a number, nothing gives Nothing",
+    "return [nothing...]" => "`...` needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing",
     "return Int[\"a\", places...]" => "this array needs Int, the value gives String"]
 
 @testset "the errors of an array with a list" begin

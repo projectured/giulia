@@ -1301,30 +1301,92 @@ function write_make_text_helper()
         "  %text = call ptr %f(ptr %table, ptr %array, i64 %type)\n  ret ptr %text\n}\n"])
 end
 
-# The hash of Fowler, Noll and Vo of the bytes of a text, with a last step that brings the high bits down, as `compute_text_hash` of the
-# compiler. It only reads, so a constant text in the code has a hash too.
+# The hash of the bytes of a text. Each step mixes 16 bytes into the number with the two halves of a product of 128 bits, so each bit of the text changes the low and the
+# high bits of the result. The last 16 bytes can hold some of the step before. A shorter text has one step, with its first and its last 8 bytes, with its first and its
+# last 4 bytes, or with its first byte, the one in the middle and the last one. The first number is a product with the length, because the length alone and one letter
+# would change the same low bits: "10" and "101" then have one hash. `compute_text_hash` of the run process gives the same number. The code only reads, so a constant text
+# in the code has a hash too.
 function write_text_hash_helper()
-    return "define internal i64 @compute_text_hash(ptr %text) alwaysinline #0 {
+    return "define internal i64 @mix_text_parts(i64 %hash, i64 %first, i64 %second) alwaysinline #0 {
+  %left = xor i64 %first, -7046029254386353131
+  %right = xor i64 %second, %hash
+  %wide_left = zext i64 %left to i128
+  %wide_right = zext i64 %right to i128
+  %product = mul i128 %wide_left, %wide_right
+  %low = trunc i128 %product to i64
+  %shifted = lshr i128 %product, 64
+  %high = trunc i128 %shifted to i64
+  %result = xor i64 %low, %high
+  ret i64 %result
+}
+define internal i64 @compute_text_hash(ptr %text) alwaysinline #0 {
 start:
   %count = load i64, ptr %text
   %bytes = getelementptr i8, ptr %text, i64 8
-  br label %next
+  %larger = add i64 %count, 1
+  %seed = mul i64 %larger, 3257665815644502181
+  %last = sub i64 %count, 16
+  %is_long = icmp ugt i64 %count, 16
+  br i1 %is_long, label %next, label %one_step
 next:
-  %index = phi i64 [0, %start], [%next_index, %add]
-  %hash = phi i64 [1469598103934665603, %start], [%next_hash, %add]
-  %is_end = icmp eq i64 %index, %count
-  br i1 %is_end, label %end, label %add
-add:
+  %index = phi i64 [0, %start], [%next_index, %next]
+  %hash = phi i64 [%seed, %start], [%next_hash, %next]
   %place = getelementptr i8, ptr %bytes, i64 %index
-  %byte = load i8, ptr %place
-  %wide = zext i8 %byte to i64
-  %mixed = xor i64 %hash, %wide
-  %next_hash = mul i64 %mixed, 1099511628211
-  %next_index = add i64 %index, 1
-  br label %next
+  %second_place = getelementptr i8, ptr %place, i64 8
+  %part = load i64, ptr %place, align 1
+  %second_part = load i64, ptr %second_place, align 1
+  %next_hash = call i64 @mix_text_parts(i64 %hash, i64 %part, i64 %second_part)
+  %next_index = add i64 %index, 16
+  %has_more = icmp ult i64 %next_index, %last
+  br i1 %has_more, label %next, label %end
 end:
-  %high = lshr i64 %hash, 32
-  %result = xor i64 %hash, %high
+  %last_place = getelementptr i8, ptr %bytes, i64 %last
+  %last_second_place = getelementptr i8, ptr %last_place, i64 8
+  %last_part = load i64, ptr %last_place, align 1
+  %last_second_part = load i64, ptr %last_second_place, align 1
+  br label %mix
+one_step:
+  %has_eight = icmp uge i64 %count, 8
+  br i1 %has_eight, label %eight, label %less
+eight:
+  %eight_start = sub i64 %count, 8
+  %eight_place = getelementptr i8, ptr %bytes, i64 %eight_start
+  %first_eight = load i64, ptr %bytes, align 1
+  %last_eight = load i64, ptr %eight_place, align 1
+  br label %mix
+less:
+  %has_four = icmp uge i64 %count, 4
+  br i1 %has_four, label %four, label %few
+four:
+  %four_start = sub i64 %count, 4
+  %four_place = getelementptr i8, ptr %bytes, i64 %four_start
+  %first_four = load i32, ptr %bytes, align 1
+  %last_four = load i32, ptr %four_place, align 1
+  %wide_first = zext i32 %first_four to i64
+  %wide_last = zext i32 %last_four to i64
+  br label %mix
+few:
+  %is_empty = icmp eq i64 %count, 0
+  br i1 %is_empty, label %mix, label %some
+some:
+  %middle = lshr i64 %count, 1
+  %end_index = sub i64 %count, 1
+  %middle_place = getelementptr i8, ptr %bytes, i64 %middle
+  %end_place = getelementptr i8, ptr %bytes, i64 %end_index
+  %byte_1 = load i8, ptr %bytes
+  %byte_2 = load i8, ptr %middle_place
+  %byte_3 = load i8, ptr %end_place
+  %wide_1 = zext i8 %byte_1 to i64
+  %wide_2 = zext i8 %byte_2 to i64
+  %wide_3 = zext i8 %byte_3 to i64
+  %high_2 = shl i64 %wide_2, 8
+  %two = or i64 %wide_1, %high_2
+  br label %mix
+mix:
+  %mixed_hash = phi i64 [%next_hash, %end], [%seed, %eight], [%seed, %four], [%seed, %few], [%seed, %some]
+  %mixed_first = phi i64 [%last_part, %end], [%first_eight, %eight], [%wide_first, %four], [0, %few], [%two, %some]
+  %mixed_second = phi i64 [%last_second_part, %end], [%last_eight, %eight], [%wide_last, %four], [0, %few], [%wide_3, %some]
+  %result = call i64 @mix_text_parts(i64 %mixed_hash, i64 %mixed_first, i64 %mixed_second)
   ret i64 %result
 }
 "

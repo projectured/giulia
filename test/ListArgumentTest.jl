@@ -278,7 +278,7 @@ const SPREAD_METHODS = """
 
 const SPREAD_CALLS = [
     "pair((1, 2)...)", "pair((1,)...)", "pair(()...)", "pair(1, (2,)...)", "pair((1,)..., 2)", "pair((1,)..., (\"a\",)...)", "pair(()..., 1, ()..., 2)", "pair(5...)", "pair('a'..., 6...)",
-    "pair((hide(1), 2)...)", "pair((hide(1),)...)", "pair((hide(\"a\"),)...)", "pair((x = 1, y = 2)...)",
+    "pair((hide(1), 2)...)", "pair((hide(1),)...)", "pair((hide(\"a\"),)...)", "pair((x = 1, y = 2)...)", "pair((1 => 2)...)", "pair((1 => \"a\")...)", "pair(hide(1 => 2)...)", "gather(3, (1 => 2)..., hide(4 => 5)...)",
     "gather((1, 2)...)", "gather(1, (2, 3)..., 4)", "gather((\"a\", hide(2))..., 5)", "fill_three((1,)...)", "fill_three((1, 2)...)", "fill_three((1, 2)..., 4)",
     "draw((1,)...)", "draw((1,)...; k = 2)", "draw((1, 2)...; m = 3, k = \"a\")", "draw(1, (4,)...; m = hide(3))", "draw(1, (4,)...; m = hide(\"a\"))", "draw((1,)..., k = 2)", "list_order()",
     "same((1, 2)...)", "same((hide(1), hide(2))...)", "same((hide(1), hide(\"a\"))...)",
@@ -297,7 +297,7 @@ const SPREAD_ERRORS = [
     "return same((1, \"a\")...)" => "there is no same(Int, String); same exists as same(#1, #1)",
     "return Point((1,)...)" => "Point has 2 fields, it gets 1 values",
     "error((\"a\", 1)...)" => "`error` needs 1 values",
-    "return pair(nothing...)" => "`...` needs a tuple, an array, a text, a character or a number, nothing gives Nothing"]
+    "return pair(nothing...)" => "`...` needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing"]
 
 @testset "the errors of a call with a list" begin
     @test [body => found for (body, expected) in SPREAD_ERRORS for found in [find_body_errors(body, SPREAD_METHODS)] if found != [expected]] == []

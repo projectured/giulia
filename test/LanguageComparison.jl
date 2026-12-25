@@ -41,16 +41,12 @@ function has_misread_method(text)
     end
 end
 
-# In the same way, a pair such as `DEPTH => 2` is no value of a variable with the name `with`.
-const HIDDEN_WITH = r"\bwith\b(?!\()"
-
 # Julia reads the call of a symbol such as `:for(x)` or `:+(x)`. Behind the `:`, the language has only a name.
 const CALLED_SYMBOL = r"^`:[^\w\s(]+\(|^`:(baremodule|begin|break|const|continue|do|else|elseif|export|finally|catch|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\("
 
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages) ||
                               any(message -> occursin(CALLED_SYMBOL, message) && endswith(message, "this is not in the language"), messages) ||
                               occursin(CONDITION_IN_VALUE, text) && any(contains("is missing between two statements"), messages) ||
-                              occursin(HIDDEN_WITH, text) && any(contains("=> "), messages) && any(contains("the operators are"), messages) ||
                               occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
 

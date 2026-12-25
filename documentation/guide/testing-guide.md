@@ -100,7 +100,7 @@ GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` 
 | `CloneTest` | the seed in git starts a clone of this commit | when the branch changes the compiler, the server or the seed. Run `SeedTest` too. |
 | `TestProgramTest`, `ReaderProgramTest` | [the tests of the compiler in Giulia](#the-tests-in-giulia) | when the branch changes the compiler or one of these tests |
 | `LanguageProgramTest` | [the tests of the language and of a full stack in Giulia](#the-tests-in-giulia) | when the branch changes the machine code of a form of the language, the run process, or one of these tests |
-| `BuildTest` | an executable gives the output and the end of the same call in a test, and a build with kept code gives the same bytes | when the branch changes `server/Build.gl`, `runtime/Executable.c`, `runtime/ExecutableMain.c`, `runtime/ExecutableBytes.S` or `runtime/compile.sh`. Such branches come often. |
+| `BuildTest` | an executable gives the output and the end of the same call in a test, and a build with kept code gives the same bytes | when the branch changes `server/Build.gl`, `server/ExecutableSlots.gl`, `runtime/Executable.c`, `runtime/ExecutableMain.c`, `runtime/ExecutableBytes.S` or `runtime/compile.sh`. Such branches come often. |
 | `ProfileTest` | the answers of `giulia profile`, and the list of the calls that wait after each instruction | when the branch changes `server/Profile.gl`, `runtime/ProfileRun.c` or `runtime/Samples.c`, or how the machine code uses the stack |
 | `KeptAnswerTest` | each kept answer and each record is equal to a new one, after random edits | when the branch changes an answer that is kept |
 | `ProofTest` | the server, a server with an empty store and stock Julia give the same outcome of each test, after random edits | when the branch changes what the store keeps. The land then names the comparison `proof` too. |
@@ -312,7 +312,7 @@ There are three programs of tests. Each one has its own branch, and a file that 
   error can not run.
 - The list `groups` names each file of the compiler in the order of `src/CompilerInJulia.jl`. `TestProgramTest.jl` checks this.
 - A new test goes into the file of its subject. A new file also needs its line in the list of its program.
-- A list of cases is an array of a struct, such as `RequestCase(code, answer)`, because the language has no dictionaries.
+- A list of cases is an array of a struct, such as `RequestCase(code, answer)`, because the programs of the compiler and of its tests do not have the library.
 - A test that checks a list of cases calls a helper that gives the first wrong case as a text, or `""`, and compares this text with `""`, as
   `find_wrong_request(cases) == ""`. Then `giulia explain` shows the wrong case in the result of this call.
 - A test of the language gives the function as a value: `find_wrong_case(fail_index, [LanguageCase("4", "", "BoundsError")]) == ""`. A row of
@@ -373,6 +373,8 @@ Some kinds of tests are special:
   `bwrap` can not make a container skips this test. It also runs a small round of the comparisons `executables` and `builds`. With the variable
   `GIULIA_EXECUTABLES`, the comparison `executables` writes each file, with the code for each x86-64 processor, and each call into a folder, and
   [executables-in-container.sh](../../probe/executables-in-container.sh) runs these calls again in a container of `podman`.
+  [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl) has one small program for each way in which a program can make a value for an open call. A new form of the language
+  that makes such a value gets a program there.
   [executable-measures.jl](../../probe/executable-measures.jl) builds the compiler as a file and measures the build, the size and the speed.
   [measure-spread.jl](../../probe/measure-spread.jl) shows which numbers of a run are the same in each run, alone and beside the test files, with
   [ProcessCounts.c](../../measure/ProcessCounts.c), which counts the instructions, the processor time and the largest memory of a process and of

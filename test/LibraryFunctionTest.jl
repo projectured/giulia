@@ -227,6 +227,8 @@ const KEEPER_SOURCE = """
                     @test git(folder, "status", "--porcelain") == ""
 
                     ask("set", "main"; input = OWN_PROGRAM)
+                    constructor = "function Set(text::String)\n return Set{Char}(text)\nend\n\nfunction test_letters()\n return length(Set(\"abca\")) == 3\nend\n"
+                    @test contains(ask("set", "main"; input = constructor), "a function can not have the name Set, because Julia uses it")
                     answer = ask("merge", "library", "main")
                     names = match(r"\"same_names\": \[\[\"(max[₀-₉]+)\", \"(max[₀-₉]+)\"\]\]", answer)
                     @test contains(answer, "\"errors\": []") && names !== nothing
@@ -235,6 +237,8 @@ const KEEPER_SOURCE = """
                     own = match(r"return (max[₀-₉]+)", ask("show", "main", "test_own_max"))[1]
                     other = only(setdiff(names, [own]))
                     @test contains(ask("set", "main"; input = make_mixed_test(own, other)), "\"tests\": {\"passed\": 3, \"problems\": [], \"blocked\": []")
+                    # A struct of the library takes a constructor of the program.
+                    @test contains(ask("set", "main"; input = constructor), "\"tests\": {\"passed\": 4, \"problems\": [], \"blocked\": []")
                 end
             end
         end

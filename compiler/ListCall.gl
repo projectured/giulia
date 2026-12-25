@@ -286,6 +286,12 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
         push!(throwing, throw_for_keywords(program, [make_opened_method(program, opened, method)]))
     end
     can_fit = has_false(throwing)            # when each list throws, the call has the error
+    if length(methods) == 0 && length(counted) > 0 && are_stops(counted)
+        return make_node(NODE_OTHER, counted[1].name, Node[])
+    elseif length(counts) == 0 && length(methods) > 0 && !can_fit
+        slot = make_opened_method(program, opened, methods[1])
+        return make_node(NODE_OTHER, get_number!(names, find_keyword_error(program, slot, ask_tree(program, methods[1]))), Node[])
+    end
     statements = Node[]
     if can_be_plain
         push!(statements, make_empty_names_test(names, make_last_block(make_node(NODE_LIST_CALL, name, [make_tuple_name(names)]), gives_value)))
@@ -477,6 +483,16 @@ function throw_for_keywords(program::Program, slots::Vector{Int})
         end
     end
     return length(slots) > 0
+end
+
+# Whether no method wins for each count that some methods take.
+function are_stops(calls::Vector{Node})
+    for call in calls
+        if call.kind != NODE_STOP
+            return false
+        end
+    end
+    return true
 end
 
 function has_false(values::Vector{Bool})

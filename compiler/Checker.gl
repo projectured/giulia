@@ -668,6 +668,8 @@ function check_function_once!(checker::FunctionChecker)
         constant = ask_tree(program, tree.name)
         if constant.kind == NODE_CONSTANT
             add_check_error!(checker, tree, combine_texts([name, " is also the name of a constant"]))
+        elseif constant.kind == NODE_NONE && !has_name_braces(tree) && !takes_methods(tree.name) && is_julia_name(name)
+            add_check_error!(checker, tree, describe_julia_name(name))
         end
     end
     if checker.has_unknown_types
@@ -2944,7 +2946,7 @@ function find_list_array_type!(checker::FunctionChecker, node::Node)
         has_exact_types = has_exact_types && is_exact_type(program, part_type)
         has_one_type = has_one_type && part_type == types[1]
     end
-    has_value = has_fixed_part(names, node.children)
+    has_value = has_fixed_part(program, node.children)
     if has_exact_types && has_one_type && has_value
         return get_vector_type(names, types[1])
     elseif has_exact_types && parts.repeated == 0
@@ -2960,9 +2962,9 @@ function find_list_array_type!(checker::FunctionChecker, node::Node)
 end
 
 # Whether some values and lists have a value in each run.
-function has_fixed_part(names::TextTable, parts::Vector{Node})
+function has_fixed_part(program::Program, parts::Vector{Node})
     for part in parts
-        if !gives_elements(part) || length(read_list_parts(names, part.children[1].type).types) > 0
+        if !gives_elements(part) || length(read_list_parts(program, part.children[1].type).types) > 0
             return true
         end
     end
@@ -2985,7 +2987,7 @@ end
 
 # Find the method for a call of the function `name` of the language with values of the types `types`: one of the program, or one that the language has as a
 # tree. The node then calls it, and the result is the type of the call. When only the types of the language are in the call, no method of the
-# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f` and `item in items` are always calls of a method of the program.
+# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f`, `item in items` and `a => b` are always calls of a method of the program.
 function find_method_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
@@ -3348,6 +3350,8 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
         other = "; `value |> f` needs a method of the program, such as `function Base.:(|>)(value, f)`, or the call `f(value)`"
     elseif node.name == NAME_IN
         other = "; `item in items` needs a method of the program, such as `function Base.in(item, items::Vector{T}) where {T}`, which the library has"
+    elseif node.name == NAME_PAIR
+        other = "; `a => b` needs a method of the program, such as `function Base.:(=>)(first::A, second::B) where {A, B}`, which the library has"
     end
     add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, node.name, types)), other]))
 end
@@ -3834,8 +3838,8 @@ function find_slot_call_type!(checker::FunctionChecker, node::Node)
     if result == ""
         set_obstacle!(checker, node.name, node)
         return 0
-    elseif result == NEVER_RESULT
-        return NEVER
+    elseif result == NEVER_RESULT || is_call_error(result)
+        return NEVER                             # a method that does not take the keywords throws, and the caller of the made code has the error
     elseif result == get_text(program.names, NAME_NOTHING)
         return NAME_NOTHING
     end

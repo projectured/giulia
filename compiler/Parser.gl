@@ -5,7 +5,7 @@
 const NOT_IN_LANGUAGE = "this is not in the language"
 const IF_GIVES_NO_VALUE = "an `if` is a statement and gives no value"
 const TRY_GIVES_NO_VALUE = "a `try` is a statement and gives no value"
-const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `<:`, `in`, `&&`, `||`, `!`, `&`, `|`, `<<`, `>>>`, `∘` and `|>`"
+const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `<:`, `in`, `&&`, `||`, `!`, `&`, `|`, `<<`, `>>>`, `∘`, `|>` and `=>`"
 const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"
 const STRUCT_FORM = "write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end`, `abstract type Name{T} end` or `abstract type Name <: Supertype end`"
@@ -626,7 +626,7 @@ function parse_return!(parser::Parser)::Node
     return finish_node(parser, start, NODE_RETURN, 0, values)
 end
 
-# An `elseif` is an `if` alone in the other block. Both have one `end`.
+# An `elseif` is an `if` alone in the other block. Both have one `end`. As in Julia, a condition holds no pair without parentheses.
 function parse_if!(parser::Parser)::Node
     start = get_token(parser)
     node = parse_branch!(parser)
@@ -640,7 +640,7 @@ function parse_branch!(parser::Parser)::Node
     if is_statement_end(get_token(parser))
         fail!(parser, "the condition is missing")
     end
-    condition = parse_operation!(parser, RANK_PAIR)
+    condition = parse_operation!(parser, RANK_CONDITIONAL)
     then_block = parse_body!(parser)
     next = get_token(parser)
     else_block = finish_node(parser, next, NODE_BLOCK, 0, Node[])
@@ -674,7 +674,7 @@ function parse_while!(parser::Parser)::Node
     if is_statement_end(get_token(parser))
         fail!(parser, "the condition is missing")
     end
-    condition = parse_operation!(parser, RANK_PAIR)
+    condition = parse_operation!(parser, RANK_CONDITIONAL)
     block = parse_body!(parser)
     take_end!(parser, start)
     return finish_node(parser, start, NODE_WHILE, 0, [condition, block])
@@ -1184,6 +1184,12 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     elseif takes_field_name(name) && length(values) >= 2 && values[2].kind == NODE_SYMBOL
         values[2].kind = NODE_FIELD_NAME
+    elseif name == NAME_WITH || name == NAME_IO_CONTEXT
+        for value in values
+            if value.kind == NODE_CALL && value.name == NAME_PAIR && length(value.children) == 2
+                value.kind = NODE_PAIR
+            end
+        end
     end
     for argument in arguments
         if argument.kind == NODE_SPLAT || is_list_of_names(argument)
