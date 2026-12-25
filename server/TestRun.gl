@@ -157,23 +157,40 @@ function make_test_report()
     return TestReport(TestResult[], Int[], Int[], String[], Int[], TestChange[], Int[], Int[])
 end
 
-# The slots of the tests of a program. A test has no argument, also no keyword.
+# The slots of the tests of a program.
 function list_tests(program::Program)
     tests = Int[]
     for number in read_list(program.store.store, LIST_TESTS)
         slot = load_name!(program, number)
-        if ask(program, ASK_SOURCE, slot) != ""
-            tree = ask_tree(program, slot)
-            if tree.kind == NODE_FUNCTION && length(tree.children[1].children) == 0 && ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST
-                push!(tests, slot)
-            end
+        if is_test_slot(program, slot)
+            push!(tests, slot)
         end
     end
     return tests
 end
 
-# Give the result of each test of a request. Compile and run only what no kept result answers, or each test when the request runs them again.
-function run_program_tests(bound::BoundProgram, request::TestRequest)
+# Whether the definition in a slot is a test: a function without an argument, also without a keyword, whose name starts with `test_`. Each edit asks this for each test,
+# so it reads only the start of the text of the tree: the function with its name, and the node of its arguments.
+function is_test_slot(program::Program, slot::Int)
+    if ask(program, ASK_SOURCE, slot) == "" || ask_tree_kind(program, slot) != NODE_FUNCTION
+        return false
+    end
+    reader = TextReader(ask(program, ASK_TREE, slot), 1)
+    name = read_node_start!(reader, program.names).name
+    read_node_start!(reader, program.names)
+    return get_byte(reader.text, reader.place) == NODE_END && ask(program, ASK_NAME_ROLE, name) == ROLE_TEST
+end
+
+# What a request finds before its tests run: a report with the tests that can not run and the kept results, the tests that must run, and the slots that these reach.
+struct TestPlan
+    report::TestReport
+    waiting::Vector{Int}
+    reached::Vector{Int}
+    kept_outcomes::NumberMap                 # the outcome of the kept result of each test that must run, plus 1
+end
+
+# Find which tests of a request must run, and what they reach: each test that no kept result answers, or each test when the request runs them again.
+function plan_tests(bound::BoundProgram, request::TestRequest)
     program = bound.program
     obstacles = find_obstacles(bound, list_faults(bound))
     report = make_test_report()
@@ -182,7 +199,7 @@ function run_program_tests(bound::BoundProgram, request::TestRequest)
         tests = list_tests(program)
     end
     waiting = Int[]
-    kept_outcomes = make_number_map()            # the outcome of each kept result, plus 1
+    kept_outcomes = make_number_map()
     for test in tests
         error_slot = find_value(obstacles.error_slots, test)
         if error_slot != 0
@@ -198,9 +215,15 @@ function run_program_tests(bound::BoundProgram, request::TestRequest)
             end
         end
     end
-    for result in run_waiting_tests!(program, waiting, report, request.is_again)
+    return TestPlan(report, waiting, find_reached_slots(program, ASK_CODE, waiting), kept_outcomes)
+end
+
+# Give the result of each test of a request. Compile and run only what the plan has.
+function run_planned_tests!(program::Program, plan::TestPlan, is_again::Bool)
+    report = plan.report
+    for result in run_waiting_tests!(program, plan.waiting, plan.reached, report, is_again)
         push!(report.results, result)
-        before = find_value(kept_outcomes, result.test) - 1
+        before = find_value(plan.kept_outcomes, result.test) - 1
         if before >= 0 && before != result.outcome
             push!(report.changes, TestChange(result.test, before, result.outcome))
         end
@@ -212,20 +235,19 @@ end
 # can not make the machine code for one of them.
 function run_and_keep_tests!(program::Program, tests::Vector{Int}, is_again::Bool)
     report = make_test_report()
-    results = run_waiting_tests!(program, tests, report, is_again)
+    results = run_waiting_tests!(program, tests, find_reached_slots(program, ASK_CODE, tests), report, is_again)
     if length(report.faults) > 0
         error(report.faults[1])
     end
     return results
 end
 
-# The same for a report, which gets the slots whose code the run made, and the tests that ran. A test that reaches a function without machine code is blocked by
-# this function, and the others run.
-function run_waiting_tests!(program::Program, waiting::Vector{Int}, report::TestReport, is_again::Bool)::Vector{TestResult}
+# The same for a report, which gets the slots whose code the run made, and the tests that ran. `reached` has the slots that the tests reach. A test that reaches a
+# function without machine code is blocked by this function, and the others run.
+function run_waiting_tests!(program::Program, waiting::Vector{Int}, reached::Vector{Int}, report::TestReport, is_again::Bool)::Vector{TestResult}
     if length(waiting) == 0
         return TestResult[]
     end
-    reached = find_reached_slots(program, ASK_CODE, waiting)
     use = use_code!(program, reached, [TEST_SIGNATURE])
     for slot in use.compiled
         push!(report.compiled, slot)
@@ -236,7 +258,8 @@ function run_waiting_tests!(program::Program, waiting::Vector{Int}, report::Test
         end
         push!(report.faults, use.fault)
         # Each slot without code is one that a test reaches, so fewer tests wait.
-        return run_waiting_tests!(program, block_unmade_tests!(program, waiting, report, use.failed), report, is_again)
+        others = block_unmade_tests!(program, waiting, report, use.failed)
+        return run_waiting_tests!(program, others, find_reached_slots(program, ASK_CODE, others), report, is_again)
     end
     for test in waiting
         push!(report.ran, test)
@@ -471,10 +494,9 @@ end
 # The kept result of a test, or a result with the outcome -1.
 function find_kept_result(program::Program, test::Int)
     store = program.store.store
-    none = TestResult(test, 0 - 1, 0, false, Int[], Int[], Int[], String[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0))
     key = find_question_answer!(program, ASK_CODE, test)
     if key == 0
-        return none
+        return make_no_result(test)
     end
     for run in find_runs(store, key)
         statement = prepare_query!(store, QUERY_RESULT, "SELECT outcome FROM results WHERE run = ? AND codes = ?")
@@ -499,7 +521,11 @@ function find_kept_result(program::Program, test::Int)
             return TestResult(test, outcome, 0, false, used, selections, inputs, String[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0))
         end
     end
-    return none
+    return make_no_result(test)
+end
+
+function make_no_result(test::Int)
+    return TestResult(test, 0 - 1, 0, false, Int[], Int[], Int[], String[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0))
 end
 
 # A set of names that ran for a test, with the number of its row. The names are numbers of the store.
@@ -701,6 +727,7 @@ const COMPARED_LIST_COUNT = 5                # the lists that `compare_candidate
 # The results of the tests that a request asks for. A copy of this process runs them, so a fault in the run ends only the copy, and the answer says why. The
 # program is in the store already. The uses of the request get the count of their tests.
 function find_test_answer(bound::BoundProgram, request::TestRequest)
+    plans = keep_test_plan!(bound, request)
     output = make_memory_file()
     fault = make_memory_file()
     process = copy_process()
@@ -709,12 +736,16 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
         store = bound.program.store.store
         connect_again!(store)
         start_reading!(store)
-        if length(request.tests) == 0
-            # The slots of the named tests belong to the memory of the request.
-            bound = renew_program(bound, request.program)
+        if length(plans) == 0 || !is_program_current(bound)
+            # A `collect` can also end between the plan and this process.
+            if length(request.tests) == 0
+                # The slots of the named tests belong to the memory of the request.
+                bound = renew_program(bound, request.program)
+            end
+            use_safety_level!(bound, request.level)
+            plans = [plan_tests(bound, request)]
         end
-        use_safety_level!(bound, request.level)
-        report = run_program_tests(bound, request)
+        report = run_planned_tests!(bound.program, plans[1], request.is_again)
         bytes = UInt8[]
         if length(report.blocked) == 0 && count_passed(report) == length(report.results) && length(report.changes) == 0
             append_byte!(bytes, 1)
@@ -768,6 +799,22 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
     close_file(output)
     close_file(fault)
     return TestAnswer(is_good, writer, lists)
+end
+
+# Make the plan of all tests before the copy that runs them. The answers of the compiler that the tests need then stay in the memory of this request, which the next
+# holder of the branch gets, so the next edit answers only what it changed. Return no plan when the copy must make it: for named tests, for another safety level, which
+# only the copy takes, and for a memory that can not read the store. After a fault, the memory can be half changed. So the copy opens the program again, and its answer
+# has the fault.
+function keep_test_plan!(bound::BoundProgram, request::TestRequest)
+    if length(request.tests) > 0 || get_request_level(request.level) != get_request_level(PROCESS_LEVEL) || !is_program_current(bound)
+        return TestPlan[]
+    end
+    try
+        return [plan_tests(bound, request)]
+    catch
+        mark_program_old!(bound)
+        return TestPlan[]
+    end
 end
 
 # Add the lists of a compared candidate for the process that waits for them. Each name ends with a line end, and each list with a 0.

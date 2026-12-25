@@ -214,6 +214,10 @@ read_group(path) = parse(Int, read(path * ".group", String))
         @test !uses_server("no-file.jl")
     end
 
+    @testset "Julia keeps the machine code of the tests in a folder of the project" begin
+        # The command that started this process gave it the folder.
+        @test isfile(joinpath(ENV["JULIA_OBJCACHE_PATH"], "data.mdb"))
+    end
     @testset "a file has a limit, and the sum of all files has none" begin
         make_result(name, instructions) = JobResult(make_test_job(name), "", String[], "", 1.0, 0, instructions, 1)
         @test format_share("NamesTest", INSTRUCTION_LIMIT) == format_share("CloneTest", INSTRUCTIONS_OF_FILES["CloneTest"]) == "100 % of the limit"

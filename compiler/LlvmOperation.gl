@@ -1165,9 +1165,9 @@ function write_push!(writer::LlvmWriter, node::Node)
     value = write_placed!(writer, node, write_value!(writer, node.children[2]), node.children[2].type, element_type)
     type = get_llvm_type!(writer.checker, element_type)
     place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ADD_ELEMENT), "(ptr %table, ptr ", array, ", i64 ", get_size(type), ")"])
-    elements = add_value!(writer, ["load ptr, ptr ", array])
+    elements = add_value!(writer, ["load ptr, ptr ", array, HEADER_KIND])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
-    add_line!(writer, ["store ", type, " ", value, ", ptr ", address])
+    add_line!(writer, ["store ", type, " ", value, ", ptr ", address, ELEMENT_KIND])
     if writer.is_traced
         note_write!(writer, node.children[1].type, array, add_value!(writer, ["add i64 ", place, ", 1"]))
     end
@@ -1181,14 +1181,14 @@ function write_pop!(writer::LlvmWriter, node::Node)
     type = get_value_type(writer, node)
     note_node!(writer, node)
     place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_GET_LAST_PLACE), "(ptr %table, ptr ", array, ")"])
-    elements = add_value!(writer, ["load ptr, ptr ", array])
+    elements = add_value!(writer, ["load ptr, ptr ", array, HEADER_KIND])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
-    element = add_value!(writer, ["load ", type, ", ptr ", address])
+    element = add_value!(writer, ["load ", type, ", ptr ", address, ELEMENT_KIND])
     write_defined_check!(writer, element, node.type)
     write_count!(writer, array, place)
     note_write!(writer, node.children[1].type, array, "0")
     if has_pointer(writer.checker.program, node.type)
-        add_line!(writer, ["store ", type, " zeroinitializer, ptr ", address])
+        add_line!(writer, ["store ", type, " zeroinitializer, ptr ", address, ELEMENT_KIND])
     end
     return element
 end
@@ -1196,7 +1196,7 @@ end
 # Give an array the new count of its elements.
 function write_count!(writer::LlvmWriter, array::String, count::String)
     address = add_value!(writer, ["getelementptr i64, ptr ", array, ", i64 1"])
-    add_line!(writer, ["store i64 ", count, ", ptr ", address])
+    add_line!(writer, ["store i64 ", count, ", ptr ", address, HEADER_KIND])
 end
 
 # The other elements stay, and the array starts at the element after the first one. The place of the first element gets 0 when
@@ -1206,12 +1206,12 @@ function write_popfirst!(writer::LlvmWriter, node::Node)
     type = get_value_type(writer, node)
     note_node!(writer, node)
     place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_GET_LAST_PLACE), "(ptr %table, ptr ", array, ")"])
-    first = add_value!(writer, ["load ptr, ptr ", array])
-    value = add_value!(writer, ["load ", type, ", ptr ", first])
+    first = add_value!(writer, ["load ptr, ptr ", array, HEADER_KIND])
+    value = add_value!(writer, ["load ", type, ", ptr ", first, ELEMENT_KIND])
     write_defined_check!(writer, value, node.type)
     write_count!(writer, array, place)
     if has_pointer(writer.checker.program, node.type)
-        add_line!(writer, ["store ", type, " zeroinitializer, ptr ", first])
+        add_line!(writer, ["store ", type, " zeroinitializer, ptr ", first, ELEMENT_KIND])
     end
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_DROP_FIRST), "(ptr %table, ptr ", array, ", i64 ", get_size(type), ")"])
     note_write!(writer, node.children[1].type, array, "-1")
