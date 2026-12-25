@@ -245,7 +245,7 @@ end
 
 "The answers about the functions of a program that has them, by their kinds and slots. The kinds are those of the questions that a circle of properties can change."
 function collect_property_answers(program)
-    kinds = (Compiler.ASK_RESULT_TYPE, Compiler.ASK_BODY, Compiler.ASK_PROPERTY_BODY, Compiler.ASK_FUNCTION, Compiler.ASK_CODE)
+    kinds = (Compiler.ASK_RESULT_TYPE, Compiler.ASK_BODY, Compiler.ASK_PROPERTY_BODY, Compiler.ASK_TAKES_PROPERTY, Compiler.ASK_FUNCTION, Compiler.ASK_CODE)
     slots = [(question.kind, program.names.texts[question.name]) for question in program.questions if question.kind in kinds]
     return Dict((kind, slot) => get_answer(program, kind, slot) for (kind, slot) in slots)
 end
@@ -259,46 +259,96 @@ function read_property_slots(definitions)
 end
 
 """
-The answers that differ after an edit from those of a new program, each one with the text of the new program. Each of the `count` programs gets `edit_count` edits: one struct gets other own methods, and so does each struct
-that hands names on to it.
+The answers that differ after an edit from those of a new program, each one with the text of the new program. `edit!` changes the program in the test and returns its definitions, and it does this `edit_count` times. The text
+`start` stays.
 """
-function compare_property_edits(random, count, edit_count)
+function compare_edited_answers(random, start, definitions, edit!, edit_count)
     found = Any[]
-    for _ in 1:count
+    program, slots = ask_about(start * join(definitions)), read_property_slots(definitions)
+    for _ in 1:edit_count
+        definitions = edit!()
+        new_slots = read_property_slots(definitions)
+        for slot in union(keys(slots), keys(new_slots))
+            text = get(new_slots, slot, "")
+            text == get(slots, slot, "") || Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        end
+        slots = new_slots
+        Compiler.update_program!(program)
+        # The order of the definitions changes no answer.
+        text = start * join(shuffle(random, definitions))
+        other = ask_about(text)
+        expected = collect_property_answers(other)
+        free_program!(other)
+        different = [key for (key, answer) in expected if get_answer(program, key...) != answer]
+        isempty(different) || push!(found, text => different)
+    end
+    free_program!(program)
+    return found
+end
+
+"The differences after random edits of `count` programs with own properties: one struct gets other own methods, and so does each struct that hands names on to it."
+function compare_property_edits(random, count, edit_count)
+    return reduce(vcat, map(1:count) do _
         types, known = make_property_program(random)
-        definitions = write_property_program(types, known)
-        program, slots = ask_about(TEXT_FUNCTIONS * PROPERTY_START * join(definitions)), read_property_slots(definitions)
-        for _ in 1:edit_count
+        edit! = function ()
             changed = Set([rand(random, types).name])
             for type in types
                 (type.name in changed || type.inner !== nothing && "S$(type.holder)" in changed) || continue
                 push!(changed, type.name)
                 known[type.name] = make_property_methods(random, type, known)
             end
-            definitions = write_property_program(types, known)
-            new_slots = read_property_slots(definitions)
-            for slot in union(keys(slots), keys(new_slots))
-                text = get(new_slots, slot, "")
-                text == get(slots, slot, "") || Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
-            end
-            slots = new_slots
-            Compiler.update_program!(program)
-            # The order of the definitions changes no answer.
-            text = TEXT_FUNCTIONS * PROPERTY_START * join(shuffle(random, definitions))
-            other = ask_about(text)
-            expected = collect_property_answers(other)
-            free_program!(other)
-            different = [key for (key, answer) in expected if get_answer(program, key...) != answer]
-            isempty(different) || push!(found, text => different)
+            return write_property_program(types, known)
         end
-        free_program!(program)
+        return compare_edited_answers(random, TEXT_FUNCTIONS * PROPERTY_START, write_property_program(types, known), edit!, edit_count)
+    end; init = Any[])
+end
+
+const OPEN_TYPES = ["A1", "A2", "A3", "S1", "S2", "S3", "S4"]
+const PROPERTY_HEADS = ["getproperty(value::#, name::Symbol)", "setproperty!(value::#, name::Symbol, other)", "hasproperty(value::#, name::Symbol)", "propertynames(value::#)"]
+
+"A random definition of a type: its abstract type is one before it, and a struct can have a type parameter with a limit."
+function write_open_type(random, name)
+    place = findfirst(==(name), OPEN_TYPES)
+    base = rand(random, ["", (" <: $other" for other in OPEN_TYPES[1:min(place - 1, 3)])...])
+    startswith(name, 'A') && return "abstract type $name$base end\n"
+    parameter = rand(random, ["", "{T}", "{T<:$(rand(random, OPEN_TYPES[1:3]))}"])
+    return "mutable struct $name$parameter$base\n    size::$(parameter == "" ? "Any" : rand(random, ("T", "Any")))\nend\n"
+end
+
+"""
+The differences after random edits of `count` programs where only the run knows the struct of each use: a type gets another abstract type, another type parameter or another limit, and an own method for properties comes or
+goes, which can take an abstract type.
+"""
+function compare_open_property_edits(random, count, edit_count)
+    uses = map([OPEN_TYPES; "Any"; "Union{S1,A2}"; "Union{A3,Int}"]) do type
+        name = filter(isletter, type) * string(hash(type) % 1000)
+        "function read_$name(value::$type)\n    return value.size\nend\nfunction write_$(name)!(value::$type)\n    value.size = 1\nend\n" *
+        "function ask_$name(value::$type)\n    return hasproperty(value, :size)\nend\nfunction list_$name(value::$type)\n    return propertynames(value)\nend\n"
     end
-    return found
+    return reduce(vcat, map(1:count) do _
+        types = Dict(name => write_open_type(random, name) for name in OPEN_TYPES)
+        methods = Dict{Tuple{String,String},String}()
+        write_program() = [collect(values(types)); collect(values(methods)); uses]
+        edit! = function ()
+            for _ in 1:rand(random, 1:2)
+                name, head = rand(random, OPEN_TYPES), rand(random, PROPERTY_HEADS)
+                if rand(random) < 0.4
+                    types[name] = write_open_type(random, name)
+                elseif haskey(methods, (name, head))
+                    delete!(methods, (name, head))
+                else
+                    methods[name, head] = "function Base.$(replace(head, '#' => name))\n    return $(rand(random, ("1", "true")))\nend\n"
+                end
+            end
+            return write_program()
+        end
+        return compare_edited_answers(random, "", write_program(), edit!, edit_count)
+    end; init = Any[])
 end
 
 "Compare random programs with own properties with stock Julia, and random edits of their methods with new programs."
 function compare_properties(random, program_count, edited_count, edit_count)
-    found = [compare_property_programs(random, program_count); compare_property_edits(random, edited_count, edit_count)]
+    found = [compare_property_programs(random, program_count); compare_property_edits(random, edited_count, edit_count); compare_open_property_edits(random, edited_count, edit_count)]
     foreach(((text, differences),) -> println("These differ: ", join(differences, '\n'), "\nin the program:\n$text\n"), found)
-    return (; programs = program_count, edits = edited_count * edit_count, different = length(found))
+    return (; programs = program_count, edits = 2 * edited_count * edit_count, different = length(found))
 end

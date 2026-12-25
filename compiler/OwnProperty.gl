@@ -18,14 +18,21 @@ function has_property_method(program::Program, name::Int, type::Int)
     return false
 end
 
-# Whether such a method takes some values of a type, which can be open, as `Box` is.
+# Whether such a method takes some values of a type, which can be open, as `Box` is. The answer about each type is a question of its own, so a new method checks only the uses again
+# whose answer changes.
 function can_have_property_method(program::Program, name::Int, type::Int)
-    for method in ask_methods(program, name)
+    return ask(program, ASK_TAKES_PROPERTY, get_slot!(program.names, name, [type])) != ""
+end
+
+# The answer for a slot such as `getproperty(Item)`.
+function compute_takes_property(program::Program, slot::Int)
+    type = get_slot_types(program.names, slot)[1]
+    for method in ask_methods(program, find_function_name(program, slot))
         if can_meet(program, type, find_widest_types(program, method)[1])
-            return true
+            return "1"
         end
     end
-    return false
+    return ""
 end
 
 # Whether the struct of a value of the type `type` has an own method for a use that reads or writes a property. `name` is `getproperty` or `setproperty!`.

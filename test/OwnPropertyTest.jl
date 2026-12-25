@@ -1190,6 +1190,32 @@ end
     @test circles > 50
 end
 
+# The use of a property of an open type asks whether an own method takes a value of this type. This is a question of its own, so an edit checks only the uses whose answer changes.
+@testset "a new own method checks only the open uses that it can take" begin
+    start = "abstract type Item end\nabstract type Shape end\nstruct Label <: Item\n    size::Int\nend\nstruct Ring <: Shape\n    size::Int\nend\n"
+    uses = "function read_item(item::Item)\n    return item.size\nend\nfunction read_shape(shape::Shape)\n    return shape.size\nend\nfunction write_shape!(shape::Shape)\n    shape.size = 1\nend\n"
+    get_method(result) = "function Base.getproperty(label::Label, name::Symbol)\n    return $result\nend\n"
+    slots = ["read_item(Item)", "read_shape(Shape)", "write_shape!(Shape)"]
+    edits = ["getproperty(Label, Symbol)" => get_method("1") => ["read_item(Item)"], "getproperty(Label, Symbol)" => get_method("name") => [],
+             # The method now takes a value below `Shape` and none below `Item`.
+             "Label" => "struct Label <: Shape\n    size::Int\nend\n" => slots[1:2],
+             # Without the method, the first answer about each use holds again.
+             "getproperty(Label, Symbol)" => "" => []]
+    program, texts = ask_about(start * uses), Dict("Label" => "struct Label <: Item\n    size::Int\nend\n")
+    get_answers(program) = [get_answer(program, kind, slot) for kind in (Compiler.ASK_FUNCTION, Compiler.ASK_CODE) for slot in slots]
+    get_answers(program)
+    for (slot, (text, checked)) in edits
+        empty!(program.computed)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+        answers = get_answers(program)
+        found = [program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == Compiler.ASK_BODY]
+        @test (text, intersect(slots, found)) == (text, checked)
+        texts[slot] = text
+        @test answers == get_answers(ask_about(replace(start, "struct Label <: Item\n    size::Int\nend\n" => texts["Label"]) * uses * get(texts, "getproperty(Label, Symbol)", "")))
+    end
+end
+
 # Own methods of `hasproperty` and `propertynames`: a list with the names of the value inside, a list for each type below an abstract type, one for a struct with a type parameter, and a test of a name alone.
 const PROPERTY_LIST_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Item end
@@ -1331,4 +1357,5 @@ end
 @testset "random programs with own properties give the results of stock Julia, and random edits give the answers of a new program" begin
     @test compare_property_programs(Xoshiro(5), 12) == []
     @test compare_property_edits(Xoshiro(6), 3, 12) == []
+    @test compare_open_property_edits(Xoshiro(7), 4, 10) == []
 end

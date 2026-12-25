@@ -1507,7 +1507,7 @@ function find_compared_signature(program::Program, method::Int)
         push!(types, NAME_ANY)
     end
     name = get_type_family(names, find_function_name(program, get_inner_slot(names, method)))
-    parameters = get_type_parameters(ask_tree(program, name))
+    parameters = list_type_parameters(program, name)
     return MethodSignature(add_called_type(names, types, make_braces_type(names, name, list_node_names(parameters))), parameters)
 end
 

@@ -3054,6 +3054,10 @@ What the language has for open values then does the work: a field by its name, a
   - *The cost of the search for the functions that can not run,* measured on 2026-12-25 with the first load of a converted editor with 11,873 definitions and 10,042 errors, one core, each
     time with the same answer: 425 G instructions on `bd51ffb6f`, before this step, and 644 G on `4d6c58bf1` with it, because `can_select` made a second list, that of the codes. One list of the
     slots for each open call in a search gives 142 G ([decision 226](../../documentation/design/architecture-decisions.md#226-a-search-for-callers-computes-the-slots-of-an-open-call-once)).
+  - *The time of the check of the whole editor,* measured on 2026-12-25 on 3bea26ccc with a quarter and a half of the text of the converted editor. Three searches grow with the square of the text: the own methods for
+    properties, the pairs of methods for the warning about a call without a winner, and the callers of the functions with an error. The first one is a question for each type now, and the type parameters of a struct come from the
+    end of its text ([decision 253](../../documentation/design/architecture-decisions.md#253-each-type-asks-one-time-whether-an-own-method-for-properties-can-take-it)). The other two are open: the pairs are the same for
+    each call of a function, so one list for each function is enough, and the search for the callers reads the body of each function again for each error.
   - *A field of a struct with type parameters,* from the session of the compatibility: a server refused `holder.size` with `holder::Holder{T}` in a general code. The text knows the struct, so the use has the number of
     the field, and the general code knows only the open type `Holder`. A program without numbers does not have the fault, so only a test with a server shows it. The use keeps its number, and the run finds the field by its
     name of now (`names_open_field`). **Rejected: the name in the place of the number in a general code.** The code then has the old name after a new name of the field, and each run of it ends.

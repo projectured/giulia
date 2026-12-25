@@ -604,3 +604,19 @@ end
         @test (text, CompilerInJulia.has_call_of_new(String(bytes)), CompilerInJulia.calls_new(program.names, definition.tree)) == (text, has_call, has_call)
     end
 end
+
+# Each comparison of two types can ask for the type parameters of a struct, so the compiler reads them from the end of the text of the tree and reads no field.
+@testset "the text of a tree has the type parameters of a struct at its end" begin
+    fields = " first::Vector{Box{T,Int}}\n second::Union{Nothing,T}\n"
+    texts = ["struct Box{T}\nend", "mutable struct Box{T,S}\n$(fields)end", "struct Box{T<:Union{Int,Vector{<:Item}},S<:Box{T}} <: Item{T}\n$(fields)end", "abstract type Box{T<:Tuple{Int,Vararg{Item}}} end",
+             "abstract type Box{Key,Value} <: Item{Key} end"]
+    for text in texts
+        names = CompilerInJulia.make_names()
+        definition = only(CompilerInJulia.read_definitions(text, names).definitions)
+        write_tree(node) = (bytes = UInt8[]; CompilerInJulia.append_tree!(bytes, names, node); String(bytes))
+        tree = write_tree(definition.tree)
+        @test (text, CompilerInJulia.ends_with_type_parameters(tree)) == (text, true)
+        list = CompilerInJulia.read_tree!(CompilerInJulia.TextReader(tree, CompilerInJulia.find_type_parameter_list(tree)), names)
+        @test (text, write_tree.(list.children)) == (text, write_tree.(CompilerInJulia.get_type_parameters(definition.tree)))
+    end
+end
