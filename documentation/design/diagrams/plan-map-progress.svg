@@ -1727,9 +1727,9 @@
 <g id="node127" class="node">
 <title>P3</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M488.4,-1499.2C488.4,-1499.2 408,-1499.2 408,-1499.2 402,-1499.2 396,-1493.2 396,-1487.2 396,-1487.2 396,-1468 396,-1468 396,-1462 402,-1456 408,-1456 408,-1456 488.4,-1456 488.4,-1456 494.4,-1456 500.4,-1462 500.4,-1468 500.4,-1468 500.4,-1487.2 500.4,-1487.2 500.4,-1493.2 494.4,-1499.2 488.4,-1499.2"/>
-<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1487.22" font-family="Helvetica,sans-Serif" font-size="10.00">3 · cells</text>
-<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1474.47" font-family="Helvetica,sans-Serif" font-size="10.00">86 of 88 tests</text>
-<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1461.72" font-family="Helvetica,sans-Serif" font-size="10.00">(in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1487.22" font-family="Helvetica,sans-Serif" font-size="10.00">3 · 86 of 88 tests,</text>
+<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1474.47" font-family="Helvetica,sans-Serif" font-size="10.00">10,000 graphs equal</text>
+<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1461.72" font-family="Helvetica,sans-Serif" font-size="10.00">(on a branch)</text>
 </g>
 <!-- P4 -->
 <g id="node177" class="node">

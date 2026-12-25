@@ -3,7 +3,7 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-25, 13:06. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-25, 15:25. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
 The 34 open plans in [plan/pending/](../../plan/pending/) have 182 steps: 82 are done and on `main`, and 100 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 15 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
@@ -160,7 +160,7 @@ those of `main`.
 | on `main` | D7 | Done: a `new` can leave a field without a value, as in Julia, and `isdefined(cell, :value)` asks for it. |
 | `own-property` | D4 | In work: a struct can have an own `getproperty` and `setproperty!`. A use on a value of a known struct is done on the branch. A use on a value of an open type comes as a land of its own. |
 | in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-31 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 8,921 of the 15,802 methods of the editor, which is 56.5 %. |
-| in the repository of the editor | Port 3 | In work, on `main` there: 86 of the 88 tests of the cells run in Giulia with the converted editor. With the newest `main` of Giulia, 87 pass, and this change lands next. The last one waits for an own `getproperty` and for a type without its parameters as a value. The step also asks for 10,000 random graphs of cells with equal results in both languages: the first 100 are equal. |
+| in the repository of the editor | Port 3 | In work, on `main` there: 86 of the 88 tests of the cells run in Giulia with the converted editor. With the newest `main` of Giulia, 87 pass, and this change lands next. The last one waits for an own `getproperty` and for a type without its parameters as a value. The step also asks for 10,000 random graphs of cells with equal results in both languages. On the branch `cell-random-graphs` there, all 10,000 are equal. |
 | `thin-chain-tests` there | Port 4 | It has its first tests. In Julia, 556 methods run from a key press in a JSON document to the new picture, and Giulia accepts 353 of them, which is 63.5 %. For them, 127 tests exist: 23 run in Giulia and give the results of Julia, and 27 with the own `getproperty`. No test gives another result. |
 | on `main` | C3, parts 5 and 6 of 6 | Parts 1 to 4 are done: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, a `StackOverflowError` for a full stack, and the list of the calls that waited. Parts 5 and 6, the report of a fault with exceptions and the proof, come after the JSON editor. |
 | on `main` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`, and the two gains of speed that this work found. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
