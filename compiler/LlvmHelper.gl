@@ -413,7 +413,8 @@ const HELPER_APPEND_TEXT = 101
 const HELPER_READ_PART = 102                  # the print of a value of an open type
 const HELPER_DESCRIBE_VALUE = 103
 const HELPER_GET_PART_TYPE = 104
-const HELPER_TAKE_FIELD_AT = 105             # the field of a value at a place; the numbers from 106 to 115 are empty
+const HELPER_TAKE_FIELD_AT = 105             # the field of a value at a place
+const HELPER_TAKE_PROPERTY = 106             # the property of a value whose struct can have an own method; the numbers from 107 to 115 are empty
 const HELPER_MAKE_TYPE = 116                 # the types that only the run makes
 const HELPER_MAKE_STRUCT = 117
 const HELPER_MAKE_RUN_ARRAY = 118
@@ -432,6 +433,10 @@ const HELPER_COUNT = 141
 const MAKE_TYPE_PLACE = 164
 const SELECTED_TYPES_PLACE = 168
 const ITERATE_VALUE_PLACE = 170
+# The words of the machine for a property that only the run knows: the function, the entry of the own method that it found, and the second value for this method.
+const TAKE_PROPERTY_PLACE = 174
+const PROPERTY_METHOD_PLACE = 175
+const PROPERTY_NAME_PLACE = 176
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -449,7 +454,7 @@ function get_helper_name(helper::Int)
              "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@compute_operation", "@test_operation", "@convert_value",
              "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "@take_called_field", "@write_called_field", "@ask_fields",
              "@list_field_names", "@draw_number", "@fill_array", "@seed_numbers", "@call_system",
-             "@append_text", "@read_part", "@describe_value", "@get_part_type", "@take_field_at", "", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
+             "@append_text", "@read_part", "@describe_value", "@get_part_type", "@take_field_at", "@take_property", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
              "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
              "", "", "", "@make_computed_type", "", "", "", "@ask_type", "@list_types"]
     return names[helper]
@@ -659,6 +664,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_TAKE_FIELD_AT
         return combine_texts(["define internal ptr @take_field_at(ptr %table, i64 %slot, ptr %value, i64 %number, i64 %use) alwaysinline #0 {\n",
             read_machine(CALLED_FIELD_PLACE + 4), "  %field = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %number, i64 %use)\n  ret ptr %field\n}\n"])
+    elseif helper == HELPER_TAKE_PROPERTY
+        return combine_texts(["define internal ptr @take_property(ptr %table, i64 %list, ptr %value, ptr %name, ptr %new_value, ptr %types) alwaysinline #0 {\n",
+            read_machine(TAKE_PROPERTY_PLACE), "  %field = call ptr %f(ptr %table, i64 %list, ptr %value, ptr %name, ptr %new_value, ptr %types)\n  ret ptr %field\n}\n"])
     elseif helper == HELPER_TAKE_NAMED_PART
         return combine_texts(["define internal ptr @take_named_part(ptr %table, ptr %tuple, i64 %name) alwaysinline #0 {\n", read_machine(116),
             "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %name)\n  ret ptr %part\n}\n"])

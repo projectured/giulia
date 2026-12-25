@@ -1423,7 +1423,10 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         name = target.name
     end
     object = add_indexed_steps!(facts, checker, target.children[1], name)
-    if is_property_place(target) && calls_method(target)
+    if selects_in_run(checker, target)
+        add_open_property_steps!(facts, checker, target, object, value, source, type)
+        return
+    elseif is_property_place(target) && calls_method(target)
         slot = checker.called_slots[target.target]
         add_property_throw!(facts, checker, target)
         add_select_step!(facts, checker, slot, target)
@@ -1750,32 +1753,79 @@ function add_setproperty_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     object = add_value_steps!(facts, checker, node.children[1])
     add_value_steps!(facts, checker, node.children[2])
     value = add_value_steps!(facts, checker, source)
-    type = node.children[1].type
-    if node.type == 0 || type == 0
+    if node.type == 0 || node.children[1].type == 0
         return value
+    end
+    return add_found_write_steps!(facts, checker, node, object, value, source, source.type)
+end
+
+# The steps of a `setproperty!` whose field the run process finds. `object` and `value` are the values of the object and of the new value `source`,
+# which has the type `value_type`.
+function add_found_write_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, object::Int, value::Int, source::Node, value_type::Int)::Int
+    program = checker.program
+    type = node.children[1].type
+    slot = get_number!(program.names, VALUE_FIELD_SLOT)
+    if node.children[2].kind == NODE_FIELD_NAME
+        slot = make_field_slot(program.names, node.children[2].name)
     end
     for exception in [NAME_FIELD_ERROR, NAME_METHOD_ERROR, NAME_INEXACT_ERROR, NAME_CODE_POINT_ERROR, NAME_INVALID_CHAR_ERROR]
         add_throw!(facts, checker, exception, node)
     end
-    add_open_step!(facts, STEP_OPEN_USE, get_number!(program.names, VALUE_FIELD_SLOT), node.number)
-    placed = place_value!(facts, checker, value, source.type, NAME_ANY, source)
+    add_open_step!(facts, STEP_OPEN_USE, slot, node.number)
+    placed = place_value!(facts, checker, value, value_type, NAME_ANY, source)
     struct_type = find_field_struct(program, type)
     if struct_type != 0
         field_types = get_layout!(checker, struct_type).field_types
         for field_type in field_types
-            add_change_make!(facts, checker, source.type, field_type, node)
-            if find_placed_type(program, source.type, field_type) != 0
+            add_change_make!(facts, checker, value_type, field_type, node)
+            if find_placed_type(program, value_type, field_type) != 0
                 add_make!(facts, checker, field_type, node)
             end
         end
-        add_part_boxes!(facts, checker, source.type, field_types, node)
-    elseif can_be_tuple(program.names, source.type) || can_be_number(program, source.type)
+        add_part_boxes!(facts, checker, value_type, field_types, node)
+    elseif can_be_tuple(program.names, value_type) || can_be_number(program, value_type)
         add_make!(facts, checker, node.name, node)
     end
     if object != 0
         add_step!(facts, STEP_STORE, object, placed, node)
     end
     return get_written_value!(facts, checker, value, node)
+end
+
+# The steps of the use of a property that selects its method in the run: those of the field of a plain struct, and those of the call of an own method. `object` is the value of the
+# object. A write also has the new value `source`, with the value `value` and the type `value_type`.
+function add_open_property_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, object::Int, value::Int, source::Node, value_type::Int)::Int
+    requires(selects_in_run(checker, node))
+    slot = checker.called_slots[node.target]
+    add_select_step!(facts, checker, slot, node)
+    field = 0
+    if node.name == NAME_SETPROPERTY
+        field = add_found_write_steps!(facts, checker, node, object, value, source, value_type)
+    elseif node.children[2].kind != NODE_FIELD_NAME
+        field = add_named_read_steps!(facts, checker, node, object)
+    else
+        use = make_plain_use(node)
+        add_reference_read!(facts, checker, use)
+        add_field_steps!(facts, checker, use)
+        add_empty_field_throws!(facts, checker, use)
+        add_read_box!(facts, checker, use)
+        field = make_value!(facts)
+        if object != 0
+            add_step!(facts, STEP_LOAD, field, object, node)
+        end
+    end
+    # An own method can get the name as a value.
+    arguments = [place_value!(facts, checker, object, node.children[1].type, NAME_ANY, node.children[1]), place_value!(facts, checker, 0, NAME_SYMBOL, NAME_ANY, node.children[2])]
+    if node.name == NAME_SETPROPERTY
+        push!(arguments, place_value!(facts, checker, value, value_type, NAME_ANY, source))
+    end
+    given = add_call_step!(facts, checker, node, slot, arguments)
+    found = make_value!(facts)
+    add_step!(facts, STEP_COPY, found, given, node)
+    if field != 0
+        add_step!(facts, STEP_COPY, found, field, node)
+    end
+    return found
 end
 
 # What a `setproperty!` gives. A value that holds no object can be one behind the change into the type of the field: a number in a box, which the field holds too.
@@ -1950,7 +2000,8 @@ end
 function add_select_step!(facts::LocalFacts, checker::FunctionChecker, slot::Int, node::Node)
     names = checker.program.names
     if has_slot_start(names, slot, SELECT_SLOT_START)
-        add_open_step!(facts, STEP_SELECT, get_inner_slot(names, slot), node.number)
+        # The use of a property such as `item.size` is the call of `getproperty` without the name of the field.
+        add_open_step!(facts, STEP_SELECT, get_general_slot(names, get_inner_slot(names, slot)), node.number)
     end
 end
 
@@ -2126,7 +2177,10 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
                 push!(arguments, add_value_steps!(facts, checker, child))
             end
         end
-        if kind == NODE_CALL && is_property_name(node.name)
+        if selects_in_run(checker, node)
+            source = node.children[length(node.children)]
+            return add_open_property_steps!(facts, checker, node, arguments[1], arguments[length(arguments)], source, source.type)
+        elseif kind == NODE_CALL && is_property_name(node.name)
             add_property_throw!(facts, checker, node)
         end
         return add_method_steps!(facts, checker, node, arguments)

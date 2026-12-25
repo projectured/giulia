@@ -824,7 +824,7 @@ function has_no_method(checker::FunctionChecker, node::Node)
         return node.name != NAME_SYMBOL
     elseif is_number_type(node.name) || node.name == NAME_CHAR
         return has_no_conversion(program, types[1], node.name)
-    elseif is_property_name(node.name)
+    elseif is_property_name(node.name) || lists_properties(node.name)
         return false                         # the language has a method for each type, which throws a `FieldError`
     elseif takes_methods(node.name)
         # Two symbols have an order in Julia, and `fetch` gives each value that is no task itself.

@@ -82,6 +82,26 @@ const LISTED_TYPES = """
     end
     """
 
+# Only the run knows whether `value.part` reads the field of `Plain` or calls the own method of `Counted`, which makes a `Small` or an `Other`.
+const OWN_PROPERTIES = """
+    struct Plain
+        part::Int
+        count::Int
+    end
+
+    mutable struct Counted
+        part::Int
+        count::Int
+    end
+
+    function Base.getproperty(value::Counted, name::Symbol)::Any
+        if name === :part
+            return Small(getfield(value, :part))
+        end
+        return Other(string(getfield(value, :count)))
+    end
+    """
+
 # Each program makes a value only in one way, and an open call then needs a method for this value: the name, the definitions, the start function, and the output.
 # A program with a missing source ends with the error of the run process.
 const SOURCES = [
@@ -347,6 +367,7 @@ const SOURCES = [
         struct Slip
             size::Int
             place::NamedTuple
+            other::Union{Nothing,Small}
         end
 
         @noinline function name_kind(value::DataType)::String
@@ -357,11 +378,15 @@ const SOURCES = [
             return "a type that stands for others"
         end
 
+        @noinline function name_kind(value::Union)::String
+            return "a union"
+        end
+
         function get_kind(value, name::Symbol)::Type
             return fieldtype(typeof(value), name)
         end
-        """, "values = Any[Slip(1, (a = 1,)), 2]\n    println(name_kind(get_kind(values[1], :size)))\n    println(name_kind(get_kind(values[1], :place)))",
-     "a type\na type that stands for others\n"),
+        """, "values = Any[Slip(1, (a = 1,), nothing), 2]\n    println(name_kind(get_kind(values[1], :size)))\n    println(name_kind(get_kind(values[1], :place)))\n    println(name_kind(get_kind(values[1], :other)))",
+     "a type\na type that stands for others\na union\n"),
     ("an element without a value whose type comes from a list of the types below another one", LISTED_TYPES,
      "println(name_slowly(make_value(subtypes(Shape)[1])))", "dot 1 2\n"),
     ("a type from the list below a type that only the run knows", LISTED_TYPES,
@@ -402,6 +427,35 @@ const SOURCES = [
         end
         """, "values = Any[Small(1), 2]\n    println(name_kind(Couple(values[1], values[2])))\n    println(name_kind(Couple(values[2], values[1])))",
      "a small one and a number\na number and a small one\n"),
+    ("the value of an own property", """
+        $OWN_PROPERTIES
+        function read_part(value, name::Symbol)
+            return getproperty(value, name)
+        end
+        """, "for value in Any[Plain(1, 1), Counted(2, 0)]\n        println(name_kind(value.part), name_kind(read_part(value, :part)), name_kind(read_part(value, :count)))\n    end",
+     "anotheranotheranother\nsmallsmallother\n"),
+    ("the new value of an own property", """
+        $OWN_PROPERTIES
+        function Base.setproperty!(value::Counted, name::Symbol, part)
+            setfield!(value, :count, ncodeunits(name_kind(part)) + getfield(value, :count))
+        end
+        """, "values = Any[Counted(2, 0), Small(1), Other(\"a\")]\n    values[1].part = values[2]\n    println(getfield(values[1], :count))\n    values[1].part = values[3]\n    println(getfield(values[1], :count))",
+     "5\n10\n"),
+    ("the names of own properties", """
+        $OWN_PROPERTIES
+        function Base.propertynames(value::Counted)
+            return (:total, :part)
+        end
+
+        function Base.hasproperty(value::Counted, name::Symbol)::Bool
+            return name === :total
+        end
+
+        function name_kind(value::Symbol)::String
+            return string("name ", value, " ")
+        end
+        """, "for value in Any[Plain(1, 1), Counted(2, 0)]\n        println(name_kind(propertynames(value)[1]), hasproperty(value, :count), hasproperty(value, :total))\n    end",
+     "name part truefalse\nname total falsetrue\n"),
     ("the arguments of the command line", """
         function name_kind(value::String)::String
             return "text"
@@ -602,6 +656,70 @@ const ENDS = """
                 @test first(send("set", "with-methods"; input = broken)) == 0
                 code, answer = send("build", "with-methods", "main(Vector{String})", path)
                 @test code == 1 && contains(answer, "main(Vector{String}) reaches errors")
+            end
+        end
+    end
+
+    @testset "an executable has no own method of a property for a struct that its program does not make" begin
+        never(method) = """
+            struct Never
+                part::Int
+            end
+
+            function compute_part(part::Int)::Int
+                sum = 0
+                for index in 1:part
+                    sum = sum + index * part
+                end
+                return sum
+            end
+            $method"""
+        own = "\nfunction Base.getproperty(value::Never, name::Symbol)\n    return compute_part(getfield(value, :part))\nend\n"
+        body = "for value in Any[Plain(1, 1), Counted(2, 0)]\n        println(name_kind(value.part))\n    end"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                without, path = build_main(send, folder, "without-own", make_program(OWN_PROPERTIES * never(""), body))
+                @test run_file(path) == (0, "another\nsmall\n", "")
+                beside, path = build_main(send, folder, "beside-own", make_program(OWN_PROPERTIES * never(own), body))
+                @test run_file(path) == (0, "another\nsmall\n", "")
+                made, path = build_main(send, folder, "made-own", make_program(OWN_PROPERTIES * never(own), replace(body, "Plain(1, 1)" => "Plain(1, 1), Never(3)")))
+                @test run_file(path) == (0, "another\nanother\nsmall\n", "")
+                counts = [read_number_field(answer, "functions") for answer in (without, beside, made)]
+                @test counts[2] <= counts[1] + 2 && counts[3] >= counts[2] + 2
+            end
+        end
+    end
+
+    @testset "the error of an index that is no number has the text of the index" begin
+        level = """
+            struct Level
+                size::Int
+                name::String
+            end
+            """
+        show = """
+            function Base.show(io::IO, level::Level)
+                print(io, "level ", level.size)
+            end
+            """
+        body = """
+            places = Any[1, Level(2, "b"), "a", :a, (1, Level(3, "c"))]
+                place = places[length(arguments) + 1]
+                items = [5, 6]
+                % """
+        uses = ["an element" => "println(items[place])", "an element of an open value" => "holders = Any[items]\n    println(holders[1][place])", "a written element" => "items[place] = 5\n    println(items[1])"]
+        texts = ["" => ["Level(2, \"b\") of type Level", "\"a\" of type String", ":a of type Symbol", "(1, Level(3, \"c\")) of type Tuple{Int64, Level}"],
+                 show => ["level 2 of type Level", "\"a\" of type String", ":a of type Symbol", "(1, level 3) of type Tuple{Int64, Level}"]]
+        mktempdir() do folder
+            with_new_server(folder) do send
+                for (number, ((name, use), (own, ends))) in enumerate(Iterators.product(uses, texts))
+                    _, path = build_main(send, folder, "index$number", make_program(level * own, replace(body, "%" => use)))
+                    @test (name, run_file(path)) == (name, (0, "5\n", ""))
+                    for (count, text) in enumerate(ends)
+                        code, output, reason = run_file(path, fill("a", count)...)
+                        @test (name, code, output, first(split(reason, "\nindex$number: made from"))) == (name, 1, "", "index$number: invalid index: $text")
+                    end
+                end
             end
         end
     end

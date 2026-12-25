@@ -24,6 +24,8 @@ const PRINT_FUNCTIONS = """
             write(io, string(value))
         elseif value isa UnionAll
             write(io, string(value))
+        elseif value isa Union
+            write(io, string(value))
         else
             form = ask(1, value, 0)
             if form == 1
@@ -56,6 +58,8 @@ const PRINT_FUNCTIONS = """
         elseif value isa DataType
             write(io, string(value))
         elseif value isa UnionAll
+            write(io, string(value))
+        elseif value isa Union
             write(io, string(value))
         elseif ask(1, value, 0) == 1
             write(io, string(shown(value, true)))
@@ -242,6 +246,8 @@ const PRINT_FUNCTIONS = """
             write(io, string("Type{", got, "}"))
         elseif got isa UnionAll
             write(io, string("Type{", got, "}"))
+        elseif got isa Union
+            write(io, string("Type{", got, "}"))
         else
             write(io, string("a value of type ", type_name(got)))
         end
@@ -393,6 +399,9 @@ const PRINT_FUNCTIONS = """
             known = value
         elseif key === :typeinfo && value isa UnionAll
             known = part_type(value, -1)
+        elseif key === :typeinfo && value isa Union
+            # No value has a union as its type.
+            known = Any
         end
         return make_context(output, io, key, value, known)
     end

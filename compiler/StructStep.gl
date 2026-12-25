@@ -166,6 +166,9 @@ end
 function list_array_reads(checker::FunctionChecker, held::Vector{Vector{Int}}, value::Node)::Vector{Int}
     found = Int[]
     node = get_field_use(checker.program.names, value)
+    if selects_in_run(checker, value)
+        node = make_plain_use(value)
+    end
     if node.kind == NODE_NAME && node.target >= 1 && node.target <= length(held)
         return held[node.target]
     elseif node.kind == NODE_NONE && node.name != 0
@@ -302,6 +305,11 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
             end
             add_place_step!(checker, held, node, places[index], value)
         end
+    elseif selects_in_run(checker, node)
+        # The use of a property in the run. An assignment to one has its step at the assignment.
+        if node.name == NAME_SETPROPERTY && length(node.children) == 3
+            add_changed_steps!(checker, node, make_plain_use(node))
+        end
     elseif calls_method(node) || node.kind == NODE_VALUE_CALL && node.name == 0
         for index in 1:length(node.children)
             add_array_steps!(checker, BREAK_GIVE, node, list_array_reads(checker, held, get_argument(node.children[index])), index)
@@ -311,9 +319,7 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
     elseif node.kind == NODE_CALL && (node.name == NAME_SETFIELD || node.name == NAME_SETPROPERTY && !calls_method(node)) && length(node.children) == 3
         use = make_field_use(node)
         use.type = node.type
-        for type in list_field_conditions(checker, use)
-            push!(checker.struct_steps, StructStep(BREAK_FIELD, node.number, type, 0, Int[]))
-        end
+        add_changed_steps!(checker, node, use)
     elseif makes_struct(checker.program, node) || makes_run_struct(checker, node)
         add_make_step!(checker, node)
     elseif node.kind == NODE_C_CALL
@@ -323,6 +329,13 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
     end
     for child in node.children
         add_struct_steps!(checker, held, child)
+    end
+end
+
+# Add the steps of a write into the field that `use` names.
+function add_changed_steps!(checker::FunctionChecker, node::Node, use::Node)
+    for type in list_field_conditions(checker, use)
+        push!(checker.struct_steps, StructStep(BREAK_FIELD, node.number, type, 0, Int[]))
     end
 end
 
@@ -349,9 +362,9 @@ end
 # argument.
 function add_place_step!(checker::FunctionChecker, held::Vector{Vector{Int}}, node::Node, place::Node, value::Node)
     if place.kind == NODE_FIELD
-        for type in list_field_conditions(checker, place)
-            push!(checker.struct_steps, StructStep(BREAK_FIELD, node.number, type, 0, Int[]))
-        end
+        add_changed_steps!(checker, node, place)
+    elseif selects_in_run(checker, place)
+        add_changed_steps!(checker, node, make_plain_use(place))
     elseif place.kind == NODE_INDEX && calls_method(place)
         add_array_steps!(checker, BREAK_GIVE, place, list_array_reads(checker, held, value), 2)
     elseif place.kind == NODE_INDEX

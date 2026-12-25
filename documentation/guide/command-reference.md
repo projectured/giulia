@@ -252,7 +252,8 @@ giulia compare main agent-a
   it. When the function has only one method, both names mean the same. A method of a struct, such as `Row(String)`, counts only the calls that
   select it: the name `Row` as a type and a call of the default constructor use the struct. The name of a function in `hasmethod` uses the function, and no method of it. An `invoke` uses the method that its types select, as a call does. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
   the definitions where the same name has no thing yet.
-- **`uses` of a field** also has the list `open_uses`: the definitions where [only the run finds the field](../package/compiler/language.md#a-field-of-a-value-of-an-open-type), and where the object can have this type.
+- **`uses` of a field** also has the list `open_uses`: the definitions where [only the run finds the field](../package/compiler/language.md#a-field-of-a-value-of-an-open-type), and where the object can have this type. A struct whose
+  [own `getproperty`](../package/compiler/language.md#the-own-properties-of-a-struct) hands the name on to such an object counts too: with `return getproperty(getfield(barrier, :inner), name)`, the use `barrier.size` can mean `Label.size`.
 
   ```
   giulia uses main Label.size

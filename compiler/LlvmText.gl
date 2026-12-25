@@ -1925,7 +1925,7 @@ function write_exception_types!(writer::LlvmWriter, name::String, others::Vector
     for type in (NAME_EXCEPTION + 1):LAST_EXCEPTION_TYPE
         push!(numbers, get_type_number!(writer, type))
     end
-    types = [NAME_STRING, NAME_NOTHING_TYPE, NAME_DATA_TYPE, NAME_UNION_ALL, NAME_TUPLE]
+    types = [NAME_STRING, NAME_NOTHING_TYPE, NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_TUPLE]
     for type in FIRST_TYPE:LAST_NUMBER_TYPE
         push!(types, type)
     end
@@ -2293,6 +2293,8 @@ function write_name!(writer::LlvmWriter, node::Node)::String
     checker = writer.checker
     if node.target == 0 && is_type_of_types(node.type)
         return write_named_type!(writer, node)
+    elseif node.target == 0 && node.type == NAME_TYPE_TYPE
+        return write_open_type_value!(writer, node, write_type_value!(writer, node.name))
     elseif node.target == 0 && (node.name == NAME_INF || node.name == NAME_INF32)
         return make_float_constant_text(9218868437227405312)
     elseif node.target == 0 && (node.name == NAME_NAN || node.name == NAME_NAN32)
@@ -2712,7 +2714,8 @@ function write_call_of!(writer::LlvmWriter, node::Node, arguments::Vector{String
     end
     append_text!(call, ")")
     note_node!(writer, node)
-    if !is_language_operation(writer.checker.program, writer.checker.called_slots[node.target])
+    # The use of a property that selects its method in the run has its check in `write_property_method!`.
+    if !selects_in_run(writer.checker, node) && !is_language_operation(writer.checker.program, writer.checker.called_slots[node.target])
         write_given_check!(writer, get_called_types(writer.checker, writer.checker.called_slots[node.target]), arguments)
     end
     pass_types!(writer, writer.checker.called_slots[node.target])

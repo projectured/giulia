@@ -601,7 +601,7 @@ const TYPE_LIST_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
 
 @testset "a list of types ends the run when it needs what the language does not have" begin
     describe_family(name) = "$name has the type `UnionAll`, so an array of the type `Vector{DataType}` can not hold it"
-    ends = ["union" => "Union{Label, Sheet} is no value in the language, so no array can hold it", "open type" => describe_family("Box"),
+    ends = ["union" => "Union{Label, Sheet} has the type `Union`, so an array of the type `Vector{DataType}` can not hold it", "open type" => describe_family("Box"),
             "type parameter" => "a method has a type with a type parameter at this place, which is no value in the language",
             "names" => describe_family("NamedTuple"),
             "struct" => "$(NEEDS_ABSTRACT_TYPE)Label is no abstract type; test it with `isabstracttype` first",

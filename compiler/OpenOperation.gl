@@ -127,7 +127,7 @@ function list_language_types(program::Program, type::Int)
         if array_type != 0
             push!(types, array_type)
         elseif is_open_type(program, member)
-            for language_type in FIRST_TYPE:NAME_UNION_ALL
+            for language_type in FIRST_TYPE:NAME_UNION
                 if is_subtype(program, language_type, member) && !has_number(types, language_type)
                     push!(types, language_type)
                 end
@@ -889,6 +889,16 @@ function get_whole_instruction(operation::Int)
     return "icmp slt "
 end
 
+# The slot `ended T` that the code of an open `getindex` or `setindex!` names, or 0. The `ArgumentError` of an index that is no number has the text of the index.
+function find_index_end(program::Program, call::Int)
+    name = find_function_name(program, call)
+    types = get_selecting_types(program.names, call)
+    if name == NAME_GETINDEX && length(types) == 2 || name == NAME_SETINDEX && length(types) == 3
+        return find_ended_slot(program, types[length(types)])
+    end
+    return 0
+end
+
 # The way in which the run process computes the operation. When `has_method` is true, it goes on at the label `method` for a value that can have a method of the
 # program. `start` names the way.
 function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree::Int, result::Int, number::String, start::String, has_method::Bool,
@@ -910,9 +920,9 @@ function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree
         if count == 3 && third == "null"
             third = "%a3"
         end
-        # The `ArgumentError` of an index that is no number has the text of the index.
-        if name == NAME_GETINDEX && count == 2 || name == NAME_SETINDEX && count == 3
-            add_ended_slot!(writer, get_selecting_types(writer.checker.program.names, call)[count])
+        ended = find_index_end(writer.checker.program, call)
+        if ended != 0
+            add_slot!(writer.checker, ended)
         end
         value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(operation), ", ptr %a1, ptr ", second,
             ", ptr ", third, ", ptr ", write_language_types!(writer), ")"])

@@ -126,13 +126,13 @@ end
 
 # The types that stand in a type: the elements of an array, the parts of a tuple, the types of a union, what an address points to, the types in braces, and the type above it, which
 # can have braces of its own. A method with type parameters takes such a type out of the type of a value: `make_list(kind::Kind{T}) where {T}` makes a `Vector{T}(undef, 1)`,
-# and its element is a `T` that no code made before. `Type` stands for `DataType` and `UnionAll`: the run process makes the box of a type that only the run knows, as in
+# and its element is a `T` that no code made before. `Type` stands for `DataType`, `UnionAll` and `Union`: the run process makes the box of a type that only the run knows, as in
 # `fieldtype(typeof(value), name)`, and the code then names only `Type`.
 function list_inner_types(program::Program, type::Int)
     names = program.names
     inner = Int[]
     if type == NAME_TYPE_TYPE
-        return [NAME_DATA_TYPE, NAME_UNION_ALL]
+        return [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION]
     elseif type == NAME_ANY || type == NAME_VECTOR || type == NAME_TUPLE || type == NAME_NAMED_TUPLE || is_plain_type(type) || is_language_supertype(type) || is_function_type(names, type)
         return inner
     elseif is_union_type(names, type)
@@ -350,7 +350,8 @@ function accept_methods!(program::Program, lists::ExecutableLists)
     end
 end
 
-# The code of an open call, which names the type of each method only to compare it. So none of these types counts as made.
+# The code of an open call, which names the type of each method only to compare it. So none of these types counts as made. The other slots that it names belong to a copy of a method,
+# and the program needs them only with this method.
 function read_open_call!(program::Program, needs::SlotNeeds, slot::Int, direct::Vector{Int})
     names = program.names
     call = get_inner_slot(names, slot)
@@ -362,10 +363,30 @@ function read_open_call!(program::Program, needs::SlotNeeds, slot::Int, direct::
     end
     open_tree = find_open_tree(program, call)
     equality = find_called_equality(program, call)
+    index_end = find_index_end(program, call)
     for named in direct
         if is_type_slot(names, named) || has_slot_start(names, named, HAS_SLOT_START)
             push!(needs.named, named)
-        elseif has_slot_start(names, named, METHODS_SLOT_START) && get_inner_slot(names, named) == call || named == open_tree || named == equality
+        elseif has_slot_start(names, named, METHODS_SLOT_START) && get_inner_slot(names, named) == call || named == open_tree || named == equality || named == index_end
+            push!(needs.kept, named)
+        end
+    end
+    return
+end
+
+# The code of `select getproperty(Item, Symbol) where {.size}`, and its block `properties …`, which has the code of the own method of each struct for this name. The program needs such
+# a code when it can make a value of the struct. The block `methods getproperty(Item, Symbol)` has the methods that get the name as a value.
+function read_property_call!(program::Program, needs::SlotNeeds, slot::Int, direct::Vector{Int})
+    names = program.names
+    types = get_slot_types(names, get_inner_slot(names, slot))
+    for named in direct
+        if is_type_slot(names, named)
+            push!(needs.named, named)
+        elseif has_slot_start(names, named, BOXED_SLOT_START)
+            taken = copy(types)
+            taken[1] = get_slot_struct(names, get_inner_slot(names, named))
+            push!(needs.methods, make_waiting_method(program, types, taken, named, 0))
+        else
             push!(needs.kept, named)
         end
     end
@@ -435,7 +456,9 @@ end
 function find_slot_needs(program::Program, slot::Int, direct::Vector{Int})
     names = program.names
     needs = SlotNeeds(Int[], Int[], Int[], Int[], SelectableMethod[])
-    if has_slot_start(names, slot, SELECT_SLOT_START)
+    if has_slot_start(names, slot, PROPERTIES_SLOT_START) || has_slot_start(names, slot, SELECT_SLOT_START) && is_property_call(program, get_inner_slot(names, slot))
+        read_property_call!(program, needs, slot, direct)
+    elseif has_slot_start(names, slot, SELECT_SLOT_START)
         read_open_call!(program, needs, slot, direct)
     elseif has_slot_start(names, slot, METHODS_SLOT_START)
         add_block_methods!(program, needs, slot, direct)

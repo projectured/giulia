@@ -513,7 +513,7 @@ function get_method_name(names::TextTable, name::Int)
     return combine_texts(["Base.", get_text(names, name)])
 end
 
-const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `getproperty`, `setproperty!`, `isless`, `isequal`, `hash`, `iterate`, `lastindex`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
+const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `getproperty`, `setproperty!`, `hasproperty`, `propertynames`, `isless`, `isequal`, `hash`, `iterate`, `lastindex`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
 
 # A condition names a struct of the program. Only the checker knows whether the name is one.
 function check_maintained_type!(reading::Reading, node::Node)
@@ -547,7 +547,7 @@ function check_language_method!(reading::Reading, node::Node)
         end
     end
     name = get_method_name(names, node.name)
-    if !has_own_place && !needs_program_method(node.name, count) && !is_shown_name(node.name) && !is_property_name(node.name) && !writes_to_path(node)
+    if !has_own_place && !needs_program_method(node.name, count) && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && !writes_to_path(node)
         others = "`Function`"
         if length(accepted) > 1
             others = "`Function` or an `AbstractVector{T}`"
@@ -574,6 +574,13 @@ function check_language_method!(reading::Reading, node::Node)
         end
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has a struct or an abstract type of the program and then the type Symbol, as in ", example,
             "; in Julia, each other form is ambiguous with its own method, or no `value.name` calls it"]))
+    elseif lists_properties(node.name) && !has_list_form(names, node, parameters)
+        example = "`Base.propertynames(label::Label, private::Bool = false)`, whose second argument can be absent"
+        if node.name == NAME_HASPROPERTY
+            example = "`Base.hasproperty(label::Label, name::Symbol)`"
+        end
+        add_error!(reading, node.line, combine_texts(["a method of `", name, "` has a struct or an abstract type of the program first, as in ", example,
+            "; in Julia, each other form is ambiguous with its own method, or never runs"]))
     elseif is_shown_name(node.name) && (count != 2 || count != length(node.children[1].children))
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has two arguments, as in `", name, "(io::IO, label::Label)`"]))
     elseif is_shown_name(node.name)
@@ -604,6 +611,26 @@ function has_property_form(names::TextTable, node::Node, parameters::Vector{Node
     end
     name = arguments[2].children[1]
     return is_written_own_type(names, arguments[1].children[1], parameters, Int[]) && name.kind == NODE_NAME && name.name == NAME_SYMBOL
+end
+
+# Whether a method of `hasproperty` has a value and a name, and a method of `propertynames` a value, and then a `Bool` or nothing.
+function has_list_form(names::TextTable, node::Node, parameters::Vector{Node})
+    arguments = node.children[1].children
+    second_type = NAME_SYMBOL
+    if node.name == NAME_PROPERTYNAMES
+        second_type = NAME_BOOL
+    end
+    if length(arguments) == 0 || length(arguments) > 2 || length(arguments) == 1 && node.name == NAME_HASPROPERTY
+        return false
+    end
+    if length(arguments) == 2
+        second = read_argument(arguments[2])
+        if second.kind != NODE_TYPED_NAME || second.children[1].kind != NODE_NAME || second.children[1].name != second_type
+            return false
+        end
+    end
+    value = arguments[1]
+    return value.kind == NODE_TYPED_NAME && length(value.children) == 1 && is_written_own_type(names, value.children[1], parameters, Int[])
 end
 
 # Whether the arguments of a method of `hash` are a value and a seed. In Julia, `hash(x)` calls `hash(x, seed)`, so a method with one argument gives a value two hashes. A
@@ -717,12 +744,17 @@ function takes_methods(name::Int)
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
            name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_LASTINDEX || is_wait_name(name) || name == NAME_MAINTAINS ||
-           name == NAME_WRITE || is_shown_name(name) || is_property_name(name)
+           name == NAME_WRITE || is_shown_name(name) || is_property_name(name) || lists_properties(name)
 end
 
 # Whether a name is `getproperty` or `setproperty!`, whose own methods say what `x.name` and `x.name = value` mean for a struct.
 function is_property_name(name::Int)
     return name == NAME_GETPROPERTY || name == NAME_SETPROPERTY
+end
+
+# Whether a name is `hasproperty` or `propertynames`, whose own methods say which properties a struct has.
+function lists_properties(name::Int)
+    return name == NAME_HASPROPERTY || name == NAME_PROPERTYNAMES
 end
 
 # Whether a name is `show`, `print` or `showerror`, whose own methods write one value of the program.
@@ -745,7 +777,7 @@ end
 # call of `getindex`, as `limit(5)` is of `::`. `iterate` and the functions of the tasks need the exact type of their value, so they are no values.
 function is_value_function(name::Int)
     return name >= FIRST_FUNCTION && takes_methods(name) && name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_DECLARE &&
-           name != NAME_ITERATE && !is_wait_name(name) && !is_property_name(name)
+           name != NAME_ITERATE && !is_wait_name(name) && !is_property_name(name) && !lists_properties(name)
 end
 
 # Without a written supertype, it is `Any`, so `<: Any` is the same definition.
@@ -873,7 +905,7 @@ function check_variable_name!(reading::Reading, name::Int, line::Int)
     text = get_text(reading.names, name)
     if is_thing_number(text) || find_short_number(text) != 0
         add_error!(reading, line, combine_texts(["`", text, "` is the name of a thing, so it can not be a variable"]))
-    elseif name >= NAME_VECTOR && name <= LAST_TYPE && name != NAME_NOTHING
+    elseif name >= NAME_VECTOR && name <= LAST_TYPE && name != NAME_NOTHING || name == NAME_UNION
         add_error!(reading, line, combine_texts(["`", text, "` is a part of a type, so it can not be a variable"]))
     elseif name >= FIRST_C_TYPE && name <= LAST_C_TYPE || name == NAME_CONDITION
         # The reader puts the type into the place of the name of a type of C, so a variable with the name would have no use.
@@ -1810,7 +1842,7 @@ function read_call_keywords!(reading::Reading, node::Node)
         if child.kind == NODE_KEYWORD
             if child.name == 0 || is_method_operator(child.name)
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
-            elseif is_language_name(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && (!takes_methods(node.name) || node.name >= FIRST_SIGN || is_shown_name(node.name) || is_property_name(node.name)) || is_name_of_new(reading.names, node.name)
+            elseif is_language_name(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && (!takes_methods(node.name) || node.name >= FIRST_SIGN || is_shown_name(node.name) || is_property_name(node.name) || lists_properties(node.name)) || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
             for other in 1:(index - 1)
@@ -1845,12 +1877,14 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
         check_question!(reader, node, assigned)
         return
     elseif node.name == NAME_WITH
+        mark_pairs!(node)
         check_with!(reader, node, assigned)
         return
     elseif node.name == NAME_DISABLE_SIGINT
         check_disable_sigint!(reader, node, assigned)
         return
     elseif node.name == NAME_IO_CONTEXT
+        mark_pairs!(node)
         check_context!(reader, node, assigned)
         return
     elseif node.name == NAME_INVOKE
@@ -2008,7 +2042,17 @@ function check_disable_sigint!(reader::PathReader, node::Node, assigned::Vector{
     end
 end
 
-# Whether a node is a pair of a `with` or of an `IOContext`, which is a part of the call and no value.
+# Give each pair of a `with` or of an `IOContext` its own kind, because it is a part of the call and no value. A variable can have one of these names too, and a pair in the
+# call of its value is a value. Only the reader knows the variables, so the parser gives no pair this kind.
+function mark_pairs!(node::Node)
+    for child in node.children
+        if child.kind == NODE_CALL && child.name == NAME_PAIR && length(child.children) == 2
+            child.kind = NODE_PAIR
+        end
+    end
+end
+
+# Whether a node is a pair of a `with` or of an `IOContext`.
 function is_pair(node::Node)
     return node.kind == NODE_PAIR
 end
@@ -2161,7 +2205,11 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         if length(node.children) != 2 || get_text(reader.reading.names, node.children[2].name) != "context"
             add_code_error!(reader.reading, node, "`repr` takes only the keyword `context`, as in `repr(value; context = io)`")
         end
-    elseif takes_methods(node.name) && node.name != NAME_PRINT && !is_property_name(node.name)
+    elseif node.name == NAME_PROPERTYNAMES
+        if length(node.children) != 1 && length(node.children) != 2
+            add_code_error!(reader.reading, node, "`propertynames` needs 1 or 2 values, as in `propertynames(value)` and `propertynames(value, true)`")
+        end
+    elseif takes_methods(node.name) && node.name != NAME_PRINT && !is_property_name(node.name) && !lists_properties(node.name)
         # A method of the program can take other values, so the checker counts them. It knows their types.
         if length(node.children) == 0
             add_code_error!(reader.reading, node, combine_texts(["`", name, "` needs a value"]))

@@ -59,9 +59,9 @@ function get_language_supertype(type::Int)
     return NAME_ANY
 end
 
-# Whether each value of a type is a type: `DataType`, or `UnionAll` for the types that stand for others.
+# Whether each value of a type is a type: `DataType`, `UnionAll` for the types that stand for others, or `Union` for the unions.
 function is_type_of_types(type::Int)
-    return type == NAME_DATA_TYPE || type == NAME_UNION_ALL
+    return type >= NAME_DATA_TYPE && type <= NAME_UNION
 end
 
 # Whether one of some types is the type of a type as a value.
@@ -74,7 +74,7 @@ function has_type_of_types(types::Vector{Int})
     return false
 end
 
-# Whether a type is one of the abstract types above the types of the language, such as `Integer`, and `Type` above `DataType` and `UnionAll`.
+# Whether a type is one of the abstract types above the types of the language, such as `Integer`, and `Type` above `DataType`, `UnionAll` and `Union`.
 function is_language_supertype(type::Int)
     return type >= NAME_NUMBER && type <= NAME_ABSTRACT_CHAR || type == NAME_TYPE_TYPE
 end

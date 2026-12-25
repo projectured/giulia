@@ -286,8 +286,7 @@ static bool add_form_part(char **table, FormTypes *parts, const int64_t **form, 
     return part.is_open;
 }
 
-// Whether a type as a value has the type `UnionAll`, because it stands for others, as `get_type_of_type` of `compiler/BracesType.gl` says: `NamedTuple`, and a type
-// that leaves a type parameter open, such as `Box`.
+// Whether a type stands for others: `NamedTuple`, and a type that leaves a type parameter open, such as `Box`.
 static bool is_type_of_many(char **table, int64_t type) {
     if (is_made_type(type)) {
         const FormTypes *parts = &get_made_type(type)->parts;
@@ -302,6 +301,12 @@ static bool is_type_of_many(char **table, int64_t type) {
     for (int64_t index = 0; braces && index < braces->count; index++)
         if (braces->parts[index].is_limit) return true;
     return false;
+}
+
+// The place of the type of a type as a value in each list of `DataType`, `UnionAll` and `Union`, as `get_type_of_type` of `compiler/BracesType.gl` says: a union has the
+// type `Union`, and a type that stands for others has the type `UnionAll`.
+static int64_t get_type_place(char **table, int64_t type) {
+    return has_members((const TypeDescription *)table[type]) ? 2 : is_type_of_many(table, type);
 }
 
 static bool is_any_type(char **table, int64_t type) {
@@ -903,6 +908,14 @@ static int64_t find_refused_part(char **table, const MadeType *type) {
     return 0;
 }
 
+// Whether a new type is a union with a member below another one. Julia leaves out such a member, so the type here is another one.
+static bool has_member_below(char **table, const MadeType *type) {
+    for (int64_t index = 0; is_union(type) && index < type->above.count; index++)
+        for (int64_t other = 0; other < type->above.count; other++)
+            if (index != other && is_type_below(table, type->above.items[index].type, type->above.items[other].type, NULL)) return true;
+    return false;
+}
+
 // Takes away the new types, because the program can not have one of them.
 static void forget_new_types(char **table) {
     Machine *run = get_machine(table);
@@ -935,9 +948,15 @@ static void complete_new_types(char **table) {
         int64_t refused = SLOT_LIMIT + 1 + place;
         if (fits_limits(table, &made_types[place])) {
             refused = find_refused_part(table, &made_types[place]);
-            if (!refused) continue;
-            start = "a part with the type ";
-            end = " in the type of a tuple with names";
+            if (refused) {
+                start = "a part with the type ";
+                end = " in the type of a tuple with names";
+            } else if (has_member_below(table, &made_types[place])) {
+                refused = SLOT_LIMIT + 1 + place;
+                end = ", where Julia leaves out a type that is below another one,";
+            } else {
+                continue;
+            }
         }
         char reason[300];
         snprintf(reason, sizeof reason, "%s%.200s%s", start, run->names[refused]->bytes, end);

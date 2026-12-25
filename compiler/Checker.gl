@@ -125,6 +125,9 @@ end
 # of the struct has its type before the check of the condition, which can call this method.
 # A method with an argument that has no layout gives no type, because no code can call it.
 function compute_method_result_type(program::Program, slot::Int, tree::Node)
+    if drops_written_type(program, slot, tree)
+        drop_written_type!(tree)
+    end
     written = tree.children[2]
     if is_maintained_condition(tree)
         return get_text(program.names, NAME_BOOL)
@@ -225,6 +228,8 @@ function compute_body(program::Program, slot::Int)
     tree = ask_tree(program, slot)
     if tree.kind != NODE_FUNCTION
         return ""
+    elseif drops_written_type(program, slot, tree)
+        return ask(program, ASK_PROPERTY_BODY, slot)
     elseif has_type_parameters(tree)
         return write_general_method(program, slot)
     elseif has_keywords(tree) && !has_keyword_part(program.names, slot)
@@ -416,7 +421,10 @@ end
 
 # The answer about the function of a tree in a slot, after a check of the tree.
 function write_checked_function(program::Program, slot::Int, tree::Node)
-    checker = check_function(program, slot, tree)
+    return write_checker_answer(program, slot, check_function(program, slot, tree))
+end
+
+function write_checker_answer(program::Program, slot::Int, checker::FunctionChecker)
     if program.needed != 0 && length(program.circle) == 0
         return ""
     end
@@ -570,6 +578,9 @@ end
 # first shared variables. Each check starts with the types and the closures that the last one found, and a type only grows, so this ends. After it, the
 # tree has no code that never runs, so the code and the facts of the function see only what runs.
 function check_function(program::Program, slot::Int, tree::Node)
+    if drops_written_type(program, slot, tree)
+        drop_written_type!(tree)
+    end
     return check_tree(program, slot, tree, false, false)
 end
 
@@ -691,7 +702,7 @@ function check_function_once!(checker::FunctionChecker)
         return
     end
     check_default_methods!(checker, tree)
-    if takes_methods(tree.name) && !is_property_name(tree.name)
+    if takes_methods(tree.name) && !is_property_name(tree.name) && !lists_properties(tree.name)
         check_open_places!(checker, tree)
     end
     body = tree.children[3]
@@ -2296,6 +2307,13 @@ function check_place_value!(checker::FunctionChecker, node::Node, place::Node, t
                 keep_call_type!(place, find_property_type!(checker, place, object_type, found))
                 return
             end
+        elseif selects_property(checker, NAME_SETPROPERTY, object_type)
+            found = find_given_type!(checker, node, type, part)
+            if place.kind == NODE_FIELD
+                change_to_property_call!(place, NAME_SETPROPERTY)
+            end
+            keep_call_type!(place, find_open_property_type!(checker, place, object_type, found))
+            return
         end
         if place.kind == NODE_CALL
             change_to_field!(place)
@@ -2617,20 +2635,22 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         return NAME_FLOAT64
     elseif node.name == NAME_INF32 || node.name == NAME_NAN32
         return NAME_FLOAT32
-    elseif is_union_type(program.names, node.name) && has_made_keywords(checker)
-        # The `TypeError` of a keyword holds its declared type.
-        return NAME_DATA_TYPE
-    elseif is_union_type(program.names, node.name)
-        add_check_error!(checker, node, "a union is no value in the language; write each of its types")
-        return 0
     elseif node.name == NAME_C_NULL
         return get_address_type(program.names, NAME_NOTHING_TYPE)
     elseif stands_for_type(program, node.name)
         if find_type!(checker, node.name, node) == 0
             return 0
-        elseif has_braces(program.names, node.name) && leaves_part_open(program, node.name) || node.name == NAME_TYPE_TYPE && !has_made_keywords(checker)
-            add_check_error!(checker, node, combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET]))
+        elseif stands_only_in_text(program, node.name) && !has_made_keywords(checker)
+            # The `TypeError` of a keyword holds its declared type, which can be each type.
+            fault = describe_member_below(program, node.name, " as a value")
+            if fault == ""
+                fault = combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET])
+            end
+            add_check_error!(checker, node, fault)
             return 0
+        elseif is_union_type(program.names, node.name) && names_unknown_type(program.names, node.name)
+            # Only the run knows whether the union has more than one type: `Union{Nothing,T}` is `Nothing` when `T` is.
+            return NAME_TYPE_TYPE
         end
         return get_type_of_type(program, node.name)
     end
@@ -3495,6 +3515,9 @@ function find_field_type!(checker::FunctionChecker, node::Node)
     if has_own_property(checker, NAME_GETPROPERTY, type)
         change_to_property_call!(node, NAME_GETPROPERTY)
         return find_property_type!(checker, node, type, 0)
+    elseif selects_property(checker, NAME_GETPROPERTY, type)
+        change_to_property_call!(node, NAME_GETPROPERTY)
+        return find_open_property_type!(checker, node, type, 0)
     end
     return find_field_of_type!(checker, node, type)
 end
@@ -3635,7 +3658,7 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
         return find_shown_error_type!(checker, node)
     elseif is_print_name(node.name)
         return find_print_type!(checker, node)
-    elseif takes_methods(node.name) && !is_property_name(node.name)
+    elseif takes_methods(node.name) && !is_property_name(node.name) && !lists_properties(node.name)
         return find_language_method_type!(checker, node)
     elseif is_task_name(node.name)
         return find_task_call_type!(checker, node)
