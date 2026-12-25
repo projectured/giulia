@@ -2136,7 +2136,7 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
 
 ### What the functions for the JSON window found
 
-564 methods of the editor run from a key press in a JSON document to the new picture, and Giulia refuses 212 of them. The report of the converter for the thin chain names them. This part has two groups, in this order:
+564 methods of the editor run from a key press in a JSON document to the new picture, and Giulia refuses 212 of them. The report of the converter for the thin chain names them. This part has three groups, in this order:
 
 - [x] **Group 1, only code of the library:** `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)`, `something` with `Some`, `prevpow` and `codepoint`. It opens about 15 of the 212 methods.
 - [x] **Group 2, a change of the compiler for each one:**
@@ -2146,9 +2146,7 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
     `enumerate` takes each value that a `for` takes. `zip` takes arrays and tuples behind its first list.
   - [x] `>>`, `string(number; base = 16)` and `round(x; digits = 6)`. The two calls with keywords become calls of functions that the language has
     as text, so a value of an open type works too ([decision 240](../../documentation/design/architecture-decisions.md#240-stringx-base-pad-and-roundx-digits-call-functions-that-the-language-has-as-text)).
-
-- [ ] **The next group of the library:** `item in items` with a tuple, as in `mode in (:light, :dark)`. About 430 lines of the editor have it. It needs [the tuples of each length](../../documentation/package/compiler/language.md#tuples-of-each-length)
-  for a call with an open type, and a converter of the editor has a draft of 9 lines.
+- [x] **Group 3, only code of the library:** `item in items` and `any(test, items)` for a tuple with or without names, and `all(test, items)` for a list or such a tuple. About 240 lines in the folder `source` of the editor have a form such as `name in (:left, :right)`.
 
 **What the first drafts found,** with stock Julia beside them:
 
@@ -2162,4 +2160,9 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
 - **`something` has no written type of the result.** With `::T`, a tuple at a place with an open type stopped the run. So the result of a call with an open type is `Any`, and the call needs 30 to 60 ns.
 - **A struct for `==(x)` alone is faster** than one struct that holds the operator, because a call of a function in a field is a call that the run selects. So the library has `EqualTo` and no `Fix2`. The other comparisons with one value
   can come in the same form when a method of the editor needs them.
+- **`in` with type parameters is the fastest form for a tuple.** `name in (:left, :right, :top)` needs 16 ns with `items::I` and `I<:Union{NamedTuple,Tuple}`, and 78 ns with `items::Tuple`, because the
+  tuple then needs memory. 15 of the 16 ns are the search of the three symbols in the table of the process. `name === :left || …` needs the same time, and stock Julia needs 2 to 5 ns.
+- **`map` of a tuple with names is not built.** The language has no form for a tuple whose names only the run knows, so it needs a change of the compiler. `get_stored_value` of the editor has the only
+  such call in the methods of the key press. A count in stock Julia, made by the session of the converter on 2026-12-25, showed 6,031 calls of `get_stored_value` for one key press, and none with a named tuple.
+- **`all` asks with `test(item) || return false`.** With `!test(item)`, a test that gives no `Bool` threw the `MethodError` of `!`, and Julia throws a `TypeError`.
 - **`findfirst` counts with `1:length(items)`,** because `eachindex(items)` needs an array of an exact type, also in the code that runs for each type.

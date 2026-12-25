@@ -214,6 +214,28 @@ end
     end
 
     # The tests run in a copy of the request, whose memory goes away. The store shows what the request itself keeps: the next edit writes these answers into it.
+    @testset "an edit writes nothing about the tests of other branches" begin
+        with_holders() do send, server, folder
+            # The list of the possible tests belongs to the store, so it has the tests of each branch, also of one that is gone.
+            count_states() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM states")))
+            edit(branch, input, count) = @test contains(last(send("set", branch; input)), "\"passed\": $count, \"problems\": []")
+            # The search for the tests of the first edit stays in the memory of the holder, so the second edit writes its answers.
+            function count_written_states(branch)
+                edit(branch, "function test_own()\n    return true\nend", 1)
+                before = count_states()
+                edit(branch, "const LIMIT = 2", 1)
+                return count_states() - before
+            end
+            send("set", "main"; input = "const LIMIT = 1")
+            foreach(branch -> send("branch", branch, "main"), ("first", "second", "third", "others"))
+            expected = count_written_states("first")
+            edit("others", join("function test_other_$index()\n    return $index > 0\nend\n" for index in 1:20), 20)
+            @test count_written_states("second") == expected
+            @test first(send("delete-branch", "others")) == 0
+            @test count_written_states("third") == expected
+        end
+    end
+
     @testset "what the tests of an edit need stays in the memory of the next holder" begin
         with_holders() do send, server, folder
             # The answers about the code that selects a method for a call. Only the search for what the tests reach asks for this code.

@@ -5,14 +5,21 @@ const DRIVER_GROUP = "comparison/CompilerAnswer.gl"
 
 # Each program of Giulia that a comparison starts searches for free memory after each 100 values, or after as many as were alive after the last search when this is
 # more. Each search moves the values of each page that can move, and a check finds a value without a description that fits it.
-foreach(name -> ENV[name] = "100", ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
+const MEMORY_SETTINGS = ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY")
+foreach(name -> ENV[name] = "100", MEMORY_SETTINGS)
 
 "The folder of this run, with the store and the executables. It goes away at the end of the process."
 const WORK_FOLDER = mktempdir()
 
-"The program `giulia` of the store. The first use starts a server with a new store, which begins with the seed of the repository. It ends with this process."
+"""
+The program `giulia` of the store. The first use starts a server with a new store, which begins with the seed of the repository. It ends with this process.
+Two comparisons can run at the same time, and a server starts its program again for an instance. So each comparison has a clone of its own: a folder with its own
+run process and links to the files of the repository.
+"""
 const get_server = OncePerProcess{String}() do
-    program = joinpath(ROOT_FOLDER, "giulia")
+    clone = mkdir(joinpath(WORK_FOLDER, "clone"))
+    foreach(name -> symlink(joinpath(ROOT_FOLDER, name), joinpath(clone, name)), filter(!=("giulia"), readdir(ROOT_FOLDER)))
+    program = joinpath(clone, "giulia")
     run(Cmd(`sh runtime/compile.sh $program`; dir = ROOT_FOLDER))
     store = joinpath(WORK_FOLDER, "store")
     server = open(Cmd(`$program start $store`; dir = ROOT_FOLDER))
@@ -41,12 +48,8 @@ end
 "The number of the program in an answer, as a text."
 read_program_number(answer) = String(match(r"\"program\": (\d+)", answer)[1])
 
-"Send a command that edits a program, and return its answer. An error in the program stops the comparison."
-function send_edit(arguments...; input)
-    answer = send_command(arguments...; input)
-    contains(answer, "\"errors\": []") || error("the program has errors: $(match(r"\"errors\": .*"s, answer).match)")
-    return answer
-end
+"An error in the program of the answer to an edit stops the comparison."
+check_edit(answer) = contains(answer, "\"errors\": []") || error("the program has errors: $(match(r"\"errors\": .*"s, answer).match)")
 
 """
 The process of the compiler. The first use builds it from the branch `server`, which has the compiler of the repository. The driver must have names of its
@@ -54,7 +57,8 @@ own: an edit that changes a definition of the compiler would compare another com
 """
 const get_compiler = OncePerProcess{Base.Process}() do
     program = read_program_number(send_command("branch", "comparison", "server"))
-    answer = send_edit("set", "comparison", "--from", program, DRIVER_GROUP, "--whole", "--all"; input = read(joinpath(ROOT_FOLDER, DRIVER_GROUP), String))
+    answer = send_command("set", "comparison", "--from", program, DRIVER_GROUP, "--whole", "--all"; input = read(joinpath(ROOT_FOLDER, DRIVER_GROUP), String))
+    check_edit(answer)
     all(found -> found[1] == "added", eachmatch(r"\"change\": \"(\w+)\"", answer)) || error("the driver changes the compiler: $answer")
     path = joinpath(WORK_FOLDER, "compiler")
     send_command("build", "comparison", "answer_comparison(Vector{String})", path)

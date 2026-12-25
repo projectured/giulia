@@ -1,5 +1,5 @@
 # The functions of the library for the items of arrays and tuples, for a comparison that waits for a value, and for a value that can be `nothing`: `append!`, `first`, `last`, `reverse`,
-# `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)` and `something`. The JSON window of ProjecturEd calls them, often with values of open types.
+# `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)` and `something`, `all`, and `in` and `any` for a tuple. The JSON window of ProjecturEd calls them, often with values of open types.
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
@@ -30,6 +30,10 @@ const COLLECTION_PROGRAM = """
     end
     function Base.:(==)(first::Amount, second::Amount)
         return (first.value - second.value) % 12 == 0
+    end
+    # The opposite order of the two values has no own method, so it is `false`.
+    function Base.:(==)(first::Amount, second::Int)
+        return first.value == second
     end
     function Base.isless(first::Amount, second::Amount)
         return (first.value + 1200) % 12 < (second.value + 1200) % 12
@@ -268,6 +272,78 @@ const COLLECTION_PROGRAM = """
         return join_texts(parts, "; ")
     end
 
+    # Whether each item of `items` and of `others` is in a collection.
+    function describe_members(items::I, others::Vector{T})::String where {I, T}
+        text = ""
+        for other in others
+            text = string(text, other in items)
+        end
+        for item in items
+            text = string(text, " ", item in items)
+        end
+        return text
+    end
+    function run_members(text::String)
+        numbers = read_numbers(text)
+        open = make_items(make_open, numbers, Any[])
+        steps = make_items(make_step, numbers, Step[])
+        parts = String[]
+        for collection in Any[(numbers...,), (open...,), (steps...,), (1, "a", 2.0, nothing, 'c', :s3), (1.0, 0.0 / 0.0, -0.0), ((1, 2), (3,)), (width = 3, name = "7", step = Place(4)), (list = numbers,), (), (;), numbers, open, steps]
+            append!(parts, [describe_members(collection, numbers), describe_members(collection, open), describe_members(collection, steps)])
+        end
+        for number in numbers
+            name = Symbol(string("s", number))
+            word = string(number)
+            push!(parts, string(number in (1, 7, 20), number in (7.0, 1), number / 2 in (1, 0.5), number in (), number in (;), number in (width = 3, height = 7), number in ("7", nothing, 7)))
+            push!(parts, string(name in (:s1, :s7, :s0), name in (first = :s7, second = 1), word in ("7", "1"), word[1] in ('-', '1', '2'), !(name in (:s1, :s2)), in(name, (:s1, :s2))))
+            # The item of the collection is the first value of `==`.
+            push!(parts, string(number in (Amount(1), Amount(7)), Amount(number) in (1, 7), Amount(number) in (Amount(1), 7), Amount(number) in (first = Amount(7),)))
+            push!(parts, string([number] in ([7], [1]), (number, word) in ((7, "7"), (1, "1")), Place(number) in (Place(2), Field("a")), make_step(number) in (Place(2), Field("f7"))))
+        end
+        push!(parts, string(0.0 in (-0.0,), 0.0 / 0.0 in (0.0 / 0.0,), true in (1,), 'a' in ("a",), nothing in (nothing,), nothing in (1, "a")))
+        return join_texts(parts, "; ")
+    end
+
+    # What `any` and `all` give, and the items that they show to the test.
+    function describe_tests(test::F, items::I)::String where {F, I}
+        seen = Any[]
+        function show_item(item)
+            push!(seen, item)
+            return test(item)
+        end
+        parts = String[try_call(() -> any(show_item, items)), string(seen)]
+        append!(parts, [try_call(() -> all(show_item, items)), string(seen)])
+        return join_texts(parts, " ")
+    end
+    function is_large(value)::Bool
+        return value isa Int && value > 3 || value isa Float64 && value > 3.0
+    end
+    function run_tests(text::String)
+        numbers = read_numbers(text)
+        open = make_items(make_open, numbers, Any[])
+        steps = make_items(make_step, numbers, Step[])
+        parts = String[]
+        for items in Any[numbers, open, steps, make_items(make_float, numbers, Float64[]), (numbers...,), (open...,), (4, 5.0, 6), (4, "a"), (width = 4, height = 2.0), (width = 4, step = make_step(length(numbers))), (;), (), Float64[]]
+            append!(parts, [describe_tests(is_large, items), describe_tests(item -> !is_large(item), items), describe_tests(item -> item isa Step, items)])
+            # A test that gives no `Bool`, and one that throws.
+            append!(parts, [describe_tests(item -> item, items), describe_tests(items) do item
+                item isa Int && item > 5 && error("stop")
+                return item isa Int
+            end])
+        end
+        limit = length(numbers)
+        append!(parts, [string(all((number::Int) -> number < limit, numbers), any((number::Int) -> number < limit, numbers), all(==(7), numbers)), string(all(is_large, (4, limit)), any(is_large, (2, limit)), any(==(limit), (width = 3, height = 7)))])
+        # The test makes the list longer while `all` reads it.
+        calls = 0
+        growing = copy(numbers)
+        push!(parts, string(all(growing) do number
+            calls = calls + 1
+            calls < 20 && push!(growing, number)
+            return calls < 30
+        end, calls, growing))
+        return join_texts(parts, "; ")
+    end
+
     struct Role
         weight::Union{Nothing,Int}
         name::Union{Nothing,Symbol}
@@ -308,7 +384,7 @@ const COLLECTION_PROGRAM = """
     end
     """
 
-const COLLECTION_FUNCTIONS = ["run_arrays", "run_conversions", "run_tuples", "run_open_calls", "run_places", "run_filters", "run_changes", "run_largest", "run_waiting", "run_something"]
+const COLLECTION_FUNCTIONS = ["run_arrays", "run_conversions", "run_tuples", "run_open_calls", "run_places", "run_filters", "run_changes", "run_largest", "run_waiting", "run_members", "run_tests", "run_something"]
 
 "Random numbers as a text, with a space behind each one. Most of them are small, so that some are equal."
 draw_numbers(random) = join(string(rand(random, rand(random) < 0.8 ? (-9:20) : (-1000:1000)), " ") for _ in 1:rand(random, 0:rand(random, (3, 8, 30))))
@@ -347,10 +423,17 @@ end
         function choose_weight(weight::Union{Nothing,Int})
             return something(weight, 400)
         end
+        function is_side(name::Symbol)
+            return name in (:left, :right)
+        end
+        function has_value(value, values::NamedTuple)
+            return value in values || any(other -> other === nothing, values) || all(other -> other isa Int, values)
+        end
         """)
     @test find_errors(program) == []
     types = ["read_first(Vector{Int})" => "Int", "read_part(Tuple{Float64,String})" => "Float64", "read_last(Vector{String})" => "String", "find_largest(Vector{Int})" => "Int",
              "find_name(Vector{Symbol}, Symbol)" => "Union{Nothing,Int}", "join_all(Vector{Int}, Vector{Any})" => "Vector{Int}",
+             "is_side(Symbol)" => "Bool", "has_value(Any, NamedTuple)" => "Bool",
              "choose_weight(Union{Nothing,Int})" => "Any"] # The run selects the method of `something` for a union, so the result is open.
     @test [slot => string(get_answer(program, Compiler.ASK_RESULT_TYPE, slot)) for (slot, _) in types] == types
 end
@@ -368,5 +451,6 @@ end
     @test (results[2].outcome, results[2].exception) == (Giulia.stopped, "UndefRefError")
     find_first_errors(call) = last.(find_errors(ask_about("$COLLECTION_LIBRARY\nfunction f(items::Vector{Int})\n return $call\nend")))
     @test only(find_first_errors("first(items, 2)")) |> startswith("there is no first(Vector{Int}, Int)")
+    @test only(find_first_errors("all(items)")) |> startswith("there is no all(Vector{Int})")
     @test only(find_first_errors("filter!(<(2), items)")) |> contains("`<(value)` needs a method of the program")
 end

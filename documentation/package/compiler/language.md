@@ -882,7 +882,7 @@ end
   faster, and the compiler knows its type.
 - **`x |> f` can be a statement,** also behind `&&` and `||`, because it calls `f`. `f ∘ g` alone is an error, as `a + b` is.
 - **Each sign is a value too,** as in `reduce(∘, turns)`. `∘(f)`, `∘(f, g, h)` and `in(items)` are errors. Julia has them.
-- **`in(item, items)` is the same call** as `item in items`, and the printer writes the second form. The name in a definition is `Base.in`. The method of the library takes an array
+- **`in(item, items)` is the same call** as `item in items`, and the printer writes the second form. The name in a definition is `Base.in`. The methods of the library take an array or a tuple
   ([library.md](../library/library.md#the-functions-for-arrays)).
 - **Without a method,** a call is an error that names the method and the text without the sign. When only the run knows that no method takes the values, the run ends as at each operation that only Julia has.
 

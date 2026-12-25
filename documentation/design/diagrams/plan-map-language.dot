@@ -7,6 +7,7 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  C5 [label="C5 · check before\nan update", group=C];
   J6 [label="Operations 6 · questions\nabout types"];
   D5 [label="D5 · lists for rename\nand merge", group=D];
   D7 [label="D7 · fields without a value", group=D];
@@ -36,17 +37,16 @@ digraph plan_map_language {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
-  C5 [label="C5 · check before\nan update\n(done on a branch)", group=C];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  D4 [label="D4 · own getproperty\n(in work)", group=D];
-  P3 [label="Port 3 · the cells\n84 of 90 tests pass\n(the next goal)", group=P];
+  D4 [label="D4 · own getproperty\n(known structs are\ndone on a branch)", group=D];
+  P3 [label="Port 3 · the cells\n86 of 88 tests pass,\n10,000 graphs are equal\n(the next goal)", group=P];
   C4D [label="C4 · dictionaries\n(built on a branch)", group=C];
   B4 [label="B4 · type parameters\nparts 1 to 3 of 6 are done,\npart 4 is in work", group=B];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
-  B2 [label="B2 · abstract types\npart 6.4 of 6 is done\n(the edit in work)", group=B];
+  B2 [label="B2 · abstract types\npart 6.4 of 6 is done", group=B];
   B3 [label="B3 · closures\nparts 1 to 4 of 5 are done,\nthe proof comes later", group=B];
   C3 [label="C3 · exceptions\nparts 1 to 4 of 6 are done,\nthe proof comes later", group=C];
 

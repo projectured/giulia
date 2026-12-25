@@ -509,6 +509,21 @@ static const char *find_entries_refusal(const char *entries, int64_t entry_count
     return NULL;
 }
 
+// The size of a block, which stands in the 8 bytes before it.
+static int64_t get_block_size(const char *block) {
+    int64_t size;
+    memcpy(&size, block - sizeof size, sizeof size);
+    return size;
+}
+
+// The address of the block of an entry. A value of `DataType` is the address of the description of its type, so a type keeps its description when the new block
+// has the same bytes. The store makes such a block again when a `collect` deleted its row, because no program needs a type that only an instance has.
+static const char *choose_block(int64_t slot, int64_t offset) {
+    const char *block = get_code(&program, offset), *old = program.table[slot];
+    bool is_same = program.names[slot] && old && get_block_size(old) == get_block_size(block) && memcmp(old, block, get_block_size(block)) == 0;
+    return is_same ? old : block;
+}
+
 // Read the new slots, entries and names of a request into the table, and the types that a variable can keep. Return why they do not fit the code file, or NULL.
 static const char *take_entries(Reader *reader) {
     int64_t slot_count = take_number(reader);
@@ -528,7 +543,7 @@ static const char *take_entries(Reader *reader) {
         for (int64_t index = 0; index < entry_count; index++) {
             int64_t entry[2];
             memcpy(entry, entries + index * sizeof entry, sizeof entry);
-            program.table[entry[0]] = (char *)get_code(&program, entry[1]);
+            program.table[entry[0]] = (char *)choose_block(entry[0], entry[1]);
         }
         set_names(&names);
         forget_known_types();

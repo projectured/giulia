@@ -141,7 +141,8 @@ this program, and reads from the store only what the holder does not have.
   ([decision 210](../../design/architecture-decisions.md#210-one-function-without-machine-code-takes-the-result-only-from-the-tests-that-reach-it)).
 - **The tests.** A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit
   says why under `tests`. The request itself finds which tests must run and what they reach, before it makes the copy (`keep_test_plan!`). The answers of the compiler for this stay
-  in the next holder, and the next edit answers only what it changed. After a fault in this search, the copy and each later request read the program from the store again, so
+  in the next holder, and the next edit answers only what it changed. The store has one list of the possible tests of all branches, and the search records no answer about a test that
+  the program does not have. After a fault in this search, the copy and each later request read the program from the store again, so
   the edit and its answer hold. For named tests and for another safety level, the copy makes the search. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
   the test asked. Each request asks such a question at most one time, in the folder of its agent. With `--again`, the copy runs
   also the tests with a kept result. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
@@ -386,7 +387,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
 | [CollectBesideRunTest.jl](../../../test/CollectBesideRunTest.jl) | `build`, `test`, `profile` and `explain` give the right answer when a `collect` ends in the middle of them, and the store keeps no wrong result |
 | [BranchRuleTest.jl](../../../test/BranchRuleTest.jl) | the setting `tests`: each command that moves a branch with an edit that passes and one that is refused, what the program before decides, and other requests, a `collect` and the end of the server during the tests |
-| [BuildTest.jl](../../../test/BuildTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the seed; the start of a clone; a clone whose server has an error, or whose first start ends early |
+| [BuildTest.jl](../../../test/BuildTest.jl), [ExecutableTaskTest.jl](../../../test/ExecutableTaskTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; an executable with tasks and files; the seed; the start of a clone; a clone whose server has an error, or whose first start ends early |
 
 The random comparison `kills` ends the processes of a holder at each place. The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
 ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).

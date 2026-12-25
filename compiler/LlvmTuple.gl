@@ -653,9 +653,9 @@ function write_read_part!(writer::LlvmWriter, node::Node, value::String, type::I
     llvm_type = get_llvm_type!(checker, get_element_type(checker.program.names, type))
     note_node!(writer, node)
     write_index_check!(writer, make_number_text(index), write_length!(writer, value), FAULT_INDEX, value)
-    elements = add_value!(writer, ["load ptr, ptr ", value, HEADER_KIND])
+    elements = add_value!(writer, ["load ptr, ptr ", value])
     address = add_value!(writer, ["getelementptr ", llvm_type, ", ptr ", elements, ", i64 ", make_number_text(index - 1)])
-    element = add_value!(writer, ["load ", llvm_type, ", ptr ", address, ELEMENT_KIND])
+    element = add_value!(writer, ["load ", llvm_type, ", ptr ", address])
     write_defined_check!(writer, element, get_element_type(checker.program.names, type))
     return element
 end

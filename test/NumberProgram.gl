@@ -1,5 +1,4 @@
-# The program that `make_number_program` and `make_float_program` of `test/LanguageTest.jl` make: the values near the limits of each type, and the
-# result of each operator and of each function for them.
+# The values near the limits of each type of a number, and the result of each operator and of each function for them. `NumberTest.gl` has the results of stock Julia.
 
 function get_UInt16()
     return [UInt16(0), UInt16(1), UInt16(2), UInt16(3), UInt16(7), UInt16(255), UInt16(256), UInt16(32768), UInt16(65535)]
@@ -43,8 +42,10 @@ end
 function shift_UInt16(text::String)
     bytes = UInt8[]
     for left in get_UInt16()
-        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+        for distance in [(-9223372036854775807 - 1), -9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
             append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >> distance))
             append_byte!(bytes, 32)
             append_text!(bytes, describe(left >>> distance))
             append_byte!(bytes, 32)
@@ -135,8 +136,10 @@ end
 function shift_Int(text::String)
     bytes = UInt8[]
     for left in get_Int()
-        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+        for distance in [(-9223372036854775807 - 1), -9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
             append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >> distance))
             append_byte!(bytes, 32)
             append_text!(bytes, describe(left >>> distance))
             append_byte!(bytes, 32)
@@ -227,8 +230,10 @@ end
 function shift_Int32(text::String)
     bytes = UInt8[]
     for left in get_Int32()
-        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+        for distance in [(-9223372036854775807 - 1), -9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
             append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >> distance))
             append_byte!(bytes, 32)
             append_text!(bytes, describe(left >>> distance))
             append_byte!(bytes, 32)
@@ -319,8 +324,10 @@ end
 function shift_UInt64(text::String)
     bytes = UInt8[]
     for left in get_UInt64()
-        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+        for distance in [(-9223372036854775807 - 1), -9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
             append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >> distance))
             append_byte!(bytes, 32)
             append_text!(bytes, describe(left >>> distance))
             append_byte!(bytes, 32)
@@ -411,8 +418,10 @@ end
 function shift_Int8(text::String)
     bytes = UInt8[]
     for left in get_Int8()
-        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+        for distance in [(-9223372036854775807 - 1), -9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
             append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >> distance))
             append_byte!(bytes, 32)
             append_text!(bytes, describe(left >>> distance))
             append_byte!(bytes, 32)
@@ -503,8 +512,10 @@ end
 function shift_Int16(text::String)
     bytes = UInt8[]
     for left in get_Int16()
-        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+        for distance in [(-9223372036854775807 - 1), -9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
             append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >> distance))
             append_byte!(bytes, 32)
             append_text!(bytes, describe(left >>> distance))
             append_byte!(bytes, 32)
@@ -595,8 +606,10 @@ end
 function shift_UInt32(text::String)
     bytes = UInt8[]
     for left in get_UInt32()
-        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+        for distance in [(-9223372036854775807 - 1), -9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
             append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >> distance))
             append_byte!(bytes, 32)
             append_text!(bytes, describe(left >>> distance))
             append_byte!(bytes, 32)
@@ -687,8 +700,10 @@ end
 function shift_UInt8(text::String)
     bytes = UInt8[]
     for left in get_UInt8()
-        for distance in [-9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
+        for distance in [(-9223372036854775807 - 1), -9223372036854775807, -65, -64, -63, -33, -32, -31, -9, -8, -7, -1, 0, 1, 7, 8, 9, 31, 32, 33, 63, 64, 65, 9223372036854775807]
             append_text!(bytes, describe(left << distance))
+            append_byte!(bytes, 32)
+            append_text!(bytes, describe(left >> distance))
             append_byte!(bytes, 32)
             append_text!(bytes, describe(left >>> distance))
             append_byte!(bytes, 32)

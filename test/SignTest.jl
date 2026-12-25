@@ -160,7 +160,7 @@ const SIGN_CALLS = [name => text for name in ("run_variables", "run_values", "ru
 end
 
 "The methods of the two signs: the one of the library for `|>`, and one for `∘` with the struct of its result."
-const OPEN_SIGN_METHODS = replace(read(joinpath(dirname(@__DIR__), "library", "library", "function.gl"), String), r"[₀-₉]+" => "") * """
+const OPEN_SIGN_METHODS = read_library_group("array.gl") * "\n" * read_library_group("function.gl") * """
     struct Composed <: Function
         outer
         inner

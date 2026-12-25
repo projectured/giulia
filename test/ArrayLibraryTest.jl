@@ -71,7 +71,7 @@ end
     find_first_errors(text) = unique(last.(find_errors(ask_about(text))))
     hint = "`item in items` needs a method of the program, such as `function Base.in(item, items::Vector{T}) where {T}`, which the library has"
     @test find_first_errors("function f(items::Vector{Int}, item::Int)\n return item in items\nend") == ["there is no method in(Int, Vector{Int}); $hint"]
-    @test find_first_errors("$ARRAY_LIBRARY\nfunction f(item::Int)\n return item in (1, 2)\nend") == ["there is no method in(Int, Tuple{Int,Int}); $hint"]
+    @test find_first_errors("$ARRAY_LIBRARY\nfunction f(item::Int)\n return item in \"ab\"\nend") == ["there is no method in(Int, String); $hint"]
     # The run selects the method when only it knows the type of the item or of the array.
     for head in ("item, items::Vector{Int}", "item::Int, items")
         @test find_first_errors("$ARRAY_LIBRARY\nfunction f($head)\n return item in items\nend") == []

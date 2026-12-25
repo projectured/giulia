@@ -1,11 +1,12 @@
 ::(7091, Any) nqtkf6ovq0
 ==(7077, 7077) n6dfydadr9
 ==(Any) by4pp3o4b6
-String(Symbol) jl133yz1j9
-String(Vector{Char}) ww2ia76kwf
+String(Symbol) hfh05cevab
+String(Vector{Char}) as23rbetwi
 fetch(103) woa90krb73
 getindex(5797) jt07z4c1no
 in(Any, 7077) w4rgiaq83x
+in(Any, Union{NamedTuple,Tuple}) uc5bh9iq42
 in(Any, Vector) m3ay1vf7i3
 length(7077) mpionje1v6
 notify(69) eso602gt2p
@@ -501,6 +502,7 @@ write(String, Vector{UInt8}) bppop5584i
 6872 u4ripd6eh1
 6872(Any) wlhpcsmc1g
 6873 dsstpfkymk
+6873(Any, Union{NamedTuple,Tuple}) es48xo9prg
 6873(Any, Vector) ubabnlbmzf
 6874 dmb41d329a
 6874(Any, Vector) a48st3lpb3
@@ -652,4 +654,7 @@ write(String, Vector{UInt8}) bppop5584i
 7096(Any, Any, Any, Any) ovm0f5kgy5
 7096(Nothing) edyts15q9w
 7097 loe0mdhjlj
-7098 q48i35xozc library/conversion.gl
+7098 u4f19a0a0n
+7098(Any, Union{NamedTuple,Tuple}) bdu739apme
+7098(Any, Vector) ynqqbrfhdo
+7099 q48i35xozc library/conversion.gl
