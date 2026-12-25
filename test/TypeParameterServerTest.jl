@@ -339,6 +339,33 @@ end
     end
 end
 
+# The compiler gives the condition of `Row` the type parameters of the struct, and their limits name `Row` again. The run selects the method in `use`, whose general code has an
+# error, so the checker knows this code only as the one that blocks the call.
+@testset "the uses of a struct whose limit names it, and of a method that the run selects" begin
+    text = """
+        struct Row{T<:Row}
+            items::Vector{T}
+        end
+        maintains(Row, row -> length(row.items) < 9)
+        function draw(value::Int)
+            return 1
+        end
+        function draw(value::T) where {T}
+            return missing_value
+        end
+        function use(value)
+            return draw(value)
+        end
+        """
+    with_new_server(mktempdir()) do send
+        send("set", "main"; input = text)
+        ask(arguments...) = last(send(first(arguments), "main", Base.tail(arguments)...))
+        @test contains(ask("uses", "Row"), "{\"slot\": \"maintains(Row)\", \"lines\": [\"maintains(Row, row -> length(row.items) < 9)\"]}")
+        @test contains(ask("show", "draw(Any)"), "\"callers\": [\"use(Any)\"]")
+        @test contains(ask("uses", "draw(Any)"), "{\"slot\": \"use(Any)\", \"lines\": [\"return draw(value)\"]}")
+    end
+end
+
 # The type `Box{Float64}` stands in no text of the program. The run of a test and that of a profile make it.
 @testset "a run that can not make a type says so, and changes nothing" begin
     text = """
