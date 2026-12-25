@@ -33,7 +33,7 @@ end
 # this compiler. A process of its own does this, because the server must not have a connection that its copies get. It writes into `output` what
 # `load_compiler!` reads.
 function prepare_store(output::Int)
-    database = open_database(STORE_FILE)
+    database = open_store()
     is_new = read_first_number(database, "SELECT COUNT(*) FROM sqlite_master") == 0
     number = read_first_number(database, "PRAGMA user_version")
     if !is_new && read_first_number(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'kept'") == 0

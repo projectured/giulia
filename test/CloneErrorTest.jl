@@ -50,13 +50,15 @@ function count_branch_things(store, branch)
     return isempty(rows) ? nothing : only(only(rows))
 end
 
-"Start the server of a clone, and end it with all its copies when a condition holds."
+"Start the server of a clone, and end it with all its copies when a condition holds. A start that ended by itself shows its error."
 function end_first_start(condition, clone)
-    process = open(pipeline(`$(joinpath(clone, "giulia")) start $(joinpath(clone, "store"))`; stderr = devnull))
+    errors = joinpath(clone, "errors")
+    process = open(pipeline(`$(joinpath(clone, "giulia")) start $(joinpath(clone, "store"))`; stderr = errors))
     try
-        @test wait_until(condition)
+        @test (wait_until(() -> condition() || !process_running(process)), read(errors, String)) == (true, "")
+        @test process_running(process)
     finally
-        copies = [copy.id for copy in list_process_tree(getpid(process))]
+        copies = process_running(process) ? [copy.id for copy in list_process_tree(getpid(process))] : Int[]
         kill(process, Base.SIGKILL)
         foreach(id -> ccall(:kill, Cint, (Cint, Cint), id, Base.SIGKILL), copies)
         wait(process)

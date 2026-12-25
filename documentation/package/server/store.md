@@ -148,6 +148,9 @@ and keeps its number until the write ends (`StateWrite`). It keeps the rows of `
 the table, because in the order of the check SQLite would write the same pages many times. A write that breaks or that the branch refuses leaves no number behind. A request writes machine code and results beside its state, and keeps it
 ([server.md](server.md#a-request)).
 
+Each connection of the server waits up to 10 minutes for a lock that another program holds. So a person can read the store with `sqlite3` at each time, also while a server starts.
+[StoreFormTest.jl](../../../test/StoreFormTest.jl) has a first start beside a program that reads the new file.
+
 **The proof of the store.** The random comparison `store` checks two rules after each command: the compiler makes no answer that its search
 finds in the store, and a new store gives each answer of the kept one. The comparison `forms` also spoils the computed tables at each start of the server, and
 compares the new ones with those before ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
