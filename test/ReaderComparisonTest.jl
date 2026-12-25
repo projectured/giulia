@@ -64,6 +64,10 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
           (; accepted = 0, rejected = 9, stricter = 0, different = 0)
     rules = ["function f(x)\n return !where(x)\nend", "struct Box\n value:: # the value\n return end", "function f(x)\n declares(g(x))\n return x\nend"]
     @test compare_readers(rules) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)
+    # `Union` alone is a type and a value, and no name of a variable or of a function.
+    @test compare_statements(["x = Union", "x = a[Union].b", "x = f(Union, a)", "x = a isa Union", "x = b::Union", "x = Union[]", "x = Union[a, b]", "x = Vector{Union}(undef, 1)", "x = (Union,)"]) ==
+          (; accepted = 9, rejected = 0, stricter = 0, different = 0)
+    @test compare_statements(["Union = a", "x = Union(a)", "x = Union -> a", "for Union in a\n end", "(Union, x) = a", "x = f(; Union = a)", "x = Union.a", "x = Union{}"]).different == 0
     # A pair is a part of the call of `with` and of `IOContext`, and a value in the call of a variable with one of these names.
     @test compare_statements("$name(() -> f(1), $pair)" for name in ("with", "IOContext") for pair in ("a => 2", "a => 2, b => 3", ":a => 2", "a => b => 3")).different == 0
     # Here the reader of Julia code takes only a name before the `=>` in each `with`, because it knows no variables.
