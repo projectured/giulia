@@ -1089,3 +1089,74 @@ const HANDED_NAME_PROGRAM = """
         @test all(slot -> contains(answer, "\"slot\": \"$slot\""), ("get_frame_size(Frame)", "get_wrapper_size(Wrapper)"))
     end
 end
+
+# `hold` promises to change nothing, and only its exact code for a `Vector{Int}` breaks that. Only the code of an own `getproperty` for the name `parts` calls this exact code.
+const CODE_ERROR_PROGRAM = """
+    abstract type Item end
+    abstract type View end
+    struct Label <: Item
+        size::Int
+        parts::Vector{Int}
+    end
+    struct Sheet <: Item
+        size::Int
+        parts::Vector{Int}
+    end
+    function change(items::Vector{Int})
+        push!(items, 1)
+        return 1
+    end
+    function change(items::Any)
+        return 2
+    end
+    function hold(items::T)::Int where {T}
+        declares(reads_only)
+        return change(items)
+    end
+    function Base.getproperty(label::Label, name::Symbol)::Any
+        return getfield(label, name)
+    end
+    function test_size()
+        return Label(1, [1]).size == 1
+    end
+    """
+
+const HOLDING_METHOD = "function Base.getproperty(sheet::Sheet, name::Symbol)::Any\n    return hold(getfield(sheet, name))\nend\n"
+const DECLARING_METHOD = "function Base.getproperty(sheet::Sheet, name::Symbol)::Any\n    declares(reads_only)\n    return change(getfield(sheet, name))\nend\n"
+const KNOWN_USE = "function read_known(sheet::Sheet)\n    return sheet.parts\nend\nfunction test_known()\n    return read_known(Sheet(1, [1])) == 1\nend\n"
+const OPEN_USE = "function read_open(item::Item)\n    return item.parts\nend\nfunction test_open()\n    return read_open(Sheet(1, [1])) == 1\nend\n"
+
+@testset "an error that only the code of an own property for one name has is an error of the edit" begin
+    find_errors(answer) = [(String(slot), String(message)) for (slot, message) in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"line\": 3, \"message\": \"([^\"]*)\"\}", answer)]
+    find_blocked(answer) = [String(test[1]) for test in eachmatch(r"\{\"test\": \"(test_\w+)\(\)\", \"error_in\"", answer)]
+    held = [("hold(Any)", "with T = Vector{Int}: change(Vector{Int}) can change items, and the method declares `reads_only`")]
+    declared = [("getproperty(Sheet, Symbol)", "with .parts of Sheet: change(Vector{Int}) can change sheet, and the method declares `reads_only`")]
+    with_both_servers() do ask
+        # Each answer has the errors, the tests that can not run, and no fault of the server.
+        function edit_and_check(errors, blocked, arguments...; input = nothing)
+            answer = input === nothing ? ask(arguments...) : ask(arguments...; input)
+            @test (find_errors(answer), find_blocked(answer), contains(answer, "fault in the server")) == (errors, blocked, false)
+            return answer
+        end
+        edit_and_check([], [], "set"; input = CODE_ERROR_PROGRAM)
+        # A known struct names the code.
+        edit_and_check([], [], "set"; input = HOLDING_METHOD)
+        edit_and_check(held, ["test_known"], "set"; input = KNOWN_USE)
+        edit_and_check(declared, ["test_known"], "set"; input = DECLARING_METHOD)
+        ask("delete", "test_known"), edit_and_check([], [], "delete", "read_known")
+        # An open use selects it in the run. No call names it, and the use stays as it is when the own method comes later.
+        ask("delete", "getproperty(Sheet, Symbol)")
+        edit_and_check([], [], "set"; input = OPEN_USE)
+        for (method, errors) in ((HOLDING_METHOD, held), (DECLARING_METHOD, declared))
+            answer = edit_and_check(errors, ["test_open"], "set"; input = method)
+            @test contains(answer, "\"blocked_count\": 2,") && find_blocked(ask("test")) == ["test_open"]
+            @test contains(ask("explain", "test_open()"), "test_open() can not run, because $(method == HOLDING_METHOD ? "hold(Any) where {Vector{Int}}" : "getproperty(Sheet, Symbol) where {.parts of Sheet}") has an error")
+        end
+        edit_and_check([], [], "delete", "getproperty(Sheet, Symbol)")
+        # A new struct below an abstract type brings the code to an own method that stays as it is.
+        edit_and_check([], [], "set"; input = replace(HOLDING_METHOD, "sheet::Sheet" => "view::View", "(sheet," => "(view,") * replace(OPEN_USE, "Item" => "View", "_open" => "_view", r"function test(.|\n)*" => ""))
+        edit_and_check(held, [], "set"; input = "struct Panel <: View\n    parts::Vector{Int}\nend\n")
+        # The error goes away with the last use that can select the code.
+        edit_and_check([], [], "delete", "read_view")
+    end
+end

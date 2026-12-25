@@ -101,7 +101,7 @@ function list_callers(bound::BoundProgram, slot::Int)
     for read in list_call_questions!(program, slot)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
-            if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && is_calling(program, question.answer, slot) &&
+            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID && is_calling(program, question.answer, slot) &&
                !has_number(callers, question.name) && is_program_function(program.names, question.name)
                 push!(callers, question.name)
             end
@@ -138,7 +138,7 @@ function list_code_slots(program::Program, method::Int)
     for read in list_call_questions!(program, method)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
-            if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID
+            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID
                 add_called_code!(slots, program, question.answer, method)
             end
         end

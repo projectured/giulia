@@ -946,6 +946,12 @@ function update_program!(program::Program)
     program.changed_slots = Int[]
 end
 
+# Whether a question has the check of a body as its answer. The code of a property method for one name can have its calls in the answer of another kind than each other function
+# (`drops_written_type`).
+function is_body_kind(kind::Int)
+    return kind == ASK_BODY || kind == ASK_PROPERTY_BODY
+end
+
 # The questions before the cycles of calls, the cycles, and the questions that can read the cycles. A question reads no question of a later layer.
 const LAYER_COUNT = 3
 
