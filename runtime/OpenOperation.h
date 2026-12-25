@@ -840,7 +840,7 @@ static int64_t count_character_bytes(uint32_t character) {
 // A walk over the parts that a tuple such as `(steps..., step)` gets.
 typedef struct {
     char *const *sources;
-    const int8_t *are_lists;
+    const int8_t *are_lists;            // NULL when no source is a list
     const int64_t *types;               // the numbers of the types of the language, as for an operation
     int64_t source_count, source, passed;    // where the walk is: the place of a source, and how many of its elements the walk passed, or in a text how many bytes
     TuplePart part;                     // the walk over a source that is a tuple
@@ -868,7 +868,7 @@ static bool find_next_source_part(char **table, SourceWalk *walk) {
         char *source = walk->sources[walk->source];
         int64_t passed = walk->passed++;
         walk->inline_type = 0;
-        if (!walk->are_lists[walk->source]) {
+        if (!walk->are_lists || !walk->are_lists[walk->source]) {
             if (passed) continue;
             walk->value = source;
             walk->type = get_type(source);
@@ -879,6 +879,8 @@ static bool find_next_source_part(char **table, SourceWalk *walk) {
             if (passed == 0) walk->part = (TuplePart){.tuple = (const Tuple *)source};
             // The first part of a tuple with names is the symbol with its names.
             if (passed == 0 && is_named_tuple(table, source)) find_next_part(table, &walk->part);
+            // The number of a list is 1 and the count of the first parts that the new tuple does not get.
+            for (int skipped = walk->are_lists[walk->source]; passed == 0 && skipped > 1; skipped--) find_next_part(table, &walk->part);
             if (!find_next_part(table, &walk->part)) continue;
             walk->value = walk->part.is_address ? *(const char *const *)walk->part.value : walk->part.value;
             walk->type = walk->part.is_address ? get_type(walk->value) : walk->part.type;

@@ -302,3 +302,176 @@ const SPREAD_ERRORS = [
 @testset "the errors of a call with a list" begin
     @test [body => found for (body, expected) in SPREAD_ERRORS for found in [find_body_errors(body, SPREAD_METHODS)] if found != [expected]] == []
 end
+
+# Lists whose count only the run knows. `pass(…)` gives a call each number of values.
+const LIST_METHODS = """
+    function pair(a, b)
+        return (a, b)
+    end
+    function pair(a::Int)
+        return "one number"
+    end
+    function pair()
+        return "none"
+    end
+    function pass_pair(items...)
+        return pair(items...)
+    end
+    # The order of the methods.
+    function choose(a::Int, rest::Int...)
+        return (1, a, rest)
+    end
+    function choose(a::Int, rest...)
+        return (2, a, rest)
+    end
+    function choose(rest...)
+        return (3, rest)
+    end
+    function choose(a::Int, b::Int, c::Int)
+        return (4, a, b, c)
+    end
+    function choose(a::String, b::String, rest::String...)
+        return (5, a, b, rest)
+    end
+    function pass(items...)
+        return choose(items...)
+    end
+    # Default values and keywords.
+    function fill_three(a, b = 2, c...)
+        return (a, b, c)
+    end
+    function pass_three(items...)
+        return fill_three(items...)
+    end
+    function draw(a, rest::Int...; k = 5, m::Int = 6)
+        return (a, rest, k, m)
+    end
+    function draw(a::String; k = 1)
+        return (a, k)
+    end
+    function pass_drawn(items...)
+        return draw(items...; k = 2)
+    end
+    function draw_all(items, m)
+        return draw(items...; m)
+    end
+    # The call of a struct, and functions as values.
+    struct Adder
+        base::Int
+    end
+    function (adder::Adder)(a::Int, b::Int...)
+        return (adder.base + a, b)
+    end
+    function (adder::Adder)()
+        return adder.base
+    end
+    function call_none(f)
+        return f()
+    end
+    function call_two(f, a, b)
+        return f(a, b)
+    end
+    function call_seven(f, a, b, c, d, e, g, h)
+        return f(a, b, c, d, e, g, h)
+    end
+    # A loop over a value of the program, a recursion, and calls that give no value.
+    struct Row
+        cells::Vector{Int}
+    end
+    function Base.iterate(row::Row, state...)
+        return iterate(row.cells, state...)
+    end
+    function list_cells(row::Row)
+        cells = Any[]
+        for cell in row
+            push!(cells, cell)
+        end
+        return cells
+    end
+    function count_all(first, rest...)::Int
+        return 1 + count_all(rest...)
+    end
+    function count_all()::Int
+        return 0
+    end
+    function add_items(log::Vector{Int}, items::Int...)
+        for item in items
+            push!(log, item)
+        end
+        return
+    end
+    function list_items(items...)
+        log = Int[]
+        add_items(log, items...)
+        return log
+    end
+    function make_numbers(count::Int)
+        numbers = Int[]
+        for number in 1:count
+            push!(numbers, number)
+        end
+        return numbers
+    end
+    """
+
+const LIST_CALLS = [
+    "pair([1, 2]...)", "pair([1]...)", "pair(Int[]...)", "pair(1, [2]...)", "pair([1]..., [\"a\"]...)", "pair([1, 2, 3]...)", "pair([\"a\"]...)", "pair(\"ab\"...)", "pair(hide((1, 2))...)",
+    "pair(hide([1.5])...)", "pair(hide(7)...)", "pair(hide(\"é\")...)", "pass_pair()", "pass_pair(1)", "pass_pair(1, 'a')", "pass_pair(1, 2, 3)",
+    "pass()", "pass(1)", "pass(1, 2)", "pass(1, 2, 3)", "pass(1, 2, 3, 4)", "pass(1, 2, 3, \"a\")", "pass(1, 'a')", "pass('a')", "pass(\"a\", \"b\")", "pass(\"a\")", "pass(\"a\", \"b\", \"c\")",
+    "pass(\"a\", \"b\", 1)", "pass(\"a\", \"b\", \"c\", \"d\", 'e')", "choose([1, 2, 3, 4]...)", "choose(1, [2.5]...)", "choose(\"a\", [\"b\"]..., \"c\", [1]...)", "choose((1, 2)..., [3]...)",
+    "pass_three(1)", "pass_three(1, 3)", "pass_three(1, 3, 4, 5)", "pass_three()",
+    "pass_drawn(1)", "pass_drawn(1, 2, 3)", "pass_drawn(\"a\")", "pass_drawn(\"a\", 4)", "pass_drawn()", "draw_all([1, 2], 7)", "draw_all([\"a\"], 7)", "draw_all((1, 2), hide(5))",
+    "draw_all([1], hide(\"a\"))", "Adder(3)([1, 2]...)", "Adder(3)(Int[]...)", "Adder(3)([1.5]...)", "Adder(3)(1, Any[2, 5, 6]...)", "Adder(3)(1, Any[2, 5, 'a']...)",
+    "call_none(choose)", "call_none(pair)", "call_two(choose, 1, 'a')", "call_two(fill_three, 1, 2)", "call_seven(choose, 1, 2.5, 'a', \"b\", nothing, true, [1])", "call_seven(fill_three, 1, 2, 3, 4, 5, 6, 7)",
+    "call_seven(pair, 1, 2, 3, 4, 5, 6, 7)", "call_seven(Adder(4), 1, 2, 3, 4, 5, 6, 7)", "call_seven(Adder(4), 1, 2, 3, 4, 5, 6, 'c')", "call_seven(hide(choose), 1, 2, 3, 4, 5, 6, 7)",
+    "list_cells(Row([4, 5]))", "iterate(Row([4, 5]), 2)", "iterate(Row([4, 5]), 3)", "count_all(1, 'a', \"b\", 2.5)", "list_items(5, 6)", "list_items()",
+    "list_items(1, 'a')", "length(pass_three(make_numbers(1000)...)[3])", "pass_three(pass_three(1, 2, 3)...)"]
+
+@testset "a call with a list whose count only the run knows" begin
+    @test find_call_differences(LIST_METHODS, LIST_CALLS) == []
+end
+
+const LIST_ERRORS = [
+    "return string(make_numbers(x)...)" => "the call of `string` with a list whose count only the run knows is not in the language yet",
+    "return (a -> a)(make_numbers(x)...)" => "the call of a value with a list whose count only the run knows is not in the language yet"]
+
+@testset "the errors of a call with a list whose count only the run knows" begin
+    @test [body => found for (body, expected) in LIST_ERRORS for found in [find_body_errors(body, LIST_METHODS)] if found != [expected]] == []
+end
+
+# Methods that share some lists and where none wins. The run ends only for such a list, and Julia throws a `MethodError` there or has a winner by a rule that the language does not have.
+const SHARED_LISTS = """
+    function mark(items::Int...)
+        return (1, items)
+    end
+    function mark(items::String...)
+        return (2, items)
+    end
+    function pass_marks(items...)
+        return mark(items...)
+    end
+    function rate(a, items::Int...)
+        return (1, a, items)
+    end
+    function rate(a::Int, items...)
+        return (2, a, items)
+    end
+    function pass_rates(items...)
+        return rate(items...)
+    end
+    """
+const NO_WINNER = ", and none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one"
+const SHARED_CALLS = [
+    "pass_marks()" => "the call mark() fits mark(String...) and mark(Int...)", "mark(Int[]...)" => "the call mark() fits mark(String...) and mark(Int...)",
+    "pass_rates(1, 2, 3)" => "a list fits rate(Any, Int...) and rate(Int, Any...)", "rate(1, [2, 3]...)" => "a list fits rate(Any, Int...) and rate(Int, Any...)"]
+
+@testset "a list that fits two methods where none wins" begin
+    calls = ["pass_marks(1, 2)", "pass_marks(\"a\")", "pass_marks(1, \"a\")", "mark([1]...)", "mark([\"a\", \"b\"]...)", "mark(Any[1, 2.5]...)", "pass_rates(1, 'a', 2)", "pass_rates('a', 1, 2)",
+             "pass_rates('a', 'b', 1)", "pass_rates()", "rate(\"a\", [2, 3]...)"]
+    @test find_call_differences(SHARED_LISTS, calls) == []
+    program = compile_program(VALUES_START * SHARED_LISTS * make_runs(first.(SHARED_CALLS)))
+    results = run_calls(program, ["run_$index" => "" for index in eachindex(SHARED_CALLS)])
+    @test [result.text for result in results] == [expected * NO_WINNER for (_, expected) in SHARED_CALLS]
+    # No `catch` takes such an end.
+    @test all(result -> result.outcome == Giulia.stopped, results)
+end

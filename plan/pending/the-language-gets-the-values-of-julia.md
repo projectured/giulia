@@ -1284,10 +1284,13 @@ calls go to a method or to a constructor of the program. Fewer than 30 go to a f
 - **A call with a list whose number of parts only the run knows** goes to the same kind of slot, `spread count_cells(Tuple{String,Vararg{Cell}})`. Its tree tests the number: for each number up to the largest number of fixed arguments of a method, it
   has the call with these parts, which selects its method as each other call with open values does. For a larger number, only a method with a part that repeats can fit. The tree tests the tuple with `isa`, in the order of these methods, and calls the body with the
   rest of the tuple. The first draft had a block and a selection of its own in the run process. This form needs no new selection there, and the trees show each rule.
+- **A list without a winner** ends the run, and it is no error of the call. `draw(items::Shape...)` and `draw(items::String...)` share only the empty list, so Julia takes `draw(list...)` for each other list. The tree therefore
+  tests the other methods that can share a list with the method that it is about to call. When the list fits one of them too and none of the two wins, the run ends with a message that names both. No `catch` takes this end, because
+  Julia can have a winner by a rule that the language does not have.
 - **The rows.** The calls with a small number of values write the rows of an open call with this number. A larger number writes no row, because `isa` keeps nothing. So lists of many lengths leave no memory.
 - **The record of a test** needs no new row. The tree has the methods of the function, so a new method changes the code of the slot, and the test runs again.
 
-**Refused with a message:** a closure with a variable number of arguments, a list whose number only the run knows for a call of a value and of a function of the language, `new(items...)`, `cells::Cell... = ()`, `Vararg{Cell,3}`, and `f(a::T, b::T, items::Vector{T}...)`, where `T` stands in braces only in the part that repeats. The converter counts
+**Refused with a message:** a closure with a variable number of arguments, a list whose number only the run knows for a call of a value, of a function of the language other than `iterate`, and of a function that has a method with a type parameter or with an argument such as `::Type{Int}`, `new(items...)`, `cells::Cell... = ()`, `Vararg{Cell,3}`, and `f(a::T, b::T, items::Vector{T}...)`, where `T` stands in braces only in the part that repeats. The converter counts
 them, and a later part can bring them.
 
 The steps of part 5:
@@ -1298,7 +1301,11 @@ The steps of part 5:
   3,900 calls of random functions with two to four methods give what stock Julia gives. Where Julia needs a union or a type parameter to find its winner, the call ends with the message for two methods.
 - [x] **5, step 3:** a call with a list whose number of parts the compiler knows, also for a function of the language and for a value. Done on 2026-12-25. The random programs give 247 such calls with no difference.
   A tree for a function that ends the call, such as `error(parts...)`, has the call as a statement, because the code has no value for it. An error message shows the call with the types of its values, and not the text of the made tree.
-- [ ] **5, step 4:** a call with each other list, the entry of a function with `...` as a value for each other number of values, and the test of the memory with 10,000 lists.
+- [ ] **5, step 4:** a call with each other list, the entry of a function with `...` as a value for each other number of values, and the test of the memory with 10,000 lists. The code is complete on 2026-12-25: 360 calls of random
+  functions give no difference, and the entry has the name `called f(Vararg{Any})`. **Next:** run the near test files (`ListArgumentTest OpenTupleTest ShortTupleTest ClosureTest IterateTest TupleTest MadeTypeTest PrintTest DocumentationTest`),
+  because the last test, "a list that fits two methods where none wins", did not run yet. Then this step is done.
+- [ ] **5, step 4b:** a list in an array, `[header, rows...]` and `T[a, xs...]`. The code stands on the branch `list-arguments-drafts` and did not run yet. It needs `collect_list` in `MEMORY_CALL` of `test/KeptObjects.jl` and in the pattern of
+  `test/OpenStep.jl`, tests, and documents. The scripts and the drafts for step 5 stand on the same branch in the folder `drafts/`.
 - [ ] **5, step 5:** the random programs of the comparisons get both forms. The measure with 2, 10 and 50 methods, the documents, and decision 233.
 
 ## 15. The design of steps 4 and 5

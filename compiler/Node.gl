@@ -74,7 +74,7 @@ const NODE_BRACES = 56                       # the types in braces behind the na
 const NODE_FIELD_NAME = 58                   # a symbol in the text that names a field in a call such as `getfield(x, :size)`; `name` is the field, as in a
                                              # `NODE_FIELD`
 const NODE_SPLAT_TUPLE = 59                  # a tuple with the elements of a list, such as `(steps..., step)`: its children are values and `NODE_SPLAT`
-const NODE_SPLAT = 60                        # `steps...`: its child is the list
+const NODE_SPLAT = 60                        # `steps...`: its child is the list. In a made tree, `name` is the number of the first parts of a tuple that it leaves out
 const NODE_LIST_CALL = 62                    # a call with the elements of a list, such as `f(title, row...)`: a `NODE_SPLAT_TUPLE` with its values, and its keywords. When `name`
                                              # is 0, the first value is the one that the call calls. The parser puts the values into the call itself
 

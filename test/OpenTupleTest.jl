@@ -363,7 +363,7 @@ const OPEN_TUPLE_LIMITS = OPEN_TUPLES * """
     end
     """
 
-# The tuples of 10,000 lists of types. The run counts the memory that only its process has, in kB: the line `Private_Dirty:` of a file of Linux.
+# The tuples of 10,000 lists of types, and a call of a method for each list. The run counts the memory that only its process has, in kB: the line `Private_Dirty:` of a file of Linux.
 const MANY_LISTS = """
     const LIBC = "libc.so.6"
     function read_private_memory()
@@ -409,11 +409,20 @@ const MANY_LISTS = """
     function pick(value::Int)
         return value
     end
+    function weigh(first::Int, second::Int, rest...)
+        return 2 + length(rest)
+    end
+    function weigh(first::String, rest...)
+        return 20
+    end
+    function weigh(first, rest...)
+        return 300
+    end
     function use_lists(numbers::Vector{Int}, text::String)
         total = 0
         for number in numbers[1]:numbers[2]
             value = Any[make_list(number, text)][1]
-            total = total + pick(value)::Int
+            total = total + pick(value)::Int + weigh(value...)::Int
             if value isa Tuple{Vararg{Int}} || value === (text,) || value isa Tuple{String,Vararg{Union{Char,Tuple}}}
                 total = total + 1000
             end
@@ -621,6 +630,7 @@ end
     @test grown < 200
     @test total == sum(101:10100) do number
         parts = digits(number; base = 4)
-        return length(parts) + (parts[1] == 1 && all(>=(2), parts[2:end]) ? 1000 : 0)
+        weight = parts[1] == 1 ? 20 : parts[1] == 0 && parts[2] == 0 ? length(parts) : 300
+        return length(parts) + weight + (parts[1] == 1 && all(>=(2), parts[2:end]) ? 1000 : 0)
     end
 end

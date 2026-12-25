@@ -294,6 +294,7 @@ const REFUSED_VALUE = 1
 const REFUSED_TEXT = 2
 const REFUSED_SELECTION = 3
 const REFUSED_CONVERSION = 4
+const REFUSED_LIST = 5
 
 # How a run broke the declaration `ends` of a method or of a loop. A method with a depth has only the second one.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0
@@ -805,8 +806,8 @@ no:
 end
 
 # The entry of the call of a value with a count of arguments, from the description of the type of the value. Its list of calls has a pair for each
-# count: the count, and the slot of the entry. When it has none for this count, the run process gives a function that throws the `MethodError`, and the mark of the
-# type says that a test read the list.
+# count: the count, and the slot of the entry. When it has none for this count, the run process gives a function that calls the entry with the count -1, or that throws
+# the `MethodError`, and the mark of the type says that a test read the list.
 function write_find_entry_helper()
     return combine_texts(["define internal ptr @find_entry(ptr %table, ptr %value, i64 %count) #0 {
 start:

@@ -42,10 +42,12 @@ function write_splat_tuple!(writer::LlvmWriter, node::Node)::String
     for index in 1:length(values)
         type = get_argument(node.children[index]).type
         parts = [type]
+        passed = 0
         if gives_elements(node.children[index])
             parts = get_part_types(names, type)
+            passed = node.children[index].name
         end
-        for part_index in 1:length(parts)
+        for part_index in (passed + 1):length(parts)
             value = values[index]
             if gives_elements(node.children[index])
                 value = write_part!(writer, value, type, part_index)
@@ -57,7 +59,8 @@ function write_splat_tuple!(writer::LlvmWriter, node::Node)::String
     return tuple
 end
 
-# The run process gets each value as one of an open type, and a list with a 1 for each value whose elements are the parts.
+# The run process gets each value as one of an open type, and a list with a number for each one: 0 for a part, and 1 for a value whose elements are the parts, with the number of
+# the first parts of a tuple that it leaves out.
 function write_collected_tuple!(writer::LlvmWriter, node::Node, values::Vector{String})
     count = make_number_text(length(values))
     list = make_memory!(writer, combine_texts(["[", count, " x ptr]"]))
@@ -69,7 +72,7 @@ function write_collected_tuple!(writer::LlvmWriter, node::Node, values::Vector{S
         add_line!(writer, ["store ptr ", value, ", ptr ", address])
         mark = "0"
         if gives_elements(part)
-            mark = "1"
+            mark = make_number_text(1 + part.name)
         end
         address = add_value!(writer, ["getelementptr i8, ptr ", marks, ", i64 ", make_number_text(index - 1)])
         add_line!(writer, ["store i8 ", mark, ", ptr ", address])

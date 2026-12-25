@@ -38,6 +38,7 @@ function find_splat_tuple_type!(checker::FunctionChecker, node::Node)
                 type = 0
             end
             parts = read_list_parts(names, type)
+            parts.types = copy_last_types(parts.types, part.name)
         end
         has_error = has_error || type == 0
         has_count = has_count && parts.repeated == 0
@@ -58,6 +59,15 @@ function find_splat_tuple_type!(checker::FunctionChecker, node::Node)
         push!(types, make_repeated_part(names, find_upper_type(checker, repeated)))
     end
     return make_tuple_type(names, types)
+end
+
+# The types behind the first `count` ones, or none.
+function copy_last_types(types::Vector{Int}, count::Int)
+    last = Int[]
+    for index in (count + 1):length(types)
+        push!(last, types[index])
+    end
+    return last
 end
 
 # Whether a part of a tuple such as `(steps..., step)` gives the elements of its value. A number and a character have one element, which is the value itself, so `5...` is the

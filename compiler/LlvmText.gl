@@ -1350,12 +1350,21 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         write_stop!(writer, node)
         return false
     elseif node.name == NAME_THROW && node.kind == NODE_CALL && is_missing_method(writer.checker, node.children[1])
+        block = combine_texts(["\$", make_number_text(node.children[1].target)])
+        if length(node.children[1].children) == 1 && node.children[1].children[1].kind == NODE_SPLAT
+            # The values of the call are the parts of a tuple.
+            list = node.children[1].children[1].children[1]
+            tuple = write_converted!(writer, write_value!(writer, list), list.type, NAME_ANY)
+            note_node!(writer, node)
+            write_refused_call!(writer, REFUSED_LIST, block, add_value!(writer, ["ptrtoint ptr ", tuple, " to i64"]), 0, String[])
+            return false
+        end
         values = String[]
         for value in node.children[1].children
             push!(values, write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY))
         end
         note_node!(writer, node)
-        write_refused_call!(writer, REFUSED_SELECTION, combine_texts(["\$", make_number_text(node.children[1].target)]), "0", length(values), values)
+        write_refused_call!(writer, REFUSED_SELECTION, block, "0", length(values), values)
         return false
     elseif node.name == NAME_THROW && node.kind == NODE_CALL
         value = write_value!(writer, node.children[1])

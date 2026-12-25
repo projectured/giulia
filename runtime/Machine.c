@@ -116,6 +116,12 @@ static struct {
     bool has_called;                    // whether the first value that the code gives is the called one
 } refused_call;
 
+// The call of a function with `...` that is a value, with a count of values that has no entry of its own: the entry for each other count, and the count.
+static struct {
+    char *(*entry)(char **table, const char *const *values, int64_t count);
+    int64_t count;
+} listed_call;
+
 static void note_refused_call(int64_t type, int64_t count) {
     if (count > refused_call.room) {
         refused_call.room = 2 * count + 8;
@@ -2403,10 +2409,58 @@ static char *take_refused_selection(char **table, int64_t methods_slot, int64_t 
     return take_refused_call(table, count - has_called, has_called);
 }
 
+// The same for a call with the parts of a tuple, whose text of Julia names the type of each part.
+static RARE char *refuse_list(char **table, int64_t methods_slot, const Tuple *tuple) {
+    bool has_called = ((const int64_t *)table[methods_slot])[0] & CALLED_MARK;
+    write_selection_reason(table, methods_slot, NULL, 0, -1, -1);
+    start_method_text("no method matching ");
+    add_name_mark(-methods_slot, NAME_FUNCTION);
+    add_method_text(&method_text, "(");
+    TuplePart part = {.tuple = tuple};
+    while (find_next_part(table, &part)) {
+        if (has_called && part.index == 1) continue;
+        if (part.is_address) add_value_argument(table, *(const char *const *)part.value);
+        else add_argument_type(part.type);
+    }
+    add_name_mark(-methods_slot, NAME_KEYWORDS);
+    add_method_text(&method_text, ")");
+    return take_refused_call(table, 0, false);
+}
+
+// Calls the entry for each other count of values (`called f(Vararg{Any})`). The code of the call calls this function in place of the entry, so the values of the
+// call are its arguments. The frame has them, so a search for free memory finds them.
+static char *call_list_entry(char **table, const char *called, ...) {
+    va_list rest;
+    va_start(rest, called);
+    int64_t count = listed_call.count + 1;
+    const char *values[count];
+    values[0] = called;
+    for (int64_t index = 1; index < count; index++) values[index] = va_arg(rest, const char *);
+    va_end(rest);
+    return listed_call.entry(table, values, count);
+}
+
+__attribute__((visibility("hidden"))) extern __typeof__(call_list_entry) enter_call_list_entry;
+
+// Whether a value has an entry for each other count of values, which the next call of `call_list_entry` then calls.
+static bool find_list_entry(char **table, const char *called, int64_t count) {
+    const TypeDescription *description = (const TypeDescription *)table[get_type(called)];
+    if (!description->calls_place) return false;
+    const int64_t *calls = (const int64_t *)((const char *)description + description->calls_place);
+    for (int64_t index = 0; index < calls[0]; index++) {
+        if (calls[1 + 2 * index] != -1) continue;
+        listed_call.entry = (__typeof__(listed_call.entry))table[calls[2 + 2 * index]];
+        listed_call.count = count;
+        return true;
+    }
+    return false;
+}
+
 // The same for the code, with the reason: the value `first` takes no such values, `first` is the text, or `first` is the slot of the block of a call.
 static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t count, int64_t called) {
     bool fits_count = count >= 0;
     if (!fits_count) count = -1 - count;
+    if (kind == REFUSED_VALUE && fits_count && find_list_entry(table, (const char *)first, count)) return (char *)enter_call_list_entry;
     if (kind == REFUSED_VALUE && write_call_reason(table, first, count, fits_count) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     if (kind == REFUSED_TEXT || kind == REFUSED_CONVERSION) copy_reason((const Text *)first);
     if (kind == REFUSED_TEXT) start_refused_text(called);
@@ -2414,6 +2468,7 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
         write_selection_reason(table, first, NULL, 0, -1, -1);
         return take_refused_selection(table, first, count);
     }
+    if (kind == REFUSED_LIST) return refuse_list(table, first, (const Tuple *)called);
     char *thrower = take_refused_call(table, count, kind == REFUSED_VALUE);
     if (kind == REFUSED_CONVERSION) refused_call.type = called;
     return thrower;
@@ -3608,6 +3663,7 @@ MAKE_ENTRY(holds_value, "");
 MAKE_ENTRY(collect_tuple, "");
 MAKE_ENTRY(refuse_call, "");
 MAKE_ENTRY(throw_refused_call, "");
+MAKE_ENTRY(call_list_entry, "");
 MAKE_ENTRY(allocate_in_pages, "");
 MAKE_ENTRY(count_memory, "");
 MAKE_ENTRY(touch_value, "");

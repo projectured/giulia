@@ -548,7 +548,8 @@ end
 # `hasmethod` with `typeof` of a value of an open type reads the block `has f(T)`, which has the form of `methods f(T)` without the entries.
 #
 # The call of a value whose type the caller does not know calls an entry `called f(Any)` of the function `f`, an entry `called Closure {1, f(Int)}(Any)`
-# of a closure, or an entry `called ::(AtLeast, Any)` of a struct. The description of the type of the value names them, one for each count of arguments. None of
+# of a closure, or an entry `called ::(AtLeast, Any)` of a struct. The description of the type of the value names them, one for each count of arguments, and one such
+# as `called f(Vararg{Any})` for each other count of a function with `...`. None of
 # the six has a definition.
 const SELECT_SLOT_START = "select "
 const METHODS_SLOT_START = "methods "

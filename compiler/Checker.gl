@@ -2331,8 +2331,9 @@ function check_result!(checker::FunctionChecker, node::Node)
         if !is_written
             checker.result_type = join_value_types(checker, checker.result_type, type)
         end
-    elseif !is_written && (checker.tree.kind == NODE_CLOSURE || is_closure_type(program.names, checker.tree.name) || checker.has_unknown_types || runs_exact_code(checker))
-        # A test such as `T === Int` can choose the result, so a method with type parameters can have results of two types.
+    elseif !is_written && (checker.tree.kind == NODE_CLOSURE || is_closure_type(program.names, checker.tree.name) || checker.has_unknown_types || runs_exact_code(checker) ||
+                             get_text(program.names, checker.tree.name) == SPREAD_NAME)
+        # A test such as `T === Int` can choose the result, so a method with type parameters can have results of two types. The made tree for a call with a list can call many methods.
         checker.result_type = NAME_ANY
     else
         add_check_error!(checker, node, combine_texts(["the result of ", get_method_text(checker), " is ",

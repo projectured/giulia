@@ -4,7 +4,8 @@
 # `hasmethod` that the run process answers.
 #
 # `called f(Any)` and `called Closure {1, f(Int)}(Any)` get the called value and then each argument as a pointer to a value of an open type, and give the
-# result in the same form, or a null address when the function gives none. They test the types of the arguments, or select the method.
+# result in the same form, or a null address when the function gives none. They test the types of the arguments, or select the method. `called f(Vararg{Any})` gets
+# any number of values.
 #
 # The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, with `LANGUAGE_MARK` for a call that the language can compute, with
 # `CALLED_MARK` for a call whose first value is the called struct, and with `MADE_MARK` for the call of a type in braces, whose type stands behind the types of the
@@ -619,6 +620,9 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
         # `hash(x)` has no method of the program, and it is the same method of the language for each value.
         return compute_tested_code(program, slot, make_selection_slot(names, LANGUAGE_SLOT_START, call), is_traced)
     end
+    if find_repeated_place(names, get_slot_types(names, call)) != 0
+        return compute_called_list_code(program, slot, call, is_traced)
+    end
     methods = find_possible_methods(program, call)
     if find_call_operation(program, call) != 0
         return compute_called_operation_code(program, slot, call, is_traced)
@@ -669,6 +673,50 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
         add_line!(writer, ["ret ptr ", write_box!(writer, value, result)])
     end
     return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + skipped), String[], is_traced)
+end
+
+# The code of `called f(Vararg{Any})`, the entry of a function with `...` for each count of values that has no entry of its own. The run process gives it the
+# address of the values, with the called one first, and their count. It makes a tuple of them and calls `spread f(Tuple)`.
+function compute_called_list_code(program::Program, slot::Int, call::Int, is_traced::Bool)
+    names = program.names
+    name = find_function_name(program, call)
+    list_type = make_tuple_type(names, get_slot_types(names, call))
+    spread = make_selection_slot(names, SPREAD_SLOT_START, get_slot!(names, name, [list_type]))
+    reason = ""
+    if is_language_name(name) && name != NAME_ITERATE && name != NAME_DECLARE
+        reason = combine_texts(["the call of `", get_text(names, name), "` as a value with this count of values is not in the language yet"])
+    else
+        answer = ask(program, ASK_RESULT_TYPE, spread)
+        if program.needed != 0
+            return ""
+        elseif is_call_error(answer)
+            reason = get_call_error(answer)
+        end
+    end
+    checker = make_slot_checker(program, slot)
+    writer = make_slot_writer(checker, false)
+    types = ["ptr", "i64"]
+    write_slot_mark!(writer)
+    if reason != ""
+        write_limit_stop!(writer, reason)
+        return write_slot_module(program, slot, checker, writer, "ptr", types, String[], is_traced)
+    end
+    result = find_known_result_type(program, spread)
+    if result == 0
+        write_wrong_methods!(writer, [spread])
+        return write_slot_module(program, slot, checker, writer, "ptr", types, String[], is_traced)
+    end
+    target = make_number_text(add_slot!(checker, spread))
+    values = "%a1"
+    count = "%a2"
+    if count_called_values(names, call) == 0
+        values = add_value!(writer, ["getelementptr ptr, ptr %a1, i64 1"])
+        count = add_value!(writer, ["sub i64 %a2, 1"])
+    end
+    list = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_TUPLE), "(ptr %table, i64 ", get_type_number!(writer, NAME_TUPLE), ", i64 ", count,
+        ", ptr ", values, ", ptr null, ptr null)"])
+    caller = write_called_result!(writer, target, result, combine_texts(["(ptr %table, ptr ", list, ")"]), ["ptr"])
+    return write_slot_module(program, slot, checker, writer, "ptr", types, [caller], is_traced)
 end
 
 # Stop the run when the call of a value has a tuple where a method needs one. The run process selects a method by the type number of a value, and all tuples have
