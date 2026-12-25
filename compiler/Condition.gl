@@ -136,7 +136,7 @@ end
 function replace_type_names!(names::TextTable, node::Node, from::Vector{Int}, to::Vector{Int})
     if node.kind == NODE_KEEPS
         return
-    elseif node.kind == NODE_NAME || node.kind == NODE_CALL && has_braces(names, node.name)
+    elseif node.kind == NODE_NAME || is_named_call(node) && has_braces(names, node.name)
         for index in 1:length(from)
             node.name = replace_named_type(names, node.name, from[index], to[index])
         end

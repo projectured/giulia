@@ -33,6 +33,7 @@ compiler/Checker.gl
 compiler/StructStep.gl
 compiler/ClosureCheck.gl
 compiler/TupleCheck.gl
+compiler/ListCall.gl
 compiler/LanguageError.gl
 compiler/LlvmHelper.gl
 compiler/LlvmText.gl

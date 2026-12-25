@@ -31,7 +31,34 @@ function check_general_method(program::Program, slot::Int, tree::Node)
     for index in 1:length(lost_nodes)
         add_check_error!(checker, lost_nodes[index], lost_messages[index])
     end
+    parameter = find_hidden_braces(program, ask_signature(program, slot))
+    if parameter != 0
+        add_check_error!(checker, tree, combine_texts([get_text(program.names, parameter), " is the type of two arguments, and stands in braces only in an argument with `...`. ",
+            "A call without a value there is not in the language yet; write another argument with ", get_text(program.names, parameter), " in braces, or a method for this call"]))
+    end
     return checker
+end
+
+# The first type parameter that is the type of two values or more, and that stands in braces only in the part that repeats, or 0. For Julia, `T` stands in braces in
+# `f(a::T, b::T, rest::Vector{T}...)` also when a call gives no value for `rest`, so `f(1, "a")` fits. The match of a call sees only the arguments that have a value.
+function find_hidden_braces(program::Program, signature::MethodSignature)
+    names = program.names
+    repeated = find_repeated_place(names, signature.types)
+    if repeated == 0
+        return 0
+    end
+    match = make_match(program, signature, Int[])
+    fixed = copy_first_types(signature.types, repeated - 1)
+    for parameter in signature.parameters
+        count = 0
+        for type in fixed
+            count = count + count_uses(names, type, parameter.name, USE_ALONE)
+        end
+        if count > 1 && stands_in_braces(match, parameter.name, signature.types) && !stands_in_braces(match, parameter.name, fixed)
+            return parameter.name
+        end
+    end
+    return 0
 end
 
 # The limit of each type parameter is a type. It can name another type parameter, which has its unknown type in the tree already.
@@ -291,7 +318,7 @@ function find_parameter_use(names::TextTable, tree::Node, name::Int)
 end
 
 function find_name_use(names::TextTable, node::Node, name::Int)::Node
-    if (node.kind == NODE_NAME || node.kind == NODE_CALL) && node.name != 0 && count_uses(names, node.name, name, USE_AT_EACH_PLACE) != 0
+    if (node.kind == NODE_NAME || is_named_call(node)) && node.name != 0 && count_uses(names, node.name, name, USE_AT_EACH_PLACE) != 0
         return node
     end
     for child in node.children

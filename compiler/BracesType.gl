@@ -134,7 +134,7 @@ end
 
 # Whether the name of a node can be a type: the name of a type, and the called name of a call such as `Box{T}(value)`.
 function names_type_in_tree(node::Node)
-    return node.name != 0 && (node.kind == NODE_NAME || node.kind == NODE_CALL || node.kind == NODE_SUPERTYPE)
+    return node.name != 0 && (node.kind == NODE_NAME || is_named_call(node) || node.kind == NODE_SUPERTYPE)
 end
 
 # Put the types into each type of a tree.
@@ -176,14 +176,15 @@ function find_type_above(program::Program, type::Int, name::Int)::Int
     current = type
     visited = Int[]
     while current != NAME_ANY && !has_number(visited, current)
-        if get_type_name(names, current) == name
+        family = get_type_name(names, current)
+        if family == name
             return current
         elseif is_function_type(names, current)
             return find_type_above(program, NAME_FUNCTION_TYPE, name)
         elseif is_vector_type(names, current) && name == NAME_ABSTRACT_ARRAY
             return make_abstract_vector_type(names, get_element_type(names, current))
-        elseif is_address_type(names, current) || is_vector_type(names, current) || is_union_type(names, current) || holds_tuples(names, current) ||
-               get_type_name(names, current) == NAME_ABSTRACT_ARRAY
+        elseif family == NAME_ABSTRACT_ARRAY || is_address_type(names, current) || is_vector_type(names, current) || is_union_type(names, current) ||
+               holds_tuples(names, current)
             return 0
         end
         push!(visited, current)
@@ -648,9 +649,9 @@ function can_call_meaning(names::TextTable, meaning::Int)
 end
 
 function put_node_meanings!(program::Program, node::Node, type_names::Vector{Int})
-    if node.name != 0 && (node.kind == NODE_NAME || node.kind == NODE_CALL || node.kind == NODE_SUPERTYPE)
+    if names_type_in_tree(node)
         meaning = put_type_meaning(program, node.name, type_names)
-        if node.kind != NODE_CALL || meaning == node.name || can_call_meaning(program.names, meaning)
+        if !is_named_call(node) || meaning == node.name || can_call_meaning(program.names, meaning)
             node.name = meaning
         elseif has_braces(program.names, node.name)
             node.name = get_type_family(program.names, node.name)

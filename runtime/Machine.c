@@ -117,6 +117,11 @@ static struct {
     const int64_t *range_types;         // the types of the language when the call is `first:last`, where the values say what Julia does, or NULL
 } refused_call;
 
+// The call of a function with `...` that is a value, with a count of values that has no entry of its own: the entry for each other count, and the count.
+static struct {
+    char *(*entry)(char **table, const char *const *values, int64_t count);
+    int64_t count;
+} listed_call;
 static void refuse_range(char **table, int64_t count, const char *const *values, const int64_t *types);
 
 static void note_refused_call(int64_t type, int64_t count) {
@@ -1635,15 +1640,26 @@ static char *take_part(char **table, const Tuple *tuple, int64_t index) {
     return make_part_value(table, &part);
 }
 
-// The names of the parts are the first part of the tuple: one symbol with a `,` between two of them. The empty tuple has no part.
-static char *take_named_part(char **table, const Tuple *tuple, const Text *name) {
-    const char *names = tuple->count ? (*(const Text *const *)walk_to_part(table, tuple, 1).value)->bytes : "";
-    const char *start = names;
+// The names of the parts of a tuple with names, which are its first part: one symbol with a `,` between two of them. The empty tuple has no part.
+static const char *read_part_names(char **table, const Tuple *tuple) {
+    return tuple->count ? (*(const Text *const *)walk_to_part(table, tuple, 1).value)->bytes : "";
+}
+
+// The place of the part with a name, or 0.
+static int64_t find_named_part(char **table, const Tuple *tuple, const Text *name) {
+    const char *start = read_part_names(table, tuple);
     for (int64_t index = 2; index <= tuple->count; index++) {
         int64_t size = (int64_t)strcspn(start, ",");
-        if (size == name->count && !memcmp(start, name->bytes, size)) return take_part(table, tuple, index);
+        if (size == name->count && !memcmp(start, name->bytes, size)) return index;
         start += size + 1;
     }
+    return 0;
+}
+
+static char *take_named_part(char **table, const Tuple *tuple, const Text *name) {
+    int64_t index = find_named_part(table, tuple, name);
+    if (index) return take_part(table, tuple, index);
+    const char *names = read_part_names(table, tuple);
     if (tuple->count) snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, its names are %s", name->bytes, names);
     else snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, because it is `NamedTuple()`", name->bytes);
     stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
@@ -2069,6 +2085,8 @@ static const int64_t MADE_MARK = (int64_t)1 << 35;
 // The bit there when a method has a type such as `Type{Label}`. The numbers of `DataType`, `UnionAll` and `Union` stand before the methods then, and the key of a value that is a type is the address of
 // this value, a description, with `TYPE_VALUE_MARK`.
 static const int64_t TYPES_MARK = (int64_t)1 << 37;
+// The bit for a call of a function with the name `map`, whose second value can be a tuple with names.
+static const int64_t MAP_MARK = (int64_t)1 << 38;
 
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
@@ -2392,6 +2410,17 @@ static RARE bool is_named_before(char **table, int64_t methods_slot, int64_t met
     return order < 0 || (order == 0 && size < other_size);
 }
 
+static void record_slot_name(char **table, int64_t slot, const Text *text);
+
+// Ends a run at a call `map(f, size)` that no method takes, where `size` is a tuple with names. Julia makes a tuple with the same names, which only the compiler can write. The
+// name of the function decides this, so the names of the call go into the record of a test, also for another function.
+static RARE void refuse_open_map(char **table, int64_t methods_slot, bool has_map_name) {
+    record_slot_name(table, methods_slot, (const Text *)table[methods_slot]);
+    if (!has_map_name) return;
+    snprintf(fault_text, sizeof fault_text, "`map` needs a tuple whose names the compiler knows");
+    stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+}
+
 // Writes the reason of a `MethodError`: no method fits the types, or two fit and none of them accepts fewer types than the other. The names are those
 // of the block, or those that the process keeps beside its table for the slot of the block, which the program shows: the block has the long
 // numbers of the things.
@@ -2403,6 +2432,8 @@ static RARE void write_selection_reason(char **table, int64_t methods_slot, cons
     int call_size, first_size, second_size;
     const char *call = find_selection_name(names, 0, &call_size);
     if (first < 0 && strncmp(call, "print(", 6) == 0) stop(table, write_output_reason(), 0, 0);
+    if (first < 0 && count == 2 && !is_type_value(types[1]) && has_part_names(find_julia_part((const TypeDescription *)table[types[1]])))
+        refuse_open_map(table, methods_slot, ((const int64_t *)table[methods_slot])[0] & MAP_MARK);
     if (first < 0 && strncmp(call, "setproperty!(", 13) == 0) {
         // The general method of Julia takes each value, so no `catch` can get a `MethodError` here.
         snprintf(fault_text, sizeof fault_text, "no own method fits the call %.*s with the type of the new value; Julia writes the field then, which the language does not do yet; "
@@ -2451,10 +2482,62 @@ static char *take_refused_selection(char **table, int64_t methods_slot, int64_t 
     return take_refused_call(table, count - has_called, has_called);
 }
 
+// Throws the `MethodError` of a call with the parts of a tuple, whose text of Julia names the type of each part. The parts are the values of the exception.
+_Noreturn static RARE void refuse_list(char **table, int64_t methods_slot, const Tuple *tuple, bool has_map_name) {
+    bool has_called = ((const int64_t *)table[methods_slot])[0] & CALLED_MARK;
+    write_selection_reason(table, methods_slot, NULL, 0, -1, -1);
+    start_method_text("no method matching ");
+    add_name_mark(-methods_slot, NAME_FUNCTION);
+    add_method_text(&method_text, "(");
+    TuplePart part = {.tuple = tuple};
+    const char *values[tuple->count + 1];
+    int64_t count = 0;
+    while (find_next_part(table, &part)) {
+        if (has_called && part.index == 1) continue;
+        if (part.is_address) add_value_argument(table, *(const char *const *)part.value);
+        else add_argument_type(part.type);
+        values[count++] = make_part_value(table, &part);
+    }
+    if (count == 2 && is_named_tuple(table, values[1])) refuse_open_map(table, methods_slot, has_map_name);
+    add_name_mark(-methods_slot, NAME_KEYWORDS);
+    add_method_text(&method_text, ")");
+    refuse_values(table, 0, count, values);
+}
+
+// Calls the entry for each other count of values (`called f(Vararg{Any})`). The code of the call calls this function in place of the entry, so the values of the
+// call are its arguments. The frame has them, so a search for free memory finds them.
+static char *call_list_entry(char **table, const char *called, ...) {
+    va_list rest;
+    va_start(rest, called);
+    int64_t count = listed_call.count + 1;
+    const char *values[count];
+    values[0] = called;
+    for (int64_t index = 1; index < count; index++) values[index] = va_arg(rest, const char *);
+    va_end(rest);
+    return listed_call.entry(table, values, count);
+}
+
+__attribute__((visibility("hidden"))) extern __typeof__(call_list_entry) enter_call_list_entry;
+
+// Whether a value has an entry for each other count of values, which the next call of `call_list_entry` then calls.
+static bool find_list_entry(char **table, const char *called, int64_t count) {
+    const TypeDescription *description = (const TypeDescription *)table[get_type(called)];
+    if (!description->calls_place) return false;
+    const int64_t *calls = (const int64_t *)((const char *)description + description->calls_place);
+    for (int64_t index = 0; index < calls[0]; index++) {
+        if (calls[1 + 2 * index] != -1) continue;
+        listed_call.entry = (__typeof__(listed_call.entry))table[calls[2 + 2 * index]];
+        listed_call.count = count;
+        return true;
+    }
+    return false;
+}
+
 // The same for the code, with the reason: the value `first` takes no such values, `first` is the text, or `first` is the slot of the block of a call.
 static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t count, int64_t called) {
     bool fits_count = count >= 0;
     if (!fits_count) count = -1 - count;
+    if (kind == REFUSED_VALUE && fits_count && find_list_entry(table, (const char *)first, count)) return (char *)enter_call_list_entry;
     if (kind == REFUSED_VALUE && write_call_reason(table, first, count, fits_count) != FAULT_METHOD) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     if (kind == REFUSED_TEXT || kind == REFUSED_CONVERSION) copy_reason((const Text *)first);
     if (kind == REFUSED_TEXT) start_refused_text(called);
@@ -2462,6 +2545,7 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
         write_selection_reason(table, first, NULL, 0, -1, -1);
         return take_refused_selection(table, first, count);
     }
+    if (kind == REFUSED_LIST) refuse_list(table, first, (const Tuple *)called, count == 1);
     char *thrower = take_refused_call(table, count, kind == REFUSED_VALUE);
     if (kind == REFUSED_CONVERSION) refused_call.type = called;
     return thrower;
@@ -3441,6 +3525,8 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
     int64_t type;
     if (question == FIELD_QUESTION_DEFINED || question == FIELD_QUESTION_PROPERTY) {
         const char *user = question == FIELD_QUESTION_DEFINED ? "isdefined" : "hasproperty";
+        if (question == FIELD_QUESTION_DEFINED && is_named_tuple(table, asked))
+            return find_named_part(table, (const Tuple *)asked, symbol ? symbol : get_machine(table)->names[slot]) != 0;
         if (is_tuple(table, asked)) stop_field(table, "`%s` takes no tuple in the place of an open type; test it with `isa` first", user);
         type = get_type(asked);
         // Julia hides the fields of an array.
@@ -3920,8 +4006,11 @@ MAKE_ENTRY(compute_open_hash, "");
 MAKE_ENTRY(convert_value, "");
 MAKE_ENTRY(holds_value, "");
 MAKE_ENTRY(collect_tuple, "");
+MAKE_ENTRY(collect_list, "");
+MAKE_ENTRY(collect_names, "");
 MAKE_ENTRY(refuse_call, "");
 MAKE_ENTRY(throw_refused_call, "");
+MAKE_ENTRY(call_list_entry, "");
 MAKE_ENTRY(allocate_in_pages, "");
 MAKE_ENTRY(count_memory, "");
 MAKE_ENTRY(touch_value, "");
@@ -3991,6 +4080,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .parse_number = enter_parse_number,
                      .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers, .call_system = enter_call_system,
                      .holds_value = enter_holds_value, .collect_tuple = enter_collect_tuple, .refuse_call = enter_refuse_call,
+                     .collect_list = enter_collect_list, .collect_names = enter_collect_names,
                      .append_text = enter_append_text,
                      .read_part = enter_read_part, .describe_value = enter_describe_value, .get_part_type = enter_get_part_type,
                      .take_called_field = enter_take_called_field, .write_called_field = enter_write_called_field, .ask_fields = enter_ask_fields,

@@ -7,6 +7,17 @@ const LANGUAGE_PROGRAM = DESCRIPTION_FUNCTIONS * read(joinpath(@__DIR__, "Langua
 "The text of a group of the library without the numbers of the names and without the first comment, which belongs to the group."
 read_library_group(name) = replace(read(joinpath(dirname(@__DIR__), "library", "library", name), String), r"[₀-₉]+" => "", r"^(#.*\n)+\n" => "")
 
+# The struct of a pair and the method of `a => b`, for a program that needs nothing more of the group of the library. Stock Julia has its own ones.
+const PAIR_TEXT = """
+    struct Pair{A, B}
+        first::A
+        second::B
+    end
+    function Base.:(=>)(first::A, second::B)::Pair{A,B} where {A, B}
+        return Pair{A,B}(first, second)
+    end
+    """
+
 # Each form of a closure, of a local function, of the call of a value, of the type of a value, and of a scoped value.
 const CLOSURE_PROGRAM = """
     # How deep the walk is.
@@ -301,6 +312,72 @@ const NAMED_TUPLE_PROGRAM = """
         tell((;))
         draw((a = (b = (c = 1,),),), (1, (d = 2,)); style = (line = 1, fill = x -> x))
         return (; width = size.width, frame)
+    end
+    """
+
+# Each form of an argument and of a keyword that takes each other value of a call, and of a call, an array and a tuple with names with the elements of a list.
+const LIST_CALL_PROGRAM = """
+    struct Row
+        cells::Vector{Int}
+    end
+
+    function Row(cells::Int...)
+        return new(collect_cells(cells...))
+    end
+
+    struct Box{T}
+        value::T
+    end
+
+    function collect_cells(cells...)
+        return Int[]
+    end
+
+    function count_cells(title::String, ::Vector{Int}, cells::Union{Nothing,Int}...; limit::Int = 3,
+                         name = title)::Int
+        return length(cells) + limit
+    end
+
+    function join_cells(first::T, second::T = first, rest::T...) where {T}
+        return (first, second, rest...)
+    end
+
+    function (row::Row)(values::Tuple{Vararg{Int}}...)
+        return length(values)
+    end
+
+    function skip_cells(::Int...)
+    end
+
+    function count_all(title::String, items::Vector{Int}, pair, row::Row, callback)
+        skip_cells(items...)
+        collect_cells(items...)
+        callback(pair...)
+        count = count_cells(title, items, pair..., 3, (1, 2)...; limit = items[1])
+        total = count_cells(title, items, (items..., 2)[2]...; limit = 4)
+        box = Box{Int}(pair...)
+        made = [Row(items...), Row(row.cells..., count)]
+        texts = join_cells([1, 2]..., pair[1]...)
+        arrays = [[count, items...], Int[items..., total], Vector{Int}[[items...], made...],
+                  [row.cells..., (1, 2)...]]
+        pick = value -> collect_cells(value, items...)
+        row.cells(items...)
+        callback(pair..., collect_cells(items...)...)
+        return row(pair...) + count_cells(title, items, items..., (1, pair...)...) +
+               collect_cells(x -> x, items...)
+    end
+
+    function draw_cells(title::String, cells...; limit::Int = 3, options...)
+        return count_cells(title, Int[], cells...; limit, options...)
+    end
+
+    function draw_all(title::String, items::Vector{Int}, options::NamedTuple; others...)
+        style = (; limit = 3, options..., (name = title,)...)
+        draw_cells(title; options...)
+        draw_cells(title, items...; name = title, style..., limit = 5)
+        pick = value -> draw_cells(value; (; others...)...)
+        return draw_cells(title; limit = items[1], (; options..., others...)...) +
+               draw_cells(title, 1, 2; others..., limit = 4)
     end
     """
 

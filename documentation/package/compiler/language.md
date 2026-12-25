@@ -16,7 +16,8 @@ A program holds structs, abstract types, functions and constants. The top level 
 | a struct that can change | `mutable struct Name` … `end`, also with `<: Supertype` |
 | the condition of a struct | `maintains(List, list -> list.count <= length(list.items))`: what each value of the struct keeps. The name before `->` is that of the value, and the condition gives a `Bool`. It is a definition of its own with the name `maintains(List)`, and a struct has one: `&&` joins more conditions. For a struct with type parameters, `maintains(Box, box -> …)` is the condition of each type of the struct, and `maintains(Box{Int}, box -> …)` is that of one type. The condition can not name `T`. A value of an open type can be the condition, as in an `if`: the run throws a `TypeError` when it is no `Bool`. The condition only reads and it ends, as a `requires`, and it gives the same result each time. It reads only the value: its fields and its arrays, with the arrays and the structs that can not change in them. A struct that can change is another object: the condition can compare it with `===` and not read it. The value itself goes to no method. No method calls the condition, and stock Julia does not check it. The compiler checks these rules and finds the steps of the methods that can break the condition ([server.md](../server/server.md#the-steps-that-can-break-the-condition-of-a-struct)), and a run at the safety level 2 checks the values ([below](#the-check-of-the-condition-of-a-struct)). |
 | an abstract type | `abstract type Name end`, or `abstract type Name <: Supertype end` |
-| a method | `function name(argument::Type)` … `end`, with an optional `::Type` after the arguments. An argument without a type has the type `Any`. An argument can be without a name, as `::Label`. The last arguments can have a default value, as `b::Int = 2`. The arguments after a `;` are keywords, with a default value or without one, as `; color::Int = 0, size::Int`. |
+| a method | `function name(argument::Type)` … `end`, with an optional `::Type` after the arguments. An argument without a type has the type `Any`. An argument can be without a name, as `::Label`. The last arguments can have a default value, as `b::Int = 2`. The arguments after a `;` are keywords, with a default value or without one, as `; color::Int = 0, size::Int`. `cells::Cell...` before the `;` [takes each other value](#a-method-with-any-number-of-values-and-the-elements-of-a-list), and `options...` as the last keyword [takes each other keyword](#keywords-from-a-value). |
+| a method with any number of values | `function name(first::Type, rest::Type...)` … `end` ([below](#a-method-with-any-number-of-values-and-the-elements-of-a-list)) |
 | a method that no caller copies | `@noinline function name(argument::Type)` … `end`, in one line up to the `)`. The code of the method is then in no caller ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). It stands also before an inner method of a struct. |
 | a method of a type | `function Name(argument::Type)` … `end`, where `Name` is a struct. A method that calls `new(...)` is an inner method, and it stands inside its struct, after the fields. |
 | a method of a function of the language | `function Base.length(stack::Stack)` … `end`, and for an operator `function Base.:(==)(a::Color, b::Color)` … `end` ([below](#the-own-methods-of-an-operation)) |
@@ -1258,7 +1259,9 @@ The parts of a tuple can have names. The type has the names and the types of the
 | a part from the variable or the field with its name | `(; width, height = 4, point.x)`, which is `(width = width, height = 4, x = point.x)` |
 | the type | `@NamedTuple{width::Int, height::Int}`, `@NamedTuple{value}` with a part of the type `Any`, `@NamedTuple{}` |
 | a part | `size.width`, and by its place as a tuple without names: `size[2]` with an `Int` as in Julia, `size[end]`, `length(size)`, `a, b = size`, `for part in size` |
-| a part with a name that is a value | `getfield(size, name)`, where `name` is a symbol |
+| a part with a name that is a value | `size[name]` and `getfield(size, name)`, where `name` is a symbol. `size[:width]` is `size.width` |
+| whether there is a part | `haskey(size, name)` of the library, and `isdefined(size, name)` |
+| a function for each part | `map(f, size)`, a tuple with the same names |
 | a comparison | `==`, `!=`, `===`, `!==`, `value isa @NamedTuple{width::Int}`, `typeof(size)`, `objectid(size)` |
 
 - **The names are a part of the type.** `(width = 3, height = 4)` and `(height = 4, width = 3)` have two types and are not equal, and none of them is equal to `(3, 4)`.
@@ -1271,13 +1274,79 @@ The parts of a tuple can have names. The type has the names and the types of the
   `value isa NamedTuple` says that it has names, and a method, a field and an array can have this type.
 - **With `options::NamedTuple`, the run finds the part by its name:** `options.width` and `getfield(options, name)` give a value of the type `Any`. `getfield(size, name)` of a tuple whose type the
   compiler knows has the type that all parts have, or `Any`. With a symbol in the text, `getfield(size, :width)` is `size.width`.
+- **`map(f, size)` calls the function for each part from left to right,** and each new part has the type of its result, as in Julia. The compiler writes the new tuple, so it must know the names: from the text, or from the
+  result type of a function. The types of the parts can be open. A method of `map` in the program that takes the tuple goes before this rule. With a closure, as in `map(part -> part + 1, size)`, the compiler knows
+  only the names of the new parts: `map(part -> part + 1, size).width` has the type `Any`, and `typeof` in the run gives the type of its value. With a function that has a name, it knows the type of each part.
+  An argument without a type and the parameter of a closure are open, so `map(f, size)` of such a variable ends the run, also when its value has names. An error in the call of the function, such as a closure that takes
+  two values, is an error of the call of `map`.
 - **A name that no part has** is an error of the edit when the compiler knows the type of the tuple and the name. Else it ends the run, and no `catch` takes it. Julia throws a `FieldError` there. Its field
   `type` is the type of a tuple that only the run knows, which the language does not have yet.
 - **`(; b = 1, a = 2)` prints as `(b = 1, a = 2)`,** and `(; b, a)` keeps its form. The type prints as `@NamedTuple{width::Int,height::Int}`.
-- **Not in the language yet:** `(; options...)`, `(; name => value)`, `(; width, height) = size`, `size[:width]`, a call of the type, `NamedTuple{(:width,),Tuple{Int}}`, and a part of a written type
+- **Not in the language yet:** `(; name => value)`, `(; width, height) = size`, `size[(:width, :height)]`, a call of the type, `NamedTuple{(:width,),Tuple{Int}}`, and a part of a written type
   with the type `NamedTuple` or with a tuple type which is not exact, such as `Tuple{Int,Any}`. A call selects no method by the types in a tuple with names that only the run knows, but it
   selects by the type `NamedTuple`. `typeof` of such a tuple is refused, and `typeof` of a value of an open type ends the run when the value is one.
   In an `invoke` and a `hasmethod`, `typeof(options)` with `options::NamedTuple` selects as a call with this value does.
+
+## A method with any number of values, and the elements of a list
+
+```julia
+function count_cells(title::String, cells::Cell...; width::Int = 80)
+    return length(cells) * width
+end
+function show_row(title::String, row::Vector{Cell})
+    return count_cells(title, row...; width = 40)
+end
+```
+
+| Construct | Form |
+| --- | --- |
+| a method that takes each number of values | `cells::Cell...` or `cells...` as the last argument before the `;`. In the body, `cells` is a tuple. |
+| the same with a type parameter | `items::T...` with `where {T}`: all values have one type |
+| an array with the elements of a list | `[title, row...]` or `Cell[cell, row...]`, with a list at each place |
+| a call with the elements of a list | `count_cells(title, row...)`, `f(first..., 1, second...; width = 40)`, with a list at each place before the `;` |
+
+- **The method and its errors have the slot `count_cells(String, Vararg{Cell})`,** as Julia lowers the text.
+- **Of two methods that fit, the one wins that wins in Julia,** as `f(a::Int, b::Int)` before `f(a::Int, b...)`, and `f(::Box...)` before `f(::Any)`. When Julia needs a union or a type parameter to find its winner, the call is an
+  error that names both methods.
+- **A list is what `(items...,)` takes:** a tuple, a tuple with names, an array, a text, a character or a number. All values come from left to right, and then the code reads the lists.
+- **When the compiler knows the count of each list,** the call is the call with the values, with the same errors. Else the call selects its method when the program runs, and a call that no method takes throws a `MethodError`.
+  A function that the program does not have is an error of the edit in both cases.
+- **A function with `...` can be a value,** and each call of the value can have another number of values.
+- **An array with a list takes each element as an array without one does.** `Cell[cell, row...]` changes each value into a `Cell`, or throws the `MethodError` of Julia. Without a written type, the elements give the type: `[1, row...]` is a
+  `Vector{Int}` for a `row::Vector{Int}`. When a list can be empty and no other element is there, the array has the open type `Vector`, because `[row...]` is `Any[]` for an empty list, as in Julia. A run that meets elements of two
+  types, which are not both numbers, ends with a message, because the common type of Julia is not in the language.
+- **Not in the language yet:** `items[places...]`, `(items...) -> value`, `new(items...)`, `items::Cell... = ()`, and `Vararg{Cell,3}`. A list whose count only the run knows can not go to a function of the language, except to `iterate`, or to a function that is a
+  value. It also can not go to a method with `where` or with an argument `::Type{Int}`. `f(a::T, b::T, items::Vector{T}...)` is refused, because a call without `items` has no `Vector{T}`.
+
+## Keywords from a value
+
+```julia
+function draw(text::String; size::Int = 12, color::String = "black")
+    return string(text, " ", size, " ", color)
+end
+function draw_title(text::String; size::Int = 20, options...)
+    return draw(text; size, options...)
+end
+function show_titles(styles::NamedTuple)
+    return draw_title("a"; styles..., color = "red")
+end
+```
+
+| Construct | Form |
+| --- | --- |
+| a call with keywords from a value | `draw(text; options...)`, with other keywords and lists before and behind it. The value is a tuple with names. |
+| a method that takes each other keyword | `options...` as the last keyword. In the body it stands for the keywords that have no name in the method. |
+| a tuple with names from lists | `(; width = 3, options...)` |
+
+- **A name keeps its first place, and the last value with it wins,** as in Julia. So in `draw(text; options..., size = 3)`, the call has the size 3. A name that the text writes two times is an error.
+- **When the compiler knows the names,** as for the type `@NamedTuple{size::Int}`, the call is the call with these keywords, with the same errors.
+- **For a value of the type `NamedTuple`,** the method takes each keyword out of the list when the program runs. A keyword that the method does not have throws a `MethodError`, a value that does not fit throws a `TypeError`, and a
+  keyword without a value and without a default value throws an `UndefKeywordError`. An empty list is a call without keywords, which can select a method that has none.
+- **For a list of values whose count only the run knows,** as in `draw(items...; size = 3)`, the methods of the counts can have other keywords. The call is an error only when each method that can fit throws for its keywords. Else the
+  run throws when the method that fits does not have the keyword.
+- **In the body, `options...` can only stand behind a `;`, and `length(options)` counts the keywords.** In Julia, `options` is a `Base.Pairs`, and a loop over it gives pairs of a name and a value. The language has no such type, so each other use
+  is an error. `(; options...)` gives the tuple with names.
+- **Not in the language yet:** a list of pairs or a dictionary behind the `;`, `name => value` there, a list of keywords in a call of a value or of a function of the language, and `options...` in a closure.
 
 ## Scoped values
 
@@ -2142,14 +2211,17 @@ reach the method.
 | ``` `enumerate(items)` with one value stands only behind the `in` of a `for`, …``` | another use of `enumerate`, and the same for `zip(items, others)` |
 | ``` `zip` takes an array or a tuple behind its first list, …``` | `zip(items, "text")`, where a later list is a text, a number or a struct |
 | ``` write a list in a tuple with a `,`, …``` | `(items...)`, which has no `,` |
-| ``` `...` in a tuple needs a tuple, a pair, an array, a text, a character or a number, …``` | `(name..., 1)`, where `name` is a symbol, `nothing` or a struct |
+| ``` `...` needs a tuple, a pair, an array, a text, a character or a number, …``` | `(name..., 1)` and `f(name...)`, where `name` is a symbol, `nothing` or a struct |
 | ``` `...` before the `=` is not in the language yet; …``` | `a, rest... = items` |
 | ``each part of a tuple with names has a name, as in `(width = 3, height = 4)`, …`` | `(width = 3, 4)`, `(; f(x))` |
-| ``` `...` and `=>` in a tuple with names are not in the language yet; …``` | `(; options...)`, `(; name => value)` |
+| ``` `=>` in a tuple with names is not in the language yet; …``` | `(; name => value)` |
+| ``` write a list of names behind a `;`, …``` | `(width = 3, options...)` |
+| ``` `...` behind a `;` needs a tuple with names, x gives Int``` | `(; x...)` or `draw(text; x...)` with another value |
+| ``the call of `length` with keywords from a value is not in the language yet; …`` | `length(items; options...)` |
 | ``there are two parts with the name width`` | `(width = 3, width = 4)` |
 | ``write the type of a tuple with names as `@NamedTuple{width::Int, height::Int}`, …`` | `NamedTuple{(:width,),Tuple{Int}}` |
 | ``write a tuple with names as `(width = 3, height = 4)`; …`` | `NamedTuple(point)`, `@NamedTuple{width::Int}((3,))` |
-| ``write the part with a name as `size.width`, …`` | `size[:width]` |
+| ``` `map` needs a tuple whose names the compiler knows, …``` | `map(f, options)` with `options::NamedTuple`. A run ends with the same text when only the run knows that the value has names |
 | `` `nameof` needs a type, label gives Label`` | a value in the place of a type, also for the other [questions about a type](#the-questions-about-a-type) and for `label <: Item` |
 | `` `nameof` has no name for a closure; …`` | `nameof(x -> x)` |
 | `` `nameof` takes no type of a function; …`` | `nameof(typeof(width))` |
@@ -2186,7 +2258,15 @@ reach the method.
 | ``the value for `typeof(x)` of a value of an open type is `x` itself in an `invoke` `` | `invoke(f, Tuple{typeof(x)}, y)`, where `x` has an open type |
 | ``write `@noinline` right before the `function` of a method, in the same line`` | `@noinline` at another place: before a struct, a `function name end`, a call, a closure or a new line |
 | ``write a function as `function name(argument::Type)`, …`` | a function without a name, or a name with another module than `Base` |
-| ``write each argument as `name` or as `name::Type` `` | `...` or another value in the place of an argument |
+| ``write each argument as `name` or as `name::Type` `` | another value in the place of an argument |
+| ``an argument with `...` takes each other value of a call, …`` | `function f(items..., last)` |
+| ``a keyword with `...` takes each other keyword of a call, …`` | `function f(; options..., last)` |
+| ``a method can only give its other keywords to a call, …`` | another use of `options` in the body of `f(; options...)`, such as `options[1]` or a loop over it |
+| ``a function without a name and a function in a function have no argument with `...` yet; …`` | `(items...) -> length(items)` |
+| ``write the value before `...` in parentheses, …`` | `f(a == b...)`, where Julia reads `a == (b...)` |
+| ``an index with the elements of a list, such as `items[places...]`, …`` | `items[places...]` |
+| … ``with a list whose count only the run knows is not in the language yet`` | `string(items...)`, and `f(items...)` where a method of `f` has a type parameter |
+| ``a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any}), …`` | the end of a run of `rate(items...)` for `[1, 2]` |
 | ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` and `f(a::Int = 1, ::Int)` |
 | ``write a keyword of a call as `name = value` `` | a typed name or another form after the `;` of a call, as in `f(a; b::Int = 1)` |
 | ``` `typeof` takes no keyword``` | a keyword in a call of a function of the language that takes no own method |
@@ -2239,7 +2319,7 @@ Each of them has a plan:
 | --- | --- |
 | `Val{:name}`, `Type{T}` as the type of a field or of an element | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| a call that selects by the types in a tuple, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
+| a call that selects by the types in a tuple, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | `@lock` and `@sync`, a channel for one type, threads, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | `WeakKeyDict` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
@@ -2276,7 +2356,6 @@ Each of them has a plan:
 - A struct whose loop has a first method of `iterate` and no second one is an error of the edit. Julia ends the run only after the first pass.
 - `hasmethod` and `invoke` take no function of the language: `hasmethod(length, Tuple{Stack})` and `invoke(length, Tuple{Stack}, stack)` are refused.
 - A method with keywords has no conditions, and it is no test, also when it has no argument before the `;`.
-- `f(items...)` and `draw(text; options...)` are not in the language yet, because the count of the values of the first one, and the names of the keywords of the second one, are known only when the program runs.
 - A default value that does not fit the type of its argument is an error, also when another method of the function takes it. Julia
   then calls the other method.
 - `round` has no rounding mode, no `sigdigits` and no `base`. The value of `digits` of a `round`, and those of `base` and `pad` of a `string`, are of the type `Int`, and Julia takes each type of whole numbers.

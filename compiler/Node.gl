@@ -47,7 +47,8 @@ const NODE_FLOAT = 34                        # `name` is the number of its writt
 const NODE_CHARACTER = 35                    # `name` is the 32 bits of the character, as `Char` of Julia has them
 const NODE_SYMBOL = 36                       # `name` is the name after the `:`, such as `size` of `:size`
 const NODE_KEYWORD = 37                      # a keyword: in a call, `name` is its name and the child its value; in a definition, `name` is 0
-                                             # and the child is a typed name, with its default value as a second child or without one
+                                             # and the child is a typed name, with its default value as a second child or without one. For `options...` in a
+                                             # definition, `name` is `...`, and the type is `NamedTuple`
 const NODE_DECLARES = 38                     # a fact that a method declares, after its conditions; `name` is the fact, and each child is a
                                              # value of the fact: first each value without a name, then each keyword with a value
 const NODE_TRY = 39                          # its block, its `catch` block and its `finally` block; a part that is not written is a `NODE_NONE`;
@@ -75,9 +76,17 @@ const NODE_BRACES = 56                       # the types in braces behind the na
 const NODE_FIELD_NAME = 58                   # a symbol in the text that names a field in a call such as `getfield(x, :size)`; `name` is the field, as in a
                                              # `NODE_FIELD`
 const NODE_SPLAT_TUPLE = 59                  # a tuple with the elements of a list, such as `(steps..., step)`: its children are values and `NODE_SPLAT`
-const NODE_SPLAT = 60                        # `steps...`: its child is the list
+const NODE_SPLAT = 60                        # `steps...`: its child is the list. In a made tree, `name` is the number of the first parts of a tuple that it leaves out
 const NODE_PAIR = 61                         # `NAME => value` in a `with`, and `:key => value` in an `IOContext`: its two children, which are parts of the call.
                                              # Each other `a => b` is a `NODE_CALL`.
+const NODE_LIST_CALL = 62                    # a call with the elements of a list, such as `f(title, row...)`: a `NODE_SPLAT_TUPLE` with its values, and its keywords. When `name`
+                                             # is 0, the first value is the one that the call calls. The parser puts the values into the call itself
+
+const NODE_LIST_ARRAY = 63                   # only in the checker: an array with the elements of a list, such as `Item[first, rest...]` or `[first, rest...]`. The children are
+                                             # those of a `NODE_SPLAT_TUPLE`, and `name` is the written type of the elements, or 0
+
+const NODE_SPLAT_NAMED_TUPLE = 65            # a tuple with names from lists, such as `(; width = 3, options...)`: each child is a `NODE_KEYWORD`, and a list is one with the name 0 and
+                                             # a `NODE_SPLAT`. It is also the value of the one keyword `...` that a call such as `draw(text; width = 3, options...)` has
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -328,6 +337,11 @@ function is_value_operator(name::Int)
     return name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_PIPE
 end
 
+# Whether a node is a call whose `name` says what it calls, such as `f(1)` and `Box{T}(1)`. A call with the elements of a list, such as `Box{T}(values...)`, is one too.
+function is_named_call(node::Node)
+    return node.name != 0 && (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL)
+end
+
 # Whether a language call gives no value, so that it is only a statement.
 function gives_no_value(node::Node)
     name = node.name
@@ -428,7 +442,7 @@ end
 # Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
 # or `a + b`, or the read of a scoped value. `target` is then the place of its slot in the called slots. A `hasmethod` only names a slot.
 function calls_method(node::Node)
-    return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY ||
+    return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_LIST_CALL ||
                                 node.kind == NODE_CALL && node.name != NAME_HASMETHOD)
 end
 

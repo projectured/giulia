@@ -42,10 +42,12 @@ function write_splat_tuple!(writer::LlvmWriter, node::Node)::String
     for index in 1:length(values)
         type = get_argument(node.children[index]).type
         parts = [type]
+        passed = 0
         if gives_elements(node.children[index])
             parts = list_known_parts(names, type)
+            passed = node.children[index].name
         end
-        for part_index in 1:length(parts)
+        for part_index in (passed + 1):length(parts)
             value = values[index]
             if gives_elements(node.children[index])
                 value = write_read_part!(writer, node, value, type, part_index, "")
@@ -57,26 +59,114 @@ function write_splat_tuple!(writer::LlvmWriter, node::Node)::String
     return tuple
 end
 
-# The run process gets each value as one of an open type, and a list with a 1 for each value whose elements are the parts.
+# The run process gets each value as one of an open type, and a list with a number for each one: 0 for a part, and 1 for a value whose elements are the parts, with the number of
+# the first parts of a tuple that it leaves out.
 function write_collected_tuple!(writer::LlvmWriter, node::Node, values::Vector{String})
+    sources = write_sources!(writer, node.children, values)
+    note_node!(writer, node)
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_TUPLE), "(ptr %table, i64 ", get_type_number!(writer, NAME_TUPLE), ", ", sources,
+        ", ptr ", write_language_types!(writer), ")"])
+end
+
+# The arguments with the count of the values, their list, and the list of the numbers.
+function write_sources!(writer::LlvmWriter, parts::Vector{Node}, values::Vector{String})
     count = make_number_text(length(values))
     list = make_memory!(writer, combine_texts(["[", count, " x ptr]"]))
     marks = make_memory!(writer, combine_texts(["[", count, " x i8]"]))
     for index in 1:length(values)
-        part = node.children[index]
+        part = parts[index]
         value = write_part_address!(writer, values[index], get_argument(part).type)
         address = add_value!(writer, ["getelementptr ptr, ptr ", list, ", i64 ", make_number_text(index - 1)])
         add_line!(writer, ["store ptr ", value, ", ptr ", address])
         mark = "0"
         if gives_elements(part)
-            mark = "1"
+            mark = make_number_text(1 + part.name)
         end
         address = add_value!(writer, ["getelementptr i8, ptr ", marks, ", i64 ", make_number_text(index - 1)])
         add_line!(writer, ["store i8 ", mark, ", ptr ", address])
     end
+    return combine_texts(["i64 ", count, ", ptr ", list, ", ptr ", marks])
+end
+
+# `(; width = 3, options...)`. All values come before the first list is read. When the compiler knows the names, the last value with a name is its part, and else the run process makes the
+# tuple. One list alone is the tuple itself, as in Julia.
+function write_splat_named_tuple!(writer::LlvmWriter, node::Node)::String
+    names = writer.checker.program.names
+    parts = list_named_sources(node)
+    values = String[]
+    for part in parts
+        push!(values, write_value!(writer, get_argument(part)))
+    end
+    if node.type == NAME_NAMED_TUPLE && length(parts) == 1 && parts[1].name == 0 && get_argument(parts[1]).type == NAME_NAMED_TUPLE
+        return values[1]
+    elseif node.type == NAME_NAMED_TUPLE
+        return write_collected_names!(writer, node, parts, values)
+    end
+    part_names = get_part_names(names, node.type)
+    types = get_part_types(names, node.type)
+    tuple = "zeroinitializer"
+    written = Int[]
+    for passed in 1:length(parts)
+        index = length(parts) + 1 - passed
+        list_names = [node.children[index].name]
+        if list_names[1] == 0
+            list_names = get_part_names(names, get_argument(parts[index]).type)
+        end
+        for place in 1:length(list_names)
+            part_place = find_number_place(part_names, list_names[place])
+            if !has_number(written, part_place)
+                value = values[index]
+                if parts[index].kind == NODE_SPLAT
+                    value = write_part!(writer, value, get_argument(parts[index]).type, place)
+                end
+                tuple = write_with_part!(writer, get_value_type(writer, node), tuple, get_llvm_type!(writer.checker, types[part_place]), value, part_place)
+                push!(written, part_place)
+            end
+        end
+    end
+    return tuple
+end
+
+# The run process gets the same lists as for `write_collected_tuple!`, and the symbol with the name of each value that is no list.
+function write_collected_names!(writer::LlvmWriter, node::Node, parts::Vector{Node}, values::Vector{String})
+    sources = write_sources!(writer, parts, values)
+    symbols = make_memory!(writer, combine_texts(["[", make_number_text(length(parts)), " x i64]"]))
+    for index in 1:length(parts)
+        symbol = "0"
+        if node.children[index].name != 0
+            symbol = write_symbol!(writer, get_text(writer.checker.program.names, node.children[index].name))
+        end
+        address = add_value!(writer, ["getelementptr i64, ptr ", symbols, ", i64 ", make_number_text(index - 1)])
+        add_line!(writer, ["store i64 ", symbol, ", ptr ", address])
+    end
     note_node!(writer, node)
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_TUPLE), "(ptr %table, i64 ", get_type_number!(writer, NAME_TUPLE), ", i64 ", count,
-        ", ptr ", list, ", ptr ", marks, ", ptr ", write_language_types!(writer), ")"])
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_NAMES), "(ptr %table, i64 ", get_type_number!(writer, NAME_NAMED_TUPLE), ", ", sources,
+        ", ptr ", symbols, ", ptr ", write_language_types!(writer), ")"])
+end
+
+# `Item[first, rest...]`, and `[first, rest...]`, whose type the run process finds from the values when the compiler does not know it.
+function write_list_array!(writer::LlvmWriter, node::Node)::String
+    names = writer.checker.program.names
+    values = String[]
+    for part in node.children
+        push!(values, write_value!(writer, get_argument(part)))
+    end
+    sources = write_sources!(writer, node.children, values)
+    note_node!(writer, node)
+    number = "0"
+    empty = "0"
+    if node.name != 0
+        number = write_type_number!(writer, get_vector_type(names, node.name))
+    elseif !is_open_type(writer.checker.program, node.type)
+        number = get_type_number!(writer, node.type)
+    else
+        empty = get_type_number!(writer, get_vector_type(names, NAME_ANY))
+        for part in node.children
+            add_named_types!(writer, get_argument(part).type)
+        end
+    end
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_LIST), "(ptr %table, i64 ", number, ", i64 ", empty, ", ", sources, ", ptr ",
+        write_language_types!(writer), ")"])
 end
 
 # A tuple with another value of the part `index`. `type` and `part_type` are types of LLVM.
@@ -147,7 +237,11 @@ end
 
 # The symbol with the names of the parts.
 function write_names_symbol!(writer::LlvmWriter, type::Int)
-    text = write_constant_text!(writer, join_part_names(writer.checker.program.names, type))
+    return write_symbol!(writer, join_part_names(writer.checker.program.names, type))
+end
+
+function write_symbol!(writer::LlvmWriter, name::String)
+    text = write_constant_text!(writer, name)
     return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MAKE_SYMBOL), "(ptr %table, ptr ", text, ")"])
 end
 

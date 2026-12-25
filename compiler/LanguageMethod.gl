@@ -304,6 +304,51 @@ function make_tuple_hash_body(names::TextTable, type::Int)
     return join_texts(lines, "\n")
 end
 
+# Whether a call is `map(f, size)` for a tuple with names that no method of the program takes. The language has this method, because only the compiler can write a tuple with the
+# same names. The methods for the other types stand in the library, so the compiler finds the function by its name of now.
+function maps_named_tuple(program::Program, call::Int, types::Vector{Int})::Bool
+    if length(types) != 2 || types[2] != NAME_NAMED_TUPLE && !is_named_tuple_type(program.names, types[2])
+        return false
+    end
+    return has_map_name(program, call) && length(find_possible_methods(program, call)) == 0
+end
+
+# Whether a call can be `map(f, size)` for a tuple with names whose type only the run knows. No code can write the new tuple then, so a run that finds no method for such values ends.
+function can_map_named_tuple(program::Program, call::Int)::Bool
+    types = get_selecting_types(program.names, call)
+    return length(types) == 2 && can_meet(program, types[2], NAME_NAMED_TUPLE) && has_map_name(program, call)
+end
+
+# Whether the function of a slot has the name `map` now.
+function has_map_name(program::Program, slot::Int)::Bool
+    name = find_function_name(program, slot)
+    return !is_language_name(name) && ask_shown_name(program, name) == "map"
+end
+
+# Each part of the new tuple is the result of the function for the part with the same name.
+function make_map_body(names::TextTable, type::Int)
+    parts = String[]
+    for part_name in get_part_names(names, type)
+        name = get_text(names, part_name)
+        push!(parts, combine_texts([name, " = a(b.", name, ")"]))
+    end
+    return combine_texts(["return (; ", join_texts(parts, ", "), ")"])
+end
+
+# The result type that a method of the language needs in its text, or 0. The type of a closure comes from the check of the whole method around it. So this method can not wait for
+# the result of `map(x -> x + 1, size)`, and it knows only the names of the parts.
+function make_language_result(program::Program, name::Int, types::Vector{Int})::Int
+    if is_language_name(name) || !is_closure_type(program.names, types[1])
+        return 0
+    end
+    part_names = get_part_names(program.names, types[2])
+    part_types = Int[]
+    for part_name in part_names
+        push!(part_types, NAME_ANY)
+    end
+    return make_type_of_values(program, part_names, part_types)
+end
+
 # The body of `hash` for a type of the first value. `count` is that of the values.
 function get_hash_body(names::TextTable, type::Int, count::Int)
     if count == 1
@@ -369,6 +414,8 @@ function get_language_body(names::TextTable, name::Int, types::Vector{Int})
         return get_iterate_body(names, types)
     elseif name == NAME_ISEQUAL
         return get_isequal_body(names, types[1], types[2])
+    elseif !is_language_name(name)
+        return make_map_body(names, types[2])
     end
     return get_operator_body(names, name, types[1], types[2])
 end
@@ -433,14 +480,21 @@ function make_language_tree(program::Program, slot::Int)
     elseif is_shown_name(name) || name == NAME_TEXT || name == NAME_REPR || name == NAME_END_TEXT
         return make_print_tree(program, name, types)
     end
-    arguments_text = "a::Int, b::Int"
+    head = "(a::Int, b::Int)"
     if length(types) == 1
-        arguments_text = "a::Int"
+        head = "(a::Int)"
     end
-    tree = read_source(program, combine_texts(["function compare(", arguments_text, ")\n", get_language_body(names, name, types), "\nend"]))
+    result = make_language_result(program, name, types)
+    if result != 0
+        head = combine_texts([head, "::Int"])
+    end
+    tree = read_source(program, combine_texts(["function compare", head, "\n", get_language_body(names, name, types), "\nend"]))
     arguments = tree.children[1].children
     for index in 1:length(arguments)
         arguments[index].children[1].name = types[index]
+    end
+    if result != 0
+        tree.children[2].name = result
     end
     tree.name = name
     return tree
@@ -495,7 +549,7 @@ function find_blocking_method(program::Program, slot::Int)
         if program.needed != 0 || !is_valid
             return definition
         end
-    elseif !is_exact_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !is_default
+    elseif !is_exact_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !has_slot_start(names, slot, SPREAD_SLOT_START) && !is_default
         return definition
     end
     text = ask(program, ASK_BODY, slot)

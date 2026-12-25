@@ -690,8 +690,14 @@ typedef struct {
     // A call that no method takes uses this one. It gives the function that the code calls in place of a method, with the values of the call. This function
     // throws the `MethodError`. `kind` says what the number `first` is, and `count` is the count of the values, or -1 minus it when a value has a wrong type.
     char *(*refuse_call)(char **table, int64_t kind, int64_t first, int64_t count, int64_t called);
-    // The entries 181 to 186, 188 and 189 are empty.
-    void *entries_without_use[6];
+    // An array such as `Item[first, rest...]` uses this one. It makes an array of a type with the parts that `collect_tuple` gives to a tuple, and changes each one into the
+    // type of the elements. The type is 0 for `[first, rest...]`, where the values give it, and `empty` is the type of the array when no list has an element.
+    Array *(*collect_list)(char **table, int64_t type, int64_t empty, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types);
+    // A tuple with names such as `(; width = 3, options...)` uses this one. `names` has the symbol of each value that is no list. The number of a list is 1 and the count of its first parts that
+    // the new tuple does not get.
+    char *(*collect_names)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const Text *const *names, const int64_t *types);
+    // The entries 183 to 186, 188 and 189 are empty.
+    void *entries_without_use[4];
     // `new{typeof(a), typeof(b)}(a, b)` uses this one: `make_type` for `count` type parameters.
     int64_t (*make_computed_type)(char **table, const int64_t *form, const int64_t *types, int64_t count);
     void *empty_entries_before_questions[2];
@@ -786,8 +792,10 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_F
 // of a call that no method fits. `compiler/LlvmHelper.gl` has the same numbers.
 //
 // With the address of a text, the number `called` says what the text of `showerror` names: the slot of the block of the call, or minus the slot of the type of a called
-// value that has no method. For `REFUSED_CONVERSION` it is the slot of the type into which Julia can not change the value. It is 0 for the two others.
-enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION };
+// value that has no method. For `REFUSED_CONVERSION` it is the slot of the type into which Julia can not change the value. For `REFUSED_LIST` it is the
+// address of the open tuple with the values of the call, `first` is the slot of the block, and `count` is 1 for a function with the name `map`, and else 0. It is 0 for the two
+// others.
+enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and

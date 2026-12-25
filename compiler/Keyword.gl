@@ -10,6 +10,11 @@
 # none of them is copied into a caller, so a new default value or a new keyword compiles no caller. A small code belongs to one method: it calls
 # the body of this method and selects nothing.
 #
+# A call with a list of keywords, `draw(text; size = 3, options...)`, has one tuple with all its keywords, and this tuple is the value of one keyword with the name `...`. When the
+# compiler knows the names, the call is the call with these keywords (`make_spread_tree`). Else it goes to the slot `draw(String; ...::NamedTuple)`. The small code there finds each keyword of
+# the method in the tuple. So this code belongs to the method too, and a new keyword compiles no caller. In the slot of the body of `draw(text; size = 1, options...)`,
+# `draw(String; size::Any, ...::NamedTuple)`, the last keyword is the tuple with the keywords that have no name in the method.
+#
 # The values before the `;` select the method, among the methods that have a keyword, as in Julia. The result type of a slot with keywords is the
 # result type of the body, or the error of a call that always throws, or `NO_FUNCTION` when another slot has the code of the call. The caller then
 # selects as for a call without keywords, and the selection gives the slot with the declared type of each keyword whose value fits it.
@@ -94,14 +99,16 @@ function copy_keywords(names::TextTable, slot::Int, method::Int)
     return make_keyword_slot(names, method, list_keyword_names(names, slot), list_keyword_types(names, slot))
 end
 
-# The keywords of a method: the typed names after the `;` of its tree, each with its default value as a second child or without one.
+# The keywords of a method: the typed names after the `;` of its tree, each with its default value as a second child or without one. `options...` has the name `...`.
 function list_keywords(tree::Node)
     keywords = Node[]
     if tree.kind != NODE_FUNCTION
         return keywords
     end
     for argument in tree.children[1].children
-        if argument.kind == NODE_KEYWORD
+        if argument.kind == NODE_KEYWORD && argument.name == NAME_DOTS
+            push!(keywords, make_node(NODE_TYPED_NAME, NAME_DOTS, argument.children[1].children))
+        elseif argument.kind == NODE_KEYWORD
             push!(keywords, get_argument(argument))
         end
     end
@@ -132,24 +139,25 @@ end
 # The first keyword without a default value that a call does not give, or a `NODE_NONE`.
 function find_missing_keyword(keywords::Vector{Node}, given::Vector{Int})::Node
     for keyword in keywords
-        if length(keyword.children) == 1 && !has_number(given, keyword.name)
+        if length(keyword.children) == 1 && keyword.name != NAME_DOTS && !has_number(given, keyword.name)
             return keyword
         end
     end
     return make_node(NODE_NONE, 0, Node[])
 end
 
-# The method whose keywords a slot takes: the method of `default f(Int)`, and the slot itself for each other one.
+# The method whose keywords a slot takes: the method of `default f(Int)` or of `rest f(Vararg{Int,2})`, and the slot itself for each other one.
 function find_keyword_method(program::Program, slot::Int)
-    if has_slot_start(program.names, slot, DEFAULT_SLOT_START)
-        return find_default_method(program, slot)
+    if is_counted_method(program.names, slot)
+        return find_counted_method(program, slot)
     end
     return slot
 end
 
 # The definition whose text a slot with keywords, an exact code, a method of default values or the code of a closure is made from, or 0 for each other slot. The check
 # of the definition covers each default value and the body, but not the call at the end of a method of default values, which can select another method. A slot
-# behind a call with open values has made code and belongs to no single method, also when it has keywords.
+# behind a call with open values has made code and belongs to no single method, also when it has keywords. The slot of a call with a list, such as
+# `spread draw(Tuple{String}; size::Int)`, belongs to no method either, because its code selects one.
 function find_made_method(program::Program, slot::Int)::Int
     names = program.names
     if is_closure_slot(names, slot)
@@ -159,7 +167,8 @@ function find_made_method(program::Program, slot::Int)::Int
             return made
         end
         return method
-    elseif has_made_code(names, slot) || !has_keyword_part(names, slot) && !has_slot_start(names, slot, DEFAULT_SLOT_START) && !is_exact_slot(names, slot)
+    elseif has_made_code(names, slot) || has_slot_start(names, slot, SPREAD_SLOT_START) ||
+           !has_keyword_part(names, slot) && !is_counted_method(names, slot) && !is_exact_slot(names, slot)
         return 0
     end
     return find_keyword_method(program, get_general_slot(names, get_positional_slot(names, slot)))
@@ -206,6 +215,11 @@ function compute_keyword_result_type(program::Program, slot::Int)
         return NO_FUNCTION
     elseif has_slot_start(names, call, DEFAULT_SLOT_START)
         return compute_default_result_type(program, slot)
+    elseif has_slot_start(names, call, REST_SLOT_START)
+        if !has_keywords(ask_tree(program, find_counted_method(program, call))) && !is_exact_slot(names, call) && has_keyword_method(program, call)
+            return NO_FUNCTION
+        end
+        return ask(program, ASK_RESULT_TYPE, get_rest_method(names, slot))
     elseif !has_keywords(tree) && !is_exact_slot(names, call) && has_keyword_method(program, call)
         return NO_FUNCTION
     end
@@ -216,6 +230,8 @@ function compute_keyword_result_type(program::Program, slot::Int)
             return make_call_error([message])
         elseif make_fitting_slot(program, call, slot) != slot
             return NO_FUNCTION
+        elseif !has_keywords(tree)
+            return NEVER_RESULT                  # the small code only throws, because the method takes no keyword of a list
         elseif is_exact_slot(names, slot)
             # A default value that never fits ends the small code.
             return compute_method_result_type(program, slot, ask_tree(program, slot))
@@ -226,22 +242,27 @@ end
 
 # Why a call of a method always throws, or "": a keyword that the method does not have, a value that can never fit its keyword, or a keyword
 # without a default value that the call does not give. `slot` is the slot of the method, with the keywords of the call or without one, and `tree` is
-# the definition of the method.
+# the definition of the method. Only the run knows the keywords in a list.
 function find_keyword_error(program::Program, slot::Int, tree::Node)
     names = program.names
     keywords = list_keywords(tree)
     given = list_keyword_names(names, slot)
     types = list_keyword_types(names, slot)
+    if has_number(given, NAME_DOTS)
+        return ""
+    end
+    takes_others = find_keyword(keywords, NAME_DOTS).kind != NODE_NONE
     shown = get_text(names, get_shown_method(names, get_positional_slot(names, slot)))
     for index in 1:length(given)
         keyword = find_keyword(keywords, given[index])
         name = get_text(names, given[index])
-        if keyword.kind == NODE_NONE
+        if keyword.kind == NODE_NONE && !takes_others
             return combine_texts([shown, " has no keyword ", name])
-        end
-        declared = keyword.children[1].name
-        if !can_meet(program, types[index], declared) && !is_keyword_unchecked(program, tree, declared)
-            return combine_texts(["the keyword ", name, " of ", shown, " needs ", show_unknown_types(get_text(names, declared)), ", the call gives ", get_text(names, types[index])])
+        elseif keyword.kind != NODE_NONE
+            declared = keyword.children[1].name
+            if !can_meet(program, types[index], declared) && !is_keyword_unchecked(program, tree, declared)
+                return combine_texts(["the keyword ", name, " of ", shown, " needs ", show_unknown_types(get_text(names, declared)), ", the call gives ", get_text(names, types[index])])
+            end
         end
     end
     missing = find_missing_keyword(keywords, given)
@@ -272,6 +293,8 @@ function compute_default_result_type(program::Program, slot::Int)
     message = find_keyword_error(program, slot, tree)
     if message != "" && !has_keywords(tree)
         return make_call_error([message])
+    elseif has_number(list_keyword_names(names, slot), NAME_DOTS) && !has_keywords(tree)
+        return NEVER_RESULT
     elseif message != "" || has_keyword_part(names, slot)
         answer = ask(program, ASK_BODY, slot)
         if program.needed != 0 || answer == ""
@@ -333,7 +356,15 @@ end
 
 # Whether a method with a keyword fits the values before the `;`. `call` can also be the slot `new Row(Int)` of a default constructor.
 function has_keyword_method(program::Program, call::Int)
-    for method in list_fitting_methods(program, get_shown_method(program.names, call))
+    if has_slot_start(program.names, call, REST_SLOT_START)
+        call = get_inner_slot(program.names, call)
+    else
+        call = get_shown_method(program.names, call)
+    end
+    if find_repeated_place(program.names, get_slot_types(program.names, call)) != 0
+        return false                         # `rest f(Int, Vararg{Cell,2})` calls this slot, and the call selected this method
+    end
+    for method in list_fitting_methods(program, call)
         if has_keywords(ask_tree(program, find_keyword_method(program, method)))
             return true
         end
@@ -365,6 +396,9 @@ function make_fitting_slot(program::Program, method::Int, slot::Int)
         return make_keyword_slot(names, method, list_keyword_names(names, slot), types)
     end
     tree = ask_tree(program, method)
+    if has_slot_start(names, method, REST_SLOT_START)
+        tree = ask_tree(program, get_rest_method(names, method))
+    end
     keywords = list_keywords(tree)
     given = list_keyword_names(names, slot)
     types = list_keyword_types(names, slot)
@@ -375,6 +409,8 @@ function make_fitting_slot(program::Program, method::Int, slot::Int)
             if is_subtype(program, types[index], declared) || is_keyword_unchecked(program, tree, declared)
                 types[index] = declared
             end
+        else
+            types[index] = hide_closure_type(names, types[index])
         end
     end
     return make_keyword_slot(names, method, given, types)
@@ -389,9 +425,11 @@ function make_keyword_tree(program::Program, slot::Int)
     call = get_positional_slot(names, slot)
     if has_slot_start(names, call, DEFAULT_SLOT_START)
         return make_default_tree(program, slot)
+    elseif has_slot_start(names, call, REST_SLOT_START)
+        return make_rest_tree(program, slot)
     end
     tree = ask_tree(program, call)
-    if !has_keywords(tree) || has_type_parameters(tree)
+    if tree.kind != NODE_FUNCTION || !has_keywords(tree) && !has_number(list_keyword_names(names, slot), NAME_DOTS) || has_type_parameters(tree)
         return make_node(NODE_NONE, 0, Node[])
     elseif slot == get_body_slot(names, call, list_keywords(tree))
         for keyword in list_keywords(tree)
@@ -426,7 +464,7 @@ end
 # keywords that a call gives. Then the statements do in the order of the definition what each keyword needs, as Julia does: a keyword that the
 # call gives gets a test when its value can have a type that does not fit, each other keyword gets its default value, and without a default value the
 # code throws. A keyword that the method does not have throws after them. The last statement calls the body. The code ends at the first
-# statement that always throws.
+# statement that always throws. For the one keyword `...`, `make_list_code_tree` makes the statements.
 function make_small_code_tree(program::Program, slot::Int, tree::Node)
     names = program.names
     keywords = list_keywords(tree)
@@ -442,16 +480,23 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
             push!(values, make_node(NODE_NAME, name, Node[]))
         end
     end
+    if has_number(given, NAME_DOTS)
+        return make_list_code_tree(program, slot, tree, arguments, values)
+    end
     positional_count = length(values)
     untested = Node[]
-    has_unknown = false
+    others = Node[]                          # the keywords that the method does not have
     for index in 1:length(given)
         name = given[index]
         if find_keyword(keywords, name).kind == NODE_NONE
-            has_unknown = true
             name = get_given_name(names, name)
+            push!(others, make_node(NODE_KEYWORD, given[index], [make_node(NODE_NAME, name, Node[])]))
         end
         push!(arguments, make_node(NODE_TYPED_NAME, name, [make_node(NODE_NAME, types[index], Node[])]))
+    end
+    takes_others = find_keyword(keywords, NAME_DOTS).kind != NODE_NONE
+    if takes_others
+        keywords = copy_nodes(keywords, 1, length(keywords) - 1)
     end
     for keyword in keywords
         variable = make_node(NODE_NAME, keyword.name, Node[])
@@ -473,19 +518,118 @@ function make_small_code_tree(program::Program, slot::Int, tree::Node)
         end
         push!(values, make_node(NODE_KEYWORD, keyword.name, [make_node(NODE_NAME, keyword.name, Node[])]))
     end
-    if has_unknown
-        push!(statements, make_throw(make_node(NODE_CALL, make_selection_slot(names, METHODS_SLOT_START, get_general_slot(names, slot)), copy_nodes(values, 1, positional_count))))
+    if takes_others
+        push!(values, make_node(NODE_KEYWORD, NAME_DOTS, [make_node(NODE_NAMED_TUPLE, 0, others)]))
+    elseif length(others) > 0
+        push!(statements, make_unknown_keyword_throw(names, slot, copy_nodes(values, 1, positional_count)))
         return make_function_tree(tree.name, arguments, statements)
     end
+    return finish_small_code(program, slot, tree, arguments, statements, values, untested)
+end
+
+# The throw for a keyword that the method does not have: the `MethodError` of the values before the `;`.
+function make_unknown_keyword_throw(names::TextTable, slot::Int, values::Vector{Node})
+    call = get_general_slot(names, slot)
+    if has_slot_start(names, call, NEW_SLOT_START)
+        call = copy_keywords(names, call, get_inner_slot(names, get_positional_slot(names, call)))
+    end
+    return make_throw(make_node(NODE_CALL, make_refused_block(names, call), values))
+end
+
+# The end of a small code: the tests of the default values in `untested`, and the call of the body with all values.
+function finish_small_code(program::Program, slot::Int, tree::Node, arguments::Vector{Node}, statements::Vector{Node}, values::Vector{Node}, untested::Vector{Node})
+    names = program.names
     for keyword in untested
         push!(statements, make_keyword_test(keyword, make_default_error(program, slot, values)))
     end
-    small_tree = make_made_function(tree, arguments, statements, make_node(NODE_CALL, get_body_slot(names, get_positional_slot(names, slot), keywords), values))
+    small_tree = make_made_function(tree, arguments, statements, make_node(NODE_CALL, get_body_slot(names, get_positional_slot(names, slot), list_keywords(tree)), values))
     if is_exact_slot(names, slot) && tree.children[2].kind != NODE_NONE && tree.children[2].name != NAME_NOTHING
         # A default value that never fits ends the code, which then has no other result type.
         small_tree.children[2] = tree.children[2]
     end
     return small_tree
+end
+
+# The small code for the one keyword `...`, whose value is the tuple with all keywords of the call. `arguments` and `values` are those before the `;`. For a method with the keywords
+# `color` and `size`, the code is
+#
+#     mark = Any[]
+#     known = (; color = mark, size = mark, list...)
+#     given_color = known[1]
+#     if given_color !== mark
+#         given_color isa Int || throw(TypeError(…))
+#         color = given_color
+#     else
+#         color = 1
+#     end
+#     …
+#     if length(known) > 2
+#         throw(MethodError(…))
+#     end
+#
+# In `known`, each keyword of the method has its place, and the other ones stand behind them. The mark is a new object, so it is no value of the list.
+function make_list_code_tree(program::Program, slot::Int, tree::Node, arguments::Vector{Node}, values::Vector{Node})
+    names = program.names
+    keywords = list_keywords(tree)
+    statements = Node[]
+    list = get_given_name(names, NAME_DOTS)
+    push!(arguments, make_node(NODE_TYPED_NAME, list, [make_node(NODE_NAME, NAME_NAMED_TUPLE, Node[])]))
+    if length(keywords) == 0
+        return make_function_tree(tree.name, arguments, [make_unknown_keyword_throw(names, slot, values)])
+    end
+    takes_others = keywords[length(keywords)].name == NAME_DOTS
+    if takes_others
+        keywords = copy_nodes(keywords, 1, length(keywords) - 1)
+    end
+    positional_count = length(values)
+    mark = get_number!(names, "mark of a keyword")
+    known = get_number!(names, "known keywords")
+    parts = Node[]
+    for keyword in keywords
+        push!(parts, make_node(NODE_KEYWORD, keyword.name, [make_node(NODE_NAME, mark, Node[])]))
+    end
+    push!(parts, make_node(NODE_KEYWORD, 0, [make_node(NODE_SPLAT, 0, [make_node(NODE_NAME, list, Node[])])]))
+    push!(statements, make_assignment(mark, make_node(NODE_EMPTY_ARRAY, 0, [make_node(NODE_NAME, NAME_ANY, Node[])])))
+    push!(statements, make_assignment(known, make_node(NODE_SPLAT_NAMED_TUPLE, 0, parts)))
+    for index in 1:length(keywords)
+        keyword = keywords[index]
+        given = get_given_name(names, keyword.name)
+        push!(statements, make_assignment(given, make_node(NODE_INDEX, 0, [make_node(NODE_NAME, known, Node[]), make_node(NODE_INTEGER, index, Node[])])))
+        given_keyword = make_node(NODE_TYPED_NAME, given, [keyword.children[1]])
+        given_block = Node[]
+        if keyword.children[1].name != NAME_ANY
+            push!(given_block, make_keyword_test(given_keyword, make_given_type_error(program, keyword, given)))
+        end
+        push!(given_block, make_assignment(keyword.name, make_node(NODE_NAME, given, Node[])))
+        default_block = make_throw(make_node(NODE_CALL, NAME_UNDEF_KEYWORD_ERROR, [make_node(NODE_SYMBOL, keyword.name, Node[])]))
+        if length(keyword.children) == 2
+            default_block = make_assignment(keyword.name, keyword.children[2])
+        end
+        test = make_node(NODE_CALL, NAME_NOT_IDENTICAL, [make_node(NODE_NAME, given, Node[]), make_node(NODE_NAME, mark, Node[])])
+        push!(statements, make_node(NODE_IF, 0, [test, make_node(NODE_BLOCK, 0, given_block), make_node(NODE_BLOCK, 0, [default_block])]))
+        push!(values, make_node(NODE_KEYWORD, keyword.name, [make_node(NODE_NAME, keyword.name, Node[])]))
+    end
+    if takes_others
+        others = make_node(NODE_SPLAT, length(keywords), [make_node(NODE_NAME, known, Node[])])
+        push!(values, make_node(NODE_KEYWORD, NAME_DOTS, [make_node(NODE_SPLAT_NAMED_TUPLE, 0, [make_node(NODE_KEYWORD, 0, [others])])]))
+    else
+        count = make_node(NODE_CALL, NAME_LENGTH, [make_node(NODE_NAME, known, Node[])])
+        block = make_node(NODE_BLOCK, 0, [make_unknown_keyword_throw(names, slot, copy_nodes(values, 1, positional_count))])
+        push!(statements, make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_GREATER, [count, make_node(NODE_INTEGER, length(keywords), Node[])]), block, make_node(NODE_BLOCK, 0, Node[])]))
+    end
+    untested = Node[]
+    if is_exact_slot(names, slot)
+        for keyword in keywords
+            if length(keyword.children) == 2
+                push!(untested, keyword)
+            end
+        end
+    end
+    return finish_small_code(program, slot, tree, arguments, statements, values, untested)
+end
+
+function make_assignment(name::Int, value::Node)
+    return make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, name, Node[]), value])
 end
 
 # The test that ends the run with an exception when the value of a keyword does not fit.
@@ -507,7 +651,7 @@ function make_default_error(program::Program, slot::Int, values::Vector{Node})
         push!(types, NAME_ANY)
     end
     call = get_slot!(names, find_function_name(program, get_positional_slot(names, get_general_slot(names, slot))), types)
-    return make_node(NODE_CALL, make_selection_slot(names, METHODS_SLOT_START, call), given)
+    return make_node(NODE_CALL, make_refused_block(names, call), given)
 end
 
 function make_throw(exception::Node)
@@ -517,9 +661,14 @@ end
 # The exception of Julia for a keyword whose value has a type that does not fit: `TypeError(Symbol("keyword argument"), :size, Int, size)`. The tree
 # names the default constructor itself, because the value of the keyword has an open type.
 function make_keyword_type_error(program::Program, keyword::Node)
+    return make_given_type_error(program, keyword, keyword.name)
+end
+
+# The same for a value in the variable `given`.
+function make_given_type_error(program::Program, keyword::Node, given::Int)
     names = program.names
     values = [make_node(NODE_SYMBOL, get_number!(names, "keyword argument"), Node[]), make_node(NODE_SYMBOL, keyword.name, Node[]),
-              make_node(NODE_NAME, keyword.children[1].name, Node[]), make_node(NODE_NAME, keyword.name, Node[])]
+              make_node(NODE_NAME, keyword.children[1].name, Node[]), make_node(NODE_NAME, given, Node[])]
     return make_node(NODE_CALL, find_default_constructor(program, NAME_TYPE_ERROR), values)
 end
 
@@ -617,7 +766,9 @@ function list_code_arguments(program::Program, slot::Int)
     tree = get_code_tree(program, slot, ask_tree(program, slot))
     if tree.kind == NODE_FUNCTION
         for argument in tree.children[1].children
-            push!(arguments, get_argument(argument))
+            typed = get_argument(argument)
+            typed.children[1].name = get_variable_type(program.names, typed.children[1].name)
+            push!(arguments, typed)
         end
     end
     return arguments

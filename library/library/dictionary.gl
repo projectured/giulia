@@ -92,6 +92,15 @@ function haskey₇₁₄₃(dictionary::D, key::S)::Bool where {S, D<:StoredDict
     return find_key(dictionary, key) != 0
 end
 
+# The keys of a tuple with names are its names, and the places of its parts.
+function haskey₇₁₄₃(options::T, name::Symbol)::Bool where {T<:NamedTuple}
+    return isdefined(options, name)
+end
+
+function haskey₇₁₄₃(options::T, index::Int)::Bool where {T<:NamedTuple}
+    return isdefined(options, index)
+end
+
 # The most common call has a method of its own, which calls the hash and the search without a call between them.
 function Base.getindex(dictionary::Dict{K,V}, key::S)::V where {S, K, V}
     number = find_equal_key(dictionary.keys, dictionary.index, key, make_key_hash(hash(key)))

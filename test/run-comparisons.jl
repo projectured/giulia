@@ -16,6 +16,10 @@
 #   type-parameters 1,500 pairs of random types, 600 functions with random methods with type parameters and 150 structs with constructors: the subtypes, the selected method
 #              with its types, and the methods that accept the same calls are those of stock Julia; and in 30 functions with random methods, the run
 #              process selects the method of stock Julia for values of the type `Any`; and a method that surely does not win against another one does not win in Julia
+#   keyword-lists 600 calls of 60 functions with random keywords and with `options...`, with keywords from lists whose names the compiler knows, also from `map`, and from lists whose names
+#              only the run knows: each call has the result or the exception of stock Julia
+#   list-arguments 600 calls of 60 functions whose methods can take each number of values, with values, with lists whose count the compiler knows and with lists whose count only the
+#              run knows: each call selects the method of stock Julia, or the language says that it does not know the winner or that it does not have the call yet
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
 #   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, and
@@ -99,6 +103,8 @@ const COMPARISONS = Dict(
     "agents" => (; helper = "SystemComparison", short = 16, night = 700, compare = random -> compare_agents(random, 16, 10)),
     "collect" => (; helper = "SystemComparison", short = 24, night = 900, compare = random -> compare_with_twin(random, 300)),
     "type-parameters" => (; helper = "TypeParameterComparison", short = 16, night = 600, compare = random -> compare_type_parameters(random, 150)),
+    "keyword-lists" => (; helper = "KeywordListComparison", short = 16, night = 600, compare = random -> compare_keyword_lists(random, 60)),
+    "list-arguments" => (; helper = "ListArgumentComparison", short = 16, night = 600, compare = random -> compare_list_calls(random, 60)),
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "operations" => (; helper = "OperationComparison", short = 16, night = 1000, compare = random -> compare_operations(random, 4000)),
     "prints" => (; helper = "PrintComparison", short = 24, night = 900, compare = random -> compare_prints(random, 5, 40)),

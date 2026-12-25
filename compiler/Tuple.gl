@@ -60,6 +60,34 @@ function make_repeated_part(names::TextTable, type::Int)
     return get_number!(names, combine_texts(["Vararg{", get_text(names, type), "}"]))
 end
 
+# The type of the variable of an argument: `Tuple{Vararg{Cell}}` for `cells::Cell...`, which has the type `Vararg{Cell}` in the slot of its method, and the type itself
+# for each other argument.
+function get_variable_type(names::TextTable, type::Int)
+    if is_repeated_part(names, type)
+        return make_tuple_type(names, [type])
+    end
+    return type
+end
+
+# The place of the part that repeats in the types of a method, such as 2 in `f(Int, Vararg{Cell})`, or 0. The type in braces that a call names can stand behind it.
+function find_repeated_place(names::TextTable, types::Vector{Int})
+    for index in 1:length(types)
+        if is_repeated_part(names, types[index])
+            return index
+        end
+    end
+    return 0
+end
+
+# The type of the value `place` of a call, from the types of a method: the part that repeats gives the type of each value from its place on.
+function get_value_type(names::TextTable, types::Vector{Int}, place::Int)
+    repeated = find_repeated_place(names, types)
+    if repeated != 0 && place >= repeated
+        return get_type_arguments(names, types[repeated])[1]
+    end
+    return types[place]
+end
+
 # The type of a tuple with some parts in its braces. The last one can be the part that repeats.
 function make_tuple_type(names::TextTable, types::Vector{Int})
     texts = String[]

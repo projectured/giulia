@@ -1,7 +1,7 @@
 # Makes random programs that use each part of the language. The programs are correct, and most of their runs end without an error.
 # Each function calls only functions before it, and each loop counts its passes, so each run ends.
 
-load_helpers("RandomOperation", "RandomProgram", "RandomTypeParameter", "RandomOpenTuple")
+load_helpers("RandomOperation", "RandomProgram", "RandomTypeParameter", "RandomOpenTuple", "RandomListCall")
 
 const NUMBER_TYPES = ["Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16"]
 const FLOAT_TYPES = ["Float64", "Float32"]
@@ -204,7 +204,8 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     append!(parts, (make_open_helper(type) for type in helped_types))
     named_types = unique(filter(has_open_part, types))
     append!(parts, (make_named_helpers(type) for type in named_types))
-    any(is_named_tuple, types) && push!(parts, "function take_part(options::NamedTuple, name::Symbol)\n    return getfield(options, name)\nend\n")
+    any(is_named_tuple, types) && push!(parts, "function take_part(options::NamedTuple, name::Symbol)\n    if isdefined(options, name) && options[name] === getfield(options, name)\n        return options[name]\n    end\n" *
+                                            "    return getfield(options, name)\nend\n")
     any(owner -> !isempty(owner.field_types), generator.structs) && push!(parts, FIELD_NAME_FUNCTIONS)
     push!(parts, TYPE_TEST_FUNCTION)
     operation_count = isempty(generator.structs) ? 0 : choose(generator, 0:8)
@@ -240,6 +241,12 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     if has_parameters
         push!(runs, "run_known_calls")
         push!(parts, make_known_calls(MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(1)) % UInt32), last(runs)))
+    end
+    # The methods with any number of values have random numbers of their own, so each other program is the same with this choice and without it.
+    list_random = MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(2)) % UInt32)
+    if rand(list_random) < 0.35
+        push!(runs, "run_list_calls")
+        push!(parts, make_list_calls(list_random, last(runs)))
     end
     # The call of a method with type parameters can bring new types.
     append!(parts, (make_open_helper(type) for type in setdiff(filter(!is_exact, types), helped_types)))

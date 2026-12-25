@@ -271,9 +271,9 @@ end
 # The methods in the block `methods f(T)`, from which the run process selects.
 function add_block_methods!(program::Program, needs::SlotNeeds, block::Int, direct::Vector{Int})
     names = program.names
-    call = get_inner_slot(names, block)
+    call = get_block_call(names, block)
     types = get_selecting_types(names, call)
-    for method in find_possible_methods(program, call)
+    for method in list_block_methods(program, block)
         code = find_call_code(program, method, call)
         widest = find_widest_types(program, get_positional_slot(names, method))
         if program.needed != 0

@@ -81,10 +81,10 @@ function has_made_code(names::TextTable, slot::Int)
     return is_c_slot(names, slot) || is_type_slot(names, slot) || is_selection_slot(names, slot) || has_slot_start(names, slot, NEW_SLOT_START)
 end
 
-# Whether the compiler makes the tree of a slot: a method of the language, and a method of default values, a slot with keywords, an exact code or the code of a closure,
+# Whether the compiler makes the tree of a slot: a method of the language, a call with the parts of a tuple, a method for a number of values, a slot with keywords, an exact code or the code of a closure,
 # whose trees come from the definition of its method, and the first value of a scoped value.
 function has_made_tree(names::TextTable, slot::Int)
-    return has_slot_start(names, slot, LANGUAGE_SLOT_START) || has_slot_start(names, slot, DEFAULT_SLOT_START) || has_keyword_part(names, slot) ||
+    return has_slot_start(names, slot, LANGUAGE_SLOT_START) || has_slot_start(names, slot, SPREAD_SLOT_START) || is_counted_method(names, slot) || has_keyword_part(names, slot) ||
            is_closure_slot(names, slot) || has_slot_start(names, slot, FIRST_SLOT_START) || is_exact_slot(names, slot)
 end
 
@@ -303,7 +303,7 @@ function make_value_word(names::TextTable, part::Int)
 end
 
 # The call behind each entry `called …` of a type: each code of a closure, and for a function with a name and for a struct with methods of its call one call
-# with values of the type `Any` for each count of values that a call can give.
+# with values of the type `Any` for each count of values that a call can give. A function with `...` has one more, such as `f(Vararg{Any})`, for each other count.
 function list_called_calls(program::Program, type::Int)
     names = program.names
     calls = Int[]
@@ -323,8 +323,32 @@ function list_called_calls(program::Program, type::Int)
             end
             push!(calls, get_slot!(names, name, types))
         end
+        if takes_each_count(program, name, first)
+            push!(first, make_repeated_part(names, NAME_ANY))
+            push!(calls, get_slot!(names, name, first))
+        end
     end
     return calls
+end
+
+# Whether a function has a method with `...` whose first arguments can have the types `first`.
+function takes_each_count(program::Program, name::Int, first::Vector{Int})
+    for method in ask_methods(program, name)
+        types = find_widest_types(program, method)
+        if find_repeated_place(program.names, types) > length(first) && fits_types(program, first, copy_first_types(types, length(first)))
+            return true
+        end
+    end
+    return false
+end
+
+# The count of the values of the call behind an entry `called …`, without the called one, or -1 for the entry that takes each other count.
+function count_entry_values(names::TextTable, call::Int)
+    types = get_slot_types(names, call)
+    if find_repeated_place(names, types) != 0
+        return -1
+    end
+    return length(types) - count_called_values(names, call)
 end
 
 # Add the list of calls of a type to the words at the end of its description, and the slot of each entry to `slots`. The count of a call is that of its values
@@ -333,7 +357,7 @@ function add_calls!(names::TextTable, calls::Vector{Int}, slots::Vector{Int}, wo
     push!(words, make_number_text(length(calls)))
     for call in calls
         push!(slots, make_selection_slot(names, CALLED_SLOT_START, call))
-        push!(words, make_number_text(length(get_slot_types(names, call)) - count_called_values(names, call)))
+        push!(words, make_number_text(count_entry_values(names, call)))
         push!(words, combine_texts(["\$", make_number_text(length(slots) - 1)]))
     end
 end
@@ -361,7 +385,7 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
         # The type of the called value does not say whether a method such as `(box::Box{T})(other::T)` takes the values, so its count is always there.
         types = find_widest_types(program, method)
         if length(types) >= length(first) && fits_types(program, first, copy_first_types(types, length(first)))
-            for count in count_required_arguments(ask_tree(program, method)):length(types)
+            for count in count_required_arguments(program.names, ask_tree(program, method)):count_fixed_arguments(program.names, types)
                 if !has_number(counts, count)
                     push!(counts, count)
                 end
@@ -532,7 +556,7 @@ function get_call_name(program::Program, slot::Int)
     return combine_texts([get_call_head(program, slot), "(", join_texts(texts, ", "), get_called_keywords(program, slot), ")"])
 end
 
-# The keywords in the name of a call, as `; width::Int64`, or "".
+# The keywords in the name of a call, as `; width::Int64`, or "". Only the run knows the names in a list, which is `; ...` here.
 function get_called_keywords(program::Program, slot::Int)
     names = program.names
     slot = get_named_slot(names, slot)
@@ -540,7 +564,11 @@ function get_called_keywords(program::Program, slot::Int)
     types = list_keyword_types(names, slot)
     texts = String[]
     for index in 1:length(keywords)
-        push!(texts, combine_texts([get_text(names, keywords[index]), "::", get_julia_type_name(program, types[index])]))
+        if keywords[index] == NAME_DOTS
+            push!(texts, "...")
+        else
+            push!(texts, combine_texts([get_text(names, keywords[index]), "::", get_julia_type_name(program, types[index])]))
+        end
     end
     if length(texts) == 0
         return ""
@@ -571,8 +599,11 @@ end
 # The slot of the call or of the method behind a slot, such as `area(Any)` behind `methods area(Any)`.
 function get_named_slot(names::TextTable, slot::Int)
     while is_selection_slot(names, slot) || has_slot_start(names, slot, LANGUAGE_SLOT_START) || has_slot_start(names, slot, NEW_SLOT_START) ||
-          has_slot_start(names, slot, DEFAULT_SLOT_START)
+          is_counted_method(names, slot)
         slot = get_inner_slot(names, slot)
+    end
+    if has_slot_start(names, slot, SPREAD_SLOT_START)
+        return get_spread_call(names, slot)
     end
     return slot
 end
