@@ -115,6 +115,11 @@ static inline bool is_address_kind(int64_t kind) {
     return kind == VALUE_TEXT || kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_OPEN_TUPLE;
 }
 
+// Whether the parts of a value of a kind lie in the value itself: the fields of a struct that can not change, the variables of a closure, or the parts of a tuple whose type names them.
+static inline bool has_inline_parts(int64_t kind) {
+    return kind == VALUE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE;
+}
+
 typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
@@ -151,7 +156,7 @@ static inline int64_t find_needed_type(char *const *table, int64_t type) {
 static inline bool has_one_value(char *const *table, int64_t type) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (part->kind == VALUE_NOTHING) return true;
-    if (part->kind != VALUE_STRUCT && part->kind != VALUE_FUNCTION && part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE) return false;
+    if (!has_inline_parts(part->kind)) return false;
     for (int64_t index = 0; index < part->count; index++)
         if (!has_one_value(table, part->fields[2 * index + 1])) return false;
     return true;

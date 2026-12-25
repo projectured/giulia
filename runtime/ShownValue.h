@@ -61,7 +61,7 @@ static bool is_assigned(char **table, int64_t type, const char *place) {
     switch ((enum ValueKind)part->kind) {
     case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE:
         return *(char *const *)place != NULL;
-    case VALUE_STRUCT: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
+    case VALUE_STRUCT: case VALUE_FUNCTION: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
         for (int64_t index = 0; index < part->count; index++)
             if (!is_assigned(table, part->fields[2 * index + 1], place + part->fields[2 * index])) return false;
         return true;
@@ -88,7 +88,7 @@ static bool is_bits_type(char **table, int64_t type) {
     mark_type(table, type);
     // The places of the pointers also have those of a field that no print shows.
     if (description->place_count || is_address_kind(part->kind) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE || part->kind == VALUE_OPEN) return false;
-    if (part->kind != VALUE_STRUCT && part->kind != VALUE_FUNCTION && part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE) return true;
+    if (!has_inline_parts(part->kind)) return true;
     for (int64_t index = 0; index < part->count; index++)
         if (!is_bits_type(table, part->fields[2 * index + 1])) return false;
     return true;

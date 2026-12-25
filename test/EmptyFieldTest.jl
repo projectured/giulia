@@ -339,6 +339,27 @@ const TYPE_PARAMETER_EMPTY_PROGRAM = TEXT_FUNCTIONS * """
     end
     """
 
+@testset "a struct with a field of a type that the program does not have can be the type of an empty field" begin
+    for kind in ("struct", "mutable struct"), type in ("Union{Nothing,Inner}", "Union{Nothing,Tuple{Int,Inner}}", "Inner", "Union{Nothing,Missing2}", "Vector{Inner}")
+        messages = [(slot, message) for (slot, _, message) in find_errors(ask_about("""
+            struct Inner
+                value::Missing2
+            end
+            $kind Outer
+                size::Int
+                inner::$type
+                function Outer()
+                    return new(1)
+                end
+            end
+            function read_inner(outer::Outer)
+                return outer.inner
+            end
+            """))]
+        @test any(((slot, message),) -> slot == "Inner" && contains(message, "Missing2"), messages)
+    end
+end
+
 @testset "a field without a value of a struct with type parameters" begin
     program = compile_program(TYPE_PARAMETER_EMPTY_PROGRAM)
     calls = [call => text for call in ("use_text", "use_number") for text in ("read", "open", "others", "a")]

@@ -1539,11 +1539,22 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **A question about a type parameter that is a union** stopped the exact code, and the general code answered `false`. Both answer `false` now. The print of a `Pair{Int,Union{Nothing,Int}}` needed it.
     - **What a program with pairs still needs:** `isless` of two texts and of two tuples, and a pair in a place with another type of pairs, such as `Pair{String,Any}["a" => 1]`.
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** Two parts since 2026-12-24: part 4.1 is [`IdSet` alone](#idset-comes-first), and part 4.2 is the rest.
-  - [ ] **Part 4.1: `IdSet`.** *Done when* 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` give the result of the `IdSet` of stock Julia, with exact and with open keys, over at least three growths, and with a search of
+  - [x] **Part 4.1: `IdSet`.** *Done when* 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` give the result of the `IdSet` of stock Julia, with exact and with open keys, over at least three growths, and with a search of
     the memory at each place; two different keys with the same hash are both found, and one of them alone does not stand for the other; `_remove_repeated_dependencies!` of the editor gives the result of Julia for lists with more than 32 dependencies; a `push!` or an `in` needs at most the time of Julia with exact keys, and at most 2.5 times this time with keys of an open type; and a program without a set has the
     same machine code as before. *Needs* part 3 of [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and the own methods of `in` on `main`. It does not need `Pair`, `hash` or `iterate`.
     - **Built** as the group [set.gl](../../library/library/set.gl) of the library, with [decision 218](../../documentation/design/architecture-decisions.md#218-a-set-holds-its-keys-and-an-index-without-a-type-parameter-holds-their-hashes).
-      **Open before the land:** the time beside stock Julia on a quiet machine, and the exact measures. What the work decided and found, all proposals of the assistant:
+      What the work decided and found, all proposals of the assistant:
+    - **The time of one `push!` or `in`** with 10,000 keys, on 2026-12-25 at 01:56 with a load of 3 to 7, the least of 11 turns of [identity-set-times.jl](../../probe/identity-set-times.jl):
+
+      | | exact keys | keys of an abstract type |
+      |---|---|---|
+      | stock Julia | 27 ns | 30 ns |
+      | an executable of Giulia | 11 ns | 65 ns, 2.2 times the time of Julia |
+      | a test of Giulia, one turn of the probe | 15 ns | 72 ns, 2.4 times |
+
+      The turns of Giulia differ by 1 ns, and the ones of Julia go from 27 to 32 ns and from 30 to 35 ns.
+    - **The memory:** a set with 1,000,000 keys makes the largest memory of an executable 51 to 67 bytes larger for each key, and of stock Julia 18 to 22 bytes, in two runs. Each growth leaves its old arrays until the next search of the memory.
+    - **The exact measures** on 2026-12-25, on the end of part 3 of the type parameters: each program of the measure has the same size with and without the group, to the byte, and each row is within its step of its record.
     - **`count` and `added` are not in the index yet.** No function of this part removes a key, so the count is the length of the array of the keys. Part 4.2 adds both fields with the remove and with the exception of the loop.
     - **The constructors of both structs take no values,** so no program makes a set whose array and index do not fit together.
     - **A wrong key gives a `TypeError` from `key::T`,** also when the compiler knows both types. The edit then shows no error.

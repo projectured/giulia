@@ -776,7 +776,7 @@ static char *convert_value(char **table, int64_t type, char *value, const int64_
 static int find_undefined(char **table, int64_t type, const char *place) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (holds_address(part) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE) return *(char *const *)place == NULL;
-    if (part->kind != VALUE_STRUCT && !is_inline_tuple_kind(part->kind)) return -1;
+    if (!has_inline_parts(part->kind)) return -1;
     for (int64_t index = 0; index < part->count; index++) {
         int found = find_undefined(table, part->fields[2 * index + 1], place + part->fields[2 * index]);
         if (found >= 0) return found;

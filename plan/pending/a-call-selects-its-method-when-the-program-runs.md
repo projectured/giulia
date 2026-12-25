@@ -2960,6 +2960,27 @@ What the language has for open values then does the work: a field by its name, a
   - *`Vector{Union{Nothing,Tuple{Int,Union{Nothing,Int}}}}(undef, 2)[1]` was `nothing`,* and stock Julia throws `UndefRefError` (fault 72). A tuple type without names is exact only when each part is, so Julia keeps such a
     tuple behind an address. A tuple with names is exact with each type of its parts, so `@NamedTuple{a::Union{Nothing,Int}}` had the right value. The comparison `type-parameters` now makes arrays and fields without a
     value of random structs. With the run process before these repairs, 7 of 10 rounds fail.
+  - *A tuple with names whose part has a type that only the run knows,* such as `(name = value,)` with `value::T` for `T` = `Any` or `Tuple{Int,Any}`, had a type that no other text of the program can name (fault 73,
+    found by the session "Giulia adversarial"). An exact code refuses these types, because the language has no text for them yet. The run now refuses the same types, with the message "a part with the type … in the type
+    of a tuple with names is not in the language yet" (`find_refused_part` in `runtime/MadeType.h`). The full support is a later step. *Rejected:* a second rule for exact types in this file. `is_exact_type` of
+    `runtime/TypeMatch.h` is the rule of the selection, so the two places agree.
+  - *The questions about uses ended with a fault, or left out a use,* in 12 of 60 rounds of the comparison `queries` from the seed 5000 (fault 74, only on this branch). It had three causes:
+    1. The condition of a struct with type parameters, such as `limit <= 3` in `Row{T}`, gets nodes for the parameters that its text does not have. The question about uses counts the nodes of the text, so its index
+       was outside the list. `ask_written_tree` in `compiler/Question.gl` reads such a condition from the source again.
+    2. A call that selects its method in the run waits for the general code of a method, and that code can have an error. The slot of this code has no node in the text of the call, so the answer had no caller for it.
+       The checker now writes down the call and the code at the moment when it adds this slot (`blocked_nodes` and `blocking_codes`). *Rejected:* the place that the checker keeps for the obstacle, because a method with an
+       error of its own has none: 4 of 120 rounds still failed. *Rejected:* a search for the code after the check, because the answers in a circle of methods can be other ones then: 5 of 300 rounds failed. *Rejected:*
+       no caller for a code that only blocks the call. The user then sees an error without the way to it.
+    3. The comparison itself: `new(…)` in a struct with type parameters runs the condition of the struct, and the model of the test did not follow this call. It also did not know that such a condition has type
+       parameters, so that each method that can fit is a use.
+    4. The request for the errors of a code that the compiler makes read the answer about the code, and did not search for it. After the server used another program, the answer was not ready, and the request ended
+       with a fault. `find_function_answer!` in `compiler/ExactMessage.gl` does the search, as the requests about the other definitions do.
+  - *An element or a field without a value, whose type is the one of a closure with variables,* ended the run with a signal at the first call, and `isdefined` gave `true` (fault 78, found by the session "Giulia
+    adversarial"). A closure holds its variables as a struct holds its fields. Each place of the run process that asks for such parts had a list of the kinds of its own, and
+    five lists had no closure: `find_undefined`, `is_assigned`, `has_no_address`, and `is_undefined` of the print and of the comparison. `has_inline_parts` in `runtime/Runtime.h` is now the one rule for the run process. The search for free memory and the copy of a value
+    read the places of the addresses in the description, so they had no such gap. A closure that holds only numbers has a value in each place, as in Julia.
+  - *`new` that leaves a field empty,* whose type is a union with a struct that has a field of an unknown type, ended the edit with a fault in the server (fault 80, found by the comparison `queries` with the seed
+    6138, also on `main`). `has_no_address` in `compiler/Checker.gl` asked for the fields of a type that the program does not have. Such a type counts as one behind an address now, and the struct has its error.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract
@@ -3009,8 +3030,11 @@ a type is not kept, and it runs again at each request.
 - **The exact codes that only a test names,** and the command `codes`: step 5.
 - **The part of the run process that makes types, as functions of Giulia.** It is in C now, in `runtime/MadeType.h`, and each executable has it. As functions of Giulia, only a program that makes types has them. It gets a
   plan of its own after the land of part 3 (decision of the owner, 2026-12-24).
-- **A struct whose type grows inside itself,** such as `Long{T}` with a field `Union{Nothing,Long{Tuple{T}}}` (fault 71). Stock Julia takes it, and the compiler refuses it or stops.
+- **A struct whose type grows inside itself,** such as `Long{T}` with a field `Union{Nothing,Long{Tuple{T}}}` (fault 71). Stock Julia takes it, and the compiler refuses it. When the
+  run makes the type, the program ends with "the stack is full". There is no wrong value.
 - **Two more forms for the random comparison `histories`,** from the session of the plain tuples: a second definition of the same name with a keyword beside a definition with a default value, and an open value of an
   abstract type of the program that this second definition can not take. Both reach fault 67 (a keyword of another method), so they wait for its repair.
-- **The type of a keyword in the default value of another keyword,** also on `main`. In `take(; steps::Tuple = (), first::Any = steps[1])`, the check of the second default value knows `steps` as `Tuple{}` and refuses the
-  method with "`()` has no part", also when each call gives `steps`. Stock Julia takes the method, and a call without `steps` throws. The random comparison `library` finds it with the seed 1004.
+- **The type of a keyword in the default value of another keyword,** also on `main` (fault 75). The small code of a method with keywords knows each earlier keyword with the type of its default value. So the compiler
+  refuses `take(; steps::Tuple = (), first::Any = steps[1])` with "`()` has no part", and `take(; n::Union{Nothing,Int} = nothing, m::Int = n + 1)`, also when each call gives the first keyword. Stock Julia takes both
+  methods, and only a call without the first keyword throws. The repair needs a code for the default values that knows the written types of the keywords, or an error of the run in place of the refusal: a design step.
+  The random programs do not read a keyword with an open tuple type in a later default value (`make_arguments_text` in `test/RandomLanguageProgram.jl`).
