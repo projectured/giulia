@@ -231,7 +231,7 @@ end
 
 # Delete the blocks that no branch uses. A process that uses one has the file of the code open, so the bytes stay for it.
 function collect_code!(store::Store, work::KeptWork)
-    statement = prepare_query!(store, QUERY_ALL_CODE, "SELECT answer, machine FROM code")
+    statement = prepare_shared_query!(store, QUERY_ALL_CODE, "SELECT answer, machine FROM code")
     answers = Int[]
     machines = Int[]
     while next_row!(statement)
@@ -240,7 +240,7 @@ function collect_code!(store::Store, work::KeptWork)
     end
     for index in 1:length(answers)
         if find_value(work.answers, answers[index]) == 0
-            statement = prepare_query!(store, QUERY_DELETE_CODE, "DELETE FROM code WHERE answer = ? AND machine = ?")
+            statement = prepare_shared_query!(store, QUERY_DELETE_CODE, "DELETE FROM code WHERE answer = ? AND machine = ?")
             bind_number!(statement, 1, answers[index])
             bind_number!(statement, 2, machines[index])
             run_statement!(statement)
@@ -345,7 +345,7 @@ function count_unused_code(store::Store)
     file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ), "open the code file")
     size = get_file_size(file)
     close_file(file)
-    statement = prepare_query!(store, QUERY_CODE_SIZES, "SELECT size FROM code ORDER BY place")
+    statement = prepare_shared_query!(store, QUERY_CODE_SIZES, "SELECT size FROM code ORDER BY place")
     last = 0
     while next_row!(statement)
         last = compute_next_place(last) + read_number_column(statement, 1)
@@ -359,7 +359,7 @@ function write_code_file!(store::Store)
     old_file = check_call(open_file(make_code_path(number), OPEN_READ), "open the code file")
     # A collect that did not end can have left a file with the next number. No state of the store names it.
     new_file = check_call(open_file(make_code_path(number + 1), OPEN_WRITE | OPEN_CREATE | OPEN_EMPTY), "make a code file")
-    statement = prepare_query!(store, QUERY_KEPT_CODE, "SELECT answer, machine, place, size FROM code ORDER BY place")
+    statement = prepare_shared_query!(store, QUERY_KEPT_CODE, "SELECT answer, machine, place, size FROM code ORDER BY place")
     answers = Int[]
     machines = Int[]
     places = Int[]
@@ -374,7 +374,7 @@ function write_code_file!(store::Store)
     for index in 1:length(answers)
         place = compute_next_place(last)
         write_at(new_file, place - BLOCK_START_SIZE, read_at(old_file, places[index] - BLOCK_START_SIZE, BLOCK_START_SIZE + sizes[index]))
-        statement = prepare_query!(store, QUERY_MOVE_CODE, "UPDATE code SET place = ? WHERE answer = ? AND machine = ?")
+        statement = prepare_shared_query!(store, QUERY_MOVE_CODE, "UPDATE code SET place = ? WHERE answer = ? AND machine = ?")
         bind_number!(statement, 1, place)
         bind_number!(statement, 2, answers[index])
         bind_number!(statement, 3, machines[index])
@@ -389,7 +389,7 @@ function write_code_file!(store::Store)
 end
 
 function set_code_file_number!(store::Store, number::Int)
-    statement = prepare_query!(store, QUERY_SET_CODE_FILE, "UPDATE code_file SET number = ?")
+    statement = prepare_shared_query!(store, QUERY_SET_CODE_FILE, "UPDATE code_file SET number = ?")
     bind_number!(statement, 1, number)
     run_statement!(statement)
 end
@@ -428,7 +428,7 @@ end
 
 # Delete the results that answer no test of a branch, and the runs that have no result then.
 function collect_results!(store::Store, work::KeptWork)
-    statement = prepare_query!(store, QUERY_ALL_RESULTS, "SELECT run, codes FROM results")
+    statement = prepare_shared_query!(store, QUERY_ALL_RESULTS, "SELECT run, codes FROM results")
     runs = Int[]
     lists = Vector{Int}[]
     while next_row!(statement)
@@ -437,7 +437,7 @@ function collect_results!(store::Store, work::KeptWork)
     end
     for index in 1:length(runs)
         if !is_kept_result(work, runs[index], lists[index])
-            statement = prepare_query!(store, QUERY_DELETE_RESULT, "DELETE FROM results WHERE run = ? AND codes = ?")
+            statement = prepare_shared_query!(store, QUERY_DELETE_RESULT, "DELETE FROM results WHERE run = ? AND codes = ?")
             bind_number!(statement, 1, runs[index])
             bind_numbers!(statement, 2, lists[index])
             run_statement!(statement)

@@ -123,7 +123,7 @@ typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
     int64_t seed;                       // the number with which `objectid` starts for the type; for a struct that can change 1 when it can not change in Julia, and else 0
-    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`
+    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll` and `Type`
     int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
                                         // for a tuple with names also the type number of `Symbol`, whether only the run
                                         // knows the type of a part, and a `Text` with the names
@@ -672,8 +672,8 @@ typedef struct {
     int64_t (*compute_open_hash)(char **table, char *value, int64_t seed, const int64_t *types);
     void *last_empty_entries[5];
     // A tuple such as `(steps..., step)` uses this one. It makes a tuple in the place of an open type from `count` values of open types. A value whose place in
-    // `are_lists` has a 1 gives its elements, and each other value is one part.
-    char *(*collect_tuple)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists);
+    // `are_lists` has a 1 gives its elements, and each other value is one part. `types` is that of the operations.
+    char *(*collect_tuple)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types);
     // A call that no method takes uses this one. It gives the function that the code calls in place of a method, with the values of the call. This function
     // throws the `MethodError`. `kind` says what the number `first` is, and `count` is the count of the values, or -1 minus it when a value has a wrong type.
     char *(*refuse_call)(char **table, int64_t kind, int64_t first, int64_t count, int64_t called);

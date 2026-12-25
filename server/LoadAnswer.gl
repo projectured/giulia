@@ -494,7 +494,7 @@ function load_commit_in_copy!(load::GitLoad, commit::GitCommit)
         end_process(0)
     end
     # The copy wrote after the start of the transaction that this request reads in.
-    run_commands!(store.database, "COMMIT; BEGIN")
+    take_newest_state!(store)
     return read_load_state!(load, make_text(words))
 end
 

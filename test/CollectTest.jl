@@ -1,9 +1,6 @@
 using Giulia: run_query!
 
-load_helpers("Example", "GitBranchUse", "InstanceUse", "NamedProgram", "NewServerUse", "ServerUse", "StoreUse", "SystemComparison")
-
-# The numbers of the signals that stop a process and let it go on.
-const STOP_SIGNAL, CONTINUE_SIGNAL = 19, 18
+load_helpers("CollectUse", "Example", "GitBranchUse", "InstanceUse", "NamedProgram", "NewServerUse", "ServerUse", "StoreUse", "SystemComparison")
 
 count_rows(store, table) = @lock store.lock only(only(run_query!(store.database, "SELECT COUNT(*) FROM $table")))
 
@@ -17,41 +14,8 @@ function replace_old_code(send)
     @test first(send("test", "other")) == 0
 end
 
-has_open_store(process) = any(name -> endswith(try readlink("/proc/$(process.id)/fd/$name") catch; "" end, "store.sqlite"), try readdir("/proc/$(process.id)/fd") catch; String[] end)
-
 write_one(value) = "function get_one()\n    return $value\nend"
 write_functions(value) = write_one(value) * "\n\nfunction use_one()\n    return get_one() + 1\nend\n\nfunction test_one()\n    return use_one() == 2\nend"
-
-"""
-Send a command, and call `action` after the request read the store and before it writes. The request waits for this test, which writes. Then it stands still until the
-end of `action`. Return the text of its answer.
-"""
-function act_before_write(action, folder, arguments...; options...)
-    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
-    foreach(command -> run_query!(database, command), ("PRAGMA busy_timeout = 60000", "BEGIN IMMEDIATE"))
-    answer = @async send_command(folder, arguments...; options...)
-    sleep(0.3)
-    # The server and a request that waits for its copy have the store open too, and they are older.
-    server = only(process.id for process in list_process_tree(getpid()) if process.depth == 1 && endswith(rstrip(process.command), " start $folder"))
-    writer = last(filter(has_open_store, list_process_tree(server))).id
-    ccall(:kill, Cint, (Cint, Cint), writer, STOP_SIGNAL)
-    run_query!(database, "COMMIT"), Giulia.close_database!(database)
-    try
-        action()
-    finally
-        ccall(:kill, Cint, (Cint, Cint), writer, CONTINUE_SIGNAL)
-    end
-    return last(fetch(answer))
-end
-
-"The same with a `collect`, which deletes a program. `action` runs before the `collect`."
-function collect_before_write(folder, arguments...; action = () -> nothing, options...)
-    return act_before_write(folder, arguments...; options...) do
-        action()
-        code, answer = send_command(folder, "collect")
-        @test code == 0 && !contains(answer, "{\"deleted\": {\"programs\": 0,")
-    end
-end
 
 "Call a function while this process has a shared lock of a folder, as a request has it."
 function with_shared_lock(action, folder)
@@ -352,6 +316,58 @@ end
                 @test isempty(find_block_faults(folder)) && filesize(get_code_path(folder)) > size + 1001
                 send("stop", "c")
                 @test find_unused_code() === nothing && isempty(find_block_faults(folder)) && filesize(get_code_path(folder)) < size + 1001
+            end
+        end
+    end
+
+    # No code of the program names these types as values, so a `collect` deletes the rows of their descriptions, and the next request makes the blocks again.
+    @testset "a type that an instance holds as a value stays the same type after a collect" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                set_program(change; small = "struct Small") = ask_json(send, "set", "main"; input = """
+                    abstract type Item end
+                    $small
+                        size::Int
+                    end
+                    struct Box{T}
+                        value::T
+                    end
+                    mutable struct Cell
+                        cell_type::Type
+                    end
+                    function open_it(value)::Any
+                        return value
+                    end
+                    function has_type(cell::Cell, value)::Bool
+                        return typeof(value) === cell.cell_type
+                    end
+                    function get_change()
+                        return $change
+                    end""")
+                set_program(1)
+                @test ask_json(send, "start", "main", "a")["code"] == 0
+                @test ask_json(send, "evaluate", "a", "kind = open_it(Small); kinds = Any[Small, Box{Int}, Tuple{Int,Int}]; value = open_it(Small(1)); cell = Cell(Box{Int})")["outcome"] == "passed"
+                questions = ["kind === Small", "kind == Small", "kinds[2] === Box{Int}", "kinds[3] === Tuple{Int,Int}", "typeof(value) === Small", "typeof(value) === kind",
+                             "value isa Small", "cell.cell_type === Box{Int}", "has_type(cell, open_it(Box(3)))", "kinds == Any[Small, Box{Int}, Tuple{Int,Int}]"]
+                find_wrong(name) = [question for question in questions if get(ask_json(send, "evaluate", name, question), "value", "none") != "true"]
+                collect_unused() = ask_json(send, "collect")["unused_code"]["bytes"]
+                @test find_wrong("a") == []
+                for _ in 1:2
+                    @test collect_unused() > 0 && find_wrong("a") == []
+                end
+                # A copy has the values and the descriptions of its instance, and an update brings other code beside them.
+                @test ask_json(send, "copy-instance", "a", "b")["code"] == 0 && collect_unused() > 0
+                set_program(2)
+                @test ask_json(send, "update", "a")["code"] == 0 && collect_unused() > 0
+                @test find_wrong("a") == [] && find_wrong("b") == []
+                # An update that is refused changes no description. Another supertype gives a new one, and then the old supertype gives the first one again.
+                set_program(2; small = "struct Small\n    weight::Int")
+                @test ask_json(send, "update", "a")["update"] == "refused" && collect_unused() > 0 && find_wrong("a") == []
+                for small in ("struct Small <: Item", "struct Small")
+                    set_program(2; small)
+                    @test ask_json(send, "update", "a")["code"] == 0 && find_wrong("a") == [] && collect_unused() > 0 && find_wrong("a") == []
+                end
+                @test find_wrong("b") == [] && isempty(find_block_faults(folder))
             end
         end
     end

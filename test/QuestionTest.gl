@@ -1237,7 +1237,7 @@ function make_value_throw_cases()::Vector{ThrowCase}
         make_value_case("read_open_filled(value)", "value.size === 1", "FieldError", STEP_THROW),
         make_value_case("read_by_name(slot::Slot, name::Symbol)", "getfield(slot, name) === 1", "FieldError, UndefRefError", STEP_THROW),
         make_value_case("read_box_by_name(box::Box, name::Symbol)", "getfield(box, name) === 1", "FieldError", STEP_THROW),
-        make_value_case("is_number(value)", "typeof(value) === Int", "ErrorException", STEP_THROW),
+        make_value_case("is_number(value)", "typeof(value) === Int", "", 0),
         make_value_case("is_box(kind::Kind)", "typeof(kind) === Box", "", 0),
         make_value_case("select(kind::Kind)", "describe(kind)", "Any", STEP_CALL),
         make_value_case("read_twice(values::Vector{Int}, i::Int)", "div(read(values, i), i)", "BoundsError, DivideError", STEP_CALL),

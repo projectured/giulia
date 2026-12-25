@@ -248,6 +248,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `SmallMergeUse.jl` | what the answer of a small merge says, as a test expects it |
 | `EditCost.jl` | a program whose calls select their method, edits of it, and the names of the functions that each edit checks and compiles and of the tests that it runs, read from the store of the server in the language |
 | `CommandCount.jl` | the instructions, the processor time and the largest memory of a command, and the cost of a round of a program of the measure |
+| `CollectUse.jl` | a `collect`, or another action, between the reads of a request and its write |
 | `InstanceUse.jl` | the answers of the server in the language as values of JSON |
 | `CloneUse.jl` | a clone of this commit as a person makes it, with a seed, and the start of its server in rounds |
 | `JuliaComparison.jl`, `JuliaReader.jl`, `StockJulia.jl` | the same program in stock Julia; the same text with the parser of Julia; the functions of the language that stock Julia does not have |
@@ -457,9 +458,10 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `conditions` | 7 edits of a program with conditions, declarations and sets of restrictions in the server in the language. A run that checks each word of each set, of a method and of its function, gives each test the same outcome, so no method that the compiler accepted breaks its set. At each safety level each test gives the outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both. About one edit in seven changes a declaration `no_outside_effect`, `same_result`, `outside_effect`, `reads_only`, `writes`, `throws_nothing`, `throws`, `makes_nothing` or `makes`, or adds a call that reaches a C function, a print, one that changes a field of its argument or the memory of the run, or one that throws or catches an exception. Each exception that ends a test is in the list of the types that can leave this test | the conditions, the declarations of a method and their checks at level 2, the exceptions that can leave a method, the safety levels, the merge of the parts of a method |
 | `again` | 50 edits as in `conditions`, where an edit that gives more than two tests no end goes back as in `agents`, and edits that add, change and delete methods of functions that are values, such as `measure`, `show` and `print`, and methods for the types of tuples: `test --again` gives each test its kept outcome and names no change. After some kept outcomes in the store became wrong, it names exactly these tests, and the right outcome takes the place of the wrong one | the kept results of tests, `test --again` |
 
-The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), a process can use 6,000 MB (`--memory`), and a process ends
+The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), a process can use 7,000 MB (`--memory`), and a process ends
 after at most 5 rounds. The exit code is 1 when a round found a difference, or did not end. When a
-process ends in a round, this round has a fault, and another process does the rounds after it.
+process ends in a round, this round has a fault, and another process does the rounds after it. A kind that uses the server builds it one time before its rounds, in a process of its own, and the line
+`the server:` has the time of this build. The build needs almost 4 GB, also when no function changed, so such a kind needs a job with 5 GB.
 
 A random edit can miss what the kind compares: an edit that breaks the start function gives no file, so `builds` compares nothing there. So the
 table of the kinds in [run-comparisons.jl](../../test/run-comparisons.jl) can name a count and its least mean for a round, and the comparison does not pass with a smaller mean.
@@ -468,8 +470,8 @@ The last line of a comparison has its memory: the most memory of a process, the 
 the system ended. The system ends a process when the memory is full, and the command then runs it again, at most two times. So a number over 0 there says that the kind
 needs fewer processes at the same time, also when no round has a fault. A runner of GitHub has 16 GB for up to 4 processes.
 
-`conditions` and `again` need a job with 8 GB, also with `--processes 1`: a test that fills the memory has 4 GB before the run process stops it. One process used 3,978 MB, and the job 4.1 GB. In a job with
-4 GB the system ends the process at each try. `questions`, `reports`, `harmless` and `instances` need 4.6 to 6.5 GB for one process (`MEMORY_OF_KINDS` in [run-comparisons.jl](../../test/run-comparisons.jl)).
+Two rounds of `conditions` used 1,343 MB in a process, so a job with 5 GB is enough for a few rounds. But a random edit can make a test that fills the memory, and such a test has 4 GB before the run process
+stops it. So many rounds of `conditions` or `again` need a job with 8 GB, also with `--processes 1`. `questions`, `reports`, `harmless` and `instances` need 4.6 to 6.5 GB for one process (`MEMORY_OF_KINDS` in [run-comparisons.jl](../../test/run-comparisons.jl)).
 
 ## The comparison with stock Julia by commands
 
@@ -481,6 +483,7 @@ julia --project=comparison comparison/compare.jl                         # each 
 julia --project=comparison comparison/compare.jl language 1 --seed 1007  # one round of one kind
 julia --project=comparison comparison/compare.jl --time 2400             # each kind for its part of 2,400 s, with at least one round
 julia --project=comparison comparison/compare.jl reader --time 300 --processes 3  # in three processes, each one with a server and seeds of its own; only the first one runs the chosen programs
+julia --project=comparison comparison/compare.jl reader --land --processes 3  # the rounds of a land, which are the same ones in each run
 julia --project=comparison comparison/compare.jl julia-tests             # the tests of Julia: 7 to 9 minutes with 2 cores, and 3 GB
 julia --project=comparison comparison/compare.jl julia-tests --only core:3153  # one check of core.jl, with its program and the answer of Giulia
 ```
@@ -507,12 +510,17 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
 - **What a round of `language` checks beside the results:** each method that makes no value declares it, and each other one declares its bytes when the compiler knows them, so a run ends when a method made
   more. The machine code of each method takes memory only where this fact says so. Stock Julia checks after each call of a method that the result and the objects of the arguments hold only what the
   summary says, that nothing else refers to a fresh result, and that no more calls wait inside the call than its depth. A call that stops for two methods without a winner where Julia finds one
-  counts as a `no_winner`, and one that needs an operation that only Julia has as `limited`. Both are no difference.
+  counts as a `no_winner`, and one that needs an operation that only Julia has as `limited`. Both are no difference. An instance also stops a call that needs a type which the code of its run does not name,
+  because its program can change. This stop counts as `limited` too, and the call then runs in an executable, which makes the type. A difference there counts.
 - **The checks of the memory:** each process of Giulia in the comparison, also the server, runs with [the settings of the tests](../package/runtime/memory.md#the-settings-of-the-tests).
 - **The definitions of other folders:** it takes the random programs and the rules of the comparisons out of the files of `test/` by their names ([Definition.jl](../../comparison/Definition.jl)), and the checks of the conditions in stock Julia from
   `src/ConditionChecks.jl`. When a branch deletes one of these definitions or gives it another name, `NamesTest` fails and says
   which name is missing.
 - **A difference:** the output has the program and both results, and a line `repeat:` with the command that repeats the round. The exit code is 1. A job of [the night](#the-run-of-each-night) runs all kinds.
+- **What a land tests:** the chosen programs, and a fixed number of rounds with the same seeds each time (`--land`, the field `land` in [compare.jl](../../comparison/compare.jl)). So an entry of the queue does not
+  fail for an old fault that only another seed shows. The last line of a process has the number of its rounds. On a slow machine, no round starts after 600 s. The job then passes, and a warning on the page
+  of the run says which seeds did not run.
+- **What a land does not test:** new seeds. Only [the night](#the-run-of-each-night) looks for them, with other seeds each time and three processes for 40 minutes for each kind. It opens an issue for a difference.
 - **The tests of Julia:** `julia-tests` measures how much of the language of Julia Giulia has. It runs alone and only by its name, and no job of GitHub runs it. Stock Julia cuts each check out of its
   test file with the definitions that it needs, and runs it and its opposite. A check counts when stock Julia passes it, and it is about the language and not about the implementation of Julia. Giulia
   then gets the same text. The folder `build/julia-tests` has the results: `report.md` with the two numbers, the checks of each file, and the reasons why Giulia refuses a check with the plan that changes
