@@ -44,7 +44,7 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits:
-[429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` can use 462 G instructions. `KeptAnswerTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
+[429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` can use 490 G instructions, because it compiles the whole compiler and server and grows with them. `KeptAnswerTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
 `/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
 adds little. A process that still uses the memory of its parent, because its own program did not start yet, adds nothing. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
 its limit, the answer says which test ran and in which lines. When the memory of the machine is
@@ -59,7 +59,7 @@ memory limit. The command finds these files by the names in `load_helpers`: each
 
 ## The limit of a test file
 
-An agent runs the files that its change reaches, and waits for the longest one. So each file has a limit of 429 G instructions in user mode, and `CloneTest` has 462 G. A file near its limit needs about 40 s when it runs alone. The limit
+An agent runs the files that its change reaches, and waits for the longest one. So each file has a limit of 429 G instructions in user mode, and `CloneTest` has 490 G. A file near its limit needs about 40 s when it runs alone. The limit
 counts instructions, because their count does not change with the work of other processes on the machine, and the clock does. `INSTRUCTION_LIMIT` and `INSTRUCTIONS_OF_FILES` in
 [TestFiles.jl](../../test/TestFiles.jl) have the numbers.
 
@@ -72,7 +72,7 @@ command of the file. The line of each file ends with its share of the limit, and
 
 ```
 LanguageTest         2,411 checks        27.3 s   60 % of the limit
-CloneTest           over the limit of 462 G instructions  41.0 s  104 % of the limit
+CloneTest           over the limit of 490 G instructions  43.0 s  104 % of the limit
 1 of 2 files did not pass, 2,420 checks, 41.9 s, 738 G instructions
 ```
 
