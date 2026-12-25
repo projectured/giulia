@@ -2932,6 +2932,9 @@ stops shows the names of the program. The form of the names and the seed of the 
 
 - **The name of a block `methods f(T)`** is the text of the names that the block holds: the call and each method that can fit, with a line end
   between two. `make_methods_names` of [SelectionCode.gl](../../compiler/SelectionCode.gl) makes it from the same list as the block.
+- **The block `methods refused f(T)`** is for a call for which a made tree throws a `MethodError`, as for a keyword that the method does not
+  have, or for a list whose values fit no method. No run selects from it, so it has only the names of the call. The program then
+  needs no code of a method that would fit, which can be a code without a result type, or a code that nothing else reaches.
 - **Which run processes get them:** those that print for the person itself. These are the run of a program, an executable, and the seed of the
   server. They get the name of each block that their code reaches, after the names of the types, as the program shows it. The server shows
   the output of an instance, of a run of tests and of a traced run with `show_names`, so these get no name of a block: the block has the same

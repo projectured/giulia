@@ -1082,12 +1082,18 @@ JSON editor need these forms: `make_output_path_cells` and `_with_path_cells`. T
   - **Fault 150:** `Crate{String}(items...)` called the constructor `Crate{Int}(items...)`, which gave a value of a wrong type. The search of the methods for a count took the constructors of all types in braces. Now `list_named_methods`
     gives each search only the constructors of the called type.
   - **A call `C(items...)` with `::Type{C}` ended the run process with a signal,** because the compiler asked whether `C` is a type before it knew the type of the value. Now it asks for the type first.
-  - **Five limits stay, each one with its message.**
+  - **Faults 151 and 152:** the server gave "the machine code of draw(String; size::Int): the machine code has no function" for `draw([1, 2]...; size = 7)`, where another method of `draw` has no keyword `size`, and a similar
+    fault for a constructor `Crate{T}(items...; more::T = 1)`. Each such call has a way that throws a `MethodError`, and the block of this error listed the methods that fit the call. The compiler made no code for these
+    methods, because no run selects from this block. Two places made the list with different rules. Now `list_block_methods` is the one list of the methods of a block. The block of a call that only throws is
+    `methods refused f(T)`, and its list is empty. The alternative, a result type for each listed method, was rejected: it compiles code that no run can reach.
+  - **Six limits stay. The first five have a message.**
     1. The language does not know that Julia prefers `Frame{Int,String}(items...)` to the constructor that the struct `Frame{A,B}` makes for two values.
     2. A constructor with a type parameter takes no list whose count only the run knows, as each other method with one.
     3. `hasmethod(Box{Int}, Tuple{Int})` is refused by the reader, because `hasmethod` takes only the name of a function.
     4. `Crate{T}(items...)` and `C(items...)` end the run in a code whose types only the run knows. The JSON editor has no such call for a type of its own.
     5. `T(items...)` with a type of the language, such as `Int`, takes no list whose count only the run knows.
+    6. An edit can remove a method of default values whose name a call `f(items...; size = 7)` has, when the method does not have the keyword. The server in Giulia then does not name the caller of `f` beside the removed method.
+       The server in Julia does. The search takes the made methods from the program after the edit, which does not have the removed method.
 - [x] **The check of a declaration in stock Julia did not know an argument `lists::Vector{Int}...`.** `declares`, `requires` and the check of the kept objects in the comparison `language` need the name and the type of each argument. Now
   `ConditionChecks.jl` gives them, and `ListArgumentTest` breaks a declaration of such a method in the language and in stock Julia.
 - [x] **The comparisons `compiler`, `language`, `library`, `printer` and `reader` stopped at their start on GitHub,** because each one loads a part of the helpers, and the new forms of a call with a list were not in this part.

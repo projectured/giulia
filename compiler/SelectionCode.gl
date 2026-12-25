@@ -1031,8 +1031,7 @@ end
 # The names of the block of the slot `methods f(T)`, as the block holds them. A run process that prints for the person itself keeps them beside its
 # table, with the names that the program shows, for the text of a selection that stops.
 function make_methods_names(program::Program, slot::Int)
-    call = get_inner_slot(program.names, slot)
-    return join_selection_names(program.names, call, find_possible_methods(program, call))
+    return join_selection_names(program.names, get_block_call(program.names, slot), list_block_methods(program, slot))
 end
 
 # The types whose numbers the run process compares with the type of a value at one place of a method: the members of the type that the method accepts. There is none
@@ -1125,13 +1124,14 @@ function append_bit_rows!(words::Vector{String}, rows::Vector{Vector{Bool}})
 end
 
 # The block of `methods f(T)` or of `has f(T)`, which the run process reads when the table of selections has no row for the types of the
-# open values. A `hasmethod` calls no method, so its block needs no result type. The same is true for a call that no method takes, whose block has the names of the call.
+# open values. A `hasmethod` calls no method, so its block needs no result type. The same is true for a call that no method takes and for `methods refused f(T)`, whose block has the names
+# of the call.
 function compute_methods_block(program::Program, slot::Int)
     names = program.names
-    call = get_inner_slot(names, slot)
+    call = get_block_call(names, slot)
     is_question = has_slot_start(names, slot, HAS_SLOT_START)
     start = OPEN_SLOT_START
-    methods = find_possible_methods(program, call)
+    methods = list_block_methods(program, slot)
     if !is_question && length(methods) > 0
         result = find_known_result_type(program, make_selection_slot(names, SELECT_SLOT_START, call))
         if result == 0
@@ -1140,12 +1140,16 @@ function compute_methods_block(program::Program, slot::Int)
             start = BOXED_SLOT_START
         end
     end
-    types = list_key_types(program, call)
+    types = get_selecting_types(names, call)
+    has_key = !is_refused_block(names, slot) && has_type_key(program, call)
+    if has_key
+        types = list_key_types(program, call)
+    end
     place_count = length(types)
     checker = make_slot_checker(program, slot)
     count = length(methods)
     takes_types = selects_by_types(program, methods)
-    has_forms = needs_forms(program, methods) || has_type_key(program, call)
+    has_forms = needs_forms(program, methods) || has_key
     if !is_question && find_call_operation(program, call) != 0
         count = count + LANGUAGE_MARK
     end
@@ -1155,7 +1159,7 @@ function compute_methods_block(program::Program, slot::Int)
     if count_called_values(names, call) > 0
         count = count + CALLED_MARK
     end
-    if has_type_key(program, call)
+    if has_key
         count = count + MADE_MARK
     end
     if !is_question && can_map_named_tuple(program, call)

@@ -1357,7 +1357,7 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
             tuple = write_converted!(writer, write_value!(writer, list), list.type, NAME_ANY)
             note_node!(writer, node)
             can_map = 0
-            if has_map_name(writer.checker.program, get_inner_slot(writer.checker.program.names, writer.checker.called_slots[node.children[1].target]))
+            if has_map_name(writer.checker.program, get_block_call(writer.checker.program.names, writer.checker.called_slots[node.children[1].target]))
                 can_map = 1
             end
             write_refused_call!(writer, REFUSED_LIST, block, add_value!(writer, ["ptrtoint ptr ", tuple, " to i64"]), can_map, String[])
@@ -1408,7 +1408,7 @@ function write_refused_call!(writer::LlvmWriter, kind::Int, first::String, calle
 end
 
 # Whether a value in a made tree is the exception of a call that no method fits. Its children are the values of the call before the `;`. The machine makes it, with the
-# names of the block `methods f(T)`.
+# names of the block `methods refused f(T)`.
 function is_missing_method(checker::FunctionChecker, node::Node)
     return node.kind == NODE_CALL && node.target != 0 && has_slot_start(checker.program.names, checker.called_slots[node.target], METHODS_SLOT_START)
 end

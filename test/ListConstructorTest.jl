@@ -236,3 +236,43 @@ const LIST_CONSTRUCTOR_ERRORS = [
     @test find_body_errors("make_of_list(Vector{Int}, [x])", LIST_CONSTRUCTORS) == [] && contains(only(find_stops(LIST_CONSTRUCTORS, ["make_of_list(Vector{Int}, [1])"])),
                                                                                                "a call of Vector{Int} as a value is not in the language yet")
 end
+
+# The type of a keyword has the type parameter, so the code for each type tests the default value too. Each struct has four fields, so no call below fits the constructor of the struct itself.
+const KEYWORD_CONSTRUCTORS = """
+    struct Bin{T}
+        value::T
+        count::Int
+        third::Int
+        fourth::Int
+    end
+    function Bin{T}(items...; more::T = 1) where {T}
+        return Bin(more, length(items) + 10, 0, 0)
+    end
+    struct Case{T}
+        value::T
+        count::Int
+        third::Int
+        fourth::Int
+    end
+    function Case{T}(items::T...; key::T = 1) where {T<:Number}
+        return Case(key, length(items) + 10, 0, 0)
+    end
+    struct Pack{T}
+        value::T
+        count::Int
+        third::Int
+        fourth::Int
+    end
+    function Pack{T}(first, second = 2, third = 3; list::Vector{T} = T[]) where {T}
+        return Pack(first, length(list) + 10, 0, 0)
+    end
+    """
+
+@testset "a keyword of a constructor has the type parameter in its type" begin
+    # A method of default values of `Pack{T}` with a keyword and a value of an open type is not in the language yet.
+    calls = ["$name{Int}($values$keywords).count" for (name, keyword, given, all_values) in (("Bin", "more", "2", ("1", "hide(1)", "hide(1), hide(\"s\")", "1, 2, 3", "hide(1), 2, 3", "(1, 2)...")),
+                 ("Case", "key", "2", ("1", "hide(1)", "hide(1), hide(\"s\")", "1, 2, 3", "hide(1), 2, 3", "(1, 2)...")), ("Pack", "list", "[4]", ("1", "1, 2", "1, 2, 3", "(1, 2)...")))
+             for values in all_values for keywords in ("", "; $keyword = $given", "; $keyword = hide($given)", "; $keyword = hide(\"s\")", "; hide((other = 2,))...")]
+    more_calls = ["Pack{Int}(hide(1)).count", "Pack{Int}(hide(1), hide(\"s\")).count", "Pack{Int}(hide(1), 2, 3; list = hide([4])).count", "Bin{String}(hide(1)).count", "Bin{Float64}(hide(1)).count"]
+    @test find_call_differences(CONSTRUCTORS_START * KEYWORD_CONSTRUCTORS, show_calls([calls; more_calls])) == []
+end

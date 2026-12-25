@@ -623,6 +623,34 @@ const BOXED_SLOT_START = "boxed "
 const HAS_SLOT_START = "has "
 const CALLED_SLOT_START = "called "
 
+# The block `methods refused f(T)` of a call for which a made tree throws a `MethodError`. It has only the names of the call. No run selects from it, so it has no method of `f`,
+# and the program needs no code of a method that would fit.
+const REFUSED_SLOT_START = "refused "
+
+function make_refused_block(names::TextTable, call::Int)
+    return make_selection_slot(names, METHODS_SLOT_START, make_selection_slot(names, REFUSED_SLOT_START, call))
+end
+
+function is_refused_block(names::TextTable, block::Int)
+    return has_slot_start(names, block, METHODS_SLOT_START) && has_slot_start(names, get_inner_slot(names, block), REFUSED_SLOT_START)
+end
+
+# The call of a block `methods f(T)`, `methods refused f(T)` or `has f(T)`.
+function get_block_call(names::TextTable, block::Int)
+    if is_refused_block(names, block)
+        return get_inner_slot(names, get_inner_slot(names, block))
+    end
+    return get_inner_slot(names, block)
+end
+
+# The methods from which a run selects with a block.
+function list_block_methods(program::Program, block::Int)
+    if is_refused_block(program.names, block)
+        return Int[]
+    end
+    return find_possible_methods(program, get_block_call(program.names, block))
+end
+
 # The block of the codes that the use of a property such as `item.size` can run, beside the block `methods getproperty(Item, Symbol)` (`OpenProperty.gl`).
 const PROPERTIES_SLOT_START = "properties "
 
@@ -683,7 +711,7 @@ end
 function is_selection_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
-        starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) ||
+        starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) || starts_with(text, REFUSED_SLOT_START) ||
         starts_with(text, PROPERTIES_SLOT_START) || starts_with(text, FIELD_SLOT_START) || starts_with(text, FORMS_SLOT_START) || starts_with(text, ENDED_SLOT_START) || is_type_list_slot(names, slot) || text == CALL_NAMES_SLOT
 end
 

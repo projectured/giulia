@@ -360,7 +360,7 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     for type in parts.types
         push!(open_types, NAME_ANY)
     end
-    block = make_selection_slot(names, METHODS_SLOT_START, copy_keywords(names, opened, get_slot!(names, name, open_types)))
+    block = make_refused_block(names, copy_keywords(names, opened, get_slot!(names, name, open_types)))
     push!(statements, make_throw(make_node(NODE_CALL, block, [make_node(NODE_SPLAT, 0, [make_tuple_name(names)])])))
     return make_function_tree(get_number!(names, SPREAD_NAME), make_spread_arguments(names, call, tuple_type), statements)
 end
