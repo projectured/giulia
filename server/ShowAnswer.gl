@@ -209,18 +209,40 @@ function list_made_callers(made::MadeCallers, names::TextTable, slot::Int)
     return callers
 end
 
+# The slots that the calls with values of open types can call. A search for callers asks for the same call once for each function that can not run, and no definition changes
+# during the search. So it computes the slots of each call only once.
+mutable struct SelectedSlots
+    places::NumberMap                        # the place of a call in `slots`, or 0
+    slots::Vector{Vector{Int}}
+end
+
+function make_selected_slots()
+    return SelectedSlots(make_number_map(), Vector{Int}[])
+end
+
+# What a search for the callers of many slots keeps while no definition changes.
+struct CallerSearch
+    bound::BoundProgram
+    made::MadeCallers
+    selected::SelectedSlots
+end
+
+function make_caller_search(bound::BoundProgram)
+    return CallerSearch(bound, make_made_callers(), make_selected_slots())
+end
+
 # The slots of the functions that can reach the method in a slot when they run: each caller, each function that calls `select f(T)` for a call
 # that the method can fit, because the block `methods f(T)` behind the call holds the entries of the method, and each function that has `f` as a
 # value. The made slots between them have no questions that lead back to the function. A method of the call of a struct is also behind the description of the
 # struct, which each function has that puts a value of the struct into the place of an open type.
-function list_reaching_callers(bound::BoundProgram, made::MadeCallers, slot::Int)
-    program = bound.program
-    callers = list_callers(bound, slot)
+function list_reaching_callers!(search::CallerSearch, slot::Int)
+    program = search.bound.program
+    callers = list_callers(search.bound, slot)
     if count_called_values(program.names, slot) > 0
-        if !made.is_known
-            find_made_callers!(made, bound)
+        if !search.made.is_known
+            find_made_callers!(search.made, search.bound)
         end
-        for caller in list_made_callers(made, program.names, slot)
+        for caller in list_made_callers(search.made, program.names, slot)
             add_number!(callers, caller)
         end
     end
@@ -229,12 +251,12 @@ function list_reaching_callers(bound::BoundProgram, made::MadeCallers, slot::Int
         # A call that can select the tree of a comparison read the methods of the comparison, as each other call of it.
         called_slot = get_inner_slot(program.names, slot)
     end
-    value_slots = list_value_slots(program, slot)
+    value_slots = list_value_slots!(search.selected, program, slot)
     for read in list_call_questions!(program, called_slot)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
             if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && !has_number(callers, question.name) &&
-               is_program_function(program.names, question.name) && is_selecting(program, question.answer, slot, value_slots)
+               is_program_function(program.names, question.name) && is_selecting!(search.selected, program, question.answer, slot, value_slots)
                 push!(callers, question.name)
             end
         end
@@ -244,7 +266,7 @@ end
 
 # The slots of the types of the functions whose call as a value can reach the function in a slot. Such a call has values of open types. So it reaches no tree of `==` for two
 # exact types, such as the one for two weak references, which calls `isequal`, and of the codes of a method only those that the selection can call.
-function list_value_slots(program::Program, slot::Int)
+function list_value_slots!(selected::SelectedSlots, program::Program, slot::Int)
     names = program.names
     called_slot = slot
     is_language = has_slot_start(names, slot, LANGUAGE_SLOT_START)
@@ -258,7 +280,7 @@ function list_value_slots(program::Program, slot::Int)
         for type in get_slot_types(names, get_positional_slot(names, called_slot))
             push!(types, NAME_ANY)
         end
-        if !can_select(program, get_slot!(names, name, types), slot)
+        if !can_select!(selected, program, get_slot!(names, name, types), slot)
             return value_slots
         end
     end
@@ -279,39 +301,56 @@ end
 
 # Whether a function calls `select f(T)` for a call that can call the method in a slot, or has a function as a value that reaches the method. `value_slots` has the slots of
 # these values.
-function is_selecting(program::Program, answer::Int, slot::Int, value_slots::Vector{Int})
+function is_selecting!(selected::SelectedSlots, program::Program, answer::Int, slot::Int, value_slots::Vector{Int})
     text = get_answer_text!(program, answer)
     if text == ""
         return false
     end
     names = program.names
     for called in read_reached_slots(program, text)
-        if has_number(value_slots, called) || has_slot_start(names, called, SELECT_SLOT_START) && can_select(program, get_inner_slot(names, called), slot)
+        if has_number(value_slots, called) || has_slot_start(names, called, SELECT_SLOT_START) && can_select!(selected, program, get_inner_slot(names, called), slot)
             return true
         end
     end
     return false
 end
 
-# Whether a call with values of open types can call the function in a slot: a method that can fit it, the general code of one, the tree of the language for a comparison or a `hash`, or what
-# these call.
+# Whether a call with values of open types can call the function in a slot.
+function can_select!(selected::SelectedSlots, program::Program, call::Int, slot::Int)
+    place = find_value(selected.places, call)
+    if place == 0
+        push!(selected.slots, list_selected_slots(program, call))
+        place = length(selected.slots)
+        set_value!(selected.places, call, place)
+    end
+    return has_number(selected.slots[place], slot)
+end
+
+# The slots that a call with values of open types can call: each method that can fit it or the general code of the method, the codes of the own methods for the name of a property, the
+# tree of the language for a comparison or a `hash`, and what these call. A slot can be there more than once.
 # `isequal(a, b)` calls `a == b`. The tree of `==`, `isequal` and `hash` calls the same function for the elements of an array or of a tuple. No question asks for the body of the
 # tree of `==`, so the calls are named here.
-function can_select(program::Program, call::Int, slot::Int)::Bool
-    if !is_method_code(program.names, slot) && has_number(find_possible_methods(program, call), slot) || has_number(find_possible_codes(program, call), slot)
-        return true
-    end
+function list_selected_slots(program::Program, call::Int)::Vector{Int}
     names = program.names
+    slots = find_possible_codes(program, call)
+    for method in find_possible_methods(program, call)
+        if !is_method_code(names, method)
+            push!(slots, method)
+        end
+    end
     equality = find_called_equality(program, call)
-    if equality != 0 && can_select(program, get_inner_slot(names, equality), slot)
-        return true
+    if equality != 0
+        add_numbers!(slots, list_selected_slots(program, get_inner_slot(names, equality)))
     end
     tree = find_open_tree(program, call)
-    if tree == 0 || tree == slot
-        return tree != 0
+    if tree != 0
+        push!(slots, tree)
+        element_call = get_inner_slot(names, tree)
+        if element_call != call
+            add_numbers!(slots, list_selected_slots(program, element_call))
+        end
     end
-    element_call = get_inner_slot(names, tree)
-    return element_call != call && can_select(program, element_call, slot)
+    return slots
 end
 
 # A definition with an error, or one that needs such a definition.
@@ -453,12 +492,12 @@ function find_obstacles(bound::BoundProgram, faults::Vector{Fault})
             set_value!(obstacles.error_slots, fault.slot, find_error_slot(bound, fault.slot))
         end
     end
-    made = make_made_callers()
+    search = make_caller_search(bound)
     for index in compute_text_order(names)
         error_slot = find_value(obstacles.error_slots, obstacles.slots[index])
         waiting = [obstacles.slots[index]]
         while length(waiting) > 0
-            for caller in list_reaching_callers(bound, made, pop!(waiting))
+            for caller in list_reaching_callers!(search, pop!(waiting))
                 if find_value(obstacles.error_slots, caller) == 0
                     set_value!(obstacles.error_slots, caller, error_slot)
                     push!(obstacles.slots, caller)
