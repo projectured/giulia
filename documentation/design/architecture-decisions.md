@@ -5291,3 +5291,29 @@ A `build` wrote such an executable and said that all is good. A test failed for 
 - **Not here:** a `collect` that changes no row of a program that stays. Then the memory of a program can read each later state, and the checks of a write and of a copy can go. It is a change of `collect` and of the lines.
 - **What it costs:** 0.19 ms for a request that makes or finds machine code, to open the second connection and prepare its statements, with a store of 112 MB. It was measured with the C library alone, on 2026-12-25.
 - **Shown by:** [CollectBesideRunTest.jl](../../test/CollectBesideRunTest.jl), which stops a request before its write until a `collect` ended.
+
+## 233. A call with a list is the call with its values
+
+**Built** on 2026-12-25 for [step 3 of the plan of the values](../../plan/pending/the-language-gets-the-values-of-julia.md#how-part-5-is-built)
+([Selection.gl](../../compiler/Selection.gl), [TypeMatch.gl](../../compiler/TypeMatch.gl), [ListCall.gl](../../compiler/ListCall.gl)). **The owner** approved the design of the two forms on 2026-12-22, and on 2026-12-25 the order of
+the work. The points about the made slots and about the order of the methods are proposals. [language.md](../package/compiler/language.md#a-method-with-any-number-of-values-and-the-elements-of-a-list) has the rules for a program.
+
+- **The body of `count_cells(title, cells::Cell...)` is compiled one time.** It gets the values as one tuple of the type `Tuple{Vararg{Cell}}`, so no number of values and no list of types makes a code of its own.
+- **A call with a known number of values goes to a made slot,** `rest count_cells(String, Vararg{Cell,2})`. Its tree makes the tuple and calls the body. The selection, `hasmethod`, a keyword and a call of a value take it as they
+  take the slot for a default value.
+- **A call with a list goes to a made slot too,** `spread count_cells(Tuple{String,Vararg{Cell}}; width::Int)`. Its tree gets the tuple of all values and has the calls with the parts. When the compiler knows the count, there is one
+  such call. Else the tree tests the count, and then the tuple with `isa` for each method with `...`. So a call with a list follows each rule of a call with values, and no rule stands two times.
+- **A long list leaves nothing in the process.** `isa` of a tuple writes no row, so 10,000 lists with other types cost no memory. Only a list that is not longer than the fixed arguments of the methods selects as a
+  call with values of open types does.
+- **The order of two methods compares their whole signatures.** A method with `...` accepts fewer types than another one when it does so for each number of values. When neither does, the rule `tuple_morespecific` of Julia decides, as for
+  `f(::Box...)` and `f(::Any)`, but only where no union and no type parameter decides. Else the call ends with the message for two methods.
+- **A function with `...` as a value** has the entry `called f(Vararg{Any})` for each count that has no entry of its own. The run process gives it the address of the values, and it calls `spread f(Tuple)`.
+- **An array with a list,** `Cell[cell, row...]`, uses the walk of `(cell, row...)` over the values in the run process (`collect_list`). It counts the elements, takes the memory one time, and puts each element there as the type of the
+  array needs it.
+- **A list that fits two methods where none wins ends the run,** and it is no error of the call. `draw(::Shape...)` and `draw(::String...)` share only the empty list, so an error would refuse each `draw(items...)`.
+- **Rejected:** a block and a selection in the run process for a list. It needs a second form of the rows, of the texts of errors and of the record of a test.
+- **Rejected:** a code for each list of types, as Julia makes up to a limit. A call with lists of random types then compiles without an end.
+- **Cost:** a call with a list whose count only the run knows makes a tuple of all values and one of the rest, and tests the count and the types. With three values it needs about 510 ns. The same call with written values needs 41 ns, and
+  the call with the list needs 33 ns in Julia, which compiles a code for the types of the list. The number of the methods of the function changes little. The walk over the list for one tuple needs about 130 ns of this.
+- **Shown by:** [ListArgumentTest.jl](../../test/ListArgumentTest.jl) and [ListArrayTest.jl](../../test/ListArrayTest.jl), which compare each rule with stock Julia, the random comparison `list-arguments`, and the random
+  programs of the language.

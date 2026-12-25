@@ -45,7 +45,7 @@ jobs:
           times=' builds 735 questions 495 proof 420 memory 370 instances 355 executables 320 prints 260 reports 240 harmless 230
             conditions 225 again 215 merges 215 kills 185 collect 180 binder 165 programs 165 exchange 140 git-merges 140 servers 140
             agents 130 forms 130 histories 130 queries 130 small-merges 130 tasks 130 store 120 operations 115 texts 115 type-parameters 115 field-renames 110 loads 110
-            git-moves 95 scopes 95 program-merges 65 structs 60 repeats 50 numbers 40 queues 25 files 20 '
+            git-moves 95 scopes 95 program-merges 65 structs 60 list-arguments 60 repeats 50 numbers 40 queues 25 files 20 '
           times=$(tr -s '\n ' ' ' <<< "$times")
           share_kinds() {
             random_kinds=

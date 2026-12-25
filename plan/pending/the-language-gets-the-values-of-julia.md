@@ -1305,7 +1305,20 @@ The steps of part 5:
   give what stock Julia gives. The entry has the name `called f(Vararg{Any})`. The run process gives it the address of the values, and it calls `spread f(Tuple)`.
 - [x] **5, step 4b:** a list in an array, `[header, rows...]` and `T[a, xs...]`. Done on 2026-12-25. The run process has one more function, `collect_list`, which uses the walk of `collect_tuple`. 107 arrays give what stock Julia gives, with one
   limit: a `Vector{Float64}` in a `Vector{Int}[rows...]` ends the run, because an array does not convert yet. An array whose elements have two types that are no numbers ends the run too, because the language does not have the common type of Julia.
-- [ ] **5, step 5:** the random programs of the comparisons get both forms. The measure with 2, 10 and 50 methods, the documents, and decision 233.
+- [x] **5, step 5:** the random programs of the comparisons get both forms. The measure with 2, 10 and 50 methods, the documents, and decision 233. Done on 2026-12-25. The new comparison `list-arguments` made 2,905 calls in 10 rounds, and each
+  one gives what stock Julia gives. In 52 more calls the compiler does not know the winner and says so, and 793 more use a call that the language does not have yet. A call with a list whose number of parts only the run knows needs these times, as
+  the best of many calls with three values:
+
+  | The call | Giulia | Julia |
+  | --- | ---: | ---: |
+  | with written values | 41 ns | |
+  | with a list, 2 methods | 490 ns | 34 ns |
+  | with a list, 10 methods | 641 ns | 110 ns |
+  | with a list, 50 methods | 527 ns | 116 ns |
+  | only the tuple `(items...,)` | 129 ns | 82 ns |
+
+  Julia compiles a code for the types of each list, and Giulia has one code for all lists. The first form walked over the list four times and needed 170 ns for the tuple, and two walks are enough. A code for the types that a call often gets can be a later
+  step, when the editor shows that these calls cost much time.
 
 #### How part 6 is built
 
