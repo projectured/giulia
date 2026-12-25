@@ -326,7 +326,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, and a random fault that throws in one of two runs gives
   a report that names the changed function or one that calls it, 100 of 100 times.
   *Needs* step 2 of the plan of the calls.
-- [ ] **Step 4: weak references, scoped values and dictionaries.** Sections 6, 8 and 9. **Started on 2026-12-22; part 1 of 5 is done.** [Section 18](#18-the-design-of-step-4) has its design and its parts.
+- [ ] **Step 4: weak references, scoped values and dictionaries.** Sections 6, 8 and 9. **Started on 2026-12-22; parts 1 to 4 of 5 are done.** Part 5 comes after the JSON editor. [Section 18](#18-the-design-of-step-4) has its design and its parts.
   *Done when* 10,000 random series of edits of a dictionary give the result of Julia with the same order, and an edit of the first value of a scoped value repeats only
   the tests that read it.
   *Needs* steps 3 and 4 of the plan of the calls for its parts 2 to 4.
@@ -1483,7 +1483,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **A program that runs, an instance and an executable** need no rule of their own. A program takes an edit of a first value and of its type between two steps.
     - **A fact of a method:** the array or the struct of a scoped value can also be an argument of the method, and the compiler does not know whether it is. So the fact "reads only" of a method that changes such a
       value is unknown, and a method can still declare it.
-- [ ] **Part 3: `iterate`, `Pair`, `hash` and `isequal`.** *Done when* each rule of "Loops, pairs and `hash`" has a test, and equal values have equal hashes for 10,000 random pairs of values. *Needs* part 3 of
+- [x] **Part 3: `iterate`, `Pair`, `hash` and `isequal`.** *Done when* each rule of "Loops, pairs and `hash`" has a test, and equal values have equal hashes for 10,000 random pairs of values. *Needs* part 3 of
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), the plain tuples, which are part 6.1 of step 2 of [plan A](the-language-gets-the-values-of-julia.md), and the own methods of
   `==`, which are step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
   - [x] **`hash` and `isequal`,** built on 2026-12-24 as [decision 190](../../documentation/design/architecture-decisions.md#190-hash-and-isequal-are-functions-of-the-language-and-a-struct-with-its-own-equality-has-no-hash)
@@ -1552,7 +1552,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **A pair in a value of an open type** gives its two parts in `a, b = value` and in a loop, so the run process knows the form of a pair.
     - **A question about a type parameter that is a union** stopped the exact code, and the general code answered `false`. Both answer `false` now. The print of a `Pair{Int,Union{Nothing,Int}}` needed it.
     - **What a program with pairs still needs:** `isless` of two texts and of two tuples, and a pair in a place with another type of pairs, such as `Pair{String,Any}["a" => 1]`.
-- [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** Two parts since 2026-12-24: part 4.1 is [`IdSet` alone](#idset-comes-first), and part 4.2 is the rest.
+- [x] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** Two parts since 2026-12-24: part 4.1 is [`IdSet` alone](#idset-comes-first), and part 4.2 is the rest.
   - [x] **Part 4.1: `IdSet`.** *Done when* 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` give the result of the `IdSet` of stock Julia, with exact and with open keys, over at least three growths, and with a search of
     the memory at each place; two different keys with the same hash are both found, and one of them alone does not stand for the other; `_remove_repeated_dependencies!` of the editor gives the result of Julia for lists with more than 32 dependencies; a `push!` or an `in` needs at most the time of Julia with exact keys, and at most 2.5 times this time with keys of an open type; and a program without a set has the
     same machine code as before. *Needs* part 3 of [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and the own methods of `in` on `main`. It does not need `Pair`, `hash` or `iterate`.
@@ -1580,10 +1580,10 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **The names of the helpers are names of the program,** such as `make_empty_places` and `KeyIndex`, as in each other group of the library. A program with an own struct `KeyIndex` gets an error at the edit.
     - **Two different keys with one hash:** among the whole numbers from 1 to 200,000 there are 6 pairs, and the test has four of them.
     - **What the editor needs next:** outside of the cells, `IdSet{T}(items)` stands at 7 places of its sources, in three of them with a generator. A search of the session of the converter found this. It is a part of part 4.2.
-  - [ ] **Part 4.2: `Dict`, `IdDict`, `Set` and the rest of `IdSet`,** built on 2026-12-25 on the branch `dictionaries` as [decision 224](../../documentation/design/architecture-decisions.md#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key)
-    says. **Open before the land:** measure 8 on a quiet machine, and the land of the smaller executables, which answer the question about [the size of a program](#the-size-of-a-program-that-makes-no-dictionary). What the work decided and found, all proposals of the assistant:
+  - [x] **Part 4.2: `Dict`, `IdDict`, `Set` and the rest of `IdSet`,** built on 2026-12-25 on the branch `dictionaries` as [decision 224](../../documentation/design/architecture-decisions.md#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key)
+    says. It lands together with step 2 of the smaller executables, which answers the question about [the size of a program](#the-size-of-a-program-that-makes-no-dictionary). What the work decided and found, all proposals of the assistant:
     - **10,080 random series of edits, also in loops,** give the results of a model with the same order in stock Julia, with exact code and with general code. The model is written for the test, because the `Dict` of Julia has another order.
-    - **Measure 8 holds in a first run** beside other work, with [dictionary.jl](../../probe/dictionary.jl): look up 13.8 ns against 12.2 ns of Julia, 1.13 times; delete and put 39.5 ns against 26.9 ns, 1.47 times; memory 289 kB against 273 kB, 1.06 times. The first form
+    - **Measure 8 holds in a first run** beside other work, with [dictionary.jl](../../probe/dictionary.jl): look up 13.8 ns against 12.2 ns of Julia, 1.13 times; delete and put 39.5 ns against 26.9 ns, 1.47 times; memory 289 kB against 273 kB, 1.06 times. Three runs of the last code, also beside other work (a load of 17 to 20 on 32 threads), gave 1.10 to 1.13, 1.46 to 1.48 and at most 1.06; the limits are 1.2, 2 and 1.5. The first form
       needed 21 ns for a look up. Three changes brought it down: the hash of a text mixes 16 bytes in a step and not 1 (2 to 4 ns), a place holds a part of the hash, so a search does not read the list of the hashes (3 ns), and `dictionary[key]` calls the search directly (1.5 ns).
       The hash is a part of the compiler and of the run process, so each program that uses the hash of a text gets it.
     - **The first form of the new hash was wrong,** and a test found it: the length of a text and its first letter changed the same low bits, so `"10"` and `"101"` had one hash. The length is now a product. No two of about 600,000 texts have one hash.
