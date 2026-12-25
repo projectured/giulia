@@ -367,7 +367,9 @@ const NEW_NAME_NOTE = "the two runs differ, and no changed function did it; a na
     # without a value.
     @testset "an edit takes away a type whose values a program prints inside other values, in both servers" begin
         types = ["Vector{Item}", "Vector{Vector{Item}}", "Vector{Tuple{Item,Int}}", "Vector{Union{Nothing,Item}}", "Tuple{Item,Int}", "@NamedTuple{first::Item}", "Union{Int,Item}",
-                 "Union{Int,Vector{Item}}", "Holder{Item}", "Vector{Holder{Item}}", "Outer", "Vector{Outer}", "Late", "Vector{Late}", "Item"]
+                 "Union{Int,Vector{Item}}", "Holder{Item}", "Vector{Holder{Item}}", "Outer", "Vector{Outer}", "Late", "Vector{Late}", "Item",
+                 "Vector{Union{Nothing,Tuple{Item,Int}}}", "Vector{Union{Nothing,@NamedTuple{first::Item}}}", "Vector{Union{Nothing,Tuple{Tuple{Item},Int}}}",
+                 "Vector{Union{Nothing,Holder{Tuple{Item,Int}}}}", "Vector{Union{Nothing,Part}}"]
         uses = ["string(value)", "repr(value)", "string(value, 1)"]
         definition = "struct Item\n    size::Int\nend"
         text = """
@@ -377,6 +379,9 @@ const NEW_NAME_NOTE = "the two runs differ, and no changed function did it; a na
             end
             struct Outer
                 item::Item
+            end
+            struct Part
+                part::Tuple{Item,Int}
             end
             mutable struct Late
                 count::Int
@@ -394,9 +399,11 @@ const NEW_NAME_NOTE = "the two runs differ, and no changed function did it; a na
             """ * join("function show_$(place)_$number(value::$type)\n    return $use\nend\n" for (place, type) in enumerate(types) for (number, use) in enumerate(uses))
         with_both_servers() do ask
             @test contains(ask("set"; input = text), "\"errors\": []")
-            answer = ask("set"; input = "struct Item\n    size::MissingType\nend")
-            @test contains(answer, "there is no type MissingType") && contains(answer, "\"test\": \"test_text()\", \"error_in\": \"get_text()\"")
-            @test contains(ask("set"; input = definition), "\"errors\": []") && contains(ask("test"), "\"passed\": 1")
+            for type in ("MissingType", "Tuple{MissingType,Int}")
+                answer = ask("set"; input = "struct Item\n    size::$type\nend")
+                @test contains(answer, "there is no type MissingType") && contains(answer, "\"test\": \"test_text()\", \"error_in\": \"get_text()\"")
+                @test contains(ask("set"; input = definition), "\"errors\": []") && contains(ask("test"), "\"passed\": 1")
+            end
             answer = ask("delete", "Item", "--all")
             @test contains(answer, " was deleted") && contains(answer, "\"test\": \"test_text()\", \"error_in\": \"get_text()\"")
         end

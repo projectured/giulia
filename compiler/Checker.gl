@@ -1451,6 +1451,9 @@ function has_no_address(checker::FunctionChecker, type::Int, outer_types::Vector
         return false
     elseif is_plain_or_address(names, type)
         return true
+    elseif is_tuple_type(names, type)
+        # A part can be a type that the program does not have. Then the tuple has no layout, and the search ends at the part.
+        types = get_part_types(names, type)
     else
         # A field can name a type that the program does not have. Then its struct has an error.
         if comes_back(names, type, outer_types) || !is_layout_known(checker.program, type)
