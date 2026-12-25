@@ -62,7 +62,7 @@ static int64_t made_name_bytes;         // the size of the names of all made typ
 static int64_t *known_types, known_room, known_count;
 
 // Why the run makes no type, or NULL for a run whose program never changes.
-static const char *made_type_refusal = "a type that no text of the program names, in a run whose program can change,";
+static const char *made_type_refusal = "a type that no code of this run names, in a run whose program can change,";
 void allow_made_types(void) { made_type_refusal = NULL; }
 void refuse_made_types(const char *reason) { made_type_refusal = reason; }
 static bool is_program_fixed(void) { return !made_type_refusal; }

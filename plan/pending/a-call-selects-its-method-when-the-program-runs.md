@@ -3141,7 +3141,7 @@ a type is not kept, and it runs again at each request.
 
 **Each kind of run says what it can not do,** checked on 2026-12-24. The points are decisions of the assistant:
 
-| The run | A type that no text of the program names |
+| The run | A type that no code of the run names |
 |---|---|
 | a test, a call, a profile, an executable | the run makes it, because the program never changes in this process |
 | a request of an instance, a program of `giulia run` | the run ends with "not in the language yet"; a request changes no variable, and a program keeps its last state |
