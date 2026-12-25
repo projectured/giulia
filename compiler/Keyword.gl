@@ -156,7 +156,8 @@ end
 
 # The definition whose text a slot with keywords, an exact code, a method of default values or the code of a closure is made from, or 0 for each other slot. The check
 # of the definition covers each default value and the body, but not the call at the end of a method of default values, which can select another method. A slot
-# behind a call with open values has made code and belongs to no single method, also when it has keywords.
+# behind a call with open values has made code and belongs to no single method, also when it has keywords. The slot of a call with a list, such as
+# `spread draw(Tuple{String}; size::Int)`, belongs to no method either, because its code selects one.
 function find_made_method(program::Program, slot::Int)::Int
     names = program.names
     if is_closure_slot(names, slot)
@@ -166,7 +167,8 @@ function find_made_method(program::Program, slot::Int)::Int
             return made
         end
         return method
-    elseif has_made_code(names, slot) || !has_keyword_part(names, slot) && !is_counted_method(names, slot) && !is_exact_slot(names, slot)
+    elseif has_made_code(names, slot) || has_slot_start(names, slot, SPREAD_SLOT_START) ||
+           !has_keyword_part(names, slot) && !is_counted_method(names, slot) && !is_exact_slot(names, slot)
         return 0
     end
     return find_keyword_method(program, get_general_slot(names, get_positional_slot(names, slot)))

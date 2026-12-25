@@ -1180,6 +1180,7 @@ end
   error that names both methods.
 - **A list is what `(items...,)` takes:** a tuple, a tuple with names, an array, a text, a character or a number. All values come from left to right, and then the code reads the lists.
 - **When the compiler knows the count of each list,** the call is the call with the values, with the same errors. Else the call selects its method when the program runs, and a call that no method takes throws a `MethodError`.
+  A function that the program does not have is an error of the edit in both cases.
 - **A function with `...` can be a value,** and each call of the value can have another number of values.
 - **An array with a list takes each element as an array without one does.** `Cell[cell, row...]` changes each value into a `Cell`, or throws the `MethodError` of Julia. Without a written type, the elements give the type: `[1, row...]` is a
   `Vector{Int}` for a `row::Vector{Int}`. When a list can be empty and no other element is there, the array has the open type `Vector`, because `[row...]` is `Any[]` for an empty list, as in Julia. A run that meets elements of two

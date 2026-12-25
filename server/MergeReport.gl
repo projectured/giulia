@@ -118,7 +118,8 @@ end
 
 # The methods that the definition in a slot calls. A call that leaves out an argument or that names a keyword goes to a slot that is made from the definition
 # of the called method. A call that selects its method when the program runs goes to a slot that calls each method that it can select. A call such as `a != b`
-# goes to a slot of the language that calls the method of `==`. A function of the language as a value, as in `apply(length, x)`, can call each of its methods.
+# goes to a slot of the language that calls the method of `==`, and a call with a list goes to a slot that calls the methods for its values. A function of the
+# language as a value, as in `apply(length, x)`, can call each of its methods.
 function list_called_methods(bound::BoundProgram, slot::Int)
     program = bound.program
     methods = make_distinct_numbers()
@@ -135,7 +136,8 @@ function list_called_methods(bound::BoundProgram, slot::Int)
                 for index in load_members!(bound, get_thing!(bound, function_name))
                     add_number!(methods, index)
                 end
-            elseif method == slot || has_made_code(program.names, called) || has_slot_start(program.names, called, LANGUAGE_SLOT_START)
+            elseif method == slot || has_made_code(program.names, called) || has_slot_start(program.names, called, LANGUAGE_SLOT_START) ||
+                   has_slot_start(program.names, called, SPREAD_SLOT_START)
                 add_number!(slots, called)
             else
                 if method == 0

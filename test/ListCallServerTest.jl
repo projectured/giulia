@@ -1,0 +1,68 @@
+# Calls with a list, `f(items...)` and `draw(text; options...)`, in the store: the programs that a server takes, the errors of an edit, and the edits of a function that such a call
+# uses. A program from a text without a store does not reach the code that finds the uses and the errors of an edit. Both servers give the same answers.
+
+load_helpers("NamedProgram", "NewServerUse", "ServerUse")
+
+const LIST_PROGRAM = """
+    function pair(first, second)
+        return first * 10 + second
+    end
+
+    function draw(text::String; size::Int = 12)
+        return string(text, size)
+    end
+    """
+
+"The answer of an edit that gives the branch `main` this program and one text more."
+set_program(ask, text) = ask("set", "main.gl", "--whole", "--all"; input = LIST_PROGRAM * "\n" * text)
+
+# Each program has one test, which passes.
+const VALUE_CALLS = [
+    "function call(f, items::Tuple{Int,Int})\n    return f(items...)\nend\n\nfunction test_call()\n    return call(pair, (1, 2)) == 12\nend\n",
+    "function call(f)\n    return f((1, 2)...)\nend\n\nfunction test_call()\n    return call(pair) == 12\nend\n",
+    "function test_call()\n    add = (a, b) -> a * 10 + b\n    return add((1, 2)...) == 12\nend\n",
+    "function call(items::Vector{Int}, options::NamedTuple)\n    return string(pair(items...), draw(\"a\"; options...))\nend\n\nfunction test_call()\n    return call([1, 2], (size = 3,)) == \"12a3\"\nend\n"]
+
+# The method `show_it` with a wrong call, and the message of the edit.
+const WRONG_CALLS = [
+    "draw(\"a\"; (width = 5,)...)" => "draw(String) has no keyword width",
+    "draw(\"a\"; (size = \"b\",)...)" => "the keyword size of draw(String) needs Int, the call gives String",
+    "draw(1; options...)" => "there is no draw(Int); draw exists as draw(String)",
+    "pair((1,)...)" => "there is no pair(Int); pair exists as pair(Any, Any)",
+    "(a -> a)(items...)" => "the call of a value with a list whose count only the run knows is not in the language yet",
+    "no_such(items...)" => "there is no function or struct no_such",
+    "no_such(1, items...)" => "there is no function or struct no_such",
+    "no_such((1, 2)...)" => "there is no function or struct no_such",
+    "no_such(items...; width = 1)" => "there is no function or struct no_such",
+    "no_such(1; options...)" => "there is no function or struct no_such",
+    "no_such(; (width = 1,)...)" => "there is no function or struct no_such",
+    "no_such(items...; options...)" => "there is no function or struct no_such"]
+
+"The slots and the messages of the errors in an answer."
+read_errors(answer) = [String(match[1]) => replace(match[2], "\\\"" => "\"") for match in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"line\": \d+, \"message\": \"((?:[^\"\\]|\\.)*)\"", answer)]
+
+@testset "calls with a list in the store" begin
+    with_both_servers() do ask
+        @testset "a call of a value with a list" begin
+            for text in VALUE_CALLS
+                answer = set_program(ask, text)
+                @test read_errors(answer) == [] && contains(answer, "\"passed\": 1")
+            end
+        end
+
+        @testset "an error of a call with a list has its message" begin
+            for (call, message) in WRONG_CALLS
+                answer = set_program(ask, "function show_it(items::Vector{Int}, options::NamedTuple)\n    return $call\nend\n")
+                @test (call, read_errors(answer)) == (call, ["show_it(Vector{Int}, NamedTuple)" => message])
+            end
+            answer = set_program(ask, "function count_down(number::Int; options...)\n    if number == 0\n        return 0\n    end\n    return count_down(number - 1; options...)\nend\n")
+            @test first.(read_errors(answer)) == ["count_down(Int)"] && contains(answer, "written result type")
+        end
+
+        @testset "an edit deletes the function of a call with a list" begin
+            answer = set_program(ask, "function show_it(items::Vector{Int}, options::NamedTuple)\n    return string(pair(items...), draw(\"a\"; options...))\nend\n")
+            @test read_errors(answer) == []
+            @test read_errors(ask("delete", "pair(Any, Any)", "--all")) == ["show_it(Vector{Int}, NamedTuple)" => "pair has no method"]
+        end
+    end
+end

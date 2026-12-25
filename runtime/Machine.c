@@ -2450,22 +2450,25 @@ static char *take_refused_selection(char **table, int64_t methods_slot, int64_t 
     return take_refused_call(table, count - has_called, has_called);
 }
 
-// The same for a call with the parts of a tuple, whose text of Julia names the type of each part.
-static RARE char *refuse_list(char **table, int64_t methods_slot, const Tuple *tuple) {
+// Throws the `MethodError` of a call with the parts of a tuple, whose text of Julia names the type of each part. The parts are the values of the exception.
+_Noreturn static RARE void refuse_list(char **table, int64_t methods_slot, const Tuple *tuple) {
     bool has_called = ((const int64_t *)table[methods_slot])[0] & CALLED_MARK;
     write_selection_reason(table, methods_slot, NULL, 0, -1, -1);
     start_method_text("no method matching ");
     add_name_mark(-methods_slot, NAME_FUNCTION);
     add_method_text(&method_text, "(");
     TuplePart part = {.tuple = tuple};
+    const char *values[tuple->count + 1];
+    int64_t count = 0;
     while (find_next_part(table, &part)) {
         if (has_called && part.index == 1) continue;
         if (part.is_address) add_value_argument(table, *(const char *const *)part.value);
         else add_argument_type(part.type);
+        values[count++] = make_part_value(table, &part);
     }
     add_name_mark(-methods_slot, NAME_KEYWORDS);
     add_method_text(&method_text, ")");
-    return take_refused_call(table, 0, false);
+    refuse_values(table, 0, count, values);
 }
 
 // Calls the entry for each other count of values (`called f(Vararg{Any})`). The code of the call calls this function in place of the entry, so the values of the
@@ -2509,7 +2512,7 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
         write_selection_reason(table, first, NULL, 0, -1, -1);
         return take_refused_selection(table, first, count);
     }
-    if (kind == REFUSED_LIST) return refuse_list(table, first, (const Tuple *)called);
+    if (kind == REFUSED_LIST) refuse_list(table, first, (const Tuple *)called);
     char *thrower = take_refused_call(table, count, kind == REFUSED_VALUE);
     if (kind == REFUSED_CONVERSION) refused_call.type = called;
     return thrower;

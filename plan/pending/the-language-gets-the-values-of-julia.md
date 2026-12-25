@@ -1057,6 +1057,12 @@ JSON editor need these forms: `make_output_path_cells` and `_with_path_cells`. T
   value belong to section 20 of [a-field-is-found-by-its-name.md](a-field-is-found-by-its-name.md).
 
 - [x] **6.4, step 1:** the three forms with their tests beside stock Julia, the programs in an executable, and the documents. 20 near test files pass.
+- [x] **Three faults of parts 5 and 6 that only a server shows** (found by the adversarial session on 2026-12-25). The tests of the compiler take a program from a text without a store, so they did not reach this code.
+  `ListCallServerTest` has a test for each one, in both servers.
+  - **Fault 135:** the call of a value with a list has no name, and the code that lists the uses of a definition asked for the braces of this name.
+  - **Fault 136:** the slot `spread draw(Tuple{String}; size::Int)` has keywords, so the server took it as the code of one method. It belongs to no method.
+  - **Fault 137:** `no_such(items...)` had no error when only the run knows the count. The checker now asks for a method of the function before it makes the code of the call.
+  - The `MethodError` of a call with a list now has the values in `args`, and a small merge with `--with-used` brings only the methods that a call with a list can select.
 - [ ] **6.4, step 2:** the near test files, the seed and the measures.
   A server saved the library with the two methods `haskey`, so `giulia load` takes the commit. The merge with the branch `own-lists` needs a new save, because both branches give new numbers.
 

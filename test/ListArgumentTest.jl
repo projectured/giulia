@@ -407,6 +407,30 @@ const LIST_METHODS = """
         add_items(log, items...)
         return log
     end
+    # The values of a call that no method takes.
+    function take_one(a::Int)
+        return a
+    end
+    function list_refused(items...)
+        try
+            return take_one(items...)
+        catch exception
+            if exception isa MethodError
+                return exception.args
+            end
+        end
+        return "another exception"
+    end
+    function list_refused_by(adder::Adder, items...)
+        try
+            return adder(items...)
+        catch exception
+            if exception isa MethodError
+                return exception.args
+            end
+        end
+        return "another exception"
+    end
     function make_numbers(count::Int)
         numbers = Int[]
         for number in 1:count
@@ -427,6 +451,8 @@ const LIST_CALLS = [
     "call_none(choose)", "call_none(pair)", "call_two(choose, 1, 'a')", "call_two(fill_three, 1, 2)", "call_seven(choose, 1, 2.5, 'a', \"b\", nothing, true, [1])", "call_seven(fill_three, 1, 2, 3, 4, 5, 6, 7)",
     "call_seven(pair, 1, 2, 3, 4, 5, 6, 7)", "call_seven(Adder(4), 1, 2, 3, 4, 5, 6, 7)", "call_seven(Adder(4), 1, 2, 3, 4, 5, 6, 'c')", "call_seven(hide(choose), 1, 2, 3, 4, 5, 6, 7)",
     "list_cells(Row([4, 5]))", "iterate(Row([4, 5]), 2)", "iterate(Row([4, 5]), 3)", "count_all(1, 'a', \"b\", 2.5)", "list_items(5, 6)", "list_items()",
+    "list_refused(1)", "list_refused()", "list_refused(\"a\")", "list_refused(1, 2)", "list_refused(1, \"a\", 'b', nothing, [2.5], (3, \"c\"))", "list_refused_by(Adder(1), 2, 3)",
+    "list_refused_by(Adder(1), 2, \"a\", 4)",
     "list_items(1, 'a')", "length(pass_three(make_numbers(1000)...)[3])", "pass_three(pass_three(1, 2, 3)...)"]
 
 @testset "a call with a list whose count only the run knows" begin
@@ -435,10 +461,17 @@ end
 
 const LIST_ERRORS = [
     "return string(make_numbers(x)...)" => "the call of `string` with a list whose count only the run knows is not in the language yet",
+    "return no_such(make_numbers(x)...)" => "there is no function or struct no_such",
+    "return no_such(x, make_numbers(x)...; width = 1)" => "there is no function or struct no_such",
+    "return no_such((1, 2)...)" => "there is no function or struct no_such",
     "return (a -> a)(make_numbers(x)...)" => "the call of a value with a list whose count only the run knows is not in the language yet"]
 
 @testset "the errors of a call with a list whose count only the run knows" begin
     @test [body => found for (body, expected) in LIST_ERRORS for found in [find_body_errors(body, LIST_METHODS)] if found != [expected]] == []
+    # The own check of a method with type parameters finds a missing function too.
+    @test find_added_errors("function f(items::Vector{T}) where {T}\n    return no_such(items...)\nend\n") == ["there is no function or struct no_such"]
+    # A struct with an error blocks the call, and has the only message.
+    @test find_added_errors("struct Wrong\n    item::NoSuch\nend\nfunction f(items::Vector{Int})\n    return Wrong(items...)\nend\n") == ["there is no type NoSuch"]
 end
 
 # Methods that share some lists and where none wins. The run ends only for such a list, and Julia throws a `MethodError` there or has a winner by a rule that the language does not have.

@@ -45,7 +45,7 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
         values.children = copy_nodes(values.children, 2, length(values.children))
     end
     types = find_argument_types!(checker, node)
-    if has_number(types, 0)
+    if has_number(types, 0) && !checker.has_unknown_types || !check_listed_name!(checker, node) || has_number(types, 0)
         return 0
     end
     parts = read_tuple_parts(names, types[1])
@@ -76,6 +76,21 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     end
     slot = add_call_keywords(program, node, get_slot!(names, name, [make_tuple_type(names, parts.types)]), types)
     return find_method_result_type!(checker, node, make_selection_slot(names, SPREAD_SLOT_START, slot))
+end
+
+# Whether a call with a list calls a value, a function of the language or a function with a method. When the program has no function with the name, no count of the list makes the call right, so
+# the call is an error, also when only the run knows the count.
+function check_listed_name!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    if node.name == 0 || is_language_name(node.name) || names_unknown_type(names, node.name) || length(list_methods(program, node.name)) > 0
+        return true
+    elseif stands_for_type(program, node.name) && is_wrong_type(program, node.name)
+        set_obstacle!(checker, node.name, node)
+    else
+        add_missing_function!(checker, node, get_slot!(names, node.name, [make_repeated_part(names, NAME_ANY)]))
+    end
+    return false
 end
 
 # The type of a tuple with names without the closures of its parts.
