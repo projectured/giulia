@@ -947,7 +947,11 @@ static int64_t find_refused_part(char **table, const MadeType *type) {
 static int64_t find_shortened_braces(char **table, const MadeType *type) {
     const FormTypes *parts = type->kind == VALUE_ARRAY ? &type->fields : &type->parts;
     int64_t found = 0;
-    for (int64_t index = 0; !found && index < parts->count; index++) found = find_shortened_union(table, parts->items[index].type);
+    for (int64_t index = 0; !found && index < parts->count; index++) {
+        int64_t part = parts->items[index].type;
+        // The number of dimensions of an `AbstractArray` is no type.
+        if (!is_part_value(part)) found = find_shortened_union(table, part);
+    }
     return found;
 }
 
