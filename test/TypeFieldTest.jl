@@ -310,6 +310,10 @@ const WRONG_TYPE_USES = [
     "function f()\n    return fieldtype(Slip, :kind)\nend" => "the field kind of Slip has the type Type, and the type Type as a value$NOT_A_VALUE_YET",
     "function f()::Type{Int}\n    return Int\nend" => "the type Type{Int}$NOT_A_VALUE_YET",
     "struct Other\n    kinds::Vector{Type{Int}}\nend" => "the type Type{Int}$NOT_A_VALUE_YET",
+    # The refused type of a test gives `x` no type, so the use of a field behind the test has no error of its own.
+    "struct Other\n    a::Int\nend\nfunction f(x)\n    if x isa Type{Other}\n        return x.a\n    end\n    return 2\nend" => "the type Type{Other}$NOT_A_VALUE_YET",
+    "struct Other\n    a::Int\nend\nfunction f(x)\n    if !(x isa Type{Other}) || x.a == 1\n        return 1\n    end\n    x.a = 3\n    return 2\nend" => "the type Type{Other}$NOT_A_VALUE_YET",
+    "struct Other\n    a::Int\nend\nfunction f(x)\n    if x isa Vector{Type{Other}}\n        return x[1].a\n    end\n    return 2\nend" => "the type Type{Other}$NOT_A_VALUE_YET",
     "function f()\n    return Slip(3)\nend" => "field kind needs Type, the value gives Int",
     "struct Other <: Type\nend" => "Type is no abstract type, so it can not be a supertype",
     "function f()\n    return Type(1)\nend" => "`Type(1)`: this is not in the language",
