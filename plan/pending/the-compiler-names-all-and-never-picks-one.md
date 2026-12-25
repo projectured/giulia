@@ -117,6 +117,11 @@ otherwise Any".
 
 - **Rejected:** always `Any` when the types differ. The checker then finds fewer errors, and more calls need a selection in the run.
 
+**E. The text of a union has `Nothing` first, and then the other types in the order of their names,** in a run and in each answer (fault 85, point 3 of section 3.4). The owner, 2026-12-25: "yes, Nothing first,
+then the order of the names".
+
+- **Rejected:** the order of stock Julia. A run must then know the fields of each type when it writes a text. The difference stays in the list of `language.md`.
+
 All other choices are proposals of the assistant. The owner approved the proposals 1 to 6 with the plan on 2026-12-22.
 
 | | Proposal | Rejected |
@@ -204,8 +209,8 @@ giulia show main show_area
 
 ### 3.4 Five reasons that the rule does not fit
 
-At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here, and the owner decides. The proposals are those of the assistant. The points 1 and
-2 are decided (decisions C and D of section 2), and the points 3 to 5 are open.
+At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here, and the owner decides. The proposals are those of the assistant. The points 1 to
+3 are decided (decisions C, D and E of section 2), and the points 4 and 5 are open.
 
 **1. The type that a type parameter gets (fault 89).** This is the worst one, because the run itself gives another value. Two computers can get different results from one program. A kept result of a
 test is then not the one that another store would get, and [GAR-RESULT-OF-JULIA](../../documentation/rule/architecture-invariants.md#gar-result-of-julia) does not hold.
@@ -290,9 +295,9 @@ members, one order of six is the right one.
 texts, and these texts have the long numbers. The names of the language have no number, so `Union{Int,String}` is right. The same order shows in a value that `show` or `print` writes, in the name of a method
 in an error text of a run, and in each answer of the server.
 
-- *Proposal:* the promise of `language.md` holds. The run and the server put the members in the order of the names when they make a text. A program that prints a union can then still differ from
+- **Decided (E):** the promise of `language.md` holds. The run and the server put the members in the order of the names when they make a text. A program that prints a union can then still differ from
   Julia, as the document says. `subtypes(T)` already works so: the run puts the types in the order of their names of now, and the record of the test has the names, so a test runs again after a rename.
-- *Other way:* the order of Julia. It is `Nothing` and the other types without fields, then the types whose values hold no pointer, and then the others. Each group has the order of the names. The
+- *Rejected:* the order of Julia. It is `Nothing` and the other types without fields, then the types whose values hold no pointer, and then the others. Each group has the order of the names. The
   comparisons with Julia then need no exception for unions: today `sort_unions` of [LanguageRun.jl](../../test/LanguageRun.jl) hides the order in the comparisons of the language, of the
   executables and of the instances. It needs more work, because a run must know the group of each type. Stock Julia writes `Union{Nothing, Empty, Small, Box, Tube}` for
   a struct without fields, one with an `Int`, and two with a field of the type `Any`.
