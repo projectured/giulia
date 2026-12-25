@@ -229,8 +229,8 @@ function list_code_parameters(program::Program, slot::Int)::Vector{Int}
     method = get_general_slot(names, get_positional_slot(names, slot))
     if has_slot_start(names, slot, NEW_SLOT_START)
         return list_unknown_types(names, list_type_parameters(program, find_function_name(program, get_inner_slot(names, method))))
-    elseif has_slot_start(names, slot, DEFAULT_SLOT_START)
-        method = find_default_method(program, method)
+    elseif is_counted_method(names, slot)
+        method = find_counted_method(program, method)
     end
     tree = ask_tree(program, method)
     if tree.kind != NODE_FUNCTION

@@ -1273,27 +1273,31 @@ calls go to a method or to a constructor of the program. Fewer than 30 go to a f
 - **The text.** `cells::Cell...` is the argument `cells` with the type `Vararg{Cell}`, as Julia lowers it, and `cells...` has the type `Vararg{Any}`. The printer writes the form with `...`. A call with a list is a node of its own,
   so no rule for a call with values sees a list.
 - **The slot of the method** is `count_cells(String, Vararg{Cell})`, and its code is the body. The body gets the values as one tuple of the type `Tuple{Vararg{Cell}}`.
-- **A call with a known number of values** goes to a made slot, as a call that leaves out a default value does. `rest count_cells(String, Cell, Cell)` makes the tuple and calls the body by its slot. So the selection, `hasmethod`, the
-  entries for values of open types and the keywords take it as they take each other method.
-- **The order of two methods** compares their whole signatures as two tuple types, `Tuple{String,Vararg{Cell}}` beside `Tuple{Any,Vararg{Any}}`, and not only the places that this call has, because Julia does so. When none is below the
-  other one, the call has no winner, as for methods without a list.
-- **A call with a list whose number of parts the compiler knows** is the call with these parts.
-- **Each other call with a list** makes one tuple of all its values, `(title, row...)`, which is an operation of part 6.2a. The slot `select count_cells(String, Vararg{Cell})` gets this tuple, and the run process compares it with the
-  signature of each method, as one tuple type. An entry takes the parts out of the tuple. A method gets the rest of the tuple as its last argument.
-- **No row for such a call.** The first build compares all methods in each call and writes no row, also when there is more than one method. If the measure with 2, 10 and 50 methods shows a loss, the rows of the approved design come: they
-  hold the types only for the places where the methods differ.
-- **The record of a test** gets the slot of the block of the methods, one time. So a new method runs the test again.
+- **A call with a known number of values** goes to a made slot, as a call that leaves out a default value does. `rest count_cells(String, Vararg{Cell,2})` takes a `String` and two cells, makes the tuple and calls the body by its slot. So
+  the selection, `hasmethod`, the entries for values of open types and the keywords take it as they take each other method. The slot names its method and the number of values, in the notation of Julia. The first draft had the name
+  `rest count_cells(String, Cell, Cell)`, and this one name would stand for `count_cells(String, Cell...)` and for `count_cells(String, Cell, Cell...)`.
+- **The order of two methods** compares their whole signatures, and not only the places that this call has, because Julia does so. A method covers another one when it does so for each number of values, and the comparison needs only
+  the numbers until two values stand at the part that repeats. So the exact comparison of two methods with a fixed number of arguments does all the work. When none covers the other one, Julia can still prefer one, as `f(::Box...)`
+  before `f(::Any)`. The compiler has the rule of Julia for this (`tuple_morespecific`) where no union and no type parameter decides. Without a winner, the call ends with the message for two methods, and not with a wrong method.
+- **A call with a list whose number of parts the compiler knows** is the call with these parts. It goes to a made slot such as `spread count_cells(Tuple{String,Cell,Cell}; width::Int)`. The tree of this slot gets the tuple of all values, and has
+  the call with each part. So the call follows each rule of a call with values, and an error in the tree is an error of the call. For a function of the language, the compiler reads the tree from a text, so the reader counts the values.
+- **A call with a list whose number of parts only the run knows** goes to the same kind of slot, `spread count_cells(Tuple{String,Vararg{Cell}})`. Its tree tests the number: for each number up to the largest number of fixed arguments of a method, it
+  has the call with these parts, which selects its method as each other call with open values does. For a larger number, only a method with a part that repeats can fit. The tree tests the tuple with `isa`, in the order of these methods, and calls the body with the
+  rest of the tuple. The first draft had a block and a selection of its own in the run process. This form needs no new selection there, and the trees show each rule.
+- **The rows.** The calls with a small number of values write the rows of an open call with this number. A larger number writes no row, because `isa` keeps nothing. So lists of many lengths leave no memory.
+- **The record of a test** needs no new row. The tree has the methods of the function, so a new method changes the code of the slot, and the test runs again.
 
-**Refused with a message:** a closure with a variable number of arguments, a list whose number only the run knows for a call of a value and of a function of the language, `cells::Cell... = ()`, and `Vararg{Cell,3}`. The converter counts
+**Refused with a message:** a closure with a variable number of arguments, a list whose number only the run knows for a call of a value and of a function of the language, `new(items...)`, `cells::Cell... = ()`, `Vararg{Cell,3}`, and `f(a::T, b::T, items::Vector{T}...)`, where `T` stands in braces only in the part that repeats. The converter counts
 them, and a later part can bring them.
 
 The steps of part 5:
 
 - [x] **5, step 1:** the text of both forms in the parser, the reader and the printer, beside the parser of Julia. The checker refuses them with a message. Done on 2026-12-25. In Julia, `a == b...` is
   `a == (b...)`, because `...` binds as a range does. The parser refuses this form, `a...` behind an operator as in `+(a...)`, and `x -> x...` with a message, also in a tuple.
-- [ ] **5, step 2:** the definition and the call with a known number of values: the body, the made slot, the order, default values, keywords, type parameters, constructors, and values of open types.
+- [x] **5, step 2:** the definition and the call with a known number of values: the body, the made slot, the order, default values, keywords, type parameters, constructors, and values of open types. Done on 2026-12-25.
+  3,900 calls of random functions with two to four methods give what stock Julia gives. Where Julia needs a union or a type parameter to find its winner, the call ends with the message for two methods.
 - [ ] **5, step 3:** a call with a list whose number of parts the compiler knows, also for a function of the language and for a value.
-- [ ] **5, step 4:** a call with each other list: the block, the entries, the record of a test, and the test of the memory with 10,000 lists.
+- [ ] **5, step 4:** a call with each other list, the entry of a function with `...` as a value for each other number of values, and the test of the memory with 10,000 lists.
 - [ ] **5, step 5:** the random programs of the comparisons get both forms. The measure with 2, 10 and 50 methods, the documents, and decision 233.
 
 ## 15. The design of steps 4 and 5

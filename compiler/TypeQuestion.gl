@@ -513,11 +513,12 @@ function find_argument_types(program::Program, slot::Int)
     found = Int[]
     for method in ask_methods(program, find_function_name(program, slot))
         types = get_method_types(program, get_positional_slot(names, method))
-        if place <= length(types)
-            if has_slot_mark(names, [types[place]])
+        if place <= length(types) || find_repeated_place(names, types) != 0
+            type = get_value_type(names, types, place)
+            if has_slot_mark(names, [type])
                 add_number!(found, 0)
-            elseif has_type(program, types[place])
-                add_number!(found, types[place])
+            elseif has_type(program, type)
+                add_number!(found, type)
             end
         end
     end

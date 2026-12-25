@@ -1089,6 +1089,12 @@ function compute_tree(program::Program, slot::Int)
             append_tree!(bytes, program.names, tree)
         end
         return make_text(bytes)
+    elseif has_slot_start(program.names, slot, REST_SLOT_START)
+        tree = make_rest_tree(program, slot)
+        if tree.kind == NODE_FUNCTION
+            append_tree!(bytes, program.names, tree)
+        end
+        return make_text(bytes)
     elseif has_slot_start(program.names, slot, FIRST_SLOT_START)
         tree = make_first_tree(program, slot)
         if tree.kind == NODE_FUNCTION

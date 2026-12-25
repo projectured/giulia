@@ -112,6 +112,8 @@ function compute_result_type(program::Program, slot::Int)
         return NO_FUNCTION
     elseif has_slot_start(program.names, slot, DEFAULT_SLOT_START)
         return compute_default_result_type(program, slot)
+    elseif has_slot_start(program.names, slot, REST_SLOT_START)
+        return ask(program, ASK_RESULT_TYPE, get_rest_method(program.names, slot))
     elseif has_keywords(tree)
         message = find_keyword_error(program, slot, tree)
         if message != ""
@@ -677,10 +679,7 @@ function check_function_once!(checker::FunctionChecker)
     # value has a check of its own.
     for argument in tree.children[1].children
         typed = get_argument(argument)
-        if is_repeated_part(program.names, typed.children[1].name)
-            add_check_error!(checker, argument, "an argument with `...` is not in the language yet")
-        end
-        type = find_type!(checker, typed.children[1].name, argument)
+        type = find_type!(checker, get_variable_type(program.names, typed.children[1].name), argument)
         if length(typed.children) == 2 && !runs_exact_code(checker)
             user = "the argument "
             if argument.kind == NODE_KEYWORD

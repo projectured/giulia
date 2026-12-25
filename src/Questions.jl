@@ -254,17 +254,17 @@ is_selected_name(name::AbstractString) = any(start -> startswith(name, start), (
 
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default
-constructor of a struct, a method of the language, a method of default values, a slot with keywords, an exact code of a method with type parameters, the
+constructor of a struct, a method of the language, a method of default values or for a number of values, a slot with keywords, an exact code of a method with type parameters, the
 code of a closure, or the first value of a scoped value.
 """
 is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) || has_made_tree(slot)
 
 """
-Whether the compiler makes the tree of a slot: a method of the language, a method of default values, a slot with keywords, an exact code of a method with
-type parameters, the code of a closure, or the first value of a scoped value. A slot behind a call with values of open types has none.
+Whether the compiler makes the tree of a slot: a method of the language, a method of default values or for a number of values, a slot with keywords, an exact code of a
+method with type parameters, the code of a closure, or the first value of a scoped value. A slot behind a call with values of open types has none.
 """
 has_made_tree(slot::String) = is_closure_slot(slot) || is_exact_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) ||
-    startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
+    startswith(slot, Compiler.DEFAULT_SLOT_START) || startswith(slot, Compiler.REST_SLOT_START) || !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
 
 """
 Whether a slot is that of an exact code, such as `f(Vector) where {Int}`, or of a general code, `f(Vector) where {*}`. The text of a type can also end with a brace, but it has no

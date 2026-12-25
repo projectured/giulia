@@ -384,7 +384,7 @@ function find_slot_byte(text::String, byte::Int)
 end
 
 # The types of the arguments in a slot such as `width(Label, Vector{Int})`. A comma in braces belongs to a type. A slot with keywords, such as
-# `draw(String; size::Int)`, gives the types of the keywords after the others.
+# `draw(String; size::Int)`, gives the types of the keywords after the others. The part `Vararg{Cell,2}` of a made method is two times the type `Cell`.
 function get_slot_types(names::TextTable, slot::Int)
     text = get_text(names, slot)
     types = Int[]
@@ -394,7 +394,16 @@ function get_slot_types(names::TextTable, slot::Int)
         byte = get_byte(text, index)
         if depth == 0 && (byte == 44 || byte == 59 || byte == 41)
             if index > first
-                push!(types, get_number!(names, get_text_part(text, find_type_start(text, first, index - 1), index - 1)))
+                start = find_type_start(text, first, index - 1)
+                comma = find_count_place(text, start, index - 1)
+                if comma == 0
+                    push!(types, get_number!(names, get_text_part(text, start, index - 1)))
+                else
+                    type = get_number!(names, get_text_part(text, start + 7, comma - 1))
+                    for number in 1:read_integer(text, comma + 1, index - 2)
+                        push!(types, type)
+                    end
+                end
             end
             first = index + 2
         elseif byte == 123
@@ -404,6 +413,21 @@ function get_slot_types(names::TextTable, slot::Int)
         end
     end
     return types
+end
+
+# The place of the comma before the number in a type such as `Vararg{Cell,2}`, or 0 for each other type. Only the slot of a made method has such a type.
+function find_count_place(text::String, first::Int, last::Int)
+    if get_byte(text, first) != 86 || !has_text_at(text, first, "Vararg{")
+        return 0
+    end
+    place = last - 1
+    while is_digit(get_byte(text, place))
+        place = place - 1
+    end
+    if place < last - 1 && get_byte(text, place) == 44
+        return place
+    end
+    return 0
 end
 
 # The place of the type in a part of the text of a slot: after the `::` of a keyword, or the first place. A type has a `::` only in braces, as in the

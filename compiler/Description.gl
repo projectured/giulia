@@ -76,10 +76,10 @@ function has_made_code(names::TextTable, slot::Int)
     return is_c_slot(names, slot) || is_type_slot(names, slot) || is_selection_slot(names, slot) || has_slot_start(names, slot, NEW_SLOT_START)
 end
 
-# Whether the compiler makes the tree of a slot: a method of the language, and a method of default values, a slot with keywords, an exact code or the code of a closure,
+# Whether the compiler makes the tree of a slot: a method of the language, a method for a number of values, a slot with keywords, an exact code or the code of a closure,
 # whose trees come from the definition of its method, and the first value of a scoped value.
 function has_made_tree(names::TextTable, slot::Int)
-    return has_slot_start(names, slot, LANGUAGE_SLOT_START) || has_slot_start(names, slot, DEFAULT_SLOT_START) || has_keyword_part(names, slot) ||
+    return has_slot_start(names, slot, LANGUAGE_SLOT_START) || is_counted_method(names, slot) || has_keyword_part(names, slot) ||
            is_closure_slot(names, slot) || has_slot_start(names, slot, FIRST_SLOT_START) || is_exact_slot(names, slot)
 end
 
@@ -333,7 +333,7 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
         # The type of the called value does not say whether a method such as `(box::Box{T})(other::T)` takes the values, so its count is always there.
         types = find_widest_types(program, method)
         if length(types) >= length(first) && fits_types(program, first, copy_first_types(types, length(first)))
-            for count in count_required_arguments(ask_tree(program, method)):length(types)
+            for count in count_required_arguments(program.names, ask_tree(program, method)):count_fixed_arguments(program.names, types)
                 if !has_number(counts, count)
                     push!(counts, count)
                 end
@@ -539,7 +539,7 @@ end
 # The slot of the call or of the method behind a slot, such as `area(Any)` behind `methods area(Any)`.
 function get_named_slot(names::TextTable, slot::Int)
     while is_selection_slot(names, slot) || has_slot_start(names, slot, LANGUAGE_SLOT_START) || has_slot_start(names, slot, NEW_SLOT_START) ||
-          has_slot_start(names, slot, DEFAULT_SLOT_START)
+          is_counted_method(names, slot)
         slot = get_inner_slot(names, slot)
     end
     return slot

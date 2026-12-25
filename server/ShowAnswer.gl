@@ -248,7 +248,7 @@ function list_value_slots(program::Program, slot::Int)
     names = program.names
     called_slot = slot
     is_language = has_slot_start(names, slot, LANGUAGE_SLOT_START)
-    if is_language || has_slot_start(names, slot, DEFAULT_SLOT_START)
+    if is_language || is_counted_method(names, slot)
         called_slot = get_inner_slot(names, slot)
     end
     name = find_function_name(program, called_slot)
@@ -274,7 +274,7 @@ end
 # it, which no call reaches. So such a slot is behind a selection only when the selection can call its code.
 function is_method_code(names::TextTable, slot::Int)
     return !is_closure_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) &&
-           (has_slot_start(names, slot, DEFAULT_SLOT_START) || has_keyword_part(names, slot) || is_exact_slot(names, slot))
+           (is_counted_method(names, slot) || has_keyword_part(names, slot) || is_exact_slot(names, slot))
 end
 
 # Whether a function calls `select f(T)` for a call that can call the method in a slot, or has a function as a value that reaches the method. `value_slots` has the slots of

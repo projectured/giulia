@@ -131,7 +131,7 @@ end
 # Whether a value of a type can be a struct with a method of its call that needs no other value, such as `(limit::AtLeast)()`.
 function can_call_struct(program::Program, type::Int)
     for method in list_methods(program, NAME_DECLARE)
-        if count_required_arguments(ask_tree(program, method)) == 1 && can_meet(program, type, find_widest_types(program, method)[1])
+        if count_required_arguments(program.names, ask_tree(program, method)) == 1 && can_meet(program, type, find_widest_types(program, method)[1])
             return true
         end
     end

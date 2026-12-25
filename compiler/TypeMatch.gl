@@ -212,6 +212,8 @@ function put_argument_types(names::TextTable, type::Int, parameters::Vector{Node
         kept = remove_lost_parts(names, type, parameters, types)
         if kept != 0
             type = kept
+        elseif is_repeated_part(names, type)
+            return make_tuple_type(names, Int[])         # the call gives no value for `items::T...`
         end
     end
     return replace_parameters(names, type, parameters, list_found_types(parameters, types))
@@ -317,15 +319,24 @@ function list_argument_nodes(tree::Node)
     return types
 end
 
-# The signature of a method, of a method of default values, or of a default constructor.
+# The types of the first `count` values of a call, from the types of a method.
+function list_value_types(names::TextTable, types::Vector{Int}, count::Int)
+    found = Int[]
+    for place in 1:count
+        push!(found, get_value_type(names, types, place))
+    end
+    return found
+end
+
+# The signature of a method, of a made method for a number of values, or of a default constructor. The method `f(Int, Vararg{Cell})` itself keeps the part that repeats.
 function ask_signature(program::Program, method::Int)::MethodSignature
     names = program.names
     if has_slot_start(names, method, NEW_SLOT_START)
         return find_constructor_signature(program, method)
     end
     definition = method
-    if has_slot_start(names, method, DEFAULT_SLOT_START)
-        definition = find_default_method(program, method)
+    if is_counted_method(names, method)
+        definition = find_counted_method(program, method)
     elseif has_slot_start(names, method, LANGUAGE_SLOT_START)
         definition = 0                       # no method of the language has a type parameter
     end
@@ -339,9 +350,12 @@ function ask_signature(program::Program, method::Int)::MethodSignature
     end
     node = read_tree!(TextReader(text, 1), names)
     nodes = node.children[1].children
+    written = list_node_names(nodes)
     types = Int[]
-    for index in 1:length(get_slot_types(names, method))
-        push!(types, nodes[index].name)
+    if has_slot_start(names, method, REST_SLOT_START)
+        types = list_value_types(names, written, length(get_slot_types(names, method)))
+    else
+        types = copy_first_types(written, length(get_slot_types(names, method)))
     end
     if has_braces(names, name)
         types = add_called_type(names, types, nodes[length(nodes)].name)
@@ -1103,15 +1117,84 @@ function accepts_fewer_types(program::Program, signature::MethodSignature, other
     return is_covered(program, signature, other) && !is_covered(program, other, signature)
 end
 
-# Whether the method with a signature surely does not win in Julia against the one with the signature `other`, which has the same number of arguments. Julia has an order
-# also for some types where none is below the other, such as `Union{Int,Nothing}` beside `Integer`. A place decides in two cases. The type of the method is above that of
-# the other one, and none of them names a type parameter. Or Julia compares the two types only by their names and by the types above them, and that of the method is not
-# below the other one.
+# Whether the method with a signature wins against the one with the signature `other` for each call that fits both: it accepts fewer types, or Julia prefers it because of a part
+# that repeats.
+function wins_against(program::Program, signature::MethodSignature, other::MethodSignature)
+    if find_repeated_place(program.names, signature.types) + find_repeated_place(program.names, other.types) == 0
+        return accepts_fewer_types(program, signature, other)
+    end
+    if is_covered(program, signature, other)
+        return !is_covered(program, other, signature)
+    end
+    return is_preferred(program, signature, other)
+end
+
+# Whether Julia surely prefers the method with a signature to the one with the signature `other`, where one of them has a part that repeats and none accepts fewer types. So
+# `f(::Box...)` wins against `f(::Any)` for `f(Box(1))`. Julia compares the types from the first place on, and a part that repeats has the type of a value at each place:
+#
+# - At each place, the type of the method that wins is the same as the other one or below it, and it is below at one place.
+# - When both have a part that repeats, the types there do not matter behind a place that decides.
+# - The method whose arguments end first wins, also when the types at all places are the same, and so does the one with more arguments before two parts that repeat.
+#
+# Julia has more rules, for unions and for type parameters. Where one of them can decide, the answer is `false`.
+function is_preferred(program::Program, signature::MethodSignature, other::MethodSignature)
+    names = program.names
+    repeated = find_repeated_place(names, signature.types)
+    other_repeated = find_repeated_place(names, other.types)
+    count = length(signature.types)
+    other_count = length(other.types)
+    if count_last_types(names, signature, other) != 0 || is_covered(program, other, signature)
+        return false
+    end
+    is_below = false
+    for index in 1:get_larger(count, other_count)
+        if index > count && repeated == 0
+            return true
+        elseif index > other_count && other_repeated == 0
+            return is_below
+        end
+        type = get_value_type(names, signature.types, index)
+        other_type = get_value_type(names, other.types, index)
+        if uses_own_parameter(program, type, signature) || uses_own_parameter(program, other_type, other)
+            return false
+        elseif is_subtype(program, type, other_type)
+            is_below = is_below || !is_subtype(program, other_type, type) && !is_union_type(names, other_type)
+        else
+            return is_below && repeated != 0 && other_repeated != 0 && index >= count && index >= other_count && !is_subtype(program, other_type, type) &&
+                   !is_union_type(names, type) && !is_union_type(names, other_type)
+        end
+    end
+    return is_below || other_repeated != 0 && (repeated == 0 || count > other_count)
+end
+
+# Whether the method with a signature surely does not win in Julia against the one with the signature `other`. Julia has an order also for some types where none is below the
+# other, such as `Union{Int,Nothing}` beside `Integer`. A place decides in two cases. The type of the method is above that of the other one, and none of them names a type
+# parameter. Or Julia compares the two types only by their names and by the types above them, and that of the method is not below the other one.
+#
+# A part that repeats has the type of a value at each place. Two methods with such a part can have different types there: `f(::Int, ::String...)` wins against
+# `f(::Any, ::Int...)`, because the place before decides. So the last place decides only in the first case.
 function loses_surely(program::Program, signature::MethodSignature, other::MethodSignature)
+    names = program.names
+    repeated = find_repeated_place(names, signature.types)
+    other_repeated = find_repeated_place(names, other.types)
+    if repeated + other_repeated != 0
+        last_count = count_last_types(names, signature, other)
+        count = length(signature.types) - last_count
+        if repeated != 0 && (other_repeated == 0 || length(other.types) - last_count > count)
+            count = length(other.types) - last_count
+        end
+        signature = cut_signature(names, signature, count, last_count)
+        other = cut_signature(names, other, count, last_count)
+        if repeated != 0 && other_repeated != 0
+            repeated = count
+        else
+            repeated = 0
+        end
+    end
     for index in 1:length(signature.types)
         type = signature.types[index]
         other_type = other.types[index]
-        has_names = (is_single_name(program, type, signature) || is_single_name(program, other_type, other)) && has_one_name(program, type, signature) &&
+        has_names = index != repeated && (is_single_name(program, type, signature) || is_single_name(program, other_type, other)) && has_one_name(program, type, signature) &&
                     has_one_name(program, other_type, other)
         is_closed = !uses_own_parameter(program, type, signature) && !uses_own_parameter(program, other_type, other)
         if (has_names || is_closed && is_subtype(program, other_type, type)) && !is_subtype(program, type, other_type)
@@ -1119,6 +1202,54 @@ function loses_surely(program::Program, signature::MethodSignature, other::Metho
         end
     end
     return false
+end
+
+# The number of the types that stand behind those of the values in two signatures, of which one has a part that repeats: 1 for two methods of a type in braces, and else 0.
+function count_last_types(names::TextTable, signature::MethodSignature, other::MethodSignature)
+    place = find_repeated_place(names, signature.types)
+    if place != 0
+        return length(signature.types) - place
+    end
+    return length(other.types) - find_repeated_place(names, other.types)
+end
+
+# A signature for a call with `count` values. The last types of the signature stay behind them.
+function cut_signature(names::TextTable, signature::MethodSignature, count::Int, last_count::Int)
+    types = list_value_types(names, signature.types, count)
+    for index in (length(signature.types) - last_count + 1):length(signature.types)
+        push!(types, signature.types[index])
+    end
+    return MethodSignature(types, signature.parameters)
+end
+
+# Whether each call that fits a method also fits another one, when one of them takes each number of values. The two agree for each number of values when they do for each one until
+# two values stand at the part that repeats: then each type and each type parameter of the two has all its places.
+function is_covered_for_each_count(program::Program, signature::MethodSignature, other::MethodSignature)
+    names = program.names
+    last_count = count_last_types(names, signature, other)
+    place = find_repeated_place(names, signature.types)
+    other_place = find_repeated_place(names, other.types)
+    if other_place == 0
+        return false
+    end
+    first = length(signature.types) - last_count
+    last = first
+    if place != 0
+        first = place - 1
+        last = place + 1
+        if other_place > place
+            last = other_place + 1
+        end
+    end
+    if first < other_place - 1
+        return false
+    end
+    for count in first:last
+        if !is_covered(program, cut_signature(names, signature, count, last_count), cut_signature(names, other, count, last_count))
+            return false
+        end
+    end
+    return true
 end
 
 # Whether a type of a signature names a type parameter of its method.
@@ -1145,7 +1276,7 @@ function has_one_name(program::Program, type::Int, signature::MethodSignature)
            !has_number(list_node_names(signature.parameters), type)
 end
 
-# The signatures of some methods for `accepts_fewer_types`. A comparison of each pair of the methods makes them only one time.
+# The signatures of some methods for `wins_against`. A comparison of each pair of the methods makes them only one time.
 function list_compared_signatures(program::Program, methods::Vector{Int})
     signatures = MethodSignature[]
     for method in methods
@@ -1158,9 +1289,11 @@ function list_compared_signatures(program::Program, methods::Vector{Int})
     return signatures
 end
 
-# Whether each call that fits a method also fits another one with the same number of arguments.
-function is_covered(program::Program, signature::MethodSignature, other::MethodSignature)
-    if length(signature.parameters) + length(other.parameters) == 0
+# Whether each call that fits a method also fits another one. The two have the same number of arguments, or one of them takes each number of values.
+function is_covered(program::Program, signature::MethodSignature, other::MethodSignature)::Bool
+    if find_repeated_place(program.names, signature.types) + find_repeated_place(program.names, other.types) != 0
+        return is_covered_for_each_count(program, signature, other)
+    elseif length(signature.parameters) + length(other.parameters) == 0
         return fits_types(program, signature.types, other.types)
     end
     return fits_each_call(program, make_general_call(program, signature), other, 1)
@@ -1183,11 +1316,14 @@ function find_equal_method(program::Program, method::Int)
     return 0
 end
 
-# The signature of a method that the comparison of two methods uses. The default constructor of `Box{Int}` is `Box{T}(value) where {T}` in Julia, with the limits of the
+# The signature of a method that the comparison of two methods uses. That of `rest f(Int, Vararg{Cell,2})` is the whole signature of the method, `f(Int, Vararg{Cell})`, as in Julia,
+# where the number of values of the call does not matter. The default constructor of `Box{Int}` is `Box{T}(value) where {T}` in Julia, with the limits of the
 # struct.
 function find_compared_signature(program::Program, method::Int)
     names = program.names
-    if !is_exact_constructor(program, method)
+    if has_slot_start(names, method, REST_SLOT_START)
+        return ask_signature(program, find_counted_method(program, method))
+    elseif !is_exact_constructor(program, method)
         return ask_signature(program, get_positional_slot(names, get_general_slot(names, method)))
     end
     types = Int[]

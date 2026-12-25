@@ -448,7 +448,7 @@ function find_sure_method(program::Program, slot::Int, covered::Vector{Int})
     for index in 1:length(methods)
         wins = !has_number(covered, methods[index]) && fits_types(program, types, get_selecting_types(program.names, methods[index]))
         for other in 1:length(methods)
-            wins = wins && (other == index || has_number(covered, methods[other]) || accepts_fewer_types(program, signatures[index], signatures[other]))
+            wins = wins && (other == index || has_number(covered, methods[other]) || wins_against(program, signatures[index], signatures[other]))
         end
         if wins
             return methods[index]
@@ -968,7 +968,7 @@ end
 function list_beaten_methods(program::Program, signatures::Vector{MethodSignature}, place::Int)
     found = Bool[]
     for other in 1:length(signatures)
-        push!(found, other != place && accepts_fewer_types(program, signatures[place], signatures[other]))
+        push!(found, other != place && wins_against(program, signatures[place], signatures[other]))
     end
     return found
 end

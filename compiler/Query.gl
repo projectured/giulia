@@ -73,7 +73,7 @@ end
 # the function `>` or `draw`.
 function list_call_questions!(program::Program, slot::Int)
     called = slot
-    if has_slot_start(program.names, slot, LANGUAGE_SLOT_START) || has_slot_start(program.names, slot, DEFAULT_SLOT_START)
+    if has_slot_start(program.names, slot, LANGUAGE_SLOT_START) || is_counted_method(program.names, slot)
         called = get_inner_slot(program.names, slot)
     end
     name = find_function_name(program, called)

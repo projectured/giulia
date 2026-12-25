@@ -139,10 +139,10 @@ function find_missing_keyword(keywords::Vector{Node}, given::Vector{Int})::Node
     return make_node(NODE_NONE, 0, Node[])
 end
 
-# The method whose keywords a slot takes: the method of `default f(Int)`, and the slot itself for each other one.
+# The method whose keywords a slot takes: the method of `default f(Int)` or of `rest f(Vararg{Int,2})`, and the slot itself for each other one.
 function find_keyword_method(program::Program, slot::Int)
-    if has_slot_start(program.names, slot, DEFAULT_SLOT_START)
-        return find_default_method(program, slot)
+    if is_counted_method(program.names, slot)
+        return find_counted_method(program, slot)
     end
     return slot
 end
@@ -159,7 +159,7 @@ function find_made_method(program::Program, slot::Int)::Int
             return made
         end
         return method
-    elseif has_made_code(names, slot) || !has_keyword_part(names, slot) && !has_slot_start(names, slot, DEFAULT_SLOT_START) && !is_exact_slot(names, slot)
+    elseif has_made_code(names, slot) || !has_keyword_part(names, slot) && !is_counted_method(names, slot) && !is_exact_slot(names, slot)
         return 0
     end
     return find_keyword_method(program, get_general_slot(names, get_positional_slot(names, slot)))
@@ -206,6 +206,11 @@ function compute_keyword_result_type(program::Program, slot::Int)
         return NO_FUNCTION
     elseif has_slot_start(names, call, DEFAULT_SLOT_START)
         return compute_default_result_type(program, slot)
+    elseif has_slot_start(names, call, REST_SLOT_START)
+        if !has_keywords(ask_tree(program, find_counted_method(program, call))) && !is_exact_slot(names, call) && has_keyword_method(program, call)
+            return NO_FUNCTION
+        end
+        return ask(program, ASK_RESULT_TYPE, get_rest_method(names, slot))
     elseif !has_keywords(tree) && !is_exact_slot(names, call) && has_keyword_method(program, call)
         return NO_FUNCTION
     end
@@ -333,7 +338,15 @@ end
 
 # Whether a method with a keyword fits the values before the `;`. `call` can also be the slot `new Row(Int)` of a default constructor.
 function has_keyword_method(program::Program, call::Int)
-    for method in list_fitting_methods(program, get_shown_method(program.names, call))
+    if has_slot_start(program.names, call, REST_SLOT_START)
+        call = get_inner_slot(program.names, call)
+    else
+        call = get_shown_method(program.names, call)
+    end
+    if find_repeated_place(program.names, get_slot_types(program.names, call)) != 0
+        return false                         # `rest f(Int, Vararg{Cell,2})` calls this slot, and the call selected this method
+    end
+    for method in list_fitting_methods(program, call)
         if has_keywords(ask_tree(program, find_keyword_method(program, method)))
             return true
         end
@@ -365,6 +378,9 @@ function make_fitting_slot(program::Program, method::Int, slot::Int)
         return make_keyword_slot(names, method, list_keyword_names(names, slot), types)
     end
     tree = ask_tree(program, method)
+    if has_slot_start(names, method, REST_SLOT_START)
+        tree = ask_tree(program, get_rest_method(names, method))
+    end
     keywords = list_keywords(tree)
     given = list_keyword_names(names, slot)
     types = list_keyword_types(names, slot)
@@ -389,6 +405,8 @@ function make_keyword_tree(program::Program, slot::Int)
     call = get_positional_slot(names, slot)
     if has_slot_start(names, call, DEFAULT_SLOT_START)
         return make_default_tree(program, slot)
+    elseif has_slot_start(names, call, REST_SLOT_START)
+        return make_rest_tree(program, slot)
     end
     tree = ask_tree(program, call)
     if !has_keywords(tree) || has_type_parameters(tree)
@@ -617,7 +635,9 @@ function list_code_arguments(program::Program, slot::Int)
     tree = get_code_tree(program, slot, ask_tree(program, slot))
     if tree.kind == NODE_FUNCTION
         for argument in tree.children[1].children
-            push!(arguments, get_argument(argument))
+            typed = get_argument(argument)
+            typed.children[1].name = get_variable_type(program.names, typed.children[1].name)
+            push!(arguments, typed)
         end
     end
     return arguments

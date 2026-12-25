@@ -2918,6 +2918,9 @@ function get_called_types(checker::FunctionChecker, slot::Int)
         end
         return called
     end
+    for index in 1:length(types)
+        types[index] = get_variable_type(names, types[index])
+    end
     return types
 end
 

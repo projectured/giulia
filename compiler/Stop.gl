@@ -284,8 +284,8 @@ function place_parameter_stops!(checker::FunctionChecker)
     program = checker.program
     names = program.names
     method = ask_tree(program, get_general_slot(names, get_positional_slot(names, checker.slot)))
-    if has_slot_start(names, checker.slot, DEFAULT_SLOT_START)
-        method = ask_tree(program, find_default_method(program, get_general_slot(names, get_positional_slot(names, checker.slot))))
+    if is_counted_method(names, checker.slot)
+        method = ask_tree(program, find_counted_method(program, get_general_slot(names, get_positional_slot(names, checker.slot))))
     end
     if method.kind != NODE_FUNCTION
         return
