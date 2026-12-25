@@ -79,7 +79,8 @@ function set_program!(questions::Questions, new::Program)
         return set_known!(questions, new, Set{String}())
     end
     things = questions.before === new ? questions.changed_things : find_changed_things(known, new)
-    foreach(thing -> set_thing!(bound, new, thing), things)
+    # The long number of a method can be that of a field in the other program. So the things without a definition lose the old one first.
+    foreach(is_empty -> foreach(thing -> set_thing!(bound, new, thing), filter(thing -> haskey(new.contents, thing) != is_empty, things)), (true, false))
     return set_known!(questions, new, things)
 end
 

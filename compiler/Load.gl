@@ -5,8 +5,10 @@
 # What a load knows about a thing, by its place in `things`.
 const LOAD_MISSING = 0                       # the new program does not have it
 const LOAD_LISTED = 1                        # the file `numbers` has it; it can be a deleted thing that something uses
-const LOAD_WITH_METHOD = 2                   # it is a function with a method, or a group
+const LOAD_WITH_METHOD = 2                   # it is a function with a method
 const LOAD_PLACED = 3                        # a file that was read has its definition, or it is the group of such a file
+const LOAD_METHOD = 4                        # it is a method
+const LOAD_GROUP = 5                         # it is a group
 
 # A part of the text of a file: one definition, or more.
 struct FilePart
@@ -34,6 +36,7 @@ mutable struct FileLoad
     numbers::String                          # the text of the file `numbers`
     line_starts::Vector{Int}                 # the place of the line of each short number in it, or 0
     states::Vector{Int}
+    has_all_files::Bool                      # the load reads the files of all groups completely
     groups::Vector{GroupFile}                # each group of the new program
     files::Vector{LoadedFile}
     used_things::Vector{Int}                 # the things that a file names with their numbers
@@ -41,15 +44,18 @@ mutable struct FileLoad
 end
 
 # Bring a program to the one that some files have. `names` and `texts` are the files that differ, in the order of the names, and `numbers` is the text of
-# the file `numbers`. With `is_complete`, each definition in these files is read, also when its text is the old one. When the files do not fit together,
-# the edit is refused.
-function load_files!(bound::BoundProgram, names::Vector{String}, texts::Vector{String}, numbers::String, is_complete::Bool)
-    load = FileLoad(bound, numbers, Int[], Int[], GroupFile[], LoadedFile[], Int[], Int[])
+# the file `numbers`. With `is_complete`, each definition in these files is read, also when its text is the old one. With `has_all_files`, the files are those of
+# all groups. When the files do not fit together, the edit is refused.
+function load_files!(bound::BoundProgram, names::Vector{String}, texts::Vector{String}, numbers::String, is_complete::Bool, has_all_files::Bool)
+    load = FileLoad(bound, numbers, Int[], Int[], has_all_files, GroupFile[], LoadedFile[], Int[], Int[])
     # The old texts are compared before the program changes.
     for index in 1:length(names)
         push!(load.files, split_file!(bound, names[index], texts[index], is_complete))
     end
     read_numbers!(load)
+    if bound.fault == "" && has_all_files
+        empty_things!(load)
+    end
     for file in load.files
         if bound.fault == ""
             read_file!(load, file)
@@ -170,14 +176,27 @@ function read_numbers!(load::FileLoad)
             set_entry!(load.line_starts, line.number, first)
             set_short_number!(bound, index, line.number)
         end
-        set_entry!(load.states, index, LOAD_LISTED)
-        if line.name_first <= line.last
-            load.states[index] = LOAD_WITH_METHOD
+        state = LOAD_LISTED
+        if has_types
+            state = LOAD_METHOD
+        elseif line.name_first <= line.last
+            state = LOAD_GROUP
             push!(load.groups, GroupFile(get_text_part(text, line.name_first, line.last), index))
+        end
+        set_entry!(load.states, index, state)
+        thing = load_thing!(bound, index)
+        if !load.has_all_files && is_live(thing) && ((thing.kind == NODE_FUNCTION) != (state == LOAD_METHOD) || (thing.kind == KIND_GROUP) != (state == LOAD_GROUP))
+            refuse_other_kind!(load)
         end
         last_number = line.number
         first = line.last + 2
     end
+end
+
+# A merge of git can give the long number of one thing to another one, such as that of a method to a field. A load that reads only some files does not know all
+# that the program had of such a thing. So it is refused before a definition changes, and the caller loads all files.
+function refuse_other_kind!(load::FileLoad)
+    refuse!(load.bound, combine_texts(["a thing in ", NUMBERS_FILE, " is of another kind than before, so all files are needed"]))
 end
 
 # The thing with the short number of a line, or the function of the language with its name. It is 0 when there is none.
@@ -439,6 +458,10 @@ function read_part!(load::FileLoad, file::LoadedFile, part::FilePart)
             refuse!(bound, combine_texts([file.name, " has a definition of ", shown, ", and ", NUMBERS_FILE, " has no line for it"]))
             return
         end
+        if !load.has_all_files && (is_field(load_thing!(bound, index)) || gives_other_field(load, definition.tree))
+            refuse_other_kind!(load)
+            return
+        end
         push!(file.definitions, definition)
         push!(file.things, index)
         push!(file.items, length(file.definitions))
@@ -446,6 +469,22 @@ function read_part!(load::FileLoad, file::LoadedFile, part::FilePart)
             load.states[index] = LOAD_PLACED
         end
     end
+end
+
+# Whether a definition of a struct has a field whose long number was not that of a field before.
+function gives_other_field(load::FileLoad, tree::Node)
+    names = load.bound.program.names
+    if tree.kind == NODE_STRUCT || tree.kind == NODE_MUTABLE_STRUCT
+        for use in collect_uses(names, tree)
+            if use.role == USE_MEMBER
+                index = get_shown_thing(load, get_text(names, get_used_name(names, use)))
+                if index != 0 && load_thing!(load.bound, index).kind != KIND_NONE
+                    return true
+                end
+            end
+        end
+    end
+    return false
 end
 
 # The text of the comment of a group, without its signs. The reader takes a comment only with a definition.
@@ -486,6 +525,27 @@ end
 
 # ----------------------------------------------------------------------------------------------------------------------------- the things
 
+# Take the definitions of all things away, and their names. The files of all groups then say what each thing is, and the program before them only gives the
+# places in the groups that stay.
+function empty_things!(load::FileLoad)
+    bound = load.bound
+    for index in 1:load_things!(bound)
+        thing = load_thing!(bound, index)
+        if thing.content != ""
+            set_content!(bound, index, "")
+        end
+        if !is_language_thing(thing)
+            set_name!(bound, index, 0)
+        end
+        if get_state(load, index) == LOAD_METHOD
+            set_short_number!(bound, index, 0)
+        end
+        if thing.group != 0 && (get_state(load, index) == LOAD_GROUP || get_state(load, thing.group) != LOAD_GROUP)
+            set_place!(bound, index, 0, "")
+        end
+    end
+end
+
 # Remove what the new program does not have: the things without a line in `numbers`, and those whose definition stood in a file that was read and
 # does not stand there now. A struct with methods goes away too, and its methods stay: its thing is then a function.
 function remove_missing_things!(load::FileLoad)
@@ -494,11 +554,11 @@ function remove_missing_things!(load::FileLoad)
         thing = load_thing!(bound, index)
         state = get_state(load, index)
         is_gone = state == LOAD_MISSING
-        if (state == LOAD_LISTED || state == LOAD_WITH_METHOD && is_struct_thing(thing)) && thing.group != 0 && thing.kind != NODE_FUNCTION
+        if (state == LOAD_LISTED || state == LOAD_WITH_METHOD && is_struct_thing(thing)) && thing.group != 0
             group_state = get_state(load, thing.group)
             is_gone = group_state == LOAD_PLACED || group_state == LOAD_MISSING
         end
-        if is_gone && thing.content != ""
+        if is_gone && (thing.content != "" || thing.group != 0)
             remove_thing!(bound, index)
         end
         # A use of it then has another text than the file, so this file is read too.
@@ -549,7 +609,7 @@ end
 # Whether a function stays in a group whose file was not read.
 function is_in_other_file(load::FileLoad, index::Int)
     group = load_thing!(load.bound, index).group
-    return group != 0 && get_state(load, group) == LOAD_WITH_METHOD
+    return group != 0 && get_state(load, group) == LOAD_GROUP
 end
 
 # The name `wrap` of `wrap₄₁₂`.
