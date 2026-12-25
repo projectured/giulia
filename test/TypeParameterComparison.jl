@@ -497,7 +497,8 @@ function compare_run_selections(random, count; takes_types = false)
             length(types) > 1 && rand(random, 1:4) == 1 && (types[end] = types[1])
             values = make_fitting_value.(types)
             # `ItemBox{Any}` is no type. The language changes no part of a tuple for a field, as from `@NamedTuple{a::Int}` to `@NamedTuple{a::Any}`, and Julia does.
-            any(value -> occursin("ItemBox{Any}", value) || occursin(r"\{Tuple\{.*@NamedTuple", value), values) && continue
+            # It has no tuple with names that has a tuple as a part either.
+            any(value -> occursin("ItemBox{Any}", value) || occursin(r"\{Tuple\{.*@NamedTuple", value) || occursin(r"@NamedTuple.*::(Tuple|@NamedTuple|NamedTuple)", value), values) && continue
             push!(calls, "$name($(join(values, ", ")))")
             # A call with only exact values is another one, which the compiler selects.
             forms = [startswith(type, "Type{") ? rand(random, ["hide(", "keep(", "("]) : "hide(" for type in types]
