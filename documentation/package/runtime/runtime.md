@@ -155,6 +155,10 @@ key of a value that is a type is the address of its description with the mark `T
 value has two numbers: that of `DataType`, which each `T` of `f(value::T)` gets, and that of the type itself, which stands in the braces of `Type{…}`. A block without the mark has one row for all types, so a function that
 takes each `DataType` makes no row for each type.
 
+A `Val` works in the same way. All values of `Val` have one type number, and their 8 bytes say what stands in the braces: the bit of `TYPE_VALUE_MARK`, 2 bits for a symbol, a whole number or a `Bool`, and 59 bits for the address of the
+symbol or for the number. Bit 59 is 0. These 8 bytes are the key of the value, and the match compares them with the value in the braces of a method. The type parameter `K` of a `Val{K}` gets them too. In the record of a test, a symbol has the
+count of its bytes in the place of its address, and the bytes follow.
+
 ### The types that only the run makes
 
 `Box{T}(value)` in the general code of a method makes a value of a type that no text of the program can name. `make_type` in [MadeType.h](../../../runtime/MadeType.h) gives the number of this type. It gets the
@@ -230,6 +234,7 @@ record of a test then holds the type and the bytes of the name, because a symbol
 so `fieldtype` ends the run there. Another mark, without a name, stands for a field that only the language has, as the text of a `MethodError` for `showerror`: no name finds it, and `fieldcount` does not count it.
 A struct with an own `getproperty` or `setproperty!` has one more line behind its fields for each of them, `+getproperty` or `+setproperty!`. Their mark says that no name finds them, and `fieldcount` does not count them. Only `take_property` reads these lines, as the next section says.
 `getproperty`, `setproperty!`, `hasproperty` and `propertynames` use the same entries for a value whose struct has no own method. `setproperty!` gives `write_called_field` the list of types for `convert_value`, so the entry changes the value as `write_field` does.
+For a tuple with names, a use of the type `Any` gets the part from `take_named_part`, and `hasproperty` and `propertynames` read the names in the tuple. The run looks for the part at each read, because the names are in the value and not in its type.
 
 Each kind of run gets the names in the same way: a test, a traced run, `giulia run`, an instance, a seed, and an executable, which has them in its file. The names
 of an executable do not change.
@@ -270,6 +275,8 @@ its text, and it doubles its room when it is half full.
 [Print.c](../../../runtime/Print.c) prints a symbol as `repr` of Julia does: `:size` for a name, `:(==)` and `:+` for an operator, and
 `Symbol("a b")` for each other text. The rules of a name and the list of the operators are the tables of
 [SymbolText.h](../../../runtime/SymbolText.h), which [make-symbol-text.jl](../../../test/make-symbol-text.jl) makes from the parser of Julia.
+They have 3,648 bytes, because each executable has them too, for a `Val{:dark}` in the text of a `MethodError`. The print in the language reads
+the same tables.
 The print of a program has the same rules in the language ([machine-code.md](../compiler/machine-code.md#the-print-of-a-value)), so an executable has no `Print.c`.
 
 ## The run of a test
@@ -492,7 +499,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [ShownValue.h](../../../runtime/ShownValue.h) | a part of `Machine.c`: what the print in the language asks about a value of an open type, and the names in a text ([The print of a value](../compiler/machine-code.md#the-print-of-a-value)) |
 | [TypeQuestion.h](../../../runtime/TypeQuestion.h) | a part of `Machine.c`: the answers to the questions about a type that only the run knows, the names of types and functions as symbols, and the arrays of `subtypes` and `list_argument_types` ([A question about a type](../compiler/machine-code.md#a-question-about-a-type)) |
 | [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value that ends a run in `giulia`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts; `write_character_text` writes a character as `show` of Julia does, and `make_symbol_text` a symbol; `is_space` says what `isspace` of Julia says |
-| [SymbolText.h](../../../runtime/SymbolText.h) | the characters that start a name and that continue it, the characters that end an operator, and the operators of the parser of Julia, for the print of a symbol |
+| [SymbolText.h](../../../runtime/SymbolText.h) | the classes of the characters in a name and in an operator, and the operators with a sign of ASCII, from the parser of Julia, for the print of a symbol |
 | [Server.c](../../../runtime/Server.c) | `giulia start`: loads the code of the server in the language from the store or from a seed, and runs it |
 | [Executable.c](../../../runtime/Executable.c) | finds a program behind the end of its own file, and runs it with the arguments of the command line |
 | [ExecutableMain.c](../../../runtime/ExecutableMain.c), [ExecutableBytes.S](../../../runtime/ExecutableBytes.S) | the start of the small run process, and its bytes inside `giulia` |

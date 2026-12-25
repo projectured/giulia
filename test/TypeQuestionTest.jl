@@ -540,6 +540,9 @@ const GOOD_BODIES = [
     "return nameof(width)" => "Symbol",
     "return supertype(Label)" => "DataType",
     "return supertype(supertype(type))" => "DataType",
+    "return get_type_without_braces(Label)" => "DataType",
+    "return get_type_without_braces(Box{Int})" => "UnionAll",
+    "return get_type_without_braces(type)" => "Type",
     "return type <: other" => "Bool",
     "return type <: Union{Label,Sheet}" => "Bool",
     "return Label <: Vector" => "Bool",
@@ -617,6 +620,7 @@ const OPEN_BODIES = [
     "return nameof(typeof(value))" => "nameof",
     "return nameof(f)" => "nameof",
     "return supertype(type)" => "supertype",
+    "return get_type_without_braces(type)" => "get_type_without_braces",
     "return type <: other" => "<:",
     "return value <: Any" => "<:",
     "return value isa type" => "isa",
@@ -630,7 +634,7 @@ const OPEN_BODIES = [
     "return value isa Tuple{Vararg{Int}}" => "isa",
     "return value isa Union{Nothing,Tuple{Int,Vararg}}" => "isa"]
 const EXACT_BODIES = [
-    "return nameof(Label)", "return nameof(width)", "return nameof(typeof(label))", "return supertype(Label)", "return Label <: Item", "return type <: Any", "return isabstracttype(Item)",
+    "return nameof(Label)", "return nameof(width)", "return nameof(typeof(label))", "return supertype(Label)", "return get_type_without_braces(typeof(label))", "return Label <: Item", "return type <: Any", "return isabstracttype(Item)",
     "return isconcretetype(typeof(label))", "return isstructtype(Label)", "return ismutabletype(Sheet)", "return isbitstype(Label)", "return subtypes(Item)", "return list_argument_types(width, 1)",
     "return value isa Tuple", "return value isa Tuple{Int,Label}", "return label isa Tuple{Vararg{Int}}"]
 

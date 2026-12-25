@@ -363,7 +363,7 @@ const OPEN_TUPLE_LIMITS = OPEN_TUPLES * """
     end
     """
 
-# The tuples of 10,000 lists of types. The run counts the memory that only its process has, in kB: the line `Private_Dirty:` of a file of Linux.
+# The tuples of 10,000 lists of types, and a call of a method for each list. The run counts the memory that only its process has, in kB: the line `Private_Dirty:` of a file of Linux.
 const MANY_LISTS = """
     const LIBC = "libc.so.6"
     function read_private_memory()
@@ -409,11 +409,20 @@ const MANY_LISTS = """
     function pick(value::Int)
         return value
     end
+    function weigh(first::Int, second::Int, rest...)
+        return 2 + length(rest)
+    end
+    function weigh(first::String, rest...)
+        return 20
+    end
+    function weigh(first, rest...)
+        return 300
+    end
     function use_lists(numbers::Vector{Int}, text::String)
         total = 0
         for number in numbers[1]:numbers[2]
             value = Any[make_list(number, text)][1]
-            total = total + pick(value)::Int
+            total = total + pick(value)::Int + weigh(value...)::Int
             if value isa Tuple{Vararg{Int}} || value === (text,) || value isa Tuple{String,Vararg{Union{Char,Tuple}}}
                 total = total + 1000
             end
@@ -446,8 +455,8 @@ end
     results = run_calls(compile_program(OPEN_TUPLE_LIMITS), ["run_limit" => text for text in ("change", "names", "symbol", "nothing")])
     @test [(result.outcome == Giulia.stopped, result.text) for result in results] == [
         (true, "Giulia does not change a value of `Tuple{Int64, Float64}` into `Tuple{Vararg{Int64}}` yet, and Julia does"), (false, "caught"),
-        (true, "`...` in a tuple takes the elements of a tuple, a pair, an array, a text, a character or a number, and this value has the type Symbol"),
-        (true, "`...` in a tuple takes the elements of a tuple, a pair, an array, a text, a character or a number, and this value has the type Nothing")]
+        (true, "`...` takes the elements of a tuple, a pair, an array, a text, a character or a number, and this value has the type Symbol"),
+        (true, "`...` takes the elements of a tuple, a pair, an array, a text, a character or a number, and this value has the type Nothing")]
 end
 
 # -------------------------------------------------------------------------------------------------------------- `Tuple` beside each other type
@@ -596,7 +605,7 @@ const FOUND_TYPES = [
 const FOUND_ERRORS = [
     "return [(1,), (1, 2)]" => "this array needs Tuple{Int}, the value gives Tuple{Int,Int}",
     "return get_steps()[0]" => "get_steps() gives Tuple{Vararg{Int}}, which has no part 0",
-    "return (nothing..., 1)" => "`...` in a tuple needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing",
+    "return (nothing..., 1)" => "`...` needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing",
     "return typeof(get_steps())" => "typeof needs a tuple whose parts have exact types, get_steps() gives Tuple{Vararg{Int}}; the type of such a tuple is not in the language yet",
     "steps = get_steps()\nsteps[1] = 5\nreturn steps" => "the parts of a tuple can not change; make a new tuple",
     "return take((1, \"a\"))" => "there is no take(Tuple{Int,String}); take exists as take(Tuple{Vararg{Int}})",
@@ -621,6 +630,7 @@ end
     @test grown < 200
     @test total == sum(101:10100) do number
         parts = digits(number; base = 4)
-        return length(parts) + (parts[1] == 1 && all(>=(2), parts[2:end]) ? 1000 : 0)
+        weight = parts[1] == 1 ? 20 : parts[1] == 0 && parts[2] == 0 ? length(parts) : 300
+        return length(parts) + weight + (parts[1] == 1 && all(>=(2), parts[2:end]) ? 1000 : 0)
     end
 end

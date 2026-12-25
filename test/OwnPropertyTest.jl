@@ -543,7 +543,7 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
     struct Shelf
         box::Box
     end
-    # The new value is a type, a type that stands for others, or a union, and each one selects its method.
+    # The new value is a type, a type that stands for others, a union, or a `Val`, and each one selects its method.
     mutable struct Choice
         kind::Any
     end
@@ -555,6 +555,13 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
     end
     function Base.setproperty!(choice::Choice, name::Symbol, kind::Union)
         setfield!(choice, :kind, "a union")
+    end
+    function Base.setproperty!(choice::Choice, name::Symbol, kind::Val)
+        setfield!(choice, :kind, "a Val")
+    end
+    # The name of the property stands in the braces of a `Val`. The check of the method alone does not know that it is a symbol, so the code says it.
+    @noinline function read_in_braces(value, name::Val{K}) where {K}
+        return getproperty(value, K::Symbol)
     end
     # `Box` and `Tray` without braces are open types, so only the run knows the struct.
     function read_box(box::Box)
@@ -752,13 +759,19 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
             return write_tray!(Tray(1))
         elseif text == "a type as the new value"
             shown = ""
-            for kind in Any[Int, Box, Union{Nothing,Int}, 4, Int]
+            for kind in Any[Int, Box, Union{Nothing,Int}, Val(:dark), Val(:light), 4, Int]
                 choice = Choice(0)
                 choice.kind = kind
                 shown = string(shown, choice.kind, " ")
                 get_open(choice).kind = "no type"
                 get_open(choice).kind = kind
                 shown = string(shown, choice.kind, " ")
+            end
+            return shown
+        elseif text == "a name in braces"
+            shown = tell(read_in_braces(make_json(), Val(:size)))
+            for value in Any[make_json(), Label(1, 2, 3, 4), Point(1, 2.0)]
+                shown = string(shown, tell(read_in_braces(value, Val(:size))), tell(read_in_braces(value, get_open(Val(:size)))))
             end
             return shown
         elseif text == "made type"
@@ -790,11 +803,10 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
 
 const OPEN_PROPERTY_CASES = ["read", "one type", "symbol", "abstract type", "union", "special method", "handed on", "no field", "no property", "own exception", "no property of a plain struct",
                              "nothing", "write", "new value", "wrong new value", "one type of values", "a method for each value", "no method wins", "type of the run",
-                             "no braces", "no braces of a field", "write no braces", "a type as the new value", "made type", "uses"]
+                             "no braces", "no braces of a field", "write no braces", "a type as the new value", "a name in braces", "made type", "named tuple", "uses"]
 
 # Uses that end the run for a plain field too.
-const OPEN_PROPERTY_ENDS = ["write to a fixed struct" => "Label is no `mutable struct`, so its field size can not change",
-                            "named tuple" => "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part size"]
+const OPEN_PROPERTY_ENDS = ["write to a fixed struct" => "Label is no `mutable struct`, so its field size can not change"]
 
 @testset "a use of an own method where only the run knows the struct" begin
     calls = [["run_open" => name for name in OPEN_PROPERTY_CASES]; ["run_writes" => name for name in ("size", "depth", "rate")];
@@ -1177,6 +1189,32 @@ end
     @test circles > 50
 end
 
+# The use of a property of an open type asks whether an own method takes a value of this type. This is a question of its own, so an edit checks only the uses whose answer changes.
+@testset "a new own method checks only the open uses that it can take" begin
+    start = "abstract type Item end\nabstract type Shape end\nstruct Label <: Item\n    size::Int\nend\nstruct Ring <: Shape\n    size::Int\nend\n"
+    uses = "function read_item(item::Item)\n    return item.size\nend\nfunction read_shape(shape::Shape)\n    return shape.size\nend\nfunction write_shape!(shape::Shape)\n    shape.size = 1\nend\n"
+    get_method(result) = "function Base.getproperty(label::Label, name::Symbol)\n    return $result\nend\n"
+    slots = ["read_item(Item)", "read_shape(Shape)", "write_shape!(Shape)"]
+    edits = ["getproperty(Label, Symbol)" => get_method("1") => ["read_item(Item)"], "getproperty(Label, Symbol)" => get_method("name") => [],
+             # The method now takes a value below `Shape` and none below `Item`.
+             "Label" => "struct Label <: Shape\n    size::Int\nend\n" => slots[1:2],
+             # Without the method, the first answer about each use holds again.
+             "getproperty(Label, Symbol)" => "" => []]
+    program, texts = ask_about(start * uses), Dict("Label" => "struct Label <: Item\n    size::Int\nend\n")
+    get_answers(program) = [get_answer(program, kind, slot) for kind in (Compiler.ASK_FUNCTION, Compiler.ASK_CODE) for slot in slots]
+    get_answers(program)
+    for (slot, (text, checked)) in edits
+        empty!(program.computed)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+        answers = get_answers(program)
+        found = [program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == Compiler.ASK_BODY]
+        @test (text, intersect(slots, found)) == (text, checked)
+        texts[slot] = text
+        @test answers == get_answers(ask_about(replace(start, "struct Label <: Item\n    size::Int\nend\n" => texts["Label"]) * uses * get(texts, "getproperty(Label, Symbol)", "")))
+    end
+end
+
 # Own methods of `hasproperty` and `propertynames`: a list with the names of the value inside, a list for each type below an abstract type, one for a struct with a type parameter, and a test of a name alone.
 const PROPERTY_LIST_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Item end
@@ -1318,4 +1356,5 @@ end
 @testset "random programs with own properties give the results of stock Julia, and random edits give the answers of a new program" begin
     @test compare_property_programs(Xoshiro(5), 12) == []
     @test compare_property_edits(Xoshiro(6), 3, 12) == []
+    @test compare_open_property_edits(Xoshiro(7), 4, 10) == []
 end

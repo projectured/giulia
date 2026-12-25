@@ -82,24 +82,105 @@ function read_result_type(program::Program, text::String)
     return answer.result_type
 end
 
-# The same for the function in a slot before the edit.
-function read_old_result_type(bound::BoundProgram, slot::Int)
-    program = bound.program
-    link = program.store
-    stored = link.questions[get_question!(program, ASK_FUNCTION, slot)]
+# The answer to a question before the edit, or "" without one.
+function read_old_answer(program::Program, kind::Int, name::Int)
+    stored = program.store.questions[get_question!(program, kind, name)]
     if stored.answer == 0
-        return 0
+        return ""
     end
-    return read_result_type(program, get_answer_text!(program, stored.answer))
+    return get_answer_text!(program, stored.answer)
+end
+
+# The type that the function in a slot gave before the edit, or 0.
+function read_old_result_type(bound::BoundProgram, slot::Int)
+    return read_result_type(bound.program, read_old_answer(bound.program, ASK_FUNCTION, slot))
+end
+
+# The tree in a slot before the edit, or a `NODE_NONE`.
+function read_old_tree(program::Program, slot::Int)
+    text = read_old_answer(program, ASK_TREE, slot)
+    if text == ""
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    return read_tree!(TextReader(text, 1), program.names)
+end
+
+# As `find_made_method`, for the methods before the edit. Only the method of a slot of default values depends on the other methods of the function.
+function find_old_made_method(program::Program, slot::Int)
+    names = program.names
+    if !has_slot_start(names, slot, DEFAULT_SLOT_START)
+        return find_made_method(program, slot)
+    end
+    call = get_inner_slot(names, get_general_slot(names, get_positional_slot(names, slot)))
+    types = get_slot_types(names, call)
+    name = find_function_name(program, call)
+    for method in read_lines(program, read_old_answer(program, ASK_METHODS, get_list_name(names, name)))
+        if has_first_types(program, method, name, types) && count_required_arguments(names, read_old_tree(program, method)) <= length(types)
+            return method
+        end
+    end
+    return 0
+end
+
+# Add the slots that the compiler made from a method before an edit that changed or removed it. The code of such a slot that only throws an error, as for a keyword that the
+# method does not have, does not call the method, so the search from the method to its callers does not find it.
+function add_old_code_slots!(slots::Vector{Int}, program::Program, method::Int)
+    names = program.names
+    old_tree = read_old_answer(program, ASK_TREE, method)
+    if old_tree == "" || find_question_text!(program, ASK_TREE, method) == old_tree
+        return
+    end
+    methods = get_question!(program, ASK_METHODS, get_list_name(names, find_function_name(program, method)))
+    for read in [get_question!(program, ASK_TREE, method), methods]
+        for reader in list_stored_readers(program, read)
+            slot = load_name!(program, div(reader, KIND_ROOM))
+            if rem(reader, KIND_ROOM) == ASK_TREE && slot != method && !is_closure_slot(names, slot) && read_old_answer(program, ASK_TREE, slot) != "" &&
+               find_old_made_method(program, slot) == method
+                add_number!(slots, slot)
+            end
+        end
+    end
+end
+
+# As `note_caller!`, for a caller before the edit. Its text had a call of the method itself only when its slot had the code of the body.
+function note_old_caller!(callers::MethodCallers, program::Program, caller::Int)
+    names = program.names
+    if has_selecting_call(program, callers.method, caller)
+        add_number!(callers.slots, caller)
+        return
+    end
+    definition = find_old_made_method(program, caller)
+    if definition == 0 && !is_made_slot(names, caller)
+        definition = caller
+    end
+    call = get_positional_slot(names, caller)
+    if definition == 0 && has_made_tree(names, caller)
+        add_number!(callers.slots, caller)
+    elseif definition != 0 && (definition != callers.method || get_general_slot(names, call) == definition && has_body_code(names, caller, read_old_tree(program, call)))
+        add_number!(callers.definitions, definition)
+    end
+end
+
+# The numbers in the store of the questions whose answer read a question before the edit. The table of the readers can have too many.
+function list_stored_readers(program::Program, read::Int)
+    link = program.store
+    stored = link.questions[read]
+    if stored.number == 0
+        return Int[]
+    end
+    statement = prepare_query!(link.store, QUERY_READERS, "SELECT reader FROM readers WHERE question = ?")
+    bind_number!(statement, 1, stored.number)
+    return take_numbers!(statement)
 end
 
 # The definitions that called the method in a slot before the edit, as `find_method_callers` gives those of now.
 function list_old_calling_definitions(bound::BoundProgram, slot::Int)
     callers = make_method_callers(bound.program, slot)
+    add_old_code_slots!(callers.slots, bound.program, slot)
     place = 1
     while place <= length(callers.slots)
         for caller in list_old_callers(bound, callers.slots[place])
-            note_caller!(callers, bound.program, caller)
+            note_old_caller!(callers, bound.program, caller)
         end
         place = place + 1
     end
@@ -112,17 +193,12 @@ function list_old_callers(bound::BoundProgram, slot::Int)
     link = program.store
     callers = Int[]
     for read in list_call_questions!(program, slot)
-        stored = link.questions[read]
-        if stored.number != 0
-            statement = prepare_query!(link.store, QUERY_READERS, "SELECT reader FROM readers WHERE question = ?")
-            bind_number!(statement, 1, stored.number)
-            for reader in take_numbers!(statement)
-                if is_body_kind(rem(reader, KIND_ROOM))
-                    state = read_state(link, reader)
-                    caller = load_name!(program, div(reader, KIND_ROOM))
-                    if state.answer != 0 && is_calling(program, state.answer, slot) && !has_number(callers, caller) && !is_closure_slot(program.names, caller)
-                        push!(callers, caller)
-                    end
+        for reader in list_stored_readers(program, read)
+            if is_body_kind(rem(reader, KIND_ROOM))
+                state = read_state(link, reader)
+                caller = load_name!(program, div(reader, KIND_ROOM))
+                if state.answer != 0 && is_calling(program, state.answer, slot) && !has_number(callers, caller) && !is_closure_slot(program.names, caller)
+                    push!(callers, caller)
                 end
             end
         end
@@ -270,7 +346,7 @@ function list_value_slots!(selected::SelectedSlots, program::Program, slot::Int)
     names = program.names
     called_slot = slot
     is_language = has_slot_start(names, slot, LANGUAGE_SLOT_START)
-    if is_language || has_slot_start(names, slot, DEFAULT_SLOT_START)
+    if is_language || is_counted_method(names, slot) || has_slot_start(names, slot, NEW_SLOT_START)
         called_slot = get_inner_slot(names, slot)
     end
     name = find_function_name(program, called_slot)
@@ -295,19 +371,15 @@ end
 # Whether the compiler makes the code of a slot from a method: for default values, for keywords or for type parameters. After an edit of the method, the store also has older slots of
 # it, which no call reaches. So such a slot is behind a selection only when the selection can call its code.
 function is_method_code(names::TextTable, slot::Int)
-    return !is_closure_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) &&
-           (has_slot_start(names, slot, DEFAULT_SLOT_START) || has_keyword_part(names, slot) || is_exact_slot(names, slot))
+    return !is_closure_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !has_slot_start(names, slot, SPREAD_SLOT_START) &&
+           (is_counted_method(names, slot) || has_keyword_part(names, slot) || is_exact_slot(names, slot))
 end
 
 # Whether a function calls `select f(T)` for a call that can call the method in a slot, or has a function as a value that reaches the method. `value_slots` has the slots of
 # these values.
 function is_selecting!(selected::SelectedSlots, program::Program, answer::Int, slot::Int, value_slots::Vector{Int})
-    text = get_answer_text!(program, answer)
-    if text == ""
-        return false
-    end
     names = program.names
-    for called in read_reached_slots(program, text)
+    for called in read_reached_slots(program, get_answer_text!(program, answer))
         if has_number(value_slots, called) || has_slot_start(names, called, SELECT_SLOT_START) && can_select!(selected, program, get_inner_slot(names, called), slot)
             return true
         end

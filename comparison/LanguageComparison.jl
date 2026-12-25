@@ -6,7 +6,7 @@ end
 
 include("ProgramRun.jl")
 load_test_definitions("StockJulia")
-foreach(load_test_definitions, ("RandomOperation", "RandomProgram", "RandomTypeParameter", "RandomOpenTuple", "RandomLanguageProgram"))
+foreach(load_test_definitions, ("RandomOperation", "RandomProgram", "RandomTypeParameter", "RandomOpenTuple", "RandomListCall", "RandomLanguageProgram"))
 load_test_definitions("LanguageText", "TEXT_FUNCTIONS", "DESCRIPTION_FUNCTIONS", "LANGUAGE_PROGRAM", "read_library_group")
 load_test_definitions("LanguageTest", "EXCEPTION_FUNCTIONS", "FAULTS", "FAULTS_WITH_MISSING_FIELD", "MADE_EXCEPTIONS", "LANGUAGE_ARGUMENTS", "make_language_calls")
 load_test_definitions("LanguageRun", "find_thrown_types", "can_throw", "run_in_julia", "describe_wrong_index", "NUMBER_MESSAGES", "describe_in_julia", "define_struct_prints",

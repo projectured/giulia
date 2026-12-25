@@ -215,6 +215,7 @@ function test_names_have_their_texts()
         NamedText(NAME_PROPERTYNAMES, "propertynames"),
         NamedText(NAME_NAMEOF, "nameof"),
         NamedText(NAME_SUPERTYPE, "supertype"),
+        NamedText(NAME_GET_TYPE_WITHOUT_BRACES, "get_type_without_braces"),
         NamedText(NAME_ISABSTRACTTYPE, "isabstracttype"),
         NamedText(NAME_ISCONCRETETYPE, "isconcretetype"),
         NamedText(NAME_ISSTRUCTTYPE, "isstructtype"),

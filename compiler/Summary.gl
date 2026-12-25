@@ -336,10 +336,10 @@ function find_declared_value(names::TextTable, body::Node, fact::Int)
     return 0
 end
 
-# Whether the method of a tree in a slot is a test: it has no argument and no keyword, its name is that of a test, and the slot is not one of
-# default values or of the first value of a scoped value.
+# Whether the method of a tree in a slot is a test: it has no argument and no keyword, its name is that of a test, and the slot is not a
+# made method for a number of values or the first value of a scoped value.
 function is_test_method(program::Program, slot::Int, tree::Node)
-    return tree.kind == NODE_FUNCTION && length(tree.children[1].children) == 0 && !has_slot_start(program.names, slot, DEFAULT_SLOT_START) &&
+    return tree.kind == NODE_FUNCTION && length(tree.children[1].children) == 0 && !is_counted_method(program.names, slot) &&
            !has_slot_start(program.names, slot, FIRST_SLOT_START) &&
            ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST && !has_keywords(ask_tree(program, slot))
 end
@@ -1558,6 +1558,9 @@ function add_read_box!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     if type == NAME_NAMED_TUPLE
         add_make!(facts, checker, NAME_GETFIELD, node)
     elseif type != 0 && node.type != 0 && find_field_struct(program, type) == 0 && !is_exact_type(program, node.type)
+        if node.type == NAME_ANY && can_meet(program, type, NAME_NAMED_TUPLE)
+            add_make!(facts, checker, NAME_GETFIELD, node)
+        end
         for field_type in list_open_field_types(program, node.name, type)
             # A field with the type of an open type parameter, as `value::T` of `box::Box`, can have each type that needs a box.
             opened = open_filled_type(program.names, field_type)
@@ -2169,6 +2172,11 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             add_box!(facts, checker, get_held_type(checker, node.target), node.type, node)
         elseif node.target == 0 && node.type == NAME_DATA_TYPE && is_run_type(checker, node.name)
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+        elseif node.target == 0 && node.type == NAME_TYPE_TYPE && is_run_type(checker, node.name)
+            # The run process makes the box of the value, because the type of the value is `DataType`, `UnionAll` or `Union`.
+            add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+            add_make!(facts, checker, node.type, node)
+            return add_new_value!(facts, 0, node)
         end
         if !can_hold_object(program, node.type)
             return 0
@@ -2266,7 +2274,11 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TYPED_ARRAY || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE
         return add_part_steps!(facts, checker, node)
     elseif kind == NODE_SPLAT_TUPLE
-        return add_splat_tuple_steps!(facts, checker, node)
+        return add_splat_tuple_steps!(facts, checker, node, node.children)
+    elseif kind == NODE_SPLAT_NAMED_TUPLE
+        return add_splat_tuple_steps!(facts, checker, node, list_named_sources(node))
+    elseif kind == NODE_LIST_ARRAY
+        return add_list_array_steps!(facts, checker, node)
     elseif kind == NODE_C_CALL
         written = Int[]                      # the arrays and the `Ref`s, and the field of each `Ref`
         fields = String[]
@@ -2358,12 +2370,60 @@ function add_run_value_steps!(facts::LocalFacts, checker::FunctionChecker, node:
     return value
 end
 
-# A tuple such as `(steps..., step)` holds the values that its lists hold. When only the run knows the count of its parts, the run process reads the lists.
-function add_splat_tuple_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
-    names = checker.program.names
-    is_open = node.type != 0 && is_open_tuple_type(names, node.type)
+# A tuple such as `(steps..., step)` or `(; width = 3, options...)` holds the values that its lists hold. When only the run knows the count of its parts, the run process reads the lists. The
+# parts are the values and the lists.
+function add_splat_tuple_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, parts::Vector{Node})::Int
+    is_open = node.type == NAME_NAMED_TUPLE || node.type != 0 && is_open_tuple_type(checker.program.names, node.type)
+    values = add_list_values!(facts, checker, node, parts, is_open)
+    if is_open
+        add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+        add_make!(facts, checker, node.type, node)
+        add_list_throws!(facts, checker, node, parts)
+    end
+    if node.type == 0 || !can_hold_object(checker.program, node.type)
+        return 0
+    end
+    tuple = add_new_value!(facts, 1, node)
+    add_holds!(facts, tuple, values, node)
+    return tuple
+end
+
+# The same for an array such as `Item[first, rest...]`, whose elements the run process changes into their type.
+function add_list_array_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    values = add_list_values!(facts, checker, node, node.children, true)
+    add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+    add_make!(facts, checker, node.type, node)
+    add_list_throws!(facts, checker, node, node.children)
+    add_run_change!(facts, checker, node)
+    if node.type == 0 || !can_hold_object(checker.program, node.type)
+        return 0
+    end
+    array = add_new_value!(facts, 0, node)
+    add_holds!(facts, array, values, node)
+    return array
+end
+
+function add_holds!(facts::LocalFacts, holder::Int, values::Vector{Int}, node::Node)
+    for value in values
+        if value != 0
+            add_step!(facts, STEP_HOLD, holder, value, node)
+        end
+    end
+end
+
+# The read of a list whose element has no value throws.
+function add_list_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node, parts::Vector{Node})
+    for part in parts
+        if gives_elements(part)
+            add_undefined_throws!(facts, checker, part.children[1].type, node)
+        end
+    end
+end
+
+# The objects that the parts of a tuple or of an array with lists can hold, with 0 for a part without one. `is_open` says that the run process reads the lists.
+function add_list_values!(facts::LocalFacts, checker::FunctionChecker, node::Node, parts::Vector{Node}, is_open::Bool)
     values = Int[]
-    for part in node.children
+    for part in parts
         value = add_value_steps!(facts, checker, get_argument(part))
         if gives_elements(part) && get_argument(part).type == NAME_STRING
             value = 0                        # a character holds nothing of its text
@@ -2376,25 +2436,7 @@ function add_splat_tuple_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         end
         push!(values, value)
     end
-    if is_open
-        add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
-        add_make!(facts, checker, node.type, node)
-        for part in node.children
-            if gives_elements(part)
-                add_undefined_throws!(facts, checker, part.children[1].type, node)
-            end
-        end
-    end
-    if node.type == 0 || !can_hold_object(checker.program, node.type)
-        return 0
-    end
-    tuple = add_new_value!(facts, 1, node)
-    for value in values
-        if value != 0
-            add_step!(facts, STEP_HOLD, tuple, value, node)
-        end
-    end
-    return tuple
+    return values
 end
 
 # A new array or a tuple holds the values of its elements or parts. A tuple is a part of its place, as a struct that can not change.
@@ -2639,6 +2681,15 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         end
         return 0
+    elseif is_val_call(program.names, node)
+        for child in node.children
+            add_value_steps!(facts, checker, child)
+            if child.type != 0 && child.type != NAME_SYMBOL && child.type != NAME_BOOL && !is_literal(child)
+                # The code puts the value into a place of an open type before it reads the 8 bytes.
+                add_make!(facts, checker, child.type, node)
+            end
+        end
+        return 0
     elseif is_vector_type(program.names, name)
         # `Vector{T}(undef, count)`
         add_value_steps!(facts, checker, node.children[1])
@@ -2830,6 +2881,10 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     add_operation_throws!(facts, checker, node)
     if name == NAME_UNSAFE_STRING
         # The text has a copy of the bytes. A value of `unsafe_load` is a plain value, which is no object.
+        add_make!(facts, checker, name, node)
+        return add_new_value!(facts, 0, node)
+    elseif name == NAME_GET_TYPE_WITHOUT_BRACES && node.type == NAME_TYPE_TYPE
+        # The run process makes the box of the value.
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)
     elseif name == NAME_TRYPARSE

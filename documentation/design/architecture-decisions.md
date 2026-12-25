@@ -922,7 +922,8 @@ Julia with many random arguments.
 - **Rejected:** the caller fills in the values, because each caller then depends on them. **Rejected:** a list of names and values for each call, because each call must then look for names.
 - **Cost:** one small code for each set. In projectured, 1,016 functions have 1,620 sets in 4,950 calls.
 - **A default value of an argument before the `;`** gives the made slot `default f(Int)` for each count of values that a call can give. Its code
-  computes the default values and calls the function with all values, so the call selects its method as in Julia. It is never copied into a
+  computes the default values and calls the function with all values, so the call selects its method as in Julia. The text of no definition
+  has this call, so the lists of callers name the callers of the slot as those of the selected method. The code is never copied into a
   caller. [Selection.gl](../../compiler/Selection.gl) makes its tree, and `list_call_methods` adds it to the methods of a call.
   A keyword that the call gives keeps the type of its value in this slot, so a wrong type is an error of the edit, and a number needs no memory. Only a closure has the type `Function` there,
   and a value that holds one the type `Any` (`hide_closure_type`). **Rejected:** the type of the closure, because the check of this slot then waits for the method of the closure, which waits for this
@@ -2932,6 +2933,9 @@ stops shows the names of the program. The form of the names and the seed of the 
 
 - **The name of a block `methods f(T)`** is the text of the names that the block holds: the call and each method that can fit, with a line end
   between two. `make_methods_names` of [SelectionCode.gl](../../compiler/SelectionCode.gl) makes it from the same list as the block.
+- **The block `methods refused f(T)`** is for a call for which a made tree throws a `MethodError`, as for a keyword that the method does not
+  have, or for a list whose values fit no method. No run selects from it, so it has only the names of the call. The program then
+  needs no code of a method that would fit, which can be a code without a result type, or a code that nothing else reaches.
 - **Which run processes get them:** those that print for the person itself. These are the run of a program, an executable, and the seed of the
   server. They get the name of each block that their code reaches, after the names of the types, as the program shows it. The server shows
   the output of an instance, of a run of tests and of a traced run with `show_names`, so these get no name of a block: the block has the same
@@ -3400,6 +3404,8 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
 - **With `typeof(x)` of a value of an open type,** the run process selects. The call goes to a slot such as `select f(Shape, ::Any)`. A `::` before an open type
   says that this type selects itself: the code of the slot gives the run process the type `Any`, and not the type of the value. At this place only a
   method fits that accepts each value of the type.
+- **A limit:** a value that is a type and a `Val` select in the run by the value itself ([decision 228](#228-all-values-of-val-have-one-type-with-8-bytes-and-these-bytes-are-the-key-of-the-selection)).
+  So the checker refuses an `invoke` with `Val` itself, or with `typeof(x)` of a value that can be a type, when only the run can select and a method has a `Val{…}` or a `Type{…}`.
 - **Why the sign:** the methods that can fit are then exactly those that Julia can select. Without it, a method `f(::Shape, ::Int)` that calls
   `invoke(f, Tuple{typeof(shape), Any}, shape, number)` calls itself for the compiler. It then needs a written result type, and the result type has the types of
   methods that the call never runs.
@@ -4008,9 +4014,9 @@ end
   a name that is a value. So a tuple of a known type becomes an open tuple first. Rejected: a comparison of the name with each name in the code, because it is more code for a rare read.
 - **A name that no part has ends the run without a `catch`.** Julia throws a `FieldError`, whose field `type` is the type of the tuple. Only the run knows this type, and part 6.2 of the plan gives the language
   such types. Then the read throws a `FieldError` too. Rejected: a `FieldError` with the type `NamedTuple`, because a program can compare this field with the right type, and gets a wrong result.
-- **An [open use of a field](#53-an-open-use-of-a-field-keeps-its-name) reads no part of a tuple with names.** `item.width` with `item::Any` has the type of the fields with this name in the structs of the program,
-  and a part of a tuple can have each type. So the run ends without a `catch`, and its reason names the test `isa NamedTuple`. After the test, `item.width` gives `Any`. Rejected: `Any` for each open use, because a
-  tuple is rare there and a field of a struct is not.
+- **An [open use of a field](#53-an-open-use-of-a-field-keeps-its-name) has the type of the fields with this name** in the structs of the program, and a part of a tuple can have each type. So only a use of the type
+  `Any` reads a part of a tuple with names ([decision 252](#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names)). For another type, the run ends without a `catch`, and its reason names the test
+  `isa NamedTuple`. After the test, `item.width` gives `Any`.
 - **A field that the run finds can hold a tuple with names.** The run process reads it as an open tuple with the written types of the field. It writes one only when the names and all written types are those of
   the field, because it changes no value.
 - **Shown by:** [NamedTupleTest.jl](../../test/NamedTupleTest.jl), which compares each form and each print with stock Julia.
@@ -5197,6 +5203,8 @@ ordered this part on 2026-12-24. The points below are proposals of the assistant
   `supertype(Vector{Int})`.
 - **`isbitstype(T)`** came on 2026-12-25 by an order of the owner, for a test of the cells of the editor. `isbitstype(typeof(value))` is `isbits(value)`. In Julia, the type of a closure names the type of the value in each of its
   variables. Here, the type of a closure does not say it for a variable of an open type, so the question has no right answer for such a closure. It is an error of the edit, or ends the run.
+- **`get_type_without_braces(T)` gives `Box` for `Box{Int}`,** in place of `Base.typename(T).wrapper`, because the copy of a document in the editor asks for this type, and the language has no value for a `TypeName`. The answer has the type `Type` when
+  only the run knows `T`, because it can be `Label` or `Box`. The name says what the function does. *Rejected:* `get_type_family`, because the compiler, which is a program of the language, has a function with this name.
 - **Rejected:** a constant list in the code of each caller. Then each new type compiles the callers of `subtypes`.
 - **Rejected:** a search in the program table by the run process. It would find types that the program does not have any more, and the record of a test could not say what it read.
 - **Shown by:** [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), which compares each question for 60 types with stock Julia, for a type in the text, for `typeof` of a value and for a type of the run.
@@ -5388,6 +5396,25 @@ for a program.
 - **Shown by:** [TypeSelectionTest.jl](../../test/TypeSelectionTest.jl), which compares calls with a type in the text, with a `DataType` and with a value of the type `Any` with stock Julia, and random methods with `Type{…}` in the
   comparison `type-parameters`.
 
+## 228. All values of `Val` have one type with 8 bytes, and these bytes are the key of the selection
+
+**Built** in part 4 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-steps-of-part-4) ([Val.gl](../../compiler/Val.gl),
+[SelectionCode.gl](../../compiler/SelectionCode.gl), [TypeMatch.h](../../runtime/TypeMatch.h)). The points are proposals of the assistant. [language.md](../package/compiler/language.md#a-value-that-selects-a-method) has the rules
+for a program.
+
+- **One type for all values.** `Val(:dark)` has the type `Val{:dark}` for the selection, and the type `Val` in each place that holds it, as `Label` has the types `Type{Label}` and `DataType`
+  ([decision 227](#227-a-type-in-the-text-of-a-call-has-the-type-typelabel-and-only-a-function-with-such-a-method-selects-by-a-type-in-the-run)). So `Val(name)` makes no type in the run.
+- **The 8 bytes say what stands in the braces:** the mark of the key, 2 bits for a symbol, a whole number or a `Bool`, and 59 bits for the value. A symbol is there with its address, which stays the same until the process ends. So the key of
+  a call is the value itself, and a call by a `Val` costs as much as one by a type.
+- **`K` is a literal in an exact code.** A general code gets the 8 bytes from the selection, as it gets the types of its type parameters, and opens them into a value of the type `Any`.
+- **The record of a test has the text of a symbol,** because its address is another one in the next process. A test that selects by a symbol with other characters than letters, digits, `_` and `!` runs at each request.
+- **Rejected:** a type with a number and a description for each `Val{:dark}`, as Julia has. Most calls of `Val` in the editor have a symbol that only the run knows, and a run whose program can change makes no type.
+- **Rejected:** a number that needs more than 59 bits, in a place of its own. The editor has no such number.
+- **Cost for an executable:** the run process writes a `Val{:dark}` in the text of a `MethodError`, so each executable has the print of a symbol, also when its program has no `Val`: 8,192 more bytes with the code of the selection.
+  The print in the language and the run process have the same small tables of the characters, 3,648 bytes. **Rejected:** a table with each range and each operator, which has 26,896 bytes.
+- **Shown by:** [ValTest.jl](../../test/ValTest.jl), which compares each form with stock Julia, with a value in the text and with one that only the run knows. `compare_val_selections` does this for random
+  methods and calls, also in the random comparison `type-parameters`.
+
 ## 229. `NamedTuple` as a value has the type `UnionAll`
 
 **Built** on 2026-12-25 for the fault that [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#9-questions-about-types) names
@@ -5401,7 +5428,11 @@ proposals of the assistant. [language.md](../package/compiler/language.md#a-type
 - **`Vector`, and a type of the program without its type parameters, are values of this type too.** Part 4 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-steps-of-part-4)
   added them, because the editor has methods such as `get_kind(::Type{<:Cell}) = Cell`. Such a type has a description already, for `isa` and for the selection. The description also says now whether the type is a struct and
   whether its values can change.
-- **`Box{<:Item}` and `Pair{Int}` stay no value.** In Julia, each is a `UnionAll` with its own form, and the editor has none as a value.
+- **A type with only its first types in braces is a value too,** such as `Pair{Int}` for a `Pair{S,T}`. **The owner** decided it on 2026-12-25, because the documents of the editor check their fields against
+  such types, as in `check_field(document, :items, CellVector{Int})`. It has its description from `isa` and from the selection.
+- **A type with a limit in its braces stays no value,** such as `Box{<:Item}`. For `struct Pair{S,T<:Item}`, Julia says that `Pair{Int} == Pair{Int,<:Item}` is `true` and `===` is `false`, and the language compares two addresses.
+  `Row{Int}` for a `struct Row{S,T<:Vector{S}}` stays no value either: Julia gives its `T` a new limit, and prints `Row{Int64, T} where T<:Vector{Int64}`.
+- **In a general code, `Pair{T}` and `Pair{T,<:Item}` are one type,** which the run makes. It has the name `Pair{Label}`, because only the first one is a value.
 - **`supertype(Box)` has an answer only when the type above has all its types in braces, or none.** Julia compares two types without their type parameters by the names of these parameters, and the language does not keep them.
 - **`fieldtype(T, name)` has the type `Type`** when only the run knows the type of the field. The run process makes the box with the right type. The field `expected` of a `TypeError` has the type `Type`, as in Julia.
 - **The description of `Type` names each of these types,** as the one of a union names its members. A mark in it says that `Type` is no union, because `Type` is not below `Union{DataType,UnionAll}`.
@@ -5436,6 +5467,51 @@ A `build` wrote such an executable and said that all is good. A test failed for 
 - **Not here:** a `collect` that changes no row of a program that stays. Then the memory of a program can read each later state, and the checks of a write and of a copy can go. It is a change of `collect` and of the lines.
 - **What it costs:** 0.19 ms for a request that makes or finds machine code, to open the second connection and prepare its statements, with a store of 112 MB. It was measured with the C library alone, on 2026-12-25.
 - **Shown by:** [CollectBesideRunTest.jl](../../test/CollectBesideRunTest.jl), which stops a request before its write until a `collect` ended.
+
+## 233. A call with a list is the call with its values
+
+**Built** on 2026-12-25 for [step 3 of the plan of the values](../../plan/pending/the-language-gets-the-values-of-julia.md#how-part-5-is-built)
+([Selection.gl](../../compiler/Selection.gl), [TypeMatch.gl](../../compiler/TypeMatch.gl), [ListCall.gl](../../compiler/ListCall.gl)). **The owner** approved the design of the two forms on 2026-12-22, and on 2026-12-25 the order of
+the work. The points about the made slots and about the order of the methods are proposals. [language.md](../package/compiler/language.md#a-method-with-any-number-of-values-and-the-elements-of-a-list) has the rules for a program.
+
+- **The body of `count_cells(title, cells::Cell...)` is compiled one time.** It gets the values as one tuple of the type `Tuple{Vararg{Cell}}`, so no number of values and no list of types makes a code of its own.
+- **A call with a known number of values goes to a made slot,** `rest count_cells(String, Vararg{Cell,2})`. Its tree makes the tuple and calls the body. The selection, `hasmethod`, a keyword and a call of a value take it as they
+  take the slot for a default value.
+- **A call with a list goes to a made slot too,** `spread count_cells(Tuple{String,Vararg{Cell}}; width::Int)`. Its tree gets the tuple of all values and has the calls with the parts. When the compiler knows the count, there is one
+  such call. Else the tree tests the count, and then the tuple with `isa` for each method with `...`. So a call with a list follows each rule of a call with values, and no rule stands two times.
+- **A long list leaves nothing in the process.** `isa` of a tuple writes no row, so 10,000 lists with other types cost no memory. Only a list that is not longer than the fixed arguments of the methods selects as a
+  call with values of open types does.
+- **The order of two methods compares their whole signatures.** A method with `...` accepts fewer types than another one when it does so for each number of values. When neither does, the rule `tuple_morespecific` of Julia decides, as for
+  `f(::Box...)` and `f(::Any)`, but only where no union and no type parameter decides. Else the call ends with the message for two methods.
+- **A function with `...` as a value** has the entry `called f(Vararg{Any})` for each count that has no entry of its own. The run process gives it the address of the values, and it calls `spread f(Tuple)`.
+- **An array with a list,** `Cell[cell, row...]`, uses the walk of `(cell, row...)` over the values in the run process (`collect_list`). It counts the elements, takes the memory one time, and puts each element there as the type of the
+  array needs it.
+- **A list that fits two methods where none wins ends the run,** and it is no error of the call. `draw(::Shape...)` and `draw(::String...)` share only the empty list, so an error would refuse each `draw(items...)`.
+- **Rejected:** a block and a selection in the run process for a list. It needs a second form of the rows, of the texts of errors and of the record of a test.
+- **Rejected:** a code for each list of types, as Julia makes up to a limit. A call with lists of random types then compiles without an end.
+- **Cost:** a call with a list whose count only the run knows makes a tuple of all values and one of the rest, and tests the count and the types. With three values it needs about 510 ns. The same call with written values needs 41 ns, and
+  the call with the list needs 33 ns in Julia, which compiles a code for the types of the list. The number of the methods of the function changes little. The walk over the list for one tuple needs about 130 ns of this.
+- **Shown by:** [ListArgumentTest.jl](../../test/ListArgumentTest.jl), [ListConstructorTest.jl](../../test/ListConstructorTest.jl) and [ListArrayTest.jl](../../test/ListArrayTest.jl), which compare each rule with stock
+  Julia, the random comparison `list-arguments`, and the random programs of the language. [ListCallServerTest.jl](../../test/ListCallServerTest.jl) has the edits, for both servers.
+
+## 249. A list of keywords is one tuple with names, and the method opens it
+
+**Built** on 2026-12-25 for [step 3 of the plan of the values](../../plan/pending/the-language-gets-the-values-of-julia.md#how-part-6-is-built)
+([Keyword.gl](../../compiler/Keyword.gl), [ListCall.gl](../../compiler/ListCall.gl)). **The owner** approved the design of the two forms on 2026-12-22, and on 2026-12-25 the order of the work. The other points are proposals.
+[language.md](../package/compiler/language.md#keywords-from-a-value) has the rules for a program.
+
+- **All keywords of a call with a list are one tuple with names,** `(; size = 1, options..., color = 2)`. The run process makes it with the rule of Julia: a name keeps its first place, and the last value with it wins.
+- **The call goes to the made slot of a call with a list** ([decision 233](#233-a-call-with-a-list-is-the-call-with-its-values)), so a list of values and a list of keywords can stand in one call.
+- **When the compiler knows the names, the call is the call with these keywords.** Each rule and each error of a call with keywords holds without a second form.
+- **With other names, the small code of the method opens the list.** It puts a mark in the place of each keyword of the method in front of the list, so each keyword has a known place there. A name that is not a keyword of the method makes the
+  tuple longer, and the code throws a `MethodError`. So the names of the keywords stay in the method, and a new keyword compiles no caller.
+- **An empty list is a call without keywords,** which can select a method that has none. The caller tests the length only when such a method can fit.
+- **A list of values whose count only the run knows can have a method for one count that does not take the keywords.** This is no error of the call when a method for another count takes them. The made tree then gives this one method its keywords as
+  a list, and the small code of the method throws as for a list whose names only the run knows.
+- **`options` in a body can only go behind a `;`, and `length(options)` counts it.** In Julia it is a `Base.Pairs`, whose loop gives pairs. A tuple with names would give another result without a message, so each other use is an error.
+- **Rejected:** a search for each keyword by its name in the small code. It needs one search for each keyword and one more for the names that the method does not have. The mark needs one walk for all of them.
+- **Rejected:** a code for each list of names, as Julia makes. A call with lists of random names then compiles without an end.
+- **Shown by:** [ListKeywordTest.jl](../../test/ListKeywordTest.jl), which compares each rule with stock Julia, the random comparison `keyword-lists`, and for the edits [ListCallServerTest.jl](../../test/ListCallServerTest.jl).
 
 ## 231. `String(value)` calls a method for each value that is no text and no bytes
 
@@ -5497,10 +5573,11 @@ The constructor of a document of the editor checks each field against its declar
 - **A value has the form of each type as a value:** the address of the description. A union had a description before, for `isa`, for a field and for the selection, so there is no new form in the memory.
 - **A union has one form in the language,** so `===` compares two addresses: `Union{Int,Nothing} === Union{Nothing,Int}`.
 - **The three types have one order,** `DataType`, `UnionAll` and `Union`: in the names of the compiler, in the description of `Type`, in the list of the types of the exceptions, and before the methods of a block that selects by a type.
-- **`Union{Nothing,T}` has the type `Type` in a general code,** because it is `Nothing` when `T` is. The run process makes the union and the box.
+- **`Union{Nothing,T}` has the type `Type` in a general code,** because it is `Nothing` when `T` is. The run process makes the union and the box. A type parameter `T` alone has the type `Type` there too, because it can stand for `Label`,
+  for `Box` or for a union. So `make_cell(T, value)` selects its method by the type that `T` stands for.
 - **A union with a member that is no value,** such as `Union{Nothing,Box{<:Item}}`, is refused as a value, as this member alone.
 - **A union with a member below another one,** such as `Union{Label,Item}`, is refused as a value, and the text of the error gives the type to write. Julia leaves out the member and has the type `Item`.
-  When such a union becomes a value in the run, or stands in the braces of a type that the run makes, the run ends. So no program gets a type that Julia does not have. The run also makes such unions
+  When such a union, or a tuple type with such a part, becomes a value in the run, or when it stands in the braces of a type that the run makes, the run ends. So no program gets a type that Julia does not have. The run also makes such unions
   for `isa`, for `<:` and for the type of a field. The member changes no answer there, so the run goes on.
 - **`nameof` and `supertype` of a union** are an error of the edit, or end the run. In Julia, they throw a `MethodError`.
 - **Not here:** the parts `type.a` and `type.b` of a union, `Base.uniontypes(type)`, and a union of two types that only the run knows. One method of the editor uses the first and the last one.
@@ -5542,3 +5619,42 @@ the work on 2026-12-25. **The form is a proposal.** The numbers from 231 to 249 
 - **`getproperty`, `setfield!`, `isdefined` and the other functions of a field keep the error,** because no program needs an open name there yet. The message says to test the name with `isa`.
 - **Cost:** nothing for a program without these forms. Each form was an error of the checker.
 - **Shown by:** [FieldNumberTest.jl](../../test/FieldNumberTest.jl), [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl) and [OpenArrayTest.jl](../../test/OpenArrayTest.jl) beside stock Julia, and [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
+
+## 252. A use of the type `Any` takes a part of a tuple with names
+
+**Built** in `read_field`, `take_called_field` and `take_property` of [Machine.c](../../runtime/Machine.c) by part 1 of section 20 of the plan
+[a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md#20-the-design-of-a-part-of-a-tuple-with-names). **The owner** approved this part on 2026-12-25.
+
+```julia
+find_entry(layout, key) = get(layout.by_key, key, nothing)
+find_entry((spans = [], by_key = entries), key)
+```
+
+- **The run gives the part with the name,** as a value of an open type, when the value is a tuple with names. `read_field` and `take_property` look for a field first, so `layout.size` of a struct costs what it did.
+- **Only a use of the type `Any` takes a part,** because the code of each other use expects the type of the fields with this name. The code says so to the run process: `read_field` has the argument `takes_part`, and
+  `take_called_field` the form `CALLED_FIELD_PART`. A use that can meet an own `getproperty` has always the type `Any`. In the editor, each use on a value of the type `Any` is one of these.
+- **`getproperty(value, name)` and `getfield(value, name)` do the same.** `hasproperty` and `propertynames` ask the names of the tuple, and `keys(value)` of the library is `propertynames(value)`.
+- **A name that the tuple does not have ends the run without a `catch`,** as in [decision 164](#164-a-tuple-with-names-has-the-type-of-julia), because the run can not make the type for the `FieldError` of Julia yet.
+- **The facts say that such a read can make a value:** a part gets a box. A field of a type that needs no box gets none.
+- **`uses` and `rename` do not change.** A part has no number, so a new name of a field reaches no tuple, and the use stays in `open_uses`.
+- **Two questions wait for the owner:** the type of a use whose fields have one type, and the message for a name that no struct has. Section 20 of the plan has both.
+- **Shown by:** [OpenPartTest.jl](../../test/OpenPartTest.jl) beside stock Julia, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) in the store, in an instance and in an executable, and
+  [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
+
+## 253. Each type asks one time whether an own method for properties can take it
+
+**Built** ([OwnProperty.gl](../../compiler/OwnProperty.gl)). **The owner** ordered it on 2026-12-25. When only the run knows the struct of `item`, the checker of `item.size` asks whether an own `getproperty` can take a value of the
+type of `item`. The answer is a question of the compiler with the name `getproperty(Item)`, `ASK_TAKES_PROPERTY`. `setproperty!`, `hasproperty` and `propertynames` have the same question.
+
+- **Why:** the answer compares the type with each own method, and each use asked again. A half of the text of a converted editor asks it 12,617 times about 317 types. With the end of the text for the type
+  parameters below, the first `set` of a quarter of this text, 4.4 MB with 5,703 errors, needs 681 G instructions in place of 978 G, and that of a half needs 2,946 G in place of 4,337 G: 370 s in place of 588 s on one core of a
+  loaded machine. One run each, on 3bea26ccc, and the answers are the same byte for byte.
+- **An edit checks less:** before, each function with such a use read the list of all own `getproperty`, so a new one checked all of them again. Now it asks again only about the types, and a use is checked again only when the
+  answer for its type changes. In a program with 1,000 open uses and 100 own `getproperty`, a new one that can take none of their values needs 0.29 G instructions in place of 13.79 G, and 39 ms in place of 1,098 ms.
+- **Rejected: a table of the answers beside the questions.** A function then has no read of the own methods. After an edit that adds one, it keeps its old check. The random edits below find this fault: in a
+  trial without this read, 115 of 120 edits gave another answer than a new program.
+- **The type parameters of a struct come from the end of the text of its tree** ([BracesType.gl](../../compiler/BracesType.gl)). Each comparison of two types can ask for them, and the reader of the tree read all fields before
+  them. **Rejected: nodes that the compiler keeps for each struct.** The condition of a struct puts other types into these nodes, so each caller needs its own.
+- **Cost:** one more kind of question, so the table with a place for each name and kind is 2 % larger, and one row in the store for each type of an open use.
+- **Shown by:** [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl), which counts the checked functions after an edit, [TypeParameterTest.jl](../../test/TypeParameterTest.jl), the random edits of the comparison `properties`, and the
+  row "a new own `getproperty` beside 1000 open uses that it can not take" of [record.tsv](../../measure/record.tsv).

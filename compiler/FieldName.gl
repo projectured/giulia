@@ -329,12 +329,7 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_GETPROPERTY && selects_property(checker, node.name, type)
         return find_open_property_type!(checker, node, type, 0)
     elseif is_named_tuple_type(names, type)
-        parts = get_part_types(names, type)
-        if length(parts) == 0
-            add_check_error!(checker, node, "`NamedTuple()` has no part")
-            return 0
-        end
-        return find_chosen_type(checker, parts)
+        return find_named_part_type!(checker, node, type)
     end
     struct_type = find_field_struct(program, type)
     if struct_type == 0
@@ -342,6 +337,16 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
         return NAME_ANY
     end
     return find_any_field_type!(checker, node, struct_type)
+end
+
+# The type of a part of a tuple whose names the compiler knows, for a name that is a value: the type that all parts have, or `Any`.
+function find_named_part_type!(checker::FunctionChecker, node::Node, type::Int)
+    parts = get_part_types(checker.program.names, type)
+    if length(parts) == 0
+        add_check_error!(checker, node, "`NamedTuple()` has no part")
+        return 0
+    end
+    return find_chosen_type(checker, parts)
 end
 
 # Whether a value of an open type can be a symbol or an `Int`, so that only the run knows whether `getfield` finds the field by its name or by its number.
@@ -504,6 +509,7 @@ end
 # How the run process gives the field of `getfield` or of `getproperty`. `runtime/Machine.c` has the same numbers.
 const CALLED_FIELD_VALUE = 0                 # as a value of an open type
 const CALLED_FIELD_ADDRESS = 1
+const CALLED_FIELD_PART = 2                  # as a value of an open type, which can also be the part of a tuple with names
 
 # `getfield(value, name)`, and `getproperty(value, name)` with a name that is a value. A symbol in the text reads the field of a known struct, or the part of a tuple. For
 # each other name, the run process finds the field or the part.
@@ -532,7 +538,7 @@ function write_getfield!(writer::LlvmWriter, node::Node)
     write_read_touch!(writer, use, value)
     object = write_converted!(writer, value, type, NAME_ANY)
     is_exact = is_exact_type(program, node.type)
-    form = CALLED_FIELD_VALUE
+    form = get_called_form(node.type)
     if is_exact
         form = CALLED_FIELD_ADDRESS
     end
@@ -543,6 +549,14 @@ function write_getfield!(writer::LlvmWriter, node::Node)
         return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", field])
     end
     return write_converted!(writer, field, NAME_ANY, node.type)
+end
+
+# How the run process gives a value of an open type to a use with a type. The part of a tuple with names can have each type, so only a use of the type `Any` takes it.
+function get_called_form(type::Int)
+    if type == NAME_ANY
+        return CALLED_FIELD_PART
+    end
+    return CALLED_FIELD_VALUE
 end
 
 # Whether a checked call is a `getfield` with a name of an open type.
@@ -587,7 +601,7 @@ function write_symbol_field!(writer::LlvmWriter, node::Node, object::String, sym
     end
     slot = add_slot!(writer.checker, get_number!(names, VALUE_FIELD_SLOT))
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_TAKE_CALLED_FIELD), "(ptr %table, i64 \$", make_number_text(slot), ", ptr ", object, ", i64 ", symbol,
-        ", i64 ", make_number_text(CALLED_FIELD_VALUE), ")"])
+        ", i64 ", make_number_text(get_called_form(node.type)), ")"])
 end
 
 # `setfield!(value, name, new_value)`. As in Julia, the three values come first, then the search for the field, and then the test of the type.

@@ -235,10 +235,14 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
         push!(parts, node.children[1])
     elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
         push!(parts, node.children[1])
-    elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_SPLAT_TUPLE || kind == NODE_ARRAY ||
+    elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_SPLAT_TUPLE || kind == NODE_ARRAY || kind == NODE_LIST_ARRAY ||
            kind == NODE_TYPED_ARRAY || kind == NODE_JOINED_TEXT
         add_arguments!(parts, node, 1)
-    elseif kind == NODE_VALUE_CALL
+    elseif kind == NODE_SPLAT_NAMED_TUPLE
+        for source in list_named_sources(node)
+            push!(parts, get_argument(source))
+        end
+    elseif kind == NODE_VALUE_CALL || kind == NODE_LIST_CALL
         add_arguments!(parts, node, 1)
     elseif kind == NODE_C_CALL
         add_arguments!(parts, node, 4)
@@ -286,8 +290,8 @@ function place_parameter_stops!(checker::FunctionChecker)
     program = checker.program
     names = program.names
     method = ask_tree(program, get_general_slot(names, get_positional_slot(names, checker.slot)))
-    if has_slot_start(names, checker.slot, DEFAULT_SLOT_START)
-        method = ask_tree(program, find_default_method(program, get_general_slot(names, get_positional_slot(names, checker.slot))))
+    if is_counted_method(names, checker.slot)
+        method = ask_tree(program, find_counted_method(program, get_general_slot(names, get_positional_slot(names, checker.slot))))
     end
     if method.kind != NODE_FUNCTION
         return
@@ -379,7 +383,7 @@ end
 function names_run_type(names::TextTable, parent::Node, node::Node)
     if node.kind == NODE_NAME && (parent.kind == NODE_EMPTY_ARRAY || parent.kind == NODE_INDEX)
         return parent.children[1] === node
-    elseif node.kind == NODE_NAME && (parent.kind == NODE_TYPED_VALUE || parent.kind == NODE_CALL && parent.name == NAME_ISA)
+    elseif node.kind == NODE_NAME && parent.kind == NODE_TYPED_VALUE
         return parent.children[2] === node
     elseif node.kind == NODE_NAME && parent.kind == NODE_ASSIGNMENT
         return parent.children[2] === node
@@ -387,12 +391,12 @@ function names_run_type(names::TextTable, parent::Node, node::Node)
         return true                          # the `Tuple{T}` of a `hasmethod`, because a `NODE_INVOKE` with a type parameter there stops as a whole
     elseif node.kind == NODE_NAME && parent.kind == NODE_CALL
         # The other functions of the language read the type itself, as `sizeof(T)` does, and not its value.
-        return parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
+        return parent.name == NAME_ISA || parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
                parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
     elseif node.kind == NODE_NAME
         return parent.kind == NODE_RETURN
     end
-    return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name))
+    return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name) || is_val_in_braces(names, node.name))
 end
 
 # Whether a type in braces can be that of a struct.
@@ -1220,7 +1224,12 @@ end
 
 # End the run at a place where Julia does something that the language does not have yet. No `catch` takes this end.
 function write_limit_stop!(writer::LlvmWriter, reason::String)
-    address = add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, reason), " to i64"])
+    write_limit_text_stop!(writer, write_constant_text!(writer, reason))
+end
+
+# The same with a pointer to the text of the reason, which the code can select.
+function write_limit_text_stop!(writer::LlvmWriter, reason::String)
+    address = add_value!(writer, ["ptrtoint ptr ", reason, " to i64"])
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_NOT_YET), ", i64 ", address, ", i64 0)"])
     add_line!(writer, ["unreachable"])
 end

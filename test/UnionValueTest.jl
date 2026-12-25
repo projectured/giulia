@@ -113,8 +113,7 @@ const UNION_NAMES = ["Union{Nothing,Int}", "Union{Int,Nothing}", "Maybe", "Union
                  "(#, 1)", "hash(#) == hash(hide(#))", "# === hide(#)", "test_value(1, #)", "test_value(nothing, #)", "test_value(Label(1), #)", "test_value([1], #)", "test_value(Box(1), #)",
                  "check_field(1, #)", "check_field(nothing, #)", "check_field(Label(1), #)", "get_itself(#)", "show_itself(#)", "get_maybe(#)", "typeof(get_maybe(#))", "describe_maybe(#)",
                  "fits_field(1, :size, #)", "fits_field(hide(nothing), :label, #)", "fits_field(hide(Label(1)), :label, #)"]
-    is_refused(question, value) = startswith(value, "hide") && (question == "get_itself(#)" || startswith(question, "fits_field")) && !(value in ["hide(Int)", "hide(Label)", "hide(Nothing)", "hide(Union{Int})", "hide(Union)"])
-    calls = [replace(question, "#" => value) for question in questions for name in UNION_NAMES for value in (name, "hide($name)") if !is_refused(question, value)]
+    calls = [replace(question, "#" => value) for question in questions for name in UNION_NAMES for value in (name, "hide($name)")]
     append!(calls, ["$question($value)" for question in ("isabstracttype", "isconcretetype", "isstructtype", "ismutabletype", "isbitstype") for name in UNION_NAMES for value in (name, "hide($name)::Type")])
     append!(calls, ["catch_call(() -> take_data(hide($name)))" for name in UNION_NAMES])
     append!(calls, ["compare($name, $other)" for name in UNION_NAMES for other in UNION_NAMES])
@@ -132,6 +131,7 @@ end
                 "return supertype(Union)" => "`supertype` takes no Union, because the type above it in Julia is `Type`, which is no value in the language",
                 "return Union{Int,Box{<:Item}}" => "the type Union{Box{<:Item},Int} as a value" * Compiler.NOT_CHECKED_YET,
                 "return Union{Label,Item}" => "write Item in place of Union{Item,Label} as a value, because Label is below Item",
+                "return Tuple{Union{Item,Label},Int}" => "write Item in place of Union{Item,Label} in braces, because Label is below Item",
                 "return Union{Int,Integer}" => "write Integer in place of Union{Int,Integer} as a value, because Int is below Integer",
                 "return [Union{Int,String}, Int]" => "this array needs Union, Int gives DataType",
                 "return DataType[Union{Int,String}]" => "this array needs DataType, Union{Int,String} gives Union"]
@@ -145,8 +145,7 @@ end
     ends = ["nameof(hide(Maybe)::Type)" => "`nameof` takes no union, as in Julia",
             "supertype(hide(Maybe)::Type)" => "`supertype` takes no union, as in Julia",
             "supertype(hide(Union)::Type)" => "`supertype` takes no Union, because the type above it in Julia is `Type`, which is no value in the language",
-            "add_item(hide(Label))" => "the type Union{Item, Label}, where Julia leaves out a type that is below another one, is not in the language yet",
-            "get_itself(hide(Maybe))" => "a type parameter that only the run knows stands for Union{Nothing, Int64}, which has the type `Union`, and its use as a value is not in the language yet"]
+            "add_item(hide(Label))" => "the type Union{Item, Label}, where Julia leaves out a type that is below another one, is not in the language yet"]
     text, runs = make_call_program(UNION_VALUES, ["string($(first(pair)))" for pair in ends])
     results = run_calls(compile_program(text), runs)
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
@@ -198,6 +197,15 @@ const SHORTENED_UNIONS = """
     function put_into_tuple_box(item, ::Type{T}) where {T}
         return Box{Tuple{Union{Item,T},Int}}((item, 1))
     end
+    function get_pair_type(::Type{T}) where {T}
+        return Tuple{Union{Item,T},Int}
+    end
+    function is_pair(value, ::Type{T}) where {T}
+        return value isa Tuple{Union{Item,T},Int}
+    end
+    function is_pair_type(::Type{S}, ::Type{T}) where {S,T}
+        return S <: Tuple{Union{Item,T},Int}
+    end
     function list_items(::Type{T}) where {T}
         return Union{Item,T}[]
     end
@@ -208,10 +216,13 @@ const SHORTENED_UNIONS = """
     append!(calls, ["is_item_or(hide($value), hide($type))" for value in ("1", "nothing", "\"a\"") for type in ("Label", "Int")])
     append!(calls, ["is_one_or_many(hide($value), hide($first))" for value in ("nothing", "()", "(1,)", "(1, 2)", "(1, \"a\")", "([1],)", "1") for first in ("1", "[1]", "\"a\"")])
     append!(calls, ["is_below(hide($type), hide($other))" for type in ("Label", "Item", "Int") for other in ("Label", "Int")])
-    append!(calls, ["$question(hide(Int))" for question in ("choose_item_or", "compare_item_or", "list_items")])
+    append!(calls, ["$question(hide(Int))" for question in ("choose_item_or", "compare_item_or", "list_items", "get_pair_type")])
+    append!(calls, ["is_pair(hide($value), hide($type))" for value in ("(Label(1), 1)", "(1, 1)", "1") for type in ("Label", "Int")])
+    append!(calls, ["is_pair_type(hide($type), hide($other))" for type in ("Tuple{Label,Int}", "Tuple{Int,Int}", "Int") for other in ("Label", "Int")])
+    append!(calls, ["(Label(1), 1) isa Tuple{Union{Item,Label},Int}", "Tuple{Label,Int} <: Tuple{Union{Item,Label},Int}"])
     append!(calls, ["$question(hide(Label(1)), hide(Int))" for question in ("put_into_box", "put_into_tuple_box")])
     @test find_call_differences(SHORTENED_UNIONS, ["string($call)" for call in calls]) == []
-    ends = ["choose_item_or(hide(Label))", "compare_item_or(hide(Label))", "list_items(hide(Label))", "put_into_box(hide(Label(1)), hide(Label))", "put_into_tuple_box(hide(Label(1)), hide(Label))"]
+    ends = ["choose_item_or(hide(Label))", "compare_item_or(hide(Label))", "list_items(hide(Label))", "get_pair_type(hide(Label))", "put_into_box(hide(Label(1)), hide(Label))", "put_into_tuple_box(hide(Label(1)), hide(Label))"]
     text, runs = make_call_program(SHORTENED_UNIONS, ["string($call)" for call in ends])
     results = run_calls(compile_program(text), runs)
     @test [call => result.text for (call, result) in zip(ends, results)] ==

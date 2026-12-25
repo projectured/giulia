@@ -108,6 +108,8 @@ const SOURCES = [
     ("a constructor", "", "print_kinds(Any[Small(1), Other(\"a\"), 2])", "small\nother\nanother\n"),
     ("a part of a tuple", "", "println(Any[(Small(1), \"a\"), 2][1])", "(<1>, \"a\")\n"),
     ("a part of a tuple with names", "", "println(Any[(a = Small(1),), 2][1])", "(a = <1>,)\n"),
+    ("the parts of a tuple with names that `map` makes", "", "values = Any[map(number -> Small(number), (a = 1, b = 2)), 2]\n    println(values[1])\n    println(name_kind(values[1][:b]))",
+     "(a = <1>, b = <2>)\nsmall\n"),
     ("a field and an element of a field", """
         struct Outer
             small::Small
@@ -316,6 +318,53 @@ const SOURCES = [
             return "type"
         end
         """, "values = Any[Small(1), 2]\n    println(name_kind(typeof(values[1])))\n    println(typeof(values[1]))", "type\nSmall\n"),
+    ("the type of a value that a type parameter gives", """
+        abstract type Part end
+
+        struct Big{T} <: Part
+            value::T
+        end
+
+        function name_kind(value::UnionAll)::String
+            return "union of all"
+        end
+
+        @noinline function get_first(kind::Type{T}) where {T}
+            return subtypes(T)[1]
+        end
+        """, "kinds = Any[Part, 2]\n    println(name_kind(get_first(kinds[1])))", "union of all\n"),
+    ("the value in the braces of a `Val`", """
+        function name_kind(value::Symbol)::String
+            return "symbol"
+        end
+
+        @noinline function get_value(value::Val{K}) where {K}
+            return K
+        end
+        """, "values = Any[Val(Symbol(string(\"a\", length(arguments)))), 2]\n    println(name_kind(get_value(values[1])))", "symbol\n"),
+    ("the question for a method with a written `Val` and an open value", """
+        function get_choice(::Val{K}, size::Int) where {K}
+            return K
+        end
+
+        function only_dark(::Val{:dark}, size::Int)
+            return size
+        end
+        """, "values = Any[1, \"a\"]\n    number = values[1]\n    text = values[2]\n    print(hasmethod(get_choice, Tuple{Val{:dark}, typeof(number)}), \" \", " *
+         "hasmethod(get_choice, Tuple{Val, typeof(number)}), \" \", hasmethod(name_kind, Tuple{Val{3}}))\n    println(\" \", hasmethod(only_dark, Tuple{Val{:light}, typeof(number)}), \" \", " *
+         "hasmethod(only_dark, Tuple{Val{:dark}, typeof(text)}), \" \", hasmethod(only_dark, Tuple{Val{:dark}, typeof(number)}))",
+     "true true true false false true\n"),
+    ("a type with only its first types in braces as a value", """
+        struct Two{S,T}
+            first::S
+            second::T
+        end
+
+        function check_type(value, type::Type)
+            return value isa type
+        end
+        """, "values = Any[Two(1, \"a\"), Two{Int}]\n    println(check_type(values[1], values[2]), \" \", check_type(values[1], Two{String}), \" \", check_type(values[1], Union{Nothing,Two{Int}}), \" \", values[2])",
+     "true false true Two{Int64}\n"),
     ("the name of a field", """
         function name_kind(value::Symbol)::String
             return "symbol"
@@ -434,6 +483,31 @@ const SOURCES = [
         end
         """, "for value in Any[Plain(1, 1), Counted(2, 0)]\n        println(name_kind(value.part), name_kind(read_part(value, :part)), name_kind(read_part(value, :count)))\n    end",
      "anotheranotheranother\nsmallsmallother\n"),
+    ("the part of a tuple with names that a use by a name gives", """
+        struct Slot
+            part::Int
+        end
+
+        struct Slip
+            part::String
+        end
+
+        function read_part(value, name::Symbol)
+            return getfield(value, name)
+        end
+
+        function name_kind(value::Symbol)::String
+            return string("name ", value)
+        end
+        """, "for value in Any[Slot(1), (part = Small(1), count = 2)]\n        println(name_kind(value.part), name_kind(read_part(value, :part)), name_kind(propertynames(value)[1]), hasproperty(value, :count))\n    end",
+     "anotheranothername partfalse\nsmallsmallname parttrue\n"),
+    ("the part of a tuple with names where another value has an own property", """
+        $OWN_PROPERTIES
+        function read_part(value, name::Symbol)
+            return getproperty(value, name)
+        end
+        """, "for value in Any[Counted(2, 0), (part = Small(1), size = Other(\"a\"))]\n        println(name_kind(value.part), name_kind(read_part(value, :part)), name_kind(read_part(value, :size)))\n    end",
+     "smallsmallother\nsmallsmallother\n"),
     ("the new value of an own property", """
         $OWN_PROPERTIES
         function Base.setproperty!(value::Counted, name::Symbol, part)
@@ -564,6 +638,7 @@ const LIBRARY_SOURCES = [
         "    for value in values(counts)\n        push!(items, value)\n    end\n    println(name_kind(items[3]))", "set[\"a\"]\nsmall\n"),
     ("the exception of a missing key", "values = Any[Dict{Any,Int}(), Small(4)]\n    try\n        println(values[1][values[2]])\n    catch exception\n" *
         "        println(name_kind(exception.key), exception isa KeyError)\n    end", "smalltrue\n"),
+    ("the names of an open tuple", "values = Any[(a = Small(1),), :a, :b]\n    println(haskey(values[1], values[2]), haskey(values[1], values[3]), name_kind(values[1][values[2]]))", "truefalsesmall\n"),
     ("a set", "keys = Set{Any}()\n    values = Any[keys, 2]\n    push!(values[1], Small(5))\n    println(name_kind(values[1]), Small(5) in values[1], 5 in values[1], values[1])\n" *
         "    for key in keys\n        println(name_kind(key))\n    end", "settruefalseSet(Any[<5>])\nsmall\n")]
 

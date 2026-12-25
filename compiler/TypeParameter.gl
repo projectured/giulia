@@ -32,6 +32,9 @@ function check_type_parameters!(reading::Reading, node::Node)
             limit = parameter.children[1]
             check_type!(reading, limit)
             check_limit!(reading, limit)
+            if is_value_parameter(reading, parameter.name) && limit.name != NAME_ANY
+                add_code_error!(reading, parameter, combine_texts([name, " is the value in `Val{", name, "}`, so it has no limit"]))
+            end
             named = Int[]
             collect_named_types!(named, names, limit.name)
             for place in index:length(parameters)
@@ -142,6 +145,8 @@ function read_type_part!(reading::Reading, node::Node, is_in_val::Bool)::Int
     elseif is_in_val && (node.kind != NODE_NAME || !has_number(reading.type_parameters, node.name))
         add_code_error!(reading, node, VALUES_ARE)
         return NAME_TRUE
+    elseif is_in_val
+        return node.name
     elseif is_limit_node(node)
         check_type!(reading, node.children[1])
         check_limit!(reading, node.children[1])
@@ -149,6 +154,26 @@ function read_type_part!(reading::Reading, node::Node, is_in_val::Bool)::Int
     end
     check_type!(reading, node)
     return node.name
+end
+
+# Add the names in the braces of each `Val` of a tree that the reader did not check yet, such as `K` of `Val{K}`.
+function collect_val_names!(found::Vector{Int}, node::Node)
+    if node.kind == NODE_PARAMETERS && node.name == NAME_VAL && length(node.children) == 1 && node.children[1].kind == NODE_NAME && !has_number(found, node.children[1].name)
+        push!(found, node.children[1].name)
+    end
+    for child in node.children
+        collect_val_names!(found, child)
+    end
+end
+
+# Whether a name is a type parameter that stands for the value in a `Val`.
+function is_value_parameter(reading::Reading, name::Int)
+    return has_number(reading.value_parameters, name) && has_number(reading.type_parameters, name)
+end
+
+function describe_value_parameter(names::TextTable, name::Int)
+    text = get_text(names, name)
+    return combine_texts([text, " is the value in `Val{", text, "}`, and no type"])
 end
 
 function is_type_value_node(node::Node)
@@ -218,7 +243,7 @@ function has_two_lists(names::TextTable, type::Int)
     return false
 end
 
-# Why the compiler has no layout and no code for a type, because it or a part of it is `Type{T}` or `Val`, or has two lists in braces, or "".
+# Why the compiler has no layout and no code for a type, because it or a part of it is `Type{T}` or `Val{:dark}`, or has two lists in braces, or "".
 function describe_unchecked_type(names::TextTable, type::Int)::String
     if is_plain_type(type)
         return ""
@@ -237,22 +262,23 @@ function describe_unchecked_type(names::TextTable, type::Int)::String
             end
             return ""
         end
-    elseif type != NAME_VAL
-        return ""
+        return combine_texts(["the type ", get_text(names, type), NOT_CHECKED_YET])
     end
-    return combine_texts(["the type ", get_text(names, type), NOT_CHECKED_YET])
+    return ""
 end
 
-# The same for the type of an argument of the function `name`. `Type{Label}` is such a type, and it can be a member of a union there. The functions of the language have
-# methods of Julia with such types, so a method of them has none yet.
+# The same for the type of an argument of the function `name`. `Type{Label}` and `Val{:dark}` are such types, and they can be members of a union there. The functions of the language
+# have methods of Julia with such types, so a method of them has none yet.
 function describe_unchecked_argument(names::TextTable, name::Int, type::Int)
-    if !has_type_of_type_member(names, type) || !has_program_methods(name)
+    if !has_selecting_member(names, type) || !has_program_methods(name)
         return describe_unchecked_type(names, type)
     end
     for member in get_member_types(names, type)
         part = member
         if is_type_of_type(names, member)
             part = get_part_type(names, get_type_of_value(names, member))
+        elseif is_val_in_braces(names, member)
+            part = NAME_VAL
         end
         message = describe_unchecked_type(names, part)
         if message != ""

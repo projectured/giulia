@@ -859,6 +859,8 @@ write(String, Vector{UInt8}) bppop5584i
 7142{#1,#2}(Any) xwx11ilntq
 7143 hephqu7n43
 7143(7140, Any) ri7t918fxz
+7143(NamedTuple, Int) fg9qqf0181
+7143(NamedTuple, Symbol) ogkjbbc567
 7144 nakcgojs5e
 7144(7140{#1,#2}, #1, #2, UInt32) qut7gm9xyp
 7145 sux0aeiyw9
@@ -880,6 +882,7 @@ write(String, Vector{UInt8}) bppop5584i
 7152 zyi0sjjygg
 7153 jtk29iv87h
 7153(7139) oe8x68pg0o
+7153(NamedTuple) p6s99g4z6j
 7154 ts4gpri4s9
 7154(7139) r20nez0tct
 7155 vu4hdpz7ok

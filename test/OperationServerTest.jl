@@ -1017,6 +1017,67 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    # A call of `grow` for such a type has a message, but not behind a call of a function with an error. The function then names the code of `grow` for the type, which has no tree and an
+    # empty answer. Each walk from a function to those that it calls comes to this code.
+    @testset "a call for a type with too many types inside each other behind a call of a function with an error" begin
+        program = """
+            struct Step
+                size::Int
+            end
+            struct Box{T}
+                item::T
+            end
+            function (step::Step)(value::Int)
+                return value + step.size
+            end
+            function find_size()
+                return 1
+            end
+            function test_step()
+                return Step(1)(2) == 3
+            end
+            """
+        growth = """
+            function grow(item::T) where {T}
+                deep = Box(Box(Box(Box(Box(Box(1))))))
+                find_size()
+                return grow(deep)
+            end
+            function start_growth(value::Int)
+                deep = Box(Box(Box(Box(Box(Box(value))))))
+                find_size()
+                return grow(deep)
+            end
+            """
+        wrong_size = "function find_size()\n    return other\nend"
+        list_errors(answer) = sort([String(found.captures[1]) for found in eachmatch(r"\"slot\": \"([^\"]+)\", \"line\": \d+, \"message\"", answer)])
+        limit = "which has more than 5 types inside each other, is not in the language yet"
+        with_both_servers() do ask
+            set(text) = ask("set"; input = text)
+            answer = set(program * growth)
+            @test list_errors(answer) == ["grow(Any)", "start_growth(Int)"] && contains(answer, limit)
+            answer = set(wrong_size)
+            @test list_errors(answer) == ["find_size()"] && !contains(answer, limit)
+            # The callers of the method of a struct.
+            answer = set("function (step::Step)(value::Int)\n    return value + other\nend")
+            @test list_errors(answer) == ["(::Step)(Int)", "find_size()"] && contains(answer, "\"test\": \"test_step()\"")
+            @test contains(ask("explain", "test_step"), "test_step() can not run, because (::Step)(Int) has an error")
+            @test list_errors(set("function find_size()\n    return 1\nend")) == ["(::Step)(Int)", "grow(Any)", "start_growth(Int)"]
+        end
+        with_new_server(mktempdir(); seed = 7) do send
+            is_good((code, answer)) = code == 0 && !contains(answer, "a fault in the server")
+            @test is_good(send("set", "main"; input = program))
+            @test is_good(send("branch", "growth", "main"))
+            @test is_good(send("set", "growth"; input = wrong_size * "\n" * growth))
+            # The definitions that a merged one uses, and the code that stays in the store.
+            for name in ("grow", "start_growth")
+                @test is_good(send("branch", "with $name", "main"))
+                @test is_good(send("merge", "growth", "with $name", "--only", name))
+            end
+            @test is_good(send("collect"))
+        end
+    end
+
     @testset "a program that runs takes an edit of a method of the call of a struct" begin
         program = """
             struct State

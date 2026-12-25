@@ -919,15 +919,15 @@ end
     end
 end
 
-# The compiler has no layout for `Val{1}` yet. The written result type of the method, or its body without a result, says what the call gives without a look at the arguments.
+# The compiler has no layout for `Vector{Val{1}}`, which is the type of no value here. The written result type of the method, or its body without a result, says what the call gives without a look at the arguments.
 @testset "a call of a method with an argument that has no layout is blocked by the method, in both servers" begin
     refused = "is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
-    forms = [("count_down(value::Val{1}, count::Int)::Bool", "count == 0 || count_down(value, count - 1)", "count_down(Val(1), 1)", "Val{1}"),
-             ("measure(value::Val{1})::Int", "1", "measure(Val(1)) == 1", "Val{1}"),
-             ("measure(value::Val{1})", "", "measure(Val(1)) === nothing", "Val{1}"),
-             ("measure(value::Val{1}, count::Int = 1)::Int", "count", "measure(Val(1)) == 1", "Val{1}"),
-             ("measure(value::Val{1}; count::Int = 1)::Int", "count", "measure(Val(1); count = 2) == 2", "Val{1}"),
-             ("measure(value::Val{1}, other::T)::Int where {T}", "1", "measure(Val(1), 2) == 1", "Val{1}"),
+    forms = [("count_down(values::Vector{Val{1}}, count::Int)::Bool", "count == 0 || count_down(values, count - 1)", "count_down(Val[], 1)", "Val{1}"),
+             ("measure(values::Vector{Val{1}})::Int", "1", "measure(Val[]) == 1", "Val{1}"),
+             ("measure(values::Vector{Val{1}})", "", "measure(Val[]) === nothing", "Val{1}"),
+             ("measure(values::Vector{Val{1}}, count::Int = 1)::Int", "count", "measure(Val[]) == 1", "Val{1}"),
+             ("measure(values::Vector{Val{1}}; count::Int = 1)::Int", "count", "measure(Val[]; count = 2) == 2", "Val{1}"),
+             ("measure(values::Vector{Val{1}}, other::T)::Int where {T}", "1", "measure(Val[], 2) == 1", "Val{1}"),
              # Each method of `isequal` with two values gives a `Bool`, and an argument without a layout still blocks the call.
              ("Base.isequal(box::Box, type::Type{Int})::Bool", "false", "!isequal(Box(1), Int)", "Type{Int}")]
     for (head, value, call, type) in forms
@@ -937,6 +937,33 @@ end
             @test (head, contains(answer, "\"line\": 1, \"message\": \"the type $type $refused\"}")) == (head, true)
             @test (head, contains(answer, "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_call()\", ")) == (head, true)
         end
+    end
+end
+
+# The call selects the general code of the constructor, `new Row(Any) where {*}`.
+@testset "a call that can select the constructor of a struct with type parameters and an error is blocked by the struct, in both servers" begin
+    row = "struct Row{T} <: Shape\n    item::T\nend\nfunction make_row(value)\n    return Row(value)\nend\n"
+    test = "function test_row()\n    make_row(1)\n    return true\nend\n"
+    faults = "\"errors\": [{\"slot\": \"Row\", \"line\": 1, \"message\": \"there is no abstract type Shape\"}], \"blocked_count\": "
+    with_both_servers() do ask
+        @test contains(ask("set"; input = row), faults * "1, ")
+        @test contains(ask("set"; input = test), faults * "2, ")
+        @test endswith(ask("show", "make_row"), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
+        @test contains(ask("set"; input = "abstract type Shape end"), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, ")
+        @test contains(ask("delete", "Shape"), r"\"errors\": \[{\"slot\": \"Row\", \"line\": 1, \"message\": \"Shape\S* was deleted\"}\], \"blocked_count\": 2, ")
+    end
+end
+
+# The call selects the constructor that takes each number of values, `rest Row{Int}(Any, Vararg{Any,1})`.
+@testset "a call with a list that can select a constructor of a struct with an error is blocked by the struct, in both servers" begin
+    row = "struct Row{T} <: Shape\n    item::T\nend\nfunction Row{Int}(item, others...)\n    return Row(length(others))\nend\n"
+    test = "function get_open(value)::Any\n    return value\nend\nfunction count_row(items::Vector{Int})\n    return Row{Int}(get_open(1), 2).item + Row{Int}(items...).item\nend\n" *
+           "function test_row()\n    return count_row([1, 2, 3]) == 3\nend\n"
+    with_both_servers() do ask
+        @test contains(ask("set", "--all"; input = row * test), "\"errors\": [{\"slot\": \"Row\", \"line\": 1, \"message\": \"there is no abstract type Shape\"}], \"blocked_count\": 3, ")
+        @test endswith(ask("show", "count_row"), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
+        @test contains(ask("set"; input = "abstract type Shape end"), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 1, ")
+        @test contains(ask("delete", "Shape"), "\"blocked_count\": 3, ")
     end
 end
 

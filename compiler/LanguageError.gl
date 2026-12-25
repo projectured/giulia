@@ -3,7 +3,7 @@
 # A method of the language can call methods of the program: `string(value)` calls `print`, and `print` calls the own `show` of a type. So it can have an error that comes from the
 # program, such as a call whose method the run process can not select. No agent can edit the method of the language, so this is an error of each call of it, and of each
 # place that has its function as a value. A method with a written result type gives its type to its callers without its error, so `ASK_FUNCTION` looks for the error behind
-# each call. `ASK_BODY` can not do that: an own `show` that prints a value of an open type would wait for itself.
+# each call. `ASK_BODY` can not do that: an own `show` that prints a value of an open type would wait for itself, and `map(x -> x + 1, size)` waits for the method that has the closure.
 
 # Whether the methods that the language has of a function call methods of the program without the types of their values.
 # `==`, `isequal` and `hash` are not here, because the result type of `select f(T)` already gives each caller the error of a call that the run process can not select.
@@ -63,10 +63,17 @@ end
 
 function find_language_errors(program::Program, slots::Vector{Int})
     errors = LanguageErrors(Int[], String[])
+    can_print = true                         # no print has an error in a program without an own `show`
     for slot in slots
-        starts = list_language_calls(program, slot)
-        if length(starts) > 0 && !has_own_print(program)
-            return errors
+        starts = Int[]
+        if is_map_slot(program, slot)
+            push!(starts, slot)
+        elseif can_print
+            starts = list_language_calls(program, slot)
+            if length(starts) > 0 && !has_own_print(program)
+                can_print = false
+                starts = Int[]
+            end
         end
         for start in starts
             message = find_language_error(program, start)
@@ -79,6 +86,11 @@ function find_language_errors(program::Program, slots::Vector{Int})
         end
     end
     return errors
+end
+
+# Whether a slot is a call such as `map(x -> x + 1, size)` of a tuple with names. Its result type is written when the function is a closure, so the call does not see the error of its body.
+function is_map_slot(program::Program, slot::Int)
+    return has_slot_start(program.names, slot, LANGUAGE_SLOT_START) && !is_language_name(find_function_name(program, get_inner_slot(program.names, slot)))
 end
 
 # Whether the program has a method of its own for `show`, `print` or `showerror`.

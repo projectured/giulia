@@ -366,15 +366,18 @@ function make_refused_type_case(text::String, slot::String, line::Int, type::Str
 end
 
 # A type that is refused in an argument, a keyword, a result, a field and each expression that names a type. `slot` is the slot of the method with
-# the type as its argument, or "" for a type that an argument can have. The bare type is no value here when `is_bare_value` is false.
+# the type as its argument, or "" for a type that an argument can have. The bare type is no value here when `is_bare_value` is false. `hasmethod` can ask for a `Val{:a}`.
 function find_wrong_refused_type(type::String, refused::String, slot::String, is_bare_value::Bool)::String
     cases = [make_refused_type_case(combine_texts(["function f(x::Int; y::", type, " = x)\n return 1\nend"]), "f(Int)", 1, refused),
              make_refused_type_case(combine_texts(["function f()::", type, "\n return 1\nend"]), "f()", 1, refused),
              make_refused_type_case(combine_texts(["struct Bag\n x::", type, "\nend"]), "Bag", 2, refused)]
     values = [combine_texts(["x isa ", type]), combine_texts(["x::", type]), combine_texts(["(y::", type, ") -> 1"]), combine_texts([type, "[]"]),
-              combine_texts(["hasmethod(f, Tuple{", type, "})"]), combine_texts(["invoke(f, Tuple{", type, "}, x)"]), combine_texts(["(1, x::", type, ")"])]
+              combine_texts(["invoke(f, Tuple{", type, "}, x)"]), combine_texts(["(1, x::", type, ")"])]
     if is_bare_value
         push!(values, type)
+    end
+    if type != "Val{:a}"
+        push!(values, combine_texts(["hasmethod(f, Tuple{", type, "})"]))
     end
     if slot != ""
         push!(cases, make_refused_type_case(combine_texts(["function f(x::", type, ")\n return 1\nend"]), slot, 1, refused))
@@ -387,7 +390,7 @@ end
 
 function test_checker_refuses_the_type_of_a_type_and_of_a_value()
     return combine_texts([find_wrong_refused_type("Type{Box}", "Type{Box}", "", true),
-                          find_wrong_refused_type("Val{:a}", "Val{:a}", "f(Val{:a})", true),
+                          find_wrong_refused_type("Val{:a}", "Val{:a}", "", true),
                           find_wrong_refused_type("Union{Nothing,Type{Box}}", "Type{Box}", "", false)]) == ""
 end
 
@@ -418,10 +421,22 @@ end
 
 function test_checker_refuses_a_value_of_a_refused_type()
     return find_first_wrong_case([
-        make_refused_type_case("function f(x)\n return Val(:a)\nend", "f(Any)", 2, "Val"),
-        make_refused_type_case("function f(x)\n return Val{:a}()\nend", "f(Any)", 2, "Val{:a}"),
-        make_refused_type_case("function f(x)\n return typeof(x) === Val{1}\nend", "f(Any)", 2, "Val{1}"),
-        make_refused_type_case("function f(x)\n return f(Val(:a))\nend", "f(Any)", 2, "Val")]) == ""
+        make_refused_type_case("function f(x)\n return Val\nend", "f(Any)", 2, "Val as a value"),
+        make_refused_type_case("function f(x)\n return typeof(x) === Val{1}\nend", "f(Any)", 2, "Val{1}")]) == ""
+end
+
+function test_checker_takes_a_val()
+    text = combine_texts(["function f(::Val{:dark})\n return 1\nend\nfunction f(::Val{K}, x) where {K}\n return K === x\nend\nfunction f(x::Union{Nothing,Val{3}}, y::Int, z::Int)\n return x\nend\n",
+                          "function g(name::Symbol, x)\n return f(Val(:dark)) == 1 && f(Val(name), x) && f(Val(x), x) && f(Val{true}(), x)\nend"])
+    return is_each_slot_valid(text)
+end
+
+function test_checker_refuses_a_wrong_val()
+    needs = "`Val` needs a symbol, a whole number or a `Bool`, "
+    return find_wrong_check_errors("function f(x::String)\n return Val(x)\nend", [SlotError("f(String)", 2, combine_texts([needs, "x gives String"]))]) == "" &&
+           find_wrong_check_errors("function f()\n return Val(288230376151711744)\nend",
+                                   [SlotError("f()", 2, "a whole number in a `Val` is from -288230376151711744 to 288230376151711743 here")]) == "" &&
+           find_errors_of_slot("function f()\n return [Val(:a)]\nend", "f()") != "" && find_errors_of_slot("function f(x::Val)\n return typeof(x)\nend", "f(Val)") != ""
 end
 
 # A call with a value of an open type can select a method with type parameters

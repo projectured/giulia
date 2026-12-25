@@ -119,8 +119,8 @@ The small run process comes from [compile.sh](../../../runtime/compile.sh), with
 
 1. It compiles each C file of `runtime/` with `-ffunction-sections -fdata-sections`.
 2. It links the small run process from `ExecutableMain.c` and each other file but `Main.c`, `Samples.c` and `ProfileRun.c`, with `-Wl,--gc-sections` and without `-rdynamic`. The linker
-   keeps only the code that `run_executable` reaches: 193,720 bytes on 2026-12-23. The print of a value in C and its tables of symbols are not in it, because only
-   `Main.c` names them. They have 37,584 bytes. The row "the small run process that `giulia` carries" of [run-measures.jl](../../../test/run-measures.jl) has
+   keeps only the code that `run_executable` reaches: 318,304 bytes on 2026-12-26. The print of a value in C is not in it, because only `Main.c` names it. The
+   print of a symbol is in it, with 3,648 bytes of tables, because the text of a `MethodError` can have a type such as `Val{:dark}`. The row "the small run process that `giulia` carries" of [run-measures.jl](../../../test/run-measures.jl) has
    the size.
 3. `ExecutableBytes.S` puts these bytes into `giulia` with `.incbin`, between the names `executable_run_process` and `executable_run_process_end`.
 4. It links `giulia` from `Main.c` and each other file but `ExecutableMain.c`, with `-rdynamic`, because the server calls functions of `giulia` by name.

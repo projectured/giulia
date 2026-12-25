@@ -311,7 +311,7 @@ end
 
 # Whether a tree calls a function of the program. The run process, a C function and the constructor of a struct do not count.
 function has_function_call(node::Node)::Bool
-    if (node.kind == NODE_CALL || node.kind == NODE_INDEX) && node.target != 0 || node.kind == NODE_VALUE_CALL
+    if (node.kind == NODE_CALL || node.kind == NODE_INDEX || node.kind == NODE_LIST_CALL) && node.target != 0 || node.kind == NODE_VALUE_CALL
         return true
     elseif node.kind == NODE_CLOSURE
         # The code of a closure is a function of its own.
@@ -1350,12 +1350,25 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         write_stop!(writer, node)
         return false
     elseif node.name == NAME_THROW && node.kind == NODE_CALL && is_missing_method(writer.checker, node.children[1])
+        block = combine_texts(["\$", make_number_text(node.children[1].target)])
+        if length(node.children[1].children) == 1 && node.children[1].children[1].kind == NODE_SPLAT
+            # The values of the call are the parts of a tuple.
+            list = node.children[1].children[1].children[1]
+            tuple = write_converted!(writer, write_value!(writer, list), list.type, NAME_ANY)
+            note_node!(writer, node)
+            can_map = 0
+            if has_map_name(writer.checker.program, get_block_call(writer.checker.program.names, writer.checker.called_slots[node.children[1].target]))
+                can_map = 1
+            end
+            write_refused_call!(writer, REFUSED_LIST, block, add_value!(writer, ["ptrtoint ptr ", tuple, " to i64"]), can_map, String[])
+            return false
+        end
         values = String[]
         for value in node.children[1].children
             push!(values, write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY))
         end
         note_node!(writer, node)
-        write_refused_call!(writer, REFUSED_SELECTION, combine_texts(["\$", make_number_text(node.children[1].target)]), "0", length(values), values)
+        write_refused_call!(writer, REFUSED_SELECTION, block, "0", length(values), values)
         return false
     elseif node.name == NAME_THROW && node.kind == NODE_CALL
         value = write_value!(writer, node.children[1])
@@ -1395,7 +1408,7 @@ function write_refused_call!(writer::LlvmWriter, kind::Int, first::String, calle
 end
 
 # Whether a value in a made tree is the exception of a call that no method fits. Its children are the values of the call before the `;`. The machine makes it, with the
-# names of the block `methods f(T)`.
+# names of the block `methods refused f(T)`.
 function is_missing_method(checker::FunctionChecker, node::Node)
     return node.kind == NODE_CALL && node.target != 0 && has_slot_start(checker.program.names, checker.called_slots[node.target], METHODS_SLOT_START)
 end
@@ -2244,6 +2257,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_tuple!(writer, node)
     elseif node.kind == NODE_SPLAT_TUPLE
         return write_splat_tuple!(writer, node)
+    elseif node.kind == NODE_SPLAT_NAMED_TUPLE
+        return write_splat_named_tuple!(writer, node)
     elseif node.kind == NODE_INDEX && holds_tuples(writer.checker.program.names, node.children[1].type)
         return write_indexed_part!(writer, node)
     elseif node.kind == NODE_INDEX
@@ -2263,6 +2278,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_object_of_end!(writer, node)
     elseif node.kind == NODE_ARRAY || node.kind == NODE_TYPED_ARRAY
         return write_array!(writer, node)
+    elseif node.kind == NODE_LIST_ARRAY
+        return write_list_array!(writer, node)
     elseif node.kind == NODE_EMPTY_ARRAY
         return write_array!(writer, node)
     elseif node.kind == NODE_CLOSURE
@@ -2293,6 +2310,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MAKE_SYMBOL), "(ptr %table, ptr ", text, ")"])
     elseif node.name == NAME_STRING
         return write_new_text!(writer, node)
+    elseif is_val_call(writer.checker.program.names, node)
+        return write_val!(writer, node)
     elseif is_vector_type(writer.checker.program.names, node.name)
         return write_undefined_array!(writer, node)
     end
@@ -2459,7 +2478,7 @@ end
 # value lies in memory as its own field says, also when a use gives the tuple type `Tuple{Any, Int}` for fields of this type and of `Tuple{Int, Int}`.
 function write_open_field!(writer::LlvmWriter, node::Node, object::String)
     if !is_exact_type(writer.checker.program, node.type)
-        return write_converted!(writer, write_field_search!(writer, HELPER_READ_FIELD, node, object), NAME_ANY, node.type)
+        return write_converted!(writer, write_field_read!(writer, node, object, node.type == NAME_ANY), NAME_ANY, node.type)
     end
     address = write_field_search!(writer, HELPER_FIND_FIELD, node, object)
     value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
@@ -2469,7 +2488,7 @@ function write_open_field!(writer::LlvmWriter, node::Node, object::String)
         number = make_label_number!(writer)
         add_line!(writer, ["br i1 ", is_full, ", label %full", number, ", label %empty", number])
         add_label!(writer, "empty", number)
-        write_field_search!(writer, HELPER_READ_FIELD, node, object)
+        write_field_read!(writer, node, object, false)
         add_line!(writer, ["unreachable"])
         add_label!(writer, "full", number)
     end
@@ -2486,6 +2505,17 @@ end
 function write_field_search!(writer::LlvmWriter, helper::Int, node::Node, object::String)
     note_node!(writer, node)
     return add_value!(writer, ["call ptr ", use_helper!(writer, helper), "(ptr %table, i64 ", get_field_slot_number!(writer, node), ", ptr ", object, ")"])
+end
+
+# The value of the field that the run process finds, as a value of an open type. With `takes_part`, a tuple with names gives its part with this name, which can have each type.
+function write_field_read!(writer::LlvmWriter, node::Node, object::String, takes_part::Bool)
+    mark = "0"
+    if takes_part
+        mark = "1"
+    end
+    note_node!(writer, node)
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_READ_FIELD), "(ptr %table, i64 ", get_field_slot_number!(writer, node), ", ptr ", object, ", i64 ",
+        mark, ")"])
 end
 
 # The number in the text of the slot that holds the name of a field.
@@ -2989,6 +3019,9 @@ function get_called_types(checker::FunctionChecker, slot::Int)
             push!(called, type)
         end
         return called
+    end
+    for index in 1:length(types)
+        types[index] = get_variable_type(names, types[index])
     end
     return types
 end

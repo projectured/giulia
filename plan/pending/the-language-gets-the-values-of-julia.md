@@ -705,6 +705,7 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
   [The design](#the-design-of-part-62) of 2026-12-23 has two halves, 6.2a and 6.2b, and only the second one needs part 3 of the type parameters. The owner approved it on the same day.
 - [x] **Part 6.3: named tuples.** Done on 2026-12-23 ([how it is built](#how-part-63-is-built)). *Done when* each rule above has a test that compares with
   stock Julia. *Needs* part 6.1.
+- [x] **Part 6.4: `map`, `haskey` and an index with a symbol for a tuple with names** ([the design](#the-design-of-part-64)). *Done when* each form has a test that compares with stock Julia, also in an executable.
 
 #### How part 6.1 is built
 
@@ -1035,6 +1036,78 @@ the branch of the type parameters, as its session says.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
 
+#### The design of part 6.4
+
+**The owner, 2026-12-25:** "yes, build both forms on a local branch", to the question about `map` over a tuple with names, and `haskey(cells, name)` with `cells[name]`. The land needs its own answer. Two functions of the thin chain of the
+JSON editor need these forms: `make_output_path_cells` and `_with_path_cells`. The points below are decisions of the assistant inside this answer.
+
+- **`map(f, size)` is a method of the language,** in a made slot such as `language map(Closure {1, f(Int)}, @NamedTuple{a::Int})`. Its body is `return (; a = f(size.a))`, so the types of the parts, the exceptions and the facts come from
+  this text. The library can not have this method, because no text of the language makes a tuple with the names of another one.
+- **`map` gets no fixed name of the language.** The library has `map` for a tuple without names, as a function of its own. The compiler finds the function by its shown name, as it finds `Pair`, and only for a call with a tuple whose names it
+  knows. A fixed name would change the numbers of all names behind it, and the way in which the library stores its methods.
+- **A method of the program goes first.** The rule starts only when no method can take the call, as in Julia, where the method of the program is more exact than the one of `Base`.
+- **When only the run knows the names, the run ends** and no `catch` takes this end. The block of the methods of a call has a bit for a call of `map` that can get such a tuple, and the run process reads this bit when no method fits. A
+  server has the long number of the function in the block, so the run process can not find the name there. The compiler asks for the name of now only for a call with two values, whose second one can be a tuple with names. The
+  code of a call with a list, whose block does not have the count, asks for the name itself. So another name of a function compiles only the code of a function that is, or was, `map`. The names of a call that no method takes go into the record of a test when the second value is such a tuple. So the test runs
+  again after another name.
+- **With a closure, the method has a written result type:** the names, and `Any` for each part. The types of the variables of a closure come from the check of the whole method around it. So `map(x -> x + 1, size)` without a written
+  type waits for the method that calls it, and each such call was an error of the edit. A struct that can be called and a function with a name do not have this circle, so they keep the exact types of the parts.
+- **An error in the made method is an error of the call of `map`.** A method with a written result type hides the error of its body from its callers. So `find_language_errors` looks behind each such call, as it does for `print` and `string`.
+- **An argument without a type stays a limit:** `function f(size) map(x -> x, size) end` ends the run, because the function has a closure and so only a general code. The two functions of the editor do not need it: their tuple comes
+  from the result of a function.
+- **`size[name]` becomes `getfield(size, name)` in the tree,** which is the definition of Julia. With a symbol in the text it becomes `size.width`, with the exact type of the part.
+- **`haskey(size, key)` is a method of the library** with the text of Julia, `isdefined(size, key)`. It has two methods, one for a `Symbol` and one for an `Int`, because `isdefined` needs an exact type for the name. So `isdefined` with a symbol answers for a tuple with names in the place of an open type. `hasproperty`, `propertynames` and `value.name` of such a
+  value belong to section 20 of [a-field-is-found-by-its-name.md](a-field-is-found-by-its-name.md).
+
+- [x] **6.4, step 1:** the three forms with their tests beside stock Julia, the programs in an executable, and the documents. 20 near test files pass.
+- [x] **Four faults of these parts that only a server shows** (found by the adversarial session on 2026-12-25). The tests of the compiler take a program from a text without a store, so they did not reach this code.
+  `ListCallServerTest` has a test for each one, in both servers.
+  - **Fault 135:** the call of a value with a list has no name, and the code that lists the uses of a definition asked for the braces of this name.
+  - **Fault 136:** the slot `spread draw(Tuple{String}; size::Int)` has keywords, so the server took it as the code of one method. It belongs to no method.
+  - **Fault 137:** `no_such(items...)` had no error when only the run knows the count. The checker now asks for a method of the function before it makes the code of the call.
+  - **Fault 138:** `map(f, size)` of a tuple with names that only the run knows threw a `MethodError` in a server, and ended the run in an executable. The run process looked for the name `map` in the block, which has the long number of the
+    function in a server. Now a bit of the block says it, and `map(items...)` has the same rule in its code. A kept result of a test goes away when the function gets another name.
+  - The merge showed two more points: `for item in zip(lists...)` had no error, and the test of the stops did not have each form with a list. `FaultsTest` has another seed, because the old one found no fault in the reader of now.
+  - The `MethodError` of a call with a list now has the values in `args`, and a small merge with `--with-used` brings only the methods that a call with a list can select.
+- [x] **Two faults that the converter of the JSON editor found on 2026-12-25,** repaired before the seed.
+  - **Fault 141:** `set` ended with "a fault in the server: the index 1 is outside". An exact code with more than 5 types inside each other has no tree, so the answer about it is empty. A call of it has a message, and the
+    function then does not name the code. Behind a call of a function with an error there is no message, and the function names the code all the same. Each walk from a function to those that it calls then read the empty text.
+    Three walks did so: the callers of a method of a struct, the definitions that `merge --only` needs, and `collect`. Now `read_function_answer` and `read_reached_slots` give an answer without calls for an empty text, so no
+    walk needs a check of its own. The fault is older than the calls with a list. `OperationServerTest` has the three ways, and each one shows the fault without the repair.
+  - **Fault 143:** no call reached a constructor with types in braces that takes each number of values, such as `function Box{Int,String}(items...)`. The name of a function was the text before the first `(`, so the made method
+    `rest Box{Int,String}(Vararg{Any,1})` had a name with `rest` in it, and its type in braces fitted no call. The same held for a method of default values. Now a made method has the name of its method. `ListConstructorTest`
+    compares these calls with stock Julia.
+  - **Fault 149:** `Crate{T}(items...)` in a method with the type parameter `T` gave a wrong error. The places that find and replace the type of a call knew only the call without a list, so the name `T` stayed in each exact code. Now one
+    function, `is_named_call`, says for both forms of a call that the name can be a type.
+  - **Fault 150:** `Crate{String}(items...)` called the constructor `Crate{Int}(items...)`, which gave a value of a wrong type. The search of the methods for a count took the constructors of all types in braces. Now `list_named_methods`
+    gives each search only the constructors of the called type.
+  - **A call `C(items...)` with `::Type{C}` ended the run process with a signal,** because the compiler asked whether `C` is a type before it knew the type of the value. Now it asks for the type first.
+  - **Faults 151 and 152:** the server gave "the machine code of draw(String; size::Int): the machine code has no function" for `draw([1, 2]...; size = 7)`, where another method of `draw` has no keyword `size`, and a similar
+    fault for a constructor `Crate{T}(items...; more::T = 1)`. Each such call has a way that throws a `MethodError`, and the block of this error listed the methods that fit the call. The compiler made no code for these
+    methods, because no run selects from this block. Two places made the list with different rules. Now `list_block_methods` is the one list of the methods of a block. The block of a call that only throws is
+    `methods refused f(T)`, and its list is empty. The alternative, a result type for each listed method, was rejected: it compiles code that no run can reach.
+  - **Fault 154:** the list `callers` of a changed method was different in the two servers, in three cases. The search reads the program after the edit, but a caller before the edit needs the trees from before it.
+    - An edit removed a method of default values, and a caller `f(items...; size = 7)` stayed, where this method does not have the keyword. The server in Giulia gave no caller. The code of the slot `default f(; size::Int)` only
+      throws, so it does not call the method. Now the search also takes the made slots from the answers before the edit.
+    - An edit changed the keywords of a method. The server in Giulia gave the method as its own caller, because its slot had the code before the body before the edit, and has the code of the body after it.
+    - A new method `f(x, y = 3; size = 4)` stood beside `f(text = "a")`. The server in Giulia gave `f(String)` as a caller, from a slot `default f(; size::Int)` that no function calls any more. Now both servers have one rule:
+      the last call in the code of default values selects a method, and the text of no definition has this call. So the callers of the slot are the callers of the selected method.
+  - **Five limits stay, each one with its message.**
+    1. The language does not know that Julia prefers `Frame{Int,String}(items...)` to the constructor that the struct `Frame{A,B}` makes for two values.
+    2. A constructor with a type parameter takes no list whose count only the run knows, as each other method with one.
+    3. `hasmethod(Box{Int}, Tuple{Int})` is refused by the reader, because `hasmethod` takes only the name of a function.
+    4. `Crate{T}(items...)` and `C(items...)` end the run in a code whose types only the run knows. The JSON editor has no such call for a type of its own.
+    5. `T(items...)` with a type of the language, such as `Int`, takes no list whose count only the run knows.
+- [x] **The check of a declaration in stock Julia did not know an argument `lists::Vector{Int}...`.** `declares`, `requires` and the check of the kept objects in the comparison `language` need the name and the type of each argument. Now
+  `ConditionChecks.jl` gives them, and `ListArgumentTest` breaks a declaration of such a method in the language and in stock Julia.
+- [x] **The comparisons `compiler`, `language`, `library`, `printer` and `reader` stopped at their start on GitHub,** because each one loads a part of the helpers, and the new forms of a call with a list were not in this part.
+- [x] **`SelfCompileTest` went over its limit of 4,500 MB.** Its first test kept the program of the whole language, about 300 MB, during the second one. Now it frees this program.
+- [x] **6.4, step 2:** the near test files, the seed and the measures. The seed has 5,241 functions in 5,097,499 bytes. The exact run at 796bf6853 has 29 rows outside of their step. Two are better, and 27 are worse. Ten of these
+  are 2 to 5 % worse, because the source of the compiler is 3.5 % longer with 105 functions more. The largest one is the first build of the compiler, with 4.7 %. Each executable has one page of 4,096 bytes more, 1.3 %. For the
+  same old source, the compiler needs 0.4 % more instructions. The owner chose on 2026-12-25 that this entry can land with rows up to 5 % worse.
+  A server saved the library with the two methods `haskey`, so `giulia load` takes the commit. The merge with the branch `own-lists-ranges` got a new save, because both branches gave new numbers. This branch also brought the function `map`
+  of the library for a tuple without names, so the tests of `map` use it in place of a definition of their own.
+
 ### Part 7: the proof of the step
 
 3,000 random programs with all values of this step give the result of stock Julia, with equal bits for floats. The decisions of the parts go into
@@ -1259,10 +1332,113 @@ calls. With `cells::T...` and `where {T}`, it also has an exact code for each `T
   name that the method does not have throws the `MethodError` of Julia.
 - **`function draw(text; options...)`** gets the keywords without an own name as one named tuple. In Julia, `typeof(options)` is `Base.Pairs`, and here it is a named tuple. This is a limit.
 
-- [ ] **Part 5:** a variable number of arguments, and a call with a list. *Done when* each rule has a test that compares with stock Julia, and 10,000 calls with lists of different types leave the memory of the process
-  as it was after 100 calls. *Needs* part 6.2 of step 2.
-- [ ] **Part 6:** keywords from a value. *Done when* each rule has a test that compares with stock Julia, and a new keyword compiles no caller. *Needs* part 6.3 of step 2, and step 3 of
+- [x] **Part 5:** a variable number of arguments, and a call with a list. *Done when* each rule has a test that compares with stock Julia, and 10,000 calls with lists of different types leave the memory of the process
+  as it was after 100 calls. *Needs* part 6.2a of step 2. On 2026-12-25 the owner said "Yes to both" to the proposal to do parts 5 and 6 before part 6.2b ([how part 5 is built](#how-part-5-is-built)).
+- [x] **Part 6:** keywords from a value ([how part 6 is built](#how-part-6-is-built)). *Done when* each rule has a test that compares with stock Julia, and a new keyword compiles no caller. *Needs* part 6.3 of step 2, and step 3 of
   [the operations](an-operation-is-a-call-of-a-function.md#7-a-call-with-keywords).
+
+#### How part 5 is built
+
+Written on 2026-12-25, before the code. These points are proposals of the assistant, inside the approved design above. The decision has the number 233.
+
+**What the editor needs.** The parser of Julia finds 92 definitions with `x...` in the source of the editor, 23 of them with keywords and none of them a closure, and 541 calls with a list without those of `=>` and `Expr`, which stand in macros. Nearly all of these
+calls go to a method or to a constructor of the program. Fewer than 30 go to a function of the language or to a value.
+
+- **The text.** `cells::Cell...` is the argument `cells` with the type `Vararg{Cell}`, as Julia lowers it, and `cells...` has the type `Vararg{Any}`. The printer writes the form with `...`. A call with a list is a node of its own,
+  so no rule for a call with values sees a list.
+- **The slot of the method** is `count_cells(String, Vararg{Cell})`, and its code is the body. The body gets the values as one tuple of the type `Tuple{Vararg{Cell}}`.
+- **A call with a known number of values** goes to a made slot, as a call that leaves out a default value does. `rest count_cells(String, Vararg{Cell,2})` takes a `String` and two cells, makes the tuple and calls the body by its slot. So
+  the selection, `hasmethod`, the entries for values of open types and the keywords take it as they take each other method. The slot names its method and the number of values, in the notation of Julia. The first draft had the name
+  `rest count_cells(String, Cell, Cell)`, and this one name would stand for `count_cells(String, Cell...)` and for `count_cells(String, Cell, Cell...)`.
+- **The order of two methods** compares their whole signatures, and not only the places that this call has, because Julia does so. A method covers another one when it does so for each number of values, and the comparison needs only
+  the numbers until two values stand at the part that repeats. So the exact comparison of two methods with a fixed number of arguments does all the work. When none covers the other one, Julia can still prefer one, as `f(::Box...)`
+  before `f(::Any)`. The compiler has the rule of Julia for this (`tuple_morespecific`) where no union and no type parameter decides. Without a winner, the call ends with the message for two methods, and not with a wrong method.
+- **A call with a list whose number of parts the compiler knows** is the call with these parts. It goes to a made slot such as `spread count_cells(Tuple{String,Cell,Cell}; width::Int)`. The tree of this slot gets the tuple of all values, and has
+  the call with each part. So the call follows each rule of a call with values, and an error in the tree is an error of the call. For a function of the language, the compiler reads the tree from a text, so the reader counts the values.
+- **A call with a list whose number of parts only the run knows** goes to the same kind of slot, `spread count_cells(Tuple{String,Vararg{Cell}})`. Its tree tests the number: for each number up to the largest number of fixed arguments of a method, it
+  has the call with these parts, which selects its method as each other call with open values does. For a larger number, only a method with a part that repeats can fit. The tree tests the tuple with `isa`, in the order of these methods, and calls the body with the
+  rest of the tuple. The first draft had a block and a selection of its own in the run process. This form needs no new selection there, and the trees show each rule.
+- **A list without a winner** ends the run, and it is no error of the call. `draw(items::Shape...)` and `draw(items::String...)` share only the empty list, so Julia takes `draw(list...)` for each other list. The tree therefore
+  tests the other methods that can share a list with the method that it is about to call. When the list fits one of them too and none of the two wins, the run ends with a message that names both. No `catch` takes this end, because
+  Julia can have a winner by a rule that the language does not have.
+- **The rows.** The calls with a small number of values write the rows of an open call with this number. A larger number writes no row, because `isa` keeps nothing. So lists of many lengths leave no memory.
+- **The record of a test** needs no new row. The tree has the methods of the function, so a new method changes the code of the slot, and the test runs again.
+
+**Refused with a message:** a closure with a variable number of arguments, a list whose number only the run knows for a call of a value, of a function of the language other than `iterate`, and of a function that has a method with a type parameter or with an argument such as `::Type{Int}`, `new(items...)`, `cells::Cell... = ()`, `Vararg{Cell,3}`, and `f(a::T, b::T, items::Vector{T}...)`, where `T` stands in braces only in the part that repeats. The converter counts
+them, and a later part can bring them.
+
+The steps of part 5:
+
+- [x] **5, step 1:** the text of both forms in the parser, the reader and the printer, beside the parser of Julia. The checker refuses them with a message. Done on 2026-12-25. In Julia, `a == b...` is
+  `a == (b...)`, because `...` binds as a range does. The parser refuses this form, `a...` behind an operator as in `+(a...)`, and `x -> x...` with a message, also in a tuple.
+- [x] **5, step 2:** the definition and the call with a known number of values: the body, the made slot, the order, default values, keywords, type parameters, constructors, and values of open types. Done on 2026-12-25.
+  3,900 calls of random functions with two to four methods give what stock Julia gives. Where Julia needs a union or a type parameter to find its winner, the call ends with the message for two methods.
+- [x] **5, step 3:** a call with a list whose number of parts the compiler knows, also for a function of the language and for a value. Done on 2026-12-25. The random programs give 247 such calls with no difference.
+  A tree for a function that ends the call, such as `error(parts...)`, has the call as a statement, because the code has no value for it. An error message shows the call with the types of its values, and not the text of the made tree.
+- [x] **5, step 4:** a call with each other list, the entry of a function with `...` as a value for each other number of values, and the test of the memory with 10,000 lists. Done on 2026-12-25. 730 calls of random functions
+  give what stock Julia gives. The entry has the name `called f(Vararg{Any})`. The run process gives it the address of the values, and it calls `spread f(Tuple)`.
+- [x] **5, step 4b:** a list in an array, `[header, rows...]` and `T[a, xs...]`. Done on 2026-12-25. The run process has one more function, `collect_list`, which uses the walk of `collect_tuple`. 107 arrays give what stock Julia gives, with one
+  limit: a `Vector{Float64}` in a `Vector{Int}[rows...]` ends the run, because an array does not convert yet. An array whose elements have two types that are no numbers ends the run too, because the language does not have the common type of Julia.
+- [x] **5, step 5:** the random programs of the comparisons get both forms. The measure with 2, 10 and 50 methods, the documents, and decision 233. Done on 2026-12-25. The new comparison `list-arguments` made 2,905 calls in 10 rounds, and each
+  one gives what stock Julia gives. In 52 more calls the compiler does not know the winner and says so, and 793 more use a call that the language does not have yet. A call with a list whose number of parts only the run knows needs these times, as
+  the best of many calls with three values:
+
+  | The call | Giulia | Julia |
+  | --- | ---: | ---: |
+  | with written values | 41 ns | |
+  | with a list, 2 methods | 490 ns | 34 ns |
+  | with a list, 10 methods | 641 ns | 110 ns |
+  | with a list, 50 methods | 527 ns | 116 ns |
+  | only the tuple `(items...,)` | 129 ns | 82 ns |
+
+  Julia compiles a code for the types of each list, and Giulia has one code for all lists. The first form walked over the list four times and needed 170 ns for the tuple, and two walks are enough. A code for the types that a call often gets can be a later
+  step, when the editor shows that these calls cost much time.
+
+#### How part 6 is built
+
+Written on 2026-12-25, before the code. These points are proposals of the assistant, inside the approved design above.
+
+**What the editor needs.** The source of the editor has 125 definitions with `options...` behind the `;`, and 335 calls with such a list. In about 110 of the calls the list is the `options...` of the method around the call. In most of the
+other ones it is a variable with a written tuple with names, such as `styles = (color = blue, size = 3)`.
+
+- **The keywords of a call are one tuple with names,** `(; size = 1, options..., color = 2)`, as Julia merges them: a name keeps its first place, and the last value with this name wins. So the step for this tuple comes first, and it gives the
+  form `(; options...)` too. In the tree after the reader, such a call has one keyword with the name `...`, and this tuple is its value. The printer opens it again.
+- **The call goes to the slot of a call with a list,** `spread draw(Tuple{String}; ...::NamedTuple)` from part 5. So no new kind of slot is necessary, and a list of values and a list of keywords can stand in one call.
+- **With names that the compiler knows,** the type of this tuple is known, and the tree of the slot has the call with these keywords: `draw(t[1]; size = k.size, color = k.color)`. Each rule of a call with keywords holds without a change.
+- **With other names,** the run process makes the tuple (entry 182, `collect_names`). The tree of the slot has the call `draw(t[1]; ... = k)`, whose slot is `draw(String; ...::NamedTuple)`. It selects its method by the values before the `;` as each call with
+  keywords does. When the tuple is empty, Julia calls `draw(text)`, which can select a method without keywords. So the tree tests the length first, but only when such a method can fit. Without this rule, a method with a keyword that has no
+  default value would be an error of the call for the empty tuple.
+- **The small code of the method for the keyword `...`** makes the tuple `known = (; color = mark, size = mark, k...)`, where `mark` is a new object. Because a name keeps its first place, each keyword of the method has a known place there, and the other names stand behind them. For each
+  keyword in the order of the definition, the code takes the value and tests its type, or it computes the default value when the mark is still there. Then a longer tuple has a name that the method does not have, and the code throws the `MethodError`. So this code
+  belongs to the method, and a new keyword compiles no caller. A method without keywords throws the `MethodError` for each list.
+- **`function draw(text; color = 1, options...)`** has one body, `draw(String; color::Any, ...::NamedTuple)`, and `options` has the type `NamedTuple` there. The small code gives it the names that the method does not have.
+- **`options` in the body is stricter than the approved design.** In Julia, `options` is a `Base.Pairs`, and a loop over it gives `name => value`. The design accepted that it is a tuple with names here. Then `options[1]`, `string(options)` and a loop would give another result
+  than Julia without a message. So the reader allows only `options...` behind a `;` and `length(options)`, and each other use is an error. The editor has few other uses: `keys`, `haskey` and `get` in about ten methods.
+
+The steps of part 6:
+
+- [x] **6, step 1:** the text of the three forms, `(; options...)`, `draw(text; options...)` and `function draw(text; options...)`, in the parser, the reader and the printer. Done on 2026-12-25. All steps were written before the first test, so
+  the checker never refused these forms.
+- [x] **6, step 2:** a tuple with names from lists, with known and with other names. Done on 2026-12-25.
+- [x] **6, step 3:** the call with keywords from a value. Done on 2026-12-25. Two points came out in the tests. A method without keywords never comes back for a list of keywords that is not empty, so its result type says this. And in
+  `draw(items...; size = 3)`, where only the run knows the count of `items`, the method for one count can have other keywords than the method for another count. The call is an error only when each method throws, and else the one method gets
+  its keywords as a list and throws when it runs.
+- [x] **6, step 4:** the definition with `options...`. Done on 2026-12-25. The constructors of `SyntaxLeaf` in the editor have this form, and a struct `Leaf` with the same three constructors gives what stock Julia gives.
+- [x] **6, step 5:** the random programs, the measure, the documents, and decision 249. Done on 2026-12-25. The new comparison `keyword-lists` made 6,900 calls in 24 rounds, and each one gives what stock Julia gives. The random programs of the
+  language have lists of keywords too. A call needs these times, as the best of three runs with a million calls:
+
+  | The call | Giulia |
+  | --- | ---: |
+  | with two written keywords | 1.2 ns |
+  | with a list whose two names the compiler knows | 27 ns |
+  | with a list of 2 names that only the run knows, for a method with 2 keywords | 0.9 to 1.4 us |
+  | the same list for a method with 10 keywords | 2.6 us |
+  | a method that gives its `options...` to another method, with 2 names | 1.3 us |
+  | through two such methods | 1.6 us |
+  | a method that only keeps the names in `options...` | 0.06 us |
+
+  With 2 keywords, the tuple with the marks needs 0.17 us, each read of a part 0.08 us and the mark 0.07 us. Julia compiles a code for each list of names, so the same loops need under 1 ns there. The call becomes faster only when
+  the key press of the editor shows that this time matters. Then the first step is to give the values of the keywords to the small code without a tuple.
 
 ## 15. The design of steps 4 and 5
 

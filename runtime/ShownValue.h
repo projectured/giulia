@@ -23,6 +23,7 @@ enum ValueForm {
     FORM_NAMED_TUPLE,
     FORM_TYPED_NAMED_TUPLE,             // a part has an open type, so the type of the tuple stands before the parts
     FORM_POINTER,
+    FORM_VAL,
     FORM_LIST                           // a struct below `AbstractVector`, whose items the methods of the program give
 };
 
@@ -67,6 +68,7 @@ static enum ValueForm get_value_form(char **table, const TypeDescription *descri
         return has_plain_fields(table, part) ? FORM_PLAIN_STRUCT : FORM_STRUCT;
     case VALUE_FUNCTION: return FORM_FUNCTION;
     case VALUE_POINTER: return FORM_POINTER;
+    case VALUE_VAL: return FORM_VAL;
     case VALUE_OPEN_TUPLE: return has_part_names(part) ? get_named_tuple_form(table, (const Tuple *)value) : FORM_TUPLE;
     default: return FORM_PLAIN;
     }
@@ -76,7 +78,7 @@ static enum ValueForm get_value_form(char **table, const TypeDescription *descri
 static bool is_assigned(char **table, int64_t type, const char *place) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     switch ((enum ValueKind)part->kind) {
-    case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE:
+    case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE: case VALUE_VAL:
         return *(char *const *)place != NULL;
     case VALUE_STRUCT: case VALUE_FUNCTION: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
         for (int64_t index = 0; index < part->count; index++)
@@ -98,6 +100,16 @@ static bool has_identity(const JuliaPart *part) {
     return part->kind == VALUE_TEXT || part->kind == VALUE_ARRAY || part->kind == VALUE_SYMBOL || (part->kind == VALUE_DATA_TYPE && !part->count);
 }
 
+// Whether a type is `Val` or that of a tuple with such a part. A field of a struct with this type can hold each `Val`, so Julia has a pointer there.
+static bool holds_val(char **table, int64_t type) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    mark_type(table, type);
+    if (part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE) return part->kind == VALUE_VAL;
+    for (int64_t index = 0; index < part->count; index++)
+        if (holds_val(table, part->fields[2 * index + 1])) return true;
+    return false;
+}
+
 // Whether each value of a type is only bits, as `is_bits_type` of the compiler says.
 static bool is_bits_type(char **table, int64_t type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
@@ -107,7 +119,7 @@ static bool is_bits_type(char **table, int64_t type) {
     if (description->place_count || is_address_kind(part->kind) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE || part->kind == VALUE_OPEN) return false;
     if (!has_inline_parts(part->kind)) return true;
     for (int64_t index = 0; index < part->count; index++)
-        if (!is_bits_type(table, part->fields[2 * index + 1])) return false;
+        if ((part->kind == VALUE_STRUCT && holds_val(table, part->fields[2 * index + 1])) || !is_bits_type(table, part->fields[2 * index + 1])) return false;
     return true;
 }
 
@@ -185,10 +197,14 @@ static int64_t describe_value(char **table, int64_t question, const char *value,
     }
 }
 
-// The field of a struct at a place, from 1 on, as a value of an open type.
+// The field of a struct at a place, from 1 on, as a value of an open type. For a `Val` it is the value in its braces.
 static char *read_part(char **table, char *value, int64_t index) {
     const TypeDescription *description = (const TypeDescription *)table[get_type(value)];
     const JuliaPart *part = find_julia_part(description);
+    if (part->kind == VALUE_VAL) {
+        int64_t key = *(const int64_t *)value, held = get_val_word(key);
+        return make_open_value(table, part->fields[get_val_kind(key) - VAL_SYMBOL], (const char *)&held);
+    }
     if (description->kind == DESCRIPTION_WEAK) check_same_result(table, "show");
     return make_open_value(table, part->fields[2 * index - 1], value + part->fields[2 * index - 2]);
 }

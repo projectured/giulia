@@ -286,7 +286,15 @@ static bool add_form_part(char **table, FormTypes *parts, const int64_t **form, 
     return part.is_open;
 }
 
-// Whether a type stands for others: `NamedTuple`, and a type that leaves a type parameter open, such as `Box`.
+static bool is_any_type(char **table, int64_t type);
+
+// Whether a type is `Type`, which has the description of a union without members, as `Any` has.
+static bool is_type_of_types(char **table, int64_t type) {
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    return description->kind == DESCRIPTION_UNION && !has_members(description) && !is_any_type(table, type);
+}
+
+// Whether a type stands for others: `NamedTuple`, `Type`, `Val`, and a type that leaves a type parameter open, such as `Box`.
 static bool is_type_of_many(char **table, int64_t type) {
     if (is_made_type(type)) {
         const FormTypes *parts = &get_made_type(type)->parts;
@@ -297,6 +305,7 @@ static bool is_type_of_many(char **table, int64_t type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
     if (part->kind == VALUE_OPEN_TUPLE) return has_part_names(part);
+    if (part->kind == VALUE_VAL || is_type_of_types(table, type)) return true;
     const BracesPart *braces = find_braces_part(description);
     for (int64_t index = 0; braces && index < braces->count; index++)
         if (braces->parts[index].is_limit) return true;
@@ -335,12 +344,13 @@ static int64_t find_shortened_union(char **table, int64_t type) {
     return found;
 }
 
-// Ends the run when a type that becomes a value is a union with a member below another one. The value in Julia is another type. A type that only says which values
-// fit, as behind `isa` and in the type of a field, needs no such check, because the member changes nothing there.
+// Ends the run when a type that becomes a value is a union with a member below another one, or a tuple type with such a part. The value in Julia is another type. A
+// type that only says which values fit, as behind `isa` and in the type of a field, needs no such check, because the member changes nothing there.
 static void check_type_value(char **table, int64_t type) {
-    if (!has_members((const TypeDescription *)table[type]) || !find_shortened_union(table, type)) return;
+    int64_t found = find_shortened_union(table, type);
+    if (!found) return;
     char reason[300];
-    snprintf(reason, sizeof reason, "the type %.200s%s", name_type(table, type), SHORTENED_UNION_END);
+    snprintf(reason, sizeof reason, "the type %.200s%s", name_type(table, found), SHORTENED_UNION_END);
     stop_match(table, reason);
 }
 
@@ -768,9 +778,12 @@ static Text *write_made_name(char **table, const MadeType *type) {
     } else if (is_tuple || type->is_open_tuple) {
         append_tuple_name(&bytes, names, parts, type->is_open_tuple);
     } else {
-        // As in the compiler, the type parameters at the end that are open for each type are not written, and `Box` alone has none.
+        // As in the compiler, the type parameters at the end that are open for each type are not written, and `Box` alone has none. `Pair{T}` and `Pair{T,<:Item}` are one type in the run
+        // when `Item` is the limit in the definition. It has the name of the first one, because only that one is a value.
         int64_t count = parts->count;
-        while (type->kind == VALUE_OPEN && !has_members && count > 0 && parts->items[count - 1].is_open && has_text(names[parts->items[count - 1].type], "Any")) count--;
+        const BracesPart *limits = type->family > FAMILY_ABSTRACT_ARRAY ? find_braces_part((const TypeDescription *)table[type->family]) : NULL;
+        while (type->kind == VALUE_OPEN && !has_members && count > 0 && parts->items[count - 1].is_open &&
+               (has_text(names[parts->items[count - 1].type], "Any") || (limits && limits->parts[count - 1].type == parts->items[count - 1].type))) count--;
         const char *family = has_members ? "Union" : "Vector";
         if (type->family == FAMILY_ABSTRACT_ARRAY) {
             // `AbstractArray{Int64, 1}` is `AbstractVector{Int64}`, and `AbstractArray{<:Any, 2}` is `AbstractMatrix`.
@@ -1004,12 +1017,13 @@ static void complete_new_types(char **table) {
     ready_count = made_count;
 }
 
-// The number of the type of a form in which `count` type parameters have some types.
+// The number of the type of a form in which `count` type parameters have some types. No form names a type parameter that stands for the value in a `Val`.
 static int64_t read_made_type(char **table, const int64_t *form, const int64_t *types, int64_t count) {
     FormType filled[count];
     for (int64_t index = 0; index < count; index++) {
-        bool is_tuple = types[index] && ((const TypeDescription *)table[types[index]])->kind == DESCRIPTION_TUPLE;
-        filled[index] = (FormType){false, is_tuple ? TUPLE_IN_RUN : types[index]};
+        int64_t type = is_part_value(types[index]) ? 0 : types[index];
+        bool is_tuple = type && ((const TypeDescription *)table[type])->kind == DESCRIPTION_TUPLE;
+        filled[index] = (FormType){false, is_tuple ? TUPLE_IN_RUN : type};
     }
     int64_t type = read_form(table, &form, filled).type;
     if (ready_count < made_count) complete_new_types(table);
@@ -1031,6 +1045,10 @@ static const int64_t *keep_selected_types(char **table, const int64_t *method, c
     fits_method(table, method, types, count, NULL, found);
     int64_t selected[PARAMETER_LIMIT] = {0};
     for (int64_t index = 0; index < method[0]; index++) {
+        if (found[index].count == 1 && is_part_value(found[index].types[0])) {
+            selected[index] = found[index].types[0];        // the value in the braces of a `Val`
+            continue;
+        }
         FormTypes members = {0};
         for (int64_t place = 0; place < found[index].count; place++) add_form_type(&members, false, llabs(found[index].types[place]));
         if (members.count) selected[index] = find_union(table, &members);
@@ -1069,7 +1087,7 @@ static bool has_no_address(char **table, int64_t type, const HolderType *holders
             if (members[index] == 0 || !has_no_address(table, members[index], &inner)) return false;
         return true;
     }
-    if (holds_address(part) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE) return false;
+    if (holds_address(part) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE || part->kind == VALUE_VAL) return false;
     for (int64_t index = 0; has_inline_parts(part->kind) && index < part->count; index++) {
         const int64_t field = part->fields[2 * index + 1];
         const bool is_exact = part->kind != VALUE_TUPLE || ((const TypeDescription *)table[field])->kind != DESCRIPTION_UNION;
@@ -1140,21 +1158,21 @@ static int64_t find_value_type(char **table, const char *value) {
     return find_or_add_type(table, &tuple, &is_new);
 }
 
-// The type of the array `[a, b]` with some values: Julia changes numbers to one type, and each other array here has values of one type.
-static int64_t find_collected_type(char **table, char *const *values, int64_t count, const int64_t *types) {
-    int64_t type = 0, kind = 0;
-    for (int64_t index = 0; index < count; index++) {
-        Operand value = read_operand(table, values[index]);
-        int64_t value_type = find_value_type(table, values[index]);
-        if (index == 0) {
-            type = value_type;
-            kind = value.kind;
-        }
-        if (value_type == type) continue;
-        if (!is_number_kind(kind) || !is_number_kind(value.kind)) stop_match(table, "an array of values with different types, whose types only the run knows,");
-        kind = find_common_kind(kind, value.kind);
-        type = types[number_kinds[kind].type];
-    }
+// The type of the elements of the array `[a, b]`, which starts as 0: Julia changes numbers to one type, and each other array here has values of one type.
+typedef struct {
+    int64_t type, kind;
+} ElementType;
+
+static void add_element_value(char **table, ElementType *element, char *value, const int64_t *types) {
+    int64_t kind = read_operand(table, value).kind, type = find_value_type(table, value);
+    if (!element->type) *element = (ElementType){type, kind};
+    if (type == element->type) return;
+    if (!is_number_kind(element->kind) || !is_number_kind(kind)) stop_match(table, "an array of values with different types, whose types only the run knows,");
+    element->kind = find_common_kind(element->kind, kind);
+    element->type = types[number_kinds[element->kind].type];
+}
+
+static int64_t make_vector_type(char **table, int64_t type) {
     FormTypes parts = {0};
     add_form_type(&parts, false, type);
     int64_t vector = find_braces_type(table, 0, 0, &parts, false).type;
@@ -1164,7 +1182,11 @@ static int64_t find_collected_type(char **table, char *const *values, int64_t co
 
 // An array of a type with some values, which it converts as `Item[a, b]` of Julia does. The type is 0 for `[a, b]`, where the values give it.
 static Array *collect_values(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types) {
-    if (!type) type = find_collected_type(table, values, count, types);
+    if (!type) {
+        ElementType found = {0};
+        for (int64_t index = 0; index < count; index++) add_element_value(table, &found, values[index], types);
+        type = make_vector_type(table, found.type);
+    }
     const TypeDescription *description = (const TypeDescription *)table[type];
     int64_t element = find_julia_part(description)->count;
     char *converted[count + 1];
@@ -1172,5 +1194,38 @@ static Array *collect_values(char **table, int64_t type, char *const *values, in
     for (int64_t index = 0; index < count; index++) converted[index] = convert_value(table, element, values[index], types);
     Array *array = make_undefined_array(table, type, count, description->size, NULL);
     for (int64_t index = 0; index < count; index++) write_open_value(table, element, array->elements + index * description->size, converted[index]);
+    return array;
+}
+
+// The part of a walk as a value of an open type.
+static char *take_source_part(char **table, const SourceWalk *walk) {
+    if (walk->inline_type) return make_open_value(table, walk->inline_type, walk->value);
+    if (is_address_kind(find_julia_part((const TypeDescription *)table[walk->type])->kind)) return (char *)walk->value;
+    return make_open_value(table, walk->type, walk->value);
+}
+
+// An array of a type with the parts that the lists give, or with the type that these values give. The first walk reads each part, so a list without a value for an
+// element throws before a value changes its type, as in Julia.
+static Array *collect_list(char **table, int64_t type, int64_t empty, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types) {
+    const SourceWalk start = {.sources = values, .are_lists = are_lists, .types = types, .source_count = count};
+    ElementType found = {0};
+    int64_t part_count = 0, last_type = 0;
+    for (SourceWalk walk = start; find_next_source_part(table, &walk); part_count++) {
+        // Two tuples of an open type can have different types.
+        bool is_tuple_part = walk.inline_type || is_open_tuple_kind(find_julia_part((const TypeDescription *)table[walk.type])->kind);
+        if (!type && (is_tuple_part || walk.type != last_type)) add_element_value(table, &found, take_source_part(table, &walk), types);
+        last_type = walk.type;
+    }
+    if (!type) type = part_count ? make_vector_type(table, found.type) : empty;
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    int64_t element = find_julia_part(description)->count;
+    bool holds_objects = holds_address(find_julia_part((const TypeDescription *)table[element]));
+    mark_type(table, type);
+    Array *array = make_undefined_array(table, type, part_count, description->size, NULL);
+    char *place = array->elements;
+    for (SourceWalk walk = start; find_next_source_part(table, &walk); place += description->size) {
+        if (walk.type == element && !walk.inline_type && !holds_objects) memcpy(place, walk.value, description->size);
+        else write_open_value(table, element, place, convert_value(table, element, take_source_part(table, &walk), types));
+    }
     return array;
 }
