@@ -1,7 +1,7 @@
 # An executable has only the methods that its values can reach
 
-> **Status (2026-12-25):** a proposal. The owner asked for this plan on 2026-12-25 and did not approve it yet. Nothing of it is built. The design and all proposals of section 2 are the
-> assistant's. The start of each step and each land need a word of the owner.
+> **Status (2026-12-25):** approved by the owner on 2026-12-25 ("Yes, approve the plan and push it"). Nothing of it is built. The design and the proposals of section 2 are the assistant's, and the owner
+> approved them with the plan. The start of each step and each land need a word of the owner.
 
 ## 1. The goal
 
