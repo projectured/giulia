@@ -13,7 +13,8 @@
 include("Workers.jl")
 include("TestFiles.jl")
 
-const OPTIONS, NAMES = read_options(ARGS, (; processes = find_process_count(), limit = 180, memory = 3500, part = ""))
+# When all files run, each process needs about 2 GB. A job with 14 GB of memory then has 6 processes.
+const OPTIONS, NAMES = read_options(ARGS, (; processes = find_process_count(2 * 2^30), limit = 180, memory = 3500, part = ""))
 check_names(NAMES)
 const CHOSEN_FILES = choose_files(NAMES, OPTIONS.part)
 const REPORT_FOLDER = mktempdir()

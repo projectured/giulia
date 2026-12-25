@@ -140,6 +140,9 @@ the other one keeps `Box`. The merge then asks:
 | `Bag` as a thing that goes away | `Box` with its field |
 | `Box` as a thing that goes away, or its definition without the field | `Bag` with the field |
 
+When nothing in the other branch keeps `Box`, it goes away, and `Bag` has the field. If the other branch changed `Bag`, there is a conflict about the content of `Bag`. It shows the field with its number,
+such as `size₅`, and the text of the decision can have this number. When this text also brings `Box` back, each of the two structs has a field of its own.
+
 A method that comes into a program without its struct or its function brings this owner back. The owner comes with all that its text names: a struct with the
 names of its fields, and both with the names of the things that they use. A used thing itself stays deleted, and the use has an error.
 

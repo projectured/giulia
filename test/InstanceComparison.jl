@@ -1,8 +1,8 @@
 # The proof of the instances. A round sends random requests to an instance of the server in the language, and runs each one in stock Julia as the REPL
 # does. After each request, three rules hold: the variables of the instance and the program of `main` are both those from before the request, or both
 # those from after it; the outcome and the value are those of Julia; and an edit by code gives the program and the test results of `set` with the same
-# texts. A print of Julia that passes `PRINT_BOUND` is compared by its start, and the instance can stop such a print at the end of the time of the
-# request.
+# texts. Some requests come after a `collect`. A print of Julia that passes `PRINT_BOUND` is compared by its start, and the instance can stop such a print at
+# the end of the time of the request.
 
 using Random: randperm
 using REPL: softscope
@@ -404,7 +404,7 @@ function compare_instances(random, count)
     julia_text = program_text * tests
     counts = Dict(name => 0 for name in ("requests", "passed", "stopped", "crashed", "edits", "agent_edits", "updates", "kills", "killed_instances",
                                           "killed_backups", "killed_others", "gone", "forgotten", "nothing_values", "unchecked_values", "scope_differences",
-                                          "long_prints", "printing", "no_winner", "limited", "different"))
+                                          "long_prints", "printing", "no_winner", "limited", "collects", "different"))
     mktempdir() do folder
         server = start_new_server(folder; seed = rand(random, 1:2^30))
         try
@@ -427,6 +427,13 @@ function compare_instances(random, count)
             twin_count = 0
             variables = Dict{String,String}()                # the type of each variable, as the instance names it
             for _ in 1:count
+                # The rules of the next request hold too when a `collect` took away all code that no program needs, such as the code of the requests before.
+                if rand(random, 1:3) == 1
+                    collected = ask_json(send, "collect")
+                    unused = get(collected, "unused_code", Dict("instances" => [name]))
+                    (collected["code"], unused["instances"]) == (0, [name]) || error("the answer of `collect` is wrong: $collected")
+                    counts["collects"] += 1
+                end
                 counts["requests"] += 1
                 kind = rand(random, 1:100)
                 edits = String[]

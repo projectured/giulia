@@ -120,7 +120,7 @@ const OUTSIDE_PROGRAM = """
         elseif kind == 3
             return div(1, kind - 3)
         elseif kind >= 7
-            return parse(Int8, string(kind * 18))
+            return Int(parse(Int8, string(kind * 18)))
         end
         return kind
     end

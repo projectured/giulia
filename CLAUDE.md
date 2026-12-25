@@ -50,7 +50,7 @@ expensive makes room in a commit of its own ([the limit](documentation/guide/tes
 limit, in a commit of its own. A test file has no check of a time: a time is a row of `test/run-measures.jl`.
 A test file holds only tests and the functions that it alone uses. What two files need goes into a helper file, and the first line of a test
 file names its helpers.
-A change also needs the short random comparison of its part, such as `proof` for what the server keeps. GitHub runs it for the land when you name it
+A change also needs the comparison of its part, such as `proof` for what the server keeps, or `language`, `reader`, `printer`, `library` or `types` of `comparison/` for the language. GitHub runs it for the land when you name it
 (`--compare proof`), and the [testing guide](documentation/guide/testing-guide.md#the-random-comparisons) has the kinds. Do not name a kind that has an open fault on `main`.
 GitHub runs each kind with many rounds each night, so do no heavy run on this machine unless your plan asks for it.
 

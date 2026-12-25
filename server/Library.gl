@@ -1,5 +1,6 @@
 # The libraries of C that a program calls. The version of a library is the hash of its file. The table `libraries` keeps it with the size and the time of the
-# file, so a request reads a file again only when it changed. A request that computes a version notes it, and its next `end_writing!` writes it.
+# file, so a request reads a file again only when it changed. A request that computes a version notes it, and its next `end_writing!` or
+# `end_shared_writing!` writes it.
 
 const LIBRARY_LAZY = 1                       # `RTLD_LAZY`
 const LINK_MAP = 2                           # `RTLD_DI_LINKMAP`
@@ -38,7 +39,7 @@ function find_library_version!(store::Store, name::String)
     if length(state) == 0
         return LibraryVersion("", "", Int[])
     end
-    statement = prepare_query!(store, QUERY_LIBRARY, "SELECT size, seconds, nanoseconds, version FROM libraries WHERE path = ?")
+    statement = prepare_shared_query!(store, QUERY_LIBRARY, "SELECT size, seconds, nanoseconds, version FROM libraries WHERE path = ?")
     bind_text!(statement, 1, path)
     if next_row!(statement)
         if read_number_column(statement, 1) == state[1] && read_number_column(statement, 2) == state[2] && read_number_column(statement, 3) == state[3]
@@ -61,7 +62,7 @@ end
 # Write the versions of `new_libraries` into the table `libraries`, in the transaction that writes.
 function write_new_libraries!(store::Store)
     for library in store.new_libraries
-        statement = prepare_query!(store, QUERY_ADD_LIBRARY, "INSERT OR REPLACE INTO libraries VALUES (?, ?, ?, ?, ?)")
+        statement = prepare_shared_query!(store, QUERY_ADD_LIBRARY, "INSERT OR REPLACE INTO libraries VALUES (?, ?, ?, ?, ?)")
         bind_text!(statement, 1, library.path)
         bind_number!(statement, 2, library.state[1])
         bind_number!(statement, 3, library.state[2])
@@ -72,6 +73,25 @@ function write_new_libraries!(store::Store)
     store.new_libraries = LibraryVersion[]
 end
 
+# The questions about the version of a library that have an answer in this program: those of the store, and those that only the memory of a holder has. The search for
+# the tests of an edit can ask such a question after the edit wrote its answers.
+function list_library_questions!(program::Program)
+    link = program.store
+    questions = Int[]
+    for number in read_list(link.store, LIST_LIBRARIES)
+        question = get_question!(program, ASK_LIBRARY, load_name!(program, number))
+        if link.questions[question].answer != 0
+            push!(questions, question)
+        end
+    end
+    for question in program.answered
+        if program.questions[question].kind == ASK_LIBRARY && !has_number(questions, question)
+            push!(questions, question)
+        end
+    end
+    return questions
+end
+
 # A library of C can have another version than at the check of a program, such as after an agent built it again. Then the compiler gets the new version as an
 # input, and a new check of the same program gets the answers that changed. Return false when a `collect` ended meanwhile, and the caller must open the program again.
 function update_libraries!(bound::BoundProgram)
@@ -79,15 +99,12 @@ function update_libraries!(bound::BoundProgram)
     link = program.store
     store = link.store
     is_changed = false
-    for number in read_list(store, LIST_LIBRARIES)
-        name = load_name!(program, number)
-        question = get_question!(program, ASK_LIBRARY, name)
-        if link.questions[question].answer != 0
-            library = find_library_version!(store, get_text(program.names, name))
-            if library.version != get_answer_text!(program, program.questions[question].answer)
-                set_input!(program, ASK_LIBRARY, name, library.version)
-                is_changed = true
-            end
+    for number in list_library_questions!(program)
+        question = program.questions[number]
+        library = find_library_version!(store, get_text(program.names, question.name))
+        if library.version != get_answer_text!(program, question.answer)
+            set_input!(program, ASK_LIBRARY, question.name, library.version)
+            is_changed = true
         end
     end
     if length(store.new_libraries) == 0 && !is_changed

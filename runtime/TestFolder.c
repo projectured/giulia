@@ -231,11 +231,19 @@ static bool find_place(const struct TestFolder *folder, const char *path, bool f
     return goes_through_test;
 }
 
+enum { OPEN_TRY_LIMIT = 1000 };
+
 // Opens a path of the test. The result is the number of the open file, or that of the error below 0.
+//
+// The kernel gives `EAGAIN` for a path with `..` when any process of the machine renames a file at that moment, because it can not prove that the path stays
+// below the root. The next try finds the place, so a test does not see the renames of other processes.
 static int64_t open_in_root(const struct TestFolder *folder, const char *path, int64_t flags, int64_t mode) {
     bool makes_file = flags & O_CREAT || (flags & O_TMPFILE) == O_TMPFILE;
     struct open_how how = {.flags = (uint64_t)flags | O_CLOEXEC, .mode = makes_file ? (uint64_t)mode & 07777 : 0, .resolve = RESOLVE_IN_ROOT};
-    return give_result(syscall(SYS_openat2, folder->root, path, &how, sizeof how));
+    int64_t result = -EAGAIN;
+    for (int try_count = 0; result == -EAGAIN && try_count < OPEN_TRY_LIMIT; try_count++)
+        result = give_result(syscall(SYS_openat2, folder->root, path, &how, sizeof how));
+    return result;
 }
 
 // The folder of a path, open, and the last name of the path in it. The name keeps a `/` at its end.

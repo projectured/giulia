@@ -78,7 +78,7 @@ static bool is_tuple_instance(char **table, const TypeDescription *description, 
 // `ismutable` of Julia for a value of a type.
 static bool has_identity(const JuliaPart *part) {
     if (part->kind == VALUE_MUTABLE_STRUCT) return !part->seed;
-    return part->kind == VALUE_TEXT || part->kind == VALUE_ARRAY || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE;
+    return part->kind == VALUE_TEXT || part->kind == VALUE_ARRAY || part->kind == VALUE_SYMBOL || (part->kind == VALUE_DATA_TYPE && !part->count);
 }
 
 // Whether each value of a type is only bits, as `is_bits_type` of the compiler says.
@@ -96,12 +96,16 @@ static bool is_bits_type(char **table, int64_t type) {
 
 static bool is_bits_value(char **table, const char *value);
 
+// Whether the parts of a value have in Julia the types of their values, and not the types that the program wrote: a tuple and the variables of a closure.
+static bool has_value_types(const JuliaPart *part) {
+    return part->kind == VALUE_FUNCTION || part->kind == VALUE_TUPLE || (part->kind == VALUE_NAMED_TUPLE && has_parts_limit(part));
+}
+
 // `isbits` of the value in a place with a type. A part of a tuple and a variable of a closure have in Julia the type of their value, also in a place of an open type.
 static bool is_bits_part(char **table, int64_t type, const char *place) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE) return is_bits_value(table, *(const char *const *)place);
-    bool has_value_types = part->kind == VALUE_FUNCTION || part->kind == VALUE_TUPLE || (part->kind == VALUE_NAMED_TUPLE && has_parts_limit(part));
-    if (!has_value_types) return is_bits_type(table, type);
+    if (!has_value_types(part)) return is_bits_type(table, type);
     mark_type(table, type);
     for (int64_t index = 0; index < part->count; index++)
         if (!is_bits_part(table, part->fields[2 * index + 1], place + part->fields[2 * index])) return false;

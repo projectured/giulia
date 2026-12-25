@@ -190,7 +190,7 @@ end
 
 """
 Call a function that sends an edit, and return its value and the cost of the edit, as the store shows it: a function that was checked has a new record, a
-block that was compiled has a new row in `code`, and a test that ran has a new result.
+block that was compiled has a new row in `code`, and a test that ran has a new result. A record with an empty answer is about a slot that has no function in the program.
 """
 function measure_edit(send_edit, folder)
     last_record = only(only(read_store_rows(folder, "SELECT COALESCE(MAX(number), 0) FROM records")))
@@ -202,7 +202,8 @@ function measure_edit(send_edit, folder)
         JOIN texts AS names ON names.number = changes.version WHERE changes.part = $(CompilerInJulia.PART_NAME)"""))
     show_names(slots) = sort!([replace(slot, r"~[a-z0-9]+" => thing -> names[thing]) for slot in slots])
     checked = first.(read_store_rows(folder, """SELECT DISTINCT texts.text FROM records JOIN texts ON texts.number = records.question / 64
-        WHERE records.question % 64 = $(CompilerInJulia.ASK_FUNCTION) AND records.number > ?""", last_record))
+        JOIN texts AS answers ON answers.number = records.answer
+        WHERE records.question % 64 = $(CompilerInJulia.ASK_FUNCTION) AND records.number > ? AND answers.text != ''""", last_record))
     # The answer about the code of a slot has the slot first.
     program = CompilerInJulia.make_program()
     find_slot(answer) = program.names.texts[first(CompilerInJulia.read_code(program, only(only(read_store_rows(folder, "SELECT text FROM texts WHERE number = ?", answer)))).slots)]

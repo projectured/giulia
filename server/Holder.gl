@@ -199,7 +199,7 @@ function hold_program(branch::String, compiler::Int)
         show_program(bound, false)
         take_held_program!(holder, bound, number)
     end
-    run_commands!(store.database, "COMMIT")
+    end_reading!(store)
     disconnect_store!(store)
     return holder
 end
@@ -409,7 +409,7 @@ function make_next_holder!(holder::Holder, connection::Int)
     bound = holder.programs[1]
     link = bound.program.store
     keep_written_parts!(bound, holder.written)
-    run_commands!(link.store.database, "COMMIT")
+    end_reading!(link.store)
     disconnect_store!(link.store)
     holder.store = link.store
     pair = make_socket_pair()

@@ -9,16 +9,21 @@ const SEED_FILES = ["code", "table", "source"]
 const CLONE_START_LIMIT = 600
 
 """
-Make a clone in a folder as a person does: the folders of the source, and a seed. Compile its run process with the command that the documents give. Return
-the path of the program `giulia`.
+Make a clone in a folder as a person does: the folders of the source, a seed, and the program `giulia`, whose path it returns. The program is a copy of that of the
+build, because a compile costs 43 G instructions. `compile_as_documented!` compiles it in the clone.
 """
 function make_clone(folder, seed)
     mkpath(folder)
     foreach(name -> cp(joinpath(ROOT_FOLDER, name), joinpath(folder, name)), ("compiler", "server", "runtime", "example"))
     mkpath(joinpath(folder, "seed"))
     foreach(name -> cp(joinpath(seed, name), joinpath(folder, "seed", name)), SEED_FILES)
-    run(Cmd(`sh runtime/compile.sh giulia`; dir = folder))
-    return joinpath(folder, "giulia")
+    return cp(Giulia.build_runtime(joinpath(ROOT_FOLDER, "build", "giulia")), joinpath(folder, "giulia"))
+end
+
+"Compile the program `giulia` of a clone with the command that the documents give, in place of its copy."
+function compile_as_documented!(clone)
+    rm(joinpath(clone, "giulia"))
+    run(Cmd(`sh runtime/compile.sh giulia`; dir = clone))
 end
 
 """

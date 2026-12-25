@@ -261,6 +261,8 @@ function add_iteration_steps!(facts::LocalFacts, checker::FunctionChecker, loop:
     if !has_passes(loop)
         return
     end
+    is_repeated = facts.is_repeated
+    facts.is_repeated = true
     add_step!(facts, STEP_WHILE, 0, 0, loop)
     add_value_steps!(facts, checker, list.children[ITERATION_TEST])
     element = list.children[ITERATION_ELEMENT]
@@ -269,6 +271,7 @@ function add_iteration_steps!(facts::LocalFacts, checker::FunctionChecker, loop:
     add_element_steps!(facts, checker, loop, value, element.type)
     add_block_steps!(facts, checker, loop.children[2])
     add_statement_steps!(facts, checker, list.children[ITERATION_STEP])
+    facts.is_repeated = is_repeated
 end
 
 # Give the variables of a loop their values in a pass: the element itself, and its parts when the loop takes it apart.

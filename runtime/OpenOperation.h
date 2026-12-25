@@ -806,14 +806,47 @@ static char *read_element(char **table, const Operand *array, int64_t index) {
     return make_open_value(table, type, place);
 }
 
+// The place of the first byte of the character that has the byte at `place`. A byte that belongs to no character before it is a character of its own.
+static int64_t find_character_start(const uint8_t *bytes, int64_t place) {
+    if ((bytes[place] & 0xc0) != 0x80) return place;
+    for (int64_t distance = 1; distance <= 3 && distance <= place; distance++) {
+        uint8_t byte = bytes[place - distance];
+        if ((byte & 0xc0) == 0x80) continue;
+        // The first byte of a character says how many bytes follow it.
+        return byte >= (distance == 1 ? 0xc0 : distance == 2 ? 0xe0 : 0xf0) && byte <= 0xf7 ? place - distance : place;
+    }
+    return place;
+}
+
+// The character of a text at the index of a byte. A byte behind the first one of a character is no index.
+static uint32_t read_text_character(char **table, const Text *text, int64_t index) {
+    if ((uint64_t)index - 1 >= (uint64_t)text->count) stop(table, FAULT_TEXT_BOUNDS, index, (int64_t)text);
+    const uint8_t *bytes = (const uint8_t *)text->bytes;
+    int64_t place = index - 1;
+    if (find_character_start(bytes, place) != place) stop(table, FAULT_TEXT_INDEX, index, (int64_t)text);
+    uint32_t character = (uint32_t)bytes[place] << 24;
+    if (bytes[place] < 0xc0 || bytes[place] > 0xf7) return character;
+    int more = character >= 0xf0000000 ? 3 : character >= 0xe0000000 ? 2 : 1;
+    for (int part = 1; part <= more && place + part < text->count && (bytes[place + part] & 0xc0) == 0x80; part++)
+        character |= (uint32_t)bytes[place + part] << (24 - 8 * part);
+    return character;
+}
+
+// The count of the bytes of a character in a text. The bytes stand at the high end of the character.
+static int64_t count_character_bytes(uint32_t character) {
+    return character ? 4 - __builtin_ctz(character) / 8 : 1;
+}
+
 // A walk over the parts that a tuple such as `(steps..., step)` gets.
 typedef struct {
     char *const *sources;
     const int8_t *are_lists;
-    int64_t source_count, source, passed;    // where the walk is: the place of a source, and how many of its elements the walk passed
+    const int64_t *types;               // the numbers of the types of the language, as for an operation
+    int64_t source_count, source, passed;    // where the walk is: the place of a source, and how many of its elements the walk passed, or in a text how many bytes
     TuplePart part;                     // the walk over a source that is a tuple
     int64_t type;                       // the type of the part in the new tuple
     const char *value;                  // its value, as `make_typed_tuple` takes it
+    uint32_t character;                 // the value of a part that is a character of a text
     int64_t inline_type;                // the type of a tuple in the place of an element, whose part is a tuple of its own, or 0
 } SourceWalk;
 
@@ -850,10 +883,24 @@ static bool find_next_source_part(char **table, SourceWalk *walk) {
             walk->value = walk->part.is_address ? *(const char *const *)walk->part.value : walk->part.value;
             walk->type = walk->part.is_address ? get_type(walk->value) : walk->part.type;
             return true;
+        } else if (list.kind == VALUE_TEXT) {
+            const Text *text = (const Text *)source;
+            if (passed == text->count) continue;
+            walk->character = read_text_character(table, text, passed + 1);
+            walk->passed = passed + count_character_bytes(walk->character);
+            walk->value = (const char *)&walk->character;
+            walk->type = walk->types[TYPE_CHAR];
+            return true;
+        } else if (list.kind == VALUE_CHAR || is_julia_number(table, &list, walk->types)) {
+            // A number and a character have one element, which is the value itself.
+            if (passed) continue;
+            walk->value = source;
+            walk->type = get_type(source);
+            return true;
         } else if (list.kind != VALUE_ARRAY) {
             char name[TYPE_NAME_ROOM];
             write_type_name(table, name, &list);
-            snprintf(fault_text, sizeof fault_text, "`...` in a tuple takes the elements of a tuple or of an array, and this value has the type %s", name);
+            snprintf(fault_text, sizeof fault_text, "`...` in a tuple takes the elements of a tuple, an array, a text, a character or a number, and this value has the type %s", name);
             stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
         }
         if (passed == ((const Array *)source)->count) continue;
@@ -865,8 +912,8 @@ static bool find_next_source_part(char **table, SourceWalk *walk) {
 
 // The first walk counts the parts and the second one finds the size of the tuple. The third one writes the types, because a search for free memory reads them when
 // the last one makes a tuple for a part.
-static char *collect_tuple(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists) {
-    const SourceWalk start = {.sources = values, .are_lists = are_lists, .source_count = count};
+static char *collect_tuple(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types) {
+    const SourceWalk start = {.sources = values, .are_lists = are_lists, .types = types, .source_count = count};
     int64_t part_count = 0;
     for (SourceWalk walk = start; find_next_source_part(table, &walk);) part_count++;
     TuplePart part = {.end = get_values_place(part_count)};
@@ -914,32 +961,6 @@ static int64_t check_place(char **table, const Operand *array, int64_t index) {
 static void note_array_write(char **table, const Operand *array, int64_t index) {
     void (*note_write)(char **, char *, int64_t, int64_t) = get_machine(table)->note_write;
     if (note_write) note_write(table, array->value, index, array->type);
-}
-
-// The place of the first byte of the character that has the byte at `place`. A byte that belongs to no character before it is a character of its own.
-static int64_t find_character_start(const uint8_t *bytes, int64_t place) {
-    if ((bytes[place] & 0xc0) != 0x80) return place;
-    for (int64_t distance = 1; distance <= 3 && distance <= place; distance++) {
-        uint8_t byte = bytes[place - distance];
-        if ((byte & 0xc0) == 0x80) continue;
-        // The first byte of a character says how many bytes follow it.
-        return byte >= (distance == 1 ? 0xc0 : distance == 2 ? 0xe0 : 0xf0) && byte <= 0xf7 ? place - distance : place;
-    }
-    return place;
-}
-
-// The character of a text at the index of a byte. A byte behind the first one of a character is no index.
-static uint32_t read_text_character(char **table, const Text *text, int64_t index) {
-    if ((uint64_t)index - 1 >= (uint64_t)text->count) stop(table, FAULT_TEXT_BOUNDS, index, (int64_t)text);
-    const uint8_t *bytes = (const uint8_t *)text->bytes;
-    int64_t place = index - 1;
-    if (find_character_start(bytes, place) != place) stop(table, FAULT_TEXT_INDEX, index, (int64_t)text);
-    uint32_t character = (uint32_t)bytes[place] << 24;
-    if (bytes[place] < 0xc0 || bytes[place] > 0xf7) return character;
-    int more = character >= 0xf0000000 ? 3 : character >= 0xe0000000 ? 2 : 1;
-    for (int part = 1; part <= more && place + part < text->count && (bytes[place + part] & 0xc0) == 0x80; part++)
-        character |= (uint32_t)bytes[place + part] << (24 - 8 * part);
-    return character;
 }
 
 // Whether a value is an array or a tuple of symbols, which gives some parts of a tuple with names.
@@ -994,8 +1015,7 @@ static char *iterate_value(char **table, char *value, int64_t *place, int64_t ne
         const Text *text = (const Text *)value;
         if (passed < text->count) {
             uint32_t character = read_text_character(table, text, passed + 1);
-            // The bytes of a character stand at its high end.
-            *place = passed + (character ? 4 - __builtin_ctz(character) / 8 : 1);
+            *place = passed + count_character_bytes(character);
             return box_character(table, types[TYPE_CHAR], character);
         }
     } else if (is_julia_number(table, &operand, types) || operand.kind == VALUE_CHAR) {

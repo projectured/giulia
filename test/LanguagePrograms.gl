@@ -1,6 +1,5 @@
-# Copies of the programs of `test/LanguageTest.jl`: the characters, the symbols, the values of a function after a throw, the floats of C, and the texts
-# of random values. A change of one of these programs there needs the same change here.
-# The large structs and the structs without data at the end are only here.
+# The programs of `LanguageTest.gl` beside `LanguageProgram.gl`: the characters, the symbols, the values of a function after a throw, the floats of C, the texts of
+# random values, the large structs, and the structs without data.
 
 const LETTER = 'é'
 struct Lettered
