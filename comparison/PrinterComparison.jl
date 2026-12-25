@@ -3,7 +3,6 @@
 
 include_comparison("ReaderComparison")
 include_comparison("LanguageComparison")
-load_test_definitions("LanguageText", "DESCRIPTION_FUNCTIONS", "LANGUAGE_PROGRAM")
 load_test_definitions("LanguageComparison", "compare_printed", "LAYOUT_PIECES", "change_layout", "compare_random_prints")
 
 "The printed texts of the compiler, of the programs of the language, and of each piece at each place."
