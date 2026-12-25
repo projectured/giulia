@@ -1540,6 +1540,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     throw(ArgumentError("x is wrong"))
                 elseif kind == "number"
                     throw(UInt8(7))
+                elseif kind == "tuple"
+                    throw(hide((1, "b")))
                 elseif kind == "again"
                     try
                         println(hide([1, 2])[5])
@@ -1564,7 +1566,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
             end
             """
         ends = ["open" => "there is no label open", "deep" => "deep: there is no label inner", "failing text" => "Broken, and its text failed with DomainError",
-                "argument" => "ArgumentError: x is wrong", "number" => "0x07", "again" => "the index 5 is outside, the number of elements is 2",
+                "argument" => "ArgumentError: x is wrong", "number" => "0x07", "tuple" => "(1, \"b\")", "again" => "the index 5 is outside, the number of elements is 2",
                 "condition" => "`make_label(Int)` broke its `label.number < 3`, with label = label 7", "index" => "invalid index: label 3 of type Label",
                 "task" => "there is no label task"]
         mktempdir() do folder

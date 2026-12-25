@@ -198,7 +198,11 @@ function describe_local_function(signature, block)
 end
 
 function describe_closure(name, arguments, result_type, block)
-    check(all(argument -> argument isa Symbol || Meta.isexpr(argument, (:(::), :tuple)), arguments))
+    # The parser of Julia gives `(b = 1) -> b` an assignment and `f(b = 1) = b` a keyword.
+    arguments = [Meta.isexpr(argument, :(=), 2) ? Expr(:kw, argument.args...) : argument for argument in arguments]
+    check(all(argument -> argument isa Symbol || Meta.isexpr(argument, (:(::), :tuple, :kw)), arguments))
+    first_default = findfirst(argument -> Meta.isexpr(argument, :kw), arguments)
+    first_default === nothing || check(all(argument -> Meta.isexpr(argument, :kw), arguments[first_default:end]))
     return join_parts("closure", name, join_parts(map(describe_closure_argument, arguments)...), result_type === nothing ? "-" : describe_type(result_type), describe_closure_block(block))
 end
 
@@ -546,7 +550,12 @@ function describe_value(value)
     args[1] === :disable_sigint && check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     args[1] === :invoke && return describe_invoke(args)
     args[1] === :rand && return describe_random(args)
-    args[1] === :isa && return (check(length(args) == 3); join_parts("isa", describe_value(args[2]), describe_type(args[3])))
+    if args[1] === :isa
+        check(length(args) == 3)
+        # A type that only the run knows is a value, as in `x isa typeof(y)`.
+        is_written = args[3] isa Symbol || Meta.isexpr(args[3], :curly) || is_condition_type(args[3]) || is_named_tuple_type(args[3])
+        return join_parts("isa", describe_value(args[2]), is_written ? describe_type(args[3]) : describe_value(args[3]))
+    end
     any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args) && return describe_call(get(C_TYPES, args[1], args[1]), args[2:end]; has_keywords = !(args[1] in OPERATORS))
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
