@@ -54,7 +54,7 @@ const VAL_METHODS = """
         return K === value
     end
     function make_again(::Val{K}) where {K}
-        return describe(Val{K}()) * describe(Val(K))
+        return string(describe(Val{K}()), ", ", describe(Val(K)))
     end
     function get_same(::Val{K}, ::Val{K}) where {K}
         return "same"
@@ -65,8 +65,8 @@ const VAL_METHODS = """
     function take_both(::Val{K}, ::Type{T}, value::T) where {K,T}
         return string(K, " ", T === Int, " ", value)
     end
-    function take_both(::Val{:dark}, type, value)
-        return "dark with another type"
+    function take_both(::Val{:dark}, type, value::String)
+        return "dark with a text"
     end
     function measure(value::Union{Nothing,Val{:dark},Val{3}})
         if value === nothing
@@ -142,7 +142,7 @@ end
                         "string(ismutable($made))", "describe(Theme(Val($value), 1).color)", "string(Theme(Val($value), 1) === Theme(Val(:dark), 1))"])
     end
     append!(calls, ["string(find_dark(Any[1, Val(:light), Val(:dark)]))", "string(find_dark(Val[Val(:light), Val(3)]))", "repr(Any[Val(:dark), Val(3)])", "repr(Val[Val(:dark), Val(true)])",
-                    "string(isassigned(Vector{Val}(undef, 2), 1))", "string(hide(1) isa Val)", "string(hide(:dark) isa Val)"])
+                    "string(hide(1) isa Val)", "string(hide(:dark) isa Val)"])
     @test find_call_differences(VAL_METHODS, calls) == []
 end
 

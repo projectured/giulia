@@ -673,15 +673,17 @@ function is_bits_type(checker::FunctionChecker, type::Int)::Bool
     names = program.names
     if is_shared_type(names, type) || is_open_type(program, type) || type == NAME_SYMBOL || is_type_of_types(type) || is_pointer_type(program, type)
         return false
-    elseif is_plain_or_address(names, type)
+    elseif is_plain_or_address(names, type) || type == NAME_VAL
         return true
     end
     layout = get_layout!(checker, type)
     if !is_layout_valid(layout)
         return false
     end
+    # A field with the written type `Val` can hold each `Val`, so Julia has a pointer there. A tuple and a closure have the type of their value.
+    is_written = !holds_tuples(names, type) && !is_closure_type(names, type)
     for field_type in layout.field_types
-        if !is_bits_type(checker, field_type)
+        if is_written && holds_val(names, field_type) || !is_bits_type(checker, field_type)
             return false
         end
     end

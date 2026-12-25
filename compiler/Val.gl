@@ -15,6 +15,19 @@ function is_val_call(names::TextTable, node::Node)
     return node.kind == NODE_CALL && node.name != 0 && get_type_name(names, node.name) == NAME_VAL
 end
 
+# Whether a type is `Val`, or that of a tuple with such a part. In Julia, the type of the value then has what stands in the braces, and here it does not.
+function holds_val(names::TextTable, type::Int)::Bool
+    if type == NAME_VAL || type == NAME_TUPLE || !holds_tuples(names, type)
+        return type == NAME_VAL
+    end
+    for part in get_part_types(names, type)
+        if holds_val(names, part)
+            return true
+        end
+    end
+    return false
+end
+
 # The type parameters of a method that stand for the value in a `Val`, such as `K` of `f(::Val{K}) where {K}`.
 function list_value_parameters(names::TextTable, tree::Node, parameters::Vector{Node})
     found = Int[]

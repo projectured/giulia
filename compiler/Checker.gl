@@ -4127,7 +4127,7 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         type = check_known_type!(checker, first, user)
         if type != 0 && (type == NAME_NAMED_TUPLE || is_open_tuple_type(checker.program.names, type))
             add_unknown_type_error!(checker, first, user, type)
-        elseif type == NAME_VAL
+        elseif holds_val(checker.program.names, type)
             add_check_error!(checker, node, VAL_TYPE_ERROR)
         end
         return NAME_DATA_TYPE
@@ -4691,6 +4691,8 @@ function find_question_types!(checker::FunctionChecker, node::Node)
         type = 0
         if member.kind == NODE_CALL
             type = check_known_type!(checker, member.children[1], "typeof")
+        elseif node.name == NAME_HASMETHOD && is_val_in_braces(checker.program.names, member.name)
+            type = find_val_type!(checker, member)
         else
             type = find_type!(checker, member.name, member)
         end

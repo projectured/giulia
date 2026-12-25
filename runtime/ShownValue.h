@@ -83,6 +83,16 @@ static bool has_identity(const JuliaPart *part) {
     return part->kind == VALUE_TEXT || part->kind == VALUE_ARRAY || part->kind == VALUE_SYMBOL || (part->kind == VALUE_DATA_TYPE && !part->count);
 }
 
+// Whether a type is `Val` or that of a tuple with such a part. A field of a struct with this type can hold each `Val`, so Julia has a pointer there.
+static bool holds_val(char **table, int64_t type) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    mark_type(table, type);
+    if (part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE) return part->kind == VALUE_VAL;
+    for (int64_t index = 0; index < part->count; index++)
+        if (holds_val(table, part->fields[2 * index + 1])) return true;
+    return false;
+}
+
 // Whether each value of a type is only bits, as `is_bits_type` of the compiler says.
 static bool is_bits_type(char **table, int64_t type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
@@ -92,7 +102,7 @@ static bool is_bits_type(char **table, int64_t type) {
     if (description->place_count || is_address_kind(part->kind) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE || part->kind == VALUE_OPEN) return false;
     if (!has_inline_parts(part->kind)) return true;
     for (int64_t index = 0; index < part->count; index++)
-        if (!is_bits_type(table, part->fields[2 * index + 1])) return false;
+        if ((part->kind == VALUE_STRUCT && holds_val(table, part->fields[2 * index + 1])) || !is_bits_type(table, part->fields[2 * index + 1])) return false;
     return true;
 }
 
