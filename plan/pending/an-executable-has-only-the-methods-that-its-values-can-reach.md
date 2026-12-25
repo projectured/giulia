@@ -1,6 +1,6 @@
 # An executable has only the methods that its values can reach
 
-> **Status (2026-12-25):** approved by the owner on 2026-12-25 ("Yes, approve the plan and push it"). Step 1, the probe, is complete, and its numbers are in [section 5](#5-the-steps). The owner started step 2 on 2026-12-25 ("Yes"). It is on the local branch `executables-leave-out`. Step 3 is not built. The design and the proposals of section 2 are the assistant's, and the owner
+> **Status (2026-12-25):** approved by the owner on 2026-12-25 ("Yes, approve the plan and push it"). Step 1, the probe, is complete, and its numbers are in [section 5](#5-the-steps). The owner started step 2 on 2026-12-25 ("Yes"). Step 2 is complete on 2026-12-25, and lands together with the dictionaries. Step 3 is not built. The design and the proposals of section 2 are the assistant's, and the owner
 > approved them with the plan. The start of each step and each land need a word of the owner.
 
 ## 1. The goal
@@ -201,7 +201,7 @@ that is a value. A third one, a type that only the run knows, comes with a later
   "the type of a field that only the run knows" of the test ends with the text of section 4.3.
 - [x] The types of a list count as made, those of `subtypes(T)` and of `list_argument_types(f, place)`. A method `f(kind::Type{T}) where {T}` gets its `T` from such a list, and an element of `Vector{T}(undef, 1)` then has this type, but no code names it. Without this rule, four
   programs of the test end with the text of section 4.3. A fifth program shows that `new{typeof(a),typeof(b)}(a, b)` needs no rule of its own: its code names the block `forms`.
-- [ ] The comparison `executables` with new seeds: each executable gives the results of the code of the tests, and no run gives the text of section 4.3. GitHub runs it before the land, because one of its processes needs up to 7 GB.
+- [x] The comparison `executables` with new seeds: each executable gives the results of the code of the tests, and no run gives the text of section 4.3. GitHub runs it as a part of the land, because one of its processes needs up to 7 GB. So the land stops when it finds a difference.
 
 **What the build of this step decided:**
 

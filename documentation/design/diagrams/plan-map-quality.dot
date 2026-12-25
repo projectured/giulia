@@ -34,12 +34,13 @@ digraph plan_map_quality {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
+  CP2 [label="All processors 2 · the probe\nof the divided check\n(done on a branch)", group=CP];
   S1 [label="Same answers 1 · the probe\n(done on a branch)", group=S];
   SX1 [label="Smaller executables 1 ·\nthe probe of six programs\n(done on a branch)", group=SX];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  CP2 [label="All processors 2 · the probe\nof the divided check\n(in work)", group=CP];
+  SF1 [label="Simple forms 1 · another\nspelling, such as f(x) = x\n(in work)", group=SF];
   F12 [label="Facts 12 · proof\n(the last measures are open)", group=F];
   TL3 [label="Limits of the tests 3 · the\nprobe of equal functions\n(in work)", group=TL];
   SX2 [label="Smaller executables 2 · the\nbuild leaves out methods\n(in work)", group=SX];
@@ -56,7 +57,7 @@ digraph plan_map_quality {
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  SF1 [label="Simple forms 1 · another\nspelling, such as f(x) = x\n(waits for the owner)", group=SF];
+  CP3 [label="All processors 3 ·\nthe divided check\n(waits for the owner)", group=CP];
   GA2 [label="Less garbage 2 · the probe\nof five changes\n(waits for the owner)", group=GA];
   HO1 [label="A holder again 1 · the probe\n(waits for the owner)", group=HO];
 
@@ -75,7 +76,6 @@ digraph plan_map_quality {
   SX3 [label="Smaller executables 3 ·\nthe guard", group=SX];
   GA3 [label="Less garbage 3 ·\nthe five changes", group=GA];
   HO2 [label="A holder again 2 · the\ndesign and the build", group=HO];
-  CP3 [label="All processors 3 ·\nthe divided check", group=CP];
   CP5 [label="All processors 5 ·\nthe real programs", group=CP];
   WH3 [label="Without a search 3 · \nthe arenas", group=WH];
   WH4 [label="Without a search 4 · \nthe wrappers", group=WH];

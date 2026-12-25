@@ -14,7 +14,7 @@ digraph plan_map_progress {
   J [label="Operations\n6 of 7 done", group=J];
   E [label="E · tasks and files\n3 of 7 done", group=E];
   H [label="Struct as a function,\nfirst item of a list\n2 of 3 done", group=H];
-  P [label="Port of the editor\n0 of 6 done", group=P];
+  P [label="Port of the editor\n1 of 6 done", group=P];
   M [label="Macros\n1 of 6 done", group=M];
   X [label="Executables\n4 of 5 done", group=X];
   K [label="Compiler\n6 of 8 done", group=K];
@@ -46,6 +46,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  P3 [label="3 · the cells\n87 of 88 tests,\n10,000 graphs equal", group=P];
   JT2 [label="2 · number of\nthe language", group=JT];
   C5 [label="5 · check before\nan update", group=C];
   N4 [label="4 · tests of\nthe compiler", group=N];
@@ -131,18 +132,19 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  CP2 [label="2 · probe of the\ndivided check\n(done on a branch)", group=CP];
   S1 [label="1 · probe\n(done on a branch)", group=S];
   SX1 [label="1 · probe of\nsix programs\n(done on a branch)", group=SX];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  CP2 [label="2 · probe of the\ndivided check\n(in work)", group=CP];
+  SF1 [label="1 · another\nspelling\n(in work)", group=SF];
+  L3 [label="3 · list\n(in work)", group=L];
   CO1 [label="1 · the table\nof the lines\n(in work)", group=CO];
   F12 [label="12 · proof\n(the last measures\nare open)", group=FF];
   TL3 [label="3 · probe of\nequal functions\n(in work)", group=TL];
   SX2 [label="2 · the build\nleaves out methods\n(in work)", group=SX];
   D4 [label="4 · own getproperty\n(first part done\non a branch)", group=D];
-  P3 [label="3 · 86 of 88 tests,\n10,000 graphs equal\n(on a branch)", group=P];
   C4 [label="4 · scoped values,\ndictionaries\n3 of 5 parts done", group=C];
   O2 [label="2 · identifier\nof a store\n(in work)", group=O];
   E4 [label="4 · processes,\nsockets, files\n(in work)", group=E];
@@ -167,7 +169,7 @@ digraph plan_map_progress {
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  SF1 [label="1 · another\nspelling\n(waits for the owner)", group=SF];
+  CP3 [label="3 · divided\ncheck\n(waits for the owner)", group=CP];
   GA2 [label="2 · probe of\nfive changes\n(waits for the owner)", group=GA];
   HO1 [label="1 · probe\n(waits for the owner)", group=HO];
 
@@ -188,7 +190,6 @@ digraph plan_map_progress {
   SX3 [label="3 · guard", group=SX];
   GA3 [label="3 · the five\nchanges", group=GA];
   HO2 [label="2 · design,\nbuild", group=HO];
-  CP3 [label="3 · divided\ncheck", group=CP];
   CP5 [label="5 · the real\nprograms", group=CP];
   H3 [label="3 · short forms\n(half is done)", group=H];
   B5 [label="5 · exact codes", group=B];
@@ -216,7 +217,6 @@ digraph plan_map_progress {
   N5 [label="5 · tests of\nthe server\n(the design is done)", group=N];
   N6 [label="6 · proof", group=N];
   L2 [label="2 · program that\na person starts", group=L];
-  L3 [label="3 · list", group=L];
   L4 [label="4 · pass", group=L];
   L5 [label="5 · expressions", group=L];
   L6 [label="6 · tasks and C", group=L];
