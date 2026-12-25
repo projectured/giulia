@@ -1961,7 +1961,7 @@ messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros but `@async`, `@noinline`, no global state but the scoped values, one thread and no `Dict`.
+The language has no macros but `@async` and `@noinline`, no global state but the scoped values, and one thread. Its library has [the dictionaries and the sets](../library/library.md#the-dictionaries).
 Each of them has a plan:
 
 | Not in the language | Plan |
@@ -1969,7 +1969,7 @@ Each of them has a plan:
 | a call that selects a method with type parameters when the program runs, `Type{T}`, `Val{:name}` | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a `getproperty` of the program | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| a call that selects by the types in a tuple, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
+| a call that selects by the types in a tuple, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | `@lock` and `@sync`, a channel for one type, threads, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | `WeakKeyDict` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 

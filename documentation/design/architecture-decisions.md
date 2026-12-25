@@ -5123,7 +5123,7 @@ on 2026-12-24, and ordered the build. The other points are proposals of the assi
 - **The search goes on behind its last place.** So many keys with one hash cost each search one pass and not one pass for each key.
 - **`push!` asks for the type of the key first,** with `key::T`. So a wrong key gives a `TypeError`, as in Julia, and changes nothing.
 - **A program can not make a set from an array and an index,** because both structs have only an inner constructor without values.
-- **The index has no count and no mark for a removed key.** No function of this part removes a key, so the count is the length of the array. The functions that remove a key bring both.
+- **A removed key leaves a gap,** whose hash is 0, and the index counts the keys and all new keys ([decision 224](#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key)).
 - **Rejected:** a table with a type parameter that holds the keys too. Each step of its search then has open types when only the run knows the type of the key. In [the probe](../../probe/identity-set.jl), a `push!` or an `in` needed 132 to 144 ns
   with it and 68 to 72 ns with the index, where stock Julia needed 30 to 36 ns.
 - **Rejected:** a table with keys of the type `Any`. It takes a key of another type, and `==` of two sets gave a wrong answer.
@@ -5145,6 +5145,27 @@ on 2026-12-24, and ordered the build. The other points are proposals of the assi
 - **Rejected:** a type of the language, as a tuple is. Each function of the compiler with a rule for each kind of type would need one more, and a program could write no method for a pair.
 - **Rejected:** a pair that is a tuple with two parts. `(1 => 2) == (1, 2)` is `false` in Julia, and the two print in different ways.
 - **Shown by:** [PairTest.jl](../../test/PairTest.jl), against the pairs of stock Julia.
+
+## 224. A dictionary holds two lists and the index of the sets, and a loop ends at a new key
+
+**Built** on 2026-12-25, as part 4.2 of step 4 of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#dictionaries) ([dictionary.gl](../../library/library/dictionary.gl), [set.gl](../../library/library/set.gl)). **The owner** decided the order of the
+entries, that a loop can remove entries and ends with an exception after a new key, and that a struct with its own `==` needs its own `hash`, approved the design with the plan, and ordered the build on 2026-12-25. The other points are proposals of the assistant.
+[library.md](../package/library/library.md#the-dictionaries) has the rules for a program.
+
+- **`Dict{K,V}` and `IdDict{K,V}` are ordinary code of the library:** a list of the keys, a list of the values, and the `KeyIndex` of [decision 218](#218-a-set-holds-its-keys-and-an-index-without-a-type-parameter-holds-their-hashes). `Set` and `IdSet` have the first list and the index.
+- **A remove makes a gap and moves nothing.** The hash of the key becomes 0, and its place in the table goes away with a shift of the places behind it. So the table never fills with marks of old keys. A gap at the end of the lists goes away at once.
+- **A new key closes the gaps** when the table of the places is full. The hashes, the keys and the values then move in one call, and no method of the program runs. The table keeps its size when a quarter of the lists or more was gaps, and else it becomes two times as large.
+- **The index counts all new keys,** and the state of a loop is the last place and this count. A step after a new key throws. The count and not the place decides, so the exception does not depend on the size of the dictionary.
+- **A search ends before the first change,** and it reads the lists again after each `isequal`, because an own `isequal` can throw or change the same dictionary.
+- **A comparison asks `===` first and then `isequal`,** as in Julia.
+- **The methods take `D<:StoredDict{K,V}`,** so a call has one method for both kinds. They read the lists by number and not with a `for` over the dictionary, so the general code can run them.
+- **The constructors stand in the structs,** because the language has no other place for a function with the name of a struct.
+- **Rejected:** a table that holds the entries, as in Julia. A remove in a loop then can show an entry two times, and the order changes at each growth.
+- **Limit: a removed key or value stays alive** until its gap closes, because an array has no way to empty one element. Julia has `Base._unsetindex!` for this.
+- **Cost for a program without a dictionary:** a program with exact types only keeps its code. One that calls `length`, `in`, `push!`, `==`, `hash`, `copy`, `pop!` or an index with a value of an open type, or prints one, takes the code of these methods, also when it never makes
+  a set or a dictionary: 28 to 42 kB of machine code in the measure. [The plan](../../plan/pending/the-program-gets-its-memory-back.md#the-size-of-a-program-that-makes-no-dictionary) has the table and a way out.
+- **Shown by:** [DictionaryTest.jl](../../test/DictionaryTest.jl), 10,080 random series of edits, also in loops, against a model with the same order in stock Julia, with exact code and with general code, and [DictionaryUseTest.jl](../../test/DictionaryUseTest.jl), against the
+  dictionaries of stock Julia.
 
 ## Open decisions
 

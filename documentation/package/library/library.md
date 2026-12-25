@@ -30,7 +30,10 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `identity` | each value |
 | [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
 | [library/order.gl](../../../library/library/order.gl) | `sort!` | a `Vector`, with the keywords `lt`, `by` and `rev` |
-| [library/set.gl](../../../library/library/set.gl) | `IdSet{T}()`, `push!(set, key)`, `key in set`, `length`, `isempty`, `==` | a set that asks "is it the same object?" with `===` |
+| [library/set.gl](../../../library/library/set.gl) | `Set{T}()`, `Set(items)`, `IdSet{T}()`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `key in set`, `==`, `copy`, `collect` | [a set](#the-sets) |
+| | `union`, `union!`, `setdiff`, `setdiff!`, `intersect`, `intersect!`, `issubset`, `filter`, `filter!` | one set and another one; `union!`, `union`, `setdiff!` and `setdiff` also take an array |
+| [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `IdDict{K,V}()`, `dictionary[key]`, `dictionary[key] = value`, `haskey`, `get`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
+| | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them |
 | [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
 | | `ReentrantLock()`, `lock`, `unlock`, `trylock`, `islocked` | a lock; `lock(action, owned)` calls a function while the task has the lock |
@@ -87,7 +90,7 @@ end
   in no array. The language has no `missing`, so the answer is always a `Bool`. The compiler must know the type of `item` too. When it does not, `any(other -> other === item, items)` works.
 - **`sort!` keeps the places of two items that are equal in the order,** also with `rev = true`, as in Julia. How often it calls `lt` and `by` differs from Julia.
 - **An argument with a type makes a closure faster:** `any((entry::Entry) -> entry.place > 3, entries)` takes no measurable time beside the loop. Without the type, each item gets a box.
-- **What is missing:** `resize!` to a longer array, which is an `ErrorException`; the order of two texts, which [the language](../compiler/language.md#limits-of-today) does not have; `any(items)` without a function; `in(items)`; and all these functions for a tuple, a range, a set or a dictionary.
+- **What is missing:** `resize!` to a longer array, which is an `ErrorException`; the order of two texts, which [the language](../compiler/language.md#limits-of-today) does not have; `any(items)` without a function; `in(items)`; and all these functions for a tuple or a range.
 
 ## Pairs
 
@@ -100,7 +103,7 @@ end
 
 ## The sets
 
-An `IdSet{T}` holds keys of the type `T`, each one time. Two keys are the same one when `===` says it. The cells of the editor use it to find a cell that stands in a list two times:
+A `Set{T}` and an `IdSet{T}` hold keys of the type `T`, each one time. In a `Set`, two keys are the same one when `isequal` says it, and in an `IdSet` when `===` says it. The cells of the editor use an `IdSet` to find a cell that stands in a list two times:
 
 ```julia
 function drop_repeats(cells::Vector{AbstractCell})::Vector{AbstractCell}
@@ -116,15 +119,49 @@ function drop_repeats(cells::Vector{AbstractCell})::Vector{AbstractCell}
 end
 ```
 
-- **An object that can change is a key of its own,** also when another object has equal fields. Two numbers, texts or structs that can not change are one key when they have the same type and contents: `1` and `1.0` are two keys, a `NaN` is one,
-  and `0.0` and `-0.0` are two. A set never calls an own `==`.
-- **`push!` with a key of another type throws a `TypeError`,** and the set stays as it was. The compiler does not find this before the run.
-- **Two sets are equal** when they have the same keys, in any order. The types of their keys can differ.
-- **The keys stand in the order in which the program put them in,** in an array of the set. Beside it, a `KeyIndex` holds a hash of 31 bits of each key, and the places for the search. It has no type parameter, so its code is exact also when only the run
-  knows the type of a key ([decision 218](../../design/architecture-decisions.md#218-a-set-holds-its-keys-and-an-index-without-a-type-parameter-holds-their-hashes)).
-- **The hash comes from `objectid`.** So a method that uses a set of objects can not declare `same_result`, because an object can have another number in each run.
-- **What is missing:** a loop over a set, `delete!`, `pop!`, `empty!`, `IdSet()`, `IdSet{T}(items)`, `union!`, `copy`, `hash` of a set, and `Set`, `Dict` and `IdDict`. Each of them is an error at the edit. The print of a set shows its fields.
-  They come with [part 4.2 of the plan](../../../plan/pending/the-program-gets-its-memory-back.md#the-parts-of-step-4).
+- **The keys stand in the order in which the program put them in.** A key that a program removes and puts in again goes to the end. The `Set` of Julia has another order, so a program for both must not use it.
+- **A loop can remove keys,** also the one of its step, and it sees each key that stays one time. After a new key, the next step of the loop throws an `ErrorException`, and Julia goes on with a wrong list there
+  ([decision 224](../../design/architecture-decisions.md#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key)).
+- **A key of a `Set` needs a `hash` that agrees with its `isequal`.** The language gives it to each struct without an own `==` and an own `isequal`. A struct with one of them needs its own `hash`. Without it, an edit gives a warning when it knows the type of the key, and the first use of the key throws a `MethodError`
+  ([language.md](../compiler/language.md#a-key-isequal-and-hash)).
+- **In an `IdSet`, an object that can change is a key of its own,** also when another object has equal fields. Two numbers, texts or structs that can not change are one key when they have the same type and contents: `1` and `1.0` are two keys, a `NaN` is one,
+  and `0.0` and `-0.0` are two. An `IdSet` never calls an own method.
+- **A key of another type:** a `Set{Float64}` changes a number into its type, as an array does, and throws an `ArgumentError` when the new key is not `isequal` to the old one. An `IdSet` throws a `TypeError`. Both stay as they were.
+- **Two sets are equal** when they have the same keys, in any order. The types of their keys can differ. `hash` gives two equal sets one number.
+- **The hash of an `IdSet` comes from `objectid`.** So a method that uses a set of objects can not declare `same_result`, because an object can have another number in each run.
+- **A set shows itself** as `Set([1, 2])` and `IdSet{Int64}([1, 2])`. Julia shows the fields of an `IdSet`.
+- **What is missing:** `Set(key for key in keys)`, because the language has no lists from a rule; an own constructor such as `Set(items::Basket)` outside of the library; `symdiff`; `union` of three sets; `first(set)`; and `map`, `any` and `foreach` over a set.
+
+## The dictionaries
+
+A `Dict{K,V}` finds a value by its key with `isequal`, and an `IdDict{K,V}` with `===`:
+
+```julia
+function count_words(words::Vector{String})::Dict{String,Int}
+    counts = Dict{String,Int}()
+    for word in words
+        counts[word] = get(counts, word, 0) + 1
+    end
+    for (word, count) in counts
+        if count == 1
+            delete!(counts, word)                   # a loop can remove entries
+        end
+    end
+    return counts
+end
+```
+
+- **The order is that of the first `dictionary[key] = value` of each key.** A new value keeps the place of its key. The rules for a loop, for the keys and for a key of another type are those of [the sets](#the-sets): a `Dict` follows a `Set`, and an `IdDict` an `IdSet`.
+- **`dictionary[key]` without the key** throws a `KeyError`, as in Julia. `get(dictionary, key, default)` and `get(make, dictionary, key)` give a value for this case, and `get!` also puts it in.
+  `get!(make, dictionary, key)` looks for the key again after the call of `make`, because `make` can change the dictionary.
+- **An exception in an own `hash` or `isequal`** leaves the dictionary as it was.
+- **`keys(dictionary)` and `values(dictionary)`** are looks at the dictionary and no copies. `keys` is a set, so `union(keys(a), keys(b))` works. `collect` gives an array.
+- **A dictionary with entries:** `Dict(pairs)` takes an array of pairs or of tuples with two parts, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.
+- **Two dictionaries are equal** when they have the same keys with equal values, in any order. A `Dict` and an `IdDict` are never equal, as in Julia.
+- **The code of a dictionary is exact** when the compiler knows its type. When only the run knows it, the general code works in the same way and needs more time.
+- **A key or a value that a program removes** can stay in the memory until a new key closes the gaps of the lists, or until the dictionary is empty. `empty!` keeps nothing.
+- **What is missing:** `Dict("a" => 1, "b" => 2)` with pairs as arguments, and `Dict(key => value for …)`; `WeakKeyDict`; `mapvalues`, `findfirst`, `any` and `foreach` over a dictionary; `mergewith!`; `sizehint!`; `convert` of a dictionary, so a field
+  `Dict{String,Any}` takes no `Dict{String,Int}`.
 
 ## `Ref`
 
@@ -321,6 +358,10 @@ calls that the cells of the editor make, and functions that change the array whi
 
 [SetLibraryTest.jl](../../../test/SetLibraryTest.jl) makes 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` with ten kinds of keys, and compares them with the `IdSet` of stock Julia. It has different keys with one hash, the use of the
 cells, and searches of the memory at each new value. It also compares the machine code of a program without a set, with and without the group in the program.
+
+[DictionaryTest.jl](../../../test/DictionaryTest.jl) makes 10,080 random series of edits, also in loops, with a `Dict`, an `IdDict`, a `Set` and an `IdSet` and with nine kinds of keys. It compares them with a model in stock Julia that keeps the
+order of the new keys. [DictionaryUseTest.jl](../../../test/DictionaryUseTest.jl) compares small programs with the dictionaries of stock Julia: each function, the prints, the exceptions, and own methods of `hash` that throw. A dictionary with 2,000 keys
+that all have one hash has a limit of time.
 
 [PairTest.jl](../../../test/PairTest.jl) compares the values, the order and the prints of pairs with stock Julia, with exact code and with general code, and with a search of the memory at each new value.
 

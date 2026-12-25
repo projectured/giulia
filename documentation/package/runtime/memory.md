@@ -219,5 +219,5 @@ A run that takes more memory than its region has ends with the outcome `stopped`
 - A search with many waiting calls is slow: about 10 µs for each call that holds an address in a new page, so 0.4 s with 40,000 calls (2026-12-22). For each
   address in such a page, the search goes through the values of the page from its start.
 - Step 3 of the plan has its parts 1 to 3: `try` and `throw`, the exceptions of the faults, and a full stack as an exception. Step 4 has its part 1:
-  weak references and `@noinline`, and its part 2: scoped values. The rest is open: the list of the calls, the report of a fault with exceptions, dictionaries, the check before an update, and the proof with its
+  weak references and `@noinline`, and its part 2: scoped values. The rest is open: the list of the calls, the report of a fault with exceptions, a dictionary with weak keys, the check before an update, and the proof with its
   measures.

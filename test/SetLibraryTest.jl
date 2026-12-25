@@ -246,14 +246,21 @@ const HASH_PROGRAM = """
         end
         return join_texts(parts, " ")
     end
+    function add_hash!(index::KeyIndex, key_hash::UInt32)
+        if is_full(index)
+            make_room!(index)
+        end
+        add_key_hash!(index, key_hash)
+        return nothing
+    end
     # Each search goes on behind the last place, so it finds each key with the hash one time, in their order, over each growth.
     function run_one_hash(text::String)
         count = read_numbers(text)[1]
         index = KeyIndex()
         wrong = 0
         for number in 1:count
-            add_key_hash!(index, UInt32(2147483655))
-            add_key_hash!(index, UInt32(2147483656))
+            add_hash!(index, UInt32(2147483655))
+            add_hash!(index, UInt32(2147483656))
         end
         expected = 1
         place = find_place(index, UInt32(2147483655), 0)
@@ -456,15 +463,6 @@ const USE_PROGRAM = """
     calls = ["run_uses" => "1 2 1", "run_uses" => "5", "run_wrong_keys" => "", "run_wrong_key" => ""]
     for is_direct in (false, true)
         @test find_wrong_calls(compile_program(KNOWN_TEXT * SERIES_PROGRAM * USE_PROGRAM; is_direct), SERIES_PROGRAM * USE_PROGRAM, calls) == []
-    end
-end
-
-@testset "a form that the set does not have yet is an error at the edit" begin
-    find_first_error(body) = first(last.(find_errors(ask_about("$KNOWN_TEXT\nfunction f(set::IdSet{Int})\n $body\nend\n"))))
-    for (body, message) in ("for key in set\n end" => "there is no method iterate(IdSet{Int})", "empty!(set)" => "there is no empty!(IdSet{Int})", "delete!(set, 1)" => "there is no function or struct delete!", "pop!(set)" => "pop! needs an array",
-                            "return copy(set)" => "copy needs an array", "return hash(set)" => "there is no method hash(IdSet{Int}, UInt64)", "return IdSet()" => "there is no IdSet()", "return IdSet{Int}([1])" => "there is no IdSet{Int}(Vector{Int})",
-                            "return Set{Int}()" => "there is no type Set", "return union!(set, set)" => "there is no function or struct union!")
-        @test startswith(find_first_error(body), message)
     end
 end
 

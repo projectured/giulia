@@ -1352,8 +1352,63 @@ The times come from six runs at a load average of 10 to 16, and those of the ind
 **Limits:**
 
 - **A method that uses a set of objects can not declare `same_result`,** because `objectid` of an object can give another number each time. The result of the set does not depend on the number, but the compiler does not know this.
-- **A remove needs one more thing from the language.** An array has no way to empty one element. A removed key, and a removed value of a `Dict`, would stay alive until the index closes its gaps. This is a question for part 4.2.
+- **A remove needs one more thing from the language.** An array has no way to empty one element. A removed key, and a removed value of a `Dict`, stays alive until the index closes its gaps. Part 4.2 keeps this limit.
 - **The probe has no two keys with the same hash.** The numbers of objects count up from 1, so their hashes differ. The test of part 4.1 looks for such keys: among 200,000 whole numbers, it can expect about 9 pairs.
+
+### The size of a program that makes no dictionary
+
+**The state of 2026-12-25, measured on the branch `dictionaries`.** An executable takes each method that one of its calls can reach. A call with a value of an open type reaches each method that takes such a value, also when the program never makes one. So the sets and the
+dictionaries come into programs that do not use them. The numbers are the bytes of the machine code of all functions that a small program reaches:
+
+| What the program does with a value of an open type | Without sets | With `IdSet` of part 4.1 | With all of part 4.2 |
+|---|---|---|---|
+| nothing: all types are exact | 2,291 | 2,291 | 2,291 |
+| a loop over it | 3,568 | 3,568 | 3,568 |
+| `string(value)` | 30,240 | 30,240 | 58,156 |
+| `length`, `isempty`, `in`, `push!` and `==` | 8,094 | 15,465 | 49,563 |
+| `value[index]` and `value[index] = item` | 4,624 | 4,624 | 45,959 |
+| `hash`, `copy` and `pop!` | 6,153 | 6,673 | 40,251 |
+
+**Which open calls reach which methods:**
+
+| The call | What it reaches |
+|---|---|
+| `print`, `string`, `repr`, `show` | `show` of `Pair`, `Dict`, `IdDict`, `Set`, `IdSet`, `KeySet` and `ValueIterator`, and with them the test for a cycle |
+| `length`, `isempty`, `in` | the methods of the sets, of the dictionaries, of `KeySet` and of `ValueIterator`; `in` also takes `hash` and `isequal` of each key |
+| `value[index]` | `getindex` of a dictionary, with the search and `KeyError` |
+| `value[index] = item`, `push!` | the change of a key and of a value to its type, the search, the growth and the gaps |
+| `==`, `isequal`, `hash` | those of a pair, of a set and of a dictionary, which call each other for the entries |
+| `copy`, `pop!` | those of the sets and the dictionaries |
+
+**A way out for all own methods, not only for these:** the builder of an executable leaves out a method when the program makes no value of a type that the method takes. This is a proposal of the assistant, and it needs its own plan. The builder can know that a program makes no
+value of a type `T`, because a value of a struct comes only from these places:
+
+- a `new`, or a call of the default constructor, in a method that the program reaches. For the sets and the dictionaries, these are the inner constructors;
+- a request to an executable whose argument is a text with a value, such as `Dict{String,Int}(…)`. The arguments of `main` have no such text;
+- a store or a file from which the program reads values of the language. An executable has none;
+- a library of C that gives an address, which the program loads as a `T`.
+
+So the search is a loop with two lists: the methods that the program reaches, and the structs that these methods make. A method with an argument of the type `T` counts when the call is reached **and** a type below `T` is in the second list. Each new struct can bring new methods, and
+the loop ends when both lists stay. The code of an open call must then have an answer for a method that the builder left out. No value can reach it, so the end of the run is right there. **The run in a server does not change,** because an edit can make a value of each type.
+
+### A loop over a value about which the text says nothing
+
+**An open design question, with no decision.** A `for` over a value with the type `Any`, or with a type parameter without a limit, takes an array, a range, a text, a tuple and a pair. For a value with an own `iterate`, the run ends:
+
+```julia
+function count_items(items)::Int
+    count = 0
+    for item in items                               # ends the run for a Dict: "not in the language yet"
+        count = count + 1
+    end
+    return count
+end
+```
+
+- **What works today:** `items::AbstractDict`, `items::D` with `D<:AbstractDict`, and a test such as `items isa AbstractDict` before the loop. The functions of the library take a set, a dictionary and an array with a method for each one, and they need no such loop.
+- **What the general form costs:** each loop over an open value then can call an own `iterate`. So the compiler can not know that the loop ends, and a method with `declares(ends)` that has such a loop is refused. Its type of the item stays `Any`. And each such loop reaches all own
+  methods of `iterate` in an executable, as the table above shows for the other functions.
+- **The proposal of the assistant:** leave it as it is until the port of the editor needs it, and decide it with the question of the size above.
 
 ### The parts of step 4
 
@@ -1486,6 +1541,15 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
       function of the language. A build that leaves out the methods of a type that the program never makes would repair it for all of them, and it is no part of this plan.
     - **Two different keys with one hash:** among the whole numbers from 1 to 200,000 there are 8 pairs, and the test has four of them.
     - **What the editor needs next:** outside of the cells, `IdSet{T}(items)` stands at 7 places of its sources, in three of them with a generator. A search of the session of the converter found this. It is a part of part 4.2.
+  - [ ] **Part 4.2: `Dict`, `IdDict`, `Set` and the rest of `IdSet`,** built on 2026-12-25 on the branch `dictionaries` as [decision 224](../../documentation/design/architecture-decisions.md#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key)
+    says. **Open before the land:** measure 8 on a quiet machine, and the word of the owner about [the size of a program](#the-size-of-a-program-that-makes-no-dictionary). What the work decided and found, all proposals of the assistant:
+    - **10,080 random series of edits, also in loops,** give the results of a model with the same order in stock Julia, with exact code and with general code. The model is written for the test, because the `Dict` of Julia has another order.
+    - **A remove shifts the places behind it.** A mark for a removed key in the table is not necessary, so many removes make no search slower.
+    - **The methods read the lists by number.** A `for` over the dictionary in a method with type parameters does not run in the general code ([above](#a-loop-over-a-value-about-which-the-text-says-nothing)).
+    - **The constructors stand in the structs.** The reader refuses an outer `function Set(…)`, because Julia uses the name. So a program can not add its own `Set(items::Basket)`.
+    - **A cycle in the print** has the text of Julia, `#= circular reference @-1 =#`. The number counts only the sets and the dictionaries of the cycle. When an array or a struct stands between them, Julia has a larger number.
+    - **A pair as an argument of the constructor,** as in `Dict("a" => 1, "b" => 2)`, waits for the arguments of each count, part 5 of [step 3 of plan A](the-language-gets-the-values-of-julia.md#14-the-design-of-step-3).
+    - **A dictionary in a request or an answer** shows its fields, and not its `show`.
   - *Part 4.2, and the whole part, are done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;
   and all parts of this step in the random programs of the comparisons.

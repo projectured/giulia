@@ -305,7 +305,7 @@ There are three programs of tests. Each one has its own branch, and a file that 
   error can not run.
 - The list `groups` names each file of the compiler in the order of `src/CompilerInJulia.jl`. `TestProgramTest.jl` checks this.
 - A new test goes into the file of its subject. A new file also needs its line in the list of its program.
-- A list of cases is an array of a struct, such as `RequestCase(code, answer)`, because the language has no dictionaries.
+- A list of cases is an array of a struct, such as `RequestCase(code, answer)`, because the programs of the compiler and of its tests do not have the library.
 - A test that checks a list of cases calls a helper that gives the first wrong case as a text, or `""`, and compares this text with `""`, as
   `find_wrong_request(cases) == ""`. Then `giulia explain` shows the wrong case in the result of this call.
 - A test of the language gives the function as a value: `find_wrong_case(fail_index, [LanguageCase("4", "", "BoundsError")]) == ""`. A row of
