@@ -1448,3 +1448,66 @@ end
         end
     end
 end
+
+@testset "a method whose braces do not fit gives its error, and its caller waits for it" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            code, answer = send("set", "main"; input = """
+                struct Row
+                    items::Vector{Int}
+                end
+
+                function get_item(row::Row{T}, place::Int)::Int where {T}
+                    return row.items[place]
+                end
+
+                function test_item()
+                    return get_item(Row([1, 2]), 2) == 2
+                end
+                """)
+            @test code == 0 && contains(answer, "\"errors\": [{\"slot\": \"get_item(Row, Int)\", \"line\": 1, \"message\": \"Row has no type parameters, so nothing stands in braces behind it\"}]")
+            @test contains(answer, "\"blocked\": [{\"test\": \"test_item()\"")
+            code, answer = send("set", "main"; input = "function get_item(row::Row, place::Int)::Int\n    return row.items[place]\nend")
+            @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1")
+        end
+    end
+end
+
+# Such a method has no code of its body, because no call gives its type parameters their types.
+@testset "the facts of a method with keywords and type parameters that no call reaches are unknown" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            code, answer = send("set", "main"; input = """
+                struct Range
+                    low::Int
+                    high::Int
+                end
+
+                maintains(Range, range -> range.low <= range.high)
+
+                function move_range(range::Range, step::T; count::Int = 1) where {T}
+                    return Range(range.low + count, range.high)
+                end
+
+                function pick(value::T; other::T) where {T}
+                    return other
+                end
+                """)
+            @test code == 0 && contains(answer, "\"errors\": []")
+            for name in ("pick", "move_range")
+                code, answer = send("explain", "main", name, "--facts")
+                @test code == 0 && contains(answer, "\"step\": \"has type parameters, and no call gives them types\"") && !contains(answer, "can_break")
+            end
+            # The answer about the struct asks each method that uses it.
+            code, answer = send("explain", "main", "Range", "--facts")
+            @test code == 0 && startswith(answer, "{\"conditions\": [{\"condition\": \"maintains(Range)\", \"can_break\": []}]")
+            # The exact code of a call has its keywords in its slot.
+            send("set", "main"; input = "function test_move()\n    return move_range(Range(1, 3), 2).low == 2\nend")
+            step = "\"line\": 2, \"step\": \"makes a value of the type Range\"}"
+            code, answer = send("explain", "main", "Range", "--facts")
+            @test code == 0 && contains(answer, "\"can_break\": [{\"method\": \"move_range(Range, Any; count::Int) where {Int}\", $step, {\"method\": \"test_move()\", $step]")
+            code, answer = send("explain", "main", "move_range", "--facts")
+            @test code == 0 && contains(answer, "\"can_break\": [{\"condition\": \"maintains(Range)\", $step]")
+        end
+    end
+end

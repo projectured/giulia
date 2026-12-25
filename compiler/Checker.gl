@@ -189,9 +189,17 @@ function get_needed_result(tree::Node)
     return 0
 end
 
-# Whether the checker refuses the type of an argument of a method, because it has no layout yet.
+# Whether the checker refuses the type of an argument of a method, because the compiler has no layout for it yet, or because its braces do not fit.
 function has_unchecked_argument(program::Program, tree::Node)
-    return names_unchecked_argument(program.names, tree)
+    if names_unchecked_argument(program.names, tree)
+        return true
+    end
+    for argument in tree.children[1].children
+        if has_unfit_braces(program, get_argument(argument).children[1].name)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a type exists.
@@ -5444,7 +5452,7 @@ end
 # Whether an argument of a method has a type whose braces do not fit its definition, such as `Row{T}` for a struct without type parameters.
 function takes_unfit_type(program::Program, method::Int)
     for type in get_method_types(program, method)
-        if describe_parts_fault(program, type) != ""
+        if has_unfit_braces(program, type)
             return true
         end
     end
