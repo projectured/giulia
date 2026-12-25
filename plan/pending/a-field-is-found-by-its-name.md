@@ -1053,4 +1053,4 @@ Their number is fixed. Each part ends with its test files green in both servers,
 | 1 | Can the code for one name hold a copy in a copy, against decision 18? | Yes. Without it, each read of a small cell needs 1.1 ns more. |
 | 2 | Does an open use get the code for its name in this step, or later? | In this step. It is 8.5 ns in place of 26.4 ns, and Julia needs 9.6 ns. |
 | 3 | Is a name that the struct does not have, and for which its method never gives a value, an error at the edit? | Yes, as for a plain struct. |
-| 4 | When does the code start: before or after `types-that-select`? | The coordinator can propose the order. No part of the design depends on it. |
+| 4 | When does the code start: before or after `types-that-select`? | Do not wait. The session that coordinates the lands proposed this order on 2026-12-25: each branch merges only `main`, a trial merge after each part shows the files that conflict, and the branch that is ready first lands first. The other one then merges `main` and makes its seed. |
