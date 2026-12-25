@@ -200,7 +200,8 @@ end
 
 function test_reader_refuses_a_bad_signature()
     return are_refused([
-        RefusedText("function f(x::Int...)\n return 1\nend", 1, "`name::Type`"),
+        RefusedText("function f(x::Int..., y)\n return 1\nend", 1, "so write it as the last one"),
+        RefusedText("function f(; x::Int...)\n return 1\nend", 1, "`name::Type`"),
         RefusedText("function f(x::Int) where {T}::Int\n return 1\nend", 1, "write a function as"),
         RefusedText("function f", 1, "an `end` is missing")])
 end
@@ -620,7 +621,7 @@ end
 
 function test_reader_refuses_a_bad_keyword_of_a_call()
     return are_refused([
-        make_refused_return("f(a...)", ""), make_refused_return("f(a; b::Int = 1)", "write a keyword of a call as"),
+        make_refused_return("typeof(a; b...)", "with keywords from a value is not in the language yet"), make_refused_return("f(a; b::Int = 1)", "write a keyword of a call as"),
         make_refused_return("f(b = 1, a)", "write the keywords of a call after"), make_refused_return("f(a; b = 1, b = 2)", "the keyword b two times"),
         make_refused_return("typeof(a; b = 1)", "`typeof` takes no keyword"), make_refused_return("f(a; b; c)", ""),
         make_refused_return("f(a;)", ""), make_refused_return("f(a, ;)", ""), make_refused_return("string(a; b = 1)", "`string` takes no keyword")])
@@ -811,7 +812,7 @@ end
 function test_reader_refuses_a_bad_argument_of_a_closure()
     return are_refused([
         make_refused_return("(x = 1) -> x", "no default value"), make_refused_return("(x; y) -> x", "is no keyword"),
-        make_refused_return("(x; y = 1) -> x", "is no keyword"), make_refused_return("(x...) -> x", "write each argument as"),
+        make_refused_return("(x; y = 1) -> x", "is no keyword"), make_refused_return("(x...) -> x", "have no argument with `...` yet"),
         make_refused_return("x.y -> 1", "write each argument as"),
         make_refused_return("(x, x) -> x", "two arguments with the name x"), make_refused_return("Int64x::Dict{} -> 1", "a type is"),
         make_refused_return("function (x, y = 1)\n return x\nend", "no default value"),
@@ -1146,10 +1147,10 @@ end
 
 function test_reader_refuses_a_bad_part_of_a_tuple_with_names()
     name = "each part of a tuple with names has a name"
-    dots = "`...` and `=>` in a tuple with names"
+    pair = "`=>` in a tuple with names"
     return are_refused_values([
         ExpectedText("(x = 1, a)", name), ExpectedText("(1, x = 1)", name), ExpectedText("(a.b = 1,)", name), ExpectedText("(; a[1])", name),
-        ExpectedText("(x = 1, z = 3; y = 2)", name), ExpectedText("(; a...)", dots), ExpectedText("(; :a => 1)", dots),
+        ExpectedText("(x = 1, z = 3; y = 2)", name), ExpectedText("(a..., b = 1)", "write a list of names behind a `;`"), ExpectedText("(; :a => 1)", pair),
         ExpectedText("(x = 1, x = 2)", "there are two parts with the name x"), ExpectedText("(; a, a = 2)", "there are two parts with the name a"),
         ExpectedText("(_ = 1,)", "`_` can not be a name"), ExpectedText("(x = y = 1,)", "an assignment is a statement")])
 end
