@@ -460,6 +460,24 @@ end
     end
 end
 
+# The caller has the only error, and its message names the method that needs the result type.
+@testset "a method takes a closure of its caller and has no written result type in both servers" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            function apply(action::T) where {T}
+                return action()
+            end
+            function test_apply()
+                return apply(() -> 1) == 1
+            end
+            """)
+        @test contains(answer, "{\"slot\": \"test_apply()\", \"line\": 2, \"message\": \"test_apply() gives a closure of its own to apply(Any), which needs a written result type\"}")
+        @test !contains(answer, "calls itself")
+        ask("set"; input = "function apply(action::T)::Int where {T}\n    return action()\nend")
+        @test contains(ask("test"), "\"passed\": 1")
+    end
+end
+
 # A method can call itself with a known type, as `again(nothing)`. Then its check needs the result type of its own exact code, and the exact code has the error.
 @testset "a method in a circle with its exact code names the missing result type in both servers" begin
     with_both_servers() do ask

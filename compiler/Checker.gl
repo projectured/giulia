@@ -903,26 +903,58 @@ function find_circle_method(program::Program)
     return 0
 end
 
+# The slots of a list as an error names them, with a comma between them.
+function join_slots(names::TextTable, slots::Vector{Int})
+    texts = String[]
+    for slot in slots
+        push!(texts, get_text(names, slot))
+    end
+    return join_texts(texts, ", ")
+end
+
+# Whether a method takes a value whose type names a closure of the method `owner`. An exact code has this type behind its arguments, as in
+# `apply(Any) where {Closure {1, f(Int)}}`.
+function takes_closure_of(names::TextTable, slot::Int, owner::Int)
+    types = get_slot_types(names, slot)
+    for type in get_exact_types(names, slot)
+        push!(types, type)
+    end
+    for type in types
+        if type != 0 && names_closure_of(names, type, owner)
+            return true
+        end
+    end
+    return false
+end
+
 # Say that the functions in `program.circle` wait for each other. The error is at the call that closes the circle for this function,
 # and it goes between the other errors in the order of the nodes.
+#
+# The variables of a closure come from the check of the whole method around it, also when this method has a written result type. So a method that takes the closure
+# waits for the method around it, and only a written result type of the method that takes it ends the circle.
 function add_circle_error!(checker::FunctionChecker)
     program = checker.program
     own = get_shown_method(program.names, get_positional_slot(program.names, checker.slot))
     methods = Int[]
-    texts = String[]
+    takers = Int[]                           # the methods that take a closure of this method
     for index in 2:length(program.circle)
-        method = get_shown_method(program.names, get_positional_slot(program.names, program.circle[index]))
+        slot = program.circle[index]
+        method = get_shown_method(program.names, get_positional_slot(program.names, slot))
         if method != own && !has_number(methods, method)
             push!(methods, method)
-            push!(texts, get_text(program.names, method))
+        end
+        if method != own && !has_number(takers, method) && takes_closure_of(program.names, slot, checker.closure_method)
+            push!(takers, method)
         end
     end
+    if length(takers) == 0 && checker.tree.children[2].kind != NODE_NONE
+        takers = methods                     # nothing but a closure makes another method wait for a method with a written result type
+    end
     message = combine_texts([get_method_text(checker), " calls itself and has no written result type"])
-    if length(texts) > 0 && checker.tree.children[2].kind != NODE_NONE
-        # The result type of a closure needs the check of the whole method around it, also when the method has a written result type.
-        message = combine_texts([get_method_text(checker), " gives a closure of its own to ", join_texts(texts, ", "), ", which needs a written result type"])
-    elseif length(texts) > 0
-        message = combine_texts([get_method_text(checker), " calls itself through ", join_texts(texts, ", "),
+    if length(takers) > 0
+        message = combine_texts([get_method_text(checker), " gives a closure of its own to ", join_slots(program.names, takers), ", which needs a written result type"])
+    elseif length(methods) > 0
+        message = combine_texts([get_method_text(checker), " calls itself through ", join_slots(program.names, methods),
                                  ", and none of them has a written result type"])
     end
     push!(checker.error_nodes, checker.obstacle_node)

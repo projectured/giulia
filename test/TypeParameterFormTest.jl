@@ -1218,6 +1218,31 @@ end
     end
 end
 
+# A method that takes a closure of its caller waits for the variables of the closure, which come from the check of the whole caller. So only a written result type of this method
+# ends the circle, and the caller needs none. A circle that comes from calls alone keeps its own message, also beside a closure.
+@testset "a circle through a closure names the method that needs a written result type" begin
+    find_messages(definitions) = [message for (_, _, message) in find_errors(ask_about(FORM_PROGRAM * definitions))]
+    gives(taker) = ["use() gives a closure of its own to $taker, which needs a written result type"]
+    waits(name, other) = "$name calls itself through $other, and none of them has a written result type"
+    apply = "function apply(action::T) where {T}\n return action()\nend\n"
+    pass = "function pass(action::T) where {T}\n return apply(action)\nend\n"
+    keep = "function keep(box::Box{T}) where {T}\n return 1\nend\n"
+    use(body) = "function use()\n $body\nend\n"
+    for (definitions, messages) in (
+            apply * use("return apply(() -> 1)") => gives("apply(Any)"),
+            replace(apply, "action()" => "1") * use("return apply(() -> 1)") => gives("apply(Any)"),
+            replace(apply, "action()" => "action") * use("action = () -> 1\n return apply(action) === action") => gives("apply(Any)"),
+            keep * use("return keep(Box(() -> 1))") => gives("keep(Box)"),
+            keep * use("return keep(Box(Box(() -> 1)))") => gives("keep(Box)"),
+            apply * pass * use("return pass(() -> 1)") => gives("pass(Any)"),
+            apply * replace(pass, " where" => "::Int where") * use("return pass(() -> 1)") => [],
+            replace(apply, " where" => "::Int where") * use("return apply(() -> 1)") => [],
+            "function f(count::Int)\n action = () -> count\n return g(action())\nend\nfunction g(count::Int)\n return f(count)\nend" =>
+                [waits("f(Int)", "g(Int)"), waits("g(Int)", "f(Int)")])
+        @test (definitions, find_messages(definitions)) == (definitions, messages)
+    end
+end
+
 # The definitions of `==`, `isequal` and `hash` for a struct, each one with a type parameter, and the types and some values of two arguments. Each definition calls the same function for a
 # value whose type only the run can know, so it needs a written result type.
 const KEY_TYPES = """
