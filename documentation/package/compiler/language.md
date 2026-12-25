@@ -165,7 +165,8 @@ A struct, an abstract type and a method can have type parameters. A call gives t
   `Type{…}` that can take it.
 - **The value is a `DataType` in the method, or a `UnionAll` for `NamedTuple`,** and a value of the type `Type` for `Type{<:Item}` and for a `Type{T}` whose `T` only the run knows. The `T` of `f(value::T) where {T}` is `DataType`
   for `f(Label)`, as in Julia.
-- **A `T` that only the run knows can stand for `NamedTuple`.** A use of this `T` as a value, as in `typeof(T)` or `Any[T]`, then ends the run, and no `catch` takes this end.
+- **`f(::DataType)` wins against `f(::Type{T}) where {T}`,** as in Julia, because the second one also takes a `UnionAll`.
+- **A `T` that only the run knows can stand for `NamedTuple`.** Its first use in the method then ends the run, and no `catch` takes this end.
 - **`Type{…}` stands only as the type of an argument,** and as a member of a union there, as in `f(theme::Union{Theme,Type{<:Theme}})`. The checker refuses it as the type of a field, of an element, of a variable, of a keyword and of a
   result, behind `isa`, and in a method of a function of the language, such as `Base.show`.
 
@@ -1981,12 +1982,11 @@ Each of them has a plan:
 
 ## Limits of today
 
-- A call or an operation with a value of an open type can not reach a method with type parameters yet, and the run can not test a value for a type such as `Vector`. Part 3 of step 4 of
-  [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) gives both.
+- In a call that selects its method in the run, a type parameter is a value only in an assignment, in a `return`, in `===` and `<:`, in [a question about a type](#the-questions-about-a-type), and as an argument of a function of the program.
+  `string(T)`, `typeof(T)`, `T isa DataType` and `Any[T]` end the run there, and no `catch` takes this end. In a call whose types the compiler knows, each of them has its value.
 - The value of a keyword gives a type parameter no type. In Julia it does.
 - The types of an exact code have at most 5 types inside each other. A call above this limit stops the run. Without the limit, a method that calls itself with `Box(x)` needs codes without end.
-- For some pairs of methods where neither accepts fewer types, Julia finds a winner, such as for `Union{Int,Nothing}` beside `Integer`. A known call is then an error. An open call ends the run, and no `catch` takes this end.
-- A name for a type is no value, and a type with braces is no value either: `name = Box{Int}` is refused.
+- For some pairs of methods where neither accepts fewer types, Julia finds a winner, such as for `Union{Int,Nothing}` beside `Integer`, and for `Type{<:Item}` beside `DataType` or `UnionAll`. A known call is then an error. An open call ends the run, and no `catch` takes this end.
 - `hasmethod` and `invoke` take no type in braces as the function.
 - `hasmethod` and `invoke` take no `Type{Label}` in their `Tuple{…}`. `hasmethod(f, Tuple{DataType})` gives the answer of Julia: it is `true` for a method `f(::Type{T}) where {T}`, and `false` when `f` has only `f(::Type{Label})`.
 - `list_argument_types` takes no function [that is no value](#closures-and-functions-as-values), such as one with methods that differ only in the types of tuples.

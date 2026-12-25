@@ -271,9 +271,6 @@ const FAMILY_METHODS = """
     function take(::Type{T}) where {T<:NamedTuple}
         return "below"
     end
-    function take(::UnionAll)
-        return "a family"
-    end
     function take(::Type)
         return "a type"
     end
@@ -323,7 +320,8 @@ const FAMILY_METHODS = """
     append!(calls, ["catch_call(() -> data_only(hide($type)))" for type in ("NamedTuple", "Label", "Int")])
     append!(calls, ["$name(Kinds(NamedTuple, $type).$field)" for name in ("name", "take", "take_one") for field in ("type", "any_type") for type in ("NamedTuple", "Label")])
     append!(calls, ["pick(Kinds(NamedTuple, Label).type)", "show_kind(Kinds(NamedTuple, Label).type)", "pick(Kinds(NamedTuple, Label).any_type)"])
-    append!(calls, ["ask_types($change($value))" for change in ("", "hide") for value in ("double", "Label(1)", "1", "(a = 1,)")])
+    append!(calls, ["ask_types($change($value))" for change in ("", "hide") for value in ("double", "Label(1)", "1")])
+    push!(calls, "ask_types((a = 1,))")
     append!(calls, ["$name($change(typeof(double)))" for name in ("own", "other") for change in ("", "hide")])
     @test find_call_differences(FAMILY_METHODS, calls) == []
 end
