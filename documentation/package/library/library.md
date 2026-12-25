@@ -128,6 +128,8 @@ end
   and `0.0` and `-0.0` are two. An `IdSet` never calls an own method.
 - **A key of another type:** a `Set{Float64}` changes a number into its type, as an array does, and throws an `ArgumentError` when the new key is not `isequal` to the old one. An `IdSet` throws a `TypeError`. Both stay as they were.
 - **Two sets are equal** when they have the same keys, in any order. The types of their keys can differ. `hash` gives two equal sets one number.
+- **A key can not be a struct with a field of an open type,** such as `struct Key; value; end`, when the set names this struct as its type. The run stops when the same key comes a second time: `===` compares two values of an exact struct type only when it knows
+  the types of all fields. The answer of the edit has a warning for such a call. A `Set{Any}` takes these keys, because `===` of two open values reads their types in the run. An `IdSet{Any}` takes them only when the caller does not know the type of the key either.
 - **The hash of an `IdSet` comes from `objectid`.** So a method that uses a set of objects can not declare `same_result`, because an object can have another number in each run.
 - **A set shows itself** as `Set([1, 2])` and `IdSet{Int64}([1, 2])`. Julia shows the fields of an `IdSet`.
 - **A program can add a constructor,** such as `function Set(basket::Basket)`, and in the same way one for a dictionary.
@@ -158,6 +160,7 @@ end
 - **An exception in an own `hash` or `isequal`** leaves the dictionary as it was.
 - **`keys(dictionary)` and `values(dictionary)`** are looks at the dictionary and no copies. `keys` is a set, so `union(keys(a), keys(b))` works. `collect` gives an array.
 - **A dictionary with entries:** `Dict(pairs)` takes an array of pairs or of tuples with two parts, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.
+- **A struct with a field of an open type** is no key of a `Dict{Key,V}` or an `IdDict{Key,V}`, as in [the sets](#the-sets). A `Dict{Any,V}` and an `IdDict{Any,V}` take such keys.
 - **Two dictionaries are equal** when they have the same keys with equal values, in any order. A `Dict` and an `IdDict` are never equal, as in Julia.
 - **The code of a dictionary is exact** when the compiler knows its type. When only the run knows it, the general code works in the same way and needs more time.
 - **A key or a value that a program removes** can stay in the memory until a new key closes the gaps of the lists, or until the dictionary is empty. `empty!` keeps nothing.
