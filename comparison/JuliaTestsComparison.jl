@@ -39,12 +39,11 @@ function ask_giulia!(row::TestRow, number)
         row.result, row.message = "refused", answer isa Dict && haskey(answer, "errors") ? join_messages(answer["errors"]) : first(text, 300)
     elseif !isempty(answer["errors"])
         row.result, row.message = "refused", join_messages(answer["errors"])
-    elseif answer["tests"]["passed"] == 1
-        row.result = "passes"
     elseif isempty(answer["tests"]["problems"])
-        row.result, row.message = "refused", "the test does not run"
+        # a function of the file such as `test_old()` is a test of Giulia too
+        row.result, row.message = answer["tests"]["passed"] > 0 ? ("passes", "") : ("refused", "the test does not run")
     else
-        problem = only(answer["tests"]["problems"])
+        problem = first(answer["tests"]["problems"])
         row.result, row.message = "differs", strip(string(problem["outcome"], ": ", get(problem, "exception", ""), " ", get(problem, "reason", "")), [':', ' '])
     end
     return row

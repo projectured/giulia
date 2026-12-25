@@ -41,7 +41,7 @@ function read_reason(message::AbstractString)
     code = match(r"^`((?:[^`]|``)*)`: ", message)
     place = code === nothing ? nothing : findfirst(((start, pattern, _),) -> occursin(start, text) && occursin(pattern, code[1]), REASONS_BY_CODE)
     place === nothing || return TestReason("form", last(REASONS_BY_CODE[place]))
-    startswith(text, "the operators are") && return TestReason("form", string("the operator ", describe_form(message)))
+    startswith(text, "the operators are") && return TestReason("form", describe_form(message))
     text = replace(text, r"^a type is `Int`.*" => "a type that Giulia does not have", r"it gets .*" => "it gets …", r"^(\w+) is a variable here" => "a name is a variable here",
         r"^a path reads \w+ before" => "a path reads a variable before", r"a local function has one method, and \w+" => "a local function has one method, and f",
         r"^the text defines .* two times" => "the text defines a name two times", r"^a path through \w+ ends" => "a path through f ends", r"^the type (\w+)\{.*?\} (?=is|as)" => s"the type \1{…} ")
@@ -55,11 +55,25 @@ function describe_missing_name(name)
     return TestReason(value isa Type ? (value <: Exception ? "exception" : "type") : value isa Function ? "function" : "value", name)
 end
 
-"The form of the code in a message, as the parser of Julia names it."
+# The names of the forms that the parser of Julia names in another way. The report of the converter of the editor uses the same names.
+const FORM_NAMES = Dict(kind => name for (name, kinds) in (
+    "a list from a rule" => "generator comprehension typed_comprehension filter",
+    "a matrix" => "vcat hcat ncat row nrow typed_vcat typed_hcat typed_ncat",
+    "a block with a value" => "block begin",
+    "`f.(items)`, or an operator with a dot" => "dotcall",
+    "`f(items...)`" => "...",
+    "`local`" => "local",
+    "`global`" => "global",
+    "a call that the language does not have" => "call",
+    "a type that the language does not have" => "curly") for kind in split(kinds))
+
+"The form of the code in a message, by the parser of Julia."
 function describe_form(message)
     code = match(r"^`((?:[^`]|``)*)`: ", message)
     code === nothing && return "?"
     startswith(code[1], r"let\b") && return "let"
+    startswith(code[1], r"r\"") && return "a regular expression"
+    occursin(r"^(?!begin\b).* for .+( in |=)", code[1]) && return "a list from a rule"
     found = match(r"^@[\w.]+", code[1])
     found === nothing || return string("the macro ", found.match)
     tree = try JuliaSyntax.parsestmt(JuliaSyntax.SyntaxNode, String(code[1]); version = v"1.14", ignore_errors = true) catch; return "?" end
@@ -67,9 +81,8 @@ function describe_form(message)
         tree = JuliaSyntax.children(tree)[1]
     end
     kind = JuliaSyntax.kind(tree)
-    kind in (K"call", K"dotcall") && JuliaSyntax.is_infix_op_call(tree) &&
-        return string(JuliaSyntax.sourcetext(JuliaSyntax.children(tree)[2]), kind == K"dotcall" ? " with a dot" : "")
-    return string(kind)
+    kind == K"call" && JuliaSyntax.is_infix_op_call(tree) && return string("the operator `", JuliaSyntax.sourcetext(JuliaSyntax.children(tree)[2]), "`")
+    return get(FORM_NAMES, string(kind), string(kind))
 end
 
 "The plan of Giulia that brings a missing thing, or an empty text."

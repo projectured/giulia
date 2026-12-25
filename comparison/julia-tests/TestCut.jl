@@ -127,8 +127,8 @@ end
 """
 Cut a check out. Each level takes what the one before it takes, and more:
 
-1. only the statements that the check needs;
-2. all statements before it in its test sets and blocks, and each method of an imported function that it names;
+1. only the statements that the check needs, with the first definition of a type that the file defines again;
+2. all statements before it in its test sets and blocks, each definition of such a type, and each method of an imported function that it names;
 3. the checks before it there, as plain values;
 4. each statement at the top level that names something needed, or that calls a function that uses a needed variable;
 5. the checks among them, as plain values.
@@ -141,7 +141,7 @@ function cut_check(check::Check, level::Int; is_opposite = false)
     definitions = Node[]; statements = Node[]
     root = path[1]; start = first(get_range(root))
     needed = copy(find_names(path[end])); names = copy(needed)
-    extended = level == 1 ? find_imported_functions(check.before) : Set{String}()
+    extended, later_types = level == 1 ? (find_imported_functions(check.before), find_later_types(check.before)) : (Set{String}(), Set{Int}())
     edits = Tuple{UnitRange{Int}, String}[]
     remove!(range, text = "") = push!(edits, (range .- start .+ 1, text))
     take!(part) = (forget_value!(needed, part); union!(needed, find_names(part)); union!(names, find_names(part)))
@@ -206,7 +206,7 @@ function cut_check(check::Check, level::Int; is_opposite = false)
     end
     users = level >= 4 ? find_users(check, needed) : Set{String}()
     for part in reverse(check.before)
-        (is_import(part) || is_collection(part)) && continue
+        (is_import(part) || is_collection(part) || first(get_range(part)) in later_types) && continue
         is_taken = is_needed(part, needed, extended) || level >= 4 && !is_definition(part) && has_call(part) && (shares_name(part, needed) || !isdisjoint(find_names(part), users))
         is_taken && (level == 5 || !has_check(part) || is_definition(part)) || continue
         push!(is_definition(part) ? definitions : statements, part); take!(part)
@@ -302,6 +302,23 @@ function find_imported_functions(parts)
     return names
 end
 
+"""
+The places of the definitions that give the name of a type to another type: each struct but the first one with its name, and a `const` such as `const Point = old_Point`. A test
+file does this to see that Julia allows it, and its later checks need only the first type.
+"""
+function find_later_types(parts)
+    first_places = Dict{String,Int}(); places = Set{Int}()
+    for part in parts
+        node = strip_docstring(part); place = first(get_range(part))
+        if get_kind(node) == K"struct"
+            get!(first_places, first(get_defined_names(node)), place) == place || push!(places, place)
+        elseif get_kind(node) == K"const" && any(name -> haskey(first_places, name), get_defined_names(node))
+            push!(places, place)
+        end
+    end
+    return places
+end
+
 "Whether a statement names something needed that the file makes. A name of Julia, such as `Dict`, connects no statements."
 shares_name(part, needed) = any(name -> name in needed && !isdefined(Base, Symbol(name)), find_names(part))
 
@@ -312,6 +329,7 @@ function names_needed_type(part::Node, needed)
     types = Set{String}()
     walk(node) = get_kind(node) == K"::" ? foreach(child -> collect_names!(types, child), get_children(node)[end:end]) : foreach(walk, get_children(node))
     walk(get_children(part)[1])
+    setdiff!(types, find_type_parameters(get_children(part)[1]))
     return any(name -> name in needed && !isdefined(Base, Symbol(name)), types)
 end
 
