@@ -5067,7 +5067,7 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     is_run = is_run_question(program, node)
-    if is_run && !check_no_written_union!(checker, node, "an invoke", "write one member of ")
+    if is_run && (!check_no_written_union!(checker, node, "an invoke", "write one member of ") || !check_invoked_values!(checker, node, written_types))
         return 0
     end
     selecting_types = copy(written_types)
@@ -5111,6 +5111,34 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     return keep_call_type!(call, find_method_result_type!(checker, call, invoked))
+end
+
+# The run process selects the method of an `invoke` as that of a call. A value that is a type and a `Val` select there by the value itself, and not by the types `DataType` and `Val` of the
+# `Tuple`, so such an `invoke` has no code yet when a method can tell the two apart.
+function check_invoked_values!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    program = checker.program
+    names = program.names
+    has_whole_val = false
+    has_type = has_type_of_types(types) || has_number(types, NAME_TYPE_TYPE)
+    for index in 1:length(types)
+        has_whole_val = has_whole_val || types[index] == NAME_VAL && node.children[2].children[index].kind == NODE_NAME
+        has_type = has_type || is_open_type(program, types[index]) && can_meet(program, types[index], NAME_DATA_TYPE)
+    end
+    if !has_whole_val && !has_type
+        return true
+    end
+    for method in find_possible_methods(program, get_slot!(names, node.children[1].name, types))
+        for type in ask_signature(program, get_positional_slot(names, method)).types
+            for member in get_member_types(names, type)
+                if has_type && is_type_of_type(names, member) || has_whole_val && is_val_in_braces(names, member)
+                    add_check_error!(checker, node, combine_texts(["the `invoke` of ", get_text(names, get_shown_method(names, method)), ", for a `Val` without its value or for the type of a type, such as `DataType`,",
+                        NOT_IN_RUN_YET]))
+                    return false
+                end
+            end
+        end
+    end
+    return true
 end
 
 # Whether only the run knows the type parameters of a method for values of some types: one has an open type, or it is a type that only the run knows and the method has a `Type{T}`.

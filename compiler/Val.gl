@@ -186,13 +186,29 @@ function make_val_word(names::TextTable, value::Int)
     return PART_VALUE_NUMBER_START | (read_whole_text(get_text(names, value)) & (2 * PART_VALUE_NUMBER_LIMIT - 1))
 end
 
-# The 8 bytes of `Val{K}` in a general code, which the selection of the code found.
-function write_val_parameter!(writer::LlvmWriter, type::Int)
+# The 8 bytes of a `Val` with its value in braces: a literal such as `Val{:dark}`, or `Val{K}` in a general code, where the selection of the code found the value.
+function write_val_in_braces!(writer::LlvmWriter, node::Node)
     program = writer.checker.program
+    names = program.names
+    part = get_type_arguments(names, node.name)[1]
+    if is_type_value(names, part)
+        literal = make_inner_node(node, NODE_NAME, part, Node[])
+        make_value_literal!(names, literal)
+        return write_val_literal!(writer, literal)
+    end
     use_selected_types!(writer)
-    index = find_number_place(list_code_parameters(program, writer.checker.slot), get_type_arguments(program.names, type)[1])
+    index = find_number_place(list_code_parameters(program, writer.checker.slot), part)
     place = add_value!(writer, ["getelementptr i64, ptr %selected, i64 ", make_number_text(index - 1)])
     return add_value!(writer, ["load i64, ptr ", place])
+end
+
+# The 8 bytes of a `Val` with a literal: a symbol, a whole number or a `Bool`.
+function write_val_literal!(writer::LlvmWriter, literal::Node)
+    names = writer.checker.program.names
+    if literal.kind == NODE_SYMBOL
+        return add_value!(writer, ["or i64 ", write_value!(writer, literal), ", ", make_number_text(PART_VALUE_SYMBOL_START)])
+    end
+    return make_number_text(make_val_word(names, get_number!(names, print_flat_value(names, literal))))
 end
 
 # The word of a question such as `hasmethod(f, Tuple{typeof(x)})` for a value of an open type: the number of its type, or the 8 bytes of a `Val` when `takes_val` says that they can
@@ -218,19 +234,13 @@ function write_val!(writer::LlvmWriter, node::Node)
     key = ""
     value = node
     if has_braces(names, node.name)
-        part = get_type_arguments(names, node.name)[1]
-        if is_type_value(names, part)
-            value = make_inner_node(node, NODE_NAME, part, Node[])
-            make_value_literal!(names, value)
-        else
-            key = write_val_parameter!(writer, node.name)
-        end
+        key = write_val_in_braces!(writer, node)
     else
         value = node.children[1]
     end
-    if key == "" && (value.kind == NODE_INTEGER || value.kind == NODE_BOOL)
-        key = make_number_text(make_val_word(names, get_number!(names, print_flat_value(names, value))))
-    elseif key == "" && (value.kind == NODE_SYMBOL || value.type == NAME_SYMBOL)
+    if key == "" && (value.kind == NODE_INTEGER || value.kind == NODE_BOOL || value.kind == NODE_SYMBOL)
+        key = write_val_literal!(writer, value)
+    elseif key == "" && value.type == NAME_SYMBOL
         key = add_value!(writer, ["or i64 ", write_value!(writer, value), ", ", make_number_text(PART_VALUE_SYMBOL_START)])
     elseif key == "" && value.type == NAME_BOOL
         wide = add_value!(writer, ["zext i1 ", write_value!(writer, value), " to i64"])

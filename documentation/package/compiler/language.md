@@ -179,7 +179,8 @@ among the methods as in Julia.
 
 - **The value in the braces** is a symbol, a whole number from -288230376151711744 to 288230376151711743, or a `Bool`. Julia takes more: each `Int`, and other values that are only bits. The checker refuses them, and a run stops for
   such a value that only the run knows.
-- **`Val(name)` with a variable** selects its method when the program runs, but only when `f` has a method with a `Val{…}`. `hasmethod(f, Tuple{Val{name}})` asks the same question.
+- **`Val(name)` with a variable** selects its method when the program runs, but only when `f` has a method with a `Val{…}`. `hasmethod(f, Tuple{Val{name}})` asks the same question. `hasmethod` takes each
+  written `Val` too: `Tuple{Val{:dark},Int}`, and `Tuple{Val,Int}` for a method that takes each `Val`. An `invoke` does not take a written `Val{:dark}` yet.
 - **`K` is a value in the method,** as in `get_color(::Val{K}) where {K} = K`. It is no type there: the checker refuses `x::K`, and also a limit such as `where {K<:Symbol}`. In the code for a value that only the run knows, `K` has the type
   `Any`.
 - **Each place that holds the value has the type `Val`.** The checker refuses `Val{:dark}` as the type of a field, of an element, of a variable, of a keyword and of a result, and behind `isa`. It also refuses `Val` and `Val{:dark}` as
@@ -2117,6 +2118,7 @@ reach the method.
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
 | ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Val{:dark}` or `Type{T}` at another place than [an argument](#a-type-that-selects-a-method), and of `Type`, `Val`, or a type with too few types in its braces as a value. The definition is right, and the checker does not know it yet. |
 | ``the selection of f(Tuple{#1,#1}) for a value of the type Any is not in the language yet: a later part of …``, and the same for an `invoke` | a value of an open type in a call that can reach a constructor of a struct with type parameters or a method of a type in braces, or a method that needs the types of the parts of a tuple for its type parameters |
+| ``the `invoke` of f(Type), for a `Val` without its value or for the type of a type, such as `DataType`, is not in the language yet: a later part of …`` | an `invoke` whose `Tuple` has `Val` itself, when `f` has a method with `Val{…}`; and one with `typeof(x)` of a value of an open type, when `f` has a method with `Type{…}` and a value can be a type |
 | ``a `new` that leaves a field of Row{T} without a value, in a code whose types only the run knows, is not in the language yet: a later part of …`` | `new{T}(1)` with fewer values than fields for a `struct` that can not change, in a method that a call with a value of an open type reaches |
 | ``write a method of a type in braces as `function Box{T}(value) where {T}` `` | other braces behind the name of a method, such as `function Box{}(value)` |
 | ``Box takes 1 type in its braces, and not 2`` | `Box{Int,Int}` for `struct Box{T}` |

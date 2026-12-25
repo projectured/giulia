@@ -38,6 +38,7 @@ typedef struct {
     bool has_equal[PARAMETER_LIMIT];
     TypeSet lower[PARAMETER_LIMIT];     // for each type parameter, the type that it is or has below it; without a member when nothing says it
     TypeSet equal[PARAMETER_LIMIT];     // the type that it is, because it stands in braces, when `has_equal` says so
+    bool takes_each[PARAMETER_LIMIT];   // that the call has `Val` itself for `Val{K}`, or `DataType` for `Type{T}`. It fits only when no other place says something about the type parameter.
     int64_t value_counts[PARAMETER_LIMIT];      // how many places of the group of the match have the type parameter itself as their type: `count_group_uses` of the compiler
     int64_t largest_counts[PARAMETER_LIMIT];    // the largest of these counts of the groups that the match left
     int64_t upper_count, upper_places[CHOICE_LIMIT];    // the type parameters that must be below a type, because they stand in a union in braces
@@ -51,6 +52,8 @@ typedef struct {
 } TypeChoices;
 
 static bool holds_val(char **table, int64_t type);
+static bool is_type_of_types(char **table, int64_t type);
+static bool is_any_type(char **table, int64_t type);
 
 _Noreturn static RARE void stop_match(char **table, const char *reason) {
     snprintf(fault_text, sizeof fault_text, "%s is not in the language yet", reason);
@@ -281,6 +284,23 @@ static bool fit_limit(TypeMatch *match, TypeChoices *choices, const TypeSet *typ
     return true;
 }
 
+// Whether a type stands for each value of a family: `Val` for `Val{K}`, and `DataType` or `Type` for `Type{T}`. Only a question such as `hasmethod(f, Tuple{Val,Int})` has such a type, because
+// a call has the value itself.
+static bool is_whole_family(TypeMatch *match, int64_t type, int64_t family) {
+    if (family >= 0 || type <= 0 || type & TYPE_VALUE_MARK) return false;
+    if (family == VAL_FAMILY) return type == selected_val_type;
+    return find_julia_part(read_member(match, type))->kind == VALUE_DATA_TYPE || is_type_of_types(match->table, type);
+}
+
+// Whether the form in the braces of `Val{K}` or of `Type{T}` takes each value.
+static bool fit_whole_family(TypeMatch *match, const int64_t *form) {
+    if (*form == TYPE_FORM_LIMIT && form[1] == TYPE_FORM_PARAMETER) stop_match(match->table, "a question whether a method with `Type{<:T}` takes a type such as `DataType`");
+    if (*form == TYPE_FORM_LIMIT) return form[1] == TYPE_FORM_KNOWN && is_any_type(match->table, form[2]);
+    if (*form != TYPE_FORM_PARAMETER || match->has_equal[form[1]]) return false;
+    match->has_equal[form[1]] = match->takes_each[form[1]] = true;
+    return true;
+}
+
 // Whether each value of a type can have the type of a form, and keep what this says about the type parameters.
 static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form) {
     check_stack();
@@ -307,6 +327,7 @@ static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type
         }
         return match_tuple(match, choices, type->types[0], form, false);
     }
+    if (is_whole_family(match, type->types[0], form[1])) return fit_whole_family(match, form + 3);
     TypeParts parts;
     int64_t count = form[2];
     if (!find_type_parts(match, type->types[0], form[1], true, &parts) || parts.count < count) return false;
@@ -442,6 +463,11 @@ static bool is_exact(TypeMatch *match, const TypeSet *type) {
 // the block are a 1 when it stands in braces, and else a 0, and the form of its limit.
 static bool close_parameter(TypeMatch *match, TypeChoices *choices, int64_t place, const int64_t *parameter) {
     TypeSet *type = &match->equal[place], *lower = &match->lower[place];
+    if (match->takes_each[place]) {
+        for (int64_t index = 0; index < match->upper_count; index++)
+            if (match->upper_places[index] == place) return false;
+        return lower->count == 0 && parameter[1] == TYPE_FORM_KNOWN && is_any_type(match->table, parameter[2]);
+    }
     if (!match->has_equal[place]) *type = *lower;
     else if (lower->count && !is_set_below(match, lower, type)) return false;
     if (type->count == 0) return true;

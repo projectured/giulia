@@ -342,6 +342,18 @@ const SOURCES = [
             return K
         end
         """, "values = Any[Val(Symbol(string(\"a\", length(arguments)))), 2]\n    println(name_kind(get_value(values[1])))", "symbol\n"),
+    ("the question for a method with a written `Val` and an open value", """
+        function get_choice(::Val{K}, size::Int) where {K}
+            return K
+        end
+
+        function only_dark(::Val{:dark}, size::Int)
+            return size
+        end
+        """, "values = Any[1, \"a\"]\n    number = values[1]\n    text = values[2]\n    print(hasmethod(get_choice, Tuple{Val{:dark}, typeof(number)}), \" \", " *
+         "hasmethod(get_choice, Tuple{Val, typeof(number)}), \" \", hasmethod(name_kind, Tuple{Val{3}}))\n    println(\" \", hasmethod(only_dark, Tuple{Val{:light}, typeof(number)}), \" \", " *
+         "hasmethod(only_dark, Tuple{Val{:dark}, typeof(text)}), \" \", hasmethod(only_dark, Tuple{Val{:dark}, typeof(number)}))",
+     "true true true false false true\n"),
     ("the name of a field", """
         function name_kind(value::Symbol)::String
             return "symbol"

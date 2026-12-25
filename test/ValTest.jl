@@ -181,6 +181,111 @@ end
     @test find_call_differences(VAL_METHODS * questions, calls) == []
 end
 
+const ASKED_METHODS = """
+    function take_sized(::Val{K}, size::Int) where {K}
+        return K
+    end
+    function take_dark(::Val{:dark}, size::Int)
+        return size
+    end
+    function take_three(::Val{3}, size::Int)
+        return size
+    end
+    function take_true(::Val{true}, size::Int)
+        return size
+    end
+    function take_val(value::Val, size::Int)
+        return size
+    end
+    function take_each(value, size)
+        return size
+    end
+    function take_same(::Val{K}, ::Val{K}) where {K}
+        return K
+    end
+    function take_type(::Type{T}, size::Int) where {T}
+        return size
+    end
+    function take_label(::Type{Label}, size::Int)
+        return size
+    end
+    function take_list(::Type{T}, items::Vector{Union{Nothing,T}}) where {T}
+        return length(items)
+    end
+    function take_limited(::Type{T}, items::Vector{<:Integer}) where {T<:Integer}
+        return length(items)
+    end
+    function take_equal(::Type{T}, value::T) where {T}
+        return value
+    end
+    function take_kind(::Type{T}) where {T}
+        return "each"
+    end
+    function take_kind(::Type{Label})
+        return "Label"
+    end
+    function take_theme(theme::Val)
+        return "each"
+    end
+    function take_theme(theme::Val{:dark})
+        return "dark"
+    end
+    function take_mixed(::Val{:dark}, size::Int)
+        return 1
+    end
+    function take_mixed(::Val{K}, size) where {K}
+        return 2
+    end
+    function take_mixed(::Type{T}, size::Int) where {T}
+        return 3
+    end
+    function take_mixed(value, size::String)
+        return 4
+    end
+    """
+
+@testset "`hasmethod` with a written type beside `typeof` of a value of an open type" begin
+    types = ["Val{:dark}", "Val{:light}", "Val{3}", "Val{-3}", "Val{true}", "Val", "Val{name}", "Val{K}", "Type", "DataType", "UnionAll", "Int", "Any"]
+    questions = ["hasmethod($name, Tuple{$pair})" for name in ("take_sized", "take_dark", "take_three", "take_true", "take_val", "take_each", "take_same", "take_type", "take_label", "take_mixed")
+                 for type in types for pair in ("$type, typeof(value)", "typeof(value), $type")]
+    # With known types only, the compiler or the run process answers.
+    append!(questions, ["hasmethod($name, Tuple{$type, $other})" for name in ("take_sized", "take_dark", "take_val", "take_same", "take_type") for type in types for other in ("Int", "Val", "Val{:dark}")])
+    append!(questions, ["hasmethod($name, Tuple{$type, $other})" for name in ("take_list", "take_limited", "take_equal") for type in ("DataType", "Type", "typeof(value)")
+                        for other in ("Vector{Nothing}", "Vector{Union{Nothing,Int}}", "Vector{Int}", "Int")])
+    append!(questions, ["hasmethod($name, Tuple{$type})" for name in ("take_kind", "take_theme") for type in ("typeof(value)", "DataType", "Type", "Val", "Val{:dark}")])
+    definitions = join("function ask_$index(value, name::Symbol, ::Val{K}) where {K}\n    return $question\nend\n" for (index, question) in enumerate(questions))
+    calls = ["string(ask_$index(hide($value), :light, Val(:dark)))" for (index, question) in enumerate(questions)
+             for value in (contains(question, "value") ? ("1", "\"a\"", "Val(:dark)", "Val(3)", "Label") : ("1",))]
+    differences = find_call_differences(VAL_METHODS * ASKED_METHODS * definitions, calls)
+    @test [(questions[parse(Int, match(r"ask_(\d+)", call)[1])], call, result) for (call, result) in differences] == []
+end
+
+@testset "an `invoke` with a `Val` and a value of an open type" begin
+    definitions = """
+        function call_known(mark::Val, size)
+            return invoke(take_mixed, Tuple{typeof(mark), typeof(size)}, mark, size)
+        end
+        function call_sized(mark, size)
+            return invoke(take_sized, Tuple{typeof(mark), typeof(size)}, mark, size)
+        end
+        function call_whole(size)
+            return invoke(take_val, Tuple{Val, typeof(size)}, Val(:dark), size)
+        end
+        """
+    calls = ["string($call)" for call in ("call_known(Val(:dark), hide(1))", "call_known(Val(:light), hide(1))", "call_sized(hide(Val(:dark)), hide(1))", "call_whole(hide(1))")]
+    @test find_call_differences(VAL_METHODS * ASKED_METHODS * definitions, calls) == []
+    # The run process selects by the value itself, so these calls would get the method for `Val{:dark}` or for `Type{Label}`.
+    for (call, method) in ("invoke(take_dark, Tuple{Val, typeof(size)}, Val(:dark), size)" => "take_dark(Val{:dark}, Int)",
+                           "invoke(take_theme, Tuple{Val}, Val(:dark))" => "take_theme(Val{:dark})",
+                           "invoke(take_kind, Tuple{typeof(size)}, size)" => "take_kind(Type)",
+                           "invoke(take_type, Tuple{DataType, typeof(size)}, Label, size)" => "take_type(Type, Int)",
+                           "invoke(take_label, Tuple{typeof(size), Int}, size, 1)" => "take_label(Type{Label}, Int)")
+        messages = [message for (_, _, message) in find_errors(ask_about(VAL_METHODS * ASKED_METHODS * "function f(size)\n    return $call\nend\n"))]
+        @test messages == ["the `invoke` of $method, for a `Val` without its value or for the type of a type, such as `DataType`, is not in the language yet: " *
+                           "a later part of step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"]
+    end
+end
+
 @testset "a type parameter is never the type of a `Val`, as `Val{:dark}` in Julia" begin
     definitions = """
         struct Holder{T}
