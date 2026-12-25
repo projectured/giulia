@@ -55,7 +55,8 @@ function check_exchanged_load(random, checked, old, empty)
     catch exception
         error("a load with other long numbers is refused: ", sprint(showerror, exception), "\n", Giulia.write_program(old), "\n", files["numbers"], "\n", get_files(old)["numbers"])
     end
-    parts == expected || error("a load with other long numbers gives another program\n", files["numbers"], "\n", get_files(old)["numbers"])
+    differences = [(key, get(expected, key, nothing), get(parts, key, nothing)) for key in union(keys(parts), keys(expected)) if get(expected, key, nothing) != get(parts, key, nothing)]
+    isempty(differences) || error("a load with other long numbers gives another program: $differences\n", files["numbers"], "\n", get_files(old)["numbers"])
 end
 
 "Make random edits of one program, and load its files after some of them: into an empty program, and into one of the last programs. Return how often."

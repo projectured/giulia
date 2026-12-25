@@ -459,9 +459,14 @@ function set_kind!(bound::BoundProgram, index::Int, kind::Int)
         if thing.name != 0
             get_named_things!(bound, thing.name)
         end
+        was_field = is_field(thing)
         thing.kind = kind
         add_to_names!(bound, index)
         give_name!(bound, index)
+        # `give_name!` does it for each thing that is a field or can be one.
+        if was_field && thing.name != 0 && has_global_name(thing)
+            update_field_structs!(bound, thing.name)
+        end
     end
 end
 

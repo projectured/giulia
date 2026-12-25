@@ -184,13 +184,20 @@ function read_numbers!(load::FileLoad)
             push!(load.groups, GroupFile(get_text_part(text, line.name_first, line.last), index))
         end
         set_entry!(load.states, index, state)
-        thing = load_thing!(bound, index)
-        if !load.has_all_files && is_live(thing) && ((thing.kind == NODE_FUNCTION) != (state == LOAD_METHOD) || (thing.kind == KIND_GROUP) != (state == LOAD_GROUP))
+        if !load.has_all_files && has_other_kind(load_thing!(bound, index), state)
             refuse_other_kind!(load)
         end
         last_number = line.number
         first = line.last + 2
     end
+end
+
+# Whether a thing was of another kind than its line in the file `numbers` says. A deleted thing that something uses has only a name, and a method has none.
+function has_other_kind(thing::Thing, state::Int)
+    if !is_live(thing)
+        return state == LOAD_METHOD && thing.name != 0
+    end
+    return (thing.kind == NODE_FUNCTION) != (state == LOAD_METHOD) || (thing.kind == KIND_GROUP) != (state == LOAD_GROUP)
 end
 
 # A merge of git can give the long number of one thing to another one, such as that of a method to a field. A load that reads only some files does not know all
