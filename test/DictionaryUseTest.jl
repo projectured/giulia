@@ -430,6 +430,14 @@ const USES = [
         a = string(get(d, 1, x -> x + 1)(4), get(d, 2, x -> x + 1)(4), get(d, 2, hide(x -> x + 2))(4), get(d, hide(2), x -> x + 3)(4), get(hide(d), 2, sqrt)(4.0))
         return string(a, get(Dict([1 => 2]), 1, x -> x), get(Dict{Any,Any}(1 => 3), 1, x -> x), get(() -> x -> x + 4, d, 2)(4))
         """,
+    "get with a function that makes the default leaves the type open" => """
+        count = get(() -> 0, Dict([1 => 3]), 1)
+        if count == 3
+            count = "three"
+        end
+        side = get(() -> Val(:dark), Dict{Int,Any}(1 => 2), 2)
+        return string(count, side === Val(:dark))
+        """,
     "set of tuples of an open type" => """
         set = Set{Tuple{String,Int}}()
         push!(set, hide(("a", 14)))
