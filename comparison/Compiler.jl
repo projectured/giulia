@@ -12,10 +12,11 @@ load_compiler_definitions(file, names...) =
 load_definitions(joinpath(ROOT_FOLDER, "compiler", "Text.gl"); into = @__MODULE__, change = Giulia.add_condition_checks)
 load_compiler_definitions("Token", "is_digit")
 load_compiler_definitions("Node", "TextReader", "read_integer")
-load_compiler_definitions("Field", "skip_field!", "read_field!", "read_number_field!")
+load_compiler_definitions("Field", "append_field!", "append_number_field!", "skip_field!", "read_field!", "read_number_field!")
 load_compiler_definitions("Printer")
 load_compiler_definitions("Question")
 load_compiler_definitions("Bound")
+load_compiler_definitions("Request", "make_request_text")
 load_compiler_definitions("Summary", "Summary", "fill_facts", "make_unknown_summary", "read_keepers!", "read_texts!", "read_summary", "read_fact_value", "has_object",
                           "is_make_step", "is_outside_keeper")
 
@@ -43,7 +44,7 @@ const NAME_EXCEPTION, NAME_SYMBOL, NAME_TUPLE, NAME_NAMED_TUPLE = "Exception", "
 
 make_names() = NAMES
 find_number(table, text) = get(table.numbers, text, 0)
-get_rank(number) = NAMES.ranks[number]
+get_rank(number) = get(NAMES.ranks, number, 0)   # `read_node` adds the names of a text behind the fixed ones, and only a fixed one has a rank
 get_method_name(names, number) = names.texts[number]
 has_noinline(node) = node.kind == NODE_FUNCTION && last(node.children).kind == NODE_NOINLINE
 is_guard(node) = node.kind == NODE_IF && node.name != 0
