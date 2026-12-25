@@ -357,8 +357,8 @@ of these files when it starts. So each file has a row at each time, also when th
 
 | Test | What it checks |
 | --- | --- |
-| [RequestTest.gl](../../../test/RequestTest.gl) | a request as a function: the variables that it reads and gives, its layout, and its errors |
-| [RequestTest.jl](../../../test/RequestTest.jl) | the machine code of each request, and its types against stock Julia |
+| [RequestTest.gl](../../../test/RequestTest.gl) | a request as a function: the variables that it reads and gives, their types, its layout, and its errors. The kind `types` of [comparison/](../../../comparison/compare.jl) compares the types with stock Julia |
+| [RequestTest.jl](../../../test/RequestTest.jl) | LLVM compiles the code of each request |
 | [InstanceTest.jl](../../../test/InstanceTest.jl) | the run process alone: the variables, the backup and the copy at each of the 24 test points, the searches, the update, the questions and the word |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands through the server in the language |
 | [InstanceComparisonTest.jl](../../../test/InstanceComparisonTest.jl) | a small round of the comparison `instances`: random requests with edits, crashes and kills, against the REPL of Julia |
