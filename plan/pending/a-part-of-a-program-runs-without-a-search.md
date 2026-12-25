@@ -1,11 +1,11 @@
 # A part of a program runs without a search
 
-> **Status (2026-12-24):** approved by the owner on 2026-12-22, with the proposals P1 to P11. Step 1, the probe, is done. **The owner dropped step 2, the early release, on 2026-12-24.**
+> **Status (2026-12-25):** approved by the owner on 2026-12-22, with the proposals P1 to P11. Step 1, the probe, is done. **The owner dropped step 2, the early release, on 2026-12-24.**
 > A second measurement showed that its facts cost about 20 times as much as all searches of the run ([section 9.7](#97-the-probe-again-on-the-main-of-2026-12-24)). Nothing of the other steps is built. The design is in [memory without a search](../../documentation/design/memory-without-a-search.md).
 >
 > **The open arenas** came to this plan on 2026-12-24: P12 to P18, step 7 and [section 10](#10-the-open-arenas). The owner approved them on the same day. The owner approved the probe of
-> step 7 before the JSON editor, and it is done ([section 9.9](#99-the-probe-of-the-open-arenas)): 63 % of the bytes become free at the end of a question. Nothing else of step 7 is built, and the build of the
-> parts 2 to 4 waits for the word of the owner.
+> step 7 before the JSON editor, and it is done ([section 9.9](#99-the-probe-of-the-open-arenas)): 63 % of the bytes become free at the end of a question. Nothing else of step 7 is built. **The owner,
+> 2026-12-25: the build of step 7 waits** until the JSON editor and the check on all processors are done, and a new measurement comes before the decision.
 
 ## 1. The goal
 
@@ -56,7 +56,7 @@ assistant. The owner approved them with the plan on 2026-12-22.
 | P17 | **Open arenas can lie in each other and in a closed one.** A block starts no task and does not wait: both are errors. | One open arena at a time. A question of the compiler asks other questions, so the inner work would have no arena. |
 | P18 | **A probe comes first,** and it stops the step when less than one half of the bytes become free. The step waits for the JSON editor, as steps 2 to 6, and for the divided check of [the check on all processors](the-check-of-a-program-uses-all-processors.md). | The work without a probe. Each process of the divided check gives all its memory back at its end, so the gain after it can be small. |
 
-**The probe proposes a change of P14** ([section 9.9](#99-the-probe-of-the-open-arenas)), and the owner did not decide it yet: a check at each write of a reference that a block reaches, and no proof. All these checks cost 0.05 % of the
+**The probe proposes a change of P14** ([section 9.9](#99-the-probe-of-the-open-arenas)), which the owner decides together with the build of step 7: a check at each write of a reference that a block reaches, and no proof. All these checks cost 0.05 % of the
 instructions of the compiler, and a proof from the summaries costs much more than it saves. Nothing turns a check off, as the owner decided.
 
 ## 3. How difficult it is
@@ -161,7 +161,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   makes garbage beside them.
 - [ ] **Step 7: the open arenas.** It needs none of steps 2 to 6. Closures and the facts 6 and 11 are on `main`. Four parts:
   1. ~~*The probe* on the compiler: the questions of [section 10.6](#106-what-the-probe-must-answer), with the numbers in section 9. It changes no compiler.~~ Done on 2026-12-25, with the results in
-     [section 9.9](#99-the-probe-of-the-open-arenas).
+     [section 9.9](#99-the-probe-of-the-open-arenas). Parts 2 to 4 wait for the JSON editor, for the check on all processors, and for a new measurement of the same `set` after both.
   2. *The machine:* pages that belong to a block, the growth of an array where it lies, the end of a block, the end that gives up, a search that keeps the pages of each block apart, and the limit for a search, which decides
      whether the gain is memory or time.
   3. *The compiler:* `run_in_arena` and `make_beside`, the proof for a write, the check of each other write, the errors of P17, and the writes with a check in `explain`.
@@ -498,7 +498,7 @@ open, these 907 places write 2.3 million references:
 
 **A check at each of the 907 places costs 0.05 % of the instructions** (14.300 and 14.307 · 10⁹, medians of 8 runs) and 1.8 % more machine code. This check compares the address of the owner with the start of the block. The runs never took the
 way of an older owner, which 4 % of the writes take, and which must also find the block of the new value. So the compiler needs no proof for a write: a check at each write of a reference is enough. This is a proposal of the assistant for
-P14, and the owner did not decide it yet.
+P14, and the owner decides it together with the build.
 
 **4. Which questions make too little garbage.** One third of the blocks free less than 4 KB, and together 1 % of the bytes. The `set` of 11,985 functions has 261,162 blocks. At the 30 ns of measure 12, all of them cost 8 ms, so no kind needs
 an exception.
