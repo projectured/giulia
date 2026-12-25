@@ -429,7 +429,7 @@
 <path fill="#eeeeee" stroke="#777777" d="M1093.4,-129.28C1093.4,-129.28 979.25,-129.28 979.25,-129.28 973.25,-129.28 967.25,-123.28 967.25,-117.28 967.25,-117.28 967.25,-92.14 967.25,-92.14 967.25,-86.14 973.25,-80.14 979.25,-80.14 979.25,-80.14 1093.4,-80.14 1093.4,-80.14 1099.4,-80.14 1105.4,-86.14 1105.4,-92.14 1105.4,-92.14 1105.4,-117.28 1105.4,-117.28 1105.4,-123.28 1099.4,-129.28 1093.4,-129.28"/>
 <text xml:space="preserve" text-anchor="middle" x="1036.33" y="-114.51" font-family="Helvetica,sans-Serif" font-size="11.00">The tests of Julia</text>
 <text xml:space="preserve" text-anchor="middle" x="1036.33" y="-101.01" font-family="Helvetica,sans-Serif" font-size="11.00">measure the language</text>
-<text xml:space="preserve" text-anchor="middle" x="1036.33" y="-87.51" font-family="Helvetica,sans-Serif" font-size="11.00">1 of 4 steps</text>
+<text xml:space="preserve" text-anchor="middle" x="1036.33" y="-87.51" font-family="Helvetica,sans-Serif" font-size="11.00">2 of 4 steps</text>
 </g>
 <!-- CP&#45;&gt;JT -->
 <!-- PF&#45;&gt;CP -->
