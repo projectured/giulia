@@ -177,6 +177,33 @@ const USES = [
         push!(a, 1 => 2)
         return string(a[1])
         """,
+    "dict of one pair" => """
+        a = Dict("a" => 1)
+        b = Dict{Symbol,Any}(:i => 2)
+        c = Dict{Float64,Any}(1 => 3 => 4)
+        d = IdDict(:a => 5)
+        e = IdDict{Any,Any}(:b => 6)
+        return string(a["a"], typeof(a) === Dict{String,Int}, b[:i], c[1.0].second, length(c), d[:a], typeof(d) === IdDict{Symbol,Int}, e[:b], typeof(e) === IdDict{Any,Any})
+        """,
+    "dict in a field of an open value, with a tuple as the key" => """
+        key = (UInt64(7104739804277045943), 1)
+        layouts = NamedTuple[(; spans = Any[1], by_key = Dict{Any,Any}(key => (; kind = :text, key = key, x = 0)), width = 7)]
+        found = get(layouts[1].by_key, key, nothing)
+        return string(found isa NamedTuple && found.kind === :text && found.key == key, get(layouts[1].by_key, (UInt64(7), 1), nothing) === nothing)
+        """,
+    "dict as an open value whose value is an index" => """
+        maps = NamedTuple[(; children = ["a", "b"])]
+        shown = ""
+        for values in Any[Dict{Symbol,Any}(:i => 2), Dict{Symbol,Any}(:i => 3)]
+            index = values[:i]
+            if 1 <= index && index <= length(maps[1].children)
+                shown = string(shown, maps[1].children[index])
+            else
+                shown = string(shown, "no child")
+            end
+        end
+        return shown
+        """,
     "identity dict" => """
         a = IdDict{Any,Any}()
         a[1] = 2
@@ -447,7 +474,7 @@ const WRONG_USE = """
 
 @testset "a wrong use of a dictionary says what is missing" begin
     make_wrong_program(body) = "$DICTIONARY_LIBRARY\n$USE_TYPES\n$WRONG_USE\nfunction run(text::String)\n $body\nend\n"
-    for (body, message) in ("return length(Dict(1 => 2))" => "there is no Dict(Pair{Int,Int}); Dict exists as Dict(), Dict(AbstractDict), Dict(Vector{Pair{#1,#2}}), Dict(Vector{Tuple{#1,#2}})",
+    for (body, message) in ("return length(Dict(1 => 2, 3 => 4))" => "there is no Dict(Pair{Int,Int}, Pair{Int,Int}); Dict exists as Dict(), Dict(AbstractDict), Dict(Pair), Dict(Vector{Pair{#1,#2}}), Dict(Vector{Tuple{#1,#2}})",
                             "return length(Set(1))" => "there is no Set(Int); Set exists as Set(), Set(IndexedSet), Set(Vector)",
                             "return Dict([1 => 2]) + 1" => "`+` needs two numbers, it gets Dict{Int,Int} and Int")
         @test unique(last.(find_errors(ask_about(make_wrong_program(body))))) == [message]

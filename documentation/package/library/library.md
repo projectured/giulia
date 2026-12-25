@@ -160,12 +160,12 @@ end
   `get!(make, dictionary, key)` looks for the key again after the call of `make`, because `make` can change the dictionary.
 - **An exception in an own `hash` or `isequal`** leaves the dictionary as it was.
 - **`keys(dictionary)` and `values(dictionary)`** are looks at the dictionary and no copies. `keys` is a set, so `union(keys(a), keys(b))` works. `collect` gives an array.
-- **A dictionary with entries:** `Dict(pairs)` takes an array of pairs or of tuples with two parts, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.
+- **A dictionary with entries:** `Dict(1 => 2)` has one entry. `Dict(pairs)` takes an array of pairs or of tuples with two parts, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.
 - **A struct with a field of an open type** is no key of a `Dict{Key,V}` or an `IdDict{Key,V}`, as in [the sets](#the-sets). A `Dict{Any,V}` and an `IdDict{Any,V}` take such keys.
 - **Two dictionaries are equal** when they have the same keys with equal values, in any order. A `Dict` and an `IdDict` are never equal, as in Julia.
 - **The code of a dictionary is exact** when the compiler knows its type. When only the run knows it, the general code works in the same way and needs more time.
 - **A key or a value that a program removes** can stay in the memory until a new key closes the gaps of the lists, or until the dictionary is empty. `empty!` keeps nothing.
-- **What is missing:** `Dict("a" => 1, "b" => 2)` with pairs as arguments, and `Dict(key => value for …)`; `WeakKeyDict`; `mapvalues`, `findfirst`, `any` and `foreach` over a dictionary; `mergewith!`; `sizehint!`; `convert` of a dictionary, so a field
+- **What is missing:** `Dict("a" => 1, "b" => 2)` with two pairs or more as arguments, and `Dict(key => value for …)`; `WeakKeyDict`; `mapvalues`, `findfirst`, `any` and `foreach` over a dictionary; `mergewith!`; `sizehint!`; `convert` of a dictionary, so a field
   `Dict{String,Any}` takes no `Dict{String,Int}`.
 
 ## `Ref`

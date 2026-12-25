@@ -24,6 +24,14 @@ function Dict₇₁₄₁{K,V}(entries::I) where {K, V, I}
     return merge!(Dict{K,V}(), entries)
 end
 
+function Dict₇₁₄₁{K,V}(entry::Pair{A,B}) where {K, V, A, B}
+    return push!(Dict{K,V}(), entry)
+end
+
+function Dict₇₁₄₁(entry::Pair{K,V}) where {K, V}
+    return Dict{K,V}(entry)
+end
+
 function Dict₇₁₄₁(entries::Vector{Pair{K,V}}) where {K, V}
     return Dict{K,V}(entries)
 end
@@ -52,6 +60,14 @@ end
 
 function IdDict₇₁₄₂{K,V}(entries::I) where {K, V, I}
     return merge!(IdDict{K,V}(), entries)
+end
+
+function IdDict₇₁₄₂{K,V}(entry::Pair{A,B}) where {K, V, A, B}
+    return push!(IdDict{K,V}(), entry)
+end
+
+function IdDict₇₁₄₂(entry::Pair{K,V}) where {K, V}
+    return IdDict{K,V}(entry)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- one entry
