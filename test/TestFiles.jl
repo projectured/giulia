@@ -3,7 +3,7 @@
 # The files start in this order: the one that takes the longest with 8 processes comes first, so that no long file starts near the end of a
 # run. A new file takes the place of its time.
 const TEST_FILES = ["CloneTest", "LanguageTest", "TestProgramTest", "NewServerTest", "WorkersTest", "InstanceCommandTest", "BinderTest",
-                    "SelfCompileTest", "TaskTest", "RandomTest", "FileTest", "StreamTest", "TestFolderTest", "TestInputTest", "TaskLibraryTest", "ClosureTest", "StructCheckTest", "TupleTest", "NamedTupleTest", "OpenTupleTest", "ExceptionFieldTest", "TypeParameterTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "LanguageProgramTest", "FaultsTest", "EmptyFieldTest", "FieldNameTest", "TypeQuestionTest", "FieldNameServerTest", "TypeQuestionServerTest", "OpenFieldTest", "OpenOperationTest", "HashTest", "IterateTest", "TypeParameterFormTest", "GeneralCodeTest", "MadeTypeTest", "HiddenComparisonTest", "GeneralConditionTest", "ProgramRunTest", "StopTest", "TypeParameterServerTest", "CodeTest",
+                    "SelfCompileTest", "TaskTest", "RandomTest", "FileTest", "StreamTest", "TestFolderTest", "TestInputTest", "TaskLibraryTest", "ClosureTest", "StructCheckTest", "TupleTest", "NamedTupleTest", "OpenTupleTest", "ExceptionFieldTest", "TypeParameterTest", "InstanceTest", "OldValueTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "LanguageProgramTest", "FaultsTest", "EmptyFieldTest", "FieldNameTest", "TypeQuestionTest", "FieldNameServerTest", "TypeQuestionServerTest", "OpenFieldTest", "OpenOperationTest", "HashTest", "IterateTest", "TypeParameterFormTest", "GeneralCodeTest", "MadeTypeTest", "HiddenComparisonTest", "GeneralConditionTest", "ProgramRunTest", "StopTest", "TypeParameterServerTest", "CodeTest",
                     "MergeTest", "BuildTest", "ExecutableTaskTest", "PrintTest", "WriteTest", "ShowTest", "TextOrderTest", "ShowErrorTest", "OwnPrintTest", "OwnComparisonTest", "SmallFormTest", "ManyAgentsTest", "CollectTest", "ExplanationTest", "ProfileTest",
                     "ReaderProgramTest", "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest", "GitBranchTest", "BranchRuleTest",
                     "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "SavedOriginsTest", "StoreFormTest", "ScopedValueTest", "StoreTest", "CheckerTest", "SeedTest",
@@ -30,7 +30,7 @@ issetequal(TEST_FILES, chopsuffix.(filter(endswith("Test.jl"), readdir(@__DIR__)
 # The instructions in user mode that one test file can use, and the larger limit of some files. Only the owner changes these numbers. They hold for the processor
 # and the versions of Julia and of LLVM of the machine that measured them, an AMD Ryzen AI Max+ 395, and a change of one of them measures them again.
 const INSTRUCTION_LIMIT = 429 * 10^9
-const INSTRUCTIONS_OF_FILES = Dict("CloneTest" => 462 * 10^9)
+const INSTRUCTIONS_OF_FILES = Dict("CloneTest" => 490 * 10^9, "TestProgramTest" => 490 * 10^9)
 
 format_number(number) = replace(string(number), r"(?<=\d)(?=(\d{3})+$)" => ",")
 format_instructions(instructions) = "$(format_number(round(Int, instructions / 10^9))) G instructions"

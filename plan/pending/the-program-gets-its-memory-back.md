@@ -330,7 +330,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* 10,000 random series of edits of a dictionary give the result of Julia with the same order, and an edit of the first value of a scoped value repeats only
   the tests that read it.
   *Needs* steps 3 and 4 of the plan of the calls for its parts 2 to 4.
-- [ ] **Step 5: the check before an update.** Section 10.
+- [ ] **Step 5: the check before an update.** Section 10. **Started on 2026-12-24.** [Section 19](#19-the-design-of-step-5) has its design and its parts.
   *Done when* an old value is found in each place where a value can be: a variable, a field, an array, a dictionary, a closure, a scoped value and the stack; and
   an old value that only a `WeakRef` names does not stop the update.
   *Needs* step 5 of the plan of the tools.
@@ -1507,3 +1507,130 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 | 2 | part 2 of step 2 of [the tasks](a-program-has-tasks-files-and-processes.md), with the closures and the exceptions |
 | 3 | part 4.3 of plan A: lists from a rule, `enumerate`, `zip` and `pairs` |
 | 4 | the functions of the library that take a dictionary, in part 5.3 of plan A |
+
+## 19. The design of step 5
+
+Started on 2026-12-24. The owner asked for the step on this day. Section 10 says what the check does, and this section says how. All choices here are proposals of the assistant.
+
+### The things and their flow
+
+```
+ the server                                                     the instance
+ the types that the instance has  <───── types ───────────────  the names in its table
+ compare each type in both programs
+   no type is old ────────────────────── update ─────────────>  takes the program, without a search
+   else: the kinds of the types,
+   the pairs, the variables ──────────── update ─────────────>  1. one full search
+                                                                2. count: look at each marked value once
+                                                                   none is old: take the program
+ the names of the fields       <──────── the old values ──────  3. else walk from the variables, and note the first ways
+ the answer for the agent
+```
+
+The check and the change are one request, so nothing can run between them.
+
+**The server knows the programs, and the instance knows the values.** The server gives each type of the instance one of three kinds. The instance gives numbers: the slot of a type and the number of
+a field. The server writes the names.
+
+| Kind of a type | Which types |
+|---|---|
+| it stays | each other one |
+| old | a struct that is gone or whose fields or word `mutable` changed; a function that is gone; a closure by [the rule of plan B](a-call-selects-its-method-when-the-program-runs.md#an-instance) |
+| it holds an old value | an array, a tuple, a struct or a closure with an old type in its own memory, in the old program or in the new one, and a type that names a type that is gone |
+
+**A pair** is the type of a place and a struct that this place can not hold any more, because the struct has other supertypes now. An example is a field `shape::Shape` with a `Box`, after the edit took
+`<: Shape` away from `Box`.
+
+### What the count sees
+
+- **A marked value** has the number of its type before it. A struct that can not change lies in another value without this number, so the count reads the fields and the elements of each value whose
+  type holds an old value.
+- **A constant** lies outside the pages: an empty struct, a function with a name, and a closure that uses no variable. No mark names it. When such a type is old, the count also looks at each address in each
+  marked value. Each place counts as one value.
+- **A value that holds nothing old** can still be old: an array `Point[]` without an element has its memory in the size of the old `Point`. The answer names it as `Vector{Point}`.
+- **A `WeakRef`** keeps nothing alive, so its value has no mark.
+
+### The ways
+
+The walk starts at the variables and goes to the nearest values first, so the first way to a value is a shortest one. After the variables come the values of each `with`, the values whose address C keeps, the tasks and their stacks. A
+word of a stack has no name, so its way starts with the task: `the stack of the task closure 1 of start_work(): Table.rows[3]`.
+
+Each struct gets at most 10 places. Two places that differ only in the index of an array count as one, so `points[1]` and `points[2]` do not fill the list.
+
+### The answer
+
+```json
+{"instance": "work", "branch": "main", "update": "refused", "program": 2, "newest": 3, "old_values": [
+  {"struct": "Row", "count": 3, "places": ["table.rows[1]"]}]}
+```
+
+### What else changes
+
+- **C keeps an address.** Before this step, each such address refused the update, because nobody knew the type of the value. Now only an old value does, as
+  [section 3.6 of the plan of the changed structs](a-live-program-takes-a-changed-struct.md#36-the-tasks-and-c) says.
+- **A type as a value** is the address of the description of the type. The description of a changed struct has a new address. So after the check the instance writes the new address into each place with
+  the kind `DataType`, and `T === Point` stays true.
+- **A closure whose method has an error** in the newer program refuses the update only when a value of it lives.
+
+**For the dictionaries (part 4 of step 4):** `objectid` of a type comes from the address of its description, and this address changes when the type gets a new description. So a `Dict` with a type as a key needs
+another number for it, or a new order after an update. Section 10 says that such a key means the new struct after the update.
+
+### The parts
+
+- [x] **Part 1: the instance counts, and finds the ways.** `runtime/OldValue.h`, and the request `update` of the run process, with the tests of the process alone. Done on 2026-12-24 on the branch
+  `check-before-update`.
+  - `test/OldValueTest.jl` has one test for each place where a value can be, and 12 random graphs. The test runs each way of a random graph as code and gets the value there. It also counts the values of
+    each graph with a program, and the check gives the same count.
+  - A build for the tests has the function `giulia_send_old_values`, which makes the check in the middle of a run. Without it, no test can see a value on a stack, because an update waits for the end of
+    a run.
+  - The machine keeps the last exception until the next run. No variable names it, so the check forgets it first.
+- [x] **Part 2: the server compares the types.** `server/InstanceUpdate.gl` has the whole command `update`, with the answer above and the tests of the command. Done on 2026-12-24.
+  - The server asks the instance for the types in its table. A value that lies in a variable has no number before it, so the table can lack its type. It can also have an older entry: a struct
+    whose call has an error keeps the entry from before the update, and a variable can hold a value of the new struct. So the server sends the entry of the type of each variable in the same request.
+  - **Two old values are visible only to the server.** A variable has the type `Union{Nothing,Shape}` and the value `nothing`, and `Shape` is gone. Or the description of the type of a variable needs
+    code with an error, so the table has no entry for it. The request then has a flag: the instance names the other old values and does not take the program. The server adds its own.
+  - A type that the program of the instance does not have any more has no value, because the update before found none. So it needs no search. Without this rule, each update after a deleted struct
+    makes a full search.
+  - The update does not run `GC.gc()` as a request any more. The search of the check does the same work.
+  - Some updates pass now that an earlier version refused. An example is `holder.item::Any` with a `Box` in it, when the edit changed `Round`.
+  - **A type has other supertypes also when a type in its braces has them.** A place of the type `Held{<:Shape}` has a `Held{Box}`, and an edit takes `Box` away from `Shape`. The instance can have no
+    entry for `Box`, so a look at the types of its table alone found no change, and the update passed. Found and corrected on 2026-12-24, with a test.
+  - **The closures of a method with type parameters had no check at all.** `has_function` looked for the method `make_adder(Any) where {Card}` in the list of the methods, which has only `make_adder(Any)`.
+    So the server knew no such closure. An update passed when the method was gone or when the closure had other variables, and a later call ran the old code. `main` has this fault too. A closure in a default
+    value, as in `f(count::Int, g::Function = () -> 40)`, was worse: the search for its method stopped each request with a variable of this closure, with a fault in the server. Now the answer about the
+    closure itself says whether the program has it. A test has a closure of each kind of method: with type parameters, an inner constructor, a default value and a keyword. Found on 2026-12-24, corrected on 2026-12-25.
+  - **A closure keeps the types in its name.** `reader = make_reader(Card(1))` with `return () -> T` has the type `closure 1 of make_reader(Any) where {Card}`, and `reader()` gives `Card`. When `Card` is gone, the
+    closure refuses the update, as a `Box{Card}` does. Another layout or another name of `Card` lets it stay, because the closure has no value of `Card`. The same rule holds for a function that is gone and
+    whose type is in braces, as `Held{typeof(double)}`.
+  - **Open until the general codes are on `main`:** the closure of a general code has no types in its name, `closure 1 of make_reader(Any) where {*}`. Its last field is the address of the list of the types. A trial
+    with both branches showed the gap: the update passes when `Card` is gone, and then `reader()` prints the inner name of the type, `~iercpfqb38`. The instance does not crash. *Proposal:* the server
+    marks each type that is gone in the kinds of the request, and the walk of the instance looks into the list of such a closure. A marked type there makes the closure old.
+- [ ] **Part 3: the documents, the measures and the search for missed faults.** The documents are done.
+  - **38 faults in the C code of the check,** one after the other: the first round missed 14. One of these lines was superfluous, and it is gone. The other 13 showed places without a test: a constant
+    in a `with`, a task that waits, an address that C keeps, the elements of an array without the array, and a tuple in a place of an open type. After the new tests, the second round found all 13.
+  - **29 faults in the server part.** The first round missed 16. Four of them change only the time of an update. Three lines were superfluous, and they are gone. One of these was a rule for an open
+    type whose name belongs to a struct now. A type keeps its identity over an edit, so an open type never becomes a struct. A test set outside the first round finds one more. The other eight have
+    new tests, and the second round found them. The important ones are an empty array whose struct gets or loses `mutable`, a variable that only the server can refuse, and a variable that a closure shares
+    and that has no value yet. In the last case the box has the size of the old struct, and the new code would write past its end.
+  - **The time of an update,** from the command to its answer, for an instance with 1,000, 1 million and 5 million values on the heap:
+
+    | update | 1,000 | 1 million | 5 million |
+    |---|---|---|---|
+    | only a function changed, so no search | 9 ms | 9 ms | 15 ms |
+    | a struct changed, and the search finds no old value | 5 ms | 20 ms | 89 ms |
+    | refused: one value is old | 3 ms | 45 ms | 214 ms |
+    | refused: each value is old | 3 ms | 52 ms | 265 ms |
+
+    The values of the rows "refused" are the best of 3 runs, and the others are one run.
+  - **`CloneTest` needs a new seed.** Its 10 checks pass, but it uses 15.3 % of the budget, and its limit is 13 %.
+  - **The exact measures** hold but for one row: `giulia` has 671,352 bytes, 2.1 % more than its record. `main` c15bc21c has 657,688 bytes, so the code of the check has 13,664 bytes. This row needs the word of
+    the owner. The first run had 14 more rows over their steps: each built file was 4 or 8 kB larger. The C compiler made one constant of two functions of a walk and put it into the data that all
+    functions of the file share, so the linker kept the check in the small run process. Now each walk has its functions in a constant of its own, and the small run process has the same size as on `main`.
+    One of 16 programs has 164 kB of memory alone and 328 kB with 10,000 functions, and `main` has 156 kB and 316 kB. This is inside the step of the table, and its cause is not measured.
+
+**A proposal for later: an empty field refuses an update only when a value has it.** The plan of the fields without a value adds a rule to `has_same_fields`: a struct changed when an old value can have a
+field empty and each `new` of the newer program fills it, because the new code reads the field without a check. So one value of this struct refuses the update, also when its field has a value. The check sees the
+values, so it can be exact. The server gives such a type a kind of its own, with the numbers of these fields. The instance counts a value of the type only when one of these fields has the address 0. The update
+then takes the program when each value has its fields. *Done when* the update is refused for `Cell(1, #undef)` with the place of the value, and passes when each `Cell` has its `text`. Nothing of it is built.
+
+**The test with a dictionary** comes with part 4 of step 4, because `Dict` is not in the language yet. A dictionary is a struct of the library with arrays, so the check needs no rule for it.
