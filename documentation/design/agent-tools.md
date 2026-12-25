@@ -137,11 +137,11 @@ giulia stop work
 - **A copy is also the way back.** An agent makes a copy `before` of `work` before an update. When the result is wrong, `exchange-instances work before` lets the two
   processes change places: `work` has the values from before the update again, and `before` has the newer ones, which the agent can read
   ([instance.md](../package/runtime/instance.md#a-change-of-places)). It also works when the update ended `work`.
-- **An update changes no value.** `update` gives the instance the newest program of its branch. It is refused when a variable is or holds a struct that
-  changed, and the answer names the variable and the way to the struct, such as `table.rows[...]`. The agent then moves the data to the new struct with
+- **An update changes no value.** `update` gives the instance the newest program of its branch. It is refused when a value of a struct that
+  changed lives, and the answer says how many such values each struct has and where the first ones are, such as `table.rows[1]`. The agent then moves the data to the new struct with
   requests of its own. After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it
-  changed. Before the change, the instance runs `GC.gc()`, so no value of a changed struct that no variable holds stays where a later search reads it.
-  An instance refuses the update while C keeps the address of one of its values.
+  changed. The instance looks at its real values, so a field of the type `Any` refuses nothing by its type
+  ([instance.md](../package/runtime/instance.md#an-update)).
 - **The limits are those of each run:** one region of memory with at most 4 GB, and 10 s of processor time for a request, or 1 to 3600 s with
   `evaluate --time`. `forget` removes a variable, and the next search for free memory frees what no other variable reaches
   ([memory.md](../package/runtime/memory.md)).
@@ -171,12 +171,13 @@ end
 
 - **The tools are a program of their own** ([decision 87](architecture-decisions.md#87-the-tools-are-a-program-of-their-own)). **Built:** their files are in the
   folder [tools/](../../tools/), which the build puts beside the program `giulia`. A store keeps them as the branch `tools`, which it gets from these files
-  at the first start of an instance, as it gets the branch `server`. So the program of an agent names no tool.
+  at the first start of an instance, as it gets the branch `server`. So the program of an agent names no tool. When the branch has no `get_program`, `start`
+  is refused, and the error names `giulia delete-branch tools`: the next start gives the branch these files again.
 - **An instance runs a merge of the program of its branch with the program of the tools.** **Built:** the store keeps this merge as a program on no
   branch. Its parent is the program of the branch, and its origins are both. `start` and `update` find it or store it, and each answer shows the
   program of the branch. A name that both programs have is refused only in a request that uses it, and the request then writes the number of the thing.
 - **`program` is a variable of each instance.** **Built:** the first request of `start` sets it with `get_program`, which it names by the number of its
-  thing. It is a `BranchProgram`, which holds only the name of the branch. `get_program("main")` gives the program of another branch, and a request can
+  thing. When this request fails, the instance ends, so a `start` that fails leaves no instance. It is a `BranchProgram`, which holds only the name of the branch. `get_program("main")` gives the program of another branch, and a request can
   only read it.
 - **The tools that read are the queries.** **Built:** `find_uses`, `find_callers`, `get_text`, `compare_programs`, `get_groups` and `find_definitions`.
   Each one sends the words of its command, such as `uses main sum_column --all`, as a question on the connection of the request. The copy of the holder
@@ -209,10 +210,10 @@ end
 | the edits | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl), [WholeText.gl](../../compiler/WholeText.gl) | [Commands.jl](../../src/Commands.jl), [Edit.jl](../../src/Edit.jl) | [EditAnswer.gl](../../server/EditAnswer.gl), [MergeAnswer.gl](../../server/MergeAnswer.gl) |
 | the open uses and the texts that an edit leaves behind | [Query.gl](../../compiler/Query.gl) | [LostField.jl](../../src/LostField.jl) | [LostField.gl](../../server/LostField.gl) |
 | the tests after an edit | | [Server.jl](../../src/Server.jl) | [TestRun.gl](../../server/TestRun.gl) |
-| the instances, and the code that reads and changes the program | [Request.gl](../../compiler/Request.gl) | | [Instance.gl](../../server/Instance.gl), [Tools.gl](../../server/Tools.gl), the tools in [Program.gl](../../tools/Program.gl), the run process in [InstanceRun.c](../../runtime/InstanceRun.c) |
+| the instances, and the code that reads and changes the program | [Request.gl](../../compiler/Request.gl) | | [Instance.gl](../../server/Instance.gl), [InstanceUpdate.gl](../../server/InstanceUpdate.gl), [Tools.gl](../../server/Tools.gl), the tools in [Program.gl](../../tools/Program.gl), the run process in [InstanceRun.c](../../runtime/InstanceRun.c) |
 
 The tests of the tools are [QueryTest.jl](../../test/QueryTest.jl), [WholeTextTest.jl](../../test/WholeTextTest.jl),
-[RequestTest.gl](../../test/RequestTest.gl), [InstanceTest.jl](../../test/InstanceTest.jl),
+[RequestTest.gl](../../test/RequestTest.gl), [InstanceTest.jl](../../test/InstanceTest.jl), [OldValueTest.jl](../../test/OldValueTest.jl),
 [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl) and [InstanceComparisonTest.jl](../../test/InstanceComparisonTest.jl). The random comparisons
 `queries`, `texts` and `instances` of [run-comparisons.jl](../../test/run-comparisons.jl) check them with random programs
 ([testing-guide.md](../guide/testing-guide.md#the-random-comparisons)).
@@ -222,8 +223,7 @@ The tests of the tools are [QueryTest.jl](../../test/QueryTest.jl), [WholeTextTe
 - Code in an instance can send only the commands that read or change the program of a branch. A test, a program of `giulia run` and an executable
   have no merge with the tools, so their code can not call a tool. When the instance or the copy of the holder dies after the code of a request with an
   edit ended and before the word of the copy, the instance ends, because nobody knows whether the edit took effect. Only the server in the language has instances. A
-  request reads the program of its instance from the store, because a holder keeps only the newest program of its branch. After `collect` wrote a new code file, an instance
-  takes no new code, and the agent starts a new one.
+  request reads the program of its instance from the store, because a holder keeps only the newest program of its branch.
 - The comment of a definition can not start with a line such as `# group motion.gl`, because such a line starts a group in the text of a program.
 - The text of a whole program is a fallback, and it costs more than an edit of some definitions. With 10,000 functions, `set --whole` takes 100 ms and
   adds 70 MB to the memory of the compiler in the server in Julia. In the server in the language, such a request is a copy of the holder of the

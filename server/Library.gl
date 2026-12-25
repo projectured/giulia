@@ -73,6 +73,25 @@ function write_new_libraries!(store::Store)
     store.new_libraries = LibraryVersion[]
 end
 
+# The questions about the version of a library that have an answer in this program: those of the store, and those that only the memory of a holder has. The search for
+# the tests of an edit can ask such a question after the edit wrote its answers.
+function list_library_questions!(program::Program)
+    link = program.store
+    questions = Int[]
+    for number in read_list(link.store, LIST_LIBRARIES)
+        question = get_question!(program, ASK_LIBRARY, load_name!(program, number))
+        if link.questions[question].answer != 0
+            push!(questions, question)
+        end
+    end
+    for question in program.answered
+        if program.questions[question].kind == ASK_LIBRARY && !has_number(questions, question)
+            push!(questions, question)
+        end
+    end
+    return questions
+end
+
 # A library of C can have another version than at the check of a program, such as after an agent built it again. Then the compiler gets the new version as an
 # input, and a new check of the same program gets the answers that changed. Return false when a `collect` ended meanwhile, and the caller must open the program again.
 function update_libraries!(bound::BoundProgram)
@@ -80,15 +99,12 @@ function update_libraries!(bound::BoundProgram)
     link = program.store
     store = link.store
     is_changed = false
-    for number in read_list(store, LIST_LIBRARIES)
-        name = load_name!(program, number)
-        question = get_question!(program, ASK_LIBRARY, name)
-        if link.questions[question].answer != 0
-            library = find_library_version!(store, get_text(program.names, name))
-            if library.version != get_answer_text!(program, program.questions[question].answer)
-                set_input!(program, ASK_LIBRARY, name, library.version)
-                is_changed = true
-            end
+    for number in list_library_questions!(program)
+        question = program.questions[number]
+        library = find_library_version!(store, get_text(program.names, question.name))
+        if library.version != get_answer_text!(program, question.answer)
+            set_input!(program, ASK_LIBRARY, question.name, library.version)
+            is_changed = true
         end
     end
     if length(store.new_libraries) == 0 && !is_changed

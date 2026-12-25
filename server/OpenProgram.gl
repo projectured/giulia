@@ -182,6 +182,12 @@ function is_program_current(bound::BoundProgram)
     return read_collect_count(link.store) == link.collect_count
 end
 
+# After a fault, the memory of a program can be half changed. So let it count as one from before a `collect`: this request and the next ones of its holder open the
+# program again.
+function mark_program_old!(bound::BoundProgram)
+    bound.program.store.collect_count = 0 - 1
+end
+
 # The bound program, which has the number `number` in the store, with a memory that can read the store in this transaction.
 function renew_program(bound::BoundProgram, number::Int)
     if is_program_current(bound)
