@@ -51,11 +51,17 @@ function run_store_query(folder, query, values...)
     end
 end
 
-"The parts that things got with a program: the long number of the thing, the part, and its version, or `nothing` when the thing lost it."
+"""
+The parts that things got with a program: the long number of the thing, the part, and its version, or `nothing` when the thing lost it. The first program of a line can
+also have rows with the versions of its parent, which are not here.
+"""
 read_new_parts(folder, number) = Set(run_store_query(folder, """
+    WITH RECURSIVE pieces (line, last) AS (SELECT parents.line, parents.number FROM programs JOIN programs AS parents ON parents.number = programs.parent WHERE programs.number = ?1
+        UNION ALL SELECT start_line, start FROM pieces JOIN lines USING (line) WHERE start != 0)
     SELECT (SELECT text FROM texts WHERE number = thing), part,
-           CASE WHEN version = 0 THEN NULL WHEN part = ? THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
-    FROM changes WHERE program = ?""", Giulia.PART_SHORT_NUMBER, number))
+           CASE WHEN version = 0 THEN NULL WHEN part = ?2 THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
+    FROM changes AS own WHERE program = ?1 AND (line != program OR version IS NOT (SELECT version FROM changes AS old JOIN pieces ON old.line = pieces.line AND old.program <= last
+        WHERE old.thing = own.thing AND old.part = own.part ORDER BY old.program DESC LIMIT 1))""", number, Giulia.PART_SHORT_NUMBER))
 
 "The processes under a process: the number, the depth, the parent, the command line and the name of each one. A holder has the name `holder`."
 function list_process_tree(process_id, depth = 1)

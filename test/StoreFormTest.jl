@@ -40,7 +40,60 @@ collect_programs(ask) = Tuple(parse(Int, found[2]) for found in eachmatch(COUNTS
             foreach(((branch, value),) -> ask("set", branch; input = make_wrap(value)), (("other", 3), ("main", 4), ("main", 5), ("other", 6)))
             # A program goes on with the line of its parent when no other program did it before.
             @test read_rows(PROGRAMS_QUERY) == [(1, 0, 1), (2, 1, 1), (3, 2, 1), (4, 3, 1), (5, 3, 5), (6, 5, 5), (7, 4, 1)]
+            @test read_rows("SELECT * FROM lines") == [(1, 0, 0), (5, 3, 1)]
             @test isempty(read_rows("SELECT changes.program FROM changes JOIN programs ON programs.number = changes.program WHERE changes.line != programs.line"))
+        end
+    end
+
+    # Without this, a branch gets one more piece of a line for each merge while others work, until the next `collect`.
+    @testset "a new line takes the changes of the small pieces before it" begin
+        mktempdir() do folder
+            read_rows(query, values...) = Tuple.(run_store_query(folder, query, values...))
+            find_program(branch) = only(only(read_rows("SELECT program FROM branches WHERE name = ?", branch)))
+            make_functions(range, value) = join(("function part_$index(x::Int)\n    return x + $value\nend" for index in range), "\n")
+            branches, program_of = ["main", "first", "second", "third", "large"], Dict{String,Int}()
+            show_all(send) = [replace(last(send("show", branch, "--numbers")), r"^# program \d+" => "") for branch in branches]
+            texts = with_new_server(folder; seed = 1) do send
+                edit(branch, text) = (last(send("set", branch; input = text)); program_of[branch] = find_program(branch))
+                # The line has two versions of `part_3`, and the newest one holds.
+                edit("main", make_functions(1:12, 0)), edit("main", make_functions(3, 8))
+                start = program_of["main"]
+                # `main` goes on with its line, so `first` starts one, which has only its own change.
+                send("branch", "first", "main"), edit("main", make_functions(1, 1)), edit("first", make_functions(2, 2))
+                @test read_rows("SELECT start, start_line FROM lines WHERE line = ?", program_of["first"]) == [(start, 1)]
+                # `second` and `third` start from `first`, which goes on. The piece of `first` is small, so they take its change, and they go on from its start.
+                foreach(branch -> send("branch", branch, "first"), ("second", "third"))
+                edit("first", make_functions(3, 3)), edit("second", make_functions(4, 4)), edit("third", make_functions(2, 5))
+                # The rows with the text of a function, and those among them that the program did not take from its parent.
+                count_texts(branch) = only(only(read_rows("SELECT COUNT(*) FROM changes JOIN texts ON texts.number = version WHERE program = ? AND part = 3 AND text LIKE '%return%'",
+                                                          program_of[branch])))
+                count_new_texts(branch) = count(((_, part, version),) -> part == 3 && contains(version, "return"), read_new_parts(folder, program_of[branch]))
+                for (branch, taken_count) in ("second" => 1, "third" => 0)
+                    @test read_rows("SELECT start, start_line FROM lines WHERE line = ?", program_of[branch]) == [(start, 1)]
+                    @test (count_texts(branch), count_new_texts(branch)) == (1 + taken_count, 1)
+                end
+                # A program with more changes than half of all rows before it takes all of them, and its line goes on from nothing.
+                send("branch", "large", "second"), edit("second", make_functions(5, 6)), edit("large", make_functions(6:40, 7))
+                @test read_rows("SELECT start, start_line FROM lines WHERE line = ?", program_of["large"]) == [(0, 0)]
+                @test (count_texts("large"), count_new_texts("large")) == (40, 35)
+                texts = show_all(send)
+                values = [[parse(Int, found[1]) for found in eachmatch(r"return x \+ (\d+)", text)] for text in texts]
+                @test values == [[1; 0; 8; zeros(Int, 9)], [0; 2; 3; zeros(Int, 9)], [0; 2; 8; 4; 6; zeros(Int, 7)], [0; 5; 8; zeros(Int, 9)], [0; 2; 8; 4; 0; fill(7, 35)]]
+                @test contains(last(send("compare", "main", "second")), "part_5") && !contains(last(send("compare", "third", "first")), "part_4")
+                return texts
+            end
+            # A server of an older version made no table `lines`. Each line then goes on from the parent of its first program.
+            foreach(query -> run_store_query(folder, query), ("DROP TABLE lines", "PRAGMA user_version = 2000000000"))
+            with_new_server(folder; seed = 1) do send
+                @test show_all(send) == texts
+                @test read_rows("SELECT start, start_line FROM lines WHERE line = ?", program_of["large"]) == [Tuple(only(read_rows("SELECT number, line FROM programs WHERE number = (SELECT parent FROM programs WHERE number = ?)", program_of["large"])))]
+                send("collect")
+                @test show_all(send) == texts
+                @test isempty(read_rows("SELECT lines.line FROM lines LEFT JOIN programs ON programs.number = start WHERE start != 0 AND programs.line IS NOT start_line"))
+                @test read_rows("SELECT line FROM lines ORDER BY line") == read_rows("SELECT number FROM programs WHERE line = number ORDER BY number")
+                foreach(branch -> send("set", branch; input = make_functions(1, 9)), branches)
+                @test [replace(text, r"^# program \d+" => "") for text in show_all(send)] == [replace(text, r"return x \+ \d+" => "return x + 9"; count = 1) for text in texts]
+            end
         end
     end
 

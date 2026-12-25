@@ -72,17 +72,43 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lines
 
-const PROGRAM_QUERY = "SELECT parent, line FROM programs WHERE number = ?"
-const CHECK_QUERY = "SELECT parent, line FROM checks WHERE number = ?"
+# The line of a program, from its last piece to the first one.
+function read_program_line(store::Store, number::Int)
+    line = ProgramLine(Int[], Int[])
+    statement = prepare_query!(store, QUERY_PROGRAM, "SELECT line FROM programs WHERE number = ?")
+    bind_number!(statement, 1, number)
+    if !next_row!(statement)
+        stop_without_row(number)
+    end
+    line_number = read_number_column(statement, 1)
+    end_rows!(statement)
+    while number != 0
+        push!(line.lines, line_number)
+        push!(line.last_numbers, number)
+        statement = prepare_query!(store, QUERY_LINE_START, "SELECT start, start_line FROM lines WHERE line = ?")
+        bind_number!(statement, 1, line_number)
+        if !next_row!(statement)
+            error(combine_texts(["the store does not say where the line ", make_number_text(line_number), " of its programs starts"]))
+        end
+        number = read_number_column(statement, 1)
+        line_number = read_number_column(statement, 2)
+        end_rows!(statement)
+    end
+    return line
+end
 
-# The line of a program or of a check. `place` is the place of the query.
-function read_line(store::Store, place::Int, query::String, number::Int)
+function stop_without_row(number::Int)
+    error(combine_texts(["the store has no program or check ", make_number_text(number), ", because a `collect` deleted it; send the request again"]))
+end
+
+# The line of a check, or an empty one for the number 0.
+function read_check_line(store::Store, number::Int)
     line = ProgramLine(Int[], Int[])
     while number != 0
-        statement = prepare_query!(store, place, query)
+        statement = prepare_query!(store, QUERY_CHECK, "SELECT parent, line FROM checks WHERE number = ?")
         bind_number!(statement, 1, number)
         if !next_row!(statement)
-            error(combine_texts(["the store has no program or check ", make_number_text(number), ", because a `collect` deleted it; send the request again"]))
+            stop_without_row(number)
         end
         push!(line.lines, read_number_column(statement, 2))
         push!(line.last_numbers, number)

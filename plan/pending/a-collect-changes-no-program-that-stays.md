@@ -1,8 +1,8 @@
 # A `collect` changes no program that stays
 
-> **Status (2026-12-25):** approved by the owner on 2026-12-25 ("Yes, I approve the plan. Yes to question 1 and yes to question 2."). Nothing of it is built. The design and the proposals of section 3 are the
-> assistant's, and the owner approved them with the plan. "Giulia coordinator" checked the plan against the roadmap, the decisions and the other plans on the same day. Step 1 starts when the repair of fault 87
-> (`collect-beside-request`) is on `main`. Each land needs a word of the owner.
+> **Status (2026-12-25):** approved by the owner on 2026-12-25 ("Yes, I approve the plan. Yes to question 1 and yes to question 2."). Step 1 is in work on the branch
+> `lines-of-programs`. The design and the proposals of section 3 are the assistant's, and the owner approved them with the plan. "Giulia coordinator" checked the plan against the roadmap, the decisions and the
+> other plans on the same day. Each land needs a word of the owner.
 
 ## 1. The goal
 
@@ -118,8 +118,21 @@ the lines after:             1,000 rows  ←  20 rows
 
 So each line has more than 2 times the rows of the one after it when the line starts, and the number of the lines stays small. Some programs copy many rows, and most copy none.
 
+**The count of a line stops at the limit** (a decision of the assistant during step 1). `start_line!` counts rows of `changes`, and not different things. It stops one row above 2 times the rows after the
+line, and it goes on with this smaller count. So an edit never counts a whole program, and the number of the lines has the same bound: each line that stays has more than 2 times the counted rows after it. The
+model showed a second reason, in a program that grows from nothing. There a large new line often stands on a small old one. With exact counts, each new branch then copies the large line again:
+
+| 2,000 merges, a program that grows from 5 functions to about 5,000 | Most lines of a branch | Copied rows for each row of an edit |
+|---|---|---|
+| 4 agents, exact counts | 8 | 4.4 |
+| 4 agents, counts that stop | 9 | 2.9 |
+| 16 agents, exact counts | 7 | 9.4 |
+| 16 agents, counts that stop | 9 | 3.4 |
+
 - **A comparison of two programs** looks at each thing that can differ, and then compares the versions. A copied row gives it one more thing to look at, and no other answer.
 - **A check goes on with a line** when its parent is the last check of the line, by the same rule.
+- **A copied row is no edit.** `find_former_place` looks for the newest program that gave a thing its place, so it leaves out a row whose version the parent has too. No other function of the server reads a row of
+  `changes` as an edit.
 
 ### 4.3 The start of a merge
 
@@ -205,7 +218,18 @@ Each step ends on `main` with all its tests, and the store is good after each on
 - [ ] **Step 1: the lines.** The table `lines` with P3 and P5, and the line of a new program in the command that writes its row.
   *Done when* no branch has more than 10 lines after 2,000 merges of 4 agents in the real server without a `collect`, `show` and `set` take the time that they take now after a `collect`, and the time of an
   edit that copies a whole program is measured. When this time is over 200 ms with 10,000 functions, the plan stops and asks the owner.
-- [ ] **Step 2: `collect` only deletes programs.** P1, P2, P4, P6, P7, P8 and P10. `explain` skips a program that is gone.
+  - [x] The table `lines`, P5, and the line of a new program or check in the command that writes its row. `collect` still writes programs again, and it writes `lines` with them. So the start of each line is a
+    program that stays, and a new program needs no look at the starts yet.
+  - [ ] The proof. `StoreFormTest` passes with 51 checks. The short comparisons `small-merges`, `program-merges`, `servers`, `forms` and `exchange` have no difference (2026-12-25). **Not run yet:** `git-merges`,
+    `histories`, `store`, `loads`, `collect`, and the near test files with this step (they passed for the faster write of decision 230, the commit before): `CollectTest`, `NewServerTest`, `HolderTest`,
+    `InstanceCommandTest`, `OldValueTest`, `ExplanationTest`, `BuildTest`, `KeptAnswerTest`, `ProgramRunTest`, `DocumentationTest`, `LoadTest`, `SavedOriginsTest`. No test needs `has_parent_place` for sure:
+    take it out one time and look whether `git-merges` finds a difference.
+  - [ ] The measures of the *done when*, in the real server: `probe/line-counts.jl 2000 1000 4` (pieces and times) and `probe/copy-costs.jl 10000` (the copy of a whole program). Neither script ran yet with this
+    step. In SQLite alone, the copy of 40,000 rows took 40 to 50 ms and their count 1 ms.
+  - [ ] Then "Giulia coordinator" gives the time for the seed and the exact measure (how much of the 5.4 % of `evaluate` went away with the faster write), and the owner is asked before the land.
+- [ ] **Step 2: `collect` only deletes programs.** P1, P2, P4, P6, P7, P8 and P10. `explain` skips a program that is gone. Four functions of step 1 rely on the rows of all programs of a line, and must change:
+  `find_new_line` looks at the starts in `lines` too (section 4.1), `start_line!`, `take_changes!` and `add_line_things!` find the changes of a line without the table `programs` (an index of `changes` by its line),
+  `has_parent_place` can get a parent that is gone, and `add_missing_lines!` runs only for a store that has no table `lines`.
   *Done when* the comparison `servers` takes a hash of all rows that each program reads, before and after each `collect`, and finds no difference. Each start of a merge is the one of a store that never ran `collect`.
   The store of the compiler is measured after a `collect`, before and after this change: the rows of `changes` and the size of the store. When one of them grows by more than 10 %, the owner decides. This limit is a
   proposal of "Giulia coordinator".

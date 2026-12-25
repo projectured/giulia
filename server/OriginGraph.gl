@@ -216,7 +216,7 @@ function get_base_line!(bases::MergeBases, program::Int)
         if program == 0
             push!(bases.lines, ProgramLine(Int[], Int[]))
         else
-            push!(bases.lines, read_line(bases.store, QUERY_PROGRAM, PROGRAM_QUERY, program))
+            push!(bases.lines, read_program_line(bases.store, program))
         end
         place = length(bases.lines)
         set_value!(bases.line_places, program, place)

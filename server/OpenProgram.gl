@@ -44,6 +44,7 @@ function prepare_store(output::Int)
     start_reading!(store)
     start_writing!(store)
     run_commands!(store.database, MADE_TABLES)
+    add_missing_lines!(store)
     tables_number = compute_tables_number()
     has_other_tables = is_new || number != tables_number
     if has_other_tables
@@ -51,7 +52,7 @@ function prepare_store(output::Int)
     end
     words = store_compiler!(store)
     if read_first_number(store.database, "SELECT COUNT(*) FROM programs") == 0
-        number = add_program!(store, ProgramLine(Int[], Int[]), Int[])
+        number = add_program!(store, ProgramLine(Int[], Int[]), Int[], 0)
         add_check!(store, ProgramLine(Int[], Int[]), number, 0)
         add_branch!(store, "main", number)
     end
@@ -67,6 +68,12 @@ function prepare_store(output::Int)
         append_word!(bytes, word)
     end
     write_bytes(output, bytes)
+end
+
+# A store of an older version does not say where its lines start. There, each line goes on from the parent of its first program.
+function add_missing_lines!(store::Store)
+    run_commands!(store.database, "INSERT INTO lines SELECT programs.number, programs.parent, IFNULL(parents.line, 0) FROM programs
+        LEFT JOIN programs AS parents ON parents.number = programs.parent WHERE programs.line = programs.number AND programs.number NOT IN (SELECT line FROM lines)")
 end
 
 # The code of this server came with the file `source`, whose first lines are the head of a seed. Each line after them has the name of a function of the
