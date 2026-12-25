@@ -133,9 +133,10 @@ Cut a check out. Each level takes what the one before it takes, and more:
 4. each statement at the top level that names something needed, or that calls a function that uses a needed variable;
 5. the checks among them, as plain values.
 
-The result is `nothing` when the check stands in a quote or in a macro.
+With `is_random`, each level also takes the statements before the check that choose the random numbers. The result is `nothing` when the check stands in a quote or
+in a macro.
 """
-function cut_check(check::Check, level::Int; is_opposite = false)
+function cut_check(check::Check, level::Int; is_opposite = false, is_random = false)
     path = check.path
     any(node -> get_kind(node) in (K"macro", K"quote", K"generator", K"comprehension"), path) && return nothing
     definitions = Node[]; statements = Node[]
@@ -143,6 +144,7 @@ function cut_check(check::Check, level::Int; is_opposite = false)
     needed = copy(find_names(path[end])); names = copy(needed)
     extended, later_types = level == 1 ? (find_imported_functions(check.before), find_later_types(check.before)) : (Set{String}(), Set{Int}())
     edits = Tuple{UnitRange{Int}, String}[]
+    is_wanted(part) = is_needed(part, needed, extended) || is_random && is_random_choice(part)
     remove!(range, text = "") = push!(edits, (range .- start .+ 1, text))
     take!(part) = (forget_value!(needed, part); union!(needed, find_names(part)); union!(names, find_names(part)))
     place = :last; called = Set{String}()                                         # the functions with the check, which a later statement must call
@@ -168,7 +170,7 @@ function cut_check(check::Check, level::Int; is_opposite = false)
                     is_call ? (has_check(part) ? replace_checks!(remove!, part) : nothing; take!(part)) : remove!(get_range(part))
                 elseif is_collection(part)
                     remove!(get_range(part))
-                elseif !is_definition(part) && has_check(part) ? level >= 3 : level > 1 || is_needed(part, needed, extended)
+                elseif !is_definition(part) && has_check(part) ? level >= 3 : level > 1 || is_wanted(part)
                     is_top_definition(part) ? (push!(definitions, part); remove!(get_range(part))) : replace_checks!(remove!, part)
                     take!(part)
                 else
@@ -207,7 +209,7 @@ function cut_check(check::Check, level::Int; is_opposite = false)
     users = level >= 4 ? find_users(check, needed) : Set{String}()
     for part in reverse(check.before)
         (is_import(part) || is_collection(part) || first(get_range(part)) in later_types) && continue
-        is_taken = is_needed(part, needed, extended) || level >= 4 && !is_definition(part) && has_call(part) && (shares_name(part, needed) || !isdisjoint(find_names(part), users))
+        is_taken = is_wanted(part) || level >= 4 && !is_definition(part) && has_call(part) && (shares_name(part, needed) || !isdisjoint(find_names(part), users))
         is_taken && (level == 5 || !has_check(part) || is_definition(part)) || continue
         push!(is_definition(part) ? definitions : statements, part); take!(part)
     end
@@ -287,6 +289,9 @@ function is_needed(part::Node, needed::Set{String}, extended::Set{String})
     is_definition(part) && return false
     return shares_name(part, needed) && has_change(part)
 end
+
+"Whether a statement chooses the random numbers after it, such as `Libc.srand(1)`. It names nothing that the check needs."
+is_random_choice(node::Node) = get_kind(node) == K"call" && last(split(get_text(get_children(node)[1]), '.')) in ("srand", "seed!")
 
 "The functions behind `import`, such as `+` of `import Base: +` or of `import Base.+`. A method of the file with this name is one of the other module."
 function find_imported_functions(parts)

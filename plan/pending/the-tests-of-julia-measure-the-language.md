@@ -318,6 +318,8 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
 - **Each test file has a process of its own in stock Julia,** because a test file can change the process that runs it.
 - **The server runs without the settings that test the memory.** All other kinds use them, and with them the server needs far more time for each check. So `julia-tests` runs alone, and only by its name.
 - **A check that differs gets a second try alone,** because it can pass its time limit on a busy machine.
+- **A check that takes random numbers also gets the statements that choose them,** such as `Libc.srand(12345)` before `error.jl:15`. Such a statement names nothing that the check needs, and without it stock Julia
+  passes this check in 92 % of the runs only. The tool chooses the random numbers before each run itself, and asks after the run for the next one: when it is not the first one of its choice, the check took some.
 - **The report has no time of the run,** so two runs of one commit give the same text. The output of the command has the time of each step.
 - **A reason names its plan.** The table `PLANS` finds the plan and its step from the kind and the name of a reason. A test says when a plan has no file. A reason without a plan has an empty place in the report.
 - **A program can have more tests than the one of the check,** because Giulia sees a function `test_old()` of the file as a test too. When such a function gives no `Bool`, Giulia refuses the program. These 35 checks stay refused, because

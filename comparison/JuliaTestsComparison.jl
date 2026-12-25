@@ -84,6 +84,7 @@ function check_known_tests()
         expected = last(split(lines[row.line], "# "))
         @test (row.check, row.class == "counts" ? row.result : row.class) == (row.check, expected)
     end
+    @test all(row -> contains(row.program, "srand"), filter(row -> contains(row.check, "rand"), rows))
 end
 
 "The keys of the rows: the file, and the hash of the program or of the check. So a check that moves in its file keeps its key."

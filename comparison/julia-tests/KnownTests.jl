@@ -34,6 +34,14 @@ end
     end
 end
 
+# Without the calls of `srand`, this check passes only for some random numbers. So its program must have them.
+@testset "a check keeps the choice of its random numbers" begin
+    Libc.srand(1)
+    is_small = Libc.rand() < 0.5
+    Libc.srand(1)
+    @test (Libc.rand() < 0.5) == is_small                       # refused
+end
+
 @test_parseerror "1 +* 2"                                       # refused by Julia
 @test_broken 1 == 2                                             # broken in Julia
 

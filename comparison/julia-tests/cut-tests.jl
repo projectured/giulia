@@ -5,6 +5,7 @@
 #
 # The file `<file for the rows>.current` has the line of the check that runs now, for a check that does not end.
 
+using Random: Random
 using Test
 
 foreach(name -> include("$name.jl"), ("TestRow", "TestLists", "TestFile", "TestCut", "TestChoice"))
@@ -12,8 +13,19 @@ foreach(name -> include("$name.jl"), ("TestRow", "TestLists", "TestFile", "TestC
 const FUNCTION_NAME = "test_check"
 write_program(cut::Cut) = string(join(cut.definitions, "\n\n"), isempty(cut.definitions) ? "" : "\n\n", "function ", FUNCTION_NAME, "()\n", cut.body, "\nend\n")
 
-"Run a cut in a new module. The result is `passed`, or what went wrong."
+"Choose the random numbers that the code after this call gets. So each run of the tool sees the same ones."
+choose_random_numbers() = (Random.seed!(1); Libc.srand(1))
+take_random_numbers() = (rand(UInt64), Libc.rand(UInt32))
+
+"Run a cut in Julia. The result is `passed` or what went wrong, and whether the run took random numbers."
 function run_in_julia(check::Check, cut::Cut)
+    choose_random_numbers(); first_numbers = take_random_numbers()
+    choose_random_numbers(); result = run_in_module(check, cut)
+    return result, take_random_numbers() != first_numbers
+end
+
+"Run a cut in a new module. The result is `passed`, or what went wrong."
+function run_in_module(check::Check, cut::Cut)
     julia_module = Module(:Check); Core.eval(julia_module, :(using Test))
     # each check runs one time, so its compilation costs more than its run; and Julia 1.14.0-beta2.37 does not end when it compiles `invoke` of a builtin
     Core.eval(julia_module, :(Base.Experimental.@compiler_options compile=min optimize=0 infer=false))
@@ -87,8 +99,12 @@ function make_row(check::Check)
         made = level == 1 ? first_cut : cut_check(check, level)
         # a function that turns the garbage collector off fills the memory
         "GC" in made.names && return make("implementation", "GC")
-        result = run_in_julia(check, made)
-        result == "passed" && run_in_julia(check, cut_check(check, level; is_opposite = true)) == "passed" && (result = "the check does not run")
+        result, is_random = run_in_julia(check, made)
+        if is_random
+            made = cut_check(check, level; is_random)
+            result, _ = run_in_julia(check, made)
+        end
+        result == "passed" && first(run_in_julia(check, cut_check(check, level; is_random, is_opposite = true))) == "passed" && (result = "the check does not run")
         if result == "passed"
             # a higher level takes more statements, which can need the implementation
             class, reason = choose_class(check, made, imported)
