@@ -47,8 +47,9 @@ function has_own_property(checker::FunctionChecker, name::Int, type::Int)
 end
 
 # Whether the layout of a struct says that it has an own method for a use. The methods of the language, such as `show` of a struct, read the fields themselves.
+# `Box` of a `struct Box{T}` has the layout of an open type, and the run finds the method for its values.
 function uses_own_method(checker::FunctionChecker, name::Int, layout::Layout)
-    if name == NAME_GETPROPERTY && !layout.has_getproperty || name == NAME_SETPROPERTY && !layout.has_setproperty
+    if layout.is_abstract || name == NAME_GETPROPERTY && !layout.has_getproperty || name == NAME_SETPROPERTY && !layout.has_setproperty
         return false
     end
     return !has_slot_start(checker.program.names, checker.slot, LANGUAGE_SLOT_START)
