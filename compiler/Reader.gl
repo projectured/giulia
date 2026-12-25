@@ -2173,7 +2173,7 @@ function check_list_call!(reader::PathReader, node::Node, assigned::Vector{Bool}
         node.name = get_c_meaning(node.name)
         check_used_name!(reader.reading, node.name, node.line)
         check_condition_name!(reader.reading, node.name, node.line)
-        if is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_address_type(names, node.name)
+        if is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_address_type(names, node.name) || node.name == NAME_ENUMERATE || node.name == NAME_ZIP
             add_code_error!(reader.reading, node, combine_texts(["the call of `", get_text(names, node.name), "` with a list is not in the language yet; give it each value"]))
         end
     end

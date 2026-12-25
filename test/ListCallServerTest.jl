@@ -38,6 +38,51 @@ const WRONG_CALLS = [
     "no_such(; (width = 1,)...)" => "there is no function or struct no_such",
     "no_such(items...; options...)" => "there is no function or struct no_such"]
 
+# `map(f, size)` of a tuple with names whose type only the run knows. Each test passes when the call throws a `MethodError`.
+const MAP_TEXT = """
+    function map(change, items::Tuple)
+        return change(items[1])
+    end
+
+    function add_one(number)
+        return number + 1
+    end
+
+    function get_open(value)::Any
+        return value
+    end
+
+    function test_names()
+        try
+            map(add_one, get_open((width = 1, height = 2)))
+        catch exception
+            return exception isa MethodError
+        end
+        return false
+    end
+
+    function test_list()
+        items = Any[add_one, (width = 1, height = 2)]
+        try
+            map(items...)
+        catch exception
+            return exception isa MethodError
+        end
+        return false
+    end
+
+    function test_plain()
+        return map(add_one, get_open((1, 2))) == 2
+    end
+    """
+
+# The same, where no method takes two values, so that the call with a list finds no code for its count.
+const LONG_MAP_TEXT = replace(MAP_TEXT, "map(change, items::Tuple)" => "map(change, items::Tuple, rest)", "map(add_one, get_open((1, 2)))" => "map(add_one, (1, 2), 3)",
+                              "map(add_one, get_open((width = 1, height = 2)))" => "map(Any[add_one, (width = 1, height = 2)]...)")
+
+"The outcome and the text of each test in an answer that did not pass."
+read_problems(answer) = [String(match[1]) => (String(match[2]), String(match[3])) for match in eachmatch(r"\{\"test\": \"([^\"]*)\", \"outcome\": \"([^\"]*)\", \"reason\": \"([^\"]*)\"", answer)]
+
 "The slots and the messages of the errors in an answer."
 read_errors(answer) = [String(match[1]) => replace(match[2], "\\\"" => "\"") for match in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"line\": \d+, \"message\": \"((?:[^\"\\]|\\.)*)\"", answer)]
 
@@ -63,6 +108,19 @@ read_errors(answer) = [String(match[1]) => replace(match[2], "\\\"" => "\"") for
             answer = set_program(ask, "function show_it(items::Vector{Int}, options::NamedTuple)\n    return string(pair(items...), draw(\"a\"; options...))\nend\n")
             @test read_errors(answer) == []
             @test read_errors(ask("delete", "pair(Any, Any)", "--all")) == ["show_it(Vector{Int}, NamedTuple)" => "pair has no method"]
+        end
+
+        # Julia makes a tuple with the same names. Only the name of the function says so, and the tests run again after another name.
+        @testset "map of a tuple with names whose type only the run knows" begin
+            limit = ("stopped", "`map` needs a tuple whose names the compiler knows")
+            for text in (MAP_TEXT, LONG_MAP_TEXT)
+                @test read_errors(set_program(ask, text)) == []
+                @test sort(read_problems(ask("test", "--all"))) == ["test_list()" => limit, "test_names()" => limit]
+                ask("rename", "map", "change_first", "--all")
+                @test read_problems(ask("test", "--all")) == []
+                ask("rename", "change_first", "map", "--all")
+                @test sort(read_problems(ask("test", "--all"))) == ["test_list()" => limit, "test_names()" => limit]
+            end
         end
     end
 end

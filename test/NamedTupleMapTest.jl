@@ -119,7 +119,8 @@ const MAP_CALLS = [
     "map(x -> x + 1, (a = 1, b = 2))", "map(x -> string(x), (a = 1, b = 2.5))", "map(x -> x, (;))", "map(x -> nothing, (a = 1, b = 2))", "map(x -> (x, x), (a = 1, b = \"b\"))", "map(get_size, (b = Box(1), a = Box(2)))",
     "map(x -> 2.5, (a = 1,))", "map(Adder(3), (a = 1, b = 2.5))", "map(hide(get_size), (a = Box(1),))", "map(hide(x -> x), (a = 1, b = 'b'))", "map(x -> x, (a = hide(1), b = hide(\"b\")))", "map(x -> x.size, (a = Box(1), b = hide(Box(2))))",
     "map(call -> call(), (selection = () -> 1, mouse_target = () -> \"a\"))", "map(x -> x + 1, map(x -> 2 * x, (a = 1, b = 2)))", "map(x -> x + 1, (1, 2))", "list_parts()", "map(x -> x === nothing, (a = nothing, b = 1))",
-    "(; map(x -> x + 1, (a = 1, b = 2))..., b = 5)", "map(x -> x + 1, (a = 1, b = 2)).b", "read_part(map(x -> Any[x], (a = 1, b = 2)), :b)", "make_path_cells(\"input\", true).selection isa Cell", "map(first -> first, (first = 1, map = 2))"]
+    "(; map(x -> x + 1, (a = 1, b = 2))..., b = 5)", "map(x -> x + 1, (a = 1, b = 2)).b", "read_part(map(x -> Any[x], (a = 1, b = 2)), :b)", "make_path_cells(\"input\", true).selection isa Cell", "map(first -> first, (first = 1, map = 2))",
+    "map((x, step = 10) -> x + step, (a = 1, b = 2))", "map(hide((x, step = x) -> x + step), (a = 1, b = 2))"]
 const PART_CALLS = [
     "(a = 1, b = 2.5)[:a]", "(a = 1, b = 2.5)[:b]", "read_part((a = 1, b = 2.5), :b)", "read_part((a = 1, b = 2), :b) + 1", "read_part((a = 1, b = 2.5), 1)", "read_part((a = 1, b = 2.5), hide(:b))", "read_part(hide((a = 1, b = 2.5)), :a)",
     "read_open_part((a = 1, b = \"b\"), :b)", "hide((a = 1, b = 2.5))[:b]", "add_parts((b = 1, a = 2))", "add_parts(hide((b = 1, a = 2.5)))", "(a = (b = 1,),)[:a][:b]"]
@@ -149,6 +150,7 @@ find_body_errors(body) = [message for (_, _, message) in find_errors(ask_about("
                              "return (a = 1, b = 2)[:c]" => "NamedTuple{:a,:b,Tuple{Int,Int}} has no field c",
                              "return (;)[name]" => "`NamedTuple()` has no part",
                              "return map((x, y) -> x, (a = 1,))" => "Closure {1, f(NamedTuple, Symbol)} takes 2 values, the call gives 1",
+                             "return map((x, y, z = 1) -> x, (a = 1,))" => "Closure {1, f(NamedTuple, Symbol)} takes 2 or 3 values, the call gives 1",
                              "return map(part -> missing_name(part), (a = 1,))" => "there is no function or struct missing_name",
                              "return map(get_size, (a = 1,))" => "there is no get_size(Int); get_size exists as get_size(Box)"]
         @test (body, find_body_errors(body)) == (body, [expected])

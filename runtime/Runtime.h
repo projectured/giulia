@@ -793,7 +793,8 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_F
 //
 // With the address of a text, the number `called` says what the text of `showerror` names: the slot of the block of the call, or minus the slot of the type of a called
 // value that has no method. For `REFUSED_CONVERSION` it is the slot of the type into which Julia can not change the value. For `REFUSED_LIST` it is the
-// address of the open tuple with the values of the call, and `first` is the slot of the block. It is 0 for the two others.
+// address of the open tuple with the values of the call, `first` is the slot of the block, and `count` is 1 for a function with the name `map`, and else 0. It is 0 for the two
+// others.
 enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first

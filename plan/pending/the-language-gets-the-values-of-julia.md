@@ -1046,8 +1046,10 @@ JSON editor need these forms: `make_output_path_cells` and `_with_path_cells`. T
 - **`map` gets no fixed name of the language.** The library has `map` for a tuple without names, as a function of its own. The compiler finds the function by its shown name, as it finds `Pair`, and only for a call with a tuple whose names it
   knows. A fixed name would change the numbers of all names behind it, and the way in which the library stores its methods.
 - **A method of the program goes first.** The rule starts only when no method can take the call, as in Julia, where the method of the program is more exact than the one of `Base`.
-- **When only the run knows the names, the run ends** and no `catch` takes this end. The run process finds this case at the place where it writes the reason of a `MethodError`, by the name of now of the function, as for `print` and
-  `setproperty!`. The code of a selection asks for no name, so a new name of a function still compiles nothing.
+- **When only the run knows the names, the run ends** and no `catch` takes this end. The block of the methods of a call has a bit for a call of `map` that can get such a tuple, and the run process reads this bit when no method fits. A
+  server has the long number of the function in the block, so the run process can not find the name there. The compiler asks for the name of now only for a call with two values, whose second one can be a tuple with names. The
+  code of a call with a list, whose block does not have the count, asks for the name itself. So another name of a function compiles only the code of a function that is, or was, `map`. The names of a call that no method takes go into the record of a test when the second value is such a tuple. So the test runs
+  again after another name.
 - **With a closure, the method has a written result type:** the names, and `Any` for each part. The types of the variables of a closure come from the check of the whole method around it. So `map(x -> x + 1, size)` without a written
   type waits for the method that calls it, and each such call was an error of the edit. A struct that can be called and a function with a name do not have this circle, so they keep the exact types of the parts.
 - **An error in the made method is an error of the call of `map`.** A method with a written result type hides the error of its body from its callers. So `find_language_errors` looks behind each such call, as it does for `print` and `string`.
@@ -1058,14 +1060,18 @@ JSON editor need these forms: `make_output_path_cells` and `_with_path_cells`. T
   value belong to section 20 of [a-field-is-found-by-its-name.md](a-field-is-found-by-its-name.md).
 
 - [x] **6.4, step 1:** the three forms with their tests beside stock Julia, the programs in an executable, and the documents. 20 near test files pass.
-- [x] **Three faults of parts 5 and 6 that only a server shows** (found by the adversarial session on 2026-12-25). The tests of the compiler take a program from a text without a store, so they did not reach this code.
+- [x] **Four faults of these parts that only a server shows** (found by the adversarial session on 2026-12-25). The tests of the compiler take a program from a text without a store, so they did not reach this code.
   `ListCallServerTest` has a test for each one, in both servers.
   - **Fault 135:** the call of a value with a list has no name, and the code that lists the uses of a definition asked for the braces of this name.
   - **Fault 136:** the slot `spread draw(Tuple{String}; size::Int)` has keywords, so the server took it as the code of one method. It belongs to no method.
   - **Fault 137:** `no_such(items...)` had no error when only the run knows the count. The checker now asks for a method of the function before it makes the code of the call.
+  - **Fault 138:** `map(f, size)` of a tuple with names that only the run knows threw a `MethodError` in a server, and ended the run in an executable. The run process looked for the name `map` in the block, which has the long number of the
+    function in a server. Now a bit of the block says it, and `map(items...)` has the same rule in its code. A kept result of a test goes away when the function gets another name.
+  - The merge showed two more points: `for item in zip(lists...)` had no error, and the test of the stops did not have each form with a list. `FaultsTest` has another seed, because the old one found no fault in the reader of now.
   - The `MethodError` of a call with a list now has the values in `args`, and a small merge with `--with-used` brings only the methods that a call with a list can select.
 - [ ] **6.4, step 2:** the near test files, the seed and the measures.
-  A server saved the library with the two methods `haskey`, so `giulia load` takes the commit. The merge with the branch `own-lists` needs a new save, because both branches give new numbers.
+  A server saved the library with the two methods `haskey`, so `giulia load` takes the commit. The merge with the branch `own-lists-ranges` got a new save, because both branches gave new numbers. This branch also brought the function `map`
+  of the library for a tuple without names, so the tests of `map` use it in place of a definition of their own.
 
 ### Part 7: the proof of the step
 

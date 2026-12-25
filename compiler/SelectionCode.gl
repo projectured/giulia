@@ -8,8 +8,8 @@
 # any number of values.
 #
 # The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, with `LANGUAGE_MARK` for a call that the language can compute, with
-# `CALLED_MARK` for a call whose first value is the called struct, and with `MADE_MARK` for the call of a type in braces, whose type stands behind the types of the
-# values; the number of the places of the call; and the place in bytes of the names from the start of the block. With `TYPES_MARK`, the type number of `DataType` follows. Then for each method: the slot of its entry, or in
+# `CALLED_MARK` for a call whose first value is the called struct, with `MADE_MARK` for the call of a type in braces, whose type stands behind the types of the
+# values, and with `MAP_MARK` for a call of `map` that can get a tuple with names; the number of the places of the call; and the place in bytes of the names from the start of the block. With `TYPES_MARK`, the type number of `DataType` follows. Then for each method: the slot of its entry, or in
 # the block `has f(T)` the place of the method in the block, counted from 1, and for each place the number of the types that the method accepts there, 0 when it
 # accepts each value that the call can have there, and their type numbers. When a method has type parameters, the first number also has `FORMS_MARK`, and each method
 # has other numbers after its entry: how many type parameters it has, for each one whether it stands in braces and the form of its limit, and the form of the type at
@@ -40,6 +40,8 @@ const HIDDEN_WINNER_MARK = 68719476736
 # The bit there, when a method has a type such as `Type{Label}`. A value of the call that is a type then has the address of its description as its key, with `TYPE_VALUE_MARK`.
 const TYPES_MARK = 137438953472
 const TYPE_VALUE_MARK = 4611686018427387904
+# The bit there, when the call can be `map(f, size)` for a tuple with names (`can_map_named_tuple`). A run that finds no method for such values ends.
+const MAP_MARK = 274877906944
 
 # The kinds of a form, which is the type of a place of a method as a list of numbers: the kind, and then what `runtime/TypeMatch.h` says for each one.
 const TYPE_FORM_KNOWN = 0
@@ -1155,6 +1157,9 @@ function compute_methods_block(program::Program, slot::Int)
     end
     if has_type_key(program, call)
         count = count + MADE_MARK
+    end
+    if !is_question && can_map_named_tuple(program, call)
+        count = count + MAP_MARK
     end
     words = [make_number_text(count), make_number_text(place_count), ""]
     if takes_types

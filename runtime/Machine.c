@@ -2085,6 +2085,8 @@ static const int64_t MADE_MARK = (int64_t)1 << 35;
 // The bit there when a method has a type such as `Type{Label}`. The numbers of `DataType`, `UnionAll` and `Union` stand before the methods then, and the key of a value that is a type is the address of
 // this value, a description, with `TYPE_VALUE_MARK`.
 static const int64_t TYPES_MARK = (int64_t)1 << 37;
+// The bit for a call of a function with the name `map`, whose second value can be a tuple with names.
+static const int64_t MAP_MARK = (int64_t)1 << 38;
 
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
@@ -2408,6 +2410,17 @@ static RARE bool is_named_before(char **table, int64_t methods_slot, int64_t met
     return order < 0 || (order == 0 && size < other_size);
 }
 
+static void record_slot_name(char **table, int64_t slot, const Text *text);
+
+// Ends a run at a call `map(f, size)` that no method takes, where `size` is a tuple with names. Julia makes a tuple with the same names, which only the compiler can write. The
+// name of the function decides this, so the names of the call go into the record of a test, also for another function.
+static RARE void refuse_open_map(char **table, int64_t methods_slot, bool has_map_name) {
+    record_slot_name(table, methods_slot, (const Text *)table[methods_slot]);
+    if (!has_map_name) return;
+    snprintf(fault_text, sizeof fault_text, "`map` needs a tuple whose names the compiler knows");
+    stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+}
+
 // Writes the reason of a `MethodError`: no method fits the types, or two fit and none of them accepts fewer types than the other. The names are those
 // of the block, or those that the process keeps beside its table for the slot of the block, which the program shows: the block has the long
 // numbers of the things.
@@ -2419,11 +2432,8 @@ static RARE void write_selection_reason(char **table, int64_t methods_slot, cons
     int call_size, first_size, second_size;
     const char *call = find_selection_name(names, 0, &call_size);
     if (first < 0 && strncmp(call, "print(", 6) == 0) stop(table, write_output_reason(), 0, 0);
-    if (first < 0 && strncmp(call, "map(", 4) == 0 && count == 2 && !is_type_value(types[1]) && has_part_names(find_julia_part((const TypeDescription *)table[types[1]]))) {
-        // Julia makes a tuple with the same names, which only the compiler can write.
-        snprintf(fault_text, sizeof fault_text, "`map` needs a tuple whose names the compiler knows");
-        stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
-    }
+    if (first < 0 && count == 2 && !is_type_value(types[1]) && has_part_names(find_julia_part((const TypeDescription *)table[types[1]])))
+        refuse_open_map(table, methods_slot, ((const int64_t *)table[methods_slot])[0] & MAP_MARK);
     if (first < 0 && strncmp(call, "setproperty!(", 13) == 0) {
         // The general method of Julia takes each value, so no `catch` can get a `MethodError` here.
         snprintf(fault_text, sizeof fault_text, "no own method fits the call %.*s with the type of the new value; Julia writes the field then, which the language does not do yet; "
@@ -2473,7 +2483,7 @@ static char *take_refused_selection(char **table, int64_t methods_slot, int64_t 
 }
 
 // Throws the `MethodError` of a call with the parts of a tuple, whose text of Julia names the type of each part. The parts are the values of the exception.
-_Noreturn static RARE void refuse_list(char **table, int64_t methods_slot, const Tuple *tuple) {
+_Noreturn static RARE void refuse_list(char **table, int64_t methods_slot, const Tuple *tuple, bool has_map_name) {
     bool has_called = ((const int64_t *)table[methods_slot])[0] & CALLED_MARK;
     write_selection_reason(table, methods_slot, NULL, 0, -1, -1);
     start_method_text("no method matching ");
@@ -2488,6 +2498,7 @@ _Noreturn static RARE void refuse_list(char **table, int64_t methods_slot, const
         else add_argument_type(part.type);
         values[count++] = make_part_value(table, &part);
     }
+    if (count == 2 && is_named_tuple(table, values[1])) refuse_open_map(table, methods_slot, has_map_name);
     add_name_mark(-methods_slot, NAME_KEYWORDS);
     add_method_text(&method_text, ")");
     refuse_values(table, 0, count, values);
@@ -2534,7 +2545,7 @@ static char *refuse_call(char **table, int64_t kind, int64_t first, int64_t coun
         write_selection_reason(table, first, NULL, 0, -1, -1);
         return take_refused_selection(table, first, count);
     }
-    if (kind == REFUSED_LIST) refuse_list(table, first, (const Tuple *)called);
+    if (kind == REFUSED_LIST) refuse_list(table, first, (const Tuple *)called, count == 1);
     char *thrower = take_refused_call(table, count, kind == REFUSED_VALUE);
     if (kind == REFUSED_CONVERSION) refused_call.type = called;
     return thrower;

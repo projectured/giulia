@@ -310,7 +310,19 @@ function maps_named_tuple(program::Program, call::Int, types::Vector{Int})::Bool
     if length(types) != 2 || types[2] != NAME_NAMED_TUPLE && !is_named_tuple_type(program.names, types[2])
         return false
     end
-    return ask_shown_name(program, find_function_name(program, call)) == "map" && length(find_possible_methods(program, call)) == 0
+    return has_map_name(program, call) && length(find_possible_methods(program, call)) == 0
+end
+
+# Whether a call can be `map(f, size)` for a tuple with names whose type only the run knows. No code can write the new tuple then, so a run that finds no method for such values ends.
+function can_map_named_tuple(program::Program, call::Int)::Bool
+    types = get_selecting_types(program.names, call)
+    return length(types) == 2 && can_meet(program, types[2], NAME_NAMED_TUPLE) && has_map_name(program, call)
+end
+
+# Whether the function of a slot has the name `map` now.
+function has_map_name(program::Program, slot::Int)::Bool
+    name = find_function_name(program, slot)
+    return !is_language_name(name) && ask_shown_name(program, name) == "map"
 end
 
 # Each part of the new tuple is the result of the function for the part with the same name.

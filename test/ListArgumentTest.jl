@@ -234,6 +234,14 @@ const SPREAD_METHODS = """
         values = (1, 2)
         return run_later((a, b) -> a + b + base, values...)
     end
+    # A closure with a default value takes two counts.
+    function fill_closure(a, row::Tuple{Int})
+        fill = (first, second = first, third = 3) -> (first, second, third)
+        return fill(a, row...)
+    end
+    function call_row(f, row::Tuple{Int})
+        return f(row...)
+    end
     # Constructors.
     struct Point
         x::Int
@@ -283,6 +291,8 @@ const SPREAD_CALLS = [
     "draw((1,)...)", "draw((1,)...; k = 2)", "draw((1, 2)...; m = 3, k = \"a\")", "draw(1, (4,)...; m = hide(3))", "draw(1, (4,)...; m = hide(\"a\"))", "draw((1,)..., k = 2)", "list_order()",
     "same((1, 2)...)", "same((hide(1), hide(2))...)", "same((hide(1), hide(\"a\"))...)",
     "Adder(3)((1, 2)...)", "call_with(pair, 1, 2)", "call_with((a, b) -> a - b, 5, 3)", "call_with(Adder(2), 1, 4)", "call_with(+, 1, 4)", "call_with(hide(pair), 1, 4)", "add_later(4)",
+    "call_with((a, b, c = a) -> (a, b, c), 1, 4)", "call_with(hide((a, b = 2) -> (a, b)), 1, 4)", "call_with((a = 1) -> a, 1, 4)",
+    "fill_closure(1, (2,))", "call_row((a, b = 2) -> (a, b), (1,))", "call_row(hide((a = 0, b = a) -> (a, b)), (1,))", "call_row((a, b, c = 3) -> (a, b, c), (1,))",
     "Point((1, 2)...).y", "Couple((1, 2)...).b", "Couple{Int}((1, 2)...).b", "Point((hide(1), hide(2.0))...).x", "Point((1.5, 2)...)",
     "string((1, \"a\", 'b')...)", "length(((1, 2),)...)", "ncodeunits((\"abc\",)...)", "iterate(([4, 5], 2)...)", "Int((2.0,)...)",
     "push!((Stack([5]), 2)...).items", "list_items()", "fail(0)", "fail(1)", "count_down(5, 0)"]

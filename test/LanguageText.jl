@@ -358,7 +358,8 @@ const LIST_CALL_PROGRAM = """
         box = Box{Int}(pair...)
         made = [Row(items...), Row(row.cells..., count)]
         texts = join_cells([1, 2]..., pair[1]...)
-        arrays = [[count, items...], Int[items..., total], Vector{Int}[[items...], made...], [row.cells..., (1, 2)...]]
+        arrays = [[count, items...], Int[items..., total], Vector{Int}[[items...], made...],
+                  [row.cells..., (1, 2)...]]
         pick = value -> collect_cells(value, items...)
         row.cells(items...)
         callback(pair..., collect_cells(items...)...)
@@ -375,8 +376,8 @@ const LIST_CALL_PROGRAM = """
         draw_cells(title; options...)
         draw_cells(title, items...; name = title, style..., limit = 5)
         pick = value -> draw_cells(value; (; others...)...)
-        return draw_cells(title; limit = items[1], (; options..., others...)...) + draw_cells(title, 1, 2; others...,
-                          limit = 4)
+        return draw_cells(title; limit = items[1], (; options..., others...)...) +
+               draw_cells(title, 1, 2; others..., limit = 4)
     end
     """
 
