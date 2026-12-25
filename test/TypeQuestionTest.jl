@@ -293,6 +293,191 @@ const TYPE_PLACE_PROGRAM = TYPE_QUESTION_PROGRAM * """
     @test find_differences(program, TYPE_PLACE_PROGRAM, ["run_places" => ""]) == []
 end
 
+# A side of `<:` can be a value that only the run knows. A value that is no type throws a `TypeError`, after the code computed both sides.
+const OPEN_SIDE_PROGRAM = TYPE_QUESTION_PROGRAM * """
+    struct Step
+        type::Any
+    end
+    function make_steps()
+        return Any[Label, Shape, Int, Sheet, Held{Int}, Box{Int}, DataType, NamedTuple, Any, Vector{Int}, Tuple{Int,Label}, 5, nothing, "Label", :Label, Label(1), Sheet(2), (1, 2), [Label], 2.5]
+    end
+    function find_name(count::Int)::Union{Nothing,DataType}
+        if count > 1
+            return nothing
+        end
+        return Label
+    end
+    function note!(calls::Vector{Int}, number::Int, value)::Any
+        push!(calls, number)
+        return value
+    end
+    function matches(step::Step, ::Type{T}) where {T}
+        return step.type <: T
+    end
+    function show_open(step::Step)
+        shown = ""
+        try
+            shown = string(step.type <: Item, step.type <: Union{Label,Sheet}, step.type <: Holder, step.type <: Any, Label <: step.type, step.type <: step.type)
+            shown = string(shown, matches(step, Item), matches(step, Any), matches(step, Label))
+        catch exception
+            if exception isa TypeError
+                shown = string(exception.func, exception.context)
+            else
+                shown = "another exception"
+            end
+        end
+        return shown
+    end
+    function run_open(text::String)
+        shown = ""
+        for value in make_steps()
+            shown = string(shown, show_open(Step(value)), " ")
+        end
+        return shown
+    end
+    function run_order(text::String)
+        calls = Int[]
+        shown = ""
+        for value in Any[Label, 1]
+            for other in Any[Item, "a"]
+                try
+                    shown = string(shown, note!(calls, 1, value) <: note!(calls, 2, other))
+                catch exception
+                    shown = string(shown, exception isa TypeError)
+                end
+            end
+        end
+        return string(shown, calls == [1, 2, 1, 2, 1, 2, 1, 2])
+    end
+    function run_union(text::String)
+        shown = string(find_name(1) <: Item)
+        try
+            shown = string(shown, find_name(2) <: Item)
+        catch exception
+            shown = string(shown, " ", exception isa TypeError)
+        end
+        return shown
+    end
+    function run_stop(text::String)
+        return string(get_open(text) <: Item)
+    end
+    """
+
+@testset "a side of `<:` can be a value that only the run knows" begin
+    calls = [name => "ab" for name in ("run_open", "run_order", "run_union", "run_stop")]
+    for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
+        @test find_differences(OPEN_SIDE_PROGRAM, calls; settings...) == []
+    end
+end
+
+# In `value isa T`, the right side can be a value: an argument, a variable, a field, a call or an index. The answer for each value and each type is the one of Julia.
+const TESTED_VALUES = ["1", "2.5", "UInt8(3)", "true", "'a'", "\"text\"", ":name", "nothing", "Label(1)", "Sheet(2)", "Empty()", "Box{Int}(1)", "Box{Any}(1)", "Box{Label}(Label(1))", "Held{Int}(1)",
+                       "Slot{Int}(1)", "[1, 2]", "Any[1]", "Item[Label(1)]", "(1, 2)", "(1, \"a\")", "(get_open(1), 2)", "()", "(a = 1, b = \"b\")", "Label", "Item", "Box{Int}", "NamedTuple", "Union{Nothing,Int}", "width",
+                       "ErrorException(\"e\")", "C_NULL"]
+const TESTED_TYPES = ["Any", "Int", "Float64", "UInt8", "Bool", "Char", "String", "Symbol", "Nothing", "Number", "Integer", "Real", "AbstractString", "Function", "Exception", "Item", "Shape", "Label",
+                      "Sheet", "Empty", "Box", "Box{Int}", "Box{Any}", "Box{Label}", "Held", "Held{Int}", "Holder", "Holder{Int}", "Slot{Int}", "Vector", "Vector{Int}", "Vector{Any}", "Vector{Item}",
+                      "Tuple", "Tuple{Int,Int}", "Tuple{Int,String}", "Tuple{Any,Int}", "Tuple{}", "NamedTuple", "@NamedTuple{a::Int,b::String}", "DataType", "UnionAll", "typeof(width)",
+                      "Union", "Union{Nothing,Int}", "Union{Label,Sheet}", "Union{Nothing,Item}", "Union{Int,String,Symbol}", "Union{Nothing,Box{Int}}", "Union{DataType,Function}"]
+const OPEN_TEST_PROGRAM = TYPE_QUESTION_PROGRAM * """
+    struct Declared
+        name::Symbol
+        type::Type
+        other::Any
+    end
+    function list_values()
+        return Any[$(join(TESTED_VALUES, ", "))]
+    end
+    function list_types()
+        return Type[$(join(TESTED_TYPES, ", "))]
+    end
+    @noinline function test_type(value, type::Type)
+        return value isa type
+    end
+    @noinline function test_data_type(value, type::DataType)
+        if value isa type
+            return "is"
+        end
+        return "is not"
+    end
+    @noinline function test_open(value, declared::Declared)
+        return !(value isa declared.other) || value === nothing
+    end
+    @noinline function test_union(value::Union{Nothing,Label,Int}, type)
+        return value isa type
+    end
+    function make_text(count::Int)
+        return string(count)
+    end
+    function get_type_of(declared::Declared)
+        return declared.type
+    end
+    function note!(calls::Vector{Int}, number::Int, value)::Any
+        push!(calls, number)
+        return value
+    end
+    function run_pairs(text::String)
+        shown = ""
+        for type in list_types()
+            for value in list_values()
+                if test_type(value, type)
+                    shown = string(shown, "1")
+                else
+                    shown = string(shown, "0")
+                end
+                if test_open(value, Declared(:a, type, type)) == (value isa type) && value !== nothing
+                    shown = string(shown, "different")
+                end
+            end
+        end
+        return shown
+    end
+    function run_known(text::String)
+        shown = ""
+        for type in list_types()
+            shown = string(shown, 5 isa type, text isa type, Label(1) isa type, (1, 2) isa type, (text, get_open(1)) isa type, Label isa type, width isa type, Box{Int}(1) isa type, test_union(nothing, type),
+                           test_union(Label(1), type), test_union(3, type), " ")
+        end
+        return shown
+    end
+    function run_forms(text::String)
+        declared = Declared(:a, Item, Label)
+        types = [Label, Sheet]
+        value = get_open(Label(ncodeunits(text)))
+        type = Sheet
+        if ncodeunits(text) > 1
+            type = Label
+        end
+        test = other -> other isa type
+        shown = string(value isa declared.type, value isa declared.other, value isa types[1], value isa types[2], value isa type, value isa get_type_of(declared), value isa typeof(value), test(value), test(1))
+        return string(shown, test_data_type(value, type), test_data_type(text, Int), " ", 5 isa typeof(ncodeunits(text)) && text isa typeof(make_text(1)))
+    end
+    function run_failure(text::String)
+        shown = ""
+        calls = Int[]
+        for type in Any[5, nothing, text, Label(1), [Label], (Int, 1), Item]
+            try
+                shown = string(shown, note!(calls, 1, 1) isa note!(calls, 2, type))
+            catch exception
+                if exception isa TypeError
+                    shown = string(shown, exception.func, exception.context, " ")
+                end
+            end
+        end
+        return string(shown, length(calls))
+    end
+    function run_end(text::String)
+        return string(5 isa get_open(text))
+    end
+    """
+
+@testset "the type of `value isa T` can be a value that only the run knows" begin
+    calls = [name => "ab" for name in ("run_pairs", "run_known", "run_forms", "run_failure", "run_end")]
+    @test find_errors(ask_about(OPEN_TEST_PROGRAM)) == []
+    for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
+        @test find_differences(OPEN_TEST_PROGRAM, calls; settings...) == []
+    end
+end
+
 # Julia has an answer to each of these questions, and the language does not have it. No `catch` takes such an end.
 const TYPE_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
     function use_type(text::String)
@@ -361,6 +546,11 @@ const GOOD_BODIES = [
     "return type <: Vector" => "Bool",
     "return type <: Box{<:Integer}" => "Bool",
     "return type <: Type" => "Bool",
+    "return type <: value" => "Bool",
+    "return value <: Any" => "Bool",
+    "return value isa type" => "Bool",
+    "return label isa value" => "Bool",
+    "return value isa typeof(label)" => "Bool",
     "return type <: Item && !(other <: Item) || Box <: type" => "Bool",
     "return isabstracttype(Item)" => "Bool",
     "return isconcretetype(type)" => "Bool",
@@ -388,7 +578,9 @@ const WRONG_BODIES = [
     "return nameof(Type)" => ["the type Type as a value" * Compiler.NOT_CHECKED_YET],
     "return supertype(DataType)" => ["`supertype` takes no DataType, because the type above it in Julia is `Type`, which is no value in the language"],
     "return label <: Item" => ["`<:` needs a type, label gives Label"],
-    "return type <: value" => ["`<:` needs a type, value gives Any; test it with `isa Type` first"],
+    "return value isa label" => ["`isa` needs a type, label gives Label"],
+    "return value isa label.size" => ["`isa` needs a type, the value gives Int"],
+    "return value isa width(label)" => ["`isa` needs a type, width(Label) gives Int"],
     "return type <: 5" => ["`<:` needs a type, the value gives Int"],
     "try\nwidth(label)\ncatch\nreturn nameof(typeof(catch_backtrace()))\nend\nreturn :a" => ["`nameof` takes no type of a `catch_backtrace()`, because it is another one in Julia"],
     "return isabstracttype(5)" => ["`isabstracttype` needs a type, the value gives Int"],
@@ -426,16 +618,21 @@ const OPEN_BODIES = [
     "return nameof(f)" => "nameof",
     "return supertype(type)" => "supertype",
     "return type <: other" => "<:",
+    "return value <: Any" => "<:",
+    "return value isa type" => "isa",
     "return Label <: type" => "<:",
     "return isabstracttype(type)" => "isabstracttype",
     "return isconcretetype(typeof(value))" => "isconcretetype",
     "return isstructtype(type)" => "isstructtype",
     "return ismutabletype(type)" => "ismutabletype",
     "return isbitstype(type)" => "isbitstype",
-    "return subtypes(type)" => "subtypes"]
+    "return subtypes(type)" => "subtypes",
+    "return value isa Tuple{Vararg{Int}}" => "isa",
+    "return value isa Union{Nothing,Tuple{Int,Vararg}}" => "isa"]
 const EXACT_BODIES = [
     "return nameof(Label)", "return nameof(width)", "return nameof(typeof(label))", "return supertype(Label)", "return Label <: Item", "return type <: Any", "return isabstracttype(Item)",
-    "return isconcretetype(typeof(label))", "return isstructtype(Label)", "return ismutabletype(Sheet)", "return isbitstype(Label)", "return subtypes(Item)", "return list_argument_types(width, 1)"]
+    "return isconcretetype(typeof(label))", "return isstructtype(Label)", "return ismutabletype(Sheet)", "return isbitstype(Label)", "return subtypes(Item)", "return list_argument_types(width, 1)",
+    "return value isa Tuple", "return value isa Tuple{Int,Label}", "return label isa Tuple{Vararg{Int}}"]
 
 "The use that breaks the fact in the function with a body, or an empty text, and whether the machine code agrees with it."
 function find_open_use(body::String)
@@ -601,7 +798,7 @@ const TYPE_LIST_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
 
 @testset "a list of types ends the run when it needs what the language does not have" begin
     describe_family(name) = "$name has the type `UnionAll`, so an array of the type `Vector{DataType}` can not hold it"
-    ends = ["union" => "Union{Label, Sheet} is no value in the language, so no array can hold it", "open type" => describe_family("Box"),
+    ends = ["union" => "Union{Label, Sheet} has the type `Union`, so an array of the type `Vector{DataType}` can not hold it", "open type" => describe_family("Box"),
             "type parameter" => "a method has a type with a type parameter at this place, which is no value in the language",
             "names" => describe_family("NamedTuple"),
             "struct" => "$(NEEDS_ABSTRACT_TYPE)Label is no abstract type; test it with `isabstracttype` first",

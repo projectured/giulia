@@ -341,12 +341,6 @@ function put_slot_name!(program::Program, slot::Int, tree::Node)
     if gives_name(names, tree.children[3], argument.name)
         return false
     end
-    result = tree.children[2]
-    if result.kind == NODE_NAME && result.name == NAME_ANY
-        # The results for all names need the written type `Any`. The code for one name has the type of its own results.
-        result.kind = NODE_NONE
-        result.name = 0
-    end
     object = arguments[1].name
     if gives_name(names, tree.children[3], object)
         object = 0                           # the name of the object can mean another value, of another struct, so no use has the number of the field
@@ -1321,6 +1315,7 @@ end
 # Whether the method with a signature surely does not win in Julia against the one with the signature `other`. Julia has an order also for some types where none is below the
 # other, such as `Union{Int,Nothing}` beside `Integer`. A place decides in two cases. The type of the method is above that of the other one, and none of them names a type
 # parameter. Or Julia compares the two types only by their names and by the types above them, and that of the method is not below the other one.
+# When the other one names a type parameter, only its name counts: `Score <: AbstractVector{Int}` can win against `AbstractVector{T}`.
 #
 # A part that repeats has the type of a value at each place. Two methods with such a part can have different types there: `f(::Int, ::String...)` wins against
 # `f(::Any, ::Int...)`, because the place before decides. So the last place decides only in the first case.
@@ -1348,7 +1343,11 @@ function loses_surely(program::Program, signature::MethodSignature, other::Metho
         has_names = index != repeated && (is_single_name(program, type, signature) || is_single_name(program, other_type, other)) && has_one_name(program, type, signature) &&
                     has_one_name(program, other_type, other)
         is_closed = !uses_own_parameter(program, type, signature) && !uses_own_parameter(program, other_type, other)
-        if (has_names || is_closed && is_subtype(program, other_type, type)) && !is_subtype(program, type, other_type)
+        above = other_type
+        if has_names && uses_own_parameter(program, other_type, other)
+            above = get_type_name(program.names, other_type)
+        end
+        if (has_names || is_closed && is_subtype(program, other_type, type)) && !is_subtype(program, type, above)
             return true
         end
     end

@@ -2,7 +2,7 @@
 #
 # A type parameter is a part of its definition, as an argument is, and no thing. In a type it stands under its own name, such as `T` in `Vector{T}`.
 
-const VALUES_ARE = "`Val` takes a symbol, a whole number, `true`, `false` or a type parameter in its braces, as in `Val{:dark}`; no other type takes a value there"
+const VALUES_ARE = "`Val` takes a symbol, a whole number, `true`, `false` or a type parameter in its braces, as in `Val{:dark}`, and `AbstractArray{T,1}` the number of its dimensions; no other type takes a value there"
 const WHOLE_TYPE_ONLY = "write each type in the braces here, and not a limit such as `<:Item`"
 
 # Check the type parameters of a definition, and let the types of the definition see them. A limit sees the type parameters before it. A wrong type
@@ -93,7 +93,9 @@ function read_braces_type!(reading::Reading, node::Node)::Int
         return 0
     end
     text = get_text(names, family)
-    if length(parts) == 0 || is_family_name(family) && length(parts) != 1 || family == NAME_UNION || family == NAME_PTR
+    if family == NAME_ABSTRACT_ARRAY && (length(parts) == 1 || length(parts) == 2)
+        return read_abstract_array_type!(reading, parts)
+    elseif length(parts) == 0 || is_family_name(family) && length(parts) != 1 || family == NAME_UNION || family == NAME_PTR
         add_code_error!(reading, node, TYPES_ARE)
         return 0
     elseif !is_family_name(family) && is_language_name(family)
@@ -102,6 +104,23 @@ function read_braces_type!(reading::Reading, node::Node)::Int
     end
     check_name!(reading, family, node.line)
     return make_braces_type(names, family, read_type_parts!(reading, node))
+end
+
+const DIMENSIONS_ARE = "the number of the dimensions of an array is a whole number in the text, as in `AbstractArray{Int,1}`, which is `AbstractVector{Int}`; `AbstractArray{Int}` has each number of dimensions"
+
+# The type `AbstractArray{Int}` or `AbstractArray{Int,2}`, from what stands in its braces.
+function read_abstract_array_type!(reading::Reading, nodes::Vector{Node})
+    names = reading.names
+    parts = [read_type_part!(reading, nodes[1], false)]
+    if length(nodes) == 2
+        dimensions = nodes[2]
+        if dimensions.kind == NODE_INTEGER && dimensions.name >= 0 && dimensions.name < PART_VALUE_NUMBER_LIMIT
+            push!(parts, get_number!(names, make_number_text(dimensions.name)))
+        elseif !is_limit_node(dimensions) || dimensions.children[1].kind != NODE_NAME || dimensions.children[1].name != NAME_ANY
+            add_code_error!(reading, dimensions, DIMENSIONS_ARE)
+        end
+    end
+    return make_braces_type(names, NAME_ABSTRACT_ARRAY, parts)
 end
 
 # The parts in the braces of a type.
@@ -171,7 +190,7 @@ function check_made_type!(reader::PathReader, type::Node)
         return
     elseif type.name == NAME_NAMED_TUPLE
         add_code_error!(reading, type, NAMED_TUPLES_ARE)
-    elseif type.name == NAME_NEW || type.name > NAME_PTR && type.name <= NAME_TYPE_TYPE
+    elseif type.name == NAME_NEW || type.name == NAME_UNION || type.name > NAME_PTR && type.name <= NAME_TYPE_TYPE
         add_code_error!(reading, type, NOT_IN_LANGUAGE)
     end
     check_inner_type!(reader, type)

@@ -61,6 +61,9 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
     if asks_value_fields(node.name)
         user = combine_texts(["`", get_text(names, node.name), "`"])
         is_good = get_checked_type(checker, node.children[1], check_known_type!(checker, node.children[1], user)) != 0
+        if is_good && lists_properties(node.name) && (length(node.children) > get_argument_count(node.name) || asks_own_properties(checker, node.name, node.children[1].type))
+            return find_property_list_type!(checker, node)
+        end
     else
         is_good = check_asked_type!(checker, node)
     end
@@ -228,13 +231,10 @@ function check_asked_name!(checker::FunctionChecker, node::Node, type::Int, is_k
         end
         if place < 0
             return false
-        elseif place != 0 && node.name == NAME_FIELDTYPE && is_union_type(names, layout.field_types[place])
-            add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type ",
-                get_text(names, layout.field_types[place]), ", and a union is no value in the language"]))
-            return false
-        elseif place != 0 && node.name == NAME_FIELDTYPE && layout.field_types[place] == NAME_TYPE_TYPE
-            add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type Type, ",
-                "and the type Type as a value", NOT_CHECKED_YET]))
+        elseif place != 0 && node.name == NAME_FIELDTYPE && stands_only_in_text(program, layout.field_types[place])
+            field_type = get_text(names, layout.field_types[place])
+            add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type ", field_type,
+                ", and the type ", field_type, " as a value", NOT_CHECKED_YET]))
             return false
         end
     end
@@ -311,11 +311,13 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
             type = 0
         elseif node.name == NAME_GETPROPERTY && has_own_property(checker, node.name, type)
             return find_property_type!(checker, node, type, 0)
+        elseif node.name == NAME_GETPROPERTY && selects_property(checker, node.name, type)
+            return find_open_property_type!(checker, node, type, 0)
         end
         return find_symbol_field_type!(checker, node, type)
     end
     name_type = find_value_type!(checker, node.children[2])
-    if name_type == NAME_INT && node.name == NAME_GETFIELD
+    if node.name == NAME_GETFIELD && (name_type == NAME_INT || name_type != 0 && is_open_field_name(program, name_type))
         if type == 0 || !holds_tuples(names, type) && !check_field_owner!(checker, node, type)
             return 0
         end
@@ -324,6 +326,8 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
         return 0
     elseif node.name == NAME_GETPROPERTY && has_own_property(checker, node.name, type)
         return find_named_property_type!(checker, node, type, 0)
+    elseif node.name == NAME_GETPROPERTY && selects_property(checker, node.name, type)
+        return find_open_property_type!(checker, node, type, 0)
     elseif is_named_tuple_type(names, type)
         return find_named_part_type!(checker, node, type)
     end
@@ -343,6 +347,19 @@ function find_named_part_type!(checker::FunctionChecker, node::Node, type::Int)
         return 0
     end
     return find_chosen_type(checker, parts)
+end
+
+# Whether a value of an open type can be a symbol or an `Int`, so that only the run knows whether `getfield` finds the field by its name or by its number.
+function is_open_field_name(program::Program, type::Int)
+    if !is_open_type(program, type)
+        return false
+    end
+    for member in get_member_types(program.names, type)
+        if is_subtype(program, NAME_SYMBOL, member) || is_subtype(program, NAME_INT, member)
+            return true
+        end
+    end
+    return false
 end
 
 # The type of a field of a struct whose name is a value: the one of the types of its fields that has the values of all others, or `Any`.
@@ -385,11 +402,14 @@ function find_setfield_type!(checker::FunctionChecker, node::Node)
         is_good = false
     end
     field_type = 0
-    if is_good && node.name == NAME_SETPROPERTY && has_own_property(checker, node.name, type) && takes_new_value(checker, type, found)
-        if name.kind == NODE_FIELD_NAME
-            return find_property_type!(checker, node, type, found)
-        elseif name_type == 0 || !check_name_value!(checker, node, name_type)
+    is_selected = is_good && node.name == NAME_SETPROPERTY && selects_property(checker, node.name, type)
+    if is_selected || is_good && node.name == NAME_SETPROPERTY && has_own_property(checker, node.name, type) && takes_new_value(checker, type, found)
+        if name.kind != NODE_FIELD_NAME && (name_type == 0 || !check_name_value!(checker, node, name_type))
             return 0
+        elseif is_selected
+            return find_open_property_type!(checker, node, type, found)
+        elseif name.kind == NODE_FIELD_NAME
+            return find_property_type!(checker, node, type, found)
         end
         return find_named_property_type!(checker, node, type, found)
     end
@@ -489,7 +509,6 @@ end
 # How the run process gives the field of `getfield` or of `getproperty`. `runtime/Machine.c` has the same numbers.
 const CALLED_FIELD_VALUE = 0                 # as a value of an open type
 const CALLED_FIELD_ADDRESS = 1
-const CALLED_PROPERTY = 2                    # added for a `getproperty`, which ends the run for a struct with an own method
 
 # `getfield(value, name)`, and `getproperty(value, name)` with a name that is a value. A symbol in the text reads the field of a known struct, or the part of a tuple. For
 # each other name, the run process finds the field or the part.
@@ -500,6 +519,8 @@ function write_getfield!(writer::LlvmWriter, node::Node)
         return write_indexed_part!(writer, get_field_use(program.names, node))
     elseif finds_by_number(node) && !has_field_symbol(node)
         return write_read_at!(writer, node)
+    elseif has_open_field_name(program, node)
+        return write_open_getfield!(writer, node)
     end
     use = make_field_use(node)
     if use.name != 0 && (type == NAME_NAMED_TUPLE || find_field_struct(program, type) != 0)
@@ -520,9 +541,6 @@ function write_getfield!(writer::LlvmWriter, node::Node)
     if is_exact
         form = CALLED_FIELD_ADDRESS
     end
-    if node.name == NAME_GETPROPERTY
-        form = form + CALLED_PROPERTY
-    end
     field = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_TAKE_CALLED_FIELD), "(ptr %table, i64 ", name.slot, ", ptr ", object, ", i64 ", name.symbol, ", i64 ",
         make_number_text(form), ")"])
     if is_exact
@@ -530,6 +548,51 @@ function write_getfield!(writer::LlvmWriter, node::Node)
         return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", field])
     end
     return write_converted!(writer, field, NAME_ANY, node.type)
+end
+
+# Whether a checked call is a `getfield` with a name of an open type.
+function has_open_field_name(program::Program, node::Node)
+    name = node.children[2]
+    return node.name == NAME_GETFIELD && name.kind != NODE_FIELD_NAME && name.type != 0 && is_open_field_name(program, name.type)
+end
+
+# `getfield(value, name)` with a name of an open type. A symbol names the field, and an `Int` is its number. Each other value throws a `TypeError`, as in Julia.
+function write_open_getfield!(writer::LlvmWriter, node::Node)
+    names = writer.checker.program.names
+    type = node.children[1].type
+    value = write_value!(writer, node.children[1])
+    name = write_converted!(writer, write_value!(writer, node.children[2]), node.children[2].type, NAME_ANY)
+    note_node!(writer, node)
+    write_type_error_test!(writer, GETFIELD_WORD, name, NAME_ANY, make_union_type(names, [NAME_INT, NAME_SYMBOL]))
+    write_read_touch!(writer, make_field_use(node), value)
+    object = write_converted!(writer, value, type, NAME_ANY)
+    label = make_label_number!(writer)
+    is_symbol = write_type_test!(writer, name, NAME_SYMBOL)
+    add_line!(writer, ["br i1 ", is_symbol, ", label %named", label, ", label %numbered", label])
+    add_label!(writer, "named", label)
+    named = write_symbol_field!(writer, node, object, write_converted!(writer, name, NAME_ANY, NAME_SYMBOL))
+    named_label = writer.label
+    add_line!(writer, ["br label %field", label])
+    add_label!(writer, "numbered", label)
+    numbered = write_field_at!(writer, node, object, write_converted!(writer, name, NAME_ANY, NAME_INT), FIELD_USE_VALUE)
+    numbered_label = writer.label
+    add_line!(writer, ["br label %field", label])
+    add_label!(writer, "field", label)
+    field = add_value!(writer, ["phi ptr [ ", named, ", %", named_label, " ], [ ", numbered, ", %", numbered_label, " ]"])
+    return write_converted!(writer, field, NAME_ANY, node.type)
+end
+
+# The field of an object that a symbol names, as a value of an open type.
+function write_symbol_field!(writer::LlvmWriter, node::Node, object::String, symbol::String)
+    names = writer.checker.program.names
+    type = node.children[1].type
+    note_node!(writer, node)
+    if is_named_tuple_type(names, type) || type == NAME_NAMED_TUPLE
+        return write_named_part!(writer, object, symbol)
+    end
+    slot = add_slot!(writer.checker, get_number!(names, VALUE_FIELD_SLOT))
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_TAKE_CALLED_FIELD), "(ptr %table, i64 \$", make_number_text(slot), ", ptr ", object, ", i64 ", symbol,
+        ", i64 ", make_number_text(CALLED_FIELD_VALUE), ")"])
 end
 
 # `setfield!(value, name, new_value)`. As in Julia, the three values come first, then the search for the field, and then the test of the type.
@@ -609,6 +672,7 @@ function write_setproperty!(writer::LlvmWriter, node::Node)
 end
 
 # The first field of the `TypeError` that Julia throws there.
+const GETFIELD_WORD = "getfield"
 const SETFIELD_WORD = "setfield!"
 
 # `fieldnames(T)` and `propertynames(x)`. The run process gives a tuple with the names of now.
@@ -741,7 +805,7 @@ end
 
 # A loop over the names of `fieldnames(T)` or of `propertynames(x)` for a type that only the run knows. The symbols follow the types of the parts of the open tuple.
 function write_names_loop!(writer::LlvmWriter, node::Node)
-    tuple = write_value!(writer, node.children[1])
+    tuple = write_value!(writer, get_walk(node))
     count = add_value!(writer, ["load i64, ptr ", tuple])
     size = add_value!(writer, ["mul i64 ", count, ", 4"])
     place = add_value!(writer, ["and i64 ", add_value!(writer, ["add i64 ", size, ", 15"]), ", -8"])
@@ -756,7 +820,7 @@ function write_names_loop!(writer::LlvmWriter, node::Node)
     add_line!(writer, ["br i1 ", has_pass, ", label %body", number, ", label %end", number])
     add_label!(writer, "body", number)
     symbol = add_value!(writer, ["load i64, ptr ", add_value!(writer, ["getelementptr i64, ptr ", symbols, ", i64 ", index])])
-    write_loop_variable!(writer, node, symbol, NAME_SYMBOL)
+    write_loop_variable!(writer, node, symbol, NAME_SYMBOL, combine_texts(["end", number]))
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
     passed = add_value!(writer, ["load i64, ptr ", counter])
@@ -765,7 +829,7 @@ function write_names_loop!(writer::LlvmWriter, node::Node)
     add_label!(writer, "end", number)
 end
 
-# Whether the values of a loop are the names of the fields of a type that only the run knows.
+# Whether the values of a loop are the names of the fields of a type that only the run knows. An own method of `propertynames` can give another value than a tuple.
 function lists_open_names(values::Node)
-    return values.kind == NODE_CALL && (values.name == NAME_FIELDNAMES || values.name == NAME_PROPERTYNAMES) && values.type == NAME_ANY
+    return values.kind == NODE_CALL && (values.name == NAME_FIELDNAMES || values.name == NAME_PROPERTYNAMES) && values.type == NAME_ANY && !calls_method(values)
 end

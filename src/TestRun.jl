@@ -217,7 +217,8 @@ function list_shown_names(slot::String)
 end
 
 "Whether the row of a slot in the record of a test stands for the name of this slot in a text of the run."
-is_shown_slot(slot::String) = !startswith(slot, Compiler.SELECT_SLOT_START) && !startswith(slot, Compiler.HAS_SLOT_START) && !startswith(slot, Compiler.FIELD_SLOT_START)
+is_shown_slot(slot::String) = !startswith(slot, Compiler.SELECT_SLOT_START) && !startswith(slot, Compiler.HAS_SLOT_START) && !startswith(slot, Compiler.FIELD_SLOT_START) &&
+                              !startswith(slot, Compiler.PROPERTIES_SLOT_START)
 
 "The names of the types and of the fields for a run process that runs code of a checked program, each with its number in the request."
 function find_run_names(checked::CheckedProgram, slot_numbers::Dict{String,Int})

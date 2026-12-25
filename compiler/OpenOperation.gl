@@ -17,38 +17,42 @@ const OPERATION_OR = 8
 const OPERATION_XOR = 9
 const OPERATION_SHIFT_LEFT = 10
 const OPERATION_SHIFT_RIGHT = 11
-const OPERATION_QUOTIENT = 12
-const OPERATION_REST = 13
-const OPERATION_NEGATE = 14
-const OPERATION_NOT = 15
-const OPERATION_SQRT = 16
-const OPERATION_ROUND = 17
-const OPERATION_ROUND_TO = 18                 # `round(Int, x)`
-const OPERATION_CHANGE = 19                   # `Int(x)`
-const OPERATION_LENGTH = 20
-const OPERATION_COPY = 21
-const OPERATION_POP = 22
-const OPERATION_POP_FIRST = 23
-const OPERATION_BYTE = 24
-const OPERATION_BYTE_COUNT = 25
-const OPERATION_READ = 26
-const OPERATION_WRITE = 27
-const OPERATION_PUSH = 28
-const OPERATION_COMPOSE = 29                  # `f ∘ g` and `x |> f` need a method of the program, so the run process only refuses them
-const OPERATION_PIPE = 30
-const OPERATION_OTHER_COUNT = 31              # a call that Julia has and the language does not: `items[1, 1]` with its count of values, or `f ∘ g`
-const OPERATION_EQUAL = 32
-const OPERATION_NOT_EQUAL = 33
-const OPERATION_LESS = 34
-const OPERATION_LESS_EQUAL = 35
-const OPERATION_GREATER = 36
-const OPERATION_GREATER_EQUAL = 37
-const OPERATION_IS_LESS = 38
-const OPERATION_IS_EQUAL = 39                 # `isequal`
-const OPERATION_HASH = 40                     # compares nothing, but `test_operation` says who computes it, as for a comparison
-const OPERATION_LAST_INDEX = 41               # `end` in an index, which is no call, so no method of the program takes its value
-const OPERATION_IN = 42                       # `item in items` needs a method of the program, as `f ∘ g`
-const OPERATION_PAIR = 43                     # so does `a => b`
+const OPERATION_SIGNED_SHIFT = 12             # `a >> b`
+const OPERATION_QUOTIENT = 13
+const OPERATION_REST = 14
+const OPERATION_NEGATE = 15
+const OPERATION_NOT = 16
+const OPERATION_SQRT = 17
+const OPERATION_ROUND = 18
+const OPERATION_ROUND_TO = 19                 # `round(Int, x)`
+const OPERATION_CHANGE = 20                   # `Int(x)`
+const OPERATION_LENGTH = 21
+const OPERATION_COPY = 22
+const OPERATION_POP = 23
+const OPERATION_POP_FIRST = 24
+const OPERATION_BYTE = 25
+const OPERATION_BYTE_COUNT = 26
+const OPERATION_READ = 27
+const OPERATION_WRITE = 28
+const OPERATION_PUSH = 29
+const OPERATION_COMPOSE = 30                  # `f ∘ g` and `x |> f` need a method of the program, so the run process only refuses them
+const OPERATION_PIPE = 31
+const OPERATION_OTHER_COUNT = 32              # a call that Julia has and the language does not: `items[1, 1]` with its count of values, or `f ∘ g`
+const OPERATION_EQUAL = 33
+const OPERATION_NOT_EQUAL = 34
+const OPERATION_LESS = 35
+const OPERATION_LESS_EQUAL = 36
+const OPERATION_GREATER = 37
+const OPERATION_GREATER_EQUAL = 38
+const OPERATION_IS_LESS = 39
+const OPERATION_IS_EQUAL = 40                 # `isequal`
+const OPERATION_HASH = 41                     # compares nothing, but `test_operation` says who computes it, as for a comparison
+const OPERATION_LAST_INDEX = 42               # `end` in an index, which is no call, so no method of the program takes its value
+const OPERATION_IN = 43                       # `item in items` needs a method of the program, as `f ∘ g`
+const OPERATION_PAIR = 44                     # so does `a => b`
+const OPERATION_ITERATE = 45                  # `iterate(items)` and `iterate(items, state)`
+const OPERATION_RANGE = 46                    # `first:last` and `eachindex(items)` as values need a method of the program, as `f ∘ g`
+const OPERATION_PLACES = 47
 # The code adds this to the number of an operation when no method of the program takes the values.
 const OPERATION_WITHOUT_METHOD = 256
 
@@ -56,6 +60,8 @@ const OPERATION_WITHOUT_METHOD = 256
 function find_open_operation(name::Int, count::Int)
     if name == NAME_SETINDEX && count == 3
         return OPERATION_WRITE
+    elseif name == NAME_ITERATE && (count == 1 || count == 2)
+        return OPERATION_ITERATE
     elseif name == NAME_GETINDEX && count != 2 || name == NAME_SETINDEX || name == NAME_PUSH && count != 2 || name == NAME_CODEUNIT && count == 1 ||
            name == NAME_XOR && count != 2 || name == NAME_SYMBOL && count != 1 ||
            count == 1 && (name == NAME_PLUS || name == NAME_TIMES || name == NAME_AMPERSAND || name == NAME_BAR) || needs_program_method(name, count)
@@ -65,12 +71,12 @@ function find_open_operation(name::Int, count::Int)
     elseif count != 2
         return 0
     end
-    names = [NAME_PLUS, NAME_MINUS, NAME_TIMES, NAME_DIVIDE, NAME_POWER, NAME_AMPERSAND, NAME_BAR, NAME_XOR, NAME_SHIFT_LEFT, NAME_SHIFT_RIGHT, NAME_DIV, NAME_REM,
-             NAME_EQUAL, NAME_NOT_EQUAL, NAME_LESS, NAME_LESS_EQUAL, NAME_GREATER, NAME_GREATER_EQUAL, NAME_ISLESS, NAME_GETINDEX, NAME_PUSH, NAME_CODEUNIT, NAME_ROUND,
+    names = [NAME_PLUS, NAME_MINUS, NAME_TIMES, NAME_DIVIDE, NAME_POWER, NAME_AMPERSAND, NAME_BAR, NAME_XOR, NAME_SHIFT_LEFT, NAME_SHIFT_RIGHT, NAME_SIGNED_SHIFT, NAME_DIV,
+             NAME_REM, NAME_EQUAL, NAME_NOT_EQUAL, NAME_LESS, NAME_LESS_EQUAL, NAME_GREATER, NAME_GREATER_EQUAL, NAME_ISLESS, NAME_GETINDEX, NAME_PUSH, NAME_CODEUNIT, NAME_ROUND,
              NAME_ISEQUAL, NAME_HASH]
     operations = [OPERATION_ADD, OPERATION_SUBTRACT, OPERATION_MULTIPLY, OPERATION_DIVIDE, OPERATION_POWER, OPERATION_AND, OPERATION_OR, OPERATION_XOR, OPERATION_SHIFT_LEFT,
-                  OPERATION_SHIFT_RIGHT, OPERATION_QUOTIENT, OPERATION_REST, OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER,
-                  OPERATION_GREATER_EQUAL, OPERATION_IS_LESS, OPERATION_READ, OPERATION_PUSH, OPERATION_BYTE, OPERATION_ROUND_TO, OPERATION_IS_EQUAL, OPERATION_HASH]
+                  OPERATION_SHIFT_RIGHT, OPERATION_SIGNED_SHIFT, OPERATION_QUOTIENT, OPERATION_REST, OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL,
+                  OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS, OPERATION_READ, OPERATION_PUSH, OPERATION_BYTE, OPERATION_ROUND_TO, OPERATION_IS_EQUAL, OPERATION_HASH]
     place = find_number_place(names, name)
     if place == 0
         return 0
@@ -120,10 +126,11 @@ function list_language_types(program::Program, type::Int)
     names = program.names
     types = Int[]
     for member in get_member_types(names, type)
-        if is_array_type(names, member)
-            push!(types, member)
+        array_type = find_array_type(names, member)
+        if array_type != 0
+            push!(types, array_type)
         elseif is_open_type(program, member)
-            for language_type in FIRST_TYPE:NAME_UNION_ALL
+            for language_type in FIRST_TYPE:NAME_UNION
                 if is_subtype(program, language_type, member) && !has_number(types, language_type)
                     push!(types, language_type)
                 end
@@ -169,11 +176,11 @@ function can_have_methods(program::Program, types::Vector{Int})
     return false
 end
 
-# Whether a method of the program can take the values of a call of a function of the language. The language gives `==(x)`, `isequal(x)`, `f ∘ g`,
-# `x |> f`, `item in items` and `a => b` no meaning, so there a method can take a value of each type.
+# Whether a method of the program can take the values of a call of a function of the language. The language gives the calls of `needs_program_method` no meaning, so there a
+# method can take a value of each type.
 function can_select_method(program::Program, call::Int)
     types = get_selecting_types(program.names, call)
-    return can_have_methods(program, types) || needs_program_method(find_function_name(program, call), length(types))
+    return can_have_methods(program, types) || needs_method_for(program.names, find_function_name(program, call), types)
 end
 
 # The type of the result of an operation of the language on one value of an exact type, or 0 when it has none. `name` is the function.
@@ -185,7 +192,7 @@ function find_single_result(names::TextTable, name::Int, operation::Int, type::I
             return name
         end
         return 0
-    elseif operation == OPERATION_LENGTH && (is_array_type(names, type) || is_tuple_type(names, type)) || operation == OPERATION_BYTE_COUNT && type == NAME_STRING
+    elseif operation == OPERATION_BYTE_COUNT && type == NAME_STRING
         return NAME_INT
     elseif operation == OPERATION_COPY && is_array_type(names, type) || operation == OPERATION_NOT && type == NAME_BOOL
         return type
@@ -290,7 +297,9 @@ function find_open_result(program::Program, call::Int)
     elseif operation == OPERATION_WRITE || operation == OPERATION_PUSH
         return choose_type(can_be_array(names, types[1]), NAME_NOTHING)
     elseif operation == OPERATION_LENGTH
-        return choose_type(can_be_collection(names, types[1]), NAME_INT)
+        return choose_type(can_be_collection(names, types[1]) || has_number(list_language_types(program, types[1]), NAME_STRING), NAME_INT)
+    elseif operation == OPERATION_ITERATE
+        return find_iterate_result(program, types[1])
     elseif (operation == OPERATION_READ || operation == OPERATION_COPY || operation == OPERATION_POP || operation == OPERATION_POP_FIRST) && is_unknown_collection(names, types[1])
         return NAME_ANY
     end
@@ -308,6 +317,40 @@ function find_open_result(program::Program, call::Int)
             if joined != NAME_ANY
                 joined = join_results(program, joined, find_pair_result(names, operation, first, second))
             end
+        end
+    end
+    return joined
+end
+
+# The type of `iterate(items)` for the values of a type that the language takes: `nothing`, or a tuple with an element and the state for the next call. The state is the index of the next
+# element. A number is its own element, and the state behind it is `nothing`. For a character, the state is `true`.
+function find_iterate_result(program::Program, type::Int)
+    names = program.names
+    joined = 0
+    for member in get_member_types(names, type)
+        element = 0
+        state = NAME_INT
+        array_type = find_array_type(names, member)
+        if array_type != 0
+            element = find_item_type(names, array_type)
+        elseif holds_tuples(names, member)
+            if length(list_tuple_types(names, member)) > 0
+                element = find_common_type(list_tuple_types(names, member))
+            end
+        elseif member == NAME_ANY
+            element = NAME_ANY
+            state = NAME_ANY
+        elseif member == NAME_STRING || member == NAME_ABSTRACT_STRING
+            element = NAME_CHAR
+        elseif member == NAME_CHAR || member == NAME_ABSTRACT_CHAR
+            element = member
+            state = NAME_BOOL
+        elseif is_subtype(program, member, NAME_NUMBER)
+            element = member
+            state = NAME_NOTHING_TYPE
+        end
+        if element != 0
+            joined = join_results(program, joined, make_union_type(names, [make_tuple_type(names, [element, state]), NAME_NOTHING_TYPE]))
         end
     end
     return joined
@@ -332,7 +375,7 @@ end
 
 function can_be_array(names::TextTable, type::Int)
     for member in get_member_types(names, type)
-        if member == NAME_ANY || is_array_type(names, member)
+        if member == NAME_ANY || find_array_type(names, member) != 0
             return true
         end
     end
@@ -408,18 +451,22 @@ function find_ambiguous_method(program::Program, call::Int)
 end
 
 # Whether Julia finds a method ambiguous with its own method for each array, in a call that can give it an array: the method takes an array because it takes each
-# value there, or the index can be a whole number and the method takes other indexes too. A union with an array type is narrower than the method of Julia.
+# value there, or the index can be a whole number and the method takes other indexes too. A union with an array type is narrower than the method of Julia. The `iterate` of Julia for an
+# array takes each state, so only a method for a state of the program is not one that the language hides.
 function is_ambiguous_for_array(program::Program, call::Int, method::Int)
     names = program.names
     name = find_function_name(program, call)
     given = get_slot_types(names, call)
-    if name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_PUSH || !can_be_array(names, given[1])
+    if name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_PUSH && name != NAME_ITERATE || !can_be_array(names, given[1])
         return false
     end
     types = find_limit_types(program, method)
+    if name == NAME_ITERATE
+        return length(types) == 2 && is_own_type(names, types[2]) && can_be_array(names, types[1]) && !has_array_member(names, types[1])
+    end
     if !can_be_array(names, types[1])
         return false
-    elseif name == NAME_PUSH || !has_array_member(names, types[1])
+    elseif name == NAME_PUSH || !has_array_member(names, types[1]) && !has_abstract_array(names, types[1])
         return !has_array_member(names, types[1])
     end
     place = length(types)
@@ -430,6 +477,15 @@ end
 function has_array_member(names::TextTable, type::Int)
     for member in get_member_types(names, type)
         if is_array_type(names, member)
+            return true
+        end
+    end
+    return false
+end
+
+function has_abstract_array(names::TextTable, type::Int)
+    for member in get_member_types(names, type)
+        if is_abstract_array_type(names, member)
             return true
         end
     end
@@ -544,7 +600,7 @@ end
 
 function can_be_collection(names::TextTable, type::Int)
     for member in get_member_types(names, type)
-        if member == NAME_ANY || member == NAME_NAMED_TUPLE || is_array_type(names, member) || holds_tuples(names, member)
+        if member == NAME_ANY || member == NAME_NAMED_TUPLE || find_array_type(names, member) != 0 || holds_tuples(names, member)
             return true
         end
     end
@@ -597,7 +653,8 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------------- the code
 
-# The constant of a function with the numbers of the types that the run process needs, in the order of `enum LanguageType` of `runtime/OpenOperation.h`.
+# The constant of a function with the numbers of the types that the run process needs, in the order of `enum LanguageType` of `runtime/OpenOperation.h`. Only the code of `iterate` has the
+# last two, for the values that it makes.
 function write_language_types!(writer::LlvmWriter)
     if !writer.has_language_types
         writer.has_language_types = true
@@ -608,6 +665,10 @@ function write_language_types!(writer::LlvmWriter)
         for type in [NAME_NUMBER, NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_STRING, NAME_INTEGER, NAME_ABSTRACT_FLOAT]
             push!(types, type)
         end
+        if makes_steps(writer.checker)
+            push!(types, NAME_NOTHING_TYPE)
+            push!(types, NAME_TUPLE)
+        end
         numbers = String[]
         for type in types
             push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
@@ -616,6 +677,12 @@ function write_language_types!(writer::LlvmWriter)
             "], align 8\n"]))
     end
     return "@o\$0"
+end
+
+# Whether the code of a function is that of a call of `iterate` with a value of an open type.
+function makes_steps(checker::FunctionChecker)
+    names = checker.program.names
+    return has_slot_start(names, checker.slot, SELECT_SLOT_START) && find_call_operation(checker.program, get_inner_slot(names, checker.slot)) == OPERATION_ITERATE
 end
 
 # The place of a type in the list of `write_language_types!`, for a type as a function.
@@ -825,6 +892,16 @@ function get_whole_instruction(operation::Int)
     return "icmp slt "
 end
 
+# The slot `ended T` that the code of an open `getindex` or `setindex!` names, or 0. The `ArgumentError` of an index that is no number has the text of the index.
+function find_index_end(program::Program, call::Int)
+    name = find_function_name(program, call)
+    types = get_selecting_types(program.names, call)
+    if name == NAME_GETINDEX && length(types) == 2 || name == NAME_SETINDEX && length(types) == 3
+        return find_ended_slot(program, types[length(types)])
+    end
+    return 0
+end
+
 # The way in which the run process computes the operation. When `has_method` is true, it goes on at the label `method` for a value that can have a method of the
 # program. `start` names the way.
 function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree::Int, result::Int, number::String, start::String, has_method::Bool,
@@ -846,9 +923,9 @@ function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree
         if count == 3 && third == "null"
             third = "%a3"
         end
-        # The `ArgumentError` of an index that is no number has the text of the index.
-        if name == NAME_GETINDEX && count == 2 || name == NAME_SETINDEX && count == 3
-            add_ended_slot!(writer, get_selecting_types(writer.checker.program.names, call)[count])
+        ended = find_index_end(writer.checker.program, call)
+        if ended != 0
+            add_slot!(writer.checker, ended)
         end
         value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(operation), ", ptr %a1, ptr ", second,
             ", ptr ", third, ", ptr ", write_language_types!(writer), ")"])
@@ -916,8 +993,14 @@ function find_usual_operation(name::Int)
         return OPERATION_PIPE
     elseif name == NAME_IN
         return OPERATION_IN
+    elseif name == NAME_LASTINDEX
+        return OPERATION_LAST_INDEX
     elseif name == NAME_PAIR
         return OPERATION_PAIR
+    elseif name == NAME_COLON
+        return OPERATION_RANGE
+    elseif name == NAME_EACHINDEX
+        return OPERATION_PLACES
     end
     return find_open_operation(name, 2)
 end

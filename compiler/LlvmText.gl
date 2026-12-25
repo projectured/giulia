@@ -1934,7 +1934,7 @@ function write_exception_types!(writer::LlvmWriter, name::String, others::Vector
     for type in (NAME_EXCEPTION + 1):LAST_EXCEPTION_TYPE
         push!(numbers, get_type_number!(writer, type))
     end
-    types = [NAME_STRING, NAME_NOTHING_TYPE, NAME_DATA_TYPE, NAME_UNION_ALL, NAME_TUPLE]
+    types = [NAME_STRING, NAME_NOTHING_TYPE, NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_TUPLE]
     for type in FIRST_TYPE:LAST_NUMBER_TYPE
         push!(types, type)
     end
@@ -1990,8 +1990,15 @@ function write_loop_body!(writer::LlvmWriter, block::Node, loop_end::String, ste
     pop!(writer.loop_steps)
 end
 
-# Start the pass of a `for`: its scope makes its boxes, and the variable of the loop gets its value, which has a type of its own.
-function write_loop_variable!(writer::LlvmWriter, node::Node, value::String, type::Int)
+# Start the pass of a `for`: its scope makes its boxes, and the variable of the loop gets its value, which has a type of its own. A `zip` can end the loop here, at the label
+# `loop_end`.
+function write_loop_variable!(writer::LlvmWriter, node::Node, element::String, element_type::Int, loop_end::String)
+    value = element
+    type = element_type
+    if has_joined_values(node)
+        value = write_joined_pass!(writer, node, element, element_type, loop_end)
+        type = get_joined_pass(node).type
+    end
     write_boxes!(writer, node.number)
     write_store_variable!(writer, node.target, write_converted!(writer, value, type, writer.checker.variable_types[node.target]))
     if node.name == 0
@@ -2000,10 +2007,13 @@ function write_loop_variable!(writer::LlvmWriter, node::Node, value::String, typ
 end
 
 function write_for!(writer::LlvmWriter, node::Node)
-    values = node.children[1]
+    values = get_walk(node)
+    if has_joined_values(node)
+        write_joined_start!(writer, node)
+    end
     if has_iteration(node)
         write_iteration!(writer, node)
-    elseif is_range(values)
+    elseif is_counted(values)
         write_range_loop!(writer, node)
     elseif values.type == NAME_STRING
         write_text_loop!(writer, node)
@@ -2024,7 +2034,7 @@ end
 # With a step, the loop counts its passes from 0, and the number of a pass is the first one and the count times the step. `last` is then the count
 # before the last pass, as a number without a sign.
 function write_range_loop!(writer::LlvmWriter, node::Node)
-    values = node.children[1]
+    values = get_walk(node)
     first = "1"
     step = ""
     last = ""
@@ -2071,7 +2081,7 @@ function write_range_loop!(writer::LlvmWriter, node::Node)
         moved = add_value!(writer, ["mul i64 ", value, ", ", step])
         value = add_value!(writer, ["add i64 ", first, ", ", moved])
     end
-    write_loop_variable!(writer, node, value, NAME_INT)
+    write_loop_variable!(writer, node, value, NAME_INT, combine_texts(["end", number]))
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
     passed = add_value!(writer, ["load i64, ptr ", counter])
@@ -2090,7 +2100,7 @@ end
 # blocks of `CHECK_PASSES` passes, and the value `left` at its head counts the passes that the block has left, as in a `while` loop. It checks after
 # a block when more characters follow.
 function write_text_loop!(writer::LlvmWriter, node::Node)
-    text = write_value!(writer, node.children[1])
+    text = write_value!(writer, get_walk(node))
     number = make_label_number!(writer)
     next_left = make_value_name!(writer)
     counter = get_variable(node.target + 1)
@@ -2108,7 +2118,7 @@ function write_text_loop!(writer::LlvmWriter, node::Node)
     result = add_value!(writer, ["call {i32, i64} ", use_helper!(writer, HELPER_NEXT_CHARACTER), "(ptr ", text, ", i64 ", index, ")"])
     character = add_value!(writer, ["extractvalue {i32, i64} ", result, ", 0"])
     size = add_value!(writer, ["extractvalue {i32, i64} ", result, ", 1"])
-    write_loop_variable!(writer, node, character, NAME_CHAR)
+    write_loop_variable!(writer, node, character, NAME_CHAR, combine_texts(["end", number]))
     next = add_value!(writer, ["add i64 ", index, ", ", size])
     add_line!(writer, ["store i64 ", next, ", ptr ", counter])
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
@@ -2127,8 +2137,9 @@ end
 # The loop reads the length of the array before each pass, because the array can grow in the loop. It runs in blocks of `CHECK_PASSES` passes,
 # as a loop over numbers does.
 function write_array_loop!(writer::LlvmWriter, node::Node)
-    values = write_value!(writer, node.children[1])
-    array_type = node.children[1].type
+    walk = get_walk(node)
+    values = write_value!(writer, walk)
+    array_type = walk.type
     element_type = find_item_type(writer.checker.program.names, array_type)
     number = make_label_number!(writer)
     counter = get_variable(node.target + 1)
@@ -2148,7 +2159,7 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
     add_label!(writer, "body", number)
     element = ""
     if is_open_type(writer.checker.program, array_type)
-        note_node!(writer, node.children[1])
+        note_node!(writer, walk)
         element = write_open_element!(writer, values, index, element_type)
     else
         type = get_llvm_type!(writer.checker, element_type)
@@ -2156,11 +2167,11 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
         address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", index])
         element = add_value!(writer, ["load ", type, ", ptr ", address])
         if can_be_undefined(writer.checker, element_type)
-            note_node!(writer, node.children[1])
+            note_node!(writer, walk)
             write_defined_check!(writer, element, element_type)
         end
     end
-    write_loop_variable!(writer, node, element, element_type)
+    write_loop_variable!(writer, node, element, element_type, combine_texts(["end", number]))
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
     passed = add_value!(writer, ["load i64, ptr ", counter])
@@ -2259,6 +2270,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return element
     elseif node.kind == NODE_LAST_INDEX
         return write_last_index!(writer, node)
+    elseif node.kind == NODE_NONE
+        return write_object_of_end!(writer, node)
     elseif node.kind == NODE_ARRAY || node.kind == NODE_TYPED_ARRAY
         return write_array!(writer, node)
     elseif node.kind == NODE_LIST_ARRAY
@@ -2283,7 +2296,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_language_call!(writer, node)
     elseif is_number_type(node.name) || node.name == NAME_CHAR
         return write_conversion!(writer, node)
-    elseif is_address_type(writer.checker.program.names, node.name)
+    elseif is_address_type(writer.checker.program.names, node.name) || node.name == NAME_STRING && node.children[1].type == NAME_STRING
         return write_value!(writer, node.children[1])
     elseif node.name == NAME_TASK || node.name == NAME_CONDITION
         return write_task_call!(writer, node)
@@ -2304,6 +2317,8 @@ function write_name!(writer::LlvmWriter, node::Node)::String
     checker = writer.checker
     if node.target == 0 && is_type_of_types(node.type)
         return write_named_type!(writer, node)
+    elseif node.target == 0 && node.type == NAME_TYPE_TYPE
+        return write_open_type_value!(writer, node, write_type_value!(writer, node.name))
     elseif node.target == 0 && (node.name == NAME_INF || node.name == NAME_INF32)
         return make_float_constant_text(9218868437227405312)
     elseif node.target == 0 && (node.name == NAME_NAN || node.name == NAME_NAN32)
@@ -2536,6 +2551,11 @@ end
 # `end` in an index of an array, of a text, or of a value of an open type, whose last index the run process finds.
 function write_last_index!(writer::LlvmWriter, node::Node)::String
     object = node.children[1]
+    if object.kind == NODE_CALL && length(object.children) == 1 && is_open_type(writer.checker.program, object.children[1].type)
+        return write_open_last_index!(writer, node)
+    elseif object.kind == NODE_CALL
+        return write_value!(writer, object)  # the call of `lastindex`
+    end
     value = write_object_of_end!(writer, object)
     if object.type == NAME_STRING
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_FIND_LAST_CHARACTER), "(ptr ", value, ")"])
@@ -2544,11 +2564,40 @@ function write_last_index!(writer::LlvmWriter, node::Node)::String
     elseif is_vector_type(writer.checker.program.names, object.type)
         return write_length!(writer, value)
     end
+    return write_computed_last_index!(writer, node, write_converted!(writer, value, object.type, NAME_ANY))
+end
+
+# The last index that the run process finds for a value of an open type.
+function write_computed_last_index!(writer::LlvmWriter, node::Node, opened::String)
     note_node!(writer, node)
-    opened = write_converted!(writer, value, object.type, NAME_ANY)
     index = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(OPERATION_LAST_INDEX + OPERATION_WITHOUT_METHOD),
         ", ptr ", opened, ", ptr null, ptr null, ptr ", write_language_types!(writer), ")"])
     return write_unbox!(writer, index, NAME_INT)
+end
+
+# `end` in an index of a value of an open type, when a method of `lastindex` can take the value. The run process says whether the value has a last index in the language. Each other value
+# goes to the call.
+function write_open_last_index!(writer::LlvmWriter, node::Node)::String
+    call = node.children[1]
+    object = call.children[1]
+    opened = write_converted!(writer, write_object_of_end!(writer, object), object.type, NAME_ANY)
+    number = make_label_number!(writer)
+    answer = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_TEST_OPERATION), "(ptr %table, i64 ", make_number_text(OPERATION_LAST_INDEX), ", ptr ", opened, ", ptr ", opened, ", ptr ",
+        write_language_types!(writer), ")"])
+    is_computed = add_value!(writer, ["icmp ne i64 ", answer, ", 0"])
+    add_line!(writer, ["br i1 ", is_computed, ", label %computed", number, ", label %called", number])
+    add_label!(writer, "computed", number)
+    computed = write_converted!(writer, write_computed_last_index!(writer, node, opened), NAME_INT, node.type)
+    add_line!(writer, ["br label %computed_end", number])
+    add_label!(writer, "computed_end", number)
+    add_line!(writer, ["br label %last", number])
+    add_label!(writer, "called", number)
+    called = write_converted!(writer, write_value!(writer, call), call.type, node.type)
+    add_line!(writer, ["br label %called_end", number])
+    add_label!(writer, "called_end", number)
+    add_line!(writer, ["br label %last", number])
+    add_label!(writer, "last", number)
+    return add_value!(writer, ["phi ", get_value_type(writer, node), " [ ", computed, ", %computed_end", number, " ], [ ", called, ", %called_end", number, " ]"])
 end
 
 # Write the check that an element of an array has a value (`can_be_undefined`).
@@ -2689,7 +2738,8 @@ function write_call_of!(writer::LlvmWriter, node::Node, arguments::Vector{String
     end
     append_text!(call, ")")
     note_node!(writer, node)
-    if !is_language_operation(writer.checker.program, writer.checker.called_slots[node.target])
+    # The use of a property that selects its method in the run has its check in `write_property_method!`.
+    if !selects_in_run(writer.checker, node) && !is_language_operation(writer.checker.program, writer.checker.called_slots[node.target])
         write_given_check!(writer, get_called_types(writer.checker, writer.checker.called_slots[node.target]), arguments)
     end
     pass_types!(writer, writer.checker.called_slots[node.target])
@@ -2802,10 +2852,10 @@ function write_typed_value!(writer::LlvmWriter, node::Node)
     type = node.children[1].type
     test = node.children[2].name
     value = write_value!(writer, node.children[1])
-    if node.name == 1
+    if node.name == CHANGED_VALUE
         note_node!(writer, node)
         return write_run_conversion!(writer, value, node)
-    elseif !is_subtype(writer.checker.program, type, test)
+    elseif node.name != PLACED_VALUE && !is_subtype(writer.checker.program, type, test)
         note_node!(writer, node)
         write_type_check!(writer, value, type, test)
     end

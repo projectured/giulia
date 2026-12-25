@@ -44,6 +44,7 @@ compiler/OpenOperation.gl
 compiler/FieldName.gl
 compiler/FieldNumber.gl
 compiler/OwnProperty.gl
+compiler/OpenProperty.gl
 compiler/TypeQuestion.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
@@ -58,6 +59,7 @@ compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
 compiler/Iteration.gl
+compiler/JoinedLoop.gl
 compiler/Task.gl
 compiler/Random.gl
 compiler/File.gl

@@ -17,6 +17,7 @@ digraph plan_map_live_program {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  L3 [label="Update 3 · the list\n(done on a branch)", group=L];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
@@ -27,7 +28,6 @@ digraph plan_map_live_program {
   E5 [label="E5 · threads,\nno shared state", group=E];
   E6 [label="E6 · instances\nwith tasks", group=E];
   L2 [label="Update 2 · a program that\na person starts", group=L];
-  L3 [label="Update 3 · the list", group=L];
   L4 [label="Update 4 · the pass", group=L];
   L5 [label="Update 5 · the expressions", group=L];
   L6 [label="Update 6 · tasks and C", group=L];
@@ -48,7 +48,7 @@ digraph plan_map_live_program {
   P6 [label="Port 6 · the switch"];
 
   // a step -> a step that needs it
-  E1 -> E2 -> E3 -> E4 -> E5 -> E6;
+  E1 -> E2 -> E3 -> E4 -> E6 -> E5;
   L1 -> L2 -> L3 -> L4 -> L5 -> L6 -> L7;
   V1 -> V2 -> V3 -> V4 -> V5 -> V6 -> S6;
   E6 -> V4;

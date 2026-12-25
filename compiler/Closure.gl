@@ -12,13 +12,22 @@ function is_closure_slot(names::TextTable, slot::Int)
     return starts_with(text, CLOSURE_TYPE_START) && get_byte(text, ncodeunits(text)) == 41
 end
 
-# The slot of the code of a closure with a type.
+# The slot of the code of a closure with a type, for a call with all values.
 function make_closure_slot(names::TextTable, type::Int, closure::Node)
     types = Int[]
     for argument in closure.children[1].children
         push!(types, argument.children[1].name)
     end
     return get_slot!(names, type, types)
+end
+
+# The slot of the code of a closure for a call with the first `count` values, from the slot for all values. The code gives each other argument its default value.
+function make_shorter_slot(names::TextTable, slot::Int, type::Int, count::Int)
+    types = get_slot_types(names, slot)
+    if length(types) == count
+        return slot
+    end
+    return get_slot!(names, type, copy_first_types(types, count))
 end
 
 # The layout of the type of a closure, from the answer about it, or of the type of a function with a name, which has no field. A closure without an
@@ -34,6 +43,7 @@ function ask_function_layout(program::Program, type::Int)
         return layout
     end
     reader = TextReader(text, 1)
+    skip_field!(reader)
     skip_field!(reader)
     skip_field!(reader)
     return read_layout_part!(reader, program)
@@ -60,13 +70,39 @@ function make_function_layout()
     return layout
 end
 
-# The slot of the code of a closure of another method, or 0 when its method gives no answer.
-function ask_closure_slot(program::Program, type::Int)
+# The slots of the codes of a closure of another method: one for a call with all values, and then one for each call that leaves out arguments with a default value. The
+# list is empty when its method gives no answer.
+function ask_closure_slots(program::Program, type::Int)
+    slots = Int[]
     text = ask(program, ASK_CLOSURE, type)
     if text == ""
-        return 0
+        return slots
     end
-    return read_name_field!(TextReader(text, 1), program)
+    reader = TextReader(text, 1)
+    slot = read_name_field!(reader, program)
+    skip_field!(reader)
+    return list_closure_slots(program.names, slot, type, read_number_field!(reader))
+end
+
+# The slots of the codes of a closure whose calls give `required_count` values or more. `slot` is the one for a call with all values.
+function list_closure_slots(names::TextTable, slot::Int, type::Int, required_count::Int)
+    slots = [slot]
+    count = length(get_slot_types(names, slot)) - 1
+    while count >= required_count
+        push!(slots, make_shorter_slot(names, slot, type, count))
+        count = count - 1
+    end
+    return slots
+end
+
+# The slot among some that takes `count` values, or 0.
+function find_slot_of_count(names::TextTable, slots::Vector{Int}, count::Int)
+    for slot in slots
+        if length(get_slot_types(names, slot)) == count
+            return slot
+        end
+    end
+    return 0
 end
 
 # Whether no call of the closure in a slot comes back.
@@ -113,12 +149,14 @@ end
 # A closure that the check of a method found.
 mutable struct CheckedClosure
     type::Int
-    slot::Int                                # that of its code
+    slot::Int                                # that of its code for a call with all values
+    required_count::Int                      # how many values a call must give; each argument after them has a default value
     result_type::Int                         # `NAME_NOTHING` for a closure without a value, and 0 when an error hides the type
     layout::Layout                           # the variables that it uses
     is_open::Bool                            # the check of its block runs now, so only a written result type is known
     called_slots::Vector{Int}                # the slots that the calls in its block have as their targets
     struct_steps::Vector{StructStep}         # the steps of its block that can break the condition of a struct
+    text::String                             # its slot, result type and layout at the end of its last check, for the comparison of two passes
 end
 
 # ----------------------------------------------------------------------------------------------------------------- the variables of a closure
@@ -287,8 +325,11 @@ function scan_node!(scan::ClosureScan, node::Node)
     elseif node.kind == NODE_EMPTY_ARRAY || is_condition(node)
         return
     elseif node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_ISA
-        # The second child is a type.
         scan_node!(scan, node.children[1])
+        # The second child is a type in the text, or a value.
+        if node.children[2].kind != NODE_NAME || find_scan_variable(scan, node.children[2].name) != 0
+            scan_node!(scan, node.children[2])
+        end
         return
     elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD
         for member in node.children[2].children
@@ -347,7 +388,14 @@ function scan_closure!(scan::ClosureScan, node::Node)
     scan.owner = length(scan.uses)
     scan.scope = node.number
     for argument in node.children[1].children
-        add_scan_variable!(scan, get_argument(argument).name)
+        typed = get_argument(argument)
+        if has_default_value(typed)
+            # A default value sees the arguments before it.
+            scan_node!(scan, typed.children[2])
+        end
+        add_scan_variable!(scan, typed.name)
+    end
+    for argument in node.children[1].children
         if has_part_names(argument)
             add_scan_variables!(scan, argument.children[3])
         end
@@ -402,8 +450,8 @@ const CLOSURE_VALUE = "closure value"
 
 # The tree of the code of a closure in a slot such as `Closure {1, f(Int)}(Any)`. Its first argument is the closure itself, and its block starts with
 # an assignment of each variable that the closure uses: `limit = closure value.limit`. A local function that uses its own name has the assignment
-# `add = closure value` too, and an argument that is taken apart gets an assignment after them. A kept program can still ask about the slot after an edit
-# took the closure away, and the slot then has no tree.
+# `add = closure value` too. Then each argument that the slot leaves out gets its default value, in the order of the text, and an argument that is taken apart gets
+# an assignment after them. A kept program can still ask about the slot after an edit took the closure away, and the slot then has no tree.
 function make_closure_tree(program::Program, slot::Int)
     names = program.names
     type = find_function_name(program, slot)
@@ -414,15 +462,29 @@ function make_closure_tree(program::Program, slot::Int)
     end
     scan = scan_closures(names, tree)
     number = get_closure_number(names, type)
-    if number > length(scan.uses) || make_closure_slot(names, type, scan.uses[number].closure) != slot
+    if number > length(scan.uses)
         return make_node(NODE_NONE, 0, Node[])
     end
     use = scan.uses[number]
     closure = use.closure
+    count = length(get_slot_types(names, slot))
+    if count < count_required_arguments(names, closure) || count > length(closure.children[1].children) ||
+       make_shorter_slot(names, make_closure_slot(names, type, closure), type, count) != slot
+        return make_node(NODE_NONE, 0, Node[])
+    end
     value = get_number!(names, CLOSURE_VALUE)
     arguments = [make_node(NODE_TYPED_NAME, value, [make_node(NODE_NAME, type, Node[])])]
+    defaults = Node[]
     for argument in closure.children[1].children
-        push!(arguments, make_node(NODE_TYPED_NAME, get_argument_name(names, argument, length(arguments)), [argument.children[1]]))
+        place = length(arguments) + length(defaults)
+        name = get_argument_name(names, argument, place)
+        if place <= count
+            push!(arguments, make_node(NODE_TYPED_NAME, name, [argument.children[1]]))
+        else
+            # The variable has the type of the argument, so this code and that for a call with all values have the same types.
+            typed = make_node(NODE_TYPED_VALUE, PLACED_VALUE, [argument.children[2], argument.children[1]])
+            push!(defaults, make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, name, Node[]), typed]))
+        end
     end
     statements = Node[]
     for name in use.names
@@ -431,6 +493,9 @@ function make_closure_tree(program::Program, slot::Int)
     end
     if use.uses_itself
         push!(statements, make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, closure.name, Node[]), make_node(NODE_NAME, value, Node[])]))
+    end
+    for assignment in defaults
+        push!(statements, assignment)
     end
     written = closure.children[1].children
     for index in 1:length(written)
@@ -446,7 +511,8 @@ function make_closure_tree(program::Program, slot::Int)
 end
 
 # The number that a node of the code of a closure has in the tree of its method, or 0 for a node that `make_closure_tree` added and for a closure of a method
-# that the compiler made. The statements of the closure are the last ones of its code.
+# that the compiler made. The statements of the closure are the last ones of its code. Before them, each argument that is taken apart has a statement, and before these
+# ones each argument that the call leaves out.
 function find_method_node(program::Program, slot::Int, number::Int)
     type = find_function_name(program, slot)
     method = get_closure_method(program.names, type)
@@ -455,13 +521,29 @@ function find_method_node(program::Program, slot::Int, number::Int)
         return 0
     end
     uses = scan_closures(program.names, ask_tree(program, method)).uses
-    statements = uses[get_closure_number(program.names, type)].closure.children[3].children
+    closure = uses[get_closure_number(program.names, type)].closure
+    statements = closure.children[3].children
     made = code.children[3].children
     for index in 1:length(statements)
         place = length(statements) - index + 1
         first = made[length(made) - index + 1].number
         if first <= number
             return statements[place].number + number - first
+        end
+    end
+    arguments = closure.children[1].children
+    count = length(get_slot_types(program.names, slot))
+    first = length(made) - length(statements) - length(arguments) + count
+    for argument in arguments
+        if has_part_names(argument)
+            first = first - 1
+        end
+    end
+    for index in (count + 1):length(arguments)
+        # The assignment of a default value has the value and its type as its second child.
+        value = made[first + index - count].children[2].children[1]
+        if number >= value.number && number < value.number + count_nodes(value)
+            return arguments[index].children[2].number + number - value.number
         end
     end
     return 0

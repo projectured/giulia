@@ -3,16 +3,7 @@
 load_helpers("CallComparison", "KeptObjects", "LanguageRun", "LanguageText")
 
 # The library for Giulia. Stock Julia has its own functions.
-const MAP_LIBRARY = string(join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]), "\n"), """
-
-    function map(change::F, items::Tuple)::Tuple where {F}
-        results = Any[]
-        for item in items
-            push!(results, change(item))
-        end
-        return (results...,)
-    end
-    """)
+const MAP_LIBRARY = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]), "\n")
 
 const MAPPED = TEXT_FUNCTIONS * """
     struct Box

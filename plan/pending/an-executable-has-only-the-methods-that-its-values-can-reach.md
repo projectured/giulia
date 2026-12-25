@@ -1,6 +1,6 @@
 # An executable has only the methods that its values can reach
 
-> **Status (2026-12-25):** approved by the owner on 2026-12-25 ("Yes, approve the plan and push it"). Step 1, the probe, is complete, and its numbers are in [section 5](#5-the-steps). The owner started step 2 on 2026-12-25 ("Yes"). It is on the local branch `executables-leave-out`. Step 3 is not built. The design and the proposals of section 2 are the assistant's, and the owner
+> **Status (2026-12-25):** approved by the owner on 2026-12-25 ("Yes, approve the plan and push it"). Step 1, the probe, is complete, and its numbers are in [section 5](#5-the-steps). The owner started step 2 on 2026-12-25 ("Yes"). Step 2 is complete on 2026-12-25, and lands together with the dictionaries. Step 3 is not built. The design and the proposals of section 2 are the assistant's, and the owner
 > approved them with the plan. The start of each step and each land need a word of the owner.
 
 ## 1. The goal
@@ -120,7 +120,10 @@ The run process fills the table when it loads the file. Each number without a me
 internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program.
 ```
 
-No program can reach this text when the lists are right. The text exists so that a fault of the builder gives a clear error and never a wrong result or a jump to a wrong address.
+No program can reach this text when the lists are right. The text exists so that a missing method gives a clear error and never a wrong result or a jump to a wrong address.
+
+**The text covers only code.** Some slots are data that the run process reads, such as the lists of types and the blocks `forms`. A missing one has the address of the same function, so the run process reads machine code as data, and the run can end with a signal. The branch of the open
+properties showed it on 2026-12-25 with a new kind of block. So a new kind of slot needs its rule in `find_slot_needs` or `read_open_call!`, and a program in the test.
 
 ### 4.4 What this plan does not do
 
@@ -201,7 +204,11 @@ that is a value. A third one, a type that only the run knows, comes with a later
   "the type of a field that only the run knows" of the test ends with the text of section 4.3.
 - [x] The types of a list count as made, those of `subtypes(T)` and of `list_argument_types(f, place)`. A method `f(kind::Type{T}) where {T}` gets its `T` from such a list, and an element of `Vector{T}(undef, 1)` then has this type, but no code names it. Without this rule, four
   programs of the test end with the text of section 4.3. A fifth program shows that `new{typeof(a),typeof(b)}(a, b)` needs no rule of its own: its code names the block `forms`.
-- [ ] The comparison `executables` with new seeds: each executable gives the results of the code of the tests, and no run gives the text of section 4.3. GitHub runs it before the land, because one of its processes needs up to 7 GB.
+- [x] The slot `ended T` that an open `getindex` or `setindex!` names for the text of its index (`find_index_end`). The builder dropped it at first, so the error of a wrong index had only the name of the type: `invalid index: Level of type Level`. A test compares these texts, for an
+  exact and an open list, and with and without an own `show`.
+- [x] No open call loses a slot. A temporary check in the builder refused a build when the code of an open call names a slot that no rule takes, and that belongs to no method of the call and not to its tree. The programs of the test and 200 builds of random programs (seed 77000, with
+  and without the library) pass it. The check found the slot `ended T`; the random runs before did not, because none of them ended with a wrong index.
+- [x] The comparison `executables` with new seeds: each executable gives the results of the code of the tests, and no run gives the text of section 4.3. GitHub runs it as a part of the land, because one of its processes needs up to 7 GB. So the land stops when it finds a difference.
 
 **What the build of this step decided:**
 
@@ -217,7 +224,7 @@ that is a value. A third one, a type that only the run knows, comes with a later
 - **A step starts again when an answer is missing.** The questions about results and calls do not call each other: the first one without an answer goes into `program.needed`, and the function that asks must find it and start again. So each step keeps its finds apart until it has all
   answers. No program of the tests reaches this case, because the check for errors before it asks the same questions.
 
-**The numbers of 2026-12-25,** the builder of `main` (5d3e31b6d) and the new one (ca2ea2919), on the same machine one after the other. The results of all 554 runs of these programs are equal, and no file is larger:
+**The numbers of 2026-12-25,** the builder of `main` (5d3e31b6d) and the new one (ca2ea2919), on the same machine one after the other. The results of all 554 runs of these programs are equal, and no file is larger. This builder did not have the text of a wrong index yet:
 
 | With the library of `main` | Bytes of the file | Functions | The first build | A repeated build |
 |---|---|---|---|---|
@@ -230,6 +237,9 @@ that is a value. A third one, a type that only the run knows, comes with a later
 | the compiler as a program | 2,986,401 → 2,964,193 | 2,876 → 2,836 | 14.4 → 14.1 s | 561 → 555 ms |
 
 On the `main` before (4dcc9c27e), 120 random programs with the seeds 72000 and 73000 went from 440,938 to 403,366 bytes and from 355 to 286 functions in the mean, and their 1,428 runs are equal too.
+
+**The numbers with the last repair** (b9be9e030, which keeps the text of a wrong index), against `main` 26a20f31f, on 2026-12-25: the `print` of section 5 has 341,793 → 331,745 bytes, and 40 random programs with the seed 74000 have 433,180 → 419,345 bytes and 324 → 292 functions in the
+mean. The new files hold the library with the dictionaries. The 480 runs are equal. Four of the 40 files are larger, by at most 0.8 %. Each file with an open index has the function for the text of each value now, as on `main`.
 
 The times have a noise of about 17 %: the compiler without a library has the same functions with both builders, and its times differ by this much.
 

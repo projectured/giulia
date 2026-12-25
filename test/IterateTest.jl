@@ -245,22 +245,25 @@ end
     @test find_messages(loop("Small()")) == missing_first("Small")
     @test find_messages(first_method("(1, 2)") * loop("items")) == missing_next("Int")
     @test find_messages(first_method("(1, \"a\")") * next_method("nothing") * loop("items")) == missing_next("String")
-    for (result, type) in ("1" => "Int", "(1,)" => "Tuple{Int}", "items" => "Box", "[1, 2]" => "Vector{Int}", "Any[1][1]" => "Any")
+    for (result, type) in ("1" => "Int", "(1,)" => "Tuple{Int}", "items" => "Box", "[1, 2]" => "Vector{Int}", "Union{Int,Nothing}[1][1]" => "Union{Nothing,Int}")
         @test find_messages(first_method(result) * next_method("nothing") * loop("items")) == wrong_result(type)
         @test find_messages(first_method("(1, 2)") * next_method(result) * loop("items")) == wrong_result(type)
     end
     @test find_messages(first_method("(\"a\", 2)") * next_method("nothing") * loop("items", "count = count + item")) == ["`+` needs two numbers, it gets Int and String"]
-    # Only a value whose type is of the program calls `iterate`. Julia has methods for each number, so a type below `Number` must be exact.
-    exact(type) = ["`for` needs a value of an exact type, the value gives $type; test it with `isa` first"]
-    @test find_messages(first_method("nothing") * loop("items"; arguments = "items")) == []
-    for (arguments, type) in ("items::Union{Box,Nothing}" => "Union{Nothing,Box}", "items::Size" => "Size")
-        @test find_messages(first_method("nothing") * loop("items"; arguments)) == [replace(only(exact(type)), "the value" => "items")]
+    # Julia has methods for each number, so a type below `Number` must be exact.
+    exact(type) = ["`for` needs a value of an exact type, items gives $type; test it with `isa` first"]
+    for arguments in ("items", "items::Union{Box,Nothing}", "items::Union{Box,Vector{Int}}")
+        @test find_messages(first_method("nothing") * loop("items"; arguments)) == []
+        # The state after a pass goes to the second method, which a call with an open value needs too.
+        @test find_messages(first_method("(1, 2)") * loop("items"; arguments)) == (arguments == "items::Union{Box,Nothing}" ? [replace(only(missing_next("Int")), "(Box" => "(Union{Nothing,Box}")] : [])
     end
+    @test find_messages(first_method("nothing") * loop("items"; arguments = "items::Size")) == exact("Size")
+    @test find_messages(loop("items"; arguments = "items::Union{Box,Nothing}")) == exact("Union{Nothing,Box}")
     @test find_messages(loop("5")) == ["`for` needs an array or a text, the value gives Int"]
 
     find_call_messages(value) = find_messages("function run(items::Box, value)\n    return $value\nend\n")
     @test find_call_messages("iterate(items)") == ["there is no method iterate(Box); write `Base.iterate`"]
-    @test find_call_messages("iterate(value)") == ["`iterate` needs a value of an exact type, value gives Any; test it with `isa` first"]
+    @test find_call_messages("iterate(value)") == find_call_messages("iterate(value, value)") == []
     @test find_call_messages("iterate(5)") == ["`iterate` needs an array, a text or a tuple, or a method of the program, the value gives Int"]
     @test find_call_messages("iterate([1], \"a\")") == ["the state of `iterate` needs Int, the value gives String"]
     @test find_call_messages("iterate([1], 1, 2)") == ["`iterate` needs 1 or 2 values, as in `iterate(items)` and `iterate(items, state)`"]
@@ -310,7 +313,7 @@ end
         @test find_differences(text, ["run" => "abcd"]; is_direct) == []
         results = run_calls(compile_program(text; is_direct), ["run_plain" => "", "run_half" => "", "run_size" => ""])
         @test getproperty.(results, :text) == ["there is no method iterate(Plain); `for` calls it for the first element, so write `Base.iterate`",
-                                               "there is no method iterate(Half, Int); `for` calls it after each pass with the state of the pass, so write `Base.iterate`", "length needs an array, items gives Plain"]
+                                               "there is no method iterate(Half, Int); `for` calls it after each pass with the state of the pass, so write `Base.iterate`", "length needs an array or a text, items gives Plain"]
         @test results[1].exception == results[3].exception == "MethodError"
     end
 end
@@ -499,4 +502,104 @@ const HIDDEN_WALKS = [["$name(hide($items))" for name in ("walk", "walk_general"
 
 @testset "an own iterate with a type parameter wins for a value whose type only the run knows" begin
     @test find_call_differences(HIDDEN_ITERATES, HIDDEN_WALKS) == []
+end
+
+# A value whose type only the run knows can be one of the program or one of the language.
+const OPEN_ITERATES = COLLECTIONS * """
+    struct Money <: Number
+        size::Int
+    end
+    struct Plain
+        size::Int
+    end
+    function name_item(item)
+        if item isa Node
+            return string("Node ", item.value)
+        elseif item isa Tuple
+            return string("Tuple ", item)
+        end
+        return string(typeof(item), " ", item)
+    end
+    function walk(items)
+        text = ""
+        count = 0
+        for item in items
+            count = count + 1
+            count == 3 && continue
+            count > 6 && break
+            text = string(text, name_item(item), ";")
+        end
+        return text
+    end
+    function walk_parts(items)
+        text = ""
+        for (first, second) in items
+            text = string(text, first, second, ";")
+        end
+        return text
+    end
+    function walk_twice(items)
+        text = ""
+        for item in items
+            for other in items
+                text = string(text, item == other)
+                ncodeunits(text) > 200 && return text
+            end
+        end
+        return text
+    end
+    function walk_vector(items::Union{Stack,Vector{Int},Nothing})::Int
+        total = 0
+        for item in items
+            total = total + item
+        end
+        return total
+    end
+    function step(items)
+        text = ""
+        next = iterate(items)
+        while next !== nothing && ncodeunits(text) < 100
+            item, state = next
+            text = string(text, name_item(item), ";")
+            next = iterate(items, state)
+        end
+        return text
+    end
+    function name_step(items, state)
+        next = iterate(items, state)
+        if next === nothing
+            return "nothing"
+        end
+        return string(name_item(next[1]), typeof(next[2]), next[2])
+    end
+    # The names of the fields are symbols, also beside an `iterate` that can take an unknown value.
+    function walk_names(value)
+        text = ""
+        for name in fieldnames(typeof(value))
+            text = string(text, name, isdefined(value, name), hasfield(typeof(value), name), ";")
+        end
+        return text
+    end
+    @noinline function hide(value)
+        return value
+    end
+    """
+const OPEN_VALUES = ["Stack([1, 2, 3])", "Stack(Int[])", "Pairs(3)", "Head(1, Head(2, End()))", "Node(1, Node(2, nothing))", "Wrap([\"a\", \"b\"])", "Wrap(Any[1, nothing])", "TextView(\"añ€𝔸b\")", "Endless()", "Failing(0)",
+                     "Failing(2)", "Never()", "Mixed()", "Lost()", "Named()", "Once(3)", "Rows(Tuple[(1, 2), (3, 4)])", "Rows(Tuple[(1,), (3, 4)])", "[1, 2, 3, 4]", "Any[1, \"a\", nothing]", "Int[]", "[(1, 2), (3, 4)]",
+                     "Vector{String}(undef, 2)", "(1, \"a\")", "()", "(a = 1, b = 'c')", "\"añ€𝔸b\"", "\"\"", "5", "2.5", "true", "'c'", "Money(3)", "Plain(1)", "nothing", ":ab", "name_step"]
+const OPEN_STATES = ["1", "2", "3", "0", "-1", "9223372036854775807", "nothing", "true", "false", "\"a\"", "Int32(1)", "End()"]
+
+@testset "a loop and a call of `iterate` with a value whose type only the run knows" begin
+    # `first, second = node` does not call `iterate` yet, and two nodes are never the same in two runs.
+    calls = ["$name(hide($value))" for name in ("walk", "walk_parts", "walk_twice", "step") for value in OPEN_VALUES if !(contains(name, r"parts|twice") && startswith(value, "Node"))]
+    append!(calls, ["string(walk_vector($value))" for value in ("Stack([1, 2])", "[4, 5]", "nothing", "Stack(Int[])")])
+    append!(calls, ["walk_names(hide($value))" for value in ("Head(1, End())", "Money(3)", "Plain(1)", "End()")])
+    @test find_call_differences(OPEN_ITERATES, calls) == []
+    # The run searches the memory at each new value, and the loop keeps its values through each search.
+    @test withenv(() -> find_call_differences(OPEN_ITERATES, filter(contains(r"^(walk|step)"), calls)), "GIULIA_SEARCH_EACH" => "1") == []
+    # An array and a text of an exact type throw a `TypeError` for a state that is no `Int`, and a text throws one for a state in a character. Julia calculates with such a state.
+    calls = ["name_step(hide($value), hide($state))" for value in OPEN_VALUES for state in OPEN_STATES if !contains(value, r"^(Wrap|TextView)") || contains(state, r"^(1|2|0|-1|\d{9,})$")]
+    # A state of another type than the language gives ends the run, and no `catch` takes this end.
+    differences = filter(((call, text),) -> !contains(text, r"^Giulia has no `iterate` of `.*` and `.*` yet, and Julia has one$"), find_call_differences(OPEN_ITERATES, calls))
+    @test differences == []
 end

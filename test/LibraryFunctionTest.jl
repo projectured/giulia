@@ -12,6 +12,29 @@ function test_own_max()
     return max(1, 2) == 1002
 end
 """
+"An own list, whose last index, length and loop come from the library."
+const OWN_LIST = """
+struct Steps <: AbstractVector{Int}
+    count::Int
+end
+
+function size(steps::Steps)
+    return (steps.count,)
+end
+
+function Base.getindex(steps::Steps, place::Int)::Int
+    return 2 * place
+end
+
+function test_own_list()
+    steps = Steps(4)
+    text = ""
+    for step in steps
+        text = string(text, step, " ")
+    end
+    return steps[end] == 8 && steps[end - 1] == 6 && lastindex(steps) == 4 && [1, 2, 3][end] == 3 && text == "2 4 6 8 "
+end
+"""
 "An edit that calls the function `max` of the program, that of the library, and other functions of the library."
 make_mixed_test(own, other) = """
 function test_mixed()
@@ -213,6 +236,14 @@ const KEEPER_SOURCE = """
         @test result.calls == 100 * length(LIBRARY_CALLS) && result.thrown > 50
     end
 
+    @testset "`prevpow` is right for the numbers beside each power, also where the one of Julia overflows" begin
+        pairs = [(base, number) for base in (3, 8, 10, 1000) for power in 1:62 for number in big(base)^power .+ (-1:1) if number <= typemax(Int)]
+        append!(pairs, [(base, typemax(Int)) for base in (2, 3, 8, 128, 2^21, typemax(Int) - 1, typemax(Int))])
+        find_power(base, number) = maximum(big(base)^power for power in 0:62 if big(base)^power <= number)
+        text = join(("push!(powers, prevpow($base, $number))" for (base, number) in pairs), "\n")
+        program = compile_program("$(read_library_group("number.gl"))\nfunction run_powers(text::String)\n powers = Int[]\n $text\n return string(powers)\nend")
+        @test only(run_calls(program, ["run_powers" => ""])).text == string(Int[find_power(base, number) for (base, number) in pairs])
+    end
     @testset "a store loads the library, and a program with a function of an equal name takes it" begin
         mktempdir() do folder
             git(folder, "init", "-q", "-b", "main")
@@ -239,6 +270,8 @@ const KEEPER_SOURCE = """
                     @test contains(ask("set", "main"; input = make_mixed_test(own, other)), "\"tests\": {\"passed\": 3, \"problems\": [], \"blocked\": []")
                     # A struct of the library takes a constructor of the program.
                     @test contains(ask("set", "main"; input = constructor), "\"tests\": {\"passed\": 4, \"problems\": [], \"blocked\": []")
+                    # `items[end]` of an own list calls `Base.lastindex`, which the library has.
+                    @test contains(ask("set", "main"; input = OWN_LIST), "\"tests\": {\"passed\": 5, \"problems\": [], \"blocked\": []")
                 end
             end
         end

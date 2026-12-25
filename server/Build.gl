@@ -354,9 +354,9 @@ end
 # The errors in the functions that a function reaches, with the errors of the function itself.
 function list_reached_faults(bound::BoundProgram, start::Int)
     reached = Fault[]
-    made = make_made_callers()
+    search = make_caller_search(bound)
     for fault in list_faults(bound)
-        if fault.is_function && can_reach(bound, made, start, fault.slot)
+        if fault.is_function && can_reach!(search, start, fault.slot)
             push!(reached, fault)
         end
     end
@@ -365,9 +365,9 @@ end
 
 # Whether a run of a function can reach another one, directly or through other functions, or is this function. The search goes from the slots of the called
 # function to its callers, and to the functions that can select it when they run.
-function can_reach(bound::BoundProgram, made::MadeCallers, slot::Int, called::Int)
+function can_reach!(search::CallerSearch, slot::Int, called::Int)
     seen = make_number_map()
-    waiting = list_code_slots(bound.program, called)
+    waiting = list_code_slots(search.bound.program, called)
     for next in waiting
         set_value!(seen, next, 1)
     end
@@ -376,7 +376,7 @@ function can_reach(bound::BoundProgram, made::MadeCallers, slot::Int, called::In
         if next == slot
             return true
         end
-        for caller in list_reaching_callers(bound, made, next)
+        for caller in list_reaching_callers!(search, next)
             if find_value(seen, caller) == 0
                 set_value!(seen, caller, 1)
                 push!(waiting, caller)

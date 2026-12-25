@@ -350,7 +350,8 @@ const WHOLE_TEXT = """
         @test errors_of("show(x, y)") == [(2, "`show` needs an `IO` first, as in `show(io, value)`, x gives Int")]
         @test_throws "line 2: `print(io, x)`: this call gives no value" errors_of("z = print(io, x)")
         @test only(errors_of("write(io, x)")) |> last |> contains("write(IOBuffer, Int)")
-        @test only(errors_of("z = String(name)")) |> last |> contains("String(copy(bytes))")
+        @test errors_of("z = String(name)") == []                       # the text itself, as in Julia
+        @test only(errors_of("z = String(UInt8[x])")) |> last |> contains("String(copy(bytes))")
         # A program has no name for the call that adds a text to an array.
         @test only(errors_of("append_text!(UInt8[], name)")) |> last |> contains("append_text!")
         @test errors_of("append_text!(x)"; more = "function append_text!(x::Int)\n return x\nend\n") == []

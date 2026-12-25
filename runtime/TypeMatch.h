@@ -4,10 +4,10 @@
 // The block of `methods` has the types of such a method as forms, which `compiler/SelectionCode.gl` writes. A form is a list of words of 8 bytes: the kind of the form,
 // and then for each kind:
 //
-// - TYPE_FORM_KNOWN: the number of a type without a type parameter
+// - TYPE_FORM_KNOWN: the number of a type without a type parameter, or in braces the word of a value, such as that of the 1 in `AbstractArray{T,1}`
 // - TYPE_FORM_PARAMETER: the place of the type parameter, from 0 on
 // - TYPE_FORM_LIMIT: a form. It stands only in braces, as `<:T` in `Vector{<:T}`.
-// - TYPE_FORM_BRACES: the type number of the name before the braces, 0 for `Vector`, or -1 for `Type`; the number of the forms in the braces; and these forms
+// - TYPE_FORM_BRACES: the type number of the name before the braces, `FAMILY_VECTOR`, `FAMILY_ABSTRACT_ARRAY` or `TYPE_FAMILY`; the number of the forms in the braces; and these forms
 // - TYPE_FORM_UNION: the number of the members, and their forms
 // - TYPE_FORM_TUPLE: the number of the parts, and their forms
 // - TYPE_FORM_REPEATED: a form. It stands only as the last part of a tuple, as `Vararg{T}`, for each part from there on.
@@ -23,7 +23,7 @@ enum { PARAMETER_LIMIT = 8, MEMBER_LIMIT = 16, CHOICE_LIMIT = 16 };
 enum { TYPE_FAMILY = -1 };
 
 // The members of a union, or one type. A tuple in the place of an open type has its types in its value, and its type number is that of `Tuple` or of `NamedTuple`. Such a number is
-// negative here, because the same number in braces is the type `Tuple` itself. A value that is a type has the number of `DataType` or `UnionAll` and its own number (`is_type_value`).
+// negative here, because the same number in braces is the type `Tuple` itself. A value that is a type has the number of `DataType`, `UnionAll` or `Union` and its own number (`is_type_value`).
 typedef struct {
     int64_t count;
     int64_t types[MEMBER_LIMIT];
@@ -53,7 +53,7 @@ _Noreturn static RARE void stop_match(char **table, const char *reason) {
     stop(table, FAULT_NOT_YET, 0, 0);
 }
 
-// The type of a value: `DataType` or `UnionAll` for a value that is a type.
+// The type of a value: `DataType`, `UnionAll` or `Union` for a value that is a type.
 static int64_t get_stored_type(int64_t type) { return is_type_value(type) ? (type & ~TYPE_VALUE_MARK) >> 32 : type; }
 
 static const TypeDescription *read_member(TypeMatch *match, int64_t type) { return read_type(match->table, type < 0 ? -type : get_stored_type(type), match->reads); }
@@ -67,8 +67,12 @@ static void add_member(TypeMatch *match, TypeSet *set, int64_t type) {
     set->types[set->count++] = type;
 }
 
-// Adds a type, or each member of a union. `Any` and `Type` are one type here.
+// Adds a type, a value in braces, or each member of a union. `Any` and `Type` are one type here.
 static void add_type(TypeMatch *match, TypeSet *set, int64_t type) {
+    if (is_part_value(type)) {
+        add_member(match, set, type);
+        return;
+    }
     const TypeDescription *description = read_type(match->table, type, match->reads);
     const int64_t *members = description->places + description->place_count;
     if (!has_members(description)) {
@@ -94,6 +98,7 @@ static bool is_member_below(TypeMatch *match, int64_t type, int64_t other) {
     type = get_stored_type(type);
     if (type == other || type == -other) return type < 0 || other > 0;
     if (type > 0 && other > 0) return is_type_below(match->table, type, other, match->reads);
+    if (is_part_value(type) || is_part_value(other)) return false;
     const TypeDescription *description = read_member(match, other);
     if (type > 0) {
         if (holds_parts(read_member(match, type))) stop_tuple_match(match);
@@ -163,13 +168,16 @@ static bool find_type_parts(TypeMatch *match, int64_t type, int64_t family, bool
         return true;
     }
     if (description->kind == DESCRIPTION_REPEATED) return false;
-    if (description->kind == DESCRIPTION_ARRAY) {
-        found->count = 1;
-        found->parts[0].is_limit = 0;
-        found->parts[0].type = find_julia_part(description)->count;
-        return family == 0;
-    }
     const BracesPart *braces = find_braces_part(description);
+    if (description->kind == DESCRIPTION_ARRAY || (braces && braces->family == FAMILY_VECTOR)) {
+        // `AbstractArray{Int,1}` is above `Vector{Int}`, and no description lists it.
+        found->count = family == FAMILY_ABSTRACT_ARRAY ? 2 : 1;
+        found->parts[0].is_limit = braces ? braces->parts[0].is_limit : 0;
+        found->parts[0].type = braces ? braces->parts[0].type : find_julia_part(description)->count;
+        found->parts[1].is_limit = 0;
+        found->parts[1].type = PART_VALUE_NUMBER_START + 1;
+        return family == FAMILY_VECTOR || (takes_above && family == FAMILY_ABSTRACT_ARRAY);
+    }
     if (description->kind != DESCRIPTION_UNION && takes_above && !(braces && braces->family == family)) {
         const int64_t *above = description->places + description->place_count;
         for (int64_t index = 1; index <= above[0] && !(braces && braces->family == family); index++)

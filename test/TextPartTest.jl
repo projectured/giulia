@@ -1,0 +1,96 @@
+# `SubString{String}`, a part of a text, and `split`, which gives such parts. The program calls each function with known and with open types, and stock Julia runs the same program with its
+# own functions.
+
+load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
+
+const PART_LIBRARY = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "reference.gl", "output.gl", "order.gl", "number.gl", "list.gl", "array.gl", "function.gl", "text.gl", "character.gl", "type.gl", "substring.gl"]), "\n")
+
+const PART_PROGRAM = """
+    function open_value(value)::Any
+        return value
+    end
+    function try_call(call::F)::String where {F}
+        try
+            return string(call())
+        catch exception
+            return string("throws ", nameof(typeof(exception)))
+        end
+    end
+    function describe_part(part::SubString{String})::String
+        text = string(length(part), " ", ncodeunits(part), " ", isempty(part), " <", part, "> ", repr(part), " ", String(part), " ", String(part) isa String, ":")
+        for character in part
+            text = string(text, character, ",")
+        end
+        return text
+    end
+    function describe_parts(parts::Vector{SubString{String}})::String
+        text = string(length(parts), " ", parts)
+        for part in parts
+            text = string(text, "; ", describe_part(part))
+        end
+        return text
+    end
+
+    function run_split(text::String)
+        lines = split(text, '\\n')
+        return string(describe_parts(lines), " | ", length(split(text, 'é')), describe_parts(split(text, ' '; keepempty = false)), typeof(lines), eltype(lines))
+    end
+    function run_limits(text::String)
+        parts = String[]
+        for limit in -1:4
+            append!(parts, [describe_parts(split(text, ' '; limit = limit)), describe_parts(split(text, '\\n'; limit = limit, keepempty = false))])
+        end
+        return join_texts(parts, " | ")
+    end
+    function run_open_split(content::String)
+        text = open_value(content)
+        result = ""
+        for part in split(text, open_value(' '))
+            result = string(result, String(part), "/", open_value(part), "/", length(open_value(part)), ",")
+        end
+        return result
+    end
+    # A text from each part, as the editor makes the lines of a text block.
+    function make_line(text::AbstractString)::String
+        return String(text)
+    end
+    function run_lines(content::String)
+        lines = String[]
+        for part in split(content, '\\n')
+            push!(lines, make_line(part))
+        end
+        push!(lines, make_line(content))
+        return join_texts(lines, "|")
+    end
+    function run_comparisons(text::String)
+        parts = split(text, ' ')
+        result = ""
+        for part in parts
+            word = String(part)
+            result = string(result, part == word, word == part, part == text, part != word, part == parts[1], isequal(part, parts[1]), isequal(part, word), isequal(word, part), hash(part) == hash(word), open_value(part) == open_value(word), open_value(word) == open_value(part), part isa AbstractString,
+                part isa String, " ")
+        end
+        return result
+    end
+    function run_parts(text::String)
+        parts = String[]
+        for first in 0:(ncodeunits(text) + 1)
+            for last in 0:(ncodeunits(text) + 1)
+                push!(parts, try_call(() -> describe_part(SubString(text, first, last))))
+            end
+        end
+        return join_texts(parts, "; ")
+    end
+    """
+
+const PART_TEXTS = let random = MersenneTwister(1)
+    ["", " ", "\n", "a", "a b", " a  b ", "a\n\nb\n", "é ü\nß 😀", "\n \n", "abc", "\xff a\x80 é\xc3", (join(rand(random, ["a", "b", " ", " ", "\n", "é", "😀", "word"], rand(random, 0:14))) for _ in 1:20)...]
+end
+
+@testset "a part of a text gives the results of stock Julia" begin
+    calls = [name => text for name in ["run_split", "run_limits", "run_open_split", "run_lines", "run_comparisons"] for text in PART_TEXTS]
+    append!(calls, ["run_parts" => text for text in ("", "ab", "aé😀b", "a\xffb")])
+    for is_direct in (false, true)
+        @test find_differences(compile_program(string(PART_LIBRARY, TEXT_FUNCTIONS, PART_PROGRAM); is_direct), TEXT_FUNCTIONS * PART_PROGRAM, calls) == []
+    end
+end

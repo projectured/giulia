@@ -624,10 +624,11 @@ end
 # A loop over the parts of a tuple. When the text of the program gives the count of its passes, it has no check. Else each pass has one.
 function write_tuple_loop!(writer::LlvmWriter, node::Node)
     checker = writer.checker
-    type = node.children[1].type
+    walk = get_walk(node)
+    type = walk.type
     is_open = is_open_tuple_type(checker.program.names, type)
     parts = list_tuple_types(checker.program.names, type)
-    memory = write_value!(writer, node.children[1])
+    memory = write_value!(writer, walk)
     count = make_number_text(length(parts))
     if is_open
         count = write_part_count!(writer, memory)
@@ -646,9 +647,9 @@ function write_tuple_loop!(writer::LlvmWriter, node::Node)
     if is_open
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_COUNT_DOWN), "(ptr %table)"])
         part = write_converted!(writer, write_taken_part!(writer, memory, index), NAME_ANY, find_common_type(parts))
-        write_loop_variable!(writer, node, part, find_common_type(parts))
+        write_loop_variable!(writer, node, part, find_common_type(parts), combine_texts(["end", number]))
     else
-        write_loop_variable!(writer, node, write_chosen_part!(writer, memory, type, index), find_common_type(parts))
+        write_loop_variable!(writer, node, write_chosen_part!(writer, memory, type, index), find_common_type(parts), combine_texts(["end", number]))
     end
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
@@ -661,7 +662,8 @@ end
 # A loop over a value of an open type, whose elements the run process gives one after the other. The counter of the loop holds the place of the walk. The loop runs in blocks of
 # `CHECK_PASSES` passes, and the value `left` at its head counts the passes that the block has left, as in a loop over a text.
 function write_open_loop!(writer::LlvmWriter, node::Node)
-    values = write_value!(writer, node.children[1])
+    walk = get_walk(node)
+    values = write_value!(writer, walk)
     number = make_label_number!(writer)
     next_left = make_value_name!(writer)
     counter = get_variable(node.target + 1)
@@ -671,13 +673,13 @@ function write_open_loop!(writer::LlvmWriter, node::Node)
     add_line!(writer, ["br label %loop", number])
     add_label!(writer, "loop", number)
     left = add_value!(writer, ["phi i64 [ ", make_number_text(CHECK_PASSES), ", %block", number, " ], [ ", next_left, ", %step", number, " ]"])
-    note_node!(writer, node.children[1])
+    note_node!(writer, walk)
     element = write_next_element!(writer, values, counter, 0)
     has_pass = add_value!(writer, ["icmp ne ptr ", element, ", null"])
     add_line!(writer, ["br i1 ", has_pass, ", label %body", number, ", label %end", number])
     add_label!(writer, "body", number)
-    type = find_open_element_type(writer.checker.program, node.children[1].type)
-    write_loop_variable!(writer, node, write_converted!(writer, element, NAME_ANY, type), type)
+    type = find_open_element_type(writer.checker.program, walk.type)
+    write_loop_variable!(writer, node, write_converted!(writer, element, NAME_ANY, type), type, combine_texts(["end", number]))
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
     add_line!(writer, [next_left, " = sub i64 ", left, ", 1"])

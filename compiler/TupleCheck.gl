@@ -276,8 +276,8 @@ function find_common_type(parts::Vector{Int})
     return parts[1]
 end
 
-# The type of the variable of a `for` over the values of a node, which have the type `type`.
-function find_loop_type!(checker::FunctionChecker, values::Node, type::Int)
+# The type of the elements that a `for` over the values of a node gets one after the other. The values have the type `type`. An error names the value `shown`.
+function find_loop_type!(checker::FunctionChecker, values::Node, shown::Node, type::Int)
     names = checker.program.names
     if lists_open_names(values)
         return NAME_SYMBOL
@@ -288,7 +288,7 @@ function find_loop_type!(checker::FunctionChecker, values::Node, type::Int)
     elseif gives_open_elements(checker.program, type)
         return find_open_element_type(checker.program, type)
     elseif type == 0 || !is_tuple_type(names, type)
-        return find_element_of_type!(checker, values, type, "`for`", true)
+        return find_element_of_type!(checker, shown, type, "`for`", true)
     end
     return find_chosen_type(checker, get_part_types(names, type))
 end
@@ -301,6 +301,16 @@ end
 # Whether only the run knows which elements a value of a type gives one after the other, in a loop or in `a, b = value`.
 function gives_open_elements(program::Program, type::Int)
     return type != 0 && is_open_type(program, type) && find_open_element_type(program, type) != 0
+end
+
+# Whether a value of an open type can be one without elements, such as `nothing`, for which the run throws the `MethodError` of `iterate`.
+function can_miss_elements(program::Program, type::Int)
+    for member in get_member_types(program.names, type)
+        if !gives_elements(program.names, member) && member != NAME_CHAR && !is_real_type(member)
+            return true
+        end
+    end
+    return false
 end
 
 # The type of the elements of a value of an open type, or 0 when no value of the type gives elements. An array and a tuple give their parts, a text gives its characters, and a

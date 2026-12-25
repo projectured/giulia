@@ -40,7 +40,13 @@ const PAIR_PROGRAM = """
         for (key, _) in [1 => "a", 2 => "b"]
             total = total + key
         end
+        for part in (2 => 5)
+            total = total * 3 + part
+        end
         push!(parts, string(total))
+        for part in pair
+            push!(parts, string(part))
+        end
         holder = Holder(text => Place(1, text), nothing, text => nested)
         place, holder.other = holder.pair, 4 => 5
         push!(parts, string(place.second.name, holder.other.second, holder.pair.second.x, holder.open.second.first))
@@ -97,6 +103,14 @@ const PAIR_PROGRAM = """
         return string(a, b, c)
     end
 
+    function call_with(with, IOContext)::String
+        return string(with(1 => 2, 3 => 4), IOContext(1 => 2))
+    end
+    # A variable can have the name `with` or `IOContext`, and a pair in the call of its value is a value.
+    function run_variables(text::String)
+        return string(call_with((one, other) -> (other.second, one.first), pair -> (pair, text)), call_with((one, other) -> one => other, pair -> pair.second))
+    end
+
     function describe_order(one, other)
         return string(one == other, " ", isequal(one, other), " ", hash(one) == hash(other), " ", isless(one, other), " ", isless(other, one))
     end
@@ -134,7 +148,7 @@ const PAIR_PROGRAM = """
     end
     """
 
-const PAIR_CALLS = [name => text for name in ("run_values", "run_open_values", "run_union", "run_splats", "run_too_many", "run_comparisons", "run_prints", "run_questions") for text in ("", "héllo")]
+const PAIR_CALLS = [name => text for name in ("run_values", "run_open_values", "run_union", "run_splats", "run_too_many", "run_variables", "run_comparisons", "run_prints", "run_questions") for text in ("", "héllo")]
 
 "The program of the pairs for stock Julia, which has the type `ScopedValue` in a module."
 const JULIA_PAIR_PROGRAM = TEXT_FUNCTIONS * PAIR_PROGRAM
