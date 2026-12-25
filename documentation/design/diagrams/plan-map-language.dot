@@ -7,6 +7,7 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  A3 [label="A3 · arguments\nparts 1 to 6 are done", group=A];
   C4D [label="C4 · dictionaries", group=C];
   SX2 [label="Smaller executables 2 ·\nthe build leaves out\nmethods"];
   P3 [label="Port 3 · the cells\n87 of 88 tests pass,\n10,000 graphs are equal", group=P];
@@ -36,18 +37,17 @@ digraph plan_map_language {
   D1 [label="D · fields by name\nstep 1", group=D];
   W1 [label="Window, C libraries\nsteps 1 and 2", group=W];
   J1 [label="Operations 1 · probe", group=J];
-  A2 [label="A2 · plain tuples and\nnamed tuples\n(parts 6.1, 6.3 of step 2)", group=A];
+  A2 [label="A2 · plain tuples and\nnamed tuples\n(parts 6.1, 6.3, 6.4 of step 2)", group=A];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  A3 [label="A3 · arguments\nwith tuples (built\non a branch)", group=A];
   A4R [label="A4 · lists from a rule\n(ranges and own\nlists are done)", group=A];
-  P4 [label="Port 4 · the JSON editor\n(105 of 127 tests\nof a key press)", group=P];
+  P4 [label="Port 4 · the JSON editor\n(124 of 127 tests\nof a key press)", group=P];
   D4 [label="D4 · own getproperty\nparts 1 to 4 of 5 are done,\nthe proof comes later", group=D];
-  B4 [label="B4 · type parameters\nparts 1 to 3 of 6 are done,\npart 4 is in work", group=B];
+  B4 [label="B4 · type parameters\nparts 1 to 3 of 6 are done,\nmost of part 4 is done", group=B];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
   B2 [label="B2 · abstract types\npart 6.4 of 6 is done", group=B];
