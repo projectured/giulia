@@ -24,7 +24,7 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     # The sign of a comparison before a `(` with one value starts a call, and each suffix belongs to the call. Behind another sign, both are one operator.
     calls = ["$sign$gap($value)$suffix" for sign in ("==", "!=", "<", "<=", ">", ">=") for gap in ("", " ") for value in ("b", "b,", "b, a", "", "b; a", "(b, a)") for suffix in ("", "(a)", ".a", "[a]", "::Function", "::Function == a", " ^ a", " + a", "(a) && b")]
     @test compare_readers(["function f(a, b)\n return $(before)$call\nend" for call in calls for before in ("", "!", "-", "a + ", "f(a, ")]).different == 0
-    # Behind the `:` of a range, Julia refuses `:<`, `:>` and `:==`. The language has a range only behind `in`.
+    # Behind the `:` of a range, Julia refuses `:<`, `:>` and `:==`.
     ranges = ["function f(a, b)\n for index in $before$sign($value)\n  f(index, a)\n end\nend" for sign in ("==", "!=", "<", "<=", ">", ">=") for value in ("b", "b, a", "b).a + (a") for before in ("a:", "a :", "a: ", "a : ", "a:b: ", "a:(b):\n ")]
     @test compare_readers(ranges) == (; accepted = 72, rejected = 36, stricter = 0, different = 0)
     # In brackets, a space or a new line ends a value before the first comma only: `[a -b]` has two values, and `[a, b -c]` is `[a, b - c]`.

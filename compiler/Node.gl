@@ -117,9 +117,14 @@ function has_part_names(argument::Node)
     return argument.kind == NODE_TYPED_NAME && length(argument.children) == 3
 end
 
-# Whether the values of a loop are the numbers of a range: `first:last`, `first:step:last`, or `eachindex(items)` for `1:length(items)`.
-function is_range(values::Node)
+# Whether the values of a loop have the form of a range: `first:last`, `first:step:last`, or `eachindex(items)` for `1:length(items)`.
+function has_range_form(values::Node)
     return values.kind == NODE_CALL && (values.name == NAME_COLON || values.name == NAME_EACHINDEX)
+end
+
+# Whether a checked loop only counts, so that its values are no object. Each other range is a value of the program, and the node of its call has the type of this value.
+function is_counted(values::Node)
+    return has_range_form(values) && values.type == 0
 end
 
 # The places that an assignment gives a value, or the names of a loop in parentheses: each part of the tuple, or the one place.

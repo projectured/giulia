@@ -14,7 +14,7 @@ enum OpenOperation {
     OPERATION_NEGATE, OPERATION_NOT, OPERATION_SQRT, OPERATION_ROUND, OPERATION_ROUND_TO, OPERATION_CHANGE, OPERATION_LENGTH, OPERATION_COPY, OPERATION_POP,
     OPERATION_POP_FIRST, OPERATION_BYTE, OPERATION_BYTE_COUNT, OPERATION_READ, OPERATION_WRITE, OPERATION_PUSH, OPERATION_COMPOSE, OPERATION_PIPE, OPERATION_OTHER_COUNT,
     OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS, OPERATION_IS_EQUAL,
-    OPERATION_HASH, OPERATION_LAST_INDEX, OPERATION_IN, OPERATION_ITERATE
+    OPERATION_HASH, OPERATION_LAST_INDEX, OPERATION_IN, OPERATION_ITERATE, OPERATION_RANGE, OPERATION_PLACES
 };
 // The code adds this to the number of an operation when no method of the program takes the values. The function then computes the operation in each case.
 enum { OPERATION_WITHOUT_METHOD = 256 };
@@ -28,7 +28,8 @@ static const char *const operation_names[] = {
     [OPERATION_COMPOSE] = "∘", [OPERATION_PIPE] = "|>",
     [OPERATION_EQUAL] = "==", [OPERATION_NOT_EQUAL] = "!=", [OPERATION_LESS] = "<", [OPERATION_LESS_EQUAL] = "<=", [OPERATION_GREATER] = ">",
     [OPERATION_GREATER_EQUAL] = ">=", [OPERATION_IS_LESS] = "isless", [OPERATION_IS_EQUAL] = "isequal", [OPERATION_HASH] = "hash",
-    [OPERATION_LAST_INDEX] = "lastindex", [OPERATION_IN] = "in", [OPERATION_ITERATE] = "iterate"};
+    [OPERATION_LAST_INDEX] = "lastindex", [OPERATION_IN] = "in", [OPERATION_ITERATE] = "iterate",
+    [OPERATION_RANGE] = ":", [OPERATION_PLACES] = "eachindex"};
 
 // The places of the types in the list that the code gives, as `write_language_types!` of the compiler writes it: the types of numbers and characters, `Symbol`
 // and `Bool`, in their order, four abstract types above a struct, `String`, and `Integer` and `AbstractFloat`, which are above a struct too.
@@ -1279,6 +1280,8 @@ static RARE char *refuse_count(char **table, int64_t operation, int64_t count, c
     case OPERATION_READ: takes_value = is_julia_array(table, first) || is_number_kind(kind) || kind == VALUE_CHAR; break;
     case OPERATION_PUSH: takes_value = is_julia_array(table, first) || count == 1; break;
     case OPERATION_PIPE: case OPERATION_IN: takes_value = count == 2; break;
+    case OPERATION_RANGE: break;        // `refuse_range` says it when it has each value
+    case OPERATION_PLACES: takes_value = is_julia_array(table, first) || is_julia_text(table, first, types) || is_open_tuple_kind(kind) || is_number_kind(kind); break;
     // `==(x)`, `isequal(x)` and `f ∘ g` give a function in Julia, for values of each type.
     case OPERATION_COMPOSE:
     case OPERATION_EQUAL: case OPERATION_NOT_EQUAL: case OPERATION_LESS: case OPERATION_LESS_EQUAL: case OPERATION_GREATER: case OPERATION_GREATER_EQUAL:
@@ -1292,8 +1295,26 @@ static RARE char *refuse_count(char **table, int64_t operation, int64_t count, c
              "no method fits the call %s(%s, ...) with %d %s", function, name, (int)count, count == 1 ? "value" : "values");
     if (takes_value) stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
     start_method_text("no method matching ");
-    add_method_text(&method_text, "%s(", function);
-    return take_refused_call(table, count, false);
+    // Julia prints the function `:` as a value of the type `Colon`.
+    add_method_text(&method_text, "%s(", operation == OPERATION_RANGE ? "(::Colon)" : function);
+    char *thrower = take_refused_call(table, count, false);
+    if (operation == OPERATION_RANGE) refused_call.range_types = types;
+    return thrower;
+}
+
+// Ends a call `first:last` or `first:step:last` that no method of the program takes, when Julia has a method for it. Julia has one for two real numbers, and
+// one for a first and a last value of one type. Without a step, the second one computes `last - first`, which no text, symbol or `nothing` has.
+static RARE void refuse_range(char **table, int64_t count, const char *const *values, const int64_t *types) {
+    if (count != 2 && count != 3) return;
+    Operand first = read_operand(table, (char *)values[0]), last = read_operand(table, (char *)values[count - 1]);
+    bool are_numbers = is_julia_number(table, &first, types) && is_julia_number(table, &last, types);
+    if (!are_numbers && first.type != last.type) return;
+    if (count == 2 && (first.kind == VALUE_TEXT || first.kind == VALUE_SYMBOL || first.kind == VALUE_NOTHING)) throw_missing_method(table, OPERATION_SUBTRACT, &last, &first);
+    char first_name[TYPE_NAME_ROOM], last_name[TYPE_NAME_ROOM];
+    write_type_name(table, first_name, &first);
+    write_type_name(table, last_name, &last);
+    snprintf(fault_text, sizeof fault_text, "Giulia has no range from `%s` to `%s` yet, and Julia has one", first_name, last_name);
+    stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
 }
 
 // An operation that gives a value of an open type, or NULL when the code must look for an own method. An operation that gives no value returns its first

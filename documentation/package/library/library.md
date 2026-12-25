@@ -28,6 +28,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/list.gl](../../../library/library/list.gl) | `size`, `length`, `firstindex`, `lastindex`, the loop with `iterate`, `collect`, `copy`, `==`, `isequal`, `hash` | [each list](#the-functions-for-each-list): a `Vector`, and an own type below `AbstractVector` |
 | | `firstindex`, `lastindex`, `collect` | a `String` |
 | | `lastindex` | a tuple |
+| [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char` |
+| | `eachindex(items)` | each list |
+| | `items[range]` | each list, and a `String` |
 | [library/array.gl](../../../library/library/array.gl) | `isempty`, `item in items` | each list |
 | | `resize!`, `empty!`, `pushfirst!`, `isassigned` | a `Vector` |
 | | `append!` | a `Vector`, with the items of a list or of a tuple |
@@ -128,7 +131,28 @@ end
 - **Two lists with equal items are equal** and have one hash, also when one of them is an array.
 - **The list has its exact type in the methods:** they have the form `f(items::A) where {A<:AbstractVector}`. The form `f(items::AbstractVector{T}) where {T}` gives the same results, and each call inside of it selects its method in the run.
   A pass of a loop then takes 116 to 138 ns in place of 8 ns.
-- **What is missing:** `collect` of a tuple, and `similar`, `axes` and an index with a list, as in `items[[1, 3]]`.
+- **What is missing:** `collect` of a tuple, and `similar`, `axes` and an index with a list that is no range, as in `items[[1, 3]]`.
+
+## The ranges
+
+A range is a list that holds only its ends. The group `library/range.gl` has the types of Julia for it, and the methods of the sign `:`:
+
+```julia
+function show_places(names::Vector{String})
+    places = 2:length(names)                             # a UnitRange{Int}
+    first(places) in places || return "nothing"
+    return string(places, " ", names[places], reverse(eachindex(names)))
+end
+```
+
+- **`first:last` is a `UnitRange{Int}`,** and `first:step:last` is a `StepRange{Int,Int}`. A range of characters, such as `'a':'e'`, is a `StepRange{Char,Int}`. `eachindex(items)` gives a `OneTo{Int}`, the places from 1. Julia has the name
+  `Base.OneTo` for it, also in a print of the type.
+- **The types above them are those of Julia:** `AbstractRange{T}`, `OrdinalRange{T,S}` and `AbstractUnitRange{T}`, below `AbstractVector{T}`. So a range has [the functions for each list](#the-functions-for-each-list).
+- **`items[2:end]` makes a new array** with the items at these places, `text[2:end]` a new text, and a part of a range is a range. A place that the list does not have throws a `BoundsError` with the range. For an array and a range with
+  a step, the error has the first place outside, as in Julia. An empty range fits each list.
+- **A loop over `first:last` with two values of the type `Int` makes no range,** and so does a loop over `eachindex` of an array. A loop over a range in a variable calls `iterate`.
+- **What is missing:** ranges of other numbers, such as `0x01:0x03` and `1.0:0.5:3.0`, `UnitRange(1, 3)` without the type in braces, `eachindex` of a tuple and of a text, `range(first, last; length = 5)`,
+  `items[range] = others`, and `view`.
 
 ## The functions for collections, and `something`
 

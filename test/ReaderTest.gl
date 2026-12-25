@@ -522,7 +522,7 @@ function test_reader_refuses_a_call_of_the_language_with_a_wrong_count_of_values
         make_refused_return("Ptr{UInt8}()", "`Ptr{UInt8}` needs 1 value"), make_refused_return("Ptr{UInt8}(a, a)", "`Ptr{UInt8}` needs 1 value"),
         make_refused_return("Ptr{UInt8}(a; b = 1)", "`Ptr{UInt8}` takes no keyword"),
         make_refused_return("objectid()", "`objectid` needs 1 value"), make_refused_return("objectid(a, b)", "`objectid` needs 1 value"),
-        make_refused_return("eachindex(a)", "stands only behind the `in` of a `for`"), make_refused_return("ismutable()", "`ismutable` needs 1 value"), make_refused_return("isbits(a, b)", "`isbits` needs 1 value"),
+        make_refused_return("eachindex()", "`eachindex` needs a value"), make_refused_return("ismutable()", "`ismutable` needs 1 value"), make_refused_return("isbits(a, b)", "`isbits` needs 1 value"),
         make_refused_body("GC.gc(true, true)\nreturn 1", 2, "`GC.gc` needs 0 or 1 values")])
 end
 

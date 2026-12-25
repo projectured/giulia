@@ -1961,9 +1961,17 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
     `items::AbstractVector{T}` gives no exact code. A `hash` of an own list is the hash of the array with its elements, so two equal lists have one hash.
   - *The comparison:* [ListLibraryTest.jl](../../test/ListLibraryTest.jl) runs 12 kinds of lists with 15 texts of numbers, with exact and with open types, and compares each result with stock Julia.
   - *Limits that stay.* `first, second = items` does not call an own `iterate`. A loop over `Union{Nothing,Stack}` needs a test with `isa` when `iterate` has a state.
-- [ ] **4.2.3: the ranges as values.** `UnitRange`, `StepRange`, `OneTo` and their abstract types, `first:last` and `first:step:last` as calls of the library, `eachindex` as a value, and `items[a:b]`, `items[2:end]` and
-  `text[a:b]`, which make a copy.
+- [x] **4.2.3: the ranges as values.** `UnitRange`, `StepRange`, `OneTo` and their abstract types, `first:last` and `first:step:last` as calls of the library, `eachindex` as a value, and `items[a:b]`, `items[2:end]` and
+  `text[a:b]`, which make a copy. Done on 2026-12-25 with [decision 237](../../documentation/design/architecture-decisions.md#237-a-range-is-a-struct-of-the-library-and-a-loop-that-only-counts-makes-none).
+  - *The comparison:* [RangeLibraryTest.jl](../../test/RangeLibraryTest.jl) runs seven functions with random numbers and nine texts, with exact and with open types, and compares each result with stock Julia.
+  - *The code for an open call knows no `T`,* so `T(1)` stops there. The constructors call small functions (`find_unit_end`, `find_place_end`, `find_last_item`) that have a method for `Int`. Each later group of the library with a
+    type parameter needs the same care.
+  - *The run process decides the refusal of `first:last`* when it has each value (`refuse_range` in [OpenOperation.h](../../runtime/OpenOperation.h)). Julia has methods for two real numbers and for two values of one type, and there the run ends
+    with a text that says so. `1:nothing` and `"a":"b"` throw the `MethodError` of Julia.
+  - *Two texts of Julia:* `items[3:-2:1]` of an array names the first place outside and not the range, and the text of a `BoundsError` writes the places of a list as `1:3`.
+  - *A difference that stays:* the type of `eachindex(items)` has the name `OneTo{Int64}` in a print, and `Base.OneTo{Int64}` in Julia, which does not export the name.
 - [ ] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. A function of the library for texts takes an `AbstractString` where the one of Julia does.
+  - *The session "Giulia text and number" builds the struct `SubString{String}` and `split`* (2026-12-25), because the key press of the JSON editor needs them first. `strip`, `lstrip`, `rstrip` and `chop` stay here.
 - [ ] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other.
 - [ ] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`.
 - [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**

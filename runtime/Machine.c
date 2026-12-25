@@ -114,7 +114,10 @@ static struct {
     const char **values;
     char **table;                       // that of the code which gives the values to `throw_refused_call`
     bool has_called;                    // whether the first value that the code gives is the called one
+    const int64_t *range_types;         // the types of the language when the call is `first:last`, where the values say what Julia does, or NULL
 } refused_call;
+
+static void refuse_range(char **table, int64_t count, const char *const *values, const int64_t *types);
 
 static void note_refused_call(int64_t type, int64_t count) {
     if (count > refused_call.room) {
@@ -123,6 +126,7 @@ static void note_refused_call(int64_t type, int64_t count) {
     }
     refused_call.type = type;
     refused_call.count = count;
+    refused_call.range_types = NULL;
 }
 
 // Whether the frame of a call is below the stack pointer of a handler, so that an exception which the handler takes leaves the call. Without a
@@ -2399,6 +2403,7 @@ static char *throw_refused_call(char **first, ...) {
     for (int64_t index = 0; index < refused_call.count; index++) refused_call.values[index] = va_arg(rest, const char *);
     va_end(rest);
     if (refused_call.type) write_conversion_text(table, refused_call.values[0], refused_call.type);
+    if (refused_call.range_types) refuse_range(table, refused_call.count, refused_call.values, refused_call.range_types);
     finish_method_text(table);
     stop(table, FAULT_METHOD, 0, 0);
 }

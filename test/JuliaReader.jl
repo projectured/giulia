@@ -404,9 +404,7 @@ function describe_statement(statement)
     elseif head === :for
         check(Meta.isexpr(args[1], :(=), 2) && (args[1].args[1] isa Symbol || Meta.isexpr(args[1].args[1], :tuple)))
         name, values = args[1].args
-        # `first:last` or `first:step:last`
-        is_range = Meta.isexpr(values, :call) && length(values.args) in (3, 4) && values.args[1] === :(:)
-        values = is_range ? join_parts(":", map(describe_value, values.args[2:end])...) : describe_value(values)
+        values = describe_value(values)
         name isa Symbol || return join_parts("for", "", values, describe_block(args[2]), describe_part_names(name))
         return join_parts("for", describe_variable(name), values, describe_block(args[2]))
     elseif head === :return
@@ -437,10 +435,10 @@ is_async(value) = Meta.isexpr(value, :macrocall) && value.args[1] === Symbol("@a
 "The type `Base.Condition`, whose name in the language has the `Base.`."
 is_condition_type(value) = value == :(Base.Condition)
 
-const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>, :∘, :|>, :in]
+const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>, :∘, :|>, :in, :(:)]
 
 "The operators that are a value of the language, as in `reduce(+, items)`."
-const VALUE_OPERATORS = filter(!in((:(===), :!==, :isa)), OPERATORS)
+const VALUE_OPERATORS = filter(!in((:(===), :!==, :isa, :(:))), OPERATORS)
 
 "The operators that are another name of a function. The tree of the language has the name of the function."
 const SIGN_FUNCTIONS = Dict(:÷ => :div, :% => :rem)
@@ -556,12 +554,8 @@ end
 
 "`rand()` has at most two values, and the first one can be a range without a step."
 function describe_random(args)
-    check(length(args) <= 3 && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
-    values = map(args[2:end]) do value
-        value === args[2] && Meta.isexpr(value, :call, 3) && value.args[1] === :(:) || return describe_value(value)
-        return join_parts(":", map(describe_value, value.args[2:end])...)
-    end
-    return join_parts("rand", values...)
+    check(length(args) <= 3 && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args) && !any(argument -> Meta.isexpr(argument, :call, 4) && argument.args[1] === :(:), args))
+    return join_parts("rand", map(describe_value, args[2:end])...)
 end
 
 "A call of a function or of a type with its values and its keywords."

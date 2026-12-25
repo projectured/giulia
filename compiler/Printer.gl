@@ -1129,11 +1129,12 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     if node.name == NAME_COLON
         for index in 1:(length(node.children) - 1)
             part = node.children[index]
-            print_value!(printer, part, takes_rest(part) || starts_with_comparison(part), measure_range_rest!(printer, node.children, index, rest))
+            print_value!(printer, part, takes_rest(part) || starts_with_comparison(part) || index > 1 && part.kind == NODE_SYMBOL, measure_range_rest!(printer, node.children, index, rest))
             print!(printer, ":")
         end
+        # Julia reads `a::b` as a value with a type.
         last = node.children[length(node.children)]
-        print_value!(printer, last, takes_rest(last) || starts_with_comparison(last), rest)
+        print_value!(printer, last, takes_rest(last) || starts_with_comparison(last) || last.kind == NODE_SYMBOL, rest)
         return
     end
     print_value!(printer, node.children[1], needs_left_parentheses(printer, node, node.children[1]), width)

@@ -1983,7 +1983,7 @@ function write_for!(writer::LlvmWriter, node::Node)
     values = node.children[1]
     if has_iteration(node)
         write_iteration!(writer, node)
-    elseif is_range(values)
+    elseif is_counted(values)
         write_range_loop!(writer, node)
     elseif values.type == NAME_STRING
         write_text_loop!(writer, node)

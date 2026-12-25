@@ -2134,15 +2134,15 @@ function check_for!(checker::FunctionChecker, node::Node)
     forget_assigned_types!(checker, node.children[2])
     before = copy(checker.now_types)
     type = NAME_INT
-    if values.kind == NODE_CALL && values.name == NAME_COLON
-        for value in values.children
-            check_type_of!(checker, value, NAME_INT, "`for`")
-        end
-    elseif is_range(values)
-        find_element_type!(checker, values.children[1], "`eachindex`", false)
+    found = 0
+    if has_range_form(values)
+        found = find_range_type!(checker, values)
     else
-        found = get_checked_type(checker, values, find_value_type!(checker, values))
-        if calls_iterate(checker.program, found)
+        found = find_value_type!(checker, values)
+    end
+    if !is_counted(values)
+        found = get_checked_type(checker, values, found)
+        if calls_iterate(checker.program, found) && !lists_open_names(values)
             check_iteration!(checker, node, found)
             restore_types!(checker, before)
             return
@@ -2157,12 +2157,30 @@ function check_for!(checker::FunctionChecker, node::Node)
     restore_types!(checker, before)
 end
 
-# The type of the elements of an array, or `Char` for a text when the user takes one, or 0 after an error.
-function find_element_type!(checker::FunctionChecker, node::Node, user::String, accepts_text::Bool)
-    return find_element_of_type!(checker, node, find_value_type!(checker, node), user, accepts_text)
+# The type of the values of a loop with the form of a range, or 0 for a loop that only counts: over `first:last` with values of the type `Int`, and over the places of an array. Each other range is a value
+# of the program, as it is outside of a loop. Without a method that takes its values, the loop says what it needs.
+function find_range_type!(checker::FunctionChecker, values::Node)
+    names = checker.program.names
+    values.type = 0
+    values.target = 0
+    types = find_argument_types!(checker, values)
+    counts = true
+    for type in types
+        counts = counts && (type == 0 || type == NAME_INT && values.name == NAME_COLON || is_vector_type(names, type) && values.name == NAME_EACHINDEX)
+    end
+    if !counts && !has_number(types, 0) && length(find_possible_methods(checker.program, get_slot!(names, values.name, types))) > 0
+        return set_value_type!(checker, values, find_method_type!(checker, values, values.name, types))
+    elseif values.name == NAME_EACHINDEX
+        find_element_of_type!(checker, values.children[1], types[1], "`eachindex`", false)
+    else
+        for index in 1:length(types)
+            check_found_type!(checker, values.children[index], types[index], NAME_INT, "`for`")
+        end
+    end
+    return 0
 end
 
-# The same for a value whose type is found, which is 0 when the value has an error.
+# The type of the elements of an array, or `Char` for a text when the user takes one, or 0 after an error. The type of the value is found, and it is 0 when the value has an error.
 function find_element_of_type!(checker::FunctionChecker, node::Node, type::Int, user::String, accepts_text::Bool)
     names = checker.program.names
     if type == 0
@@ -2506,6 +2524,11 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
     else
         type = find_call_type!(checker, node)
     end
+    return set_value_type!(checker, node, type)
+end
+
+# Give the node of a value its type. The type is 0 for a value that has an error, and for one that never comes.
+function set_value_type!(checker::FunctionChecker, node::Node, type::Int)::Int
     if type == NEVER
         push!(checker.never_calls, node)
         keep_call_type!(node, type)
@@ -2520,7 +2543,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
             reason = "; a method that can fit has no `return` with a value"
         end
         add_check_error!(checker, node, combine_texts([describe_value(checker, node), " gives no value", reason]))
-        type = 0
+        node.type = 0
+        return 0
     end
     node.type = type
     if checker.has_unknown_types && type != 0 && names_unknown_type(checker.program.names, type)
@@ -2562,9 +2586,6 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         return find_function_value_type!(checker, node)
     elseif node.name == NAME_GETINDEX || node.name == NAME_SETINDEX
         add_check_error!(checker, node, combine_texts([get_text(program.names, node.name), " is no value; write a closure with an index, such as `(object, index) -> object[index]`"]))
-        return 0
-    elseif node.name == NAME_EACHINDEX
-        add_check_error!(checker, node, EACHINDEX_FORM)
         return 0
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         name = get_text(program.names, node.name)
@@ -3233,6 +3254,10 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
         other = "; `value |> f` needs a method of the program, such as `function Base.:(|>)(value, f)`, or the call `f(value)`"
     elseif node.name == NAME_IN
         other = "; `item in items` needs a method of the program, such as `function Base.in(item, items::Vector{T}) where {T}`, which the library has"
+    elseif node.name == NAME_COLON
+        other = "; `first:last` as a value needs a method of the program, such as `function Base.:(:)(first::Int, last::Int)`, which the library has for numbers of the type Int and for characters"
+    elseif node.name == NAME_EACHINDEX
+        other = "; `eachindex(items)` as a value needs a method of the program, such as `function Base.eachindex(items::A) where {A<:AbstractVector}`, which the library has"
     end
     add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, node.name, types)), other]))
 end
@@ -3918,6 +3943,9 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
         return NAME_UINT64
     elseif node.name == NAME_ITERATE
         add_iterate_error!(checker, node, types)
+        return 0
+    elseif node.name == NAME_EACHINDEX
+        add_missing_operator!(checker, node, types)
         return 0
     elseif node.name == NAME_ISEQUAL && length(types) == 2
         return NAME_BOOL
