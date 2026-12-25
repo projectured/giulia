@@ -448,7 +448,7 @@ end
 
 # The stop for an error of a node, with the exception of Julia where the types of its parts say that Julia throws one.
 function make_error_stop(checker::FunctionChecker, stopped::Node, message::String)
-    node = get_field_use(stopped)
+    node = get_field_use(checker.program.names, stopped)
     program = checker.program
     names = program.names
     stop = make_node(NODE_STOP, get_number!(names, message), Node[])

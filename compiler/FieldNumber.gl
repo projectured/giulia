@@ -1,0 +1,181 @@
+# The field at a place: `getfield(x, i)` and `isdefined(x, i)` with a number, as Julia has them.
+#
+# A number in the text, as in `getfield(label, 1)`, is the use of the field at this place when the compiler knows the struct, so it costs the same as `label.size`. The checker
+# gives the number the symbol of the field as its child. The place comes from the layout, so another order of the fields compiles the function again, and a new name does not.
+# A field at a place that is a value is found by the run process, which throws the `BoundsError` of Julia for a wrong number.
+#
+# For a tuple, `getfield(pair, i)` is `pair[i]`.
+
+# The symbol that names the field of a call such as `getfield(x, :size)`: the one in the text, or the one that the checker gave to a number in the text. For another name or number,
+# it is the second value itself.
+function get_field_symbol(call::Node)
+    name = call.children[2]
+    if name.kind == NODE_INTEGER && length(name.children) == 1
+        return name.children[1]
+    end
+    return name
+end
+
+# Whether the text of a call names a field.
+function has_field_symbol(call::Node)
+    return get_field_symbol(call).kind == NODE_FIELD_NAME
+end
+
+# Whether a function of the language finds a field by its number too.
+function takes_field_number(name::Int)
+    return name == NAME_GETFIELD || name == NAME_ISDEFINED
+end
+
+# Whether a checked call finds a field by a number. A symbol in the text has the type of its field.
+function finds_by_number(node::Node)
+    return takes_field_number(node.name) && node.children[2].kind != NODE_FIELD_NAME && node.children[2].type == NAME_INT
+end
+
+# Whether `getfield(value, number)` is `value[number]`, because the value is a tuple. A number in the text that an exact tuple does not have is found by the run, which throws.
+function reads_part(names::TextTable, node::Node)
+    type = node.children[1].type
+    number = node.children[2]
+    if node.name != NAME_GETFIELD || type == 0 || !holds_tuples(names, type)
+        return false
+    end
+    return number.kind != NODE_INTEGER || is_open_tuple_type(names, type) || number.name >= 1 && number.name <= length(get_part_types(names, type))
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the check
+
+# The place of the field `number` in the layout of a struct, or 0. A field that only the language has has no number.
+function find_field_place(program::Program, type::Int, number::Int)
+    place = 0
+    left = number
+    if left < 1
+        return 0
+    end
+    for text in list_marked_names(program, type)
+        place = place + 1
+        if text != HIDDEN_FIELD_MARK
+            left = left - 1
+        end
+        if left == 0 && starts_with(text, JULIA_FIELD_MARK)
+            return 0
+        elseif left == 0
+            return place
+        end
+    end
+    return 0
+end
+
+# The struct whose field a number means, as `find_field_struct` finds it for a name. A tuple in a union has parts with numbers, so then only the run knows the field.
+function find_struct_at(program::Program, type::Int)
+    for member in get_member_types(program.names, type)
+        if holds_tuples(program.names, member) || member == NAME_NAMED_TUPLE
+            return 0
+        end
+    end
+    return find_field_struct(program, type)
+end
+
+# Take the symbol of an earlier pass away from a number in the text, because the value can have another type now.
+function clear_field_symbol!(number::Node)
+    if number.kind == NODE_INTEGER
+        number.children = Node[]
+    end
+end
+
+# Give a number in the text the symbol of the field of the struct `type` at this place, and return whether the struct has one.
+function give_field_symbol!(checker::FunctionChecker, number::Node, type::Int)
+    place = find_field_place(checker.program, type, number.name)
+    if place == 0
+        return false
+    end
+    layout = get_layout!(checker, type)
+    number.children = [Node(NODE_FIELD_NAME, layout.field_names[place], Node[], number.first, number.last, number.line, number.number, layout.field_types[place], place)]
+    return true
+end
+
+# The type of `getfield(value, number)`, where `type` is that of the value. An exact code can have a struct without this field, and then its run throws.
+function find_type_at!(checker::FunctionChecker, node::Node, type::Int)
+    program = checker.program
+    names = program.names
+    number = node.children[2]
+    clear_field_symbol!(number)
+    if reads_part(names, node) || holds_tuples(names, type) && !runs_exact_code(checker)
+        return find_part_type!(checker, node, [type, NAME_INT])
+    elseif holds_tuples(names, type)
+        return NAME_ANY
+    end
+    struct_type = find_struct_at(program, type)
+    if struct_type == 0 && names_unknown_type(names, type)
+        # Each exact code of the method knows the type.
+        return 0
+    elseif struct_type == 0
+        checker.uses_condition = checker.uses_condition || length(list_conditioned_structs(program, type)) > 0
+        return NAME_ANY
+    elseif number.kind == NODE_INTEGER && struct_type == type && give_field_symbol!(checker, number, type)
+        return find_type!(checker, get_field_symbol(node).type, node)
+    end
+    count = count_fields(program, struct_type)
+    if runs_exact_code(checker) && (count == 0 || number.kind == NODE_INTEGER)
+        return NAME_ANY
+    elseif number.kind == NODE_INTEGER && (number.name < 1 || number.name > count)
+        add_sure_error!(checker, node, combine_texts([get_text(names, struct_type), " has no field ", make_number_text(number.name)]))
+        return 0
+    elseif length(list_julia_fields(names, struct_type)) == count && count > 0
+        add_check_error!(checker, node, combine_texts(["the language does not have the fields of ", get_text(names, struct_type)]))
+        return 0
+    end
+    return find_any_field_type!(checker, node, struct_type)
+end
+
+# Check the number of an `isdefined(value, number)`, where `type` is the exact type of the value, or 0.
+function check_defined_number!(checker::FunctionChecker, node::Node, type::Int)
+    number = node.children[2]
+    clear_field_symbol!(number)
+    if number.kind == NODE_INTEGER && type != 0 && has_empty_field(checker, type)
+        give_field_symbol!(checker, number, type)
+    end
+end
+
+# ---------------------------------------------------------------------------------------------------------------- the machine code
+
+# What the code needs of the field. `runtime/Machine.c` has the same numbers.
+const FIELD_USE_VALUE = 0                    # the field as a value of an open type
+const FIELD_USE_ADDRESS = 1
+const FIELD_USE_DEFINED = 2                  # whether the field has a value
+
+# Write the search of the run process for the field of `node` at a place, and return its address.
+function write_field_at!(writer::LlvmWriter, node::Node, object::String, number::String, use::Int)
+    slot = add_slot!(writer.checker, get_number!(writer.checker.program.names, VALUE_FIELD_SLOT))
+    note_node!(writer, node)
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_TAKE_FIELD_AT), "(ptr %table, i64 \$", make_number_text(slot), ", ptr ", object, ", i64 ", number, ", i64 ",
+        make_number_text(use), ")"])
+end
+
+# `getfield(value, number)` for a field that only the run finds.
+function write_read_at!(writer::LlvmWriter, node::Node)
+    type = node.children[1].type
+    value = write_value!(writer, node.children[1])
+    number = write_value!(writer, node.children[2])
+    write_read_touch!(writer, make_field_use(node), value)
+    object = write_converted!(writer, value, type, NAME_ANY)
+    if is_exact_type(writer.checker.program, node.type)
+        # All fields that the run can find have this type.
+        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", write_field_at!(writer, node, object, number, FIELD_USE_ADDRESS)])
+    end
+    return write_converted!(writer, write_field_at!(writer, node, object, number, FIELD_USE_VALUE), NAME_ANY, node.type)
+end
+
+# `isdefined(value, number)`. A type whose fields all have values answers with their count. `type` is 0 when only the run knows it.
+function write_defined_number!(writer::LlvmWriter, node::Node, type::Int)
+    checker = writer.checker
+    if has_field_symbol(node)
+        return write_defined_question!(writer, node, type)
+    end
+    object = write_value!(writer, node.children[1])
+    number = write_value!(writer, node.children[2])
+    if type != 0 && !has_empty_field(checker, type)
+        place = add_value!(writer, ["sub i64 ", number, ", 1"])
+        return add_value!(writer, ["icmp ult i64 ", place, ", ", make_number_text(count_fields(checker.program, type))])
+    end
+    found = write_field_at!(writer, node, write_converted!(writer, object, node.children[1].type, NAME_ANY), number, FIELD_USE_DEFINED)
+    return add_value!(writer, ["icmp ne ptr ", found, ", null"])
+end

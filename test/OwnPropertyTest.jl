@@ -406,6 +406,69 @@ const OWN_PROPERTY_RUNS = OWN_PROPERTY_PROGRAM * """
     @test find_differences(compile_program(OWN_PROPERTY_RUNS), OWN_PROPERTY_RUNS, calls) == []
 end
 
+# Cells that take no new value, beside another cell that takes one. The write goes through one function for all structs, as in the editor.
+const FIXED_CELL_PROGRAM = TEXT_FUNCTIONS * """
+    abstract type AbstractCell end
+    struct FixedCell{T} <: AbstractCell
+        value::T
+    end
+    mutable struct OtherCell <: AbstractCell
+        value::Any
+    end
+    function Base.getindex(cell::FixedCell{T}) where {T}
+        return cell.value
+    end
+    function Base.setindex!(cell::OtherCell, value)
+        cell.value = value
+        return cell
+    end
+    struct Sample
+        a::FixedCell{Int}
+        b::FixedCell{String}
+    end
+    function Base.getproperty(object::Sample, name::Symbol)
+        return getfield(object, name)[]
+    end
+    function write_field!(object, name::Symbol, value)
+        if value isa AbstractCell
+            throw(ArgumentError("a field holds a value"))
+        end
+        getfield(object, name)[] = value
+        return value
+    end
+    function Base.setproperty!(object::Sample, name::Symbol, value)
+        return write_field!(object, name, value)
+    end
+    function run_reads(text::String)
+        sample = Sample(FixedCell(1), FixedCell("x"))
+        return string(sample.a + 1, sample.b, getfield(sample, 1)[], getfield(sample, :b)[])
+    end
+    function run_writes(text::String)
+        sample = Sample(FixedCell(1), FixedCell("x"))
+        shown = ""
+        for index in 1:3
+            try
+                if index == 1
+                    sample.a = 2
+                elseif index == 2
+                    sample.b = "y"
+                else
+                    sample.a = OtherCell(1)
+                end
+            catch exception
+                shown = string(shown, exception isa MethodError, exception isa ArgumentError, sample.a, sample.b)
+            end
+        end
+        return shown
+    end
+    """
+
+@testset "a write to a cell that takes no new value throws the `MethodError` of Julia" begin
+    program = compile_program(FIXED_CELL_PROGRAM)
+    @test find_differences(program, FIXED_CELL_PROGRAM, ["run_reads" => "", "run_writes" => ""]) == []
+    @test only(run_calls(program, ["run_writes" => ""])).text == "truefalse1xtruefalse1xfalsetrue1x"
+end
+
 const OWN_PROPERTY_ARGUMENTS = "object::JsonObject, document::Document, barrier::Barrier, box::Box{Int}, sheet::Sheet, strict::Strict, value, name::Symbol"
 const OWN_PROPERTY_SLOT = "f(JsonObject, Document, Barrier, Box{Int}, Sheet, Strict, Any, Symbol)"
 
@@ -439,7 +502,7 @@ const OWN_PROPERTY_BODIES = [
     "return object.depth" => ["JsonObject has no field depth, and its `getproperty` always throws for this name"],
     "return strict.depth" => ["Strict has no field depth, and its `getproperty` always throws for this name"],
     "object.depth = 5\nreturn 0" => ["JsonObject has no field depth, and its `setproperty!` always throws for this name"],
-    "return getproperty(object, 1)" => ["`getproperty` finds a field by its name; write the part with a number as `size[1]`"],
+    "return getproperty(object, 1)" => ["`getproperty` finds a field by its name; write the part with a number as `size[1]`, and the field as `getfield(x, 1)`"],
     "sheet.size = \"text\"\nreturn 0" => ["field size is Int, the value gives String"]]
 
 const OWN_PROPERTY_HEADS = [
@@ -481,7 +544,7 @@ calls_through_table(text) = any(part -> contains(part, r"^[^\n]* @f\$\d+\(") && 
 @testset "the machine code of a use has the method for its name" begin
     text, slots = get_own_property_code(OWN_PROPERTY_PROGRAM * OWN_PROPERTY_READERS, "read_object(JsonObject)")
     # The use holds the code of `getproperty` for this name, and this code the one of `getindex`.
-    @test slots == ["read_object(JsonObject)", "getproperty(JsonObject, Symbol) where {:entries of JsonObject}", "getindex(Cell)"]
+    @test slots == ["read_object(JsonObject)", "getproperty(JsonObject, Symbol) where {.entries of JsonObject}", "getindex(Cell)"]
     @test !calls_through_table(text)
     called = replace(OWN_PROPERTY_PROGRAM, "function Base.getindex(cell::Cell)" => "@noinline function Base.getindex(cell::Cell)")
     @test calls_through_table(first(get_own_property_code(called * OWN_PROPERTY_READERS, "read_object(JsonObject)")))

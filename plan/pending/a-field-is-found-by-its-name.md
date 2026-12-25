@@ -1032,7 +1032,8 @@ Their number is fixed; part 2b came later, with the word of the owner. Each part
   - A symbol beside its struct follows a `rename`. The lists `open_uses` and `texts` have the uses of the four functions, and the tests that looked for the name run again.
 - [x] **Part 2: a known struct.** Done on 2026-12-25. The rules for a definition, the flag of the struct, the code for one name, the branches that go away, the copy in a copy, reads and writes, unions, and the error for a missing name.
   *Done when* the machine code of `object.entries` has no call, and `document.title` with a test of `:selection` has the code of a method without this test.
-  - **The slot of a code for one name is that of an exact code,** with the name as its last entry: `getproperty(Document, Symbol) where {:~k3f9a2m7qd of JsonObject}`. So it needs no start `named` of its own, as the design said first. The
+  - **The slot of a code for one name is that of an exact code,** with the name as its last entry: `getproperty(Document, Symbol) where {.~k3f9a2m7qd of JsonObject}`. So it needs no start `named` of its own, as the design said first. The entry starts with a `.`, because
+    a value of a type parameter can start with a `:`, as in `f(Val) where {:dark}` of `types-that-select`. The
     places in the compiler and in both servers that know the exact codes know this code too, and a place in it that always throws is a stop, as in each exact code.
   - **The argument `name` has the type `Nothing` there,** because each use of it in the method is a constant. So each node keeps its number, and the call passes nothing.
   - **A written result type `Any` counts as none in this code.** A method whose results have different types for different names needs `::Any`, and `document.title` then still has the type of its own result. In Julia, `::Any` changes nothing either.
@@ -1042,11 +1043,18 @@ Their number is fixed; part 2b came later, with the word of the owner. Each part
   - **A new name of a field compiles nothing** and repeats no test, when all its uses have a known struct and the method does not use the name as a value.
   - **A code for one name can stop because of its types,** as `getfield(label, name) + 1` for a field with a text. The use of this name then has a warning with the method, its line and the name.
   - **Two cases wait for part 3,** because only the run knows the method: a new value of an open type when each own `setproperty!` takes only some types, and a use in the general code of a method with type parameters.
-- [ ] **Part 2b: a field by its number.** `getfield(x, 1)`, `getfield(x, i)`, `isdefined(x, 1)` and `isdefined(x, i)`, as [a field by its number](#a-field-by-its-number) says.
+- [x] **Part 2b: a field by its number.** Done on 2026-12-25. `getfield(x, 1)`, `getfield(x, i)`, `isdefined(x, 1)` and `isdefined(x, i)`, as [a field by its number](#a-field-by-its-number) says.
   *Done when* each form gives what stock Julia gives, also for a wrong number, and the first test of the editor that waits lacks only what plan B has.
+  - **A number in the text gets the symbol of its field** from the checker, so each part of the compiler sees the use `x.size`. Its code, its facts and its stops need no form of their own.
+  - **For a tuple, `getfield(pair, i)` is `pair[i]`,** also with a number in the text. The language had this read already.
+  - **`isdefined(x, i)` compares `i` with the count of the fields** when each field of the struct has a value, and then it asks the run process nothing.
+  - **A new kind of fault, `FAULT_FIELD_BOUNDS`,** because Julia puts the number itself into the `BoundsError` of a field, and a tuple with the index into that of an array. Its reason is "a value of Label has no field 3".
+  - **The record of a test has the row `found (Label)`,** which `fieldnames` also uses. So a new name of a field repeats a test that reads a field by a number that is a value. A row with only the order would not, but such a test
+    mostly asks for `fieldcount` too, which has this row.
+  - **`getfield(x, 1.0)` and `getfield(x, true)` are refused,** and Julia throws a `TypeError`.
 - [ ] **Part 3: an open use.** The three lists, the ordinary code for a name that is a value, the record of a test, the report, an instance, an executable and a traced run. Measures 2 and 3 are done here.
   Its technical decisions, by the assistant, before the code:
-  - **An open use with a possible own method is a call that selects,** with the slot `select getproperty(Item, Nothing) where {:size}`. So its result type, its block of methods, its record and its traced run come from the
+  - **An open use with a possible own method is a call that selects,** with the slot `select getproperty(Item, Nothing) where {.size}`. So its result type, its block of methods, its record and its traced run come from the
     code that each open call has. The block holds the first list: the codes for this name.
   - **The second list is the block `methods getproperty(Any, Symbol)`,** one for the program.
   - **One search in the run process looks into all three lists and keeps one row,** also for a plain field. So a plain field needs no second search, which measure 3 does not allow.
@@ -1086,7 +1094,7 @@ The rules:
 
 - `getfield(x, 1)` of a known struct holds the number of the field that stands at this place, so it costs the same as `x.size`. An edit that changes the order of the fields compiles this function again.
 - For a number that is a value, the run process reads the field at this place. A wrong number throws the `BoundsError` of Julia, and a `catch` can take it.
-- `rename` changes nothing in such a use, because it has no name. The record of a test holds the order of the fields in place of a name.
+- `rename` changes nothing in such a use, because it has no name. The record of a test holds the names of all fields in their order.
 - `setfield!(x, 1, value)` and `fieldtype(T, i)` are not in this part. `SdlBackend.jl` has the only use of the second one, and the JSON editor does not need it.
 
 ### The decisions of the owner about step 4

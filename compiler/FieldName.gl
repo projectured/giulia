@@ -8,6 +8,8 @@
 #
 # Unlike `label.size = 14.0`, `setfield!` changes no number into the type of the field. `getproperty(label, :size)` is `label.size`, and `setproperty!(label, :size, 14.0)` does
 # what `label.size = 14.0` does, and gives the value of the field.
+#
+# `getfield` and `isdefined` also take the number of a field, as `FieldNumber.gl` says.
 
 # The slot of a name that is a value in the code. It names no field, and it says that the run process needs the names of the fields. In the record of a test, the
 # row of such a slot has the name that the run looked for, or no name for `fieldnames` and `fieldcount`, which read all names.
@@ -18,7 +20,7 @@ const VALUE_FIELD_SLOT = "field ()"
 function make_field_use(call::Node)
     requires(takes_field_name(call.name) && length(call.children) >= 2)
     use = Node(NODE_FIELD, 0, [call.children[1]], call.first, call.last, call.line, call.number, 0, 0)
-    name = call.children[2]
+    name = get_field_symbol(call)
     if name.kind == NODE_FIELD_NAME
         use.name = name.name
         use.type = name.type
@@ -32,9 +34,11 @@ function asks_for_field(node::Node)
     return node.kind == NODE_CALL && node.name == NAME_ISDEFINED && length(node.children) == 2 && node.children[2].kind == NODE_FIELD_NAME
 end
 
-# The use of a field that a node is or stands for, or the node itself.
-function get_field_use(node::Node)
-    if node.kind == NODE_CALL && (node.name == NAME_GETFIELD || node.name == NAME_GETPROPERTY) && length(node.children) == 2 && !calls_method(node)
+# The use of a field that a node is or stands for, or the node itself. For a tuple, `getfield(pair, 1)` stands for `pair[1]`.
+function get_field_use(names::TextTable, node::Node)
+    if node.kind == NODE_CALL && length(node.children) == 2 && finds_by_number(node) && reads_part(names, node)
+        return Node(NODE_INDEX, 0, node.children, node.first, node.last, node.line, node.number, node.type, 0)
+    elseif node.kind == NODE_CALL && (node.name == NAME_GETFIELD || node.name == NAME_GETPROPERTY) && length(node.children) == 2 && !calls_method(node)
         use = make_field_use(node)
         use.type = node.type
         return use
@@ -186,7 +190,12 @@ function check_asked_name!(checker::FunctionChecker, node::Node, type::Int, is_k
     names = program.names
     name = node.children[2]
     if name.kind != NODE_FIELD_NAME
-        return check_name_value!(checker, node, find_value_type!(checker, name))
+        found = find_value_type!(checker, name)
+        if found == NAME_INT && node.name == NAME_ISDEFINED
+            check_defined_number!(checker, node, type)
+            return true
+        end
+        return check_name_value!(checker, node, found)
     end
     name.type = NAME_SYMBOL
     name.target = 0
@@ -244,9 +253,9 @@ end
 # Check that a value with a found type can be the name of a field. Return whether it can.
 function check_name_value!(checker::FunctionChecker, node::Node, type::Int)
     if type == NAME_INT
-        advice = "the language does not find a field by its number"
-        if node.name == NAME_GETFIELD || node.name == NAME_GETPROPERTY
-            advice = "write the part with a number as `size[1]`"
+        advice = "only `getfield` and `isdefined` find it by its number"
+        if node.name == NAME_GETPROPERTY
+            advice = "write the part with a number as `size[1]`, and the field as `getfield(x, 1)`"
         end
         add_check_error!(checker, node, combine_texts(["`", get_text(checker.program.names, node.name), "` finds a field by its name; ", advice]))
         return false
@@ -301,7 +310,12 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
         return find_symbol_field_type!(checker, node, type)
     end
     name_type = find_value_type!(checker, node.children[2])
-    if name_type == 0 || !check_field_owner!(checker, node, type) || !check_name_value!(checker, node, name_type)
+    if name_type == NAME_INT && node.name == NAME_GETFIELD
+        if type == 0 || !holds_tuples(names, type) && !check_field_owner!(checker, node, type)
+            return 0
+        end
+        return find_type_at!(checker, node, type)
+    elseif name_type == 0 || !check_field_owner!(checker, node, type) || !check_name_value!(checker, node, name_type)
         return 0
     elseif node.name == NAME_GETPROPERTY && has_own_property(checker, node.name, type)
         return find_named_property_type!(checker, node, type, 0)
@@ -431,7 +445,7 @@ const FIELD_QUESTION_PROPERTY = 5            # whether a value of an open type h
 function write_field_call!(writer::LlvmWriter, node::Node)::String
     requires(finds_fields(node.name))
     if node.name == NAME_GETPROPERTY && node.children[2].kind == NODE_FIELD_NAME
-        return write_field!(writer, get_field_use(node))
+        return write_field!(writer, get_field_use(writer.checker.program.names, node))
     elseif node.name == NAME_GETFIELD || node.name == NAME_GETPROPERTY
         return write_getfield!(writer, node)
     elseif node.name == NAME_SETFIELD
@@ -467,6 +481,11 @@ end
 function write_getfield!(writer::LlvmWriter, node::Node)
     program = writer.checker.program
     type = node.children[1].type
+    if finds_by_number(node) && reads_part(program.names, node)
+        return write_indexed_part!(writer, get_field_use(program.names, node))
+    elseif finds_by_number(node) && !has_field_symbol(node)
+        return write_read_at!(writer, node)
+    end
     use = make_field_use(node)
     if use.name != 0 && (type == NAME_NAMED_TUPLE || find_field_struct(program, type) != 0)
         use.type = node.type
@@ -613,7 +632,7 @@ end
 function write_defined_question!(writer::LlvmWriter, node::Node, type::Int)
     checker = writer.checker
     object = write_value!(writer, node.children[1])
-    name = node.children[2]
+    name = get_field_symbol(node)
     if name.kind == NODE_FIELD_NAME && name.target == 0
         return get_flag_text(has_named_field(checker.program, type, name))
     elseif name.kind == NODE_FIELD_NAME && !can_be_empty(checker, type, name.target)
@@ -636,7 +655,9 @@ function write_field_question!(writer::LlvmWriter, node::Node)
     checker = writer.checker
     program = checker.program
     type = get_asked_type(program, node)
-    if type != 0 && node.name == NAME_ISDEFINED && has_empty_field(checker, type)
+    if finds_by_number(node)
+        return write_defined_number!(writer, node, type)
+    elseif type != 0 && node.name == NAME_ISDEFINED && has_empty_field(checker, type)
         return write_defined_question!(writer, node, type)
     end
     asked = write_asked_type!(writer, node, type)

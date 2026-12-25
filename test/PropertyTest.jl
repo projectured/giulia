@@ -501,7 +501,7 @@ const PROPERTY_BODIES = [
     "return propertynames(value)" => "Any",
     "return getproperty(label, :depth)" => ["Label has no field depth"],
     "return getproperty(5, name)" => ["Int has no field"],
-    "return getproperty(label, 1)" => ["`getproperty` finds a field by its name; write the part with a number as `size[1]`"],
+    "return getproperty(label, 1)" => ["`getproperty` finds a field by its name; write the part with a number as `size[1]`, and the field as `getfield(x, 1)`"],
     "return getproperty(label, \"size\")" => ["the name of a field needs Symbol, the value gives String"],
     "return getproperty((1, 2), name)" => ["`getproperty` needs a value whose fields have names, the value gives Tuple{Int,Int}; write a part as `pair[1]`"],
     "return getproperty(current_task(), name)" => ["`getproperty` takes no Task, because Julia has other fields there than the language; write the field as `value.name`"],
@@ -509,7 +509,7 @@ const PROPERTY_BODIES = [
     "setproperty!(sheet, :size, \"a\")\nreturn 0" => ["field size is Int, the value gives String"],
     "setproperty!(sheet, :depth, 5)\nreturn 0" => ["Sheet has no field depth"],
     "setproperty!((a = 1,), :a, 5)\nreturn 0" => ["the parts of a tuple can not change; make a new tuple"],
-    "return hasproperty(label, 1)" => ["`hasproperty` finds a field by its name; the language does not find a field by its number"],
+    "return hasproperty(label, 1)" => ["`hasproperty` finds a field by its name; only `getfield` and `isdefined` find it by its number"],
     "return hasproperty(current_task(), :state)" => ["`hasproperty` takes no Task, because Julia has other fields there than the language"],
     "return propertynames((1, 2))" => ["the parts of Tuple{Int,Int} have numbers and no names"]]
 

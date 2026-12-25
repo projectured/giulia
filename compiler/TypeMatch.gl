@@ -14,9 +14,9 @@ const NO_TYPE_MARK = "_"
 const GENERAL_MARK = "*"
 
 # In the slot of the code of a property method for one name, the start of the last entry of the list, and the text between its two parts. The use `object.entries` of a
-# `JsonObject` calls `getproperty(Document, Symbol) where {:~k3f9a2m7qd of JsonObject}`, with the number of the field. For a name that the struct does not have, the
+# `JsonObject` calls `getproperty(Document, Symbol) where {.~k3f9a2m7qd of JsonObject}`, with the number of the field. For a name that the struct does not have, the
 # entry has the name itself.
-const NAME_ENTRY_START = ":"
+const NAME_ENTRY_START = "."
 const NAME_ENTRY_PART = " of "
 const GETPROPERTY_START = "getproperty("
 const SETPROPERTY_START = "setproperty!("
@@ -59,7 +59,7 @@ function make_name_slot(names::TextTable, method::Int, name::Int, struct_type::I
     return get_number!(names, combine_texts([start, NAME_ENTRY_START, get_text(names, name), NAME_ENTRY_PART, get_text(names, struct_type), "}"]))
 end
 
-# The last entry in the list of an exact code when it has a name, such as `:~k3f9a2m7qd of JsonObject`, or "". No type starts with a `:`.
+# The last entry in the list of an exact code when it has a name, such as `.~k3f9a2m7qd of JsonObject`, or "". No type and no value of a type parameter starts with a `.`.
 function get_name_entry(names::TextTable, slot::Int)
     if !starts_with(get_text(names, slot), GETPROPERTY_START) && !starts_with(get_text(names, slot), SETPROPERTY_START) || !is_exact_slot(names, slot)
         return ""

@@ -1567,13 +1567,13 @@ end
 function add_field_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     requires(finds_fields(node.name))
     program = checker.program
-    has_symbol = takes_field_name(node.name) && node.children[2].kind == NODE_FIELD_NAME
+    has_symbol = takes_field_name(node.name) && has_field_symbol(node)
     if node.name == NAME_SETFIELD
         return add_setfield_steps!(facts, checker, node)
     elseif node.name == NAME_SETPROPERTY
         return add_setproperty_steps!(facts, checker, node)
-    elseif (node.name == NAME_GETFIELD || node.name == NAME_GETPROPERTY) && has_symbol
-        return add_value_steps!(facts, checker, get_field_use(node))
+    elseif (node.name == NAME_GETFIELD || node.name == NAME_GETPROPERTY) && (has_symbol || get_field_use(program.names, node).kind == NODE_INDEX)
+        return add_value_steps!(facts, checker, get_field_use(program.names, node))
     end
     object = add_value_steps!(facts, checker, node.children[1])
     if takes_field_name(node.name) && !has_symbol
@@ -1597,6 +1597,8 @@ function add_field_call_steps!(facts::LocalFacts, checker::FunctionChecker, node
         end
     elseif hides_fields(program.names, node.name, type)
         return 0
+    elseif finds_by_number(node) && type != 0 && !has_empty_field(checker, type)
+        return 0                             # the count of the fields gives the answer
     elseif has_symbol && type == 0
         add_open_step!(facts, STEP_OPEN_USE, make_field_slot(program.names, node.children[2].name), node.number)
     elseif !has_symbol
@@ -1611,12 +1613,17 @@ function add_field_call_steps!(facts::LocalFacts, checker::FunctionChecker, node
     return 0
 end
 
-# The steps of `getfield(value, name)` or of `getproperty(value, name)` for a name that is a value. The run process gets the value and gives the field as values of an open type.
+# The steps of `getfield(value, name)` or of `getproperty(value, name)` for a name or a number that is a value. The run process gets the value and gives the field as values of an open type.
 function add_named_read_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, object::Int)
     program = checker.program
     type = node.children[1].type
     struct_type = find_field_struct(program, type)
-    add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+    if finds_by_number(node)
+        struct_type = find_struct_at(program, type)
+        add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
+    else
+        add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+    end
     if type != NAME_NAMED_TUPLE && !is_tuple_type(program.names, type) && (struct_type == 0 || has_empty_field(checker, struct_type))
         # The name is a value, so a field of each struct can be the one that the run finds.
         add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)

@@ -100,6 +100,44 @@ find_broken_tests(answer) = [String(name[1]) for name in eachmatch(r"\"test\": \
     end
 end
 
+const FIELD_NUMBER_STORE_PROGRAM = """
+    struct Box
+        size::Int
+        weight::Int
+    end
+    function get_first(box::Box)
+        return getfield(box, 1)
+    end
+    function read_at(value, number::Int)
+        return getfield(value, number)
+    end
+    function test_first()
+        box = Box(2, 3)
+        return get_first(box) == box.size && isdefined(box, 2) && !isdefined(box, 3)
+    end
+    function test_at()
+        box = Box(2, 3)
+        return read_at(box, 2) === box.weight
+    end
+    """
+
+@testset "a new name of a field changes no use with its number, and a new order of the fields does" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = FIELD_NUMBER_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 2,")
+        # The record of the second test has the names of all fields.
+        answer = ask("rename", "Box.size", "width")
+        @test contains(answer, "\"compiled_count\": 0, \"ran_count\": 1") && find_broken_tests(answer) == []
+        @test contains(ask("show", "get_first"), "return getfield(box, 1)")
+        # No field names a text, because a number in the text is no name.
+        @test !contains(answer, r"open_uses|texts")
+        answer = ask("set"; input = "struct Box\n    weight::Int\n    width::Int\nend\n")
+        @test sort(find_broken_tests(answer)) == ["test_at", "test_first"]
+        # A shorter struct has an error in each use of a number that it lost.
+        answer = ask("set"; input = "struct Box\n    width::Int\nend\nfunction get_first(box::Box)\n    return getfield(box, 2)\nend\n")
+        @test contains(answer, "Box has no field 2")
+    end
+end
+
 const OPEN_USE_PROGRAM = """
     abstract type Item end
     abstract type Tool end
@@ -813,9 +851,10 @@ end
             evaluate("box = Any[Box(2, 3)][1]", "counter = Any[Counter(4, 5)][1]")
             @test evaluate("getfield(box, :size)", "getfield(box, Symbol(\"weight\"))", "fieldnames(typeof(box))", "fieldcount(typeof(counter))", "isdefined(box, :depth)",
                            "setfield!(counter, :step, 6)", "counter", "getfield(counter, Symbol(\"pace\"))", "setfield!(Any[box][1], :size, 1)", "fieldtype(typeof(box), :weight)",
-                           "setfield!(counter, Symbol(\"step\"), 6.5)") ==
+                           "setfield!(counter, Symbol(\"step\"), 6.5)", "getfield(box, 2)", "getfield(counter, 3)", "isdefined(counter, 2)") ==
                   ["2", "3", "(:size, :weight)", "2", "false", "6", "Counter(4, 6)", "a value of Counter has no field pace",
-                   "Box is no `mutable struct`, so `setfield!` can not change its fields", "Int64", "TypeError(:setfield!, \"\", Int64, 6.5)"]
+                   "Box is no `mutable struct`, so `setfield!` can not change its fields", "Int64", "TypeError(:setfield!, \"\", Int64, 6.5)",
+                   "3", "a value of Counter has no field 3", "true"]
             send("rename", "main", "Box.size", "width")
             send("rename", "main", "Counter.step", "pace")
             @test evaluate("fieldnames(typeof(box))") == ["(:size, :weight)"]
