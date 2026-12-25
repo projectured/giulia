@@ -817,7 +817,7 @@ end
 function get_type_kind(type::String)
     if type == "Nothing"
         return 1
-    elseif type == "DataType" || type == "UnionAll"
+    elseif type == "DataType" || type == "UnionAll" || type == "Union"
         return KIND_DATA_TYPE
     elseif type == "NamedTuple"
         return KIND_OPEN_NAMED_TUPLE

@@ -192,8 +192,9 @@ function write_open_uses(types, methods)
              "function make_item(kind::Int)::Any\n$(join("    if kind == $index\n        return make_$(type.name)()\n    end\n" for (index, type) in enumerate(types)))    return 0\nend\n"]
     for name in PROPERTY_NAMES
         push!(texts, "function open_$name(value)::String\n    try\n        return tell(value.$name)\n    catch exception\n        return describe(exception)\n    end\nend\n",
-              "function item_$name(item::Item)::String\n    try\n        return tell(getproperty(item, :$name))\n    catch exception\n        return describe(exception)\n    end\nend\n",
-              "function change_$name(value)::String\n    value.$name = 60\n    return open_$name(value)\nend\n")
+              "function item_$name(item::Item)::String\n    try\n        return tell(getproperty(item, :$name))\n    catch exception\n        return describe(exception)\n    end\nend\n")
+        # The edit refuses a write that no struct can take.
+        any(method -> name in method.writes, methods) && push!(texts, "function change_$name(value)::String\n    value.$name = 60\n    return open_$name(value)\nend\n")
     end
     known = join("    shown = string(shown, read_$(type.name)(make_$(type.name)()), write_$(type.name)(make_$(type.name)()))\n" for type in types)
     push!(texts, "function run_known(text::String)\n    shown = text\n$known    return shown\nend\n")

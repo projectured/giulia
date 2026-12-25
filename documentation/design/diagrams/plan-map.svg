@@ -145,7 +145,7 @@
 <title>P</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M299.78,-219.67C299.78,-219.67 190.88,-219.67 190.88,-219.67 184.88,-219.67 178.88,-213.67 178.88,-207.67 178.88,-207.67 178.88,-182.53 178.88,-182.53 178.88,-176.53 184.88,-170.53 190.88,-170.53 190.88,-170.53 299.78,-170.53 299.78,-170.53 305.78,-170.53 311.78,-176.53 311.78,-182.53 311.78,-182.53 311.78,-207.67 311.78,-207.67 311.78,-213.67 305.78,-219.67 299.78,-219.67"/>
 <text xml:space="preserve" text-anchor="middle" x="245.33" y="-204.9" font-family="Helvetica,sans-Serif" font-size="11.00">The port of the editor</text>
-<text xml:space="preserve" text-anchor="middle" x="245.33" y="-191.4" font-family="Helvetica,sans-Serif" font-size="11.00">0 of 6 steps</text>
+<text xml:space="preserve" text-anchor="middle" x="245.33" y="-191.4" font-family="Helvetica,sans-Serif" font-size="11.00">1 of 6 steps</text>
 <text xml:space="preserve" text-anchor="middle" x="245.33" y="-177.9" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- D&#45;&gt;P -->
@@ -410,10 +410,10 @@
 <!-- LO -->
 <g id="node19" class="node">
 <title>LO</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M747.03,-49.14C747.03,-49.14 633.62,-49.14 633.62,-49.14 627.62,-49.14 621.62,-43.14 621.62,-37.14 621.62,-37.14 621.62,-12 621.62,-12 621.62,-6 627.62,0 633.62,0 633.62,0 747.03,0 747.03,0 753.03,0 759.03,-6 759.03,-12 759.03,-12 759.03,-37.14 759.03,-37.14 759.03,-43.14 753.03,-49.14 747.03,-49.14"/>
+<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M763.53,-49.14C763.53,-49.14 617.12,-49.14 617.12,-49.14 611.12,-49.14 605.12,-43.14 605.12,-37.14 605.12,-37.14 605.12,-12 605.12,-12 605.12,-6 611.12,0 617.12,0 617.12,0 763.53,0 763.53,0 769.53,0 775.53,-6 775.53,-12 775.53,-12 775.53,-37.14 775.53,-37.14 775.53,-43.14 769.53,-49.14 763.53,-49.14"/>
 <text xml:space="preserve" text-anchor="middle" x="690.33" y="-34.37" font-family="Helvetica,sans-Serif" font-size="11.00">A loop over an array</text>
 <text xml:space="preserve" text-anchor="middle" x="690.33" y="-20.87" font-family="Helvetica,sans-Serif" font-size="11.00">0 of 4 steps</text>
-<text xml:space="preserve" text-anchor="middle" x="690.33" y="-7.37" font-family="Helvetica,sans-Serif" font-size="11.00">(step 1 can start now)</text>
+<text xml:space="preserve" text-anchor="middle" x="690.33" y="-7.37" font-family="Helvetica,sans-Serif" font-size="11.00">(step 1 is done on a branch)</text>
 </g>
 <!-- CP -->
 <g id="node20" class="node">

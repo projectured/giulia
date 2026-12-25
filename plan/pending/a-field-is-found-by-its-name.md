@@ -1122,6 +1122,34 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - **The first form of this quick way had a fault:** the list of the layouts also has a struct whose text has no type parameters, such as `Box` of `struct Box{T}`. The compiler stopped at `x.value` with `x::Box` and an own method. The test of
     `is_abstract` repairs it, and `OwnPropertyTest.jl` has the program.
   - **The random programs have no struct with type parameters,** so they did not find this fault. The proof after the land needs them.
+  - **The checks before the land, on 2026-12-25:** 46 near files with 8,368 checks, 300 random programs and 400 random edits without a difference, and a seed that stays equal in the second clone.
+  - **An executable needs a rule for the own properties.** The branch `dictionaries` lets `giulia build` leave out each method that no value of the program can reach. After the merge, a file with an open use of an own property ended with
+    signal 11, because the block `properties …` was not in it. `read_property_call!` in [ExecutableSlots.gl](../../server/ExecutableSlots.gl) keeps this block, and the code of an own method when the program can make a value of its struct.
+  - **The entry first had four parts,** because one seed and one test run then serve all of them: the open properties, `dictionaries`, `union-as-a-value` and `closure-text-once`. Two of the merges needed a repair without a conflict in the text:
+    - `Type` stands for `DataType`, `UnionAll` and `Union` in an executable, and `get_new_type` of [Machine.c](../../runtime/Machine.c) knows the three. No program reaches the second place today, because an own `setproperty!` can not have an argument
+      such as `kind::Type{Int}`. A method for `Union` is in the tests.
+    - The reader of Julia code in [JuliaReader.jl](../../test/JuliaReader.jl) takes `Union` alone as a type.
+  - **The exact measures against the fourth shared entry,** which has the known structs: for the fixed source of 2bb1785, the compiler needs less than 0.1 % more instructions. The seed is 1.0 % larger, and the first build of the compiler needs
+    1.4 % more. Two rows of instructions are more than 2 % worse:
+    - **A new name of a field with 1,000 open uses: 3.6 % more.** The search for the uses now looks for the structs whose own method hands the name on.
+    - **The compiler as a file compiles its own source: 5.4 % more.** Its source is 1.6 % longer, and the run then has 10 searches of the collector in place of 9. The compiler of the fourth entry needs the same 16.46 G instructions for the new source.
+  - **The entry also has the repair of fault 126 and `first-check`,** the quick search for the callers of a function with an error. This search listed only the methods that an open call can select, and not the codes of an own method for one name.
+    The merge has no conflict there, and `list_selected_slots` in [ShowAnswer.gl](../../server/ShowAnswer.gl) now lists these codes too.
+  - **Fault 130: an error that only a code for one name has was lost at the edit.** Such an error comes from the type of one field, as in `hold(getfield(sheet, name))` when `hold` promises to change nothing and breaks that only for a `Vector{Int}`. The answer
+    had no error, and a test then ended with "a fault in the server: … the machine code has no function". There were two reasons:
+    - A code with the written type `::Any` has its calls in an answer of its own kind (`ASK_PROPERTY_BODY`), and the search for callers did not read this kind. `main` has this part of the fault, also for a known struct.
+    - An open use has the type `Any` without a question about the codes behind it, so nobody asked for their check. The server now asks for it at the edit, only in a program with an own `getproperty` or `setproperty!`.
+  - **Fault 128: `uses` lost each name that an own method with a type parameter hands on,** as `getproperty(barrier::T, name::Symbol) where {T<:Wrap}`. The check of such a method knows no types. Its general code does, and the search reads that now.
+  - **The exact measures of the joined entry against the records of `main`,** at the seeded commit 2a9354ba5. Six rows are more than 2 % worse, and the owner accepted them on 2026-12-25: five with the word for the land, in the window of the session
+    that coordinates the lands, and the size of the seed after it.
+    - The memory of `CompilerRounds` 8.0 %, the compiler as a file with its own source 5.7 %, a build without an edit 3.6 %, a build after an edit 3.3 %, a round of `CompilerRounds` 3.2 %, and the seed in git 2.05 %.
+    - **The longer source is the cause.** It grew by 2.1 %. With the new source, also the compiler of `main` needs 521,064 kB in place of 482,872 kB and 2.3 % more instructions for a round, because one more search for free memory comes. For one
+      source, the new compiler needs 0.01 % more memory and 0.5 % more instructions.
+    - **Of the two rows of the build, about half comes with `dictionaries`:** `giulia build` finds the methods that a file can leave out.
+    - **Better are** `set --whole` after a change of one function (18.7 %), `uses` (8.4 %), `compare` (6.2 %) and `load` (1.5 to 5.8 %). A new method of a function with 300 methods that have an error needs 3.0 G instructions in place of 52.6 G.
+  - **The checks before the land, on 2026-12-25:** 68 near files with 17,201 checks, 88 random rounds of `properties`, `queries` and `field-renames` without a difference, and a seed of 5,038 functions that stays equal in the second clone. An early run
+    of all tests at GitHub had one red job, the reader with the seed 7010, and the last merge of `dictionaries` has its repair.
+  - **A known limit of the lists:** when a merge gives the names of two fields of a struct to each other, no name is lost, so the answer has no `open_uses`. An open use `x.size` then reads the other field, and its tests run again.
 
 ### What this step needs, and what needs it
 

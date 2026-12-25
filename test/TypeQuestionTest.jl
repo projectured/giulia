@@ -432,10 +432,13 @@ const OPEN_BODIES = [
     "return isstructtype(type)" => "isstructtype",
     "return ismutabletype(type)" => "ismutabletype",
     "return isbitstype(type)" => "isbitstype",
-    "return subtypes(type)" => "subtypes"]
+    "return subtypes(type)" => "subtypes",
+    "return value isa Tuple{Vararg{Int}}" => "isa",
+    "return value isa Union{Nothing,Tuple{Int,Vararg}}" => "isa"]
 const EXACT_BODIES = [
     "return nameof(Label)", "return nameof(width)", "return nameof(typeof(label))", "return supertype(Label)", "return Label <: Item", "return type <: Any", "return isabstracttype(Item)",
-    "return isconcretetype(typeof(label))", "return isstructtype(Label)", "return ismutabletype(Sheet)", "return isbitstype(Label)", "return subtypes(Item)", "return list_argument_types(width, 1)"]
+    "return isconcretetype(typeof(label))", "return isstructtype(Label)", "return ismutabletype(Sheet)", "return isbitstype(Label)", "return subtypes(Item)", "return list_argument_types(width, 1)",
+    "return value isa Tuple", "return value isa Tuple{Int,Label}", "return label isa Tuple{Vararg{Int}}"]
 
 "The use that breaks the fact in the function with a body, or an empty text, and whether the machine code agrees with it."
 function find_open_use(body::String)
@@ -601,7 +604,7 @@ const TYPE_LIST_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
 
 @testset "a list of types ends the run when it needs what the language does not have" begin
     describe_family(name) = "$name has the type `UnionAll`, so an array of the type `Vector{DataType}` can not hold it"
-    ends = ["union" => "Union{Label, Sheet} is no value in the language, so no array can hold it", "open type" => describe_family("Box"),
+    ends = ["union" => "Union{Label, Sheet} has the type `Union`, so an array of the type `Vector{DataType}` can not hold it", "open type" => describe_family("Box"),
             "type parameter" => "a method has a type with a type parameter at this place, which is no value in the language",
             "names" => describe_family("NamedTuple"),
             "struct" => "$(NEEDS_ABSTRACT_TYPE)Label is no abstract type; test it with `isabstracttype` first",

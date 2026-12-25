@@ -615,13 +615,11 @@ end
 function check_passes!(first::FunctionChecker)
     checker = first
     check_tree_once!(checker)
-    closure_count = 0
     shared_count = 0
-    before = ""
-    while has_grown_type(checker) || shared_count != length(checker.shared_names) || before != describe_closures(checker, closure_count)
-        closure_count = length(checker.closures)
+    before = String[]
+    while has_grown_type(checker) || shared_count != length(checker.shared_names) || has_changed_closure(checker, before)
         shared_count = length(checker.shared_names)
-        before = describe_closures(checker, closure_count)
+        before = list_closure_texts(checker)
         last = checker
         checker = make_checker(first.program, first.slot, first.tree, first.is_request, first.has_unknown_types, list_named_types(last))
         use_closures!(checker, last)
@@ -675,6 +673,8 @@ function check_function_once!(checker::FunctionChecker)
         constant = ask_tree(program, tree.name)
         if constant.kind == NODE_CONSTANT
             add_check_error!(checker, tree, combine_texts([name, " is also the name of a constant"]))
+        elseif constant.kind == NODE_NONE && !has_name_braces(tree) && !takes_methods(tree.name) && is_julia_name(name)
+            add_check_error!(checker, tree, describe_julia_name(name))
         end
     end
     if checker.has_unknown_types
@@ -2630,20 +2630,22 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         return NAME_FLOAT64
     elseif node.name == NAME_INF32 || node.name == NAME_NAN32
         return NAME_FLOAT32
-    elseif is_union_type(program.names, node.name) && has_made_keywords(checker)
-        # The `TypeError` of a keyword holds its declared type.
-        return NAME_DATA_TYPE
-    elseif is_union_type(program.names, node.name)
-        add_check_error!(checker, node, "a union is no value in the language; write each of its types")
-        return 0
     elseif node.name == NAME_C_NULL
         return get_address_type(program.names, NAME_NOTHING_TYPE)
     elseif stands_for_type(program, node.name)
         if find_type!(checker, node.name, node) == 0
             return 0
-        elseif has_braces(program.names, node.name) && leaves_part_open(program, node.name) || node.name == NAME_TYPE_TYPE && !has_made_keywords(checker)
-            add_check_error!(checker, node, combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET]))
+        elseif stands_only_in_text(program, node.name) && !has_made_keywords(checker)
+            # The `TypeError` of a keyword holds its declared type, which can be each type.
+            fault = describe_member_below(program, node.name, " as a value")
+            if fault == ""
+                fault = combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET])
+            end
+            add_check_error!(checker, node, fault)
             return 0
+        elseif is_union_type(program.names, node.name) && names_unknown_type(program.names, node.name)
+            # Only the run knows whether the union has more than one type: `Union{Nothing,T}` is `Nothing` when `T` is.
+            return NAME_TYPE_TYPE
         end
         return get_type_of_type(program, node.name)
     end
@@ -2913,7 +2915,7 @@ end
 
 # Find the method for a call of the function `name` of the language with values of the types `types`: one of the program, or one that the language has as a
 # tree. The node then calls it, and the result is the type of the call. When only the types of the language are in the call, no method of the
-# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f` and `item in items` are always calls of a method of the program.
+# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f`, `item in items` and `a => b` are always calls of a method of the program.
 function find_method_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
@@ -3276,6 +3278,8 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
         other = "; `value |> f` needs a method of the program, such as `function Base.:(|>)(value, f)`, or the call `f(value)`"
     elseif node.name == NAME_IN
         other = "; `item in items` needs a method of the program, such as `function Base.in(item, items::Vector{T}) where {T}`, which the library has"
+    elseif node.name == NAME_PAIR
+        other = "; `a => b` needs a method of the program, such as `function Base.:(=>)(first::A, second::B) where {A, B}`, which the library has"
     end
     add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, node.name, types)), other]))
 end

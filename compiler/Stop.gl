@@ -252,7 +252,7 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
         end
         push!(parts, called)
         add_arguments!(parts, node, 2)
-    elseif kind == NODE_CALL && node.name != NAME_HASMETHOD && node.name != NAME_PAIR
+    elseif kind == NODE_CALL && node.name != NAME_HASMETHOD
         add_arguments!(parts, node, 1)
     end
     return parts
@@ -904,7 +904,7 @@ function lacks_operation(checker::FunctionChecker, name::Int, types::Vector{Int}
     if length(types) == 0 || name == NAME_EQUAL || name == NAME_NOT_EQUAL || name == NAME_IDENTICAL || name == NAME_NOT_IDENTICAL || name == NAME_AND || name == NAME_OR || name == NAME_ISA || name == NAME_SUBTYPE
         return false
     elseif needs_program_method(name, length(types))
-        return false                         # `f ∘ g`, `x |> f`, `x in items` and `<(x)` take all values in Julia
+        return false                         # `f ∘ g`, `x |> f`, `x in items`, `a => b` and `<(x)` take all values in Julia
     elseif lacks_tuple_operation(program, name, types)
         return true
     elseif has_open_type(program, types) || has_own_type(names, types) && length(find_possible_methods(program, get_slot!(names, name, types))) > 0

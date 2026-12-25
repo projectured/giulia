@@ -254,6 +254,7 @@ giulia compare main agent-a
   the definitions where the same name has no thing yet.
 - **`uses` of a field** also has the list `open_uses`: the definitions where [only the run finds the field](../package/compiler/language.md#a-field-of-a-value-of-an-open-type), and where the object can have this type. A struct whose
   [own `getproperty`](../package/compiler/language.md#the-own-properties-of-a-struct) hands the name on to such an object counts too: with `return getproperty(getfield(barrier, :inner), name)`, the use `barrier.size` can mean `Label.size`.
+  The name can go through functions that get it as an argument. A name that a method puts into another variable, a keyword, a text or a struct, or gives to a function that is a value, is not followed.
 
   ```
   giulia uses main Label.size

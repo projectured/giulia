@@ -24,6 +24,8 @@ const PRINT_FUNCTIONS = """
             write(io, string(value))
         elseif value isa UnionAll
             write(io, string(value))
+        elseif value isa Union
+            write(io, string(value))
         else
             form = ask(1, value, 0)
             if form == 1
@@ -56,6 +58,8 @@ const PRINT_FUNCTIONS = """
         elseif value isa DataType
             write(io, string(value))
         elseif value isa UnionAll
+            write(io, string(value))
+        elseif value isa Union
             write(io, string(value))
         elseif ask(1, value, 0) == 1
             write(io, string(shown(value, true)))
@@ -242,6 +246,8 @@ const PRINT_FUNCTIONS = """
             write(io, string("Type{", got, "}"))
         elseif got isa UnionAll
             write(io, string("Type{", got, "}"))
+        elseif got isa Union
+            write(io, string("Type{", got, "}"))
         else
             write(io, string("a value of type ", type_name(got)))
         end
@@ -391,6 +397,9 @@ const PRINT_FUNCTIONS = """
             known = value
         elseif key === :typeinfo && value isa UnionAll
             known = part_type(value, -1)
+        elseif key === :typeinfo && value isa Union
+            # No value has a union as its type.
+            known = Any
         end
         return make_context(output, io, key, value, known)
     end
@@ -1217,11 +1226,25 @@ function has_one_value(program::Program, type::Int)::Bool
     return true
 end
 
-# Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
+# Whether a type is a `Dict{K,V}` or an `IdDict{K,V}` of the library, by its name, as `is_pair_type` finds a pair.
+function is_dictionary_type(program::Program, type::Int)
+    names = program.names
+    if !has_braces(names, type) || length(get_type_arguments(names, type)) != 2 || ask_tree(program, get_type_family(names, type)).kind != NODE_MUTABLE_STRUCT
+        return false
+    end
+    name = ask_shown_name(program, get_type_family(names, type))
+    return name == "Dict" || name == "IdDict"
+end
+
+# Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says. A pair and a dictionary
+# show both their types when each of them is such a type.
 function is_implicit_type(program::Program, type::Int)::Bool
     names = program.names
     if is_vector_type(names, type)
         return is_implicit_type(program, get_element_type(names, type))
+    elseif is_pair_type(program, type) || is_dictionary_type(program, type)
+        parts = get_type_arguments(names, type)
+        return is_implicit_type(program, parts[1]) && is_implicit_type(program, parts[2])
     elseif is_tuple_type(names, type)
         for part_type in get_part_types(names, type)
             if !is_implicit_type(program, part_type)
@@ -1396,7 +1419,8 @@ function make_print_tree(program::Program, name::Int, types::Vector{Int})
     else
         type = types[2]
         body.types = [type]
-        if !is_plain_type(type) && !is_open_type(program, type) && !stands_for_type(program, type)
+        if leaves_part_open(program, type) || !is_plain_type(type) && !is_open_type(program, type) && !stands_for_type(program, type)
+            # No value has such a type itself. An edit that gives a struct a type parameter asks again for the print of the struct from before.
             return make_node(NODE_NONE, 0, Node[])
         elseif name != NAME_SHOW && is_union_type(names, type)
             add_member_lines!(body, names, type, get_text(names, name))

@@ -459,9 +459,14 @@ function set_kind!(bound::BoundProgram, index::Int, kind::Int)
         if thing.name != 0
             get_named_things!(bound, thing.name)
         end
+        was_field = is_field(thing)
         thing.kind = kind
         add_to_names!(bound, index)
         give_name!(bound, index)
+        # `give_name!` does it for each thing that is a field or can be one.
+        if was_field && thing.name != 0 && has_global_name(thing)
+            update_field_structs!(bound, thing.name)
+        end
     end
 end
 
@@ -570,11 +575,13 @@ function remove_links!(bound::BoundProgram, index::Int)
     if thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT
         methods = Int[]
         for member in thing.members
-            # The next program can have a function in the place of the struct, with its methods here already.
+            # The next program can have a function or a group in the place of the struct, with its methods or its things here already. A field can have a definition
+            # of its own already.
             other = load_thing!(bound, member)
-            if is_field(other)
+            if other.kind != NODE_FUNCTION
                 remove_field_owner!(bound, member, index)
-            elseif other.owner == index
+            end
+            if (other.kind == NODE_FUNCTION && other.owner == index || other.group == index) && !has_number(methods, member)
                 push!(methods, member)
             end
         end
@@ -582,7 +589,8 @@ function remove_links!(bound::BoundProgram, index::Int)
     elseif thing.kind == NODE_FUNCTION
         owner = thing.owner
         remove_member!(bound, owner, index)
-        thing.owner = 0
+        # A struct can have the thing as its field already, and then this struct is the owner.
+        remove_field_owner!(bound, index, owner)
         # Another method can have the same types for a moment, while more than one thing changes.
         for other in list_thing_methods(bound, owner)
             method = load_thing!(bound, other)
@@ -690,13 +698,15 @@ function set_thing!(bound::BoundProgram, number::String, name::String, place::St
     else
         set_name!(bound, index, get_number!(names, name))
     end
-    if place == ""
+    # The old group can be the function of a method now, or the other way round, and the members of both stand in one list. So the thing leaves its old place first.
+    if place != get_place(bound, index)
         set_place!(bound, index, 0, "")
-    else
+    end
+    set_definition_parts!(bound, index, DefinitionParts(content, requires_part, provides_part, declares_part, keeps_part))
+    if place != ""
         group = get_thing!(bound, get_number!(names, get_text_part(place, 1, THING_NUMBER_SIZE)))
         set_place!(bound, index, group, get_text_part(place, THING_NUMBER_SIZE + 2, ncodeunits(place)))
     end
-    set_definition_parts!(bound, index, DefinitionParts(content, requires_part, provides_part, declares_part, keeps_part))
     set_short_number!(bound, index, read_number_text(short_number))
 end
 
