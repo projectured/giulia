@@ -1180,6 +1180,8 @@ end
 - **When the compiler knows the names,** as for the type `@NamedTuple{size::Int}`, the call is the call with these keywords, with the same errors.
 - **For a value of the type `NamedTuple`,** the method takes each keyword out of the list when the program runs. A keyword that the method does not have throws a `MethodError`, a value that does not fit throws a `TypeError`, and a
   keyword without a value and without a default value throws an `UndefKeywordError`. An empty list is a call without keywords, which can select a method that has none.
+- **For a list of values whose count only the run knows,** as in `draw(items...; size = 3)`, the methods of the counts can have other keywords. The call is an error only when each method that can fit throws for its keywords. Else the
+  run throws when the method that fits does not have the keyword.
 - **In the body, `options...` can only stand behind a `;`, and `length(options)` counts the keywords.** In Julia, `options` is a `Base.Pairs`, and a loop over it gives pairs of a name and a value. The language has no such type, so each other use
   is an error. `(; options...)` gives the tuple with names.
 - **Not in the language yet:** a list of pairs or a dictionary behind the `;`, `name => value` there, a list of keywords in a call of a value or of a function of the language, and `options...` in a closure.

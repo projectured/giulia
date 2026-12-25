@@ -175,6 +175,35 @@ const REFUSED_LIST_KEYWORD_CALLS = [
     @test find_value_differences(CALLED_METHODS, hide_lists([LIST_KEYWORD_CALLS; REFUSED_LIST_KEYWORD_CALLS])) == []
 end
 
+# The method of each count has other keywords. A keyword that one of them does not have is an error of the call only when it is one for each count.
+const COUNTED_METHODS = """
+    function by_count(x; a = 1)
+        return ("one", a)
+    end
+    function by_count(x, y; b)
+        return ("two", b)
+    end
+    function by_count(x::Int, y::Int, rest::Int...; c::Int = 2)
+        return ("more", rest, c)
+    end
+    function by_count(x::String, y, z, rest...)
+        return ("without keywords", rest)
+    end
+    """
+
+const COUNTED_KEYWORD_CALLS = [
+    "by_count(Any[1]...; a = 2)", "by_count(Any[1, \"b\"]...; a = 2)", "by_count(Any[1, 2, 3]...; a = 2)", "by_count(Any[\"a\", 2, 3]...; a = 2)", "by_count(Any[1]...; b = 2)",
+    "by_count(Any[1, \"b\"]...; b = 2)", "by_count(Any[1, 2, 3]...; b = 2)", "by_count(Any[1, 2, 3]...; c = 3)", "by_count(Any[1, 2, 3]...; c = hide(\"x\"))", "by_count(Any[1, \"b\"]...)", "by_count(Any[1]...)",
+    "by_count(Any[1, 2]...)", "by_count(Any[\"a\", 2, 3, 4]...)", "by_count(Any[\"a\", 2, 3, 4]...; O...)", "by_count(Any[1]...; O...)", "by_count(Any[1, 2, 3]...; O...)", "by_count(Any[1]...; O..., b = 2)",
+    "by_count(Any[]...; a = 2)", "by_count(Int[1, 2, 3]...; a = 2)", "by_count(Int[1]...; a = 2)", "by_count(Int[1, 2]...; c = 4)"]
+
+@testset "a call whose methods have other keywords for each count" begin
+    @test find_value_differences(COUNTED_METHODS, [COUNTED_KEYWORD_CALLS; hide_lists(filter(contains("O..."), COUNTED_KEYWORD_CALLS))]) == []
+    find_count_errors(body) = [message for (_, _, message) in find_errors(ask_about(KEYWORDS_START * COUNTED_METHODS * "function f(items::Vector{Any})\n    return $body\nend\n"))]
+    @test find_count_errors("by_count(items...; d = 2)") == ["by_count(Any) has no keyword d"]
+    @test find_count_errors("by_count(items...; c = \"x\")") == ["by_count(Any) has no keyword c"]
+end
+
 # Lists of values whose count only the run knows, with a list of keywords.
 const OPEN_KEYWORD_CALLS = [
     "both(Any[1]...; O...)", "both(Any[1]...; E...)", "both(Any[\"s\"]...; O...)", "both(Any[\"s\"]...; E...)", "none(Any[1]...; E...)", "draw(Any[1]...; O...)", "gather(Any[1, 2, 3]...; O...)",

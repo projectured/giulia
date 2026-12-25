@@ -527,7 +527,11 @@ end
 
 # The throw for a keyword that the method does not have: the `MethodError` of the values before the `;`.
 function make_unknown_keyword_throw(names::TextTable, slot::Int, values::Vector{Node})
-    return make_throw(make_node(NODE_CALL, make_selection_slot(names, METHODS_SLOT_START, get_general_slot(names, slot)), values))
+    call = get_general_slot(names, slot)
+    if has_slot_start(names, call, NEW_SLOT_START)
+        call = copy_keywords(names, call, get_inner_slot(names, get_positional_slot(names, call)))
+    end
+    return make_throw(make_node(NODE_CALL, make_selection_slot(names, METHODS_SLOT_START, call), values))
 end
 
 # The end of a small code: the tests of the default values in `untested`, and the call of the body with all values.
