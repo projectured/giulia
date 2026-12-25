@@ -735,13 +735,14 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
         store = bound.program.store.store
         connect_again!(store)
         start_reading!(store)
-        if length(plans) == 0
+        if length(plans) == 0 || !is_program_current(bound)
+            # A `collect` can also end between the plan and this process.
             if length(request.tests) == 0
                 # The slots of the named tests belong to the memory of the request.
                 bound = renew_program(bound, request.program)
             end
             use_safety_level!(bound, request.level)
-            push!(plans, plan_tests(bound, request))
+            plans = [plan_tests(bound, request)]
         end
         report = run_planned_tests!(bound.program, plans[1], request.is_again)
         bytes = UInt8[]

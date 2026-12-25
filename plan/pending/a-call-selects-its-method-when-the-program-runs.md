@@ -505,6 +505,8 @@ result was 1,820 kB then.
    | 100, 1,000 | 40 → 16 ms | 39 → 16 ms | 45 → 31 MB | 9.6 → 10.3 MB |
    | 10, 1,000 | 13.3 → 13.1 ms | 12.9 → 11.9 ms | 44 → 49 MB | 8.3 → 8.6 MB |
 
+   Open before the land: measure 1 on a quiet machine, the merge with `main` with its exact measures and a new seed, and the word of the owner.
+
    With 400 methods and 10,000 functions, the first edit after a load needs 657 ms in place of 798 ms, and the second 279 ms in place of 456 ms: it writes the answers of the first search into the store.
 2. *Measure 5:* the limit goes away. It compares with a compiler that has fewer features, so each new part of the language makes the number worse. The row "the compiler as a file compiles its
    source of 2bb1785, instructions" of `measure/record.tsv` already finds each change that makes the compiler slower, because its source stays the same. Done on 2026-12-24.
