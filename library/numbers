@@ -3,9 +3,15 @@
 ==(7089, 7089) ww8yov81ra
 ==(7141, 7141) lw7gtce19f
 ==(7142, 7142) gch9fxbc0s
+==(7195{String}, 7195{String}) md8fdt7adb
+==(7195{String}, String) giqo522q5t
 ==(AbstractVector, AbstractVector) hs7wwbn20k
 ==(Any) dmmunwom0e
+==(String, 7195{String}) b4od1lte4a
 =>(Any, Any) qu26qmzw51
+String(7195{String}) cn5pnsaz0k
+String(Symbol) ns73tzhb80
+String(Vector{Char}) rdpdyh5dg5
 copy(7077) dy3ex14133
 copy(7107) rsrf4wn5xw
 copy(7141) jka8ixuzjl
@@ -18,6 +24,7 @@ getindex(7141, Any) ksf0pliglh
 hash(7083, UInt64) m58jilbxrh
 hash(7089, UInt64) nhm4aprx6d
 hash(7140, UInt64) dwb99je8q2
+hash(7195{String}, UInt64) t8dah8ykhg
 hash(AbstractVector, UInt64) vd6isj7phw
 in(7083, 7140) qtxdnmiz7y
 in(Any, 7090) ritx3pvi26
@@ -29,12 +36,16 @@ isequal(7083, 7083) t8grbir56e
 isequal(7089, 7089) c8ncm2yv0x
 isequal(7141, 7141) e8yvur2vyy
 isequal(7142, 7142) oxw0sfl3y9
+isequal(7195{String}, 7195{String}) aggd93x11c
+isequal(7195{String}, String) me8w5bxw3j
 isequal(AbstractVector, AbstractVector) vxqy9zyl6v
+isequal(String, 7195{String}) r0j15uuw4i
 isless(7083, 7083) xkehbg4jjr
 iterate(7083, Int) ztrr5z3j2w
 iterate(7089, Tuple) ikxw6pfy2g
 iterate(7140, Tuple) t7skuwcsov
 iterate(7152{<:7140}, Tuple) kulmenw4ca
+iterate(7195{String}, Int) x0knq5u9lv
 iterate(AbstractVector) dlpk3amfrw
 iterate(AbstractVector, Tuple) g86h9hmcxe
 lastindex(AbstractVector) s6th8f0hgx
@@ -45,7 +56,9 @@ lastindex(Tuple) e7fy03hpwm
 length(7089) lzdmc1y5xp
 length(7140) ll9afax7e5
 length(7152{<:7139}) m9pz72m0kx
+length(7195{String}) tj9gdm4tse
 length(AbstractVector) p41gq9gc20
+ncodeunits(7195{String}) x9lgysge0r
 notify(69) eso602gt2p
 notify(69, Any) yoe4sg8v9c
 notify(71) tbxm12a09v
@@ -55,6 +68,7 @@ pop!(7090, Any, Any) jwdnlkbxir
 pop!(7140) wk18r8gze1
 pop!(7140, Any) i8hz2823kb
 pop!(7140, Any, Any) i3lsqnptrh
+print(IO, 7195{String}) zpwil5fuhw
 push!(7077, Any) cfsv0ugeao
 push!(7107, Any) y4dwvmd3xr
 push!(7140, 7083) igj2a71uyo
@@ -68,6 +82,7 @@ show(IO, 7140) vysatnqwvb
 show(IO, 7151{#1,<:7139{#1}}) pftm2wq92q
 show(IO, 7152{<:7139}) lwkp113s9o
 show(IO, 7185) penyv3wfsj
+show(IO, 7195{String}) uo6qbii9s5
 showerror(IO, 7108) lqeb6jdmbk
 wait(103) wjk98pl2jw
 wait(69) a136r3y0pw
@@ -89,6 +104,7 @@ write(String, Vector{UInt8}) bppop5584i
 6(7089) p6pa02mk5a
 6(7139) u4kj2t742k
 6(7152{<:7139}) bikbw6mdjv
+6(7195{String}) q6ceajnlgp
 6(AbstractVector) jz8bp578ft
 6(String) ezqn1mohv2
 7 zpytuggobv
@@ -148,8 +164,12 @@ write(String, Vector{UInt8}) bppop5584i
 27(Int) gcwq3vevh2
 28 hu0pwtvjtu
 28(Float64) ldduin109b
+28(Type{Int}, Float64) c26sum38jf
+28(Type{Int}, Int) xpzy8fubb9
 29 ca835wav3j
 29(Float64) jgg82a4jqd
+29(Type{Int}, Float64) iki2cgmwji
+29(Type{Int}, Int) z9v7an7aap
 30 e0nhw61nk1
 30(Int, Int) swvr98tpwk
 31 afilxp34df
@@ -907,3 +927,58 @@ write(String, Vector{UInt8}) bppop5584i
 7186(Any, Any, Any, Any) qw95maeqwj
 7186(Nothing) bxdodcuyvd
 7187 jdahkfk3mq
+7188 q48i35xozc library/conversion.gl
+7189 swf8jdbxte library/type.gl
+7190 qkf1v2uhgl
+7190(Type{Float64}) hi1zojqulx
+7190(Type{Int32}) alph65e449
+7190(Type{Int}) gfvqorlbs2
+7191 sh5ecbaimz
+7191(Type{Float64}) s4b3me5zv2
+7191(Type{Int32}) gaijy58nsm
+7191(Type{Int}) z3b09al4ui
+7192 n4wpudc686
+7192(Float64) jq6eltdnb5
+7192(Int) ep8z5h2t0p
+7192(Type{Float64}) ma807n8iyu
+7192(Type{Int}) zpqmwxm813
+7193 seqavxa5ot
+7193(5797) kb81fgh3in
+7193(7070) l24gl87ouc
+7193(7083) zxpqdet0pu
+7193(7139) dvfeua21bv
+7193(7152{<:7139{#1,#2}}) lpsw0rxq45
+7193(AbstractString) d9wu0g6e1m
+7193(AbstractVector) vgw18sdeed
+7193(Any) bu6aizx4aj
+7193(Char) j8idytkl4e
+7193(Number) fbsh1ti75g
+7193(Type) z02xjhjp0d
+7193(Type{5797{#1}}) mwnzg0pkjw
+7193(Type{7083{#1,#2}}) hn4r0q6mp1
+7193(Type{7152{#1<:7139{#2,#3}}}) du4t7kcmud
+7193(Type{<:7070{#1}}) hpv8zptrbh
+7193(Type{<:7139{#1,#2}}) f86xdsix5w
+7193(Type{<:AbstractString}) gqzdcecvq9
+7193(Type{<:AbstractVector{#1}}) xjlgi979a5
+7193(Type{<:Number}) f28lyk58l9
+7193(Type{<:Union{NamedTuple,Tuple}}) xqo4xixayz
+7193(Type{Char}) f5rdnve0p8
+7193(Union{NamedTuple,Tuple}) lnt0j4p6sr
+7194 oykrlwc2h8 library/substring.gl
+7195 o5grx8hl3x
+7195(String, Int, Int) f5nz8wze42
+7196 ihin4ccn6y
+7196(String, Int, Int) gdjc7gq4vq
+7197 p4nb3sy49t
+7197(String, Char) swvg31mtg6
+7198 jg1d5ohb84
+7199 dbczqtt34p
+7200 fr22yhbv81
+7201 xnbr5rj2h7
+7201(Any, Union{AbstractVector,NamedTuple,Tuple}) ecc6z14zkj
+7201(Union{AbstractVector,NamedTuple,Tuple}) akc7dkmhc1
+7202 q6qohjrump
+7202(Int) de6atkmfg8
+7203 p0tt6xxsrf
+7203(Any, Tuple) z0yza66sx6

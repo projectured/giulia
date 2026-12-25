@@ -27,7 +27,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the types `Int`, `Int32` and `Float64` |
 | | `zero` | the types `Int` and `Float64`, and a value of them |
 | | `floor(Int, x)`, `ceil(Int, x)` | `Int`, or `Float64` |
-| | `eltype` | a type, or a value. A tuple is an error. |
+| | `eltype` | a type, or a value. A tuple and a pair are an error. |
 | [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
 | | `get` | an output, a key and the value for an output without the key |
 | | `sprint` | a function that takes an output and no, one or two values more, with the keywords `context` and `sizehint`. `context` is an output with keys, or `nothing`. |

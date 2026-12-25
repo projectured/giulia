@@ -120,3 +120,39 @@ function all₇₁₈₂(test::F, items::I)::Bool where {F, I<:Union{NamedTuple,
     end
     return true
 end
+
+# The smallest item, by `min`. So `NaN` is smaller than each other number, as in Julia.
+function minimum₇₂₀₁(items::A) where {A<:Union{AbstractVector,NamedTuple,Tuple}}
+    check_not_empty(length(items))
+    least = items[1]
+    for place in 2:length(items)
+        least = min(least, items[place])
+    end
+    return least
+end
+
+# The smallest result of a function for the items. No written type can name the result of `measure`.
+function minimum₇₂₀₁(measure::F, items::A)::Any where {F, A<:Union{AbstractVector,NamedTuple,Tuple}}
+    check_not_empty(length(items))
+    least = measure(items[1])
+    for place in 2:length(items)
+        least = min(least, measure(items[place]))
+    end
+    return least
+end
+
+function check_not_empty₇₂₀₂(count::Int)
+    if count == 0
+        throw(ArgumentError("reducing over an empty collection is not allowed; consider supplying `init` to the reducer"))
+    end
+    return nothing
+end
+
+# The results of a function for the parts of a tuple.
+function map₇₂₀₃(change::F, items::Tuple)::Tuple where {F}
+    results = Any[]
+    for item in items
+        push!(results, change(item))
+    end
+    return (results...,)
+end

@@ -3,7 +3,7 @@
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
-const TYPE_LIBRARY = join(map(read_library_group, ["number.gl", "list.gl", "array.gl", "function.gl", "text.gl", "character.gl", "type.gl"]), "\n")
+const TYPE_LIBRARY = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "reference.gl", "output.gl", "order.gl", "number.gl", "list.gl", "array.gl", "function.gl", "text.gl", "character.gl", "type.gl"]), "\n")
 
 const TYPE_PROGRAM = """
     abstract type Shape end
@@ -77,6 +77,16 @@ const TYPE_PROGRAM = """
         parts = String[string(eltype([1, 2]), eltype(["a"]), eltype(Any[]), eltype(Track([1.5])), eltype("ab"), eltype(3), eltype(2.5), eltype(Dot(1)), eltype(Box(1)))]
         push!(parts, string(eltype(Vector{Int}), eltype(Vector{Vector{String}}), eltype(Track{Dot}), eltype(String), eltype(Int), eltype(Dot), eltype(Shape), eltype(Box{Int}), eltype(Any), eltype(AbstractVector{Dot})))
         push!(parts, string(eltype([1]) === Int, eltype(["a"]) === Int))
+        words = Set(["a", text])
+        sizes = Dict("a" => 1)
+        push!(parts, string(eltype(words), eltype(Set{Int}()), eltype(sizes), eltype(IdDict{Any,Int}()), eltype(keys(sizes)), eltype(values(sizes)), eltype(Ref(2.5))))
+        push!(parts, string(eltype(Set{Int}), eltype(IdSet{Any}), eltype(AbstractSet{Dot}), eltype(Dict{String,Int}), eltype(AbstractDict{Symbol,Any}), eltype(Ref{Int}), eltype(AbstractString)))
+        for type in Any[Set{Int}, IdSet{Any}, Dict{String,Int}, IdDict{Any,String}, typeof(keys(sizes)), typeof(values(sizes)), Ref{Int}, AbstractString]
+            push!(parts, string(eltype(type), " ", eltype(type) isa DataType))
+        end
+        for value in Any[words, sizes, IdDict{Any,Any}(), keys(sizes), values(sizes), Ref("a")]
+            push!(parts, string(eltype(value)))
+        end
         for type in Any[Vector{Int}, Vector{Any}, Vector{Shape}, Track{String}, String, Int, Float64, Dot, Shape, Box{Int}, Any, Nothing, Symbol, Char, Bool]
             push!(parts, string(eltype(type), " ", eltype(type) isa DataType))
         end
