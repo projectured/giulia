@@ -13,7 +13,10 @@ const WORK_FOLDER = mktempdir()
 "The program `giulia` of the store. The first use starts a server with a new store, which begins with the seed of the repository. It ends with this process."
 const get_server = OncePerProcess{String}() do
     program = joinpath(ROOT_FOLDER, "giulia")
-    run(Cmd(`sh runtime/compile.sh $program`; dir = ROOT_FOLDER))
+    # Two comparisons can start at the same time. So each one builds a file of its own, and the change of its name replaces the program in one step.
+    new_program = "$program.$(getpid())"
+    run(Cmd(`sh runtime/compile.sh $new_program`; dir = ROOT_FOLDER))
+    Base.rename(new_program, program)
     store = joinpath(WORK_FOLDER, "store")
     server = open(Cmd(`$program start $store`; dir = ROOT_FOLDER))
     atexit() do

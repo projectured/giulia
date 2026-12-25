@@ -8,10 +8,10 @@ This guide says which command to run after a change, how the test command works,
 
 | You changed | Run |
 | --- | --- |
-| a function of `library/` | `julia --project test/runtests.jl LibraryFunctionTest`, and the random comparison `library` |
+| a function of `library/` | `julia --project test/runtests.jl LibraryFunctionTest`, and the comparison `library` of [comparison/](#the-comparison-with-stock-julia-by-commands) |
 | one file of `compiler/`, `server/`, `src/` or `runtime/` | the test files of this part: `julia --project test/runtests.jl <Name>Test …` |
 | a document | `julia --project test/runtests.jl DocumentationTest` |
-| a part of the compiler, the server or the run process, before a land | the short random comparison of the part, which GitHub runs when the land names it, such as `--compare proof` ([the table](#the-random-comparisons)) |
+| a part of the compiler, the server or the run process, before a land | the comparison of the part, which GitHub runs when the land names it, such as `--compare proof,language`: a short [random comparison](#the-random-comparisons), or a kind of [comparison/](#the-comparison-with-stock-julia-by-commands) |
 | a test | `test/run-faults.jl` with `random 20` for the code that the test must guard ([The faults](#the-faults)). The report of the next night has more faults |
 | a task of `test/agent-tasks/`, or its program | `julia --project test/check-agent-tasks.jl <task>`, and then `test/run-agent-tasks.jl --agent solution <task>` ([The tasks for agents](#the-tasks-for-agents)) |
 | the compiler, the server or the seed, before a land | `CloneTest` and `SeedTest`, and each other file of [the list of GitHub](#the-files-that-only-github-runs) whose part the branch changes |
@@ -147,12 +147,13 @@ Many sessions change Giulia at the same time, and the tests of each land would w
 commit that GitHub tested. After the owner approved the land of a branch, run this in the checkout of `main`:
 
 ```
-.github/land.sh facts --compare conditions,proof
+.github/land.sh facts --compare conditions,language
 ```
 
 1. The command merges the branch with `main`, or with the last branch that waits, and pushes the merge as a temporary branch `queue/<number>-facts`. It needs no checkout
    of the branch.
-2. GitHub runs all test files in three parts, and the comparisons that `--compare` names. For a branch that changes only documents, it runs only their check.
+2. GitHub runs all test files in three parts, and the comparisons that `--compare` names: [random comparisons](#the-random-comparisons) and kinds of
+   [comparison/](#the-comparison-with-stock-julia-by-commands), in one list. For a branch that changes only documents, it runs only their check.
 3. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
 
 | Exit code | What it means | What you do |
@@ -186,7 +187,7 @@ the same time, each with a third of them (`runtests.jl --part 1/3`). The limit o
 | for each push to `main`, and for each pull request | the check of the documents, and all test files |
 | the same, when only plans and documents changed after a green commit | the check of the documents |
 | for a push to `main` of a commit that has a green run | the check of the documents |
-| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. They share jobs of about 300 s, and an entry that needs more than eight of these jobs gets jobs of at most 450 s. A comparison that needs more than 450 s alone, such as `builds`, has parts in different jobs. |
+| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. They share jobs of about 300 s, and an entry that needs more than eight of these jobs gets jobs of at most 450 s. A comparison that needs more than 450 s alone, such as `builds`, has parts in different jobs. Each kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has a job of its own, with three processes for 300 s. |
 | by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files |
 
 So a green commit always means that its code passed all tests.
@@ -200,8 +201,8 @@ When a run is red, read its summary on the page that `gh run view <number> --web
 
 Many rounds of random work find rare faults, and nobody must wait for them. So GitHub does this work each night. The workflow is
 [night.yml](../../.github/workflows/night.yml), and it starts at 01:17 UTC. It has a job for each [random comparison](#the-random-comparisons), with the count of a
-night, a second job with other seeds for `store` and `forms`, which find the most faults in an hour, one for [the faults](#the-faults), with a report for each part of the compiler, and one with
-40 minutes for [the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands). The first seed of a night is its date
+night, a second job with other seeds for `store` and `forms`, which find the most faults in an hour, a job with three processes for 40 minutes for each kind of
+[the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands), and one for [the faults](#the-faults), with a report for each part of the compiler. The first seed of a night is its date
 and four digits, such as `202612230000`, so each night does new work.
 
 - **A comparison ends itself after 45 minutes,** and says how many of its rounds it made. The rounds that ran then do not count. It passes when no round found a difference
@@ -315,8 +316,8 @@ There are three programs of tests. Each one has its own branch, and a file that 
 - The program of the language searches for free memory after each 100 values, as the runs of the tests in Julia. The two other programs search after each
   1,000,000 values: the compiler makes many values, and a search reads the whole stack.
 - A test that reaches a C function needs `declares(outside_effect)`.
-- A place that asked stock Julia holds the answer that Julia gave on the day of the move. The test in Julia beside it still asks Julia, until
-  `comparison/` takes this check.
+- A place that asked stock Julia holds the answer that Julia gave on the day of the move. The kind `language`, `types` or `names` of [comparison/](#the-comparison-with-stock-julia-by-commands) asks
+  Julia again.
 
 ## What the tests prove
 
@@ -426,9 +427,6 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `git-moves` | 40 steps with a git branch that follows: edits, merges, 5 agents at the same time, another writer, `collect`, and faults: a kill of git, of a client or of the server, a lock file, a text for git that ends too early, and a commit of another writer between two tries. The setting `tests` changes too, and the edits break tests and definitions. At the end, git has one commit for each move, in their order, with the text and the files of its program. Each move is one that the setting of its time lets pass, and a refused edit moved nothing | the moves of a branch, the setting `tests`, the commits of a git branch, the start of a server |
 | `instances` | 15 requests to an instance, with edits by code, edits by the agent with `update`, crashes and kills: the variables and the branch are both from before or both from after each request, the outcome, the value and the output are those of the REPL of Julia, where the types of a shown union can have another order and a call that stops because only Julia finds a winner counts as a `no_winner`, and an edit by code gives the program and the test results of `set` | the instances, the tools of an agent, the request of the compiler |
 | `kills` | about 90 kills of a process of a holder, each before one of its system calls: the agent gets one answer, the store has the whole edit or nothing of it, one process at most did the request, and the server goes on. 8 rounds reach nearly each call | the messages between the server and a holder, the end of a request |
-| `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
-| `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
-| `language` | 20 programs give the results of stock Julia, and the compiler selects for the functions with more than one method the method that `which` of stock Julia gives. A call that stops for two methods without a winner where Julia finds one counts as a `no_winner`, not as a difference. Each method that makes no value declares it, and each other one declares its bytes when the compiler knows them, so a run ends when a method made more. The machine code of each method takes memory only where this fact says so. Stock Julia also checks after each call of a method that the result and the objects of the arguments hold only what the summary of the method says, and that nothing else refers to a fresh result, and does the same for 20 programs whose functions put objects into each other. It counts the calls that wait inside a call, which are never more than the depth that the compiler finds, also in 5 programs with cycles of calls and declared depths | the checker, the machine code, the selection of a method, the facts `makes_nothing`, `keeps_nothing` and `fresh_result`, the depth of the calls, the bytes that a call makes |
 | `type-parameters` | 1,500 pairs of random types, 600 functions with random methods with type parameters, half of them with five methods of close types, and 150 structs with constructors of a type in braces: which type is below which one, which method a call selects and with which types, and which methods accept the same calls are as in stock Julia. In 30 functions with random methods, the run process selects the method of stock Julia for values of the type `Any`. General codes make 40 arrays and fields without a value of random structs that hold each other and themselves, and the same ones are `nothing` as in stock Julia. For pairs of random methods, one that surely does not win against the other one does not win in stock Julia. A call for which only Julia finds a winner counts as a `no_winner`, not as a difference | `compiler/TypeMatch.gl`, `compiler/Selection.gl`, `compiler/BracesType.gl`, `compiler/SelectionCode.gl`, `runtime/TypeMatch.h`, `runtime/MadeType.h` |
 | `numbers` | 60 operations and places with two types of numbers, of 3,887: each one gives the bits and the type of stock Julia, or throws the type of its exception, for 10,000 random pairs with the limits of each type among them; and the compiler knows each type that a function throws | the operations on numbers in the checker, the summary and the machine code |
 | `operations` | 4,000 of 58,995 operations on values whose types only the run knows, with 45 values: each one gives the result of stock Julia or throws the type of its exception, or it stops where Julia has a method and the language has none, which counts as `limited` | `runtime/OpenOperation.h`, the operations with open types in the checker and the machine code |
@@ -436,10 +434,9 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `scopes` | 20 programs with scoped values, exceptions and closures give the results of stock Julia, at the safety levels 1 and 2, with and without copies of small functions, and with a frequent or a rare search | a `with`, the read of a scoped value, the end of a `with` by an exception, `runtime/Machine.c` |
 | `structs` | 40 programs whose methods break the conditions of their structs, make them true again and give the values to each other, with exceptions, `finally` and shared arrays, at the safety level 2: each run gives the log and the reason of a model in stock Julia, with and without copies of small functions, and with a frequent or a rare search | the check of a `maintains`, the list of the touched values in `runtime/Machine.c`, the facts of a `catch` |
 | `tasks` | 10 programs with tasks, locks, conditions, events, channels, scoped values and exceptions that one task gives another one: each call has the result and the order of stock Julia, at the safety levels 1 and 2, with and without copies of small functions, and with a frequent or a rare search. And the report of a random edit of 3 other programs names the changed function | `runtime/Task.c`, `compiler/Task.gl`, `library/task.gl`, `library/channel.gl`, `runtime/TracedRun.c` |
-| `library` | 1,250 calls of each function of the library give the same results in Giulia, in stock Julia with the same code, and with the function of stock Julia; and 10 programs as `language` call them too | `library/`, the calls of C functions |
 | `repeats` | 10 programs with tasks, locks, channels, timers, random numbers and files run 10 times each with the clock and the files of a test. In half of the runs other work takes all processors, and in some the agent has another folder for temporary files and other rights for a new file. Each run gives the same values in the same order | `runtime/Task.c`, `runtime/TestFolder.c`, `runtime/Random.c`, `library/task.gl`, `library/channel.gl`, `library/file.gl` |
 | `files` | 20 series of 40 calls that make, change, read and ask for files, folders and links, with random paths and wrong ones among them: each call gives the same result or exception in Giulia, in stock Julia with the code of the library, and with the functions of stock Julia, and the same files stand there at the end. The calls also run with the files of a test, against stock Julia. Then 20 series of 60 actions on files that stay open: reads, writes, and moves of the position | `runtime/File.c`, `runtime/TestFolder.c`, `compiler/File.gl`, `library/path.gl`, `library/file.gl`, `library/stream.gl` |
-| `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
+| `memory` | 20 random programs that use the whole language: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
 | `queues` | 2,100 series of `push!`, `pop!`, `popfirst!`, `copy` and writes, for 21 types of an element with 0 to 40 bytes, in the settings of `memory`: each array holds what it holds in stock Julia | the arrays in the run process, the search |
 | `questions` | 75 edits, of which some make and break cycles of calls, some change a field of an argument, some give a method a declaration, or a method or a function a set of restrictions, and some change the condition of a struct: each kept answer is equal to a new one, the rule of a set agrees with the facts of its method, the steps that can break the condition agree with the text of the method, each method that a call can select has the facts of the set of its function, the depth of the calls of each method and the bytes that a call makes are those of a second search through the calls, and the code of a method with exact types selects no method and makes no box | the questions of the compiler, what an answer reads, the facts of a method, the sets of restrictions |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
@@ -471,12 +468,13 @@ needs fewer processes at the same time, also when no round has a fault. A runner
 ## The comparison with stock Julia by commands
 
 The folder [comparison/](../../comparison/compare.jl) compares Giulia with stock Julia, and it uses only the commands of `giulia`. Run it after a change of the language, of its library or of the
-machine code:
+machine code, or name its kinds in [the land](#the-land-on-github):
 
 ```bash
-julia --project=comparison comparison/compare.jl                         # each kind with a few rounds: 5 to 7 minutes with 2 cores, and 3 GB
+julia --project=comparison comparison/compare.jl                         # each kind with a few rounds: 7 to 9 minutes with 2 cores, and 3 GB
 julia --project=comparison comparison/compare.jl language 1 --seed 1007  # one round of one kind
-julia --project=comparison comparison/compare.jl --time 2400             # each kind with as many rounds as end in its part of 2,400 s
+julia --project=comparison comparison/compare.jl --time 2400             # each kind for its part of 2,400 s, with at least one round
+julia --project=comparison comparison/compare.jl reader --time 300 --processes 3  # in three processes, each one with a server and seeds of its own; only the first one runs the chosen programs
 ```
 
 | Kind | The chosen programs | A round | Time of a round |
@@ -495,9 +493,13 @@ julia --project=comparison comparison/compare.jl --time 2400             # each 
 - **How a random program runs:** [ProgramRun.jl](../../comparison/ProgramRun.jl) gives the program a start function that calls one of its functions. The argument comes from a file and the result goes into another one, so both can have any byte and any size. An executable
   calls the methods for a value of an open type itself, and an instance asks its run process for the method. So the two ways test different code. The draw of a round chooses the way for a program of `language`.
   When the program throws a value, an executable writes the text of its `showerror`, and an instance prints the value. Only the answer of an instance has the type of a thrown tuple.
+- **Which kind to run:** `names`, `reader` and `printer` after a change of the reader or of the printer; `types` after one of the checker; `language` and `code` after one of the checker, the summaries, the selection
+  of a method, the machine code or the run process; `library` after one of `library/`; and `compiler` after one of the machine code.
+- **What a round of `language` checks beside the results:** each method that makes no value declares it, and each other one declares its bytes when the compiler knows them, so a run ends when a method made
+  more. The machine code of each method takes memory only where this fact says so. Stock Julia checks after each call of a method that the result and the objects of the arguments hold only what the
+  summary says, that nothing else refers to a fresh result, and that no more calls wait inside the call than its depth. A call that stops for two methods without a winner where Julia finds one
+  counts as a `no_winner`, and one that needs an operation that only Julia has as `limited`. Both are no difference.
 - **The checks of the memory:** each process of Giulia in the comparison, also the server, runs with [the settings of the tests](../package/runtime/memory.md#the-settings-of-the-tests).
-- **A round has the random work of the same kind** of `run-comparisons.jl` with the same seed, and it gives the same counts. Only `checked` and `results` of `language` can be larger,
-  because a call that throws a value in an executable runs two times in stock Julia.
 - **The definitions of other folders:** it takes the random programs and the rules of the comparisons out of the files of `test/` by their names ([Definition.jl](../../comparison/Definition.jl)), and the checks of the conditions in stock Julia from
   `src/ConditionChecks.jl`. When a branch deletes one of these definitions or gives it another name, `NamesTest` fails and says
   which name is missing.

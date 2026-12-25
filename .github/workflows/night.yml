@@ -1,4 +1,4 @@
-# Runs each random comparison with many rounds, the comparison with stock Julia by commands, and the tests with random faults in the compiler. The
+# Runs each random comparison and each comparison with stock Julia by commands with many rounds, and the tests with random faults in the compiler. The
 # testing guide says what a fault of a night means. A job that finds a difference opens an issue, or adds a comment to the open issue of its kind.
 name: night
 
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       kind:
-        description: 'One kind of comparison, `faults`, or `stock Julia`. Empty runs all.'
+        description: 'One kind of comparison, or `faults`. Empty runs all.'
       count:
         description: 'The number of rounds, or of faults in each part of the compiler. Empty takes the number of a night.'
       seed:
@@ -39,7 +39,7 @@ jobs:
           KIND: ${{ inputs.kind }}
           SEED: ${{ inputs.seed }}
         run: |
-          others='[{"name": "faults", "kind": "faults", "skipped": 0}, {"name": "stock Julia", "kind": "stock Julia", "skipped": 0}]'
+          others=$({ sed -nE 's/^    ([a-z]+) = \(; file.*/\1/p' comparison/compare.jl; echo faults; } | jq -cRn '[inputs | {name: ., kind: ., skipped: 0}]')
           if [ -n "$KIND" ]; then
             jobs=$(jq -cn --arg kind "$KIND" '[{name: $kind, kind: $kind, skipped: 0}]')
           else
@@ -90,8 +90,8 @@ jobs:
           SEED=$((FIRST_SEED + SKIPPED))
           if [ "$KIND" = faults ]; then
             julia --project test/run-faults.jl report "${COUNT:-20}" --seed "$SEED" --limit 360 --memory 3500 --time 2700 2>&1 | tee output.txt
-          elif [ "$KIND" = 'stock Julia' ]; then
-            julia --project=comparison comparison/compare.jl ${COUNT:---time 2400} --seed "$SEED" 2>&1 | tee output.txt
+          elif grep -q "^    $KIND = (; file" comparison/compare.jl; then
+            julia --project=comparison comparison/compare.jl "$KIND" ${COUNT:---time 2400} --processes 3 --seed "$SEED" 2>&1 | tee output.txt
           else
             julia --project test/run-comparisons.jl "$KIND" ${COUNT:---night} --seed "$SEED" --limit 360 --time 2700 --full 2>&1 | tee output.txt
           fi

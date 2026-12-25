@@ -44,7 +44,7 @@ const NAME_EXCEPTION, NAME_SYMBOL, NAME_TUPLE, NAME_NAMED_TUPLE = "Exception", "
 
 make_names() = NAMES
 find_number(table, text) = get(table.numbers, text, 0)
-get_rank(number) = NAMES.ranks[number]
+get_rank(number) = get(NAMES.ranks, number, 0)   # `read_node` adds the names of a text behind the fixed ones, and only a fixed one has a rank
 get_method_name(names, number) = names.texts[number]
 has_noinline(node) = node.kind == NODE_FUNCTION && last(node.children).kind == NODE_NOINLINE
 is_guard(node) = node.kind == NODE_IF && node.name != 0
