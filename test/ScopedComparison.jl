@@ -131,10 +131,11 @@ function make_scope_statements(generator, names, depth, can_leave, is_in_loop, i
             # A `with` whose function gives no value.
             push!(lines, "with($(make_scope_pairs(generator, names))) do\n$(inside(false, false, false))$(indent)end")
         elseif kind == 10 && depth < 5
-            # Each call gives the closure no value, so its argument has the default value of the call.
+            # Each call gives the closure no value, so its argument has the default value of the call. The argument has a name of its own, because the language refuses a default value that
+            # names the variable around the closure with the name of the argument.
             place = make_place!(generator)
             name = "c$place"
-            argument, inner = isodd(place) ? ("extra = $(make_scope_number(generator, names))", [names; "extra"]) : ("", names)
+            argument, inner = isodd(place) ? ("extra$place = $(make_scope_number(generator, names))", [names; "extra$place"]) : ("", names)
             push!(lines, "$name = ($argument) -> begin\n$(make_block(inner))$(indent)end")
             push!(lines, "total = $(choose(generator, ("$name()", "with($name, $(make_scope_pairs(generator, names)))", "$name() + with(() -> $name(), $(make_scope_pairs(generator, names)))")))")
         elseif kind <= 13 && depth < 5
