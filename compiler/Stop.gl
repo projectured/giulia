@@ -377,7 +377,7 @@ end
 function names_run_type(names::TextTable, parent::Node, node::Node)
     if node.kind == NODE_NAME && (parent.kind == NODE_EMPTY_ARRAY || parent.kind == NODE_INDEX)
         return parent.children[1] === node
-    elseif node.kind == NODE_NAME && (parent.kind == NODE_TYPED_VALUE || parent.kind == NODE_CALL && parent.name == NAME_ISA)
+    elseif node.kind == NODE_NAME && parent.kind == NODE_TYPED_VALUE
         return parent.children[2] === node
     elseif node.kind == NODE_NAME && parent.kind == NODE_ASSIGNMENT
         return parent.children[2] === node
@@ -385,7 +385,7 @@ function names_run_type(names::TextTable, parent::Node, node::Node)
         return true                          # the `Tuple{T}` of a `hasmethod`, because a `NODE_INVOKE` with a type parameter there stops as a whole
     elseif node.kind == NODE_NAME && parent.kind == NODE_CALL
         # The other functions of the language read the type itself, as `sizeof(T)` does, and not its value.
-        return parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
+        return parent.name == NAME_ISA || parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
                parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
     elseif node.kind == NODE_NAME
         return parent.kind == NODE_RETURN

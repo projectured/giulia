@@ -1,8 +1,8 @@
 # Random types with own methods of `show` and `print`, and random values of them: `show`, `print`, `repr` and `string` give the texts of stock Julia, for an exact
 # type and for `Any`. For types without own methods, the print of an answer to an agent, which is code in C, gives the text of `repr` with `:limit`.
 #
-# The programs also ask about pairs of random types, in the text and as values that only the run knows: `<:`, the names, the four tests, the types above, `subtypes` and
-# `list_argument_types`.
+# The programs also ask about pairs of random types, in the text and as values that only the run knows: `<:`, the names, the four tests, the types above, the types without their
+# braces, `subtypes` and `list_argument_types`.
 
 load_helpers("LanguageRun")
 
@@ -151,6 +151,7 @@ function add_type_questions!(generator::PrintGenerator, count::Int)
         is_value(name) = !startswith(name, "Union{") && name != "Type"
         if is_value(type)
             append!(questions, ["nameof($type)", "isabstracttype($type)", "isconcretetype($type)", "isstructtype($type)", "ismutabletype($type)", "isbitstype($type)", "(hide($type)::DataType) <: $other"])
+            startswith(type, "Tuple{") || append!(questions, ["get_type_without_braces($type)", "get_type_without_braces(hide($type)::DataType)"])
             startswith(type, "Vector{") || type in ("DataType", "UnionAll") || push!(questions, "nameof(supertype($type))")
             is_value(other) && append!(questions, ["$other <: (hide($type)::DataType)", "ask_open($type, $other)", "ask_value($(draw_value(generator, type, 2)), $type)"])
         end

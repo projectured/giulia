@@ -1055,7 +1055,7 @@ const STOP_BODIES = [
     "label = Label(1)\n count = getfield(V, :size)", "slot = Slot(1, Int[])\n setfield!(slot, :value, V)", "setfield!(Slot(N, Int[]), :value, V)", "test = isdefined(Label(V), :size)",
     "count = getproperty(V, :size)", "slot = Slot(1, Int[])\n setproperty!(slot, :value, V)", "setproperty!(Slot(N, Int[]), :value, V)", "test = hasproperty(V, :size)", "names = propertynames(V)",
     "count = getfield((N, 2), V)", "test = hasfield(typeof(V), :size)", "type = fieldtype(typeof(V), :size)", "names = fieldnames(typeof(V))", "count = fieldcount(typeof(V))",
-    "name = nameof(typeof(V))", "name = nameof([Label][V])", "type = supertype(typeof(V))", "type = supertype([Label][V])", "test = typeof(N) <: typeof(V)", "test = [Int][N] <: [Label][V]",
+    "name = nameof(typeof(V))", "name = nameof([Label][V])", "type = supertype(typeof(V))", "type = supertype([Label][V])", "type = get_type_without_braces([Label][V])", "test = typeof(N) <: typeof(V)", "test = [Int][N] <: [Label][V]",
     "test = isabstracttype(typeof(V))", "test = isconcretetype([Label][V])", "test = isstructtype(typeof(V))", "test = ismutabletype([Label][V])", "test = isbitstype([Label][V])", "types = subtypes([Exception][V])",
     "context = IOContext(IOBuffer(), :compact => V == 1)", "context = IOContext(IOBuffer(), :compact => N == 1, :limit => V == 1)", "context = IOContext(V, :compact => true)",
     "output = IOBuffer()\n write(output, string(V))", "output = IOBuffer()\n show(output, V)", "output = IOBuffer()\n showerror(output, ArgumentError(string(V)))", "text = repr(V)",

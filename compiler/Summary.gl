@@ -2058,6 +2058,11 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             add_box!(facts, checker, get_held_type(checker, node.target), node.type, node)
         elseif node.target == 0 && node.type == NAME_DATA_TYPE && is_run_type(checker, node.name)
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+        elseif node.target == 0 && node.type == NAME_TYPE_TYPE && is_run_type(checker, node.name)
+            # The run process makes the box of the value, because the type of the value is `DataType`, `UnionAll` or `Union`.
+            add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+            add_make!(facts, checker, node.type, node)
+            return add_new_value!(facts, 0, node)
         end
         if !can_hold_object(program, node.type)
             return 0
@@ -2684,6 +2689,10 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     add_operation_throws!(facts, checker, node)
     if name == NAME_UNSAFE_STRING
         # The text has a copy of the bytes. A value of `unsafe_load` is a plain value, which is no object.
+        add_make!(facts, checker, name, node)
+        return add_new_value!(facts, 0, node)
+    elseif name == NAME_GET_TYPE_WITHOUT_BRACES && node.type == NAME_TYPE_TYPE
+        # The run process makes the box of the value.
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)
     elseif name == NAME_TRYPARSE

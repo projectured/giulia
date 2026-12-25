@@ -124,10 +124,66 @@ const OPEN_STRUCT_NAMES = ["Box", "AbstractBox", "AbstractPair", "Cell", "Two", 
                     "hasfield(AbstractBox, :value)", "hasfield(hide(AbstractBox)::Type, :value)", "catch_call(() -> fieldcount(hide(AbstractBox)::Type))",
                     "supertype(Cell)", "supertype(Fixed)", "supertype(AbstractBox)",
                     "supertype(hide(Cell)::Type)", "supertype(hide(Fixed)::Type)", "supertype(hide(AbstractPair)::Type)",
-                    "get_itself(Box)", "get_itself(Vector)", "get_itself(hide(Box{Int}))", "get_itself(hide(Label))",
+                    "get_itself(Box)", "get_itself(Vector)", "get_itself(hide(Box))", "get_itself(hide(Vector))", "get_itself(hide(Box{Int}))", "get_itself(hide(Label))",
+                    # The run makes the type `Box{<:Label}`, because no text names it.
+                    "get_element(make_open_boxes(hide(Label(1))))",
                     "show_itself(Box)", "show_itself(hide(Box))", "show_itself(hide(AbstractPair))", "show_itself(hide(Vector))", "show_itself(hide(Box{Int}))",
                     "subtypes(Item)", "subtypes(AbstractBox)", "subtypes(hide(Item)::Type)", "typeof(subtypes(Item)[1])", "typeof(subtypes(AbstractBox))"])
     @test find_call_differences(OPEN_STRUCTS, ["string($call)" for call in calls]) == []
+end
+
+# The generic code of the editor makes and copies its cells in this way: a type parameter `K` stands for the name of a cell type, and a call selects the method that makes such a cell.
+const CELL_KINDS = """
+    abstract type AbstractCell{T} end
+    mutable struct ReactiveCell{T} <: AbstractCell{T}
+        value::T
+    end
+    mutable struct MutableCell{T} <: AbstractCell{T}
+        value::T
+    end
+    function make_cell(::Type{ReactiveCell}, value)
+        return ReactiveCell{Any}(value)
+    end
+    function make_cell(::Type{MutableCell}, value::T) where {T}
+        return MutableCell{T}(value)
+    end
+    function make_typed_cell(::Type{ReactiveCell}, ::Type{T}, value) where {T}
+        return ReactiveCell{T}(value)
+    end
+    function make_typed_cell(::Type{MutableCell}, ::Type{T}, value) where {T}
+        return MutableCell{T}(value)
+    end
+    function wrap(::Type{K}, value) where {K<:AbstractCell}
+        return make_cell(K, value)
+    end
+    function copy_cell(K::Type{<:AbstractCell}, cell::AbstractCell)
+        return make_cell(K, cell.value)
+    end
+    function copy_items(::Type{K}, items::Vector{T}) where {K<:AbstractCell,T}
+        return (make_typed_cell(K, Vector, items), make_typed_cell(K, Union{Nothing,Int}, nothing))
+    end
+    function copy_same(cell::AbstractCell)
+        return make_cell(get_type_without_braces(typeof(cell)), cell.value)
+    end
+    function find_kind(::Type{T}) where {T}
+        return get_type_without_braces(T)
+    end
+    function describe_kind(::Type{T}) where {T}
+        return string(T isa DataType, T isa UnionAll, T isa DataType && isconcretetype(T))
+    end
+    """
+
+@testset "a type parameter that stands for a name of cells selects a method, and `get_type_without_braces` gives this name" begin
+    kinds = [kind for name in ("ReactiveCell", "MutableCell") for kind in (name, "hide($name)")]
+    values = [value for text in ("1", "\"a\"", "nothing") for value in (text, "hide($text)")]
+    calls = ["$call($kind, $value)" for kind in kinds for (call, items) in ("wrap" => values, "copy_cell" => ["MutableCell(1)", "hide(ReactiveCell{Any}(1))"], "copy_items" => ["[1, 2]", "hide(Any[1, \"a\"])"])
+             for value in items]
+    append!(calls, ["copy_same($cell)" for name in ("MutableCell(1)", "ReactiveCell(1)", "MutableCell{Any}(1)", "ReactiveCell{Any}(\"a\")") for cell in (name, "hide($name)")])
+    types = [filter(!=("NamedTuple"), OPEN_STRUCT_NAMES); "Two{Int,String}"; "Fixed{Vector{Box{Int}}}"; "ReactiveCell{Int}"; "Vector{Int}"; "Any"; "Int"; "Bool"; "String"; "Symbol"; "Nothing"; "DataType"; "UnionAll"; "Number";
+             "ErrorException"; "typeof(hide)"]
+    append!(calls, ["$call($type)" for name in types for type in (name, "hide($name)") for call in ("find_kind", "describe_kind")])
+    append!(calls, ["$(replace(call, "#" => type))" for name in types for type in (name, "hide($name)::Type") for call in ("get_type_without_braces(#)", "typeof(get_type_without_braces(#)) === UnionAll")])
+    @test find_call_differences(OPEN_STRUCTS * CELL_KINDS, ["string($call)" for call in calls]) == []
 end
 
 @testset "the text names a struct type without its type parameters where the language has no answer" begin
@@ -140,6 +196,10 @@ end
                 "return Two{Int}" => "the type Two{Int} as a value" * Compiler.NOT_CHECKED_YET,
                 "return Box{<:Item}" => "the type Box{<:Item} as a value" * Compiler.NOT_CHECKED_YET,
                 "return supertype(Box)" => "`supertype` takes no Box, because the type above it in Julia is AbstractBox with the type parameters of Box, which is no value in the language",
+                "return get_type_without_braces(Tuple{Int})" => "`get_type_without_braces` takes no Tuple{Int} yet",
+                "return get_type_without_braces(Ptr{Int})" => "`get_type_without_braces` takes no Ptr{Int} yet",
+                "return get_type_without_braces(Union{Int,String})" => "`get_type_without_braces` takes no union, as in Julia",
+                "return get_type_without_braces(1)" => "`get_type_without_braces` needs a type, the value gives Int",
                 "return [Box, Int]" => "this array needs UnionAll, Int gives DataType",
                 "return DataType[Box]" => "this array needs DataType, Box gives UnionAll"]
     found = [body => [last(error) for error in find_errors(ask_about("$(OPEN_STRUCTS)function run(text::String)\n$body\nend\n"))] for (body, _) in refusals]
@@ -150,9 +210,10 @@ end
     ends = ["fieldnames(hide(Box)::Type)" => "the language does not find the fields of Box, which leaves a type parameter open",
             "fieldcount(hide(Cell)::Type)" => "the language does not find the fields of Cell, which leaves a type parameter open",
             "hasfield(hide(Box)::Type, :value)" => "the language does not find the fields of Box, which leaves a type parameter open",
-            "get_itself(hide(Box))" => "a type parameter that only the run knows stands for Box, which has the type `UnionAll`, and its use as a value is not in the language yet",
-            # The run makes this type, because no text names it.
-            "get_element(make_open_boxes(hide(Label(1))))" => "a type parameter that only the run knows stands for Box{<:Label}, which has the type `UnionAll`, and its use as a value is not in the language yet",
+            "get_type_without_braces(hide(NamedTuple)::Type)" => "`get_type_without_braces` takes no NamedTuple yet",
+            "get_type_without_braces(hide(Tuple{Int,Int})::Type)" => "`get_type_without_braces` takes no Tuple{Int64, Int64} yet",
+            "get_type_without_braces(hide(Ptr{Int})::Type)" => "`get_type_without_braces` takes no Ptr{Int64} yet",
+            "get_type_without_braces(hide(Union{Int,String})::Type)" => "`get_type_without_braces` takes no union, as in Julia",
             "supertype(hide(Vector)::Type)" => "`supertype` takes no Vector, because the type above it in Julia is a `DenseVector`, which is no value in the language",
             "supertype(hide(Two)::Type)" => "`supertype` takes no Two, because the type above it in Julia is AbstractPair with the type parameters of Two, which is no value in the language"]
     text, runs = make_call_program(OPEN_STRUCTS, ["string($(first(pair)))" for pair in ends])

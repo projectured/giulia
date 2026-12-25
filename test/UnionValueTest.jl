@@ -113,8 +113,7 @@ const UNION_NAMES = ["Union{Nothing,Int}", "Union{Int,Nothing}", "Maybe", "Union
                  "(#, 1)", "hash(#) == hash(hide(#))", "# === hide(#)", "test_value(1, #)", "test_value(nothing, #)", "test_value(Label(1), #)", "test_value([1], #)", "test_value(Box(1), #)",
                  "check_field(1, #)", "check_field(nothing, #)", "check_field(Label(1), #)", "get_itself(#)", "show_itself(#)", "get_maybe(#)", "typeof(get_maybe(#))", "describe_maybe(#)",
                  "fits_field(1, :size, #)", "fits_field(hide(nothing), :label, #)", "fits_field(hide(Label(1)), :label, #)"]
-    is_refused(question, value) = startswith(value, "hide") && (question == "get_itself(#)" || startswith(question, "fits_field")) && !(value in ["hide(Int)", "hide(Label)", "hide(Nothing)", "hide(Union{Int})", "hide(Union)"])
-    calls = [replace(question, "#" => value) for question in questions for name in UNION_NAMES for value in (name, "hide($name)") if !is_refused(question, value)]
+    calls = [replace(question, "#" => value) for question in questions for name in UNION_NAMES for value in (name, "hide($name)")]
     append!(calls, ["$question($value)" for question in ("isabstracttype", "isconcretetype", "isstructtype", "ismutabletype", "isbitstype") for name in UNION_NAMES for value in (name, "hide($name)::Type")])
     append!(calls, ["catch_call(() -> take_data(hide($name)))" for name in UNION_NAMES])
     append!(calls, ["compare($name, $other)" for name in UNION_NAMES for other in UNION_NAMES])
@@ -146,8 +145,7 @@ end
     ends = ["nameof(hide(Maybe)::Type)" => "`nameof` takes no union, as in Julia",
             "supertype(hide(Maybe)::Type)" => "`supertype` takes no union, as in Julia",
             "supertype(hide(Union)::Type)" => "`supertype` takes no Union, because the type above it in Julia is `Type`, which is no value in the language",
-            "add_item(hide(Label))" => "the type Union{Item, Label}, where Julia leaves out a type that is below another one, is not in the language yet",
-            "get_itself(hide(Maybe))" => "a type parameter that only the run knows stands for Union{Nothing, Int64}, which has the type `Union`, and its use as a value is not in the language yet"]
+            "add_item(hide(Label))" => "the type Union{Item, Label}, where Julia leaves out a type that is below another one, is not in the language yet"]
     text, runs = make_call_program(UNION_VALUES, ["string($(first(pair)))" for pair in ends])
     results = run_calls(compile_program(text), runs)
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends

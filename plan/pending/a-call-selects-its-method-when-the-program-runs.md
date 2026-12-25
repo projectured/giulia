@@ -2126,7 +2126,7 @@ get_color(::Val{:dark}) = 0
 - **`Val{:dark}`** is a struct without fields. Its parameter is a symbol, a whole number or a `Bool`. The names of a `NamedTuple` come with the tuples of plan A.
 - **`T` as a value** is the description of the type, from the exact code or from the list. `K{Int}`, where `K` is a variable, gives the type `Box{Int}` when `K` is `Box`.
 - **A type as a function,** as in `map(Label, texts)`, calls the constructor. Section 18 left this to this step.
-- **`get_type_family(Box{Int})` gives `Box`.** It takes the place of `Base.typename(T).wrapper`, and stock Julia gets a function with this name for the comparisons. The type of `Box` as a value
+- **`get_type_without_braces(Box{Int})` gives `Box`.** It takes the place of `Base.typename(T).wrapper`, and stock Julia gets a function with this name for the comparisons. The type of `Box` as a value
   is `UnionAll`, as in Julia.
 - **`typename`, `unwrap_unionall` and `.parameters` stay out.** This answers proposal P8 of [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided). The converter lists each
   place that has one, and the port gives it another form.
@@ -3090,7 +3090,7 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
 | 4.1 | `new{typeof(a), typeof(b)}(a, b)` | 1, in the macro of the documents | 691 of the 2,980 structs: each document of the editor, so also the JSON document |
 | 4.2 | `::Type{Label}`, `::Type{<:Item}`, `::Type{T}` as the type of an argument | about 400 | 589 methods, 316 of them only for this form: the insertion of a document, the backends, the settings |
 | 4.3 | `::Val{:dark}`, `::Val{K}`, `Val(name)`, `Val{:dark}()` | 309, 48 and 70 | the wrappers of an editor, the marks of a document, the steps of a reference, the icons |
-| 4.4 | `Vector`, `Box` and `Type` as values, `K{Int}` with a variable `K`, `get_type_family` | 51, 7 and 21 | the copy of a document, the types of the cells |
+| 4.4 | `Vector`, `Box` and `Type` as values, `K{Int}` with a variable `K`, `get_type_without_braces` | 51, 7 and 21 | the copy of a document, the types of the cells |
 | 4.5 | a type as a function: `T(value)`, `type(value)`, `map(Label, texts)` | 33, 12 and about 10 | the change of a value into the type of a field, the insertion of a document |
 
 - [x] **Step 4.1: `new` with types that the run computes.** *Done when* a struct with the constructor `Pair2(a, b) = new{typeof(a), typeof(b)}(a, b)` gives the same value and the same type as stock Julia, with exact values and
@@ -3130,7 +3130,7 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - *Fault 127 is repaired with this step:* a tuple type as a value kept a member of a union below another one, so `string(Tuple{Union{Item,Label},Int})` had another text than in Julia. The compiler refuses such a value now with the type to
     write, and the run ends when only it knows the member.
 - [ ] **Step 4.4: a type without its braces as a value.** `Vector`, `Box`, `Type` and `NamedTuple` as values have the type `UnionAll`, as in Julia (fault 54). `K{Int}` gives the type `Box{Int}` when the variable `K` is `Box`, and
-  `get_type_family(Box{Int})` gives `Box`. *Done when* the questions about a type, `isa`, `===` and the print give the results of stock Julia for these values.
+  `get_type_without_braces(Box{Int})` gives `Box`. *Done when* the questions about a type, `isa`, `===` and the print give the results of stock Julia for these values.
   - *The first part, before step 4.3:* `Box`, `AbstractBox` and `Vector` as values, because the cells of the editor need them for `_get_cell_kind(::Type{<:ReactiveCell}) = ReactiveCell`. `NamedTuple` came with fault 54
     ([decision 229](../../documentation/design/architecture-decisions.md#229-namedtuple-as-a-value-has-the-type-unionall)).
   - *No new form of a value:* such a type has a description already, for `isa` and for the selection, and the value is its address. The description says now also whether the type is a struct and whether its values can change.
@@ -3138,7 +3138,15 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     without its types in braces in two places, `is_domain_placeholder` and `_format_help_supertypes`, and there `Base.unwrap_unionall` comes before `supertype`. So this question belongs to the second part.
   - *The fields of `Box`* (`fieldnames`, `fieldcount`, `hasfield`, `fieldtype`) are refused, because the type of a field can be a type parameter there. The macro that declares the views of a document
     asks `fieldnames` of a document type without its types in braces (`_find_child_view_fields`), so the names and the count belong to the second part.
-  - *The second part, after step 4.3:* `Type` as a value, `K{Int}` with a variable, `get_type_family`, `fieldnames`, `fieldcount` and `hasfield` of `Box`, and the types above `Box`.
+  - *The second part, after step 4.3,* has first only the forms that a key press in the JSON editor uses. The converter named them: `Base.typename(T).wrapper` in 4 methods, and `K{T}(value)` with a type parameter `K` that stands for
+    the name of a cell type, also in 4 methods.
+    - *A type parameter as a value in a general code has the type `Type`,* and not `DataType`, because it can stand for `Label`, for `ReactiveCell` or for a union. So `make_cell(K, value)` selects the method for `Type{ReactiveCell}`, and
+      `T isa DataType` has its answer. Before, the run ended for `ReactiveCell`.
+    - *`K{T}(value)` gets no form of its own yet.* The converted text calls a function with one method for each cell type, such as `make_cell(::Type{ReactiveCell}, ::Type{T}, value) where {T} = ReactiveCell{T}(value)`. A probe with
+      3 cell types and 156 calls gives the results of stock Julia. A type in a variable with braces behind it belongs to step 4.5, because its main use is the call.
+    - *`get_type_without_braces(T)`* gives `Box` for `Box{Int}`. The name `get_type_family` of the table is a function of the compiler, which is a program of the language, so the language can not have it. A tuple type, a `Ptr{T}` and a
+      union have no answer yet.
+  - *After the JSON editor:* `Type` as a value, `K{Int}` with a variable, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
 - [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a
   struct with only its default constructor, and for a type of numbers.
 - [ ] **Step 4.7: a union as a value, before step 4.3.** The owner decided on 2026-12-25 to add this step and to do it before `Val`. *Done when* `Union{Nothing,Int}` as a value gives the results of stock Julia in the text and in the run:

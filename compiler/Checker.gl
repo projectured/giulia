@@ -1989,9 +1989,9 @@ function get_named_type(checker::FunctionChecker, node::Node)
     return 0
 end
 
-# Whether a value is the name of a type, and no variable. The check already found the type of the node.
+# Whether a value is the name of a type, and no variable. The check already found the type of the node, which is `Type` for a type that only the run knows.
 function is_named_type(node::Node)
-    return node.kind == NODE_NAME && node.target == 0 && is_type_of_types(node.type)
+    return node.kind == NODE_NAME && node.target == 0 && (is_type_of_types(node.type) || node.type == NAME_TYPE_TYPE)
 end
 
 # Whether a value can have the type that a test asks for, or for `is_true` false, another one.
@@ -2634,8 +2634,8 @@ function find_name_type!(checker::FunctionChecker, node::Node)
             end
             add_check_error!(checker, node, fault)
             return 0
-        elseif is_union_type(program.names, node.name) && names_unknown_type(program.names, node.name)
-            # Only the run knows whether the union has more than one type: `Union{Nothing,T}` is `Nothing` when `T` is.
+        elseif is_unknown_type(program.names, node.name) || is_union_type(program.names, node.name) && names_unknown_type(program.names, node.name)
+            # Only the run knows whether `T` is a type such as `Label`, `Box` or `Union{Int,String}`, and whether `Union{Nothing,T}` has more than one type.
             return NAME_TYPE_TYPE
         end
         return get_type_of_type(program, node.name)
