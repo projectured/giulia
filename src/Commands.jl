@@ -21,13 +21,17 @@ const USAGE = """
       giulia show <branch> [<thing>...] [--numbers]
                                                 print the program, a group such as motion.gl, or definitions and what
                                                 calls them; with --numbers, each definition and each field has its number
-      giulia uses <branch> <thing>... [--in <group>...]
+      giulia uses <branch> <thing>... [--in <group>...] [--reached-by <definition>...]
                                                 give each definition that uses a thing, with the lines of the uses
-      giulia list <branch> [<text>] [--in <group>...]
+      giulia list <branch> [<text>] [--in <group>...] [--reached-by <definition>...]
                                                 give the groups, the definitions of some groups, or the definitions with
-                                                a text and the lines that contain it
-      giulia compare <branch> <branch>          give each definition that the second branch has in another way than the
-                                                first one, with the lines that changed
+                                                a text and the lines that contain it; --reached-by takes only what a
+                                                definition uses, what this uses, and so on
+      giulia compare <branch> <branch> [<thing>...] [--in <group>...] [--reached-by <definition>...]
+                                                give each definition that the second branch has in another way than the
+                                                first one, with the lines that changed, or only those of the named
+                                                things; --names gives only the names in each group, and --counts their
+                                                numbers; without them, the answer has the first of the three that fits
       giulia set <branch> --from <program> [<group>]
                                                 put the definitions of the input into a branch; new ones go to the
                                                 end of the group
@@ -153,6 +157,11 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
             option in parameters && throw(RequestException("only the server in the language takes $option"))
         end
     end
+    if command in ("uses", "list", "compare")
+        for option in (command == "compare" ? ("--reached-by", "--in", "--names", "--counts") : ("--reached-by",))
+            option in parameters[2:end] && throw(RequestException("only the server in the language takes $option in `$command`"))
+        end
+    end
     command == "test" && "--again" in parameters &&
         throw(RequestException("only the server in the language takes --again"))
     command in ("set", "rename", "delete", "move", "bind", "merge", "load") && "--message" in parameters &&
@@ -171,7 +180,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         count = query === nothing ? -1 : length(query.references)
         command == "uses" && count >= 1 && return answer_query!(find_uses, server, parameters[1], query)
         command == "list" && count in (0, 1) && return answer_query!(list_program, server, parameters[1], query)
-        command == "compare" && count == 1 && isempty(query.groups) && return answer_comparison!(server, parameters[1], only(query.references), query)
+        command == "compare" && count > 1 && throw(RequestException("only the server in the language compares the named things alone"))
+        command == "compare" && count == 1 && return answer_comparison!(server, parameters[1], only(query.references), query)
     elseif command == "test" && length(filter(!=("--all"), parameters)) == 1
         return answer_tests!(server, only(filter(!=("--all"), parameters)), read_answer_limit(parameters))
     elseif command == "explain" && length(parameters) == 2

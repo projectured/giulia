@@ -1,0 +1,292 @@
+# What an agent wrote after the branch in a query, and the part of a program that the query is then about.
+
+const GROUP_OPTION = "--in"                  # the groups of a query come after it
+const REACHED_OPTION = "--reached-by"        # the definitions that reach those of a query come after it
+const NAMES_OPTION = "--names"               # `compare` names the changed definitions of each group, without their lines
+const COUNTS_OPTION = "--counts"             # `compare` counts the changed definitions of each group
+
+const FORM_FITTING = 0                       # the most exact form that fits into the answer
+const FORM_NAMES = 1
+const FORM_COUNTS = 2
+
+# Without `groups`, a query is about all groups, and without `reached_by` about each definition of them. A query is not valid when no word comes after `--in` or
+# `--reached-by`, or when it asks for two forms.
+struct QueryParameters
+    references::Vector{String}
+    groups::Vector{String}
+    reached_by::Vector{String}
+    form::Int
+    limit::Int
+    is_valid::Bool
+end
+
+# Read the words of a query. Only a comparison has forms: in the other queries, `--names` can be the text to search.
+function read_query_parameters(parameters::Vector{String}, has_forms::Bool)
+    words = remove_text(parameters, "--all")
+    form = FORM_FITTING
+    is_valid = true
+    if has_forms && has_text(words, NAMES_OPTION)
+        form = FORM_NAMES
+        words = remove_text(words, NAMES_OPTION)
+    end
+    if has_forms && has_text(words, COUNTS_OPTION)
+        is_valid = form == FORM_FITTING
+        form = FORM_COUNTS
+        words = remove_text(words, COUNTS_OPTION)
+    end
+    references = String[]
+    groups = String[]
+    reached_by = String[]
+    list = references
+    is_waiting = false                       # an option has no word yet
+    for word in words
+        if word == GROUP_OPTION || word == REACHED_OPTION
+            is_valid = is_valid && !is_waiting
+            is_waiting = true
+            list = groups
+            if word == REACHED_OPTION
+                list = reached_by
+            end
+        else
+            is_waiting = false
+            push!(list, word)
+        end
+    end
+    return QueryParameters(references, groups, reached_by, form, read_answer_limit(parameters), is_valid && !is_waiting)
+end
+
+# ---------------------------------------------------------------------------------------------------------------------- the part of a program
+
+# The groups with a name, in the order of their names.
+function find_named_groups(bound::BoundProgram, name::String)
+    groups = Int[]
+    for index in find_sorted_things(bound, name)
+        if load_thing!(bound, index).kind == KIND_GROUP
+            push!(groups, index)
+        end
+    end
+    return groups
+end
+
+# The methods that come with a definition: those of a function, and those of a type, also the ones of the call of its values, such as `(limit::AtLeast)(value::Int)`,
+# which are members of the function `::` of the language.
+function list_own_methods(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    if thing.kind == NODE_FUNCTION_NAME
+        return load_members!(bound, index)
+    elseif !is_struct_thing(thing) && thing.kind != NODE_ABSTRACT_TYPE
+        return Int[]
+    end
+    methods = Int[]
+    if is_struct_thing(thing)
+        methods = list_thing_methods(bound, index)
+    end
+    for method in load_members!(bound, get_thing!(bound, NAME_DECLARE))
+        if find_called_type(bound, load_thing!(bound, method).slot) == index
+            push!(methods, method)
+        end
+    end
+    return methods
+end
+
+# The definitions that a name means: a function and a type come with their methods, and a field is a part of its struct.
+function find_named_definitions(bound::BoundProgram, reference::String)
+    found = Int[]
+    for index in find_things(bound, reference)
+        thing = load_thing!(bound, index)
+        if thing.kind == KIND_GROUP
+            refuse_request(bound.program.store.store, combine_texts([reference, " is a group, and ", GROUP_OPTION, " takes the groups"]))
+        elseif is_field(thing)
+            push!(found, thing.owner)
+        else
+            push!(found, index)
+            for method in list_own_methods(bound, index)
+                push!(found, method)
+            end
+        end
+    end
+    return found
+end
+
+# The definitions that some definitions reach: these, what they use, what this uses, and so on. `list_used_things` says what a definition uses. No definition that a run
+# can need is missing, so a definition also reaches each method that it can call in a way that the checker does not know.
+function find_reached_definitions(bound::BoundProgram, starts::Vector{Int})
+    found = make_distinct_numbers()
+    for index in starts
+        add_number!(found, index)
+    end
+    place = 1
+    while place <= length(found.numbers)
+        index = found.numbers[place]
+        for used in list_used_things(bound, index)
+            thing = load_thing!(bound, used)
+            if is_live(thing) && !is_field(thing)
+                add_number!(found, used)
+            end
+        end
+        add_possible_methods!(found, bound, index)
+        place = place + 1
+    end
+    return found.numbers
+end
+
+# Add the methods that a definition can call and that its own check does not name. A type comes with its methods, because each code that gets the type or one of its values
+# can call it. A method comes with each method of a function that it has as a value. When it has an error or calls a function with one, the checker does not know each
+# call, so it comes with the methods of each function that its text names.
+function add_possible_methods!(found::DistinctNumbers, bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    if thing.kind != NODE_FUNCTION
+        for method in list_own_methods(bound, index)
+            add_number!(found, method)
+        end
+        return
+    end
+    names = bound.program.names
+    answer = ask_function_answer(bound, thing.slot)
+    for used in thing.uses
+        other = load_thing!(bound, used)
+        if other.kind == NODE_FUNCTION_NAME
+            value_slot = get_type_slot(names, make_named_function_type(names, other.number))
+            if length(answer.error_nodes) > 0 || answer.obstacle != 0 || has_number(answer.value_slots, value_slot)
+                for method in load_members!(bound, used)
+                    add_number!(found, method)
+                end
+            end
+        end
+    end
+end
+
+# A mark at the place of each of some things. A method also marks the line of its function, which has the comment of the function.
+function mark_things(bound::BoundProgram, things::Vector{Int})
+    marked = copy(things)
+    for index in things
+        thing = load_thing!(bound, index)
+        if thing.kind == NODE_FUNCTION && load_thing!(bound, thing.owner).kind == NODE_FUNCTION_NAME
+            push!(marked, thing.owner)
+        end
+    end
+    last = 0
+    for index in marked
+        if index > last
+            last = index
+        end
+    end
+    marks = make_zeros(last)
+    for index in marked
+        marks[index] = 1
+    end
+    return marks
+end
+
+# The part of a program that `uses` or `list` is about.
+function find_searched_part(bound::BoundProgram, query::QueryParameters)
+    groups = Int[]
+    for name in query.groups
+        named = find_named_groups(bound, name)
+        if length(named) == 0
+            refuse_request(bound.program.store.store, combine_texts(["the program has no group ", name]))
+        end
+        for index in named
+            push!(groups, index)
+        end
+    end
+    if length(query.reached_by) == 0
+        return make_group_part(groups)
+    end
+    starts = Int[]
+    for reference in query.reached_by
+        named = find_named_definitions(bound, reference)
+        if length(named) == 0
+            refuse_request(bound.program.store.store, combine_texts(["the program has no ", reference]))
+        end
+        for index in named
+            push!(starts, index)
+        end
+    end
+    return SearchedPart(groups, true, mark_things(bound, find_reached_definitions(bound, starts)))
+end
+
+# The parts of the two programs of a comparison. A change is in the answer when one of the two programs has the thing in its part.
+struct ComparedParts
+    old_part::SearchedPart
+    part::SearchedPart
+end
+
+function find_compared_parts(old_bound::BoundProgram, bound::BoundProgram, query::QueryParameters)
+    for name in query.groups
+        if length(find_named_groups(old_bound, name)) == 0 && length(find_named_groups(bound, name)) == 0
+            refuse_request(bound.program.store.store, combine_texts(["the two programs have no group ", name]))
+        end
+    end
+    for references in [get_texts_behind(query.references, 1), query.reached_by]
+        for reference in references
+            if length(find_named_definitions(old_bound, reference)) == 0 && length(find_named_definitions(bound, reference)) == 0
+                refuse_request(bound.program.store.store, combine_texts(["the two programs have no ", reference]))
+            end
+        end
+    end
+    return ComparedParts(find_compared_part(old_bound, query), find_compared_part(bound, query))
+end
+
+# The part of one program of a comparison: the named definitions, those of the groups, and those that a definition reaches. A thing must be in each of these that the
+# query has. The program can lack some of the names, because the other one has them.
+function find_compared_part(bound::BoundProgram, query::QueryParameters)
+    groups = Int[]
+    for name in query.groups
+        for index in find_named_groups(bound, name)
+            push!(groups, index)
+        end
+    end
+    if length(query.groups) > 0 && length(groups) == 0
+        # No thing of this program is in the groups, and an empty list would mean each group.
+        return SearchedPart(groups, true, Int[])
+    end
+    named = make_named_part(bound, get_texts_behind(query.references, 1), false)
+    reached = make_named_part(bound, query.reached_by, true)
+    if !named.has_marks
+        return SearchedPart(groups, reached.has_marks, reached.marks)
+    end
+    marks = copy(named.marks)
+    for index in 1:length(marks)
+        if !is_thing_chosen(reached, index)
+            marks[index] = 0
+        end
+    end
+    return SearchedPart(groups, true, marks)
+end
+
+# The definitions that some names mean, or those that these reach. Without a name, it is each definition.
+function make_named_part(bound::BoundProgram, references::Vector{String}, is_reached::Bool)
+    if length(references) == 0
+        return make_group_part(Int[])
+    end
+    things = Int[]
+    for reference in references
+        for index in find_named_definitions(bound, reference)
+            push!(things, index)
+        end
+    end
+    if is_reached
+        things = find_reached_definitions(bound, things)
+    end
+    return SearchedPart(Int[], true, mark_things(bound, things))
+end
+
+# Whether the part of a program has a thing. A field is in the part when its struct is, and a group belongs to itself.
+function has_searched_thing(part::SearchedPart, bound::BoundProgram, index::Int)
+    definition = index
+    if is_field(load_thing!(bound, index))
+        definition = load_thing!(bound, index).owner
+    end
+    return is_group_chosen(part, find_holding_group(bound, index)) && is_thing_chosen(part, definition)
+end
+
+function find_holding_group(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    if thing.kind == KIND_GROUP
+        return index
+    elseif thing.group == 0 && thing.owner != 0
+        return load_thing!(bound, thing.owner).group
+    end
+    return thing.group
+end

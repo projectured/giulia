@@ -124,8 +124,12 @@ function list_called_methods(bound::BoundProgram, slot::Int)
     methods = make_distinct_numbers()
     slots = make_distinct_numbers()
     add_number!(slots, slot)
-    # The body of a method with keywords has a slot of its own, which the code of the definition calls only when each keyword has a default value.
-    add_number!(slots, get_body_slot(program.names, slot, list_keywords(ask_tree(program, slot))))
+    tree = ask_tree(program, slot)
+    if !has_type_parameters(tree)
+        # The body of a method with keywords has a slot of its own, which the code of the definition calls only when each keyword has a default value. The answer about a
+        # method with type parameters is that of its body.
+        add_number!(slots, get_body_slot(program.names, slot, list_keywords(tree)))
+    end
     place = 1
     while place <= length(slots.numbers)
         for called in list_reached_slots(bound, slots.numbers[place])

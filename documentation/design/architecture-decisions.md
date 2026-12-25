@@ -5112,6 +5112,27 @@ ordered this part on 2026-12-24. The points below are proposals of the assistant
 - **Shown by:** [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), which compares each question for 60 types with stock Julia, for a type in the text, for `typeof` of a value and for a type of the run.
   [TypeQuestionServerTest.jl](../../test/TypeQuestionServerTest.jl) counts the blocks and the tests of each edit in both servers, and asks in an instance and in an executable. The comparison `prints` asks about pairs of random types.
 
+## 225. A comparison of two branches is complete in the form that fits
+
+**Built** on 2026-12-25 ([the plan](../../plan/pending/a-comparison-of-two-branches-is-always-complete.md), [QueryAnswer.gl](../../server/QueryAnswer.gl), [QueryPart.gl](../../server/QueryPart.gl)).
+**The owner** decided on 2026-12-23 that the size of the answer selects its form and that an option can name the form, and approved the plan with the three ways to select a part on 2026-12-25. The other points are proposals of
+the assistant. [command-reference.md](../guide/command-reference.md#a-comparison-of-two-branches) has the forms.
+
+- **The problem:** an answer has at most 10,000 characters of entries ([decision 133](#133-the-lists-of-an-answer-share-its-room)). The lines of a usual branch do not fit, so the answer had the first definitions and a number for the
+  others. An agent did not learn which definitions changed.
+- **Without an option, the answer has the most exact form that fits completely:** the lines, then the names in each group, then the number of changes in each group. An agent that gets names knows that no name is missing.
+- **`--names` and `--counts` name a form, and this form stays.** An agent that reads the answer with a program gets the form that it knows, and `left_out` says what is missing.
+- **A part has one rule for each query:** `--in` and `--reached-by` select definitions of a program, and `uses`, `list` and `compare` take both. In a comparison, a change counts when one of the two programs has the thing in the part. So
+  the answer has a definition that went away, and one that a function reaches only since the change.
+- **`--reached-by` leaves out no definition that a run can need,** and it can have too many. The agent looks for the change that moved a result, so a missing definition is a wrong answer, and one too many is only a longer one.
+- **It uses the search of `merge --with-used`,** which follows each kind of definition, also constants and types. The search of the tests follows only the code that runs, so it knows no constant and no definition with an error.
+- **A type comes with all its methods.** Any code that gets a value can call it, and the checker does not always know where. The same rule holds for the names in a command.
+- **Rejected:** lines for the first definitions and names for the others. Which definitions have lines would depend on the order of their names.
+- **Rejected:** `--numbers` for the counts, because `show --numbers` prints the numbers of the things.
+- **Rejected:** an option for the lines. It would give an answer without some of the changes, and `--all` or a part gives all lines.
+- **Shown by:** [CompareTest.jl](../../test/CompareTest.jl); the comparison `servers`, where a plain model selects the changes of random names, groups and definitions, and gives each form; and the comparison `reached`, where each function of a random
+  program gives the same result in a program that has only the definitions that it reaches.
+
 ## Open decisions
 
 | Question | Used now |

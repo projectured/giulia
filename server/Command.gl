@@ -68,7 +68,7 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         named_tests = remove_text(remove_text(get_texts_behind(parameters, 1), AGAIN_OPTION), "--all")
         return answer_tests_again(store, holder, parameters[1], named_tests, level, read_answer_limit(parameters))
     elseif (command == "uses" || command == "list" || command == "compare") && count >= 1
-        query = read_query_parameters(get_texts_behind(parameters, 1))
+        query = read_query_parameters(get_texts_behind(parameters, 1), command == "compare")
         references = length(query.references)
         if !query.is_valid
             references = -1
@@ -77,8 +77,8 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
             return answer_uses(store, holder, parameters[1], query)
         elseif command == "list" && (references == 0 || references == 1)
             return answer_list(store, holder, parameters[1], query)
-        elseif command == "compare" && references == 1 && length(query.groups) == 0
-            return answer_compare(store, holder, parameters[1], query.references[1], query)
+        elseif command == "compare" && references >= 1
+            return answer_compare(store, holder, parameters[1], query)
         end
     elseif command == "run" && (count == 1 || count == 2)
         return answer_run(store, parameters[1], get_parameter(parameters, 2, "100"), level)

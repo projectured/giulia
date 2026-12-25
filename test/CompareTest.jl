@@ -1,0 +1,273 @@
+# The answers of `compare` in the server in the language: which changes an agent selects, the names and the counts in each group, and the form that fits.
+
+using Giulia: ANSWER_LIMIT
+
+load_helpers("InstanceUse", "NewServerUse")
+
+# `print_bill` reaches a constant, a field, both methods of `round_price`, and a method that only its own operator calls. `main.gl` has functions that it does not reach.
+const BILL = """
+    # group bill.gl
+
+    # The prices of the shop.
+
+    const PRICE = 250
+
+    struct Line
+        count::Int
+        weight::Int
+    end
+
+    struct Money
+        cents::Int
+    end
+
+    function Base.:(+)(a::Money, b::Money)
+        return Money(a.cents + b.cents)
+    end
+
+    # A price without a part of a cent.
+    function round_price end
+
+    function round_price(cents::Int)
+        return cents
+    end
+
+    function round_price(money::Money)
+        return money
+    end
+
+    function compute_line(line::Line)
+        return Money(round_price(line.count * PRICE))
+    end
+
+    function apply_rounding(round_value, money::Money)
+        return round_value(money)
+    end
+
+    function print_bill(line::Line)
+        return apply_rounding(round_price, compute_line(line) + Money(1)).cents
+    end
+
+    # group main.gl
+
+    function compute_tax(cents::Int)
+        return div(cents, 5)
+    end
+
+    function get_weight(line::Line)
+        return line.weight
+    end
+
+    function test_tax()
+        return compute_tax(10) == 2
+    end
+    """
+
+read_json(text) = first(read_json_value(text))
+
+"Call a function with a function that sends a command to a server with the program of the branch `main`, and that gives the answer as a text."
+function with_program(action, program)
+    mktempdir() do folder
+        with_new_server(folder) do send
+            ask(arguments...; input = "") = chomp(last(send(arguments...; input)))
+            ask("set", "main", "--whole"; input = program)
+            action(ask)
+        end
+    end
+end
+
+"The names in an answer with the lines, or in one with the groups."
+list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in answer["changes"]] :
+                     sort!([name for group in answer["groups"] for (key, names) in group if key != "group" for name in names])
+
+@testset "the answers of compare" begin
+    @testset "an agent selects changes and names a form" begin
+        with_program(BILL) do ask
+            ask("branch", "agent-a", "main")
+            ask("set", "agent-a", "main.gl"; input = """
+                # In cents.
+                const PRICE = 300
+                function Base.:(+)(a::Money, b::Money)
+                    return Money(b.cents + a.cents)
+                end
+                function round_price(money::Money)
+                    return Money(round_price(money.cents))
+                end
+                function compute_tax(cents::Int)
+                    return div(cents, 4)
+                end
+                function get_count(line::Line)
+                    return line.count
+                end
+                """)
+            ask("delete", "agent-a", "test_tax"), ask("rename", "agent-a", "get_weight", "find_weight"), ask("move", "agent-a", "compute_line", "line.gl")
+            compare(words...) = replace(ask("compare", "main", "agent-a", words...), r"^\{\"old_program\": \d+, \"program\": \d+, " => "{")
+            names(words...) = list_names(read_json(compare(words...)))
+            all_names = ["+(Money, Money)", "PRICE", "compute_line(Line)", "compute_tax(Int)", "find_weight", "get_count(Line)", "line.gl", "round_price(Money)", "test_tax()"]
+            @test names() == all_names
+            # The names in each group: a definition that went away is in its group of the first branch, and a moved one in its new group.
+            @test compare("--names") == string("""{"groups": [{"group": "bill.gl", "changed": ["+(Money, Money)", "PRICE", "round_price(Money)"]}, """,
+                                               """{"group": "line.gl", "added": ["line.gl"], "moved": ["compute_line(Line)"]}, """,
+                                               """{"group": "main.gl", "added": ["get_count(Line)"], "removed": ["test_tax()"], "changed": ["compute_tax(Int)"], "renamed": ["find_weight"]}]}""")
+            @test compare("--counts") == string("""{"groups": [{"group": "bill.gl", "changed": 3}, {"group": "line.gl", "added": 1, "moved": 1}, """,
+                                                """{"group": "main.gl", "added": 1, "removed": 1, "changed": 1, "renamed": 1}]}""")
+            # The names of things in one of the two branches. The name of a function means its methods, and a field means its struct.
+            @test names("PRICE", "round_price") == ["PRICE", "round_price(Money)"] == names("round_price(Money)", "PRICE")
+            @test contains(compare("PRICE"), """{"changes": [{"slot": "PRICE", "change": "changed", "lines": [{"line": 1, "old": ["const PRICE = 250"], "new": ["# In cents.", "const PRICE = 300"]}]}]}""")
+            @test names("get_weight") == names("find_weight(Line)") == ["find_weight"] && names("test_tax") == ["test_tax()"]
+            @test names("round_price(Int)") == names("Line.count") == [] && compare("Line", "--names") == """{"groups": []}"""
+            # The groups of one of the two branches.
+            @test names("--in", "line.gl") == ["compute_line(Line)", "line.gl"] && "compute_line(Line)" in names("--in", "bill.gl") && names("--in", "main.gl", "line.gl") == setdiff(all_names, ["+(Money, Money)", "PRICE", "round_price(Money)"])
+            # What a function reaches: a constant, the operator of a struct, and a method that only its value calls.
+            reached = ["+(Money, Money)", "PRICE", "compute_line(Line)", "round_price(Money)"]
+            @test names("--reached-by", "print_bill") == names("--reached-by", "print_bill(Line)", "--names") == reached
+            @test names("--reached-by", "compute_line") == ["PRICE", "compute_line(Line)"] && names("--reached-by", "test_tax") == ["compute_tax(Int)", "test_tax()"]
+            @test names("--reached-by", "compute_line", "test_tax") == ["PRICE", "compute_line(Line)", "compute_tax(Int)", "test_tax()"]
+            # Each selection makes the part smaller.
+            @test names("--reached-by", "print_bill", "--in", "line.gl") == ["compute_line(Line)"] && names("PRICE", "compute_tax", "--reached-by", "print_bill") == ["PRICE"]
+            @test compare("PRICE", "get_count", "--in", "main.gl", "--counts") == """{"groups": [{"group": "main.gl", "added": 1}]}"""
+            # The other direction has the names of `main`.
+            @test list_names(read_json(ask("compare", "agent-a", "main", "--reached-by", "get_weight"))) == ["get_weight"]
+            # The new name of a field belongs to its struct.
+            ask("branch", "agent-b", "main"), ask("rename", "agent-b", "Line.count", "amount")
+            for words in (("Line",), ("Line.count",), ("Line.amount",), ("--reached-by", "compute_line"), ("--reached-by", "Line"))
+                @test list_names(read_json(ask("compare", "main", "agent-b", words...))) == ["Line.amount"]
+            end
+            for (words, message) in (("nothing",) => "the two programs have no nothing", ("--in", "nothing.gl") => "the two programs have no group nothing.gl",
+                                     ("--reached-by", "nothing") => "the two programs have no nothing", ("bill.gl",) => "bill.gl is a group, and --in takes the groups",
+                                     ("--reached-by", "bill.gl") => "bill.gl is a group, and --in takes the groups")
+                @test compare(words...) == """{"error": "$message"}"""
+            end
+            for words in (("--in",), ("--reached-by",), ("--in", "--reached-by", "PRICE"), ("--reached-by", "PRICE", "--in"), ("--names", "--counts"))
+                @test ask("compare", "main", "agent-a", words...) == chomp(Giulia.USAGE)
+            end
+            @test ask("compare", "main", "--names") == chomp(Giulia.USAGE)
+        end
+    end
+
+    @testset "list and uses take what a definition reaches" begin
+        with_program(BILL) do ask
+            slots(words...) = [found[1] for found in eachmatch(r"\"slot\": \"([^\"]*)\"", ask(words...))]
+            reached = ["PRICE", "Line", "Money", "+(Money, Money)", "round_price", "round_price(Int)", "round_price(Money)", "compute_line(Line)", "apply_rounding(Any, Money)", "print_bill(Line)"]
+            @test slots("list", "main", "--reached-by", "print_bill") == reached == slots("list", "main", "--reached-by", "print_bill", "--in", "bill.gl")
+            @test slots("list", "main", "--reached-by", "print_bill", "--in", "main.gl") == [] && slots("list", "main", "--reached-by", "test_tax") == ["compute_tax(Int)", "test_tax()"]
+            @test slots("list", "main", "cents", "--reached-by", "compute_line") == ["Money", "round_price(Int)"]
+            # The comment of a group belongs to no definition.
+            @test slots("list", "main", "shop") == ["bill.gl"] && slots("list", "main", "shop", "--reached-by", "print_bill") == []
+            @test slots("uses", "main", "Line", "--reached-by", "get_weight") == ["get_weight(Line)"] && slots("uses", "main", "Line.count", "--reached-by", "get_weight") == []
+            @test ask("list", "main", "--reached-by", "nothing") == """{"error": "the program has no nothing"}"""
+            @test ask("list", "main", "--reached-by") == ask("uses", "main", "--reached-by", "PRICE") == chomp(Giulia.USAGE)
+        end
+    end
+
+    @testset "a definition reaches each method that it can call" begin
+        with_program("""
+            # group main.gl
+
+            struct Box{T}
+                value::T
+            end
+
+            function measure(x::Int)
+                return x
+            end
+
+            function measure(x::Bool)
+                return 1
+            end
+
+            function measure_box(box::Box{T}) where {T}
+                return measure(box.value)
+            end
+
+            function apply(f, x)
+                return f(x)
+            end
+
+            function start_general()
+                return measure_box(Box(true))
+            end
+
+            function start_wrong()
+                return measure(1) + measure(unknown())
+            end
+
+            function start_value()
+                return measure(1) + apply(measure, true)
+            end
+
+            function start_single()
+                return measure(1)
+            end
+
+            function start_closure()
+                return apply(x -> measure(x), 2)
+            end
+
+            function start_typed_closure()
+                return apply((x::Int) -> measure(x), 2)
+            end
+
+            function measure_two(box::Box{T}; second = measure(1)) where {T}
+                return second
+            end
+
+            function start_keyword()
+                return measure_two(Box("a"); second = 2)
+            end
+
+            abstract type Limit end
+
+            struct AtLeast <: Limit
+                least::Int
+            end
+
+            function (limit::Limit)(value::Bool)
+                return measure(value)
+            end
+
+            function (limit::AtLeast)(value::Int)
+                return measure(value)
+            end
+
+            function start_called_value()
+                return apply(AtLeast(3), 5)
+            end
+            """) do ask
+            list_slots(name) = [found[1] for found in eachmatch(r"\"slot\": \"([^\"]*)\"", ask("list", "main", "--reached-by", name))]
+            list_measures(name) = filter(startswith("measure("), list_slots(name))
+            # A call that selects its method in the run, one that the checker can not decide, a function as a value, and a closure whose argument has no type.
+            @test all(name -> list_measures(name) == ["measure(Int)", "measure(Bool)"], ("start_general", "start_wrong", "start_value", "start_closure"))
+            @test list_measures("start_single") == list_measures("start_typed_closure") == list_measures("start_keyword") == ["measure(Int)"]
+            # Any code that gets a value can call it, so a type comes with these methods.
+            called = ["Limit", "AtLeast", "(::Limit)(Bool)", "(::AtLeast)(Int)"]
+            @test list_slots("start_called_value") == ["measure(Int)", "measure(Bool)", "apply(Any, Any)", called..., "start_called_value()"]
+            @test list_slots("AtLeast") == ["measure(Int)", "measure(Bool)", called...]
+        end
+    end
+
+    @testset "the answer has the most exact form that fits" begin
+        work(name, count, value) = join("function $(name)_$index()\n    return $value\nend\n\n" for index in 1:count)
+        long_name = "work_with_a_name_" * repeat("long_", 20)
+        with_program("# group main.gl\n\n" * work("work", 500, 1) * "# group other.gl\n\n" * work(long_name, 150, 1)) do ask
+            foreach(branch -> ask("branch", branch, "main"), ("agent-a", "agent-b", "agent-c"))
+            ask("set", "agent-a"; input = work("work", 500, 2)), ask("set", "agent-b"; input = work("work", 500, 2) * work(long_name, 150, 2)), ask("set", "agent-c"; input = work("work", 50, 2))
+            compare(words...) = read_json(ask("compare", "main", words...))
+            is_short(words...) = length(ask("compare", "main", words...)) < ANSWER_LIMIT + 100
+            # All lines fit, then only the names, and then only the counts.
+            @test length(compare("agent-c")["changes"]) == 50 && !haskey(compare("agent-c"), "left_out")
+            names = compare("agent-a")
+            @test length(only(names["groups"])["changed"]) == 500 && !haskey(names, "left_out") && is_short("agent-a")
+            counts = compare("agent-b")
+            @test counts["groups"] == [Dict("group" => "main.gl", "changed" => 500), Dict("group" => "other.gl", "changed" => 150)] && !haskey(counts, "left_out")
+            # A form that the agent named stays, and `left_out` counts the missing names.
+            named = compare("agent-b", "--names")
+            @test length(list_names(named)) + named["left_out"] == 650 && length(list_names(named)) > 500 && is_short("agent-b", "--names")
+            @test length(ask("compare", "main", "agent-b", "--names")) > 0.9ANSWER_LIMIT
+            @test length(list_names(compare("agent-b", "--names", "--all"))) == 650 && length(compare("agent-b", "--all")["changes"]) == 650
+            @test compare("agent-b", "--counts", "--all") == counts == compare("agent-b", "--counts")
+            # A part of the changes can fit with its lines.
+            @test length(compare("agent-b", "work_7", "work_8")["changes"]) == 2
+        end
+    end
+end

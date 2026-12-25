@@ -588,6 +588,11 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
             ask("set", "alice"; input = "function stretch(x::Disk; by::Int)\n    return length(x) * by\nend\n" * make_test("stretch", "stretch(Disk(1); by = 2) == 10"))
             ask("branch", "gwen", "main")
             @test contains(ask("merge", "alice", "gwen", "--only", "length(Shape)"), "\"source_tests\": [\"test_measure()\", \"test_pass()\", \"test_stretch()\"], ")
+            # A method with a type parameter and a keyword needs what its body and its default value call.
+            ask("set", "alice"; input = "function widen(x::T; by = total(1)) where {T}\n    return length(Color(by))\nend\nfunction use_widen(x::Int)\n    return widen(x; by = 2)\nend")
+            ask("branch", "hana", "main")
+            answer = ask("merge", "alice", "hana", "--only", "use_widen", "--with-used")
+            @test is_good(answer) && contains(answer, "\"missing\": [], ") && all(text -> contains(show("hana"), text), ("function widen(", "function total(", "function Base.length(a::Color)"))
         end
     end
 

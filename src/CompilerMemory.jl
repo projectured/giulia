@@ -190,6 +190,16 @@ Base.empty!(values::Elements) = (GC.@preserve values unsafe_store!(Ptr{Int}(valu
 
 get_region(value::Union{Place,Elements}) = getfield(value, :region)
 
+"Make an array with some values in the memory of another value. A struct with this array can then be an argument beside the other value."
+function make_array(owner::Union{Place,Elements}, values::Vector{T}) where {T}
+    region = get_region(owner)
+    GC.@preserve region begin
+        address = allocate!(region, 8)
+        write_value!(Elements{T}, address, values, region)
+        return read_value(Elements{T}, address, region)
+    end
+end
+
 "What an array has that no other one has. It keeps no memory alive."
 get_identity(values::Elements) = (get_region(values).number, values.address)
 

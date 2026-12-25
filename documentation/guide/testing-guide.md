@@ -343,6 +343,8 @@ Some kinds of tests are special:
 - **The queries:** after random edits, `uses` gives what a search in the contents of the whole program gives, and `list` finds each line with a random text. The
   lines of `compare` make each definition of one program from the one of the other program. The open uses of a field that `uses` gives for a type have each definition in which the compiler asked for this field in
   an object that can have the type.
+- **A part of a program:** a plain model selects the changes of two branches by random names, groups and definitions, and `compare` gives the same changes in each form. Each function of a random program gives the same
+  result in a program that has only the definitions of `--reached-by`.
 - **The lists of open uses:** each field of a random program gets a new name, in both servers. Each test that then does not pass used a definition that the answer lists with a test, and a run that stops at
   a missing field stops in such a definition. With the old name again, the tests pass again and the answer has no list.
 - **Random faults:** a program of the store holds the whole compiler with tests of its own. Each random fault that breaks a test gets a
@@ -413,7 +415,8 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `programs` | 50 edits: a program that runs has the states of Julia | the run process, the layout of values |
 | `agents` | 16 agents at the same time get the answers that each one gets alone. An agent takes back an edit that gives more than two tests no end, because each later test would wait for them | the locks, the store |
 | `collect` | 300 commands: a server that deletes gives the answers of one that keeps all, and each delete leaves the texts, the machine code and the test results of each branch in the store. At the end, a compiler without an answer checks each branch | `collect`, the store |
-| `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia | the server in the language, the interface of the store in the compiler |
+| `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia, and each form of a random part of a `compare` that a plain model gives | the server in the language, the interface of the store in the compiler, the queries |
+| `reached` | 4 programs as in `language`: each function that a program runs gives the same result in a program that has only the definitions that `--reached-by` gives for it | what a definition uses, a call that the run selects, `--reached-by`, `merge --with-used` |
 | `store` | 300 commands as `servers`, and then 15 small merges in the server in the language alone: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one | the store of the server in the language, the records |
 | `forms` | 300 commands as `store`, and the server starts about 15 times on computed tables of another version: it makes them again, and they are equal to those before and to a slow reading of all programs | the tables of the store, what a content says about a definition, the start of a server |
 | `small-merges` | 60 steps: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow search for the start of each merge, also when a program has an origin with a larger number; small merges and then a full one give the program of one full merge; and a server that collects between the commands gives the same answers | the graph of each definition, `merge --only`, `merge --known`, `collect` |

@@ -25,10 +25,10 @@ Leave the branches `server` and `tools` as they are. When a command says that no
 ```
 store/giulia branches
 store/giulia branch <new branch> <branch>
-store/giulia list <branch> [<text>] [--in <group>...] [--all]
+store/giulia list <branch> [<text>] [--in <group>...] [--reached-by <definition>...] [--all]
 store/giulia show <branch> [<thing>...]
-store/giulia uses <branch> <thing>... [--in <group>...] [--all]
-store/giulia compare <branch> <branch> [--all]
+store/giulia uses <branch> <thing>... [--in <group>...] [--reached-by <definition>...] [--all]
+store/giulia compare <branch> <branch> [<thing>...] [--in <group>...] [--reached-by <definition>...] [--names|--counts] [--all]
 store/giulia set <branch> --from <program> [<group>] [--whole] [--all]
 store/giulia rename <branch> --from <program> <thing> <name> [--all]
 store/giulia delete <branch> --from <program> <thing> [--all]
@@ -48,6 +48,7 @@ store/giulia stop <name>
   take the number from the last answer and do not count.
 - `set` reads the definitions from its input. A `-` in `merge`, or as the code of `evaluate`, says that the text is in the input.
 - An answer is JSON. A long list in it is not complete, and `left_out` says how many entries are missing. With `--all`, you get each one.
+- `--reached-by` takes only the definitions that a run of the named ones can need.
 
 ## Read
 
@@ -58,7 +59,9 @@ store/giulia stop <name>
 | read definitions, or a group | `store/giulia show agent-a get_total Item`, `store/giulia show agent-a cart.gl` |
 | read a small program as a whole | `store/giulia show agent-a > all.txt`, and then read the file, because a shell can cut a long output |
 | see who uses a function, a type or a field | `store/giulia uses agent-a get_total`, `store/giulia uses agent-a Item.price` |
-| see what differs between two branches | `store/giulia compare main agent-a` |
+| see what differs between two branches: the lines, or only the names or the counts when there are too many lines | `store/giulia compare main agent-a` |
+| see the changed lines of some definitions, or of a group | `store/giulia compare main agent-a get_total Item`, `store/giulia compare main agent-a --in cart.gl` |
+| see which changes can give a function another result | `store/giulia compare main agent-a --reached-by get_total` |
 
 ## Change
 

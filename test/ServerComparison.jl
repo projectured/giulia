@@ -2,7 +2,7 @@
 
 using Giulia: get_branch_state!, get_program, run_query!
 
-load_helpers("BinderComparison", "FormComparison", "GitUse", "NamedProgram", "NewServerUse", "ServerUse", "SystemComparison")
+load_helpers("BinderComparison", "ComparedPart", "FormComparison", "GitUse", "NamedProgram", "NewServerUse", "ServerUse", "SystemComparison")
 
 """
 Send random commands to both servers, and compare each answer and each new program in the stores. Each server has a store of its own. Sometimes the server in the
@@ -81,6 +81,11 @@ function compare_servers(random, command_count; check_store = false, spoils_tabl
                             query = choose_random_query(random, get_branch_state!(server, branch).checked, branches, branch)
                             counts[Symbol(query[1])] = get(counts, Symbol(query[1]), 0) + 1
                             compare(query)
+                            if query[1] == "compare"
+                                part = compare_random_part(random, server, folder, query[2], branch, checked -> choose_references(random, checked))
+                                counts[:part_changes] = get(counts, :part_changes, 0) + part.changes
+                                counts[:different] += part.different
+                            end
                         end
                         if rand(random) < 0.05
                             counts[:save] = get(counts, :save, 0) + 1
@@ -351,8 +356,8 @@ function choose_references(random, checked)
 end
 
 """
-The arguments of a random query of a branch: where some things are used, the groups, the definitions of some groups or with a text, or the changes from another
-branch. Some groups are no groups.
+The arguments of a random query of a branch: where some things are used, the groups, the definitions of some groups or with a text, or all changes from another
+branch. Some groups are no groups. Only the server in the language gives a part of the changes, or another form of them.
 """
 function choose_random_query(random, checked, branches, branch)
     references = choose_references(random, checked)
@@ -372,7 +377,7 @@ function choose_random_query(random, checked, branches, branch)
         first = rand(random, 1:length(characters))
         return ["list", branch, String(characters[first:rand(random, first:min(first + 8, length(characters)))]), words...]
     end
-    return ["compare", rand(random, branches), branch, words...]
+    return ["compare", rand(random, branches), branch, "--all"]
 end
 
 "The arguments of a random command for a branch, and its input."

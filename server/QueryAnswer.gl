@@ -1,30 +1,4 @@
-# The queries of an agent: `uses`, `list` and `compare`. `compiler/Query.gl` finds the answers. This file writes them as JSON.
-
-# What an agent wrote after the branch in a query. Without `groups`, the query is about all. A query is not valid when no group comes after `--in`.
-struct QueryParameters
-    references::Vector{String}
-    groups::Vector{String}
-    limit::Int
-    is_valid::Bool
-end
-
-function read_query_parameters(parameters::Vector{String})
-    limit = read_answer_limit(parameters)
-    words = remove_text(parameters, "--all")
-    references = String[]
-    groups = String[]
-    place = 0
-    for index in 1:length(words)
-        if place != 0
-            push!(groups, words[index])
-        elseif words[index] == "--in"
-            place = index
-        else
-            push!(references, words[index])
-        end
-    end
-    return QueryParameters(references, groups, limit, place == 0 || place < length(words))
-end
+# The queries of an agent: `uses`, `list` and `compare`. `compiler/Query.gl` finds the answers, `QueryPart.gl` finds what a query is about, and this file writes the answers as JSON.
 
 # The entries of one answer. After the first one that does not fit, no other one is in the answer.
 mutable struct AnswerEntries
@@ -77,24 +51,6 @@ function find_sorted_things(bound::BoundProgram, reference::String)
     return sorted
 end
 
-# The groups that a query names.
-function find_query_groups(bound::BoundProgram, query::QueryParameters)
-    link = bound.program.store
-    groups = Int[]
-    for name in query.groups
-        count = length(groups)
-        for index in find_sorted_things(bound, name)
-            if load_thing!(bound, index).kind == KIND_GROUP
-                push!(groups, index)
-            end
-        end
-        if length(groups) == count
-            refuse_request(link.store, combine_texts(["the program has no group ", name]))
-        end
-    end
-    return groups
-end
-
 # Write the definitions that a query found, each one with its lines. The compiler gives no lines for those that can not fit.
 function write_found_texts!(writer::JsonWriter, entries::AnswerEntries, bound::BoundProgram, texts::Vector{FoundText})
     open_list!(writer)
@@ -144,7 +100,7 @@ end
 function answer_uses(store::Store, holder::Holder, branch::String, query::QueryParameters)
     number = get_read_program(store, holder, branch)
     bound = open_read_program(store, holder, branch, number)
-    groups = find_query_groups(bound, query)
+    part = find_searched_part(bound, query)
     entries = make_answer_entries(query)
     uses = make_json_writer()
     open_uses = make_json_writer()
@@ -158,10 +114,10 @@ function answer_uses(store::Store, holder::Holder, branch::String, query::QueryP
         things = find_sorted_things(bound, reference)
         fields = find_sorted_fields(bound, reference)
         field_uses = FieldUses[]
-        unbound_uses = find_unbound_uses(bound, reference, groups, query.limit)
+        unbound_uses = find_unbound_uses(bound, reference, part, query.limit)
         count = length(things) + length(unbound_uses)
         for field in fields
-            found = find_open_field_uses(bound, field, groups, query.limit)
+            found = find_open_field_uses(bound, field, part, query.limit)
             push!(field_uses, found)
             count = count + length(found.open) + length(found.unbound)
         end
@@ -172,7 +128,7 @@ function answer_uses(store::Store, holder::Holder, branch::String, query::QueryP
             if load_thing!(bound, index).kind == KIND_GROUP
                 refuse_request(store, combine_texts([reference, " is a group, and no definition uses a group"]))
             end
-            write_uses!(uses, entries, bound, "thing", show_slot(bound, index), find_uses(bound, index, groups, query.limit))
+            write_uses!(uses, entries, bound, "thing", show_slot(bound, index), find_uses(bound, index, part, query.limit))
         end
         if length(unbound_uses) > 0
             has_unbound = true
@@ -213,23 +169,23 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lists
 
-# Give the groups of a program, the definitions of some groups, or the definitions that contain a text.
+# Give the groups of a program, the definitions of a part of it, or the definitions that contain a text.
 function answer_list(store::Store, holder::Holder, branch::String, query::QueryParameters)
     number = get_read_program(store, holder, branch)
     bound = open_read_program(store, holder, branch, number)
-    groups = find_query_groups(bound, query)
+    part = find_searched_part(bound, query)
     entries = make_answer_entries(query)
     writer = make_json_writer()
     open_object!(writer)
     write_number_field!(writer, "program", number)
     if length(query.references) > 0
-        part = query.references[1]
-        if part == "" || find_byte(part, 10) != 0
+        text = query.references[1]
+        if text == "" || find_byte(text, 10) != 0
             refuse_request(store, "the text to search is a part of one line")
         end
         write_key!(writer, "definitions")
-        write_found_texts!(writer, entries, bound, find_definitions(bound, part, groups, query.limit))
-    elseif length(groups) == 0
+        write_found_texts!(writer, entries, bound, find_definitions(bound, text, part, query.limit))
+    elseif length(query.groups) == 0 && length(query.reached_by) == 0
         write_key!(writer, "groups")
         open_list!(writer)
         for file in list_group_files(bound)
@@ -249,13 +205,11 @@ function answer_list(store::Store, holder::Holder, branch::String, query::QueryP
     else
         write_key!(writer, "definitions")
         open_list!(writer)
-        for group in groups
-            for index in list_definitions!(bound, group)
-                if is_open(entries)
-                    add_entry!(writer, entries, describe_head(bound, index))
-                else
-                    leave_out!(entries)
-                end
+        for index in list_part_definitions(bound, part)
+            if is_open(entries)
+                add_entry!(writer, entries, describe_head(bound, index))
+            else
+                leave_out!(entries)
             end
         end
         close_list!(writer)
@@ -263,6 +217,26 @@ function answer_list(store::Store, holder::Holder, branch::String, query::QueryP
     write_left_out!(writer, entries)
     close_object!(writer)
     return make_answer(true, writer)
+end
+
+# The definitions of a part of a program: group after group, in the order of the query, or in that of the program when the query has no group.
+function list_part_definitions(bound::BoundProgram, part::SearchedPart)
+    groups = part.groups
+    if length(groups) == 0
+        groups = Int[]
+        for file in list_group_files(bound)
+            push!(groups, file.index)
+        end
+    end
+    definitions = Int[]
+    for group in groups
+        for index in list_definitions!(bound, group)
+            if is_thing_chosen(part, index)
+                push!(definitions, index)
+            end
+        end
+    end
+    return definitions
 end
 
 function write_comment_field!(writer::JsonWriter, comment::String)
@@ -289,49 +263,218 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------- comparisons
 
-# Say what the program of the second branch has that the first one does not have.
-function answer_compare(store::Store, holder::Holder, old_branch::String, branch::String, query::QueryParameters)
+# Say what the program of the second branch has that the first one does not have. The first reference of the query is the second branch. Without a form in the query,
+# the answer has the lines of each change, or the names in each group when the lines do not fit, or the counts when the names do not fit either.
+function answer_compare(store::Store, holder::Holder, old_branch::String, query::QueryParameters)
+    branch = query.references[1]
     old_number = get_read_program(store, holder, old_branch)
     number = get_read_program(store, holder, branch)
     old_bound = open_read_program(store, holder, old_branch, old_number)
     bound = open_read_program(store, holder, branch, number)
+    changed = list_compared_things(old_bound, bound)
+    changes = list_compared_changes(bound, changed, find_compared_parts(old_bound, bound, query))
+    form = query.form
     entries = make_answer_entries(query)
+    list = make_json_writer()
+    if form == FORM_FITTING
+        write_compared_things!(list, entries, bound, changed, changes)
+    end
+    if form == FORM_NAMES || form == FORM_FITTING && !is_open(entries)
+        form = FORM_NAMES
+        entries = make_answer_entries(query)
+        list = make_json_writer()
+        write_changed_names!(list, entries, group_compared_changes(bound, changed, changes))
+    end
+    if form == FORM_COUNTS || query.form == FORM_FITTING && !is_open(entries)
+        form = FORM_COUNTS
+        entries = make_answer_entries(query)
+        list = make_json_writer()
+        write_change_counts!(list, entries, group_compared_changes(bound, changed, changes))
+    end
     writer = make_json_writer()
     open_object!(writer)
     write_number_field!(writer, "old_program", old_number)
     write_number_field!(writer, "program", number)
-    write_key!(writer, "changes")
-    write_compared_things!(writer, entries, bound, list_compared_things(old_bound, bound))
+    if form == FORM_FITTING
+        write_key!(writer, "changes")
+    else
+        write_key!(writer, "groups")
+    end
+    write_made_value!(writer, list)
     write_left_out!(writer, entries)
     close_object!(writer)
     return make_answer(true, writer)
 end
 
-# How each thing differs in two programs. The lines of a definition are those that an agent sees in the two programs.
-function write_compared_things!(writer::JsonWriter, entries::AnswerEntries, bound::BoundProgram, changed::ChangedThings)
-    kinds = find_change_kinds(bound, changed)
-    slots = String[]
+# A change between two programs, with the name that the answer gives to its thing.
+struct ComparedChange
+    kind::ThingChange
+    slot::String
+end
+
+# How each thing of the compared parts differs in the two programs, in the order of the names.
+function list_compared_changes(bound::BoundProgram, changed::ChangedThings, parts::ComparedParts)
+    changes = ComparedChange[]
     keys = String[]
-    for kind in kinds
-        # In the second program, the name of a thing that went away can mean another one.
-        slot = show_changed_names(bound, changed, kind.slot)
-        if kind.change == "removed"
-            slot = show_names(changed.old_bound, kind.slot)
+    for kind in find_change_kinds(bound, changed)
+        index = changed.indices[kind.place]
+        if has_searched_thing(parts.old_part, changed.old_bound, changed.old_indices[kind.place]) || has_searched_thing(parts.part, bound, index)
+            # In the second program, the name of a thing that went away can mean another one.
+            slot = show_changed_names(bound, changed, kind.slot)
+            if kind.change == "removed"
+                slot = show_names(changed.old_bound, kind.slot)
+            end
+            push!(changes, ComparedChange(kind, slot))
+            # Two things can have the same slot, such as a method that went away and a new one.
+            push!(keys, combine_texts([slot, "\n", get_text(bound.program.names, load_thing!(bound, index).number)]))
         end
-        push!(slots, slot)
-        # Two things can have the same slot, such as a method that went away and a new one.
-        push!(keys, combine_texts([slot, "\n", get_text(bound.program.names, load_thing!(bound, changed.indices[kind.place]).number)]))
     end
-    open_list!(writer)
+    sorted = ComparedChange[]
     for index in compute_text_order(keys)
+        push!(sorted, changes[index])
+    end
+    return sorted
+end
+
+# Write each change with its lines. The lines of a definition are those that an agent sees in the two programs.
+function write_compared_things!(writer::JsonWriter, entries::AnswerEntries, bound::BoundProgram, changed::ChangedThings, changes::Vector{ComparedChange})
+    open_list!(writer)
+    for change in changes
         if is_open(entries)
-            add_entry!(writer, entries, describe_compared_thing(bound, changed, kinds[index], slots[index]))
+            add_entry!(writer, entries, describe_compared_thing(bound, changed, change.kind, change.slot))
         else
             leave_out!(entries)
         end
     end
     close_list!(writer)
 end
+
+# ---------------------------------------------------------------------------------------------------------- the short forms of a comparison
+
+# The changes in a group: for each number of `find_change_number`, the names of the things with this change.
+struct ChangedGroup
+    name::String
+    slots::Vector{Vector{String}}
+end
+
+const CHANGE_COUNT = 7                       # how many changes `find_change_number` knows
+
+function get_change_name(number::Int)
+    return ["added", "removed", "changed", "bound", "renamed", "moved", "renumbered"][number]
+end
+
+# The changes of each group, in the order of the names of the groups. A thing is in its group of the second program, or of the first one when it went away.
+function group_compared_changes(bound::BoundProgram, changed::ChangedThings, changes::Vector{ComparedChange})
+    groups = ChangedGroup[]
+    keys = String[]
+    places = make_number_map()
+    for change in changes
+        kind = change.kind
+        group = find_holding_group(bound, changed.indices[kind.place])
+        if kind.change == "removed"
+            group = move_thing(changed.old_bound, bound, find_holding_group(changed.old_bound, changed.old_indices[kind.place]))
+        end
+        place = find_value(places, group)
+        if place == 0
+            number = ""
+            if group != 0
+                number = get_text(bound.program.names, load_thing!(bound, group).number)
+            end
+            name = show_changed_names(bound, changed, number)
+            slots = Vector{String}[]
+            for index in 1:CHANGE_COUNT
+                push!(slots, String[])
+            end
+            push!(groups, ChangedGroup(name, slots))
+            push!(keys, combine_texts([name, "\n", number]))
+            place = length(groups)
+            set_value!(places, group, place)
+        end
+        push!(groups[place].slots[find_change_number(find_shown_change(bound, changed, kind))], change.slot)
+    end
+    sorted = ChangedGroup[]
+    for index in compute_text_order(keys)
+        push!(sorted, groups[index])
+    end
+    return sorted
+end
+
+# The change of a thing as the answer with the lines says it: a definition with another content and the same text has a name that means another thing.
+function find_shown_change(bound::BoundProgram, changed::ChangedThings, kind::ThingChange)
+    if kind.change != "changed" && kind.change != "bound"
+        return kind.change
+    elseif show_compared_text(changed.old_bound, changed.old_indices[kind.place]) == show_compared_text(bound, changed.indices[kind.place])
+        return "bound"
+    end
+    return kind.change
+end
+
+# Write the names of the changed things in each group. Each name is an entry of the answer, so a large group can have a part of its names there.
+function write_changed_names!(writer::JsonWriter, entries::AnswerEntries, groups::Vector{ChangedGroup})
+    open_list!(writer)
+    for group in groups
+        entry = make_group_entry(group)
+        has_names = false
+        for number in 1:CHANGE_COUNT
+            names = String[]
+            for slot in group.slots[number]
+                size = count_characters(make_text_list([slot]).bytes)
+                if length(names) == 0
+                    size = size + ncodeunits(get_change_name(number)) + 6
+                end
+                if !has_names
+                    size = size + measure_entry(entry)
+                end
+                if is_open(entries) && entries.size + size <= entries.limit
+                    entries.size = entries.size + size
+                    push!(names, slot)
+                    has_names = true
+                else
+                    leave_out!(entries)
+                end
+            end
+            if length(names) > 0
+                write_texts_field!(entry, get_change_name(number), names)
+            end
+        end
+        if has_names
+            close_object!(entry)
+            start_value!(writer)
+            write_made_value!(writer, entry)
+        end
+    end
+    close_list!(writer)
+end
+
+# Write how many things have each change in each group.
+function write_change_counts!(writer::JsonWriter, entries::AnswerEntries, groups::Vector{ChangedGroup})
+    open_list!(writer)
+    for group in groups
+        if is_open(entries)
+            entry = make_group_entry(group)
+            for number in 1:CHANGE_COUNT
+                if length(group.slots[number]) > 0
+                    write_number_field!(entry, get_change_name(number), length(group.slots[number]))
+                end
+            end
+            close_object!(entry)
+            add_entry!(writer, entries, entry)
+        else
+            leave_out!(entries)
+        end
+    end
+    close_list!(writer)
+end
+
+# The start of the entry of a group, which has no end yet.
+function make_group_entry(group::ChangedGroup)
+    entry = make_json_writer()
+    open_object!(entry)
+    write_text_field!(entry, "group", group.name)
+    return entry
+end
+
+# -------------------------------------------------------------------------------------------------------------- the lines of a comparison
 
 function describe_compared_thing(bound::BoundProgram, changed::ChangedThings, kind::ThingChange, slot::String)
     old_bound = changed.old_bound

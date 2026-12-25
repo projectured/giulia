@@ -13,9 +13,9 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | --- | --- |
 | `giulia branch <new branch> <branch>` | makes a branch from another one |
 | `giulia show <branch> [<thing>...] [--numbers]` | prints the program or one group as a text, or definitions with their result types and their callers; with `--numbers`, each definition and each field has its number |
-| `giulia uses <branch> <thing>... [--in <group>...] [--all]` | gives each definition that uses a thing, with the lines of the uses |
-| `giulia list <branch> [<text>] [--in <group>...] [--all]` | gives the groups, the definitions of some groups, or the definitions that contain a text |
-| `giulia compare <branch> <branch> [--all]` | gives what the second branch has in another way than the first one, with the lines that changed |
+| `giulia uses <branch> <thing>... [--in <group>...] [--reached-by <definition>...] [--all]` | gives each definition that uses a thing, with the lines of the uses |
+| `giulia list <branch> [<text>] [--in <group>...] [--reached-by <definition>...] [--all]` | gives the groups, the definitions of a part of the program, or the definitions that contain a text |
+| `giulia compare <branch> <branch> [<thing>...] [--in <group>...] [--reached-by <definition>...] [--names\|--counts] [--all]` | gives what the second branch has in another way than the first one, or a part of it: with the lines that changed, only the names, or only their number |
 | `giulia set <branch> --from <program> [<group>] [--all]` | puts the definitions of the input into a branch; new ones go to the end of the group |
 | `giulia set <branch> --from <program> [<group>] --whole [--all]` | the same, but the input is the whole program or the whole group, so a definition that is not in it is deleted |
 | `giulia rename <branch> --from <program> <thing> <name> [--all]` | gives a thing another name |
@@ -214,7 +214,7 @@ The entries of an answer have at most 10,000 characters together, so that an age
 ([decision 133](../design/architecture-decisions.md#133-the-lists-of-an-answer-share-its-room)). `--all` gives each entry. `left_out` says how many
 entries are not in the answer:
 
-- **A query** has entries of one kind, so `left_out` is a number: `"left_out": 418`.
+- **A query** has entries of one kind, so `left_out` is a number: `"left_out": 418`. `compare` takes a shorter [form](#a-comparison-of-two-branches) before it leaves something out.
 - **An edit, a merge and `test`,** also with `--only` and `--again`, have more than one list, so `left_out` has a number for each list that is not complete: `"left_out": {"problems": 57}`.
 
 In the answer of an edit that can run tests, the changes, the errors, the warnings, the equal names, the open uses and the texts have one half of the room, and the results of the tests
@@ -263,13 +263,67 @@ giulia compare main agent-a
   counts. Under `unbound` are the uses with an object about which the compiler knows nothing: it has an error, or its code never runs. `Item.size` with an abstract type asks for each struct below it. The name of a
   field from before a `rename` still finds the places that have it.
 - **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
-- **`compare`** says for each thing one of these: `added` and `removed`, with the whole text; `changed`, with the lines; `bound`, when the text is equal and a name in it means another thing;
-  `renamed`, `moved` and `renumbered`. `line` is the line in the first branch. The definitions that only use a renamed thing are not in the answer. A removed
-  thing has the name of the first branch. The line of a function is in the answer only when its methods do not say the same change, or when its comment changed. A struct
-  has a text of its own, so it is in the answer also when its methods changed in the same way.
 - **The limit** is that of [each answer](#the-limit-of-an-answer). `show` has none, because an agent changes its text and sends it back.
 
 The queries are functions of the compiler, in [Query.gl](../../compiler/Query.gl). They read the things of the program and their uses, so no query reads a text to find a name.
+
+### A part of the program
+
+`uses`, `list` and `compare` take a part of the program. With both options, the part has what is in both:
+
+- **`--in <group>...`** takes the definitions of some groups.
+- **`--reached-by <definition>...`** takes the definitions that a run of these definitions can need: they, what they use, what this uses, and so on. This holds for functions, structs, fields and constants. Only the server
+  in the language has this option.
+
+```
+giulia list main --reached-by advance
+{"program": 2, "definitions": [{"slot": "State", "kind": "struct"}, {"slot": "wrap(Int)", "result": "Int", "comment": "The point stays on the screen."}, {"slot": "advance(State)", "result": "State"}]}
+```
+
+No definition that a run can need is missing. So the part can have more than one run uses:
+
+- A call whose method only the run selects reaches each method that it can select.
+- A function that is a value, as `measure` in `map(measure, items)`, comes with all its methods, because the code that gets the value can call each one.
+- A struct and an abstract type come with their methods, also those of the call of a value, such as `(limit::AtLeast)(value::Int)`.
+- A definition with an error, or one that calls such a definition, reaches all methods of each function that its text names.
+
+The name of a function means all its methods, and a field means its struct. A name in a comment is no use.
+
+### A comparison of two branches
+
+`compare` says for each thing one of these changes: `added` and `removed`, with the whole text; `changed`, with the lines; `bound`, when the text is equal and a name in it means another thing;
+`renamed`, `moved` and `renumbered`. `line` is the line in the first branch. The definitions that only use a renamed thing are not in the answer. A removed
+thing has the name of the first branch. The line of a function is in the answer only when its methods do not say the same change, or when its comment changed. A struct
+has a text of its own, so it is in the answer also when its methods changed in the same way.
+
+**The answer has one of three forms** ([decision 225](../design/architecture-decisions.md#225-a-comparison-of-two-branches-is-complete-in-the-form-that-fits)). Without an option, it is the first one that fits into
+[the limit](#the-limit-of-an-answer) completely:
+
+| Form | The answer has | Named by |
+| --- | --- | --- |
+| the lines | `changes`: an entry for each change, with its lines | |
+| the names | `groups`: for each group the names of the changed things under `added`, `removed`, `changed`, `bound`, `renamed`, `moved` and `renumbered` | `--names` |
+| the counts | `groups` with the same fields, and a number in place of each list | `--counts` |
+
+```
+giulia compare main agent-a --names
+{"old_program": 2, "program": 3, "groups": [{"group": "motion.gl", "added": ["test_wrap()"], "changed": ["wrap(Int)"]}]}
+giulia compare main agent-a --counts
+{"old_program": 2, "program": 3, "groups": [{"group": "motion.gl", "added": 1, "changed": 1}]}
+```
+
+A thing is in its group of the second branch, and a removed one in its group of the first branch. A form that a command names stays, also when it does not fit. Then `left_out` says how many names or groups are missing.
+`--all` takes the limit away: alone, it gives all lines, and with `--names` all names.
+
+**A command can ask for a part of the changes.** The answer has a change when one of the two branches has the thing in the part:
+
+| The agent knows | Command |
+| --- | --- |
+| the names | `giulia compare main agent-a wrap State.speed` |
+| the group | `giulia compare main agent-a --in motion.gl` |
+| the function that gives another result | `giulia compare main agent-a --reached-by advance` |
+
+So an agent that gets only names or counts asks again for the lines of the part that it needs. A moved thing is in both of its groups, and a renamed one has both of its names. The server in Julia gives only the lines, for all things.
 
 ## The edits by text
 

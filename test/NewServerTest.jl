@@ -963,7 +963,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 ask("set", "agent-a"; input = join("function work_$index()\n return LIMIT + 1\nend\n" for index in 1:500))
                 count_entries(answer) = count(r"\{\"slot\"", answer)
                 for (query, total) in ((("uses", "main", "LIMIT"), 500), (("uses", "main", "wrap(Int)"), 500), (("list", "main", "ÿ"), 500),
-                                       (("list", "main", "--in", "main.gl"), 604), (("compare", "main", "agent-a"), 500))
+                                       (("list", "main", "--in", "main.gl"), 604))
                     answer = ask(query...)
                     left_out = parse(Int, match(r", \"left_out\": (\d+)\}\n$", answer)[1])
                     @test 0.95Giulia.ANSWER_LIMIT < length(answer) < Giulia.ANSWER_LIMIT + 100

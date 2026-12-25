@@ -479,14 +479,15 @@ function find_method!(edit::TextEdit, owner::Int, tree::Node)
     return index
 end
 
-# The group of the struct or of the abstract type in the slot of a method of its call, or 0 when the program does not have this type.
-function find_called_group(bound::BoundProgram, slot::Int)
+# The struct or the abstract type in the slot of a method of the call of its values, or 0 when the program does not have this type.
+function find_called_type(bound::BoundProgram, slot::Int)
     names = bound.program.names
-    type = get_slot_types(names, slot)[1]
-    if has_braces(names, type)
-        type = get_type_family(names, type)
-    end
-    index = find_known_thing!(bound, type)
+    return find_known_thing!(bound, get_type_name(names, get_slot_types(names, slot)[1]))
+end
+
+# The group of this type, or 0.
+function find_called_group(bound::BoundProgram, slot::Int)
+    index = find_called_type(bound, slot)
     if index == 0
         return 0
     end

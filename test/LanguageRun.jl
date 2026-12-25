@@ -28,15 +28,15 @@ struct CallResult
     waiting::Giulia.WaitingCalls
 end
 
-"The questions of the compiler about a program, with the settings of the compiler."
-function ask_about(text::String; settings...)
+"The questions of the compiler about a program, with the settings of the compiler. `has_definition` says of each slot of the text whether the program has its definition."
+function ask_about(text::String; has_definition = Returns(true), settings...)
     program = Compiler.make_program()
     names = program.names
     foreach(((name, value),) -> Compiler.set_input!(program, Compiler.ASK_SETTING, Compiler.get_number!(names, replace(string(name), '_' => ' ')), string(value)), collect(settings))
     reading = Compiler.read_definitions(text, names)
     isempty(reading.error_lines) || error(join(("line $line: $message" for (line, message) in zip(reading.error_lines, reading.error_messages)), '\n'))
     for (index, definition) in enumerate(reading.definitions)
-        Compiler.set_definition!(program, definition.slot, Compiler.get_read_definition_text(reading, index))
+        has_definition(names.texts[definition.slot]) && Compiler.set_definition!(program, definition.slot, Compiler.get_read_definition_text(reading, index))
     end
     Compiler.update_program!(program)
     return program

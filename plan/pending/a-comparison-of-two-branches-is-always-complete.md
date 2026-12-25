@@ -1,7 +1,7 @@
 # A comparison of two branches is always complete
 
-> **Status (2026-12-24):** a design that waits. Nothing is built. The owner decided on 2026-12-23 how `compare` selects the form of its answer (section 2). One question is open (section 4). On
-> 2026-12-24 the owner agreed that it can wait, because the work for the JSON editor goes first. Do not start a step before the owner answered the question and approved the plan.
+> **Status (2026-12-25):** steps 1 to 3 are built on the branch `compare-forms`, and their checks pass (section 6). The seed, the exact measures and the land are open (step 4).
+> The owner decided on 2026-12-23 how `compare` selects the form of its answer, and approved the plan on 2026-12-25: "Implement the plan".
 
 ## 1. The problem
 
@@ -22,7 +22,7 @@ such as `"left_out": 85`. **So when an answer is too large, the agent does not l
 
 In the 38 answers that are too large, the median is 122 changed definitions, and the answer shows 37 of them. For 231 single commits, 115 answers are too large with the changed lines, and 9 with only the names.
 
-**These sizes are estimates.** A script read the definitions from the files of git and wrote the JSON of each form. The server did not make these answers. Step 1 measures them with the server.
+**These sizes are estimates.** A script read the definitions from the files of git and wrote the JSON of each form. The server did not make these answers. Section 6.4 has the sizes from the server, and they agree.
 
 **The agents had this problem too.** In [the comparison with text files](../done/the-tools-of-an-agent-are-functions.md#1015-the-design-of-the-comparison-in-a-large-program), task 2 asks which change moved the
 total of an invoice. The whole answer of `compare` had 22 KB. The agents with text files asked git for the names of the changed files first, and then read the changes of 5 to 9 files. They read less than half of
@@ -33,6 +33,7 @@ the text: 17,780 characters against 39,644, as medians.
 | | Decision | Source |
 |---|---|---|
 | 1 | The size of the answer selects its form, and an option can name the form. | the owner, 2026-12-23: "Have both, automatic option and explicit" |
+| 2 | `compare` takes names, `--in` and `--reached-by`, and `list` and `uses` take `--reached-by` too: the recommendation of section 4. | the owner, 2026-12-25: "Implement the plan" |
 
 ## 3. What the assistant proposes
 
@@ -53,9 +54,11 @@ The names by group:
 
 Each group has a list for each kind of change that `compare` knows: `added`, `removed`, `changed`, `bound`, `renamed`, `moved` and `renumbered`. The counts have the same fields, with a number in place of each list.
 
-## 4. The open question
+## 4. The three ways to select definitions
 
-**Do we want all three ways to select definitions in `compare`, with `--reached-by` also in `list` and `uses`?**
+The owner accepted the recommendation with the plan (decision 2).
+
+**The question was: do we want all three ways to select definitions in `compare`, with `--reached-by` also in `list` and `uses`?**
 
 **The problem:** after an answer with only names, the agent needs the lines of some of these definitions. `compare` takes two branches and nothing else, so the agent can not ask for them. `show` gives the whole text of a
 definition in one branch. The agent must then ask two times, and find the difference itself.
@@ -78,21 +81,61 @@ A function reaches the functions that it calls, the functions that these call, a
 **The alternative: only names and `--in`.** It is smaller. An agent that knows only the wrong result must then follow the calls itself, with `show`. For a test that does not pass, `explain` finds the cause already, so
 `--reached-by` helps only when no test shows the difference.
 
-**What is not known yet:**
+**Two points were not known before the work.** Another search of the server solves both: `list_used_things` in [MergeReport.gl](../../server/MergeReport.gl), which `merge --with-used` uses. It gives the
+constants, the structs and the methods that a definition uses.
 
-- `find_reached_slots` gives slots of functions and of types. A changed constant, and the comment of a function, need a rule.
-- A function with an error has no list of its calls, so the answer must say that it is not complete.
+- **A changed constant, and the comment of a function:** a constant is a thing that the search follows. A method that is in the part brings the line of its function, which has the comment.
+- **A function with an error:** the checker does not know each of its calls, so the function reaches each method of the functions that its text names. The part is then too large, but nothing is missing.
 
 ## 5. The steps
 
-They are a proposal, and none is started.
+- [x] **Step 1: the three forms,** with `--names` and `--counts`, in [QueryAnswer.gl](../../server/QueryAnswer.gl).
+- [x] **Step 2: names and `--in`** for `compare`, in [QueryPart.gl](../../server/QueryPart.gl).
+- [x] **Step 3: `--reached-by`** for `compare`, `list` and `uses`.
+- [ ] **Step 4: the land.** The exact measures, a new seed as the last commit, and `.github/land.sh` with the comparisons `servers`, `store`, `queries`, `small-merges` and `reached`.
 
-- [ ] **Step 1: the three forms,** with `--names` and `--counts`, in [QueryAnswer.gl](../../server/QueryAnswer.gl). It needs only decision 1 and the proposals of section 3.
-  *Done when* the random comparison `queries` finds the same changed definitions in each form, and the sizes of section 1 are measured again with the server.
-- [ ] **Step 2: names and `--in`** for `compare`.
-  *Done when* an answer with a selection is the part of the whole answer that the selection names, in random programs.
-- [ ] **Step 3: `--reached-by`** for `compare`, `list` and `uses`, if the owner wants it.
-  *Done when* its definitions agree with a search over the calls of random programs.
+The first three steps changed the documents and the help text with the code: [the command reference](../../documentation/guide/command-reference.md#a-comparison-of-two-branches), the guide for agents,
+[the tools of an agent](../../documentation/design/agent-tools.md#read-the-program) and [decision 225](../../documentation/design/architecture-decisions.md#225-a-comparison-of-two-branches-is-complete-in-the-form-that-fits).
 
-Each step also changes [the command reference](../../documentation/guide/command-reference.md#the-queries), the help text in [Usage.gl](../../server/Usage.gl), and the text for the agents in
-[tools.md](../../test/agent-tasks/ways/tools.md).
+## 6. What the work found
+
+### 6.1 The decisions of the work
+
+They are proposals of the assistant.
+
+- **Only the server in the language has the new forms.** The server in Julia serves the tests and goes away. It refuses the new options with a text that says so.
+- **"Without an option" means the first form that fits.** `compare --all` gives the lines, as before.
+- **A type comes with its methods.** This holds for the names in a command and for `--reached-by`. A method of the call of a value, such as `(limit::AtLeast)(value::Int)`, belongs to its type too. The first version followed only the
+  calls that the checker knows. The random comparison found programs in which a value was called at a place where the checker does not know its type.
+- **The code of a method with type parameters needs no search of its own.** Each type and each function that an exact code can get is named by a definition that is in the part, and it brings its methods.
+- **The change of a field is in the part when its struct is.** So `compare main agent-a State` gives the new name of a field of `State`.
+
+### 6.2 The checks
+
+| Check | What it shows |
+|---|---|
+| [CompareTest.jl](../../test/CompareTest.jl), 49 checks | the forms, the selections, the refusals, and what a definition reaches |
+| the comparison `servers`, 9 rounds | a plain model in Julia selects the changes of random names, groups and definitions from the whole answer, and the server gives the same changes in each form |
+| the new comparison `reached`, 9 rounds with 326 calls | each function of a random program gives the same result in a program that has only the definitions that it reaches |
+
+The plan asked the comparison `queries` for the check of the forms. It uses the server in Julia, which does not have them, so the check is in `servers`.
+
+### 6.3 A fault in `merge --with-used`
+
+The comparison `reached` found a fault that was there before this work. `list_called_methods` asked for the body of a method with keywords also when the method has type parameters. There is no such answer, so `merge --with-used` stopped
+with "a fault in the server: the index 1 is outside". The branch corrects it, and [SmallMergeTest.jl](../../test/SmallMergeTest.jl) has the case.
+
+### 6.4 The real sizes
+
+The server got the programs of the last 50 branches that landed until 2026-12-25 and changed the compiler or the server. Each program is the server of Giulia with its compiler, as a branch before and after the land.
+
+| Characters of the answer | Median | 90 % | Largest | Over 10,000 characters |
+|---|---|---|---|---|
+| all lines, `--all` | 47,791 | 144,708 | 371,509 | 38 of 50 |
+| the names, `--names --all` | 3,733 | 11,883 | 25,908 | 9 of 50 |
+| the counts, `--counts` | 826 | 1,942 | 3,511 | 0 of 50 |
+| **without an option** | 3,638 | 7,628 | 9,695 | 0 of 50 |
+
+- **Without an option, no answer leaves something out.** 12 have the lines, 29 the names and 9 the counts.
+- **The time:** `compare` without an option takes 66 ms as the median and 292 ms at most, and with all lines 101 ms and 333 ms.
+- **`--reached-by` in this large program:** `answer_compare` reaches 3,965 definitions of the newest program. `list` needs 0.2 s for them, and `compare` 0.8 s, because it searches in both programs.

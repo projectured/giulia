@@ -64,6 +64,9 @@ function find_groups(bound::Compiler.BoundProgram, query::QueryParameters)
     end
 end
 
+"The part of a program with some groups, or the whole program without one."
+make_group_part(bound::Compiler.BoundProgram, groups::Vector{Int}) = Compiler.make_group_part(CompilerMemory.make_array(bound, groups))
+
 "The definitions that a query found, each one with its lines. The compiler gives no lines for those that can not fit."
 describe_found_texts!(entries::AnswerEntries, bound::Compiler.BoundProgram, texts) =
     take_entries!(text -> isempty(text.lines) ? nothing : (; slot = Compiler.show_slot(bound, text.thing), lines = collect(text.lines)), entries, texts)
@@ -73,18 +76,18 @@ Say where some things are used. `open_uses` has the definitions where only the r
 name where it has no thing yet.
 """
 find_uses(entries::AnswerEntries, checked::CheckedProgram, query::QueryParameters) = use_things(checked) do bound
-    groups = find_groups(bound, query)
+    part = make_group_part(bound, find_groups(bound, query))
     uses, open_uses, unbound = NamedTuple[], NamedTuple[], NamedTuple[]
     for reference in query.references
         things = find_sorted_things(bound, reference)
         fields = sort!(collect(Compiler.find_field_references(bound, reference)); by = field -> Compiler.show_field_reference(bound, field))
-        field_uses = [Compiler.find_open_field_uses(bound, field, groups, query.limit) for field in fields]
-        unbound_uses = Compiler.find_unbound_uses(bound, reference, groups, query.limit)
+        field_uses = [Compiler.find_open_field_uses(bound, field, part, query.limit) for field in fields]
+        unbound_uses = Compiler.find_unbound_uses(bound, reference, part, query.limit)
         isempty(things) && isempty(unbound_uses) && all(found -> isempty(found.open) && isempty(found.unbound), field_uses) &&
             throw(EditException("the program has no $reference"))
         for thing in things
             bound.things[thing].kind == Compiler.KIND_GROUP && throw(EditException("$reference is a group, and no definition uses a group"))
-            found = Compiler.find_uses(bound, thing, groups, query.limit)
+            found = Compiler.find_uses(bound, thing, part, query.limit)
             push!(uses, (; thing = Compiler.show_slot(bound, thing), definitions = describe_found_texts!(entries, bound, found)))
         end
         isempty(unbound_uses) || push!(unbound, (; name = reference, definitions = describe_found_texts!(entries, bound, unbound_uses)))
@@ -102,9 +105,9 @@ end
 list_program(entries::AnswerEntries, checked::CheckedProgram, query::QueryParameters) = use_things(checked) do bound
     groups = find_groups(bound, query)
     if !isempty(query.references)
-        part = only(query.references)
-        (isempty(part) || contains(part, '\n')) && throw(RequestException("the text to search is a part of one line"))
-        return (; definitions = describe_found_texts!(entries, bound, Compiler.find_definitions(bound, part, groups, query.limit)))
+        text = only(query.references)
+        (isempty(text) || contains(text, '\n')) && throw(RequestException("the text to search is a part of one line"))
+        return (; definitions = describe_found_texts!(entries, bound, Compiler.find_definitions(bound, text, make_group_part(bound, groups), query.limit)))
     elseif isempty(groups)
         return (; groups = take_entries!(file -> describe_group(bound, file), entries, Compiler.list_group_files(bound)))
     end

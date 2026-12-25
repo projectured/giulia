@@ -32,9 +32,24 @@ function add_found_text!(found::FoundTexts, index::Int, lines::Vector{String})
     push!(found.texts, FoundText(index, lines))
 end
 
-# Whether a query asks for a group. An empty list asks for each one.
-function is_group_chosen(groups::Vector{Int}, group::Int)
-    return length(groups) == 0 || has_number(groups, group)
+# The definitions that a query is about: those of some groups that also have a mark.
+struct SearchedPart
+    groups::Vector{Int}                      # an empty list means each group
+    has_marks::Bool                          # without marks, each definition of the groups counts
+    marks::Vector{Int}                       # 1 at the place of each thing with a mark; a thing behind the end has none
+end
+
+function make_group_part(groups::Vector{Int})
+    return SearchedPart(groups, false, Int[])
+end
+
+function is_group_chosen(part::SearchedPart, group::Int)
+    return length(part.groups) == 0 || has_number(part.groups, group)
+end
+
+# Whether a query is about a thing of a chosen group.
+function is_thing_chosen(part::SearchedPart, index::Int)
+    return !part.has_marks || index <= length(part.marks) && part.marks[index] == 1
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- uses
@@ -49,13 +64,13 @@ end
 
 # The definitions that use a thing, with the lines of each use. The call of a function counts for each of its methods, unless the compiler
 # knows which one it calls.
-function find_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_limit::Int)
+function find_uses(bound::BoundProgram, index::Int, part::SearchedPart, size_limit::Int)
     used = index
     slot = 0
     if load_thing!(bound, index).kind == NODE_FUNCTION
         used = load_thing!(bound, index).owner
         if is_language_thing(load_thing!(bound, used))
-            return find_method_uses(bound, index, groups, size_limit)
+            return find_method_uses(bound, index, part, size_limit)
         end
         # A struct has its default constructor beside its methods.
         if length(load_members!(bound, used)) > 1 || is_struct_thing(load_thing!(bound, used))
@@ -64,7 +79,7 @@ function find_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_li
     end
     thing = load_thing!(bound, used)
     searched = SearchedName(thing.number, is_used_as_field(bound, used), slot)
-    return find_name_uses(bound, load_users!(bound, used), searched, groups, size_limit)
+    return find_name_uses(bound, load_users!(bound, used), searched, part, size_limit)
 end
 
 # The questions that the answer about the body of each caller of a function read: its result type, or only the methods of its name when the caller has an obstacle
@@ -199,7 +214,7 @@ end
 
 # The definitions that call a method of a function of the language. A content does not name such a method, as in `a + b`, so the answers of the compiler
 # about the callers find them. The steps that can break the condition of a struct call the condition, as `maintains(List)`.
-function find_method_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_limit::Int)
+function find_method_uses(bound::BoundProgram, index::Int, part::SearchedPart, size_limit::Int)
     callers = find_method_callers(bound, load_thing!(bound, index).slot)
     users = Int[]
     for caller in callers.definitions
@@ -208,7 +223,7 @@ function find_method_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, 
         end
     end
     found = make_found_texts(size_limit)
-    for user in sort_by_groups(bound, users, groups)
+    for user in sort_by_groups(bound, users, part)
         nodes = find_calling_nodes(bound, user, callers.slots)
         if length(nodes) > 0 && is_full(found)
             add_found_text!(found, user, String[])
@@ -345,16 +360,16 @@ function note_call!(lists::Vector{Vector{Int}}, number::Int, slot::Int)
 end
 
 # The definitions with a name that has no thing yet.
-function find_unbound_uses(bound::BoundProgram, reference::String, groups::Vector{Int}, size_limit::Int)
+function find_unbound_uses(bound::BoundProgram, reference::String, part::SearchedPart, size_limit::Int)
     name = get_number!(bound.program.names, reference)
-    return find_name_uses(bound, get_named_things!(bound, name).users, SearchedName(name, false, 0), groups, size_limit)
+    return find_name_uses(bound, get_named_things!(bound, name).users, SearchedName(name, false, 0), part, size_limit)
 end
 
-function find_name_uses(bound::BoundProgram, users::Vector{Int}, searched::SearchedName, groups::Vector{Int}, size_limit::Int)
+function find_name_uses(bound::BoundProgram, users::Vector{Int}, searched::SearchedName, part::SearchedPart, size_limit::Int)
     found = make_found_texts(size_limit)
     # Each user uses the thing with the number. Only the checker knows the method.
     is_sure = searched.slot == 0
-    for user in sort_by_groups(bound, users, groups)
+    for user in sort_by_groups(bound, users, part)
         if is_full(found) && is_sure
             add_found_text!(found, user, String[])
         else
@@ -417,11 +432,11 @@ const OBJECT_UNKNOWN = 2
 const REPORTED_USE = -1                      # in place of the type of an object: the check reports the use itself, as an error or as a place where the run stops
 const HIDDEN_USE = -2                        # in the same place: the check knows no type of the object, and an error here or in a function that this one calls can be the reason
 
-function find_open_field_uses(bound::BoundProgram, field::FieldReference, groups::Vector{Int}, size_limit::Int)
+function find_open_field_uses(bound::BoundProgram, field::FieldReference, part::SearchedPart, size_limit::Int)
     type = load_thing!(bound, field.type).number
     open = make_found_texts(size_limit)
     unbound = make_found_texts(size_limit)
-    for user in sort_by_groups(bound, load_field_users!(bound, field.name), groups)
+    for user in sort_by_groups(bound, load_field_users!(bound, field.name), part)
         nodes = find_used_nodes(bound, user, SearchedName(field.name, true, 0))
         objects = find_object_types(bound, list_checked_codes(bound, load_thing!(bound, user).slot), false)
         add_fitting_nodes!(open, bound, user, list_fitting_nodes(bound.program, nodes, objects, type, OBJECT_FITS))
@@ -463,7 +478,7 @@ end
 function find_lost_field_uses(bound::BoundProgram, field::FieldReference, users::Vector{Int})
     type = load_thing!(bound, field.type).number
     uses = DefinitionUses[]
-    for user in sort_by_groups(bound, users, Int[])
+    for user in sort_by_groups(bound, users, make_group_part(Int[]))
         nodes = find_used_nodes(bound, user, SearchedName(field.name, true, 0))
         codes = list_checked_codes(bound, load_thing!(bound, user).slot)
         objects = find_object_types(bound, codes, true)
@@ -493,7 +508,7 @@ end
 # `getfield`.
 function find_name_texts(bound::BoundProgram, name::Int, things::Vector{Int})
     uses = DefinitionUses[]
-    for index in sort_by_groups(bound, things, Int[])
+    for index in sort_by_groups(bound, things, make_group_part(Int[]))
         slot = load_thing!(bound, index).slot
         nodes = Int[]
         if slot != 0
@@ -659,14 +674,14 @@ function find_named_type(object::Node)
     return NAME_ANY
 end
 
-# The things of some groups in the order of the program.
-function sort_by_groups(bound::BoundProgram, things::Vector{Int}, groups::Vector{Int})
+# Those of some things that a query is about, in the order of the program.
+function sort_by_groups(bound::BoundProgram, things::Vector{Int}, part::SearchedPart)
     sorted = Int[]
     for group in list_group_files(bound)
-        if is_group_chosen(groups, group.index)
+        if is_group_chosen(part, group.index)
             members = Int[]
             for index in things
-                if load_thing!(bound, index).group == group.index
+                if load_thing!(bound, index).group == group.index && is_thing_chosen(part, index)
                     push!(members, index)
                 end
             end
@@ -824,14 +839,18 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lists
 
-# The definitions and the comments of some groups that contain a text, with the lines that contain it.
-function find_definitions(bound::BoundProgram, part::String, groups::Vector{Int}, size_limit::Int)
+# The definitions and the comments of groups that contain a text, with the lines that contain it.
+function find_definitions(bound::BoundProgram, text::String, part::SearchedPart, size_limit::Int)
     found = make_found_texts(size_limit)
     for group in list_group_files(bound)
-        if is_group_chosen(groups, group.index)
-            add_lines_with!(found, group.index, show_group_comment(bound, group.index), part)
+        if is_group_chosen(part, group.index)
+            if is_thing_chosen(part, group.index)
+                add_lines_with!(found, group.index, show_group_comment(bound, group.index), text)
+            end
             for index in list_definitions!(bound, group.index)
-                add_lines_with!(found, index, show_definition(bound, index), part)
+                if is_thing_chosen(part, index)
+                    add_lines_with!(found, index, show_definition(bound, index), text)
+                end
             end
         end
     end

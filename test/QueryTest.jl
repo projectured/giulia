@@ -347,10 +347,11 @@ end
             # The compiler makes no more lines than fit: a definition counts for 28 letters, and its lines for their letters.
             Giulia.use_things(Giulia.get_branch_state!(server, "main").checked) do bound
                 wrap = only(thing for thing in Compiler.find_things(bound, "wrap(Int)"))
+                all_groups = Giulia.make_group_part(bound, Int[])
                 box_size = only(Compiler.find_field_references(bound, "Box.size"))
-                for (find, total, letter_count) in ((limit -> Compiler.find_definitions(bound, "ÿ", Int[], limit), 500, length("# The comment of ÿ.")),
-                                                    (limit -> Compiler.find_uses(bound, wrap, Int[], limit), 500, length("return wrap(LIMIT)")),
-                                                    (limit -> Compiler.find_open_field_uses(bound, box_size, Int[], limit).unbound, 50, length("return wrap(Box()) + guess().size")))
+                for (find, total, letter_count) in ((limit -> Compiler.find_definitions(bound, "ÿ", all_groups, limit), 500, length("# The comment of ÿ.")),
+                                                    (limit -> Compiler.find_uses(bound, wrap, all_groups, limit), 500, length("return wrap(LIMIT)")),
+                                                    (limit -> Compiler.find_open_field_uses(bound, box_size, all_groups, limit).unbound, 50, length("return wrap(Box()) + guess().size")))
                     count_texts(limit) = (texts = collect(find(limit)); @test length(texts) == total; count(text -> !isempty(text.lines), texts))
                     @test count_texts(20 * (28 + letter_count) - 1) == 20
                     @test count_texts(20 * (28 + letter_count)) == 21
@@ -361,11 +362,15 @@ end
 
     @testset "a wrong query gets the help" begin
         with_shop() do ask
-            for query in (("uses", "main"), ("uses",), ("uses", "main", "--in", "shop.gl"), ("uses", "main", "PRICE", "--in"), ("list",), ("list", "main", "a", "b"), ("compare", "main"),
-                          ("compare", "main", "main", "main"), ("compare", "main", "main", "--in", "shop.gl"), ("show",))
+            for query in (("uses", "main"), ("uses",), ("uses", "main", "--in", "shop.gl"), ("uses", "main", "PRICE", "--in"), ("list",), ("list", "main", "a", "b"), ("compare", "main"), ("show",))
                 @test ask(query...) == chomp(Giulia.USAGE)
             end
             @test ask("compare", "main", "nobody") == """{"error": "there is no branch nobody"}"""
+            # `CompareTest.jl` has the server in the language, which selects changes and has short forms.
+            for (query, option) in (("compare", "main", "main", "--in", "shop.gl") => "--in", ("compare", "main", "main", "--names") => "--names", ("list", "main", "--reached-by", "PRICE") => "--reached-by")
+                @test ask(query...) == """{"error": "only the server in the language takes $option in `$(query[1])`"}"""
+            end
+            @test ask("compare", "main", "main", "PRICE") == """{"error": "only the server in the language compares the named things alone"}"""
         end
     end
 

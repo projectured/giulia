@@ -104,6 +104,7 @@ server/LostField.gl
 server/BranchRule.gl
 server/MergeAnswer.gl
 server/MergeReport.gl
+server/QueryPart.gl
 server/QueryAnswer.gl
 server/ProgramRun.gl
 server/Explanation.gl

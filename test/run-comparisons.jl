@@ -49,7 +49,8 @@
 #   loads      200 edits: the files for git give the same program again, whatever program was there before
 #   queries    100 edits: `uses`, `list` and `compare` give what a plain walk over the texts gives
 #   texts      60 edits: the whole text of a program changes nothing, and a changed text gives the program of this text
-#   servers    300 commands: the server in the language gives the answers of the server in Julia
+#   servers    300 commands: the server in the language gives the answers of the server in Julia, and each form of a random part of a `compare` that a plain model gives
+#   reached    4 programs as `language`: each function that a program runs gives the same result in a program that has only the definitions of `--reached-by`
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one,
 #              also after small merges in the server in the language alone
 #   forms      300 commands as `store`, and the server starts often on computed tables of another version: it makes them again, equal to those before and to a
@@ -127,6 +128,7 @@ const COMPARISONS = Dict(
     "forms" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
     "field-renames" => (; helper = "FieldRenameComparison", short = 24, night = 1200, least = "counted" => 8, compare = random -> compare_field_renames(random)),
     "histories" => (; helper = "HistoryComparison", short = 8, night = 600, least = "waiting" => 30, compare = random -> compare_histories(random, 100)),
+    "reached" => (; helper = "ReachComparison", short = 8, night = 300, compare = random -> compare_reached_parts(random, 4)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
     "program-merges" => (; helper = "ProgramMergeComparison", short = 16, night = 800, compare = random -> compare_program_merges(random, 200)),
     "git-merges" => (; helper = "GitMergeComparison", short = 24, night = 330, compare = random -> compare_git_merges(random, 60)),
