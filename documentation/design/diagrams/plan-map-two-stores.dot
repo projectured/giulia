@@ -26,6 +26,7 @@ digraph plan_map_two_stores {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  CO1 [label="Collect 1 · the table\nof the lines\n(in work)"];
   V2 [label="Copy 2 · the identifier\nof a store\n(in work)"];
 
   // can start now, and nobody works on it
@@ -36,6 +37,9 @@ digraph plan_map_two_stores {
   I2 [label="New version 2 · a server\nwith newer data\n(later)", group=I];
   I3 [label="New version 3 · a new\nserver, and the way back", group=I];
   V3 [label="Copy 3 · the name\nof a version"];
+  CO2 [label="Collect 2 · it only\ndeletes programs"];
+  CO3 [label="Collect 3 · the checks, the\nmemory of a request"];
+  CO4 [label="Collect 4 · the documents"];
   V4 [label="Copy 4 · the copy"];
   V5 [label="Copy 5 · what stays,\nand ssh"];
   V6 [label="Copy 6 · proof\n(end of stage 7)"];
@@ -53,6 +57,8 @@ digraph plan_map_two_stores {
   // a step -> a step that needs it
   V1 -> V2 -> V3 -> V4 -> V5 -> V6;
   I1 -> I2 -> I3;
+  CO1 -> CO2 -> CO3 -> CO4;
+  CO2 -> V3 [style=dashed];
   K6 -> V2 [style=dashed];
   T1 -> T2 -> T3 -> T4 -> T5 -> T6;
   V4 -> T4;
