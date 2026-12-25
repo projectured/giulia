@@ -1206,7 +1206,7 @@ function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeM
         push!(words, make_number_text(TYPE_FORM_LIMIT))
         add_form!(checker, words, match, get_unknown_limit(names, type), is_made)
         return
-    elseif !names_parameter(match, type) && !has_type_of_type(names, [type])
+    elseif !names_parameter(match, type) && !has_type_of_type_member(names, type)
         push!(words, make_number_text(TYPE_FORM_KNOWN))
         push!(words, add_type_word!(checker, type))
         return

@@ -50,27 +50,34 @@ end
 
 # The methods that the selection gives for the slot of a call, without the line that says that only the run knows the method. A print selects a slot that starts with `select` as its method.
 function ask_selected_methods(program::Program, slot::Int)
+    names = program.names
     lines = read_lines(program, ask(program, ASK_SELECTION, slot))
-    if length(lines) > 0 && !has_keyword_part(program.names, slot) && is_selected_by_type(program, slot)
+    if ends_with_select_slot(names, lines) && !has_keyword_part(names, slot) && is_selected_by_type(program, slot, get_slot_types(names, slot))
         pop!(lines)
     end
     return lines
 end
 
-# Whether only the run knows the method of a call with values of the type `DataType` and without values of open types.
-function is_selected_by_type(program::Program, slot::Int)
-    call = get_positional_slot(program.names, slot)
-    if !has_type_of_types(get_slot_types(program.names, call)) || is_shown_name(find_function_name(program, call))
+# Whether only the run knows the method of a call with values of the type `DataType` and without values of open types. `types` are those of the values before the `;`.
+function is_selected_by_type(program::Program, slot::Int, types::Vector{Int})
+    if !has_type_of_types(types)
         return false
     end
-    lines = read_lines(program, ask(program, ASK_SELECTION, call))
-    return length(lines) > 0 && has_slot_start(program.names, lines[length(lines)], SELECT_SLOT_START)
+    call = get_positional_slot(program.names, slot)
+    return !is_shown_name(find_function_name(program, call)) && ends_with_select_slot(program.names, read_lines(program, ask(program, ASK_SELECTION, call)))
+end
+
+# Whether the last one of some slots is a slot such as `select f(DataType)`.
+function ends_with_select_slot(names::TextTable, slots::Vector{Int})
+    return length(slots) > 0 && has_slot_start(names, slots[length(slots)], SELECT_SLOT_START)
 end
 
 # Whether one of some methods has a type such as `Type{Label}`, so the types that are the values of a call select its method.
 function selects_by_types(program::Program, methods::Vector{Int})
+    names = program.names
     for method in methods
-        if has_type_of_type(program.names, ask_signature(program, get_positional_slot(program.names, method)).types)
+        # The slot of a method with a `Type{T}` has the text `Type` too, so the method of any other slot needs no look at its signature.
+        if find_part(get_text(names, method), "Type", 1) != 0 && has_type_of_type(names, ask_signature(program, get_positional_slot(names, method)).types)
             return true
         end
     end
@@ -145,12 +152,10 @@ end
 
 # Whether the checker refuses a type in the slot of a method. The types of a default constructor are those of the fields.
 function has_unchecked_type(program::Program, method::Int)
-    name = find_function_name(program, method)
-    if has_slot_start(program.names, method, NEW_SLOT_START)
-        name = NAME_NEW
-    end
+    names = program.names
     for type in get_method_types(program, method)
-        if describe_unchecked_argument(program.names, name, type) != ""
+        if describe_unchecked_type(names, type) != "" &&
+           (has_slot_start(names, method, NEW_SLOT_START) || describe_unchecked_argument(names, find_function_name(program, method), type) != "")
             return true
         end
     end

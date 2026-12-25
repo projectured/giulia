@@ -986,7 +986,7 @@ end
 # a `DataType`.
 function find_argument_type!(checker::FunctionChecker, type::Int, argument::Node)
     names = checker.program.names
-    if argument.kind == NODE_KEYWORD || !has_type_of_type(names, [type]) || describe_unchecked_argument(names, checker.tree.name, type) != ""
+    if argument.kind == NODE_KEYWORD || !has_type_of_type_member(names, type) || describe_unchecked_argument(names, checker.tree.name, type) != ""
         return find_type!(checker, type, argument)
     end
     for member in get_member_types(names, type)
@@ -3595,7 +3595,7 @@ function find_selected_type!(checker::FunctionChecker, node::Node, types::Vector
     slot = get_slot!(program.names, node.name, types)
     if has_run_tuple(program, types) && !check_tuple_selection!(checker, node, slot)
         return 0
-    elseif has_open_type(program, types) || is_selected_by_type(program, slot)
+    elseif has_open_type(program, types) || is_selected_by_type(program, slot, types)
         return find_select_type!(checker, node, slot)
     end
     return find_called_type!(checker, node, slot)
@@ -3604,6 +3604,9 @@ end
 # The types of the values of a call, as they select its method: a type in the text, such as `Label` in `f(Label)`, has the type `Type{Label}` there, and each other value that is a type
 # is a `DataType`. The code of the method gets a `DataType` in both cases. For a function of the language, each type is a `DataType`.
 function list_selecting_types(program::Program, name::Int, values::Vector{Node}, types::Vector{Int})
+    if !has_type_of_types(types)
+        return types
+    end
     names = program.names
     selecting = copy(types)
     for index in 1:length(types)
@@ -3705,7 +3708,7 @@ function find_keyword_call_type!(checker::FunctionChecker, node::Node, types::Ve
     slot = add_call_keywords(program, node, get_slot!(program.names, node.name, value_types), types)
     if has_run_tuple(program, value_types) && !check_tuple_selection!(checker, node, slot)
         return 0
-    elseif has_open_type(program, value_types) || is_selected_by_type(program, slot)
+    elseif has_open_type(program, value_types) || is_selected_by_type(program, slot, value_types)
         return find_select_type!(checker, node, slot)
     end
     return find_called_type!(checker, node, slot)

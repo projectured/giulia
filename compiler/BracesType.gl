@@ -183,10 +183,10 @@ function find_type_above(program::Program, type::Int, name::Int)::Int
             return 0
         end
         push!(visited, current)
-        if is_type_of_type(names, current)
-            current = get_stored_type(names, current)
-        elseif is_plain_type(current) || is_language_supertype(current)
+        if is_plain_type(current) || is_language_supertype(current)
             current = get_language_supertype(current)
+        elseif is_type_of_type(names, current)
+            current = get_stored_type(names, current)
         else
             current = ask_supertype(program, current)
         end
