@@ -126,7 +126,7 @@ function has_own_errors(program::Program, slot::Int)
     elseif !has_slot_start(program.names, slot, DEFAULT_SLOT_START)
         return false
     end
-    answer = read_function_answer(program, ask(program, ASK_FUNCTION, find_made_definition(program, slot)))
+    answer = find_function_answer!(program, find_made_definition(program, slot))
     return length(answer.error_nodes) == 0
 end
 
@@ -190,11 +190,17 @@ function find_message_lines(bound::BoundProgram, slot::Int, nodes::Vector{Int})
     return find_shown_lines(bound, find_slot_thing(bound, definition), find_message_nodes(bound.program, slot, nodes))
 end
 
+# The answer about the function in a slot, for a request. After the memory had another program, the answer can need other answers first.
+function find_function_answer!(program::Program, slot::Int)
+    find_answer!(program, get_question!(program, ASK_FUNCTION, slot))
+    return read_function_answer(program, ask(program, ASK_FUNCTION, slot))
+end
+
 # The warnings about an exact code, at each definition that leads to it. Each one says each step of the way.
 function list_exact_warnings(bound::BoundProgram, slot::Int)
     program = bound.program
     messages = ExactMessage[]
-    answer = read_function_answer(program, ask(program, ASK_FUNCTION, slot))
+    answer = find_function_answer!(program, slot)
     if !is_function_valid(answer) || length(answer.warning_nodes) == 0
         return messages
     end
@@ -212,7 +218,7 @@ end
 function list_made_errors(bound::BoundProgram, slot::Int)
     program = bound.program
     messages = ExactMessage[]
-    answer = read_function_answer(program, ask(program, ASK_FUNCTION, slot))
+    answer = find_function_answer!(program, slot)
     if length(answer.error_nodes) == 0 || length(list_exact_ways(bound, slot)) == 0
         return messages
     end

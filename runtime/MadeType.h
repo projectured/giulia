@@ -446,7 +446,7 @@ static int64_t find_alignment(char **table, int64_t type) {
     if (!lies_in_place(get_value_kind(table, type))) return 8;
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (part->kind == VALUE_NOTHING) return 1;
-    if (part->kind != VALUE_STRUCT && part->kind != VALUE_FUNCTION && !is_inline_tuple_kind(part->kind)) return ((const TypeDescription *)table[type])->size;
+    if (!has_inline_parts(part->kind)) return ((const TypeDescription *)table[type])->size;
     int64_t alignment = 1;
     for (int64_t index = 0; index < part->count; index++) {
         int64_t found = find_alignment(table, part->fields[2 * index + 1]);
@@ -463,7 +463,7 @@ static int64_t add_value_places(char **table, int64_t type, int64_t offset, Type
         return 8;
     }
     const TypeDescription *description = (const TypeDescription *)table[type];
-    if (kind == VALUE_STRUCT || kind == VALUE_FUNCTION || is_inline_tuple_kind(kind)) {
+    if (has_inline_parts(kind)) {
         for (int64_t index = 0; index < description->place_count; index++) add_word(places, offset + description->places[index]);
         const int64_t *identity = find_identity(description);
         for (int64_t index = 0; index < identity[1]; index++) {
@@ -853,6 +853,19 @@ static bool fits_limits(char **table, const MadeType *type) {
     return true;
 }
 
+// The type of a part of a new tuple with names that is neither open nor the type of a value, such as `Tuple{Any,Int}`, or 0. A tuple with names in the place of an open type
+// has the number of the type of each part, and there is none for this one. So the language refuses it, as `describe_named_tuple_fault` of `compiler/NamedTuple.gl` says.
+static int64_t find_refused_part(char **table, const MadeType *type) {
+    if (type->kind != VALUE_NAMED_TUPLE || type->has_open_part) return 0;
+    TypeMatch match = {.table = table};
+    for (int64_t index = 0; index < type->fields.count; index++) {
+        int64_t part = type->fields.items[index].type, kind = ((const TypeDescription *)table[part])->kind;
+        bool is_open = kind == DESCRIPTION_UNION || kind == DESCRIPTION_ABSTRACT || kind == DESCRIPTION_REPEATED;
+        if (!is_open && !is_exact_type(&match, part)) return part;
+    }
+    return 0;
+}
+
 // Takes away the new types, because the program can not have one of them.
 static void forget_new_types(char **table) {
     Machine *run = get_machine(table);
@@ -881,9 +894,16 @@ static void complete_new_types(char **table) {
         if (run->field_names) run->field_names[type] = run->field_names[made_types[place].forms_slot];
     }
     for (int64_t place = ready_count; place < made_count; place++) {
-        if (fits_limits(table, &made_types[place])) continue;
+        const char *start = "the type ", *end = ", whose type parameter is outside of its limit,";
+        int64_t refused = SLOT_LIMIT + 1 + place;
+        if (fits_limits(table, &made_types[place])) {
+            refused = find_refused_part(table, &made_types[place]);
+            if (!refused) continue;
+            start = "a part with the type ";
+            end = " in the type of a tuple with names";
+        }
         char reason[300];
-        snprintf(reason, sizeof reason, "the type %s, whose type parameter is outside of its limit,", run->names[SLOT_LIMIT + 1 + place]->bytes);
+        snprintf(reason, sizeof reason, "%s%.200s%s", start, run->names[refused]->bytes, end);
         forget_new_types(table);
         stop_match(table, reason);
     }
@@ -956,7 +976,7 @@ static bool has_no_address(char **table, int64_t type, const HolderType *holders
         return true;
     }
     if (holds_address(part) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE) return false;
-    for (int64_t index = 0; (part->kind == VALUE_STRUCT || is_inline_tuple_kind(part->kind)) && index < part->count; index++) {
+    for (int64_t index = 0; has_inline_parts(part->kind) && index < part->count; index++) {
         const int64_t field = part->fields[2 * index + 1];
         const bool is_exact = part->kind != VALUE_TUPLE || ((const TypeDescription *)table[field])->kind != DESCRIPTION_UNION;
         if (!is_exact || !has_no_address(table, field, &inner)) return false;

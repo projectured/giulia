@@ -125,6 +125,10 @@ function compare_uses(checked)
     uses = Dict(thing => find_written_uses(get_definition_text(program, thing)) for thing in definitions)
     shown(thing) = only(show_names(checked, [get_thing_slot(program, thing)]))
     exact(thing) = only(show_names(checked, [replace(get_thing_slot(program, thing), "~" => "~~")]))
+    made_codes = Dict{String,Vector{String}}()
+    for (slot, check) in checked.checks
+        check isa FunctionCheck && Giulia.is_exact_slot(slot) && check.definition !== nothing && push!(get!(() -> String[], made_codes, check.definition), slot)
+    end
     count = 0
     for thing in collect(keys(program.names))
         haskey(program.contents, thing) && is_group(program.contents[thing]) && continue
@@ -143,8 +147,10 @@ function compare_uses(checked)
         # A type without a thing has no exact name, so the name of a method can mean more than one.
         found = Set(entry.slot for use in ask_query(find_uses, checked, [exact(method)]).uses if use.thing == shown(method) for entry in use.definitions)
         # A method of the language calls the methods of the program for the text: `a < b` calls `isless(a, b)`.
+        # The own check of a method with type parameters does not know a call whose types depend on them, so the codes that the compiler made from it count too.
         function reaches(user, part, fits = ==)
-            waiting, seen = [Giulia.find_definition_slot(program, user)], Set{String}()
+            own_slot = Giulia.find_definition_slot(program, user)
+            waiting, seen = [own_slot; get(made_codes, own_slot, String[])], Set{String}()
             while !isempty(waiting)
                 check = get(checked.checks, pop!(waiting), nothing)
                 for called in setdiff(check isa FunctionCheck ? [check.called_slots; check.value_slots] : String[], seen)

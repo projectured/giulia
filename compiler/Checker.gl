@@ -1228,7 +1228,8 @@ function has_no_address(checker::FunctionChecker, type::Int, outer_types::Vector
     elseif is_plain_or_address(names, type)
         return true
     else
-        if comes_back(names, type, outer_types)
+        # A field can name a type that the program does not have. Then its struct has an error.
+        if comes_back(names, type, outer_types) || !is_layout_known(checker.program, type)
             return false
         end
         layout = get_layout!(checker, type)
