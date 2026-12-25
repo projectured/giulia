@@ -270,7 +270,7 @@ function list_value_slots!(selected::SelectedSlots, program::Program, slot::Int)
     names = program.names
     called_slot = slot
     is_language = has_slot_start(names, slot, LANGUAGE_SLOT_START)
-    if is_language || has_slot_start(names, slot, DEFAULT_SLOT_START)
+    if is_language || has_slot_start(names, slot, DEFAULT_SLOT_START) || has_slot_start(names, slot, NEW_SLOT_START)
         called_slot = get_inner_slot(names, slot)
     end
     name = find_function_name(program, called_slot)
