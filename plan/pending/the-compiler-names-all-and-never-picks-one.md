@@ -212,9 +212,9 @@ giulia show main show_area
 {…, "blocked_by": ["area(Box)", "area(Ring)"]}
 ```
 
-### 3.4 Five reasons that the rule does not fit
+### 3.4 Six reasons that the rule does not fit
 
-At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here. The plan stopped at them, and the owner decided about each one on 2026-12-25 (decisions C to F of section 2). The rest of each point is the text of the assistant.
+At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here. The plan stopped at them, and the owner decided about the points 1 to 5 on 2026-12-25 (decisions C to F of section 2). Point 6 is open. The rest of each point is the text of the assistant.
 
 **1. The type that a type parameter gets (fault 89).** This is the worst one, because the run itself gives another value. Two computers can get different results from one program. A kept result of a
 test is then not the one that another store would get, and [GAR-RESULT-OF-JULIA](../../documentation/rule/architecture-invariants.md#gar-result-of-julia) does not hold.
@@ -239,6 +239,9 @@ union that fits, and the members have the order of the long numbers. The compile
 - *The cost:* `find_parameter_types` of `TypeMatch.gl` must look for a second fit after the first one, and the checker and the run need the text of the error. Only a method with two such members in one
   union pays for it. `main` has no error for this case today. Some tests have a method with two such members (`TypeParameterFormTest.jl`), but no call in them has this choice.
 - *The editor:* none of its 618 method heads with `where` has two members with a type parameter in one union, and neither has the library. So nothing waits for the repair.
+- **In the run:** a call with values of open types selects its method when the program runs, so `equal_union` of [TypeMatch.h](../../runtime/TypeMatch.h) needs the same rule. `fits_method` goes on after the
+  first fit when it gives the types of the type parameters. A second fit with other types ends the run with a text that names both types, as `stop_match` does it for other forms. No `catch` takes this
+  end, as for a call where no method wins. A question that needs only a yes or no, such as `hasmethod`, needs no second fit.
 - *Rejected:* the order in which the program writes the union. A union has one form for each order, as in Julia, so the order of the text is not in the type.
 
 **2. The type of a call (fault 88).** It changes which programs have an error. Stock Julia has no such error: it runs the program, and stops only when `take_number` gets a `Box`.
@@ -328,6 +331,22 @@ the names in the compiler are the long numbers.
 `calls maintains(Stack)` in the other 10. The conditions of two types have no order in the program.
 
 - **Decided (F):** the cause is the first call in the text. Where the text gives no order, the server takes the first name in the alphabet when it shows the way, as in proposal 6 of section 2.
+
+**6. The name of a type parameter decides (open).** This is a second place of fault 89. The session "Giulia type parameters" found it, and the owner did not decide about it yet. Decision C is only about the
+order of the random numbers.
+
+```julia
+f(::Union{Type{T},Type{Vector{T}}}) where {T} = T
+g(::Union{Type{Z},Type{Vector{Z}}}) where {Z} = Z
+```
+
+The session says that `f(Vector{Int})` gives `Vector{Int}` in Giulia, that `g(Vector{Int})` gives `Int`, and that stock Julia gives `Int` for both. The probe did not check this in Giulia: only the branch
+`types-that-select` has `Type{…}` in such a union. `fit_member!` of `TypeMatch.gl` and `fit_member` of `TypeMatch.h` take the first member of the method's union that fits, and the members have the order of
+their texts. So each store gives the same answer, but another name of the type parameter gives another one.
+
+- *Proposal:* the same error as in decision C, when two members that have a type parameter in their braces fit with different types. A type parameter that is a member itself comes last, as in Julia, so
+  `f([1])` with `f(x::Union{T,Vector{S}}) where {T,S}` stays as it is.
+- *The order of the work:* the repair lands after `types-that-select`.
 
 ## 4. The steps
 
