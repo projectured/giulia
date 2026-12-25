@@ -64,14 +64,19 @@ function is_type_of_types(type::Int)
     return type >= NAME_DATA_TYPE && type <= NAME_UNION
 end
 
-# Whether one of some types has values that can select a method by more than their own type: a type as a value, and a `Val`.
-function has_selecting_value(types::Vector{Int})
+# Whether one of some types is the type of a type as a value.
+function has_type_of_types(types::Vector{Int})
     for type in types
-        if is_type_of_types(type) || type == NAME_VAL
+        if is_type_of_types(type)
             return true
         end
     end
     return false
+end
+
+# Whether one of some types has values that can select a method by more than their own type: a type as a value, and a `Val`.
+function has_selecting_value(types::Vector{Int})
+    return has_type_of_types(types) || has_number(types, NAME_VAL)
 end
 
 # Whether a type is one of the abstract types above the types of the language, such as `Integer`, and `Type` above `DataType`, `UnionAll` and `Union`.
