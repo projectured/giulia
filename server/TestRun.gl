@@ -171,8 +171,9 @@ end
 
 # Whether the definition in a slot is a test: a function without an argument, also without a keyword, whose name starts with `test_`. Each edit asks this for each test,
 # so it reads only the start of the text of the tree: the function with its name, and the node of its arguments.
+# A slot can be one that only other branches have. The text of the source gives no new answer for such a slot, so the next edit writes nothing about it.
 function is_test_slot(program::Program, slot::Int)
-    if ask(program, ASK_SOURCE, slot) == "" || ask_tree_kind(program, slot) != NODE_FUNCTION
+    if get_input_text!(program, ASK_SOURCE, slot) == "" || ask_tree_kind(program, slot) != NODE_FUNCTION
         return false
     end
     reader = TextReader(ask(program, ASK_TREE, slot), 1)
