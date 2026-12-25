@@ -1483,7 +1483,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
       The turns of Giulia differ by 1 ns, and the ones of Julia go from 27 to 32 ns and from 30 to 35 ns.
     - **The memory:** a set with 1,000,000 keys makes the largest memory of an executable 51 to 67 bytes larger for each key, and of stock Julia 18 to 22 bytes, in two runs. Each growth leaves its old arrays until the next search of the memory.
-    - **The exact measures** give the same numbers with and without the group, to the byte. This run was on part 3 of the type parameters before its last repairs.
+    - **The exact measures** on 2026-12-25, on the end of part 3 of the type parameters: each program of the measure has the same size with and without the group, to the byte, and each row is within its step of its record.
     - **`count` and `added` are not in the index yet.** No function of this part removes a key, so the count is the length of the array of the keys. Part 4.2 adds both fields with the remove and with the exception of the loop.
     - **The constructors of both structs take no values,** so no program makes a set whose array and index do not fit together.
     - **A wrong key gives a `TypeError` from `key::T`,** also when the compiler knows both types. The edit then shows no error.
