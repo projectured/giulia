@@ -58,6 +58,12 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     statements = [replace(place, "@" => operator) for operator in ("+", "<", "!", "&", "===", "&&", ":") for place in ("x = @\n a", "x = f(@\n)", "x = f(; @)", "@ = a", "(@, x) = a",
                   "x = @ -> a", "x = (@) -> a", "x = (@).a", "x = (@)[1]", "x = @ + @", "x = (@) + (@)", "x = a ? @ : b", "x = \"\$(@)\"", "x = \"\$@\"", "for @ in a\n end", "x = [@ a]", "f(() -> (@ = a), b)", "f(() -> ((@, x) = a), b)")]
     @test compare_statements(statements).different == 0
+    # A `do` block stands after an operator that is called as a function, and not after one that can also stand before one value, such as `-`.
+    calls = ["x = @(a) do\n g(a)\nend", "x = @(a) do y\n g(y)\nend", "x = a + @(a) do y\n g(y)\nend + b", "x = @(a) do y, z\n g(y)\nend(b)", "x = @(a) do y\n g(y)\nend.first", "x = f(@(a) do y\n g(y)\nend, b)"]
+    compare_calls(operators) = compare_statements(replace(call, "@" => operator) for call in calls for operator in operators)
+    @test compare_calls(("!=", "==", "<", "*", "%", "===", "=>")) == (; accepted = 7 * length(calls), rejected = 0, stricter = 0, different = 0)
+    @test compare_calls(("+", "-", "!", "~", "<:", "::")) == (; accepted = 0, rejected = 6 * length(calls), stricter = 0, different = 0)
+    @test compare_statements(["x = !=(A => a, B => [a, b]) do\n g(a)\nend", "x = ==(a, b) do y\n g(y)\nend"]) == (; accepted = 0, rejected = 0, stricter = 2, different = 0)
     # The parser of Julia knows no rule of a scoped value with a type, and of a keyword as a type.
     @test compare_readers(["const DEPTH = ScopedValue(0::T)", "function f(x, y = 1, ::String)\n return x\nend"]) == (; accepted = 0, rejected = 2, stricter = 0, different = 0)
     @test compare_readers(["function f(x)\n if x == $value$text\n  return 1\n end\n return 2\nend" for value in ("true", "false", "1") for text in ("\"\"", "\"a\"", "\"\"\"a\"\"\"")]) ==
