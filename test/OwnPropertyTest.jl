@@ -1085,6 +1085,14 @@ const CHAIN_START = TEXT_FUNCTIONS * """
     struct Chain
         next::Union{Nothing,Chain}
     end
+    function tell(value)::String
+        if value isa Int
+            return string("Int ", value)
+        elseif value isa String
+            return string("String ", value)
+        end
+        return "another value"
+    end
     function run_chain(text::String)
         chain = Chain(Chain(Chain(nothing)))
         shown = string(tell(chain.depth), tell(chain.height), tell(chain.weight), tell(describe(chain)))

@@ -1628,6 +1628,8 @@ end
 - **The method that fits best runs,** as in each call. So a struct can get its method from the abstract type above it.
 - **The compiler makes a code of the method for each name that the text of a use has.** The name is a constant there. So `document.title` has the type that the method gives for `:title`, and code behind a test such as `name === :selection` costs
   nothing for another name. A small method and the small functions that it calls are copied into the function that has the use.
+- **The written result type `Any` of a method** says only that different names give different types. `document.title` has the type of its own result all the same. A property that needs its own type first, such as `depth` with
+  `return next.depth + 1`, has the type `Any`. Without a written result type, such a property is refused, as each function that calls itself.
 - **A name that the struct does not have** can have a meaning, because the method decides it. When the method throws for this name in each case, the use is an error.
 - **`setproperty!(document, :size, 5)` gives the result of the method,** as in Julia. The statement `document.size = 5` does not use it.
 - **When no own `setproperty!` takes the new value,** the assignment changes the field itself.

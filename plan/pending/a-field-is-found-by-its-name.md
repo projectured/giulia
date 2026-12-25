@@ -1091,10 +1091,9 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - **Measure 2** (2026-12-25, a machine with other jobs): an open read of a cell needs 9.45 ns for 4 structs and 10.7 ns for 20 structs. Stock Julia needs 9.46 ns and 44.1 ns.
   - **Measure 3** (the same structs, with and without own methods, two rounds): a plain read of an `Int` needs 13.6 to 13.7 ns against 12.7 ns for 4 structs, and 14.8 to 15.1 ns against 13.9 to 14.0 ns for 20 structs. A field of the type `Any` needs
     10.9 to 11.0 ns against 10.2 to 10.6 ns, and a write is equal. So the difference is 0.4 to 1.2 ns, at the limit of 1 ns. Part 5 repeats it on a machine without other jobs.
-  - **Fault 111, unfinished on 2026-12-25 at 13:10.** The code of a property for one name leaves out the written result type `Any` only when its type does not wait for itself. The new question `ASK_PROPERTY_BODY` (number 48) is the check
-    of the code without this type. When it waits for itself, its answer has no text (`answer_property_circle!` in `Question.gl`), and the code keeps `Any`. The code and its tests are written, and **no test of it ran yet**.
-    *Next step:* run `OwnPropertyTest` and `test/adversarial/OwnPropertyThatCallsItself.jl` of the branch `adversarial-faults-tuples`. The testset with 80 random edits compares the answers with a new program. Then run the 42 near files, take the
-    known limit of fault 111 out of part 2, add the question to `questions.md`, and tell the session of the converter the commit.
+  - **Fault 111: a property can need its own type.** The code of a property for one name leaves out the written result type `Any` only when its type does not wait for itself. The new question `ASK_PROPERTY_BODY` (number 48) is the check
+    of the code without this type. When it waits for itself, its answer has no text (`answer_property_circle!` in `Question.gl`), and the code keeps `Any`. This also holds for a circle through other functions. A test makes 80 random edits that open
+    and close such circles, and compares the answers with those of a new program, whose definitions are in another order.
   - **The record of a test keeps the row `found size(JsonObject)`.** The answer of `ASK_FIELD` for an exact type, which is its key, also names the own methods that the type selects.
 - [ ] **Part 4: the lists.** `rename`, `set`, `merge` and `uses` with a name that a struct hands on, and own methods of `hasproperty` and `propertynames`.
   What the code showed, before the work:
