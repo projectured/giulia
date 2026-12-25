@@ -23,6 +23,8 @@
 #              an executable and in an instance
 #   compiler   the source of the compiler, and in each round 20 random programs and 2,000 random changes of the compiler: the compiler as machine code and its source
 #              in stock Julia read, print and check them in the same way, and make the same text for LLVM
+#   julia-tests    the tests of Julia for the language: which share of the checks passes with the text that Julia has. It runs alone and only by its name, needs 7 to 9 minutes, and
+#              writes `report.md` and `record.tsv` into `build/julia-tests`, or into the folder behind `--folder`. `--only core:3153` shows one check of `core.jl`
 #
 # It starts a server of its own with a new store from the seed, which takes about 30 s. The exit code is 1 when a comparison found a difference, and a line for each
 # round with one has the command that repeats it.
@@ -44,15 +46,23 @@ const COMPARISONS = (
     library = (; file = "LibraryComparison", compare_chosen = () -> compare_chosen_calls(), rounds = 1, compare = random -> compare_library(random, 1250, 10)),
     types = (; file = "TypesComparison", compare_chosen = () -> compare_chosen_types(), rounds = 4, compare = random -> compare_random_types(random, 4000)),
     code = (; file = "CodeComparison", compare_chosen = () -> compare_chosen_code(), rounds = 2, compare = random -> compare_random_code(random, 20)),
-    compiler = (; file = "CompilerComparison", compare_chosen = () -> compare_chosen_compilers(), rounds = 1, compare = random -> compare_compilers(random, 20)))
+    compiler = (; file = "CompilerComparison", compare_chosen = () -> compare_chosen_compilers(), rounds = 1, compare = random -> compare_compilers(random, 20)),
+    var"julia-tests" = (; file = "JuliaTestsComparison", compare_chosen = () -> compare_julia_tests(TESTS_FOLDER, ONLY_TEST), rounds = 0, compare = nothing))
 const KINDS = map(string, keys(COMPARISONS))
+"The kinds that run when the arguments name none. The tests of Julia give a number and no yes or no."
+const DEFAULT_KINDS = filter(!=("julia-tests"), KINDS)
 
-"Take an option and its number out of the arguments. Without the option, the number is `default`."
-function take_option!(arguments, name, default)
+"Take an option and its value out of the arguments. Without the option, the value is `default`."
+function take_option!(arguments, name, default, read_value = text -> parse(Int, text))
     place = findfirst(==(name), arguments)
     place === nothing && return default
-    return parse(Int, last(splice!(arguments, place:(place + 1))))
+    return read_value(last(splice!(arguments, place:(place + 1))))
 end
+
+const NO_CHOSEN_PROGRAMS = "--rounds-only"
+const REST_ARGUMENTS = filter(!=(NO_CHOSEN_PROGRAMS), ARGS)
+const TESTS_FOLDER = abspath(take_option!(REST_ARGUMENTS, "--folder", joinpath(ROOT_FOLDER, "build", "julia-tests"), String))
+const ONLY_TEST = take_option!(REST_ARGUMENTS, "--only", nothing, String)
 
 "The kinds, the count of the rounds or `nothing`, the first seed, the seconds for each kind or `nothing`, and the number of processes."
 function read_arguments(arguments)
@@ -60,12 +70,11 @@ function read_arguments(arguments)
     kinds = filter(in(KINDS), arguments)
     counts = tryparse.(Int, filter(!in(KINDS), arguments))
     length(counts) <= (time_limit === nothing) && !(nothing in counts) || error("say kinds of $(join(KINDS, ", ")), --seed with a number, and a count of rounds or --time with seconds")
-    isempty(kinds) && (kinds = collect(KINDS))
+    isempty(kinds) && (kinds = collect(DEFAULT_KINDS))
     return kinds, isempty(counts) ? nothing : only(counts), seed, time_limit === nothing ? nothing : time_limit / length(kinds), process_count
 end
 
-const NO_CHOSEN_PROGRAMS = "--rounds-only"
-const CHOSEN_KINDS, ROUND_COUNT, FIRST_SEED, TIME_LIMIT, PROCESS_COUNT = read_arguments(filter(!=(NO_CHOSEN_PROGRAMS), ARGS))
+const CHOSEN_KINDS, ROUND_COUNT, FIRST_SEED, TIME_LIMIT, PROCESS_COUNT = read_arguments(REST_ARGUMENTS)
 
 # The seeds of a process start so many after those of the process before it. A night has 10,000 seeds.
 const SEEDS_OF_A_PROCESS = 3000
@@ -89,7 +98,14 @@ end
 
 PROCESS_COUNT == 1 || exit(run_processes() ? 0 : 1)
 
-include("Compiler.jl")
+# The tests of Julia ask no question to the compiler, so they need no build of it. They are also no test of the memory, whose settings make a server slow.
+if CHOSEN_KINDS == ["julia-tests"]
+    foreach(name -> delete!(ENV, name), MEMORY_SETTINGS)
+elseif "julia-tests" in CHOSEN_KINDS
+    error("`julia-tests` runs alone, because its server has other settings")
+else
+    include("Compiler.jl")
+end
 
 """
 Run the rounds of a comparison, each one with a seed of its own, and print what they counted. A round that ends with an error found a difference, as one that counted some.

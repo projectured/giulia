@@ -481,6 +481,8 @@ julia --project=comparison comparison/compare.jl                         # each 
 julia --project=comparison comparison/compare.jl language 1 --seed 1007  # one round of one kind
 julia --project=comparison comparison/compare.jl --time 2400             # each kind for its part of 2,400 s, with at least one round
 julia --project=comparison comparison/compare.jl reader --time 300 --processes 3  # in three processes, each one with a server and seeds of its own; only the first one runs the chosen programs
+julia --project=comparison comparison/compare.jl julia-tests             # the tests of Julia: 7 to 9 minutes with 2 cores, and 3 GB
+julia --project=comparison comparison/compare.jl julia-tests --only core:3153  # one check of core.jl, with its program and the answer of Giulia
 ```
 
 | Kind | The chosen programs | A round | Time of a round |
@@ -493,6 +495,7 @@ julia --project=comparison comparison/compare.jl reader --time 300 --processes 3
 | `types` | programs with branches that never run, with keywords, and with arrays; methods for each value that are ambiguous for an array; and the requests of `RequestTest.jl` | 4,000 random changes of a program: stock Julia finds the same types of the results for each one that the compiler accepts | 1 s |
 | `code` | an example, large structs, and structs without data | 20 random programs: 5 calls of each function give the values of stock Julia, in an executable and in an instance | 6 s |
 | `compiler` | the source of the compiler, the program of the language, and a text with errors | 20 random programs, and 2,000 random changes of definitions of the compiler: the machine code of the compiler and its source in stock Julia read, print and check them in the same way, and make the same text for LLVM | 6 s |
+| `julia-tests` | a small test file with known answers, and each check in the tests of Julia for the language, each one as a program of its own | none | |
 
 - **How it works:** it starts a server with a new store from the seed, puts [CompilerAnswer.gl](../../comparison/CompilerAnswer.gl) into a branch with the compiler, and builds an executable that answers questions about texts and about a program. The start and the
   build need about 30 s with 2 cores. The process of this executable stays open for the whole run.
@@ -510,6 +513,13 @@ julia --project=comparison comparison/compare.jl reader --time 300 --processes 3
   `src/ConditionChecks.jl`. When a branch deletes one of these definitions or gives it another name, `NamesTest` fails and says
   which name is missing.
 - **A difference:** the output has the program and both results, and a line `repeat:` with the command that repeats the round. The exit code is 1. A job of [the night](#the-run-of-each-night) runs all kinds.
+- **The tests of Julia:** `julia-tests` measures how much of the language of Julia Giulia has. It runs alone and only by its name, and no job of GitHub runs it. Stock Julia cuts each check out of its
+  test file with the definitions that it needs, and runs it and its opposite. A check counts when stock Julia passes it, and it is about the language and not about the implementation of Julia. Giulia
+  then gets the same text. The folder `build/julia-tests` has the results: `report.md` with the two numbers, the checks of each file, and the reasons why Giulia refuses a check with the plan that changes
+  this; and `record.tsv` with a line for each check. Two runs of the same commit write the same files. A low number is no fault. The run fails
+  when a check gives another answer than in Julia and `KNOWN_DIFFERENCES` in [TestLists.jl](../../comparison/julia-tests/TestLists.jl) does not name it, when an entry of a list there fits no
+  check any more, or when a check of the small test file does not give its known answer. When a difference is wanted, add the check to the list with the place in the documents that describes
+  it. `IMPLEMENTATION_CHECKS` in the same file names the checks that only a person can see to be about the implementation.
 - **What it does not compare:** the test `test_language_fail_deep_calls`, because stock Julia has another rule for a full stack ([language.md](../package/compiler/language.md)).
 
 ## The faults
