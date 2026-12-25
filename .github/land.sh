@@ -113,7 +113,7 @@ show_failure() {
   run=$(gh run list --workflow tests.yml --commit "$1" --json databaseId --jq '.[0].databaseId')
   gh run view "$run" --json url --jq .url
   for job in $(gh run view "$run" --json jobs --jq '.jobs[] | select(.conclusion == "failure") | .databaseId'); do
-    gh api "repos/{owner}/{repo}/actions/jobs/$job/logs" | cut -c30- | grep -E -A 4 'Test +(failed|over the limit|ended)|^(seed|repeat:) ' | head -40 || true
+    gh api "repos/{owner}/{repo}/actions/jobs/$job/logs" | cut -c30- | grep -E -A 5 'Test +(failed|over the limit|ended)|^(seed|repeat:) |^[a-z]+: (Test Failed|Error During Test) ' | head -40 || true
   done
 }
 
