@@ -340,7 +340,7 @@ end
 end
 
 # The compiler gives the condition of `Row` the type parameters of the struct, and their limits name `Row` again. The run selects the method in `use`, whose general code has an
-# error, so the checker knows this code only as the one that blocks the call.
+# error, so the checker knows this code only as the one that blocks the call, also when the caller has an error of its own.
 @testset "the uses of a struct whose limit names it, and of a method that the run selects" begin
     text = """
         struct Row{T<:Row}
@@ -356,13 +356,17 @@ end
         function use(value)
             return draw(value)
         end
+        function use_wrong(value)
+            size = missing_size
+            return draw(value)
+        end
         """
     with_new_server(mktempdir()) do send
         send("set", "main"; input = text)
         ask(arguments...) = last(send(first(arguments), "main", Base.tail(arguments)...))
         @test contains(ask("uses", "Row"), "{\"slot\": \"maintains(Row)\", \"lines\": [\"maintains(Row, row -> length(row.items) < 9)\"]}")
-        @test contains(ask("show", "draw(Any)"), "\"callers\": [\"use(Any)\"]")
-        @test contains(ask("uses", "draw(Any)"), "{\"slot\": \"use(Any)\", \"lines\": [\"return draw(value)\"]}")
+        @test contains(ask("show", "draw(Any)"), "\"callers\": [\"use(Any)\", \"use_wrong(Any)\"]")
+        @test all(contains(ask("uses", "draw(Any)"), "{\"slot\": \"$slot\", \"lines\": [\"return draw(value)\"]}") for slot in ("use(Any)", "use_wrong(Any)"))
     end
 end
 

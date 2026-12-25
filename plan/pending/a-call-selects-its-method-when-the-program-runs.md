@@ -2968,9 +2968,11 @@ What the language has for open values then does the work: a field by its name, a
     1. The condition of a struct with type parameters, such as `limit <= 3` in `Row{T}`, gets nodes for the parameters that its text does not have. The question about uses counts the nodes of the text, so its index
        was outside the list. `ask_written_tree` in `compiler/Question.gl` reads such a condition from the source again.
     2. A call that selects its method in the run waits for the general code of a method, and that code can have an error. The slot of this code has no node in the text of the call, so the answer had no caller for it.
-       `find_code_calls` in `compiler/Query.gl` now gives the node that the checker names as the place of the obstacle. *Rejected:* no caller for a code that only blocks the call. The user then sees an error without the
-       way to it.
-    3. The comparison itself: `new(…)` in a struct with type parameters runs the condition of the struct, and the model of the test did not follow this call.
+       The checker now writes down the call and the code at the moment when it adds this slot (`blocked_nodes` and `blocking_codes`). *Rejected:* the place that the checker keeps for the obstacle, because a method with an
+       error of its own has none: 4 of 120 rounds still failed. *Rejected:* a search for the code after the check, because the answers in a circle of methods can be other ones then: 5 of 300 rounds failed. *Rejected:*
+       no caller for a code that only blocks the call. The user then sees an error without the way to it.
+    3. The comparison itself: `new(…)` in a struct with type parameters runs the condition of the struct, and the model of the test did not follow this call. It also did not know that such a condition has type
+       parameters, so that each method that can fit is a use.
     4. The request for the errors of a code that the compiler makes read the answer about the code, and did not search for it. After the server used another program, the answer was not ready, and the request ended
        with a fault. `find_function_answer!` in `compiler/ExactMessage.gl` does the search, as the requests about the other definitions do.
   - *An element or a field without a value, whose type is the one of a closure with variables,* ended the run with a signal at the first call, and `isdefined` gave `true` (fault 78, found by the session "Giulia
