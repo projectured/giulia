@@ -3,7 +3,7 @@
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
-const COLLECTION_LIBRARY = join(map(read_library_group, ["array.gl", "function.gl", "some.gl"]), "\n")
+const COLLECTION_LIBRARY = join(map(read_library_group, ["array.gl", "function.gl", "some.gl", "number.gl"]), "\n")
 
 """
 Programs that make arrays of many types of items from the numbers of a text, and describe what the functions give for them. `open_value` hides the type of a value, so that the
@@ -344,6 +344,26 @@ const COLLECTION_PROGRAM = """
         return join_texts(parts, "; ")
     end
 
+    # The least item and the least result of a function, and the results for the parts of a tuple.
+    function run_least(text::String)
+        numbers = read_numbers(text)
+        floats = make_items(make_float, numbers, Float64[])
+        parts = String[]
+        for items in Any[numbers, floats, (numbers...,), (floats...,), (3, 1, 2), (width = 4, height = 2), (), Int[], [2.5, 0.0 / 0.0, 1.0], (0.0, -0.0)]
+            append!(parts, [try_call(() -> minimum(items)), try_call(() -> minimum(number -> number * number, items))])
+        end
+        append!(parts, [try_call(() -> minimum(numbers)), try_call(() -> minimum(make_float, numbers)), try_call(() -> minimum(number -> length(numbers) - number, floats)), string(minimum((2, 1)) + 1)])
+        return join_texts(parts, "; ")
+    end
+    function run_maps(text::String)
+        numbers = read_numbers(text)
+        parts = String[string(map(number -> number + 1, (numbers...,))), string(map(item -> item, make_items(make_open, numbers, Any[]) |> items -> (items...,)))]
+        append!(parts, [string(map(string, (1, "a", nothing))), string(map(item -> item isa Int, (1, 2.5))), string(map(string, ())), string(map(Int, (1.0, 2, true))), try_call(() -> map(Int, (1.5, 2)))])
+        width, height = map(number -> 2 * number, (length(numbers), 4))
+        push!(parts, string(width, height, map(make_step, (length(numbers), 1)) isa Tuple{Step,Step}))
+        return join_texts(parts, "; ")
+    end
+
     struct Role
         weight::Union{Nothing,Int}
         name::Union{Nothing,Symbol}
@@ -384,7 +404,7 @@ const COLLECTION_PROGRAM = """
     end
     """
 
-const COLLECTION_FUNCTIONS = ["run_arrays", "run_conversions", "run_tuples", "run_open_calls", "run_places", "run_filters", "run_changes", "run_largest", "run_waiting", "run_members", "run_tests", "run_something"]
+const COLLECTION_FUNCTIONS = ["run_arrays", "run_conversions", "run_tuples", "run_open_calls", "run_places", "run_filters", "run_changes", "run_largest", "run_waiting", "run_members", "run_tests", "run_least", "run_maps", "run_something"]
 
 "Random numbers as a text, with a space behind each one. Most of them are small, so that some are equal."
 draw_numbers(random) = join(string(rand(random, rand(random) < 0.8 ? (-9:20) : (-1000:1000)), " ") for _ in 1:rand(random, 0:rand(random, (3, 8, 30))))

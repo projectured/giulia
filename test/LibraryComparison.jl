@@ -7,9 +7,9 @@ load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "RandomLanguag
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
 # These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryFunctionTest` has `Ref`,
-# `SignTest` has `|>`, `ArrayLibraryTest`, `CollectionLibraryTest` and `ListLibraryTest` have the functions for arrays, `SetLibraryTest` has the sets, `ShowErrorTest` has the output, and `ConversionTest` has `String`, which is
-# a function of Julia that the comparison would replace.
-const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/order.gl", "library/set.gl", "library/output.gl", "library/some.gl", "library/conversion.gl")
+# `SignTest` has `|>`, `ArrayLibraryTest`, `CollectionLibraryTest` and `ListLibraryTest` have the functions for arrays, `SetLibraryTest` has the sets, `ShowErrorTest` has the output, `TextPartTest` has the parts
+# of a text, and `ConversionTest` has `String`, which is a function of Julia that the comparison would replace.
+const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/order.gl", "library/set.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/substring.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
