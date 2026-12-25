@@ -1791,5 +1791,6 @@ The row `show main wrap` with 10,000 functions looked 9.7 % worse in this pair o
 - **The next steps, in this order:**
   1. [x] Merge `main`, make a seed for the measure, and make the exact run. The first new seed stayed equal in the next two. It is not in a commit, because the entries before this one change the file.
   2. Read what the session "Giulia adversarial" found in 35abd24f, the change of the search.
-  3. Ask the owner for the land, with the numbers above.
+  3. [x] Ask the owner for the land, with the numbers above. The owner approved it on 2026-12-25 ("Yes, I approve the land"), with the new records and the push, when four conditions hold: the look of step 2 finds no fault; the team
+     entry and `processes` are on `main`; a new exact run on that `main` shows no row more than 2 % worse, else the owner decides again; all tests are green at GitHub.
   4. At its turn, after the team entry (`third-shared-entry`) and `processes`: merge `main`, make the seed again, make the exact run again, and write the records. Then land it as an entry of its own.
