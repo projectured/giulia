@@ -25,7 +25,7 @@ const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" 
 "The definitions of a text, or `nothing` when the text holds anything else."
 function describe_definitions(text::String; has_values = false)
     try
-        return map(definition -> describe_definition(definition; has_values), mapreduce(split_struct, vcat, map(write_long_forms, collect_definitions(Meta.parseall(text))); init = []))
+        return map(definition -> describe_definition(definition; has_values), mapreduce(split_struct, vcat, map(write_long_forms ∘ remove_description, collect_definitions(Meta.parseall(text))); init = []))
     catch exception
         exception isa NotInLanguageException && return nothing
         # The parser of Julia stops with such errors for some wrong texts, such as `.:=`.
@@ -36,6 +36,22 @@ end
 
 "The definitions of a text. Those with a `;` between them are a list in the list."
 collect_definitions(expression) = Meta.isexpr(expression, :toplevel) ? mapreduce(collect_definitions, vcat, get_parts(expression); init = []) : [expression]
+
+"""
+A definition without the text above it. The text holds no value. Julia takes a call behind a text as a signature and does not run it, so the condition of a
+struct has no text.
+"""
+function remove_description(expression)
+    Meta.isexpr(expression, :macrocall, 4) && expression.args[1] == GlobalRef(Core, Symbol("@doc")) || return expression
+    check(expression.args[3] isa String && !Meta.isexpr(expression.args[4], :macrocall, 4) && !(Meta.isexpr(expression.args[4], :call) && expression.args[4].args[1] === :maintains))
+    return expression.args[4]
+end
+
+"The fields and the methods in a struct without the texts above them. Julia has such a text as a value of its own before the field."
+function remove_field_descriptions(parts)
+    check(all(index -> !(parts[index] isa String) || index < length(parts) && !(parts[index+1] isa String), eachindex(parts)))
+    return filter(part -> !(part isa String), parts)
+end
 
 # The signs of an update such as `x += 1`, and the operator of each one.
 const UPDATES = Dict(Symbol(sign, "=") => sign for sign in (:+, :-, :*, :/, ://, :\, :^, :%, :÷, :|, :&, :<<, :>>, :>>>))
@@ -118,7 +134,8 @@ is_method(expression) = Meta.isexpr(expression, :function) || is_short_method(ex
 function split_struct(definition)
     Meta.isexpr(definition, :struct) || return [definition]
     is_mutable, head, block = definition.args
-    methods, fields = filter(is_method, get_parts(block)), filter(!is_method, get_parts(block))
+    parts = remove_field_descriptions(get_parts(block))
+    methods, fields = filter(is_method, parts), filter(!is_method, parts)
     name = first(split_braces(Meta.isexpr(head, :(<:)) ? head.args[1] : head))
     check(all(methods) do part
         method = something(find_noinline_method(part), part)

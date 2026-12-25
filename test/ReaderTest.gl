@@ -66,9 +66,22 @@ end
 
 function test_reader_refuses_a_bad_top_level_with_its_message()
     return are_refused([
-        RefusedText("\"a text\"\nfunction f()\n return 1\nend", 1, "as a comment"),
+        RefusedText("\"a text\"\n\nfunction f()\n return 1\nend", 1, "the top level holds only"), RefusedText("\"a text\"", 1, "the top level holds only"),
         RefusedText("", 1, "no definition"),
         RefusedText("# only a comment", 1, "no definition")])
+end
+
+# A text with a value stands above no definition, and Julia does not run a call behind a text.
+function test_reader_refuses_a_bad_text_above_a_definition()
+    form = "a text stands only above a function"
+    return are_refused([
+        RefusedText("\"a \$b\"\nf(x) = x", 1, form), RefusedText("\"\"\"a \$b\"\"\"\nf(x) = x", 1, "holds no value"), RefusedText("\"\\q\"\nf(x) = x", 1, "a text has the form"),
+        RefusedText("f(x) = x\n\"a\"\nmaintains(A, a -> a.x > 1)", 2, form), RefusedText("\"a\"\n\"b\"\nf(x) = x", 1, "the top level holds only"), RefusedText("\"a\"\nf(1)", 2, "the top level holds only"),
+        RefusedText("\"a\"\nf(x) = [x x]", 2, "this is not in the language"), RefusedText("struct A\n \"a\"\nend", 2, "write each field as"), RefusedText("struct A\"a\"\n x::Int\nend", 1, "write a struct as")])
+end
+
+function test_reader_takes_a_text_above_a_definition()
+    return are_read(["\"a\" f(x) = x", "\"a\" # b\nf(x) = x", "\"a\n# b\"\n@noinline f(x) = x", "\"a\"\nf(x) = x\n\"b\"\ng(x) = x", "struct A\n \"a\"\n\n # b\n x::Int\n \"c\" y\nend", "\"\"\nfunction f end"])
 end
 
 function test_reader_refuses_a_definition_two_times()

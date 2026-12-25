@@ -703,6 +703,32 @@ function test_printer_keeps_a_symbol_of_a_sign_or_a_keyword()
     return find_wrong_pair(pairs) == ""
 end
 
+function test_printer_keeps_the_text_above_a_definition()
+    pairs = FormPair[]
+    definitions = ["f(x) = x", "function f(x)\n    return x\nend", "function f end", "struct A\n    x::Int\nend", "mutable struct A\nend", "abstract type A end", "const A = \"b\"", "@noinline f(x) = x",
+                   "(x::A)(y) = y", "Base.length(x::A) = 1", "f(x::T) where {T} = x"]
+    for description in ["\"a\"", "\"\"", "\"a \\\" \\\$b \\x41 # c\"", "\"\"\"\nThe area.\n\n    area(box)\n\"\"\"", "\"\"\"\\\"\"\"a\"\"\"", "# above\n\"a\""]
+        for definition in definitions
+            push!(pairs, FormPair(combine_texts([description, "\n", definition]), definition))
+        end
+    end
+    fields = "    \"the count\"\n    x::Int                                   # behind\n    \"\"\"\n    the size\n      of it\n    \"\"\"\n    y\n"
+    push!(pairs, FormPair(combine_texts(["\"a\"\nstruct A                                     # b\n", fields, "end"]), "struct A\n    x::Int\n    y\nend"))
+    return find_wrong_pair(pairs) == ""
+end
+
+# A comment between the text and its definition goes above the text.
+function test_printer_puts_the_text_directly_above_its_definition()
+    return print_text("# a\n\"b\" # c\nstruct A # d\n \"e\"\n\n # f\n x::Int # g\nend\nconst B = 1; \"h\" const C = 2") ==
+           "# a\n# c\n\"b\"\nstruct A                                     # d\n    # f\n    \"e\"\n    x::Int                                   # g\nend\n\nconst B = 1\n\n\"h\"\nconst C = 2\n"
+end
+
+# A method in a struct is a definition of its own, and its text goes with it.
+function test_printer_keeps_the_text_above_a_method_of_a_struct()
+    return print_text("\"a\" struct A\n \"b\"\n x::Int\n \"c\"\n A(x) = new(x)\n \"\"\"\n   d\n \"\"\"\n function A()\n  return new(1)\n end\n \"e\" y::Int\nend") ==
+           "\"a\"\nstruct A\n    \"b\"\n    x::Int\n    \"e\"\n    y::Int\nend\n\n\"c\"\nA(x) = new(x)\n\n\"\"\"\n  d\n\"\"\"\nfunction A()\n    return new(1)\nend\n"
+end
+
 function test_printer_keeps_the_head_of_a_loop()
     pairs = FormPair[]
     for sign in ["in", "="]

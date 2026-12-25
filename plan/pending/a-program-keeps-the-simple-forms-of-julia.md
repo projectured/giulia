@@ -196,7 +196,7 @@ tree and the text alone, as it finds `1_000` today. One new kind of note holds t
 | `2x` | No sign stands between the number and the value of the product. | a space at the product, because an empty text is no note |
 | `a ≤ b` | The sign between the two values. | `≤` at the comparison |
 | `:+`, `:end` | It is a symbol as `:size` is, so it needs no note. `Symbol("+")` stays a call, as `Symbol("size")` is. | none |
-| `"""text"""` above a definition or a field | A text stands in the line before it. | the written text, in its own kind |
+| `"""text"""` above a definition or a field | The node of the definition starts at the text, and no definition starts with a `"`. | the written text with its quotes, in its own kind |
 | `@inline`, `@inbounds` and the other marks | A mark stands before the first place of the node. | the mark at the node; two marks are one note |
 
 **A value that runs one time.** `low <= read_size(file) < high` calls `read_size` one time in Julia, and the long form has the value two times. A count on 2026-12-25 says how often the value in the middle is what:
@@ -251,6 +251,12 @@ need the same function, so the branch that lands second takes the one of the oth
 
 **The symbols of signs and keywords.** `:+`, `:in`, `:end` and `:if` are symbols. `:==` is an error in Julia, so the text is `:(==)`, and the printer writes it for each sign that starts with `=`. `:true` is no
 symbol. `getfield(x, :end)` is refused, because no field has the name of a keyword or of a sign.
+
+**The text above a definition or a field.** Julia takes a text with at most one new line behind it, and in a struct also with empty lines. A comment between the text and its definition goes above the text.
+A text with a value, such as `"a $b"`, stays refused. So does a text above `maintains(…)`: Julia takes a call behind a text as a signature and does not run it. Stock Julia gives the same values for a type, a
+struct, a field, a method in a struct, a constant, a method of `Base` and `function name end` with a text above them.
+
+- [ ] `join_function_set` in [Condition.gl](../../compiler/Condition.gl) puts the set of a function into the line `function area end`, and it must keep a text above this line.
 
 **A fault of the parser of Julia 1.14.** After `x in'≤'`, with no space and a letter of three bytes, it reads the next text as a name: `x in'≤' + 1` gives `'≤' * var" + 1"`. Letters of one, two and four bytes
 are right. Giulia reads the text as `x in '≤' + 1`, and the printer always writes the space.

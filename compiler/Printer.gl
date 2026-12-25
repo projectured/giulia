@@ -32,7 +32,7 @@ function print_definitions(reading::Reading)
         printer.notes = definition.notes
         if index > 1
             is_after_constant = reading.definitions[index - 1].tree.kind == NODE_CONSTANT
-            if !is_after_constant || definition.tree.kind != NODE_CONSTANT || find_note(printer, definition.tree, NOTE_ABOVE) != ""
+            if !is_after_constant || definition.tree.kind != NODE_CONSTANT || find_note(printer, definition.tree, NOTE_ABOVE) != "" || find_note(printer, definition.tree, NOTE_DESCRIPTION) != ""
                 end_line!(printer)
             end
         end
@@ -263,6 +263,12 @@ end
 function print_statement!(printer::Printer, node::Node)
     print_note_lines!(printer, node, NOTE_ABOVE)
     print_spaces!(printer, printer.indent)
+    description = find_note(printer, node, NOTE_DESCRIPTION)
+    if description != ""
+        print_written_text!(printer, description, printer.indent)
+        end_line!(printer)
+        print_spaces!(printer, printer.indent)
+    end
     if is_struct(node)
         if node.kind == NODE_MUTABLE_STRUCT
             print!(printer, "mutable ")
@@ -961,7 +967,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
             print_quoted_bytes!(printer, get_text(printer.names, node.name))
             append_byte!(printer.bytes, 34)
         else
-            print_written_text!(printer, written)
+            print_written_text!(printer, written, get_line_indent(printer) + 4)
         end
     elseif node.kind == NODE_JOINED_TEXT
         print_joined_text!(printer, node)
@@ -1375,11 +1381,11 @@ end
 
 # Print a text as it is written (`get_written_text`). The lines of `"""…"""` get the spaces of their place. A line with no byte gets them only when all
 # other lines start with a space, because then the reader must count this line.
-function print_written_text!(printer::Printer, written::String)
+function print_written_text!(printer::Printer, written::String, indent::Int)
     size = 0
     is_filled = false
     if is_long_text(written, 1, ncodeunits(written))
-        size = get_line_indent(printer) + 4
+        size = indent
         is_filled = count_common_spaces(written, 1, ncodeunits(written)) > 0
     end
     for index in 1:ncodeunits(written)
@@ -1427,7 +1433,7 @@ function print_text_part!(printer::Printer, part::Node)
     if written == "" || printer.is_flat && has_new_line(written, 1, ncodeunits(written))
         print_quoted_bytes!(printer, get_text(printer.names, part.name))
     else
-        print_written_text!(printer, written)
+        print_written_text!(printer, written, get_line_indent(printer) + 4)
     end
 end
 

@@ -11,6 +11,7 @@ const NOTE_FORM = 6                          # the short form of a construct, by
                                              # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`; `≤`, `≥` or `≠`
                                              # for a comparison with this sign; a space for a product without a sign, such as `2x`; at a loop, `=` for `for i = 1:3`,
                                              # and a `,` before it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`
+const NOTE_DESCRIPTION = 7                   # the text above a definition or a field, such as `"The area of a box."`, as it is written, with its quotes
 
 struct Note
     node::Int
@@ -29,6 +30,7 @@ end
 # Read the notes of a definition, whose nodes have their numbers. `stop` is the place after its last comment.
 function read_definition_notes!(reader::NoteReader, tree::Node, stop::Int)
     reader.notes = Note[]
+    read_description!(reader, tree)
     read_spellings!(reader, tree)
     if reader.next <= length(reader.comments) && reader.comments[reader.next].first < stop
         read_statement_notes!(reader, tree, stop)
@@ -46,6 +48,65 @@ function take_text_comment!(reader::NoteReader, definition::Node)
         end
     end
     return ""
+end
+
+# The note of the text above a definition, and of those above the fields and the methods in it.
+function read_description!(reader::NoteReader, node::Node)
+    if has_description(reader.text, node)
+        push!(reader.notes, Note(node.number, NOTE_DESCRIPTION, get_written_text(reader.text, node.first, find_quote_end(reader.text, node.first))))
+    end
+    if is_struct(node)
+        for child in node.children
+            read_description!(reader, child)
+        end
+    end
+end
+
+# Whether a node can have a text above it: a definition, or a field of a struct.
+function can_have_description(node::Node)
+    return node.kind == NODE_FUNCTION && !is_maintained_condition(node) || node.kind == NODE_FUNCTION_NAME || is_struct(node) || node.kind == NODE_ABSTRACT_TYPE || node.kind == NODE_CONSTANT ||
+           node.kind == NODE_NAME || node.kind == NODE_TYPED_NAME
+end
+
+# Whether a node starts with the text above it.
+function has_description(text::String, node::Node)
+    return can_have_description(node) && peek_byte(text, node.first) == 34
+end
+
+# The place of the last quote of a text in quotes that starts at a place.
+function find_quote_end(text::String, first::Int)
+    size = 1
+    if get_text_part(text, first, first + 2) == "\"\"\""
+        size = 3
+    end
+    place = first + size
+    while get_text_part(text, place, place + size - 1) != get_text_part(text, first, first + size - 1)
+        if get_byte(text, place) == 92
+            place = place + 1
+        end
+        place = place + 1
+    end
+    return place + size - 1
+end
+
+# The place where the code of a definition or of a field starts, after the text above it.
+function find_code_start(reader::NoteReader, node::Node)
+    if !has_description(reader.text, node)
+        return node.first
+    end
+    place = find_quote_end(reader.text, node.first) + 1
+    for comment in reader.comments
+        while is_space(get_byte(reader.text, place))
+            place = place + 1
+        end
+        if comment.first == place
+            place = comment.last + 1
+        end
+    end
+    while is_space(get_byte(reader.text, place))
+        place = place + 1
+    end
+    return place
 end
 
 # The notes of the numbers, the texts and the characters that are not written in the usual way.
@@ -243,7 +304,7 @@ end
 function read_construct_notes!(reader::NoteReader, node::Node, stop::Int)
     if is_struct(node)
         block = get_field_block(node)
-        read_head_notes!(reader, node, make_node(NODE_NONE, 0, Node[]), node.first, get_start(block, stop))
+        read_head_notes!(reader, node, make_node(NODE_NONE, 0, Node[]), find_code_start(reader, node), get_start(block, stop))
         read_block_notes!(reader, block, stop)
     elseif node.kind == NODE_IF
         read_if_notes!(reader, node, stop)

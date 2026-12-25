@@ -18,6 +18,7 @@ const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = res
 const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, where the value is a number, `true`, `false`, a character, a symbol, a text or `nothing`"
 const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
 const SYMBOL_FORM = "a symbol has the form `:name`, `:+` or `:(==)`, or `Symbol(text)` for each other text"
+const DESCRIPTION_FORM = "a text stands only above a function, a struct, a type, a constant or a field, and it holds no value: write `\\\$` for the sign"
 const FIELD_NAME_FORM = "the name of a field is no keyword and no sign: write it as in `getfield(value, :size)`"
 const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in first:step:last`, as `for name in values`, as `for (name, other) in values`, or with `while`"
 const REST_FORM = "write a list in a tuple with a `,`, as in `(steps..., step)` or `(steps...,)`"
@@ -317,7 +318,9 @@ function parse_block!(parser::Parser, is_struct_body::Bool)::Node
         if is_block_end(get_token(parser))
             return finish_node(parser, start, NODE_BLOCK, 0, statements)
         end
-        if is_struct_body && is_method_start(parser)
+        if is_struct_body && is_quoted_text(parser, get_token(parser))
+            push!(statements, parse_described!(parser, true))
+        elseif is_struct_body && is_method_start(parser)
             push!(statements, parse_method!(parser))
         else
             push!(statements, parse_statement!(parser))
@@ -2185,7 +2188,7 @@ function find_number_width(base::Int, digits::Vector{Int})
         rest = digits[1]
         while rest > 0
             size = size + 1
-            rest = rest >> 1
+            rest = div(rest, 2)
         end
     end
     width = 8
@@ -2645,8 +2648,8 @@ function parse_definition!(parser::Parser)::Node
     elseif is_block_start(parser)
         skip_block!(parser)
         return finish_other(parser, start, TOP_LEVEL_HOLDS)
-    elseif start.kind == TOKEN_TEXT && get_byte(parser.text, start.first) == 34
-        return parse_documented!(parser)
+    elseif is_quoted_text(parser, start)
+        return parse_described!(parser, false)
     elseif is_noinline(parser)
         parse_statement!(parser)
         return finish_other(parser, start, NOINLINE_FORM)
@@ -2691,20 +2694,54 @@ function make_function_set(parser::Parser, start::Token, node::Node)
     return finish_node(parser, start, NODE_FUNCTION_NAME, node.children[1].name, [set])
 end
 
-function parse_documented!(parser::Parser)::Node
+# A text with the definition or the field that it describes, as in `"The area." area(box) = …`. The node starts at the text and has the line of its code, and a note keeps
+# the text.
+function parse_described!(parser::Parser, is_struct_body::Bool)::Node
     start = get_token(parser)
-    skip_statement!(parser)
-    place = parser.place
-    if parser.tokens[place].kind == TOKEN_NEW_LINE
-        parser.place = place + 1
-        next = parser.tokens[parser.place]
-        if next.kind != TOKEN_NEW_LINE && next.kind != TOKEN_END_OF_TEXT
-            parse_definition!(parser)
-            return finish_other(parser, start, "write the text about a definition as a comment")
+    if !is_description(parser, is_struct_body)
+        skip_statement!(parser)
+        if is_struct_body
+            return finish_other(parser, start, DESCRIPTION_FORM)
         end
-        parser.place = place
+        return finish_other(parser, start, TOP_LEVEL_HOLDS)
     end
-    return finish_other(parser, start, TOP_LEVEL_HOLDS)
+    take_token!(parser)
+    text = make_quoted_node(parser, start)
+    skip_new_lines!(parser)
+    if !is_struct_body
+        node = parse_definition!(parser)
+    elseif is_method_start(parser)
+        node = parse_method!(parser)
+    else
+        node = parse_statement!(parser)
+    end
+    if text.kind == NODE_OTHER
+        return text
+    elseif node.kind == NODE_OTHER
+        return node
+    elseif text.kind != NODE_TEXT || !can_have_description(node)
+        return finish_other(parser, start, DESCRIPTION_FORM)
+    end
+    node.first = start.first
+    return node
+end
+
+function is_quoted_text(parser::Parser, token::Token)
+    return token.kind == TOKEN_TEXT && get_byte(parser.text, token.first) == 34
+end
+
+# Whether the text that is the next token describes the code after it. No empty line is between them, but Julia allows it in a struct.
+function is_description(parser::Parser, is_struct_body::Bool)
+    token = parser.tokens[parser.place]
+    place = parser.place + 1
+    while parser.tokens[place].kind == TOKEN_NEW_LINE && (is_struct_body || place == parser.place + 1)
+        place = place + 1
+    end
+    next = parser.tokens[place]
+    if is_sign(next, NAME_LEFT_PARENTHESIS)
+        return place > parser.place + 1
+    end
+    return is_sign(next, NAME_AT) || next.first > token.last + 1 && (next.kind == TOKEN_NAME || next.kind == TOKEN_KEYWORD && !is_block_end(next))
 end
 
 # Whether the next tokens are `@noinline`.
@@ -3078,8 +3115,8 @@ function parse_struct!(parser::Parser, start::Token, kind::Int)::Node
     name = take_token!(parser)
     children = Node[]
     parameters = parse_head_parameters!(parser)
-    # A name directly after the brace of `struct Box{T}` is a factor in Julia, and no field.
-    if name.kind != TOKEN_NAME || !parse_supertype!(parser, children) || is_adjacent(parser) && get_token(parser).kind == TOKEN_NAME
+    # A name or a text directly after `struct Box` or its brace is a factor in Julia, and no field.
+    if name.kind != TOKEN_NAME || !parse_supertype!(parser, children) || is_adjacent(parser) && (get_token(parser).kind == TOKEN_NAME || get_token(parser).kind == TOKEN_TEXT)
         if !parser.has_fault
             parser.place = place - 1
             skip_block!(parser)
