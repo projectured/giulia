@@ -249,6 +249,61 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
         end
     end
 
+    # A test, a new definition that gives it another result, and the name of this definition. The test does not call it, and no text that the test reaches names it.
+    @testset "a test reaches $name" for (name, value, added, slot) in [
+        ("a new method that a value of an open type selects", "open_it(Label(1))[2] == 2", "function Base.getindex(label::Label, place::Int)\n    return place\nend", "getindex(Label, Int)"),
+        ("such a method with an error", "open_it(Label(1))[2] == 2", "function Base.getindex(label::Label, place::Int)\n    return find_nothing(place)\nend", "getindex(Label, Int)"),
+        ("such a method for a type that it does not reach", "open_it([1, 2])[2] == 2", "function Base.getindex(other::Other, place::Int)\n    return find_nothing(place)\nend", "getindex(Other, Int)"),
+        ("a method of `==` that takes the hash away", "hash(Label(1)) == hash(Label(1))", "function Base.:(==)(first::Label, second::Label)\n    return first.size === second.size\nend",
+         "==(Label, Label)"),
+        ("a struct whose field gives an open read another type", "get_small_size(Label(1)) == 1", "struct Wide\n    size::Bool\nend", "Wide"),
+        ("a new type in the list of the types below a type", "length(subtypes(Mark)) == 1", "struct Dot <: Mark\nend", "Dot"),
+        ("a new method in the list of the types of an argument", "length(list_argument_types(double, 1)) == 1", "function double(other::Other)\n    return 2\nend", "double(Other)")]
+        text = """
+            # group main.gl
+
+            abstract type Mark end
+
+            struct Label <: Mark
+                size::Int
+            end
+
+            struct Other
+                count::Int
+            end
+
+            function open_it(value)::Any
+                return value
+            end
+
+            function double(size::Int)
+                return 2 * size
+            end
+
+            function is_small(label::Label)
+                value = open_it(label)
+                return value.size * 2 < 10
+            end
+
+            function get_small_size(label::Label)
+                requires(is_small(label))
+                return label.size
+            end
+
+            function test_label()
+                return $value
+            end
+            """
+        with_program(text) do ask
+            ask("branch", "agent-a", "main")
+            ask("set", "agent-a"; input = added)
+            results = [read_json(ask("test", branch, "--all")) for branch in ("main", "agent-a")]
+            @test !allequal(result -> (result["passed"], [problem["outcome"] for problem in result["problems"]], length(result["blocked"])), results)
+            @test list_names(read_json(ask("compare", "main", "agent-a", "--reached-by", "test_label"))) == [slot]
+            @test contains(ask("list", "agent-a", "--reached-by", "test_label"), "\"slot\": \"$slot\"")
+        end
+    end
+
     @testset "each form gives a definition the same change" begin
         make(name, value) = "function $name(x::Int)\n    return $value\nend\n"
         with_program("# group main.gl\n\n" * make("wrap", "x") * make("turn", "x") * make("use_wrap", "wrap(x)") * make("use_later", "later(x)") * make("use_both", "wrap(x) + 1") * make("use_none", "x + 1") * make("use_other", "wrap(x)") * make("use_text", "ncodeunits(\"a \$LATER\")")) do ask

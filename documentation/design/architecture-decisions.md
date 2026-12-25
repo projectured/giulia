@@ -5419,13 +5419,18 @@ the assistant. [command-reference.md](../guide/command-reference.md#a-comparison
 - **A part has one rule for each query:** `--in` and `--reached-by` select definitions of a program, and `uses`, `list` and `compare` take both. In a comparison, a change counts when one of the two programs has the thing in the part. So
   the answer has a definition that went away, and one that a function reaches only since the change.
 - **`--reached-by` leaves out no definition that a run can need,** and it can have too many. The agent looks for the change that moved a result, so a missing definition is a wrong answer, and one too many is only a longer one.
+- **An error in the part brings what no text names.** The checker stops at an error, so it does not know each call. A new method of `getindex` can block a test that has only `value[2]`, a new method of `==` can take away the
+  hash of a struct, and a new struct with the field `size` can give `value.size` another type. So the part then has each own method of a function of the language, each struct with a field that the part reads from a value of an open
+  type, and each scoped value. These are the inputs of the compiler that a new definition anywhere in the program changes.
+- **Rejected:** only the own methods whose argument types are in the part. The checker looks at each method that a value of an open type can select, also at one for a type that the test never makes.
 - **It uses the search of `merge --with-used`,** which follows each kind of definition, also constants and types. The search of the tests follows only the code that runs, so it knows no constant and no definition with an error.
 - **A type comes with all its methods.** Any code that gets a value can call it, and the checker does not always know where. The same rule holds for the names in a command.
 - **Rejected:** lines for the first definitions and names for the others. Which definitions have lines would depend on the order of their names.
 - **Rejected:** `--numbers` for the counts, because `show --numbers` prints the numbers of the things.
 - **Rejected:** an option for the lines. It would give an answer without some of the changes, and `--all` or a part gives all lines.
-- **Shown by:** [CompareTest.jl](../../test/CompareTest.jl); the comparison `servers`, where a plain model selects the changes of random names, groups and definitions, and gives each form; and the comparison `reached`, where each function of a random
-  program gives the same result in a program that has only the definitions that it reaches.
+- **Shown by:** [CompareTest.jl](../../test/CompareTest.jl); the comparison `servers`, where a plain model selects the changes of random names, groups and definitions, and gives each form; the comparison `reached`, where each function of a random
+  program gives the same result in a program that has only the definitions that it reaches; and the comparison `reached-edits`, where the part of a test has each random edit that gives the test another result.
+
 ## 226. A search for callers computes the slots of an open call once
 
 **Built** ([ShowAnswer.gl](../../server/ShowAnswer.gl)). **The owner** ordered it on 2026-12-25. An answer about the errors of a program names the functions that can not run. The search for them goes from each function with an

@@ -204,7 +204,9 @@ No definition that a run can need is missing. So the part can have more than one
 - A call whose method only the run selects reaches each method that it can select.
 - A function that is a value, as `measure` in `map(measure, items)`, comes with all its methods, because the code that gets the value can call each one.
 - A struct and an abstract type come with their methods, also those of the call of a value, such as `(limit::AtLeast)(value::Int)`.
-- A definition with an error, or one that calls such a definition, reaches all methods of each function that its text names.
+- A function that asks for `subtypes(T)` reaches the types below `T`.
+- A definition with an error, or one that calls such a definition, reaches all methods of each function that its text names. It also reaches each definition that can be the reason of the error although no text names it: each own
+  method of a function of the language, because `value[2]` does not name `getindex`; each struct with a field that the part reads from a value of an open type; and each scoped value.
 
 The name of a function means all its methods, and a field means its struct. A name in a comment is no use.
 

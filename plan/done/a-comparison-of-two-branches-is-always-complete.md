@@ -116,9 +116,10 @@ They are proposals of the assistant.
 
 | Check | What it shows |
 |---|---|
-| [CompareTest.jl](../../test/CompareTest.jl), 53 checks | the forms, the selections, the refusals, and what a definition reaches |
+| [CompareTest.jl](../../test/CompareTest.jl), 81 checks | the forms, the selections, the refusals, and what a definition reaches |
 | the comparison `servers`, 9 rounds | a plain model in Julia selects the changes of random names, groups and definitions from the whole answer, and the server gives the same changes in each form |
 | the new comparison `reached`, 9 rounds with 326 calls | each function of a random program gives the same result in a program that has only the definitions that it reaches |
+| the new comparison `reached-edits`, 24 rounds | each random edit that gives a test another result is in the part of `--reached-by` for this test |
 | the comparisons `queries` 3 rounds, `store` 2, `forms` 2, `small-merges` 3, `program-merges` 2, `binder` 1 | the work for the parts and the correction in `merge` changed no other answer |
 
 After the merge of `main` with the end of the general codes (4d6c58bf1), these checks ran again: six test files, 60 rounds of `queries` with the seeds 5000 to 5059, 4 rounds of `reached` and 3 of `servers`. All pass.
@@ -172,3 +173,25 @@ goes on and writes the 100 names. The table has the instructions of the request.
 - A first repair kept the change that the pass for the lines found. It saved nothing, because the printer keeps its texts, so it is not in the code.
 - **The other rows.** No row is more than 2 % worse than on `main`. `list main position` is 0.7 % over its record. `show main wrap` is 3.0 % and `show main wrap State work_1` 3.9 % over the record, but `main` and the other
   branches of the day have the same values, so this work is not the cause.
+
+### 6.6 An error can come from a definition that no text names
+
+An adversarial test on the shared entry found the fault 114: `compare --reached-by test_label` left out the change that blocked the test. The first version took all methods of each function that the text of a definition with an error
+names. But `value[2]` does not name `getindex`, and `hash(value)` does not name `==`.
+
+The list of the inputs of the compiler, `ASK_SOURCE` to `ASK_SUBTYPES` in [Question.gl](../../compiler/Question.gl), says which definitions can change an answer. The part now follows each input that a new definition anywhere in the
+program changes:
+
+| Input | Example | In the part |
+|---|---|---|
+| the methods of a name | `value[2]`, `hash(value)` | with an error: each own method of a function of the language |
+| the structs that have a field | `value.size` with an open type | with an error: each of these structs |
+| the scoped values | the message of an error: "`push!` changes an object of a scoped value" | with an error: each of them |
+| the types below a type | `subtypes(Mark)` | also without an error: each of these types |
+
+- **The random comparison `reached` could not find this,** because its programs have no errors. The new comparison `reached-edits` makes one edit at a time in a program with tests, and most edits block a test. It found the case with the
+  field.
+- **A first repair was too narrow.** It took an own method only when the part has the types of its arguments. But the checker looks at each method that an open value can select, also at one for a type that the test never makes.
+- **The rule for the scoped values has no test of its own.** In the trials a new scoped value changed only the message of an error. No program is known in which it makes a valid method invalid. The rule can only add a
+  definition to the part.
+- **The price:** the part of a function with an error is larger. The part of a function without an error is the same as before, but for `subtypes`.
