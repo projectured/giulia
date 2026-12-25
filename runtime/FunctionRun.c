@@ -49,6 +49,7 @@ static void write_answer(enum Outcome outcome, int64_t signal, const Fault *faul
 _Noreturn static void run_copy(int64_t slot, const Text *argument) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
+    empty_file(STDIN_FILENO);           // the rest of the request is no input of the function
     take_interrupts();                  // the functions of the tests send the signal
     use_test_clock(header.has_test_clock);
     const Text *result = NULL;

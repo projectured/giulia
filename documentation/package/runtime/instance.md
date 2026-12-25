@@ -62,6 +62,7 @@ The field `output` of the answer has the text of each `print` and `println` of t
 {"outcome": "passed", "output": "line 1\nline 2\n", "value": "2", …}
 ```
 
+- **The field `error_output`** has the text for the standard error output in the same way. The answer does not say in which order the two texts came.
 - **A request that prints nothing** has no field `output`.
 - **A request that stops, crashes or runs too long** has the field too. The instance keeps the text in memory that it shares with its backup, so the backup sends it
   when the process of the request ended.

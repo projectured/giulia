@@ -26,6 +26,7 @@ A test that fails says only that it fails. The report says which call gives anot
 | `ended` | where the run ended, when it gave no result, with the reason, and with the type of the exception in the field `exception`. A fault in a condition names this condition. |
 | `last_calls` | the calls of the test itself with their results, when no call in the test differs or the test never passed |
 | `output` | what the test printed in the program of now, when it printed something. A text of more than 10,000 bytes shows its start and its end ([instance.md](instance.md#what-a-request-prints)). |
+| `error_output` | the same for its text for the standard error output |
 | `note` | why there is no difference, such as a C function that can give something else each time |
 
 ## How the report is made

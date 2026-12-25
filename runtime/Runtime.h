@@ -379,7 +379,7 @@ typedef struct {
 
 // Where a task waits: nowhere when it runs or was never scheduled, in the line of the tasks that can run, for a `Base.Condition`, for the end of
 // another task, or for a time.
-enum TaskWait { WAIT_NONE, WAIT_LINE, WAIT_CONDITION, WAIT_TASK, WAIT_TIME };
+enum TaskWait { WAIT_NONE, WAIT_LINE, WAIT_CONDITION, WAIT_TASK, WAIT_TIME, WAIT_FILE };
 
 // A value of the type `Task`. `make_defined_type_tree` of `compiler/Type.gl` has the same fields. Each address is that of a value, or NULL for none.
 typedef struct Task {
@@ -423,6 +423,8 @@ typedef struct TaskRecord {
     bool is_checked;                    // the check of the touched values started, which follows an exception that left the function of the task
     const char *const *entry_stack;
     int64_t wake_time;                  // of a task that sleeps, on the clock of `read_clock`
+    int file;                           // the open file that a task waits for
+    int64_t events;                     // the events of `poll` that end this wait, and after it those that came, or an error below 0
     Call *call;                         // in a traced run: the innermost open call of the task
     struct TaskRecord *before, *next;
     int64_t first_held, held_count;     // in a search: the values that the words of the stack point into, in the list of the held values
@@ -432,6 +434,8 @@ typedef struct TaskRecord {
 typedef struct TaskLine {
     Task *first, *last;
     TaskList sleeping;                  // the tasks that wait for a time, in the order of their times
+    TaskList polling;                   // the tasks that wait for an open file, in the order of their calls
+    int64_t look_time;                  // when the run looked at the files of these tasks for the last time, on the clock of `read_steady_time`
     int64_t test_time;                  // what the clock of a test shows, in nanoseconds since 1970, or 0 for a run with the clocks of the system
     struct TestFolder *folder;          // the files of a test, from its first use of one on
     RandomState random;                 // of the first task of the run
@@ -640,6 +644,7 @@ typedef struct {
     char *(*refuse_call)(char **table, int64_t kind, int64_t first, int64_t count, int64_t called);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
+    TakeOutput *take_error_output;      // the same for the text that a program writes to `stderr`
     Text **names;                       // those of the program that runs, which the print reads
     int64_t name_count;
     Text **field_names;
@@ -745,7 +750,8 @@ bool was_stack_full(void);
 void follow_runs(void (*follow)(const Program *program, bool is_start));
 int64_t read_processor_time(void);
 int64_t read_steady_time(void);
-void sleep_in_run(int64_t end);
+struct pollfd;
+void sleep_in_run(int64_t end, struct pollfd *files, int64_t count);
 
 Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
@@ -758,7 +764,7 @@ const char *find_broken_value(char **table, int64_t *fault);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void set_value_print(PrintValue *print_value);
-void set_output(TakeOutput *take_output, void (*finish)(bool is_signal));
+void set_output(TakeOutput *take_output, TakeOutput *take_error_output, void (*finish)(bool is_signal));
 void finish_output(bool is_signal);
 int64_t read_instruction_sets(void);
 int write_instruction_sets(int64_t sets, char *text, size_t room);
@@ -796,6 +802,8 @@ void wait_for_task(char **table, Task *task, const int64_t *types);
 char *wait_for_notice(char **table, TaskList *condition);
 int64_t notify_tasks(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception);
 void sleep_task(char **table, Task *waiter, double seconds, char *value, const int64_t *types);
+int64_t wait_for_file(char **table, int64_t file, int64_t events, const int64_t *types);
+void wake_file_tasks(TaskLine *tasks, int64_t file, int64_t result);
 double read_time(char **table);
 int64_t read_clock(char **table);
 void add_waiter(char **table, Task *task, Task *waiter, const int64_t *types);

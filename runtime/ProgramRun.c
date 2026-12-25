@@ -166,18 +166,21 @@ static void print_json_bytes(const char *bytes, int64_t size) {
     }
 }
 
-// The line of one `print` of the program. The signal of the time limit waits until the line is complete.
-static void print_output(const char *bytes, int64_t size) {
+// The line of one text of the program. The signal of the time limit waits until the line is complete.
+static void print_text(const char *field, const char *bytes, int64_t size) {
     sigset_t limit, old;
     sigemptyset(&limit);
     sigaddset(&limit, SIGPROF);
     sigprocmask(SIG_BLOCK, &limit, &old);
-    printf("{\"step\": %" PRId64 ", \"output\": \"", called_step);
+    printf("{\"step\": %" PRId64 ", \"%s\": \"", called_step, field);
     print_json_bytes(bytes, size);
     fputs("\"}", stdout);
     end_line();
     sigprocmask(SIG_SETMASK, &old, NULL);
 }
+
+static void print_output(const char *bytes, int64_t size) { print_text("output", bytes, size); }
+static void print_error_output(const char *bytes, int64_t size) { print_text("error_output", bytes, size); }
 
 static void print_fault(int64_t step, enum Outcome outcome) {
     const char *name = outcome == STACK_FULL ? "stack_full" : outcome == TIME_OVER ? "time_over" : "stopped";
@@ -254,7 +257,7 @@ _Noreturn void run_program(int connection, const char *folder) {
     free(code_path);
     take_message();
     prepare_calls(MEMORY_LIMIT);
-    set_output(print_output, NULL);
+    set_output(print_output, print_error_output, NULL);
     take_interrupts();
 
     char *state = allocate(header.state_size, 1), *next_state = allocate(header.state_size, 1);

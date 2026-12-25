@@ -264,7 +264,7 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return "the body of a `for` can change the array of the loop"
     elseif kind == STEP_EFFECT && fact == FACT_ENDS && is_waiting_name(cause.name)
         return combine_texts(["`", name, "` waits for other tasks"])
-    elseif kind == STEP_RUN_READ && fact != FACT_SAME_RESULT && is_waiting_name(cause.name)
+    elseif kind == STEP_RUN_READ && fact != FACT_SAME_RESULT && (is_waiting_name(cause.name) || cause.name == NAME_CALL_SYSTEM)
         return combine_texts(["other tasks can change each value while `", name, "` waits"])
     elseif kind == STEP_EFFECT && cause.name == NAME_UNSAFE_STORE
         return describe_no_step(names, cause.name, FACT_NO_OUTSIDE_EFFECT)

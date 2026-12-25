@@ -1,27 +1,51 @@
-# `call_system(:mkdir, path, mode)`: a call of a function of Linux for files and folders. The library makes `open`, `read`, `readdir` and the other functions
-# of Julia from it, and `runtime/File.c` makes the calls.
+# `call_system(:mkdir, path, mode)`: a call of a function of Linux for files, folders and the outside. The library makes `open`, `read`, `readdir`, `ENV` and the
+# other things of Julia from it, and `runtime/File.c` makes the calls.
 #
 # The first value is the name of the function as a written symbol, so the compiler knows the types of the other values. The call gives a number that is not
 # negative, or the number of an error below 0. A function that gives bytes or numbers writes them into the array that the program gives it.
 #
 # A call that changes files is an effect outside of the program, and only in a test it is none, because each test has files of its own. A call that only reads is
-# no such effect. Each call can give another result each time.
+# no such effect. Each call can give another result each time. A call that reaches the outside, such as the environment or an open file that is ready, is the effect
+# in a test too, because a test has nothing of its own in its place. `print_error` gives a text away, as a print does.
+#
+# `call_system(:poll, file, events)` waits until an open file is ready, and other tasks run during the wait. No other call does this.
 
 const SYSTEM_FORM = "write `call_system(:name, values...)` with a function of Linux for files, such as `:open`, `:stat` or `:mkdir`"
+
+# What a call of the system does. It is the target of its step.
+const CALL_CHANGES_FILES = 0
+const CALL_READS = 1
+const CALL_REACHES_OUTSIDE = 2
+const CALL_PRINTS = 3
+const CALL_WAITS = 4                         # for the outside, while other tasks run
 
 # The functions, and the type of each value: `T` a text, `B` an array of bytes, `N` an array of numbers of the type `Int`, and `I` an `Int`. The place of a
 # line is the number of the function in `runtime/File.c`. A function that takes two types at a place has two lines.
 function list_system_calls()
     return ["open TII", "close I", "pread IBI", "pwrite ITI", "pwrite IBI", "ftruncate II", "futimens I", "stat TN", "lstat TN", "fstat IN", "scandir TB",
             "readlink TB", "realpath TB", "getcwd B", "mkdir TI", "rmdir T", "unlink T", "rename TT", "symlink TT", "chmod TI", "mkdtemp TB",
-            "getrandom B", "tempdir B", "getmode T", "getlinkmode T", "getsize T", "openread T"]
+            "getrandom B", "tempdir B", "getmode T", "getlinkmode T", "getsize T", "openread T", "poll II", "write ITI", "write IBI", "print_error T",
+            "getenv TB", "setenv TT", "unsetenv T", "environ B", "getpid ", "peekinput B", "skipinput I", "fflush "]
 end
 
 # The functions that change no file and no folder, as `is_reading_call` in `runtime/File.c`. An open file is a part of the memory of the run, so a `close` and a read that moves its place change this memory.
 const READING_CALLS = " close pread stat lstat fstat scandir readlink realpath getcwd getrandom tempdir getmode getlinkmode getsize openread "
 
-function is_reading_call(names::TextTable, node::Node)
-    return find_part(READING_CALLS, combine_texts([" ", get_text(names, node.children[1].name), " "]), 1) != 0
+# The functions that reach the outside, as `is_outside_call` in `runtime/File.c`.
+const OUTSIDE_CALLS = " write getenv setenv unsetenv environ getpid peekinput skipinput "
+
+function get_call_effect(names::TextTable, node::Node)
+    name = combine_texts([" ", get_text(names, node.children[1].name), " "])
+    if find_part(READING_CALLS, name, 1) != 0
+        return CALL_READS
+    elseif find_part(OUTSIDE_CALLS, name, 1) != 0
+        return CALL_REACHES_OUTSIDE
+    elseif name == " print_error " || name == " fflush "
+        return CALL_PRINTS
+    elseif name == " poll "
+        return CALL_WAITS
+    end
+    return CALL_CHANGES_FILES
 end
 
 # The type of the value at a place of a line of the list, where the first place is that of the symbol. It is 0 behind the last one.
@@ -57,7 +81,8 @@ end
 
 # Whether a function of the system changes the array that it gets.
 function fills_array(names::TextTable, node::Node)
-    return get_text(names, node.children[1].name) != "pwrite"
+    name = get_text(names, node.children[1].name)
+    return name != "pwrite" && name != "write"
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the check
@@ -113,9 +138,16 @@ function add_system_steps!(facts::LocalFacts, checker::FunctionChecker, node::No
             push!(arrays, value)
         end
     end
-    add_step!(facts, STEP_EFFECT, Int(is_reading_call(names, node)), node.name, node)
+    effect = get_call_effect(names, node)
+    add_step!(facts, STEP_EFFECT, effect, node.name, node)
     for array in arrays
         add_step!(facts, STEP_STORE, array, 0, node)
+    end
+    if effect == CALL_WAITS
+        # As after a `sleep`, nothing is known about the objects, and an exception of each type can end the wait.
+        add_throw!(facts, checker, NAME_ANY, node)
+        add_make!(facts, checker, node.name, node)
+        add_step!(facts, STEP_RUN_READ, make_value!(facts), node.name, node)
     end
     return 0
 end
@@ -143,6 +175,11 @@ function write_system_call!(writer::LlvmWriter, node::Node)::String
             array = value
             array_type = child.type
         end
+    end
+    if get_call_effect(names, node) == CALL_WAITS
+        # The run process makes the object of the first task from them.
+        task_types = write_task_types!(writer)
+        push!(addresses, get_text_part(task_types, 5, ncodeunits(task_types)))
     end
     while length(addresses) < 2
         push!(addresses, "null")

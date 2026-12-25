@@ -223,7 +223,7 @@ it gives the time limit: `TEST_TIME_LIMIT` in [TestRun.gl](../../../server/TestR
 
 ### The files of a test
 
-A run with the clock of a test makes each call of `call_system` with [TestFolder.c](../../../runtime/TestFolder.c) and not with [File.c](../../../runtime/File.c). [library.md](../library/library.md#the-files-of-a-test) says what the
+A run with the clock of a test makes each call of `call_system` for files with [TestFolder.c](../../../runtime/TestFolder.c) and not with [File.c](../../../runtime/File.c). [library.md](../library/library.md#the-files-of-a-test) says what the
 test sees.
 
 - **The real folder** has the name `giulia-` with 16 hexadecimal digits, in the folder of `TMPDIR` or in `/tmp`. The run process makes it at the first use, so a test without files pays nothing. It is the root of all paths of the
@@ -324,6 +324,7 @@ of JSON for each of these events:
 {"step": 0, "state": {"position": 0, "speed": 2}}
 {"step": 1, "state": {"position": 2, "speed": 2}}
 {"step": 2, "output": "wrap 4\n"}                            the program printed this text in the step 2
+{"step": 2, "error_output": "no file\n"}                     the same for the standard error output
 {"program": 3, "changed": ["wrap(Int)"]}                     it took an edit; an empty list is an edit that it does not use
 {"program": 4, "refused": "State, or a struct in it, changed; the program runs with the old one"}
 {"step": 2, "fault": "stack_full"}                           it waits for an edit, and then it does step 2 again

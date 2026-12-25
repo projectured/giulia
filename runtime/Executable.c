@@ -216,6 +216,21 @@ static void write_output(const char *bytes, int64_t size) {
     else if (!write_all(bytes, size)) stop_at_output_error();
 }
 
+// Takes a text for `stderr`, which goes out at once. Nobody can read a text that the system does not take.
+static void write_error_output(const char *bytes, int64_t size) {
+    while (size > 0) {
+        ssize_t count = write(STDERR_FILENO, bytes, size);
+        if (count >= 0) {
+            bytes += count;
+            size -= count;
+        } else if (errno == EAGAIN) {
+            poll(&(struct pollfd){.fd = STDERR_FILENO, .events = POLLOUT}, 1, -1);
+        } else if (errno != EINTR) {
+            return;
+        }
+    }
+}
+
 static void end_at_signal(int number) {
     write_last_output();
     signal(number, SIG_DFL);
@@ -225,7 +240,7 @@ static void end_at_signal(int number) {
 static void prepare_output(void) {
     is_output_buffered = !isatty(STDOUT_FILENO);
     if (is_output_buffered) setvbuf(stdout, output_buffer, _IOFBF, sizeof output_buffer);
-    set_output(write_output, finish_program_output);
+    set_output(write_output, write_error_output, finish_program_output);
     static const int signals[] = {SIGTERM, SIGHUP, SIGABRT, SIGBUS, SIGFPE, SIGILL};
     for (size_t index = 0; is_output_buffered && index < sizeof signals / sizeof *signals; index++) {
         struct sigaction before, end = {.sa_handler = end_at_signal, .sa_flags = SA_ONSTACK};

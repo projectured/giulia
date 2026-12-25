@@ -1436,11 +1436,12 @@ A search of `source/` of the editor on 2026-12-24, without the lines that are on
 | the address of a name | a pipe. The slow function of C runs on a thread that sees nothing of the program, and writes its answer there. |
 
 - **`call_system(:poll, file, events)`** is the wait. The task stands in a list, as a task that sleeps, and the others go on. It is the only name of `call_system` that gives other tasks a turn, so the compiler treats it as a `sleep`.
-- **When no task can run,** the run process waits in `epoll_pwait2` until the first file is ready or the first sleep ends. When tasks can run, it looks at the files without a wait, at most once in a millisecond, so a busy task does not keep the
+- **When no task can run,** the run process waits in `ppoll` until the first file is ready or the first sleep ends. When tasks can run, it looks at the files without a wait, at most once in a millisecond, so a busy task does not keep the
   others from their data.
 - **Ctrl-C** ends this wait, as it ends a sleep.
 - **`close` wakes each task that waits for the file.** Its call gives -9, and the library makes the result of Julia from it: `eof` gives `true`, and the `wait` of a `FolderMonitor` throws an `EOFError`, which the editor uses.
-- **A process that copies itself** makes a new list of `epoll` at its first wait, because the copy shares the old one ([section 18](#what-the-probe-found)). Step 6 gives the waits to the backup of an instance.
+- **A change at the build, by the assistant:** the approved design had `epoll_pwait2` in place of `ppoll`, and a new list of `epoll` in each copy of the process ([section 18](#what-the-probe-found)). `ppoll` gets the list at each wait, so there is no
+  second state to keep right ([decision 220](../../documentation/design/architecture-decisions.md#220-a-task-waits-for-an-open-file-and-the-kernel-gets-the-list-at-each-wait)). Step 6 gives the waits to the backup of an instance.
 - **A wait that nothing can end:** a task that waits for a file can always go on, so the answer "each task waits" does not come for it. A test with such a wait ends at its time limit, and another run waits, as in Julia.
 
 **Everything else is code of the library** on new names of `call_system`. The run process knows no `Process`, no buffer and no command:
@@ -1449,7 +1450,7 @@ A search of `source/` of the editor on 2026-12-24, without the lines that are on
 |---|---|
 | the wait | `:poll` |
 | programs | `:spawn`, `:waitid`, `:kill`, `:getpid`, `:pipe` |
-| streams | `:write`, which writes what fits now and gives the count of the bytes, and `:print_error` |
+| streams | `:write`, which writes what fits now and gives the count of the bytes, and `:print_error`. Three more at the build: `:peekinput` and `:skipinput`, because a constant such as `stdin` can hold no buffer, so the run process holds the bytes that a read took and nobody used, and `:fflush` for `flush(stdout)`. |
 | the environment | `:getenv`, `:setenv`, `:unsetenv`, `:environ` |
 | watched folders | `:inotify_init`, `:inotify_add_watch` |
 | sockets | `:socket`, `:bind`, `:listen`, `:accept`, `:connect`, `:getsockname`, `:lookup` |
@@ -1510,8 +1511,13 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - A name of a constant can not be called: `COUNTER(5)` gives an error, and `value = COUNTER` before it works.
     - At the safety level 2, each use checks the `maintains` of the struct, as each call does.
     - Tests: `test/StructConstantTest.jl` compares the value in each place with stock Julia, and has the errors and the servers. 31 texts for the readers of both sides.
-  - [ ] **The wait and the calls of the outside** in the run process and in the compiler.
-  - [ ] **The library:** the streams, `ENV`, `homedir` and `getpid`.
+  - [x] **The wait and the calls of the outside** in the run process and in the compiler ([language.md](../../documentation/package/compiler/language.md#a-wait-for-an-open-file)). The facts of the build:
+    - A wait needs 0.9 µs beside 1 other file, 9.4 µs beside 100 and 89 µs beside 1,000, with its write and its read.
+    - A `:close` wakes the tasks that wait for the file, with the error of a number without a file. Linux would leave them in the wait.
+    - A run of `evaluate`, `explain` and `giulia run` has the text for `stderr` in a field of its own, `error_output`.
+    - A function that a test of Giulia calls in a copy of the run process has an empty standard input. The input of this process is the request.
+    - Tests: `test/OutsideTest.jl` has the wait with pipes, the environment and the texts of both outputs in a run, an instance, a report and an executable.
+  - [ ] **The library:** the streams, `ENV`, `homedir` and `getpid`. `withenv` and a loop over `ENV` need the type `Pair`, which part 3 of the plan of the memory brings. So these two come after it.
   - [ ] **The proof:** the comparison with stock Julia, and the documents.
 - [ ] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
   *Done when* each one has a test against stock Julia, also for the errors, no test leaves a program behind, and 10,000 programs one after the other leave no open file and no dead process.

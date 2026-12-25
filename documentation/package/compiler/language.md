@@ -397,7 +397,8 @@ texts. `println()` writes only the new line. A call gives no value, so it is a s
 - A print changes no memory of the run, throws nothing and ends.
 - **A print gives no other [task](#tasks) a turn.** This is the order of stock Julia with its output in a file. With a terminal or a pipe, a print of stock Julia lets the tasks
   that can run go on, so a program that needs one order says it with `wait` or `yield`. The text of one call stays whole in both.
-- `println(stderr, …)` is not in the language yet.
+- **A text for the standard error output** has the same rules. An executable writes it at once, without the buffer. The answers of `evaluate` and `explain` have it in the field `error_output`, and `giulia run` writes a line such as
+  `{"step": 3, "error_output": "no color\n"}`. `println(stderr, …)` is not in the language yet.
 
 ## An output
 
@@ -1220,7 +1221,7 @@ bytes = Vector{UInt8}(undef, 4096)
 count = call_system(:pread, file, bytes, 0)      # `bytes` has `count` elements after it
 ```
 
-`call_system` calls a function of Linux for files and folders. A program does not need it: [the library](../library/library.md#files) has `mkdir`, `read`, `readdir` and the other functions of Julia, which are made from it. Julia has no such function
+`call_system` calls a function of Linux for files, folders and the outside. A program does not need it: [the library](../library/library.md#files) has `mkdir`, `read`, `readdir` and the other functions of Julia, which are made from it. Julia has no such function
 ([decision 192](../../design/architecture-decisions.md#192-one-function-of-the-language-calls-the-system-for-files)).
 
 - **The first value is the name of the function,** written as a symbol. The other values have these types:
@@ -1239,13 +1240,36 @@ count = call_system(:pread, file, bytes, 0)      # `bytes` has `count` elements 
 | `:mkdtemp` | a path that ends with `XXXXXX`, and a `Vector{UInt8}` for the name of the new folder |
 | `:getrandom` | a `Vector{UInt8}`, which gets random bytes of the system |
 | `:tempdir` | a `Vector{UInt8}` for the name of the folder for files that nobody needs later: the value of the first environment variable of `TMPDIR`, `TMP`, `TEMP` and `TEMPDIR` that exists, or `/tmp` |
+| `:poll` | the number of an open file, and the events of the C function `poll` that end the wait, such as 1 for bytes to read and 4 for room for more bytes. The result is the events that came ([below](#a-wait-for-an-open-file)). |
+| `:write` | the number of an open file, a `String` or a `Vector{UInt8}`, and the place of the first byte to write, where 0 is the first one of the value. It writes what the file takes now and gives the count of these bytes, or -11 when a file that never waits has no room. |
+| `:print_error` | a `String` for the standard error output. It goes where [a print](#a-print) goes, but to the other output. |
+| `:getenv`, `:setenv`, `:unsetenv` | the name of a variable of the environment, and for `:getenv` a `Vector{UInt8}` for the value, for `:setenv` the new value. `:getenv` gives -2 for a variable that does not exist. |
+| `:environ` | a `Vector{UInt8}`, which gets each variable as `name=value`, each one with a byte 0 after it |
+| `:getpid` | no value. The result is the number of the process. |
+| `:peekinput` | a `Vector{UInt8}`, which gets the next bytes of the standard input. They stay the next ones. The result is their count, 0 at the end of the input, or -11 when a read would wait. |
+| `:skipinput` | how many of these bytes the program used |
+| `:fflush` | no value. The text of the prints that an executable holds in its [buffer](../runtime/executable.md#the-output) goes out. |
 
 - **The result** is a number that is not negative, or the number of an error of Linux below 0, such as -2 for a path that does not exist. A path with a byte 0 gives -4096.
 - **An array for an answer** has exactly the bytes of the answer after the call. When it is too small, it does not change, and the result is the number of bytes that the answer needs.
 - **A signal can end a call** that waits, with the result -4. The library then calls again.
 - **The facts of a method.** Each call can give another result each time. A call that changes files or folders is an effect outside of the program. A call that only reads them is no such effect, but it changes the memory of the run, as a read of the
-  clock does: `:openread`, `:close`, `:pread`, `:stat`, `:lstat`, `:fstat`, `:getmode`, `:getlinkmode`, `:getsize`, `:scandir`, `:readlink`, `:realpath`, `:getcwd`, `:getrandom` and `:tempdir`.
-- **A test needs no statement for a call,** as for a print. It has [files of its own](../library/library.md#the-files-of-a-test), and what it reads from the machine is [an input of its result](../library/library.md#the-files-of-the-machine-in-a-test).
+  clock does: `:openread`, `:close`, `:pread`, `:stat`, `:lstat`, `:fstat`, `:getmode`, `:getlinkmode`, `:getsize`, `:scandir`, `:readlink`, `:realpath`, `:getcwd`, `:getrandom` and `:tempdir`. `:print_error` and `:fflush` are an effect as [a print](#a-print), and
+  the other names of the outside are an effect as a C function: `:poll`, `:write`, `:getenv`, `:setenv`, `:unsetenv`, `:environ`, `:getpid`, `:peekinput` and `:skipinput`.
+- **A test needs no statement for a call with files,** as for a print. It has [files of its own](../library/library.md#the-files-of-a-test), and what it reads from the machine is [an input of its result](../library/library.md#the-files-of-the-machine-in-a-test).
+  It has no outside of its own, so a test that reaches one of the names of the outside needs `declares(outside_effect)`. `:print_error` and `:fflush` need no statement.
+
+#### A wait for an open file
+
+`call_system(:poll, file, 1)` lets the task wait until the open file has bytes to read or is at its end, and the other tasks run ([decision 220](../../design/architecture-decisions.md#220-a-task-waits-for-an-open-file-and-the-kernel-gets-the-list-at-each-wait)).
+
+- **No other call of the system gives another task a turn.** So a program that must not wait with all its tasks calls `:poll` first, and then `:pread` or `:write`.
+- **When no task can run,** the process waits until the first file is ready or the first sleep ends, and uses no processor time. A task that always has work must give the others a turn, as with `yield()`. The run then looks at the files at most
+  once in a millisecond.
+- **A `:close` of the file** wakes each task that waits for it. Its result is then -9, which is that of a number without an open file.
+- **Ctrl-C and `schedule(task, exception; error = true)`** end the wait, as they end a `sleep`.
+- **A wait that nothing ends** goes on, because no program can know what comes from the outside. A test with it ends at its time limit.
+- **For the facts of a method,** it is an effect outside of the program and also a wait for other tasks, as `sleep`.
 
 ### The stop by a person
 

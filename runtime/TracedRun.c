@@ -97,7 +97,7 @@ static CallList difference_calls, fault_calls;
 static CallList last_calls;
 static Call no_call;                    // a run that awaits this call stops only at its own end
 static bool is_alone;
-static KeptOutput output;               // what the run of the new program printed
+static KeptOutput output, error_output; // what the run of the new program printed, and its text for `stderr`
 
 // ------------------------------------------------------------------------------------------------------------------------ the runs
 
@@ -238,6 +238,7 @@ static void enter_test(void) {
 }
 
 static void keep_run_output(const char *bytes, int64_t size) { keep_output(&output, bytes, size); }
+static void keep_run_error_output(const char *bytes, int64_t size) { keep_output(&error_output, bytes, size); }
 
 static size_t get_used_size(const Machine *machine) { return machine->next - machine->region; }
 
@@ -306,7 +307,10 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.field_names = table->field_names;
     machine.scoped_values = &side->scoped_values;
     machine.touched_values = &side->touched_values;
-    if (side == &sides[1]) machine.take_output = keep_run_output;
+    if (side == &sides[1]) {
+        machine.take_output = keep_run_output;
+        machine.take_error_output = keep_run_error_output;
+    }
     machine.tasks = &side->tasks;
     machine.switch_task = switch_side_task;
     *side_machine = (SideMachine){machine, side};
@@ -341,7 +345,7 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
         munmap(side->outer_machine.machine.region, MEMORY_SIZE);
         munmap(side->inner_machine.machine.region, MEMORY_SIZE);
     }
-    if (side == &sides[1]) output.size = 0;
+    if (side == &sides[1]) output.size = error_output.size = 0;
     side->input = input;
     fill_table(&side->inner, input->traced_offsets, input->normal_offsets);
     if (is_all_traced) fill_table(&side->outer, input->traced_offsets, input->normal_offsets);
@@ -592,6 +596,13 @@ static void write_text(const char *text, int64_t size) {
     write_bytes(answer_file, text, size);
 }
 
+static void write_kept_output(const KeptOutput *kept) {
+    char end[OUTPUT_END];
+    write_number(kept->size);
+    write_text(kept->start, kept->size < OUTPUT_START ? kept->size : OUTPUT_START);
+    write_text(end, copy_output_end(kept, end));
+}
+
 static void write_description(const Description *description) { write_text(description->bytes, description->count); }
 
 // Writes a list from the call with the place `first` on.
@@ -651,8 +662,6 @@ void compare_test_runs(const char *code_path, const char *agent_folder) {
     write_calls(&last_calls, last_calls.count < CALL_LIMIT ? 0 : last_calls.total_count);
     // The report is complete. The run still has the rest of its text.
     if (header.can_print) continue_run(new_side, &no_call);
-    char end[OUTPUT_END];
-    write_number(output.size);
-    write_text(output.start, output.size < OUTPUT_START ? output.size : OUTPUT_START);
-    write_text(end, copy_output_end(&output, end));
+    write_kept_output(&output);
+    write_kept_output(&error_output);
 }

@@ -158,12 +158,15 @@ A terminal gets the text of each `print` and `println` at once. A file or a pipe
 [Executable.c](../../../runtime/Executable.c)). So a program with a million short lines needs 700 calls of the system and not a million.
 
 The buffer is the one of `stdout` of the C library. The run process gives the C library the memory of this buffer. So the lines of the program and of a C function such as `puts` come in the order of
-their calls. `fflush` of the C library also writes the text of the program.
+their calls. `fflush` of the C library also writes the text of the program, as `call_system(:fflush)` does.
+
+A text for the standard error output, `call_system(:print_error, text)`, goes out at once (`write_error_output`), as `stderr` of C and of Julia. The buffer of the output does not move for it. So in a file that gets both
+outputs, an error text can come before an older `print`. When the system does not take an error text, the program goes on, because no other place can say it.
 
 | When | What the process does |
 | --- | --- |
 | the buffer has no room for the next text | writes the buffer. A text of 64 kB or more goes out alone. |
-| the program sleeps, or all its tasks wait for a time | writes the buffer first, so a reader sees all lines |
+| the program sleeps, or all its tasks wait for a time or for an open file | writes the buffer first, so a reader sees all lines |
 | the program ends, also with an error or with `exit` of C | writes the buffer, and then the reason of the error |
 | a signal ends the process: `SIGTERM`, as the command `timeout` sends it, `SIGHUP`, a second Ctrl-C, `abort` or a crash | writes what the reader takes without a wait. When the signal comes during a write, the rest of this text is lost. |
 | `SIGKILL` | the text in the buffer is lost |

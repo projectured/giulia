@@ -32,6 +32,19 @@ enum SystemCall {
     CALL_GETLINKMODE,
     CALL_GETSIZE,
     CALL_OPENREAD,                      // an open that changes nothing
+    // The outside. No test without the effect can call them, but for `print_error` and `fflush`, which are effects as a print.
+    CALL_POLL,                          // waits until an open file is ready
+    CALL_WRITE_TEXT,                    // what the file takes now, from a place of the text or of the array on
+    CALL_WRITE_BYTES,
+    CALL_PRINT_ERROR,
+    CALL_GETENV,
+    CALL_SETENV,
+    CALL_UNSETENV,
+    CALL_ENVIRON,                       // each variable as `name=value`
+    CALL_GETPID,
+    CALL_PEEKINPUT,                     // the next bytes of the standard input, which stay the next ones
+    CALL_SKIPINPUT,                     // and the count of them that the program used
+    CALL_FFLUSH,                        // writes the text of the prints that the process still holds
 };
 const char *get_call_name(int64_t call);
 int64_t find_call(const char *name, size_t size);   // 0 for a name that no function has

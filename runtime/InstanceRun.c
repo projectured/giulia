@@ -139,6 +139,7 @@ static pid_t *copies;                  // the copies that live on and whose end 
 static int64_t copy_count;
 static struct timespec start_time;
 static KeptOutput *output;             // what the request printed; the backup shares it, so the answer of a request that crashed has it too
+static KeptOutput *error_output;       // the same for its text for `stderr`
 
 #ifdef TEST_POINTS
 // A build for the tests stops the instance at the points that `GIULIA_TEST_POINTS` names, in its second request, as a kill from outside does. A list
@@ -522,15 +523,24 @@ static int64_t measure_microseconds(const struct timespec *start) {
     return (now.tv_sec - start->tv_sec) * 1000000 + (now.tv_nsec - start->tv_nsec) / 1000;
 }
 
-static KeptOutput *map_output(void) { return map_memory(sizeof *output, PROT_READ | PROT_WRITE, MAP_SHARED); }
+static void map_outputs(void) {
+    output = map_memory(sizeof *output, PROT_READ | PROT_WRITE, MAP_SHARED);
+    error_output = map_memory(sizeof *error_output, PROT_READ | PROT_WRITE, MAP_SHARED);
+}
 
 static void keep_request_output(const char *bytes, int64_t size) { keep_output(output, bytes, size); }
+static void keep_request_error_output(const char *bytes, int64_t size) { keep_output(error_output, bytes, size); }
+
+static void add_kept_output(Writer *answer, const KeptOutput *kept) {
+    char end[OUTPUT_END];
+    add_number(answer, kept->size);
+    add_text(answer, kept->start, kept->size < OUTPUT_START ? kept->size : OUTPUT_START);
+    add_text(answer, end, copy_output_end(kept, end));
+}
 
 static void add_output(Writer *answer) {
-    char end[OUTPUT_END];
-    add_number(answer, output->size);
-    add_text(answer, output->start, output->size < OUTPUT_START ? output->size : OUTPUT_START);
-    add_text(answer, end, copy_output_end(output, end));
+    add_kept_output(answer, output);
+    add_kept_output(answer, error_output);
 }
 
 static const Fault no_fault = {.text = ""};
@@ -800,7 +810,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
 // Return false when the connection closed.
 static bool evaluate(int connection, Reader *reader) {
     Evaluation evaluation = {0};
-    output->size = 0;
+    output->size = error_output->size = 0;
     const char *refusal = take_evaluation(reader, &evaluation);
     bool is_connected = !reader->is_short;
     if (is_connected && refusal) {
@@ -968,7 +978,8 @@ static void start_copy(int connection, Text *name, const int *files) {
     instance_name = name;
     copy_count = 0;
     munmap(output, sizeof *output);
-    output = map_output();
+    munmap(error_output, sizeof *error_output);
+    map_outputs();
     clock_gettime(CLOCK_MONOTONIC, &start_time);
     hold_variables(NULL, 0);
     search_kept_region(&program);
@@ -1094,8 +1105,8 @@ _Noreturn void run_instance(const char *code_path) {
     read_entries(&program, STDIN_FILENO, header[1]);
     read_names(&program, STDIN_FILENO);
     prepare_calls(header[2]);
-    output = map_output();
-    set_output(keep_request_output, NULL);
+    map_outputs();
+    set_output(keep_request_output, keep_request_error_output, NULL);
     has_backup = header[3] != 0;
     control = (int)header[4];
     listener = (int)header[5];

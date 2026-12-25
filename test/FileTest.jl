@@ -150,12 +150,14 @@ end
     values = [("open", "path, 0, 0"), ("openread", "path"), ("close", "99"), ("pread", "99, bytes, 0"), ("pwrite", "99, bytes, 0"), ("pwrite", "99, path, 0"), ("ftruncate", "99, 0"),
               ("futimens", "99"), ("stat", "path, numbers"), ("lstat", "path, numbers"), ("fstat", "99, numbers"), ("getmode", "path"), ("getlinkmode", "path"), ("getsize", "path"),
               ("scandir", "path, bytes"), ("readlink", "path, bytes"), ("realpath", "path, bytes"), ("getcwd", "bytes"), ("mkdir", "path, 448"), ("rmdir", "path"),
-              ("unlink", "path"), ("rename", "path, path"), ("symlink", "path, path"), ("chmod", "path, 448"), ("mkdtemp", "path, bytes"), ("getrandom", "bytes"), ("tempdir", "bytes")]
+              ("unlink", "path"), ("rename", "path, path"), ("symlink", "path, path"), ("chmod", "path, 448"), ("mkdtemp", "path, bytes"), ("getrandom", "bytes"), ("tempdir", "bytes"),
+              ("poll", "99, 1"), ("write", "99, path, 0"), ("write", "99, bytes, 0"), ("print_error", "path"), ("getenv", "path, bytes"), ("setenv", "path, path"), ("unsetenv", "path"),
+              ("environ", "bytes"), ("getpid", ""), ("peekinput", "bytes"), ("skipinput", "0"), ("fflush", "")]
     text = join("""
         function call_$place(path::String)::String
             bytes = Vector{UInt8}(undef, 100)
             numbers = Vector{Int}(undef, 14)
-            return string(call_system(:$name, $arguments) != 1000000)
+            return string(call_system($(join([":$name"; filter(!isempty, [arguments])], ", "))) != 1000000)
         end
         function quiet_$place(path::String)::String
             return run_quietly(call_$place, path)
@@ -181,11 +183,16 @@ end
         end
         """
     program = compile_program(text; safety_level = 2)
-    # Here the compiler knows the function. The calls that change files have an effect outside, and the others change the memory of the run.
+    # Here the compiler knows the function. The calls that change files or reach the outside have an effect outside, and the others change the memory of the run. A wait does both.
     find_refused(word) = [slot in Set(first.(find_errors(ask_about(text * join("function keep_$place(path::String)::String\n declares($word)\n return call_$place(path)\nend\n"
                                                                              for place in eachindex(values)))))) for slot in ["keep_$place(String)" for place in eachindex(values)]]
     has_effect, changes_run = find_refused("no_outside_effect"), find_refused("reads_only")
-    @test count(has_effect) == 12 && changes_run == .!has_effect
+    names = first.(values)
+    @test unique(names[has_effect]) == ["open", "pwrite", "ftruncate", "futimens", "mkdir", "rmdir", "unlink", "rename", "symlink", "chmod", "mkdtemp", "poll", "write", "print_error", "getenv",
+                                        "setenv", "unsetenv", "environ", "getpid", "peekinput", "skipinput", "fflush"]
+    @test names[changes_run] == filter(!in(names[has_effect]), names)
+    # What other tasks change during a wait is not known, as for a `sleep`. So the compiler takes the declaration, and the run ends at the call.
+    changes_run[names .== "poll"] .= true
     for has_test_clock in (false, true)
         # No path of the calls exists.
         run_all(kind) = [result.text for result in run_calls(program, ["$(kind)_$place" => "/tmp/giulia-test/none/XXXXXX" for place in eachindex(values)]; has_test_clock)]

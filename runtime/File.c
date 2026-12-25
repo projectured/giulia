@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -151,7 +152,7 @@ int64_t (*call_test_files)(char **table, int64_t call, char *first, char *second
 // The names in the order of `enum SystemCall`, which starts with 1.
 static const char *const CALL_NAMES[] = {"open", "close", "pread", "pwrite", "pwrite", "ftruncate", "futimens", "stat", "lstat", "fstat", "scandir", "readlink", "realpath",
                                          "getcwd", "mkdir", "rmdir", "unlink", "rename", "symlink", "chmod", "mkdtemp", "getrandom", "tempdir", "getmode", "getlinkmode",
-                                         "getsize", "openread"};
+                                         "getsize", "openread", "poll", "write", "write", "print_error", "getenv", "setenv", "unsetenv", "environ", "getpid", "peekinput", "skipinput", "fflush"};
 
 const char *get_call_name(int64_t call) { return CALL_NAMES[call - 1]; }
 
@@ -191,33 +192,101 @@ int64_t answer_question(int64_t call, const char *path, Array *array) {
     return call == CALL_GETMODE || call == CALL_GETLINKMODE ? status.st_mode : describe_status(&status, array);
 }
 
+static bool is_outside_call(int64_t call) { return call >= CALL_POLL && call != CALL_PRINT_ERROR && call != CALL_FFLUSH; }
+
 static bool has_zero(const char *text) { return memchr(((const Text *)text)->bytes, 0, ((const Text *)text)->count); }
 
 int count_names(int64_t call) {
     switch (call) {
-        case CALL_RENAME: case CALL_SYMLINK: return 2;
+        case CALL_RENAME: case CALL_SYMLINK: case CALL_SETENV: return 2;
         case CALL_CLOSE: case CALL_PREAD: case CALL_PWRITE_TEXT: case CALL_PWRITE_BYTES: case CALL_FTRUNCATE: case CALL_FUTIMENS: case CALL_FSTAT: case CALL_GETCWD:
-        case CALL_GETRANDOM: case CALL_TEMPDIR: return 0;
+        case CALL_GETRANDOM: case CALL_TEMPDIR: case CALL_POLL: case CALL_WRITE_TEXT: case CALL_WRITE_BYTES: case CALL_PRINT_ERROR: case CALL_ENVIRON: case CALL_GETPID:
+        case CALL_PEEKINPUT: case CALL_SKIPINPUT: case CALL_FFLUSH: return 0;
         default: return 1;
     }
 }
 
-// `first` and `second` are the texts and the arrays of the call in their order, and `number` and `other` are its numbers.
+// Writes what an open file takes now, from a place of the bytes on. A pipe without room gives the error 11, and then a wait for the file helps.
+static int64_t write_part(int file, const char *bytes, int64_t count, int64_t place) {
+    if (place < 0 || place > count) return -EINVAL;
+    return give_result(write(file, bytes + place, count - place));
+}
+
+// The text goes to the process, as that of a print.
+static int64_t print_error(const Machine *machine, const Text *text) {
+    if (machine->take_error_output && text->count > 0) machine->take_error_output(text->bytes, text->count);
+    return 0;
+}
+
+static int64_t find_variable(const char *name, Array *array) {
+    const char *value = getenv(name);
+    return value ? give_bytes(array, value, strlen(value)) : -ENOENT;
+}
+
+// Each variable has a byte 0 after it.
+static int64_t list_variables(Array *array) {
+    int64_t size = 0;
+    for (char **variable = environ; variable && *variable; variable++) size += strlen(*variable) + 1;
+    if (size > array->count) return size;
+    char *target = array->elements;
+    for (char **variable = environ; variable && *variable; variable++) target = stpcpy(target, *variable) + 1;
+    array->count = size;
+    return size;
+}
+
+// What a read took from the standard input and no program used yet. A process has one standard input, so a program that names it by a constant needs no
+// value that holds these bytes.
+static struct {
+    char bytes[32768];
+    int64_t next, count;
+} input;
+
+// Gives as many of the next bytes as the array takes, 0 at the end of the input, or the error 11 when a read would wait.
+static int64_t peek_input(Array *array) {
+    if (input.next == input.count) {
+        int ready = poll(&(struct pollfd){.fd = STDIN_FILENO, .events = POLLIN}, 1, 0);
+        if (ready <= 0) return ready == 0 ? -EAGAIN : -errno;
+        int64_t count = read(STDIN_FILENO, input.bytes, sizeof input.bytes);
+        if (count < 0) return -errno;
+        input.next = 0;
+        input.count = count;
+    }
+    int64_t rest = input.count - input.next;
+    if (array->count > rest) array->count = rest;
+    memcpy(array->elements, input.bytes + input.next, array->count);
+    return array->count;
+}
+
+static int64_t skip_input(int64_t count) {
+    if (count < 0 || count > input.count - input.next) return -EINVAL;
+    input.next += count;
+    return count;
+}
+
+// `first` and `second` are the texts and the arrays of the call in their order, and `number` and `other` are its numbers. A wait gets the numbers of the types
+// of the tasks as `first`.
 int64_t call_system(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other) {
     const Machine *machine = (const Machine *)table[0];
     // A read is no effect outside of the program, but a use of the run, as a read of the clock. The word of a test is below 0. A test can change files, because the run
     // process holds what it does with them.
-    if (is_reading_call(call)) check_task_use(table, "call_system", true);
-    else if (machine->active_declaration > 0) check_outside_effect(table, "call_system");
+    if (is_reading_call(call) || call == CALL_POLL) check_task_use(table, "call_system", true);
+    if (is_outside_call(call) || (!is_reading_call(call) && machine->active_declaration > 0)) check_outside_effect(table, "call_system");
     int name_count = count_names(call);
     if ((name_count > 0 && has_zero(first)) || (name_count > 1 && has_zero(second))) return NAME_WITH_ZERO;
-    if (machine->tasks->test_time && call_test_files) return call_test_files(table, call, first, second, number, other);
+    if (call == CALL_PRINT_ERROR) return print_error(machine, (const Text *)first);
+    if (call == CALL_FFLUSH) {
+        finish_output(false);
+        return 0;
+    }
+    if (machine->tasks->test_time && call_test_files && !is_outside_call(call)) return call_test_files(table, call, first, second, number, other);
     const char *path = name_count > 0 ? ((const Text *)first)->bytes : NULL, *target = name_count > 1 ? ((const Text *)second)->bytes : NULL;
     if (is_question_call(call) && call != CALL_OPENREAD) return answer_question(call, path, (Array *)(path ? second : first));
     struct stat status;
     switch (call) {
         case CALL_OPEN: return give_result(open(path, (int)number | O_CLOEXEC, (mode_t)other));
-        case CALL_CLOSE: return give_result(close((int)number));
+        case CALL_CLOSE:
+            wake_file_tasks(machine->tasks, number, -EBADF);
+            return give_result(close((int)number));
         case CALL_PREAD: return read_file((int)number, (Array *)first, other);
         case CALL_PWRITE_TEXT: return write_file((int)number, ((const Text *)first)->bytes, ((const Text *)first)->count, other);
         case CALL_PWRITE_BYTES: return write_file((int)number, ((const Array *)first)->elements, ((const Array *)first)->count, other);
@@ -238,6 +307,16 @@ int64_t call_system(char **table, int64_t call, char *first, char *second, int64
             const char *place = find_temporary_place(&count);
             return give_bytes((Array *)first, place, count);
         }
+        case CALL_POLL: return wait_for_file(table, number, other, (const int64_t *)first);
+        case CALL_WRITE_TEXT: return write_part((int)number, ((const Text *)first)->bytes, ((const Text *)first)->count, other);
+        case CALL_WRITE_BYTES: return write_part((int)number, ((const Array *)first)->elements, ((const Array *)first)->count, other);
+        case CALL_GETENV: return find_variable(path, (Array *)second);
+        case CALL_SETENV: return give_result(setenv(path, target, 1));
+        case CALL_UNSETENV: return give_result(unsetenv(path));
+        case CALL_ENVIRON: return list_variables((Array *)first);
+        case CALL_GETPID: return getpid();
+        case CALL_PEEKINPUT: return peek_input((Array *)first);
+        case CALL_SKIPINPUT: return skip_input(number);
     }
     fail("a call of the system without a number");
 }
