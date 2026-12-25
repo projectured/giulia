@@ -1954,8 +1954,9 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
     type before the `[` follows the rules of Julia: `Track(Int32[1])` prints `Int32[1]`, and a list in an `AbstractVector{Int32}[…]` omits it. `AbstractArrayTest` compares 28 values, each one with its exact type and as an `Any`, with stock
     Julia. The answer to an agent (`Print.c`) still shows the struct, because it runs no code of the program.
   - *`end` in an index* is a call of `lastindex` for a value of the program and for each open value that a method of `lastindex` can take. `grid[end, 1]` calls `lastindex(grid, 1)`. The language keeps the last index of
-    an array, a text and a tuple itself, also when only the run knows the type. `lastindex` is a function of the library and no fixed name of the language, so a program without the library can write it. This is a decision
-    of the assistant, and `in` of a `for` is built in the same way.
+    an array, a text and a tuple itself, also when only the run knows the type. `lastindex` is a fixed name whose methods come only from a program or the library, as `in`, so a program without the library can write `Base.lastindex`.
+    The first form was a function of the library that the compiler found by its text. `giulia load` gives each function of the library a number in its name, such as `lastindex₇₁₀₂`, so `items[end]` of an own list
+    was refused there. The session "Giulia adversarial" found this, and `LibraryFunctionTest` tests it now. This is a decision of the assistant.
   - *The library group [list.gl](../../library/library/list.gl)* has `size`, `length`, `firstindex`, `lastindex`, `iterate`, `collect`, `copy`, `==`, `isequal` and `hash` for each list. `isempty`, `in`, `first`, `last`,
     `reverse`, `any`, `foreach`, `findfirst`, `argmax` and the second list of `append!` took a `Vector{T}`, and they take each list now. Each method has the form `items::A` with `A<:AbstractVector`, because
     `items::AbstractVector{T}` gives no exact code. A `hash` of an own list is the hash of the array with its elements, so two equal lists have one hash.

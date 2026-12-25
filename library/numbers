@@ -12,6 +12,11 @@ in(Any, Union{NamedTuple,Tuple}) uc5bh9iq42
 isequal(AbstractVector, AbstractVector) efs8mdgg36
 iterate(AbstractVector) grs801ptdd
 iterate(AbstractVector, Tuple) x6n1iwcbzr
+lastindex(AbstractVector) p08t80t8jg
+lastindex(AbstractVector, Int) asuawa73l3
+lastindex(NamedTuple) y43vynxqby
+lastindex(String) js255c1wve
+lastindex(Tuple) oggao95zgk
 length(7077) mpionje1v6
 length(AbstractVector) jlerajm9xa
 notify(69) eso602gt2p
@@ -669,12 +674,6 @@ write(String, Vector{UInt8}) bppop5584i
 7101 y8t80t8jgb
 7101(AbstractVector) rybxpx4a9p
 7101(String) qb1iobla86
-7102 wbnf0il6sb
-7102(AbstractVector) pgjfmy0xtl
-7102(AbstractVector, Int) g4ub392ekq
-7102(NamedTuple) ngu38v4c7n
-7102(String) xt62ruvt2n
-7102(Tuple) xzp607a6uq
 7103 nsnx48luuh
 7103(AbstractVector) vz1djcg4vi
 7103(String) fcx5aym7uu

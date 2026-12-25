@@ -729,7 +729,7 @@ function make_refused_slot!(program::Program, node::Node, target::Int)
     elseif node.kind == NODE_INDEX
         name = NAME_GETINDEX
     elseif node.kind == NODE_LAST_INDEX
-        name = get_number!(names, "lastindex")
+        name = NAME_LASTINDEX
     elseif node.kind == NODE_VALUE_CALL
         name = NAME_DECLARE
     elseif node.name >= NAME_LESS && node.name <= NAME_GREATER_EQUAL

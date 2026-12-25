@@ -6,12 +6,10 @@ end
 
 # A list has one dimension. Each dimension after it has the size 1.
 function size₇₁₀₀(items::A, dimension::Int)::Int where {A<:AbstractVector}
-    if dimension < 1
-        throw(ArgumentError("the number of a dimension is at least 1"))
-    elseif dimension > 1
+    if dimension > 1
         return 1
     end
-    return size(items)[1]
+    return size(items)[dimension]
 end
 
 function Base.length(items::A)::Int where {A<:AbstractVector}
@@ -27,25 +25,25 @@ function firstindex₇₁₀₁(text::String)::Int
 end
 
 # `end` in an index of a value of the program is a call of `lastindex`.
-function lastindex₇₁₀₂(items::A)::Int where {A<:AbstractVector}
+function Base.lastindex(items::A)::Int where {A<:AbstractVector}
     return length(items)
 end
 
 # `end` in one of two or more indexes.
-function lastindex₇₁₀₂(items::A, dimension::Int)::Int where {A<:AbstractVector}
+function Base.lastindex(items::A, dimension::Int)::Int where {A<:AbstractVector}
     return size(items, dimension)
 end
 
 # The first byte of the last character.
-function lastindex₇₁₀₂(text::String)::Int
+function Base.lastindex(text::String)::Int
     return thisind(text, ncodeunits(text))
 end
 
-function lastindex₇₁₀₂(parts::T)::Int where {T<:Tuple}
+function Base.lastindex(parts::T)::Int where {T<:Tuple}
     return length(parts)
 end
 
-function lastindex₇₁₀₂(parts::NamedTuple)::Int
+function Base.lastindex(parts::NamedTuple)::Int
     return length(parts)
 end
 

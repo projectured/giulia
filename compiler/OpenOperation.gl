@@ -173,7 +173,7 @@ function can_have_methods(program::Program, types::Vector{Int})
 end
 
 # Whether a method of the program can take the values of a call of a function of the language. The language gives `==(x)`, `isequal(x)`, `f ∘ g`,
-# `x |> f` and `item in items` no meaning, so there a method can take a value of each type.
+# `x |> f`, `item in items` and `lastindex(items)` no meaning, so there a method can take a value of each type.
 function can_select_method(program::Program, call::Int)
     types = get_selecting_types(program.names, call)
     return can_have_methods(program, types) || needs_program_method(find_function_name(program, call), length(types))
@@ -979,6 +979,8 @@ function find_usual_operation(name::Int)
         return OPERATION_PIPE
     elseif name == NAME_IN
         return OPERATION_IN
+    elseif name == NAME_LASTINDEX
+        return OPERATION_LAST_INDEX
     end
     return find_open_operation(name, 2)
 end

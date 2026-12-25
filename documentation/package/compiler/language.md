@@ -262,7 +262,7 @@ end
 function Base.getindex(shelf::Shelf, place::Int)::Label
     return shelf.labels[place]
 end
-function lastindex(shelf::Shelf)::Int
+function Base.lastindex(shelf::Shelf)::Int
     return length(shelf.labels)
 end
 function get_last_label(shelf::Shelf)
@@ -270,10 +270,10 @@ function get_last_label(shelf::Shelf)
 end
 ```
 
-- **`lastindex` is a function of the program,** and no function of the language, as the `in` of `item in items`. [The library](../library/library.md#the-functions-for-each-list) has it for a list, a text and a tuple.
+- **The language gives `lastindex` no methods,** as the `in` of `item in items`. The name in a definition is `Base.lastindex`, and a method can take each type. [The library](../library/library.md#the-functions-for-each-list) has it for a list, a text and a tuple.
 - **The object runs one time:** `make_shelf()[end]` calls `make_shelf` once.
 - **The compiler has the last index of an array, of a text and of a tuple itself.** When only the run knows the type of the object, `end` calls `lastindex` if the program has a method that can take the object. Without one, the run process
-  finds the last index.
+  finds the last index. So an own method of `Base.lastindex` for an array, a text or a tuple changes `lastindex(items)`, and not `items[end]`. In Julia, it changes both.
 
 ### A type as a value
 
@@ -723,6 +723,7 @@ end
 | a comparison with one value | `==`, `!=`, `<`, `<=`, `>`, `>=`, `isequal` with one argument, for a call such as `==(x)` |
 | a sign without a meaning | `∘`, `\|>` and `in` with two arguments |
 | a key | `isequal(a, b)`, and `hash(value, seed::UInt64)`, which `hash(value)` calls ([below](#a-key-isequal-and-hash)) |
+| the last index | `lastindex(items)` and `lastindex(items, dimension)`, which `items[end]` and `items[end, 1]` call ([more](#the-last-index-of-a-value-of-the-program)) |
 | a loop | `iterate(items)` and `iterate(items, state)`, which `for item in items` calls ([below](#a-loop-over-a-value-of-the-program-iterate)) |
 | a function | `length`, `push!`, `pop!`, `popfirst!`, `copy`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write` |
 | a change of a type | the name of a type of numbers, `Bool`, `Char`, `Symbol`, `String` |
@@ -734,7 +735,7 @@ end
   type reaches the method of the program: `length([1, 2])` has the same meaning in each program. `push!`, `pop!`, `setindex!`, `isless` and the operators for numbers need a type of the program.
 - **`Function` is such a type too,** because each function that is a value comes from a program. The language has only `==` and `!=` for functions.
 - **A comparison with one value** can take each type ([the functions that compare](#a-comparison-with-one-value-and-the-opposite-of-a-function)), and so can `∘`, `|>` and `in`
-  ([the signs without a meaning](#the-signs-without-a-meaning)).
+  ([the signs without a meaning](#the-signs-without-a-meaning)), and `lastindex`.
 - **A `write` with a `String` first** can take each type behind it, because the language writes only into an `IO`. The `String` is the path of a file, and the library has the methods for a
   text and for bytes.
 - **The name has `Base.`** in a definition and not in a call. The printer writes an operator as `Base.:(==)`. The reader also takes `Base.:+`, as Julia does.
@@ -2163,7 +2164,7 @@ Each of them has a plan:
 - A text and a character have no `\0`, `\e`, `\a`, `\b`, `\f`, `\v`, no number with the base 8, such as `\101`, and no `\` before the end of a line. A text can not hold the character 0. A character has at most one byte by its
   number, so `'\xc3\xa9'` is refused. Julia reads all of them.
 - The count of `Vector{T}(undef, count)` can be so large that the array has no room. The run then ends at its memory limit, where Julia throws an `OutOfMemoryError`.
-- `end` with two or more indexes, which only an own method of `Base.getindex` or `Base.setindex!` takes, needs a method of `lastindex` for the object, or an array whose type the compiler knows. In `items[own, end]`, it is 1, because an array has one
+- `end` with two or more indexes, which only an own method of `Base.getindex` or `Base.setindex!` takes, needs a method of `Base.lastindex` for the object, or an array whose type the compiler knows. In `items[own, end]`, it is 1, because an array has one
   element in each dimension after the first, as in Julia. In `items[end, own]`, it is the count of the elements.
 - `end` in an index in a closure in the same index is not in the language. `first:last` is only in a `for`, so `values[2:end]` is not in the language.
 - A text has no `length`, and a character is no value of a call of C and of `reinterpret`.

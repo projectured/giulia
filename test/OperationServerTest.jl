@@ -348,6 +348,46 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an edit of `lastindex` runs the tests with an `end` in an index of its values" begin
+        program = """
+            struct Steps <: AbstractVector{Int}
+                last::Int
+            end
+            function Base.getindex(steps::Steps, place::Int)
+                return place * 10
+            end
+            function Base.lastindex(steps::Steps)
+                return steps.last
+            end
+            function open_value(value)::Any
+                return value
+            end
+            function test_known()
+                return Steps(3)[end] == 30
+            end
+            function test_before()
+                return Steps(3)[end - 1] == 20
+            end
+            function test_open()
+                return open_value(Steps(3))[end] == 30
+            end
+            function test_array()
+                return [1, 2, 3][end] == 3
+            end
+            """
+        with_both_servers() do ask
+            set(input) = ask("set"; input)
+            find_failed(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"outcome\": \"\w+\"", answer))
+            @test contains(set(program), "\"passed\": 4")
+            answer = set("function Base.lastindex(steps::Steps)\n    return steps.last + 1\nend")
+            @test find_failed(answer) == Set(["known", "before", "open"]) && last(find_edit_counts(answer)) == 3
+            for test in ("test_known", "test_before")
+                @test contains(ask("uses", "lastindex(Steps)"), test)
+            end
+            @test contains(ask("delete", "lastindex(Steps)"), "an `end` in an index needs an array, a text or a value with a method of `Base.lastindex`, Steps gives Steps")
+        end
+    end
+
     @testset "an edit of a method of `∘` or `|>` runs only the tests that call it" begin
         make_compose(body, type = "") = "function Base.:∘(first$type, second$type)\n    return $body\nend\n"
         make_pipe(body, type = "") = "function Base.:|>(value$type, f)\n    return $body\nend\n"

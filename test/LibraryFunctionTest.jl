@@ -12,6 +12,29 @@ function test_own_max()
     return max(1, 2) == 1002
 end
 """
+"An own list, whose last index, length and loop come from the library."
+const OWN_LIST = """
+struct Steps <: AbstractVector{Int}
+    count::Int
+end
+
+function size(steps::Steps)
+    return (steps.count,)
+end
+
+function Base.getindex(steps::Steps, place::Int)::Int
+    return 2 * place
+end
+
+function test_own_list()
+    steps = Steps(4)
+    text = ""
+    for step in steps
+        text = string(text, step, " ")
+    end
+    return steps[end] == 8 && steps[end - 1] == 6 && lastindex(steps) == 4 && [1, 2, 3][end] == 3 && text == "2 4 6 8 "
+end
+"""
 "An edit that calls the function `max` of the program, that of the library, and other functions of the library."
 make_mixed_test(own, other) = """
 function test_mixed()
@@ -243,6 +266,8 @@ const KEEPER_SOURCE = """
                     own = match(r"return (max[₀-₉]+)", ask("show", "main", "test_own_max"))[1]
                     other = only(setdiff(names, [own]))
                     @test contains(ask("set", "main"; input = make_mixed_test(own, other)), "\"tests\": {\"passed\": 3, \"problems\": [], \"blocked\": []")
+                    # `items[end]` of an own list calls `Base.lastindex`, which the library has.
+                    @test contains(ask("set", "main"; input = OWN_LIST), "\"tests\": {\"passed\": 4, \"problems\": [], \"blocked\": []")
                 end
             end
         end
