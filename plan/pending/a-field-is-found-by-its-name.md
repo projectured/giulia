@@ -1122,6 +1122,8 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
     `is_abstract` repairs it, and `OwnPropertyTest.jl` has the program.
   - **The random programs have no struct with type parameters,** so they did not find this fault. The proof after the land needs them.
   - **The checks before the land, on 2026-12-25:** 46 near files with 8,368 checks, 300 random programs and 400 random edits without a difference, and a seed that stays equal in the second clone.
+  - **An executable needs a rule for the own properties.** The branch `dictionaries` lets `giulia build` leave out each method that no value of the program can reach. After the merge, a file with an open use of an own property ended with
+    signal 11, because the block `properties …` was not in it. `read_property_call!` in [ExecutableSlots.gl](../../server/ExecutableSlots.gl) keeps this block, and the code of an own method when the program can make a value of its struct.
   - **The exact measures against the fourth shared entry,** which has the known structs: for the fixed source of 2bb1785, the compiler needs less than 0.1 % more instructions. The seed is 1.0 % larger, and the first build of the compiler needs
     1.4 % more. Two rows of instructions are more than 2 % worse:
     - **A new name of a field with 1,000 open uses: 3.6 % more.** The search for the uses now looks for the structs whose own method hands the name on.

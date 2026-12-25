@@ -66,6 +66,7 @@ rule adds a slot or a type:
 1. The start function is in the first list. `Vector{String}` is in the second list when the function takes the arguments.
 2. A slot that the code of a method calls comes into the first list, and a type that this code names comes into the second list. The code that makes a value in an open place names its type.
 3. A method that an open call can select comes into the first list when the second list has a type for each open place that the method takes. The code of the open call names the types of all its methods, only to compare them, so these names add no type.
+   The own `getproperty` or `setproperty!` of a struct, which `item.size` with an open `item` can select, has the same rule: it is in the file when the program can make a value of this struct.
 4. The types that stand in a made type are made types too: the fields of a struct, the elements of an array, the parts of a tuple, and the types in braces, also in the braces of the type above it.
 
 | A value that the code of a method does not name | The rule |
