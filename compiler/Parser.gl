@@ -19,6 +19,9 @@ const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with on
 const SYMBOL_FORM = "a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)`"
 const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in first:step:last`, as `for name in values`, as `for (name, other) in values`, or with `while`"
 const REST_FORM = "write a list in a tuple with a `,`, as in `(steps..., step)` or `(steps...,)`"
+# Julia reads `a == b...` as `a == (b...)`.
+const LIST_RANK_FORM = "write the value before `...` in parentheses, as `(a == b)...`; without them, Julia puts the elements of `b` behind the operator"
+const OPERATOR_LIST_FORM = "the call of an operator with a list, such as `+(numbers...)`, is not in the language; write `reduce(+, numbers)`"
 const NAMED_TUPLE_FORM = "each part of a tuple with names has a name, as in `(width = 3, height = 4)`, or is a variable, as in `(; width, height)`"
 const NAMES_FROM_VALUE_FORM = "`...` and `=>` in a tuple with names are not in the language yet; write each part, as in `(width = 3, height = 4)`"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
@@ -416,7 +419,8 @@ function make_local_function(node::Node)::Node
         result_type = target.children[2]
         target = target.children[1]
     end
-    if target.kind != NODE_CALL || target.name >= FIRST_SIGN && target.name <= LAST_SIGN || has_module_name(target.name)
+    is_call = target.kind == NODE_CALL || target.kind == NODE_LIST_CALL && target.name != 0
+    if !is_call || target.name >= FIRST_SIGN && target.name <= LAST_SIGN || has_module_name(target.name)
         return node
     end
     arguments = Node(NODE_LIST, 0, target.children, target.first, target.last, target.line, 0, 0, 0)
@@ -757,7 +761,7 @@ function parse_for!(parser::Parser)::Node
     return finish_other(parser, start, LOOP_FORM)
 end
 
-# A part of a tuple, with the `...` that can stand behind it.
+# A part of a tuple or an argument, with the `...` that can stand behind it.
 function finish_part!(parser::Parser, start::Token, part::Node)::Node
     if !is_sign(get_token(parser), NAME_DOTS)
         return part
@@ -810,6 +814,8 @@ function parse_expression!(parser::Parser, has_list::Bool)::Node
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     elseif token.name != NAME_ASSIGN
         return finish_other(parser, start, "write the whole assignment, as `x = x + 1`")
+    elseif is_sign(get_token(parser), NAME_DOTS)
+        return finish_other(parser, start, LIST_RANK_FORM)
     end
     return finish_node(parser, start, NODE_ASSIGNMENT, 0, [left, value])
 end
@@ -856,6 +862,8 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
             left = finish_other(parser, start, IF_GIVES_NO_VALUE)
         elseif token.kind == TOKEN_DOTTED_SIGN || token.name == NAME_SUPERTYPE_SIGN || rank == RANK_ARROW
             left = finish_other(parser, start, NOT_IN_LANGUAGE)
+        elseif rank < RANK_RANGE && is_sign(get_token(parser), NAME_DOTS)
+            left = finish_other(parser, start, LIST_RANK_FORM)
         elseif rank == RANK_COMPARISON && is_comparison
             left = finish_other(parser, start, "compare two values at a time")
         elseif token.name == NAME_COLON && is_range
@@ -908,7 +916,9 @@ function parse_prefix!(parser::Parser)::Node
         # `+(a, b)` is a call, and `-(a)` is the operator before a value in parentheses.
         place = parser.place
         arguments = parse_arguments!(parser)
-        if length(arguments) != 1 || arguments[1].kind == NODE_OTHER || arguments[1].kind == NODE_KEYWORD || has_last_comma(parser) || !is_prefix_operator(start.name)
+        if has_kind(arguments, NODE_SPLAT)
+            return parse_value_rest!(parser, start, finish_other(parser, start, OPERATOR_LIST_FORM))
+        elseif length(arguments) != 1 || arguments[1].kind == NODE_OTHER || arguments[1].kind == NODE_KEYWORD || has_last_comma(parser) || !is_prefix_operator(start.name)
             return parse_value_rest!(parser, start, finish_node(parser, start, NODE_CALL, start.name, arguments))
         end
         if !parser.has_fault
@@ -979,7 +989,7 @@ function parse_typed!(parser::Parser)::Node
     if is_sign(get_token(parser), NAME_WHERE) && !parser.is_in_limit
         parse_where!(parser)
         # Behind the arguments of a function that does not start with `function`, or behind a type.
-        if node.kind == NODE_CALL || node.kind == NODE_LIST || node.kind == NODE_TYPED_VALUE && node.children[1].kind == NODE_CALL
+        if node.kind == NODE_CALL || node.kind == NODE_LIST_CALL || node.kind == NODE_LIST || node.kind == NODE_TYPED_VALUE && node.children[1].kind == NODE_CALL
             node = finish_other(parser, start, WHERE_OF_METHOD)
         else
             node = finish_other(parser, start, WHERE_OF_TYPE)
@@ -1069,6 +1079,9 @@ function parse_arrow!(parser::Parser, start::Token, arguments::Node)::Node
     take_token!(parser)
     skip_new_lines!(parser)
     block = make_value_block(parse_expression!(parser, false))
+    if is_sign(get_token(parser), NAME_DOTS)
+        return finish_other(parser, start, LIST_RANK_FORM)
+    end
     return finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), block])
 end
 
@@ -1081,11 +1094,7 @@ function parse_do!(parser::Parser)::Node
     while has_next
         first = get_token(parser)
         argument = parse_operation!(parser, RANK_RANGE)
-        if is_sign(get_token(parser), NAME_DOTS)
-            take_token!(parser)
-            argument = finish_other(parser, first, NOT_IN_LANGUAGE)
-        end
-        push!(arguments, argument)
+        push!(arguments, finish_part!(parser, first, argument))
         has_next = is_sign(get_token(parser), NAME_COMMA)
         if has_next
             take_token!(parser)
@@ -1174,6 +1183,9 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     elseif takes_field_name(name) && length(values) >= 2 && values[2].kind == NODE_SYMBOL
         values[2].kind = NODE_FIELD_NAME
+    end
+    if has_kind(arguments, NODE_SPLAT)
+        kind = NODE_LIST_CALL
     end
     return finish_node(parser, start, kind, name, values)
 end
@@ -1416,9 +1428,11 @@ function parse_arguments!(parser::Parser)::Vector{Node}
             start = get_token(parser)
         end
         argument = parse_expression!(parser, false)
-        if is_sign(get_token(parser), NAME_DOTS)
+        if is_sign(get_token(parser), NAME_DOTS) && has_keywords
             take_token!(parser)
             argument = finish_other(parser, start, NOT_IN_LANGUAGE)
+        elseif is_sign(get_token(parser), NAME_DOTS)
+            argument = finish_part!(parser, start, argument)
         elseif is_keyword(get_token(parser), NAME_FOR)
             return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets)
         elseif has_keywords

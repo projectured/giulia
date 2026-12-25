@@ -299,6 +299,57 @@ const NAMED_TUPLE_PROGRAM = """
     end
     """
 
+# Each form of an argument that takes each other value of a call, and of a call with the elements of a list.
+const LIST_CALL_PROGRAM = """
+    struct Row
+        cells::Vector{Int}
+    end
+
+    function Row(cells::Int...)
+        return new(collect_cells(cells...))
+    end
+
+    struct Box{T}
+        value::T
+    end
+
+    function collect_cells(cells...)
+        return Int[]
+    end
+
+    function count_cells(title::String, ::Vector{Int}, cells::Union{Nothing,Int}...; limit::Int = 3,
+                         name = title)::Int
+        return length(cells) + limit
+    end
+
+    function join_cells(first::T, second::T = first, rest::T...) where {T}
+        return (first, second, rest...)
+    end
+
+    function (row::Row)(values::Tuple{Vararg{Int}}...)
+        return length(values)
+    end
+
+    function skip_cells(::Int...)
+    end
+
+    function count_all(title::String, items::Vector{Int}, pair, row::Row, callback)
+        skip_cells(items...)
+        collect_cells(items...)
+        callback(pair...)
+        count = count_cells(title, items, pair..., 3, (1, 2)...; limit = items[1])
+        total = count_cells(title, items, (items..., 2)[2]...; limit = 4)
+        box = Box{Int}(pair...)
+        made = [Row(items...), Row(row.cells..., count)]
+        texts = join_cells([1, 2]..., pair[1]...)
+        pick = value -> collect_cells(value, items...)
+        row.cells(items...)
+        callback(pair..., collect_cells(items...)...)
+        return row(pair...) + count_cells(title, items, items..., (1, pair...)...) +
+               collect_cells(x -> x, items...)
+    end
+    """
+
 # The server finds the library by its name, so a program names one that each machine has.
 const C_PROGRAM = """
     const LIBC = "libc.so.6"

@@ -677,6 +677,9 @@ function check_function_once!(checker::FunctionChecker)
     # value has a check of its own.
     for argument in tree.children[1].children
         typed = get_argument(argument)
+        if is_repeated_part(program.names, typed.children[1].name)
+            add_check_error!(checker, argument, "an argument with `...` is not in the language yet")
+        end
         type = find_type!(checker, typed.children[1].name, argument)
         if length(typed.children) == 2 && !runs_exact_code(checker)
             user = "the argument "
@@ -1306,6 +1309,8 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
         keep_call_type!(statement, find_invoke_type!(checker, statement))
     elseif statement.kind == NODE_VALUE_CALL
         keep_call_type!(statement, find_value_call_type!(checker, statement))
+    elseif statement.kind == NODE_LIST_CALL
+        keep_call_type!(statement, find_list_call_type!(checker, statement))
     elseif statement.kind == NODE_CLOSURE
         # A local function is a variable that gets the closure.
         type = find_value_type!(checker, statement)
@@ -2458,6 +2463,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = find_closure_type!(checker, node)
     elseif node.kind == NODE_VALUE_CALL
         type = find_value_call_type!(checker, node)
+    elseif node.kind == NODE_LIST_CALL
+        type = find_list_call_type!(checker, node)
     elseif node.kind == NODE_TYPED_VALUE
         type = find_typed_value_type!(checker, node)
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN

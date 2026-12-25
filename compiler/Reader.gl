@@ -845,16 +845,25 @@ end
 
 const DEFAULT_FORM = "write the arguments with a default value after the others"
 
+const REPEATED_ARGUMENT_FORM = "an argument with `...` takes each other value of a call, so write it as the last one, before the `;` of the keywords"
+
 # A name without a type is one with the type `Any`. An argument can be without a name. An argument of a function can have a default value, and
-# the arguments after the `;` are keywords.
+# the arguments after the `;` are keywords. The type of the argument `cells::Cell...` is `Vararg{Cell}`.
 function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
     has_default = false
     for index in 1:length(nodes)
         node = nodes[index]
-        if role == "argument"
+        is_repeated = role == "argument" && node.kind == NODE_SPLAT
+        if is_repeated
+            node = node.children[1]
+            is_last = index == length(nodes) || nodes[index + 1].kind == NODE_KEYWORD
+            if !is_last
+                add_code_error!(reading, node, REPEATED_ARGUMENT_FORM)
+            end
+        elseif role == "argument"
             node = read_argument(node)
-            nodes[index] = node
         end
+        nodes[index] = node
         if node.kind == NODE_NAME
             node = make_any_name(node)
             nodes[index] = node
@@ -862,7 +871,7 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
         typed = get_argument(node)
         if typed.kind == NODE_TYPED_NAME && typed.name == 0 && role == "argument" && node.kind != NODE_KEYWORD && length(typed.children) != 2
             check_type!(reading, typed.children[1])
-            if has_default
+            if has_default && !is_repeated
                 add_code_error!(reading, node, DEFAULT_FORM)
             end
         elseif typed.kind != NODE_TYPED_NAME || typed.name == 0
@@ -883,9 +892,13 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
             check_type!(reading, typed.children[1])
             if node.kind != NODE_KEYWORD && length(typed.children) == 2
                 has_default = true
-            elseif node.kind != NODE_KEYWORD && has_default
+            elseif node.kind != NODE_KEYWORD && has_default && !is_repeated
                 add_code_error!(reading, node, DEFAULT_FORM)
             end
+        end
+        if is_repeated
+            repeated = nodes[index].children[1]
+            repeated.name = make_repeated_part(reading.names, repeated.name)
         end
     end
 end
@@ -917,12 +930,14 @@ end
 # Check a type. One in braces becomes one name, which is the same for each way to write it.
 function check_type!(reading::Reading, node::Node)
     node.name = get_c_meaning(node.name)
-    if node.kind == NODE_NAME && can_be_type_name(node.name)
+    if node.kind == NODE_NAME && can_be_type_name(node.name) && !is_repeated_form(reading.names, node)
         check_name!(reading, node.name, node.line)
         return
     end
     type = 0
-    if node.kind == NODE_PARAMETERS
+    if is_repeated_form(reading.names, node)
+        add_code_error!(reading, node, REPEATED_PART_FORM)
+    elseif node.kind == NODE_PARAMETERS
         type = read_braces_type!(reading, node)
     else
         add_code_error!(reading, node, get_form_message(reading, node, TYPES_ARE))
@@ -953,7 +968,7 @@ function get_form_message(reading::Reading, node::Node, message::String)
 end
 
 const COUNT_FORM = "write the number of the parts as a number from 0 to 100, as in `NTuple{4,Int}`, or write `Tuple{Vararg{Int}}` for each number of parts"
-const REPEATED_PART_FORM = "a part that repeats is the last one in the braces of a `Tuple`, as in `Tuple{String,Vararg{Int}}`"
+const REPEATED_PART_FORM = "a part that repeats is the last one in the braces of a `Tuple`, as in `Tuple{String,Vararg{Int}}`; write an argument as `cells::Int...`"
 
 # The name of a tuple type: `Tuple{Int,String}`, and `NTuple{4,Int}`, which is `Tuple{Int,Int,Int,Int}`.
 function read_tuple_type!(reading::Reading, node::Node)
@@ -1361,6 +1376,8 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         check_local_function!(reader, node, assigned)
     elseif node.kind == NODE_VALUE_CALL
         check_value_call!(reader, node, assigned)
+    elseif node.kind == NODE_LIST_CALL
+        check_list_call!(reader, node, assigned)
     elseif node.kind == NODE_C_CALL
         check_expression!(reader, node, assigned)
     elseif node.kind == NODE_CALL && !is_value_operator(get_sign_function(node.name))
@@ -1606,6 +1623,8 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool})
         typed = get_argument(argument)
         if argument.kind == NODE_KEYWORD || length(typed.children) == 2
             add_code_error!(reading, argument, "an argument of a closure has no default value and is no keyword")
+        elseif is_repeated_part(reading.names, typed.children[1].name)
+            add_code_error!(reading, argument, "a function without a name and a function in a function have no argument with `...` yet; write a function of its own")
         end
         if typed.name != 0
             check_variable_name!(reading, typed.name, typed.line)
@@ -1721,6 +1740,8 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         end
     elseif node.kind == NODE_VALUE_CALL
         check_value_call!(reader, node, assigned)
+    elseif node.kind == NODE_LIST_CALL
+        check_list_call!(reader, node, assigned)
     elseif node.kind == NODE_CLOSURE && node.name != 0
         add_code_error!(reader.reading, node, "a function with a name is a statement; write it in lines of its own, or write it without its name")
     elseif node.kind == NODE_CLOSURE
@@ -1879,6 +1900,41 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
         add_code_error!(reader.reading, node, OPERATORS_ARE)
     else
         check_called_name!(reader, node, name)
+    end
+end
+
+# A call with the elements of a list. The count of its values can be known only in the run, so nothing here counts them. As in `check_call!`, the call of a variable gets the
+# variable as its first value.
+function check_list_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    names = reader.reading.names
+    if node.name == 0 && node.children[1].kind == NODE_PARAMETERS
+        type = node.children[1]
+        check_made_type!(reader, type)
+        node.name = type.name
+        node.children = copy_nodes(node.children, 2, length(node.children))
+    elseif node.name != 0 && (find_variable(reader, node.name) != 0 || has_number(reader.reading.type_parameters, node.name))
+        last = node.first + ncodeunits(get_text(names, node.name)) - 1
+        called = Node(NODE_NAME, node.name, Node[], node.first, last, node.line, 0, 0, 0)
+        node.name = 0
+        node.children = join_nodes([called], node.children)
+    end
+    read_call_keywords!(reader.reading, node)
+    for child in node.children
+        if child.kind != NODE_KEYWORD
+            check_expression!(reader, get_argument(child), assigned)
+        elseif child.name != 0 && node.name == 0
+            add_code_error!(reader.reading, child, "a call of a value takes no keyword")
+        elseif child.name != 0
+            check_expression!(reader, child.children[1], assigned)
+        end
+    end
+    if node.name != 0
+        node.name = get_c_meaning(node.name)
+        check_used_name!(reader.reading, node.name, node.line)
+        check_condition_name!(reader.reading, node.name, node.line)
+        if is_language_name(node.name) || is_vector_type(names, node.name) || is_address_type(names, node.name)
+            add_code_error!(reader.reading, node, combine_texts(["the call of `", get_text(names, node.name), "` with a list is not in the language yet; give it each value"]))
+        end
     end
 end
 

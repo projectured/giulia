@@ -896,7 +896,10 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         end
         print_name!(printer, NAME_INVOKE)
         print_call_values!(printer, parts, 1, rest)
-    elseif node.kind == NODE_VALUE_CALL
+    elseif node.kind == NODE_LIST_CALL && node.name != 0
+        print_name!(printer, node.name)
+        print_call_values!(printer, node.children, 1, rest)
+    elseif node.kind == NODE_VALUE_CALL || node.kind == NODE_LIST_CALL
         print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), measure_list_start!(printer, node.children, 2, rest))
         print_call_values!(printer, node.children, 2, rest)
     elseif node.kind == NODE_CLOSURE
@@ -919,7 +922,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     end
 end
 
-# A name with the type `Any` is without a type.
+# A name with the type `Any` is without a type. An argument that takes each other value of a call has the type `Vararg{Cell}`, and its text is `cells::Cell...`.
 function print_typed_name!(printer::Printer, node::Node)
     type = node.children[1]
     has_names = has_part_names(node)
@@ -928,9 +931,17 @@ function print_typed_name!(printer::Printer, node::Node)
     elseif node.name != 0
         print_name!(printer, node.name)
     end
-    if node.name == 0 && !has_names || type.name != NAME_ANY
+    name = type.name
+    is_repeated = is_repeated_part(printer.names, name)
+    if is_repeated
+        name = get_type_arguments(printer.names, name)[1]
+    end
+    if node.name == 0 && !has_names || name != NAME_ANY
         print!(printer, "::")
-        print_name!(printer, type.name)
+        print_name!(printer, name)
+    end
+    if is_repeated
+        print!(printer, "...")
     end
 end
 
@@ -1349,7 +1360,7 @@ end
 
 # Whether the text of a value starts with the sign of a comparison, as `==(x)` and `==(x).f`. Directly behind another sign, the two would be one sign.
 function starts_with_comparison(node::Node)::Bool
-    if node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_VALUE_CALL || node.kind == NODE_TYPED_VALUE
+    if node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_VALUE_CALL || node.kind == NODE_LIST_CALL && node.name == 0 || node.kind == NODE_TYPED_VALUE
         return starts_with_comparison(node.children[1])
     end
     return is_test_call(node)
@@ -1369,7 +1380,7 @@ end
 # Whether a field, an index, a call or a type can follow a value without parentheses.
 function can_have_suffix(node::Node)
     return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
-           node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE ||
+           node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_LIST_CALL ||
            node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && !takes_rest(node) && node.name != NAME_NOT
 end
 

@@ -1,0 +1,6 @@
+# A call with the elements of a list, such as `count_cells(title, row...)`.
+
+function find_list_call_type!(checker::FunctionChecker, node::Node)
+    add_check_error!(checker, node, "a call with the elements of a list is not in the language yet")
+    return 0
+end

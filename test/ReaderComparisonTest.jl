@@ -6,7 +6,7 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     definitions = read_compiler_definitions()
     @test length(definitions) > 400
     @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
-    @testset "each form of $name" for (name, program) in ("a closure" => CLOSURE_PROGRAM, "a tuple" => TUPLE_PROGRAM, "a tuple with names" => NAMED_TUPLE_PROGRAM, "a type parameter" => TYPE_PARAMETER_PROGRAM, "a task" => TASK_PROGRAM,
+    @testset "each form of $name" for (name, program) in ("a closure" => CLOSURE_PROGRAM, "a tuple" => TUPLE_PROGRAM, "a tuple with names" => NAMED_TUPLE_PROGRAM, "a call with a list" => LIST_CALL_PROGRAM, "a type parameter" => TYPE_PARAMETER_PROGRAM, "a task" => TASK_PROGRAM,
                                                           "the condition of a struct" => MAINTAINED_PROGRAM)
         definitions = split_definitions(program)
         @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
@@ -50,6 +50,17 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     compare_statements(statements) = compare_readers("function f(x, a, b)\n $statement\n return x\nend" for statement in statements)
     @test compare_statements(same_line) == (; accepted = length(same_line), rejected = 0, stricter = 0, different = 0)
     @test compare_statements(later_line) == (; accepted = 0, rejected = length(later_line), stricter = 0, different = 0)
+    # A `...` stands behind a value of a call and behind the last argument of a definition.
+    lists = ["f(@)", "f(a, @)", "f(@, a)", "f(@, b...)", "f(@,)", "f(\n@\n)", "f(@; b)", "f(@; b = 1)", "f(@, b = 1)", "f(b = 1, @)", "f(; @)", "f(b; @)", "x.f(@)", "f(a)(@)", "Box{Int}(@)", "(@)", "(@,)",
+             "[@]", "x = @", "f(@) do y\n y\nend", "f(x -> @)", "f(b = @)", "f(@ + 1)", "f((@))", "f(@) + 1", "f(a[@])", "f(g(@)...)", "+(@)", "-(@)", "!(@)", "==(@)", "f(@ ...)", "f(@...)"]
+    values = ["a...", "a.b...", "a[1]...", "g(a)...", "[a, b]...", "(a, b)...", "a ...", "a\n...", "(a + b)...", "a + b...", "a ? b : x...", "a == b...", "a && b...", "a::Int...", "-a...", "1:2...", "\"a\"...", "1...", "a => b..."]
+    @test compare_statements([replace(list, "@" => value) for list in lists for value in values]).different == 0
+    @test compare_statements([replace(list, "@" => value) for list in lists[1:7] for value in values[1:12]]).accepted == 70
+    heads = ["(@)", "(a, @)", "(@, a)", "(a = 1, @)", "(@; a = 1)", "(; @)", "(a; @)", "(@,)", "(a, @, b...)", "(@, a::Int = 1)"]
+    names = ["b...", "b::Int...", "::Int...", "b::Vector{Int}...", "b... = 1", "b...::Int", "(b, c)...", "b::T... where T", "1...", "b.c...", "b ...", "b::Vararg{Int}"]
+    definitions = ["function f$(replace(head, "@" => name))\n return 1\nend" for head in heads for name in names]
+    @test compare_readers(definitions).different == 0
+    @test compare_readers(definitions).accepted > 20
     # An operator alone is a value.
     places = ["x = @", "x = @ # c", "x = f(@, a)", "x = f(a, @)", "x = f(a; b = @)", "x = [@, a]", "x = (@, a)", "x = (@)", "x = (@)(a, b)", "x = y -> @", "return @", "@", "a < b && return @"]
     statements = [replace(place, "@" => operator) for place in places for operator in JuliaReader.VALUE_OPERATORS]

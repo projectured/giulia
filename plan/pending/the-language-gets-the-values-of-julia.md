@@ -1259,9 +1259,42 @@ calls. With `cells::T...` and `where {T}`, it also has an exact code for each `T
 - **`function draw(text; options...)`** gets the keywords without an own name as one named tuple. In Julia, `typeof(options)` is `Base.Pairs`, and here it is a named tuple. This is a limit.
 
 - [ ] **Part 5:** a variable number of arguments, and a call with a list. *Done when* each rule has a test that compares with stock Julia, and 10,000 calls with lists of different types leave the memory of the process
-  as it was after 100 calls. *Needs* part 6.2 of step 2.
+  as it was after 100 calls. *Needs* part 6.2a of step 2. On 2026-12-25 the owner said "Yes to both" to the proposal to do parts 5 and 6 before part 6.2b ([how part 5 is built](#how-part-5-is-built)).
 - [ ] **Part 6:** keywords from a value. *Done when* each rule has a test that compares with stock Julia, and a new keyword compiles no caller. *Needs* part 6.3 of step 2, and step 3 of
   [the operations](an-operation-is-a-call-of-a-function.md#7-a-call-with-keywords).
+
+#### How part 5 is built
+
+Written on 2026-12-25, before the code. These points are proposals of the assistant, inside the approved design above. The decision has the number 233.
+
+**What the editor needs.** The parser of Julia finds 92 definitions with `x...` in the source of the editor, 23 of them with keywords and none of them a closure, and 541 calls with a list without those of `=>` and `Expr`, which stand in macros. Nearly all of these
+calls go to a method or to a constructor of the program. Fewer than 30 go to a function of the language or to a value.
+
+- **The text.** `cells::Cell...` is the argument `cells` with the type `Vararg{Cell}`, as Julia lowers it, and `cells...` has the type `Vararg{Any}`. The printer writes the form with `...`. A call with a list is a node of its own,
+  so no rule for a call with values sees a list.
+- **The slot of the method** is `count_cells(String, Vararg{Cell})`, and its code is the body. The body gets the values as one tuple of the type `Tuple{Vararg{Cell}}`.
+- **A call with a known number of values** goes to a made slot, as a call that leaves out a default value does. `rest count_cells(String, Cell, Cell)` makes the tuple and calls the body by its slot. So the selection, `hasmethod`, the
+  entries for values of open types and the keywords take it as they take each other method.
+- **The order of two methods** compares their whole signatures as two tuple types, `Tuple{String,Vararg{Cell}}` beside `Tuple{Any,Vararg{Any}}`, and not only the places that this call has, because Julia does so. When none is below the
+  other one, the call has no winner, as for methods without a list.
+- **A call with a list whose number of parts the compiler knows** is the call with these parts.
+- **Each other call with a list** makes one tuple of all its values, `(title, row...)`, which is an operation of part 6.2a. The slot `select count_cells(String, Vararg{Cell})` gets this tuple, and the run process compares it with the
+  signature of each method, as one tuple type. An entry takes the parts out of the tuple. A method gets the rest of the tuple as its last argument.
+- **No row for such a call.** The first build compares all methods in each call and writes no row, also when there is more than one method. If the measure with 2, 10 and 50 methods shows a loss, the rows of the approved design come: they
+  hold the types only for the places where the methods differ.
+- **The record of a test** gets the slot of the block of the methods, one time. So a new method runs the test again.
+
+**Refused with a message:** a closure with a variable number of arguments, a list whose number only the run knows for a call of a value and of a function of the language, `cells::Cell... = ()`, and `Vararg{Cell,3}`. The converter counts
+them, and a later part can bring them.
+
+The steps of part 5:
+
+- [x] **5, step 1:** the text of both forms in the parser, the reader and the printer, beside the parser of Julia. The checker refuses them with a message. Done on 2026-12-25. In Julia, `a == b...` is
+  `a == (b...)`, because `...` binds as a range does. The parser refuses this form, `a...` behind an operator as in `+(a...)`, and `x -> x...` with a message, also in a tuple.
+- [ ] **5, step 2:** the definition and the call with a known number of values: the body, the made slot, the order, default values, keywords, type parameters, constructors, and values of open types.
+- [ ] **5, step 3:** a call with a list whose number of parts the compiler knows, also for a function of the language and for a value.
+- [ ] **5, step 4:** a call with each other list: the block, the entries, the record of a test, and the test of the memory with 10,000 lists.
+- [ ] **5, step 5:** the random programs of the comparisons get both forms. The measure with 2, 10 and 50 methods, the documents, and decision 233.
 
 ## 15. The design of steps 4 and 5
 
