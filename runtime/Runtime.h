@@ -668,11 +668,18 @@ typedef struct {
     // A loop over a value of an open type, and `a, b = value`, use this one. It gives the next element of the value, or NULL after the last one. `place` starts with a 0. The run
     // throws when the value does not have its element `needed`, which is 0 in a loop. `types` is that of the operations.
     char *(*iterate_value)(char **table, char *value, int64_t *place, int64_t needed, const int64_t *types);
-    // The entries 171, 172 and 174 to 178 are empty.
+    // The entries 171, 172, 177 and 178 are empty.
     void *more_empty_entries[2];
     // `hash` of a value of an open type, which `test_operation` does not leave to a method of the program. For an array or a tuple, it is the start for the tree of the elements.
     int64_t (*compute_open_hash)(char **table, char *value, int64_t seed, const int64_t *types);
-    void *last_empty_entries[5];
+    // A use such as `item.size` whose struct can have an own `getproperty` or `setproperty!` uses these three. `list` is the slot of its block
+    // `properties getproperty(Item, Symbol) where {.size}`, and `name` the symbol of a name that is a value, as a value of an open type, or NULL. Without a `new_value`,
+    // `take_property` gives the field of a plain struct as a value of an open type. With one, it writes the field and gives the value that the field then has.
+    // `property_method` is NULL then. Else it is the entry of the own method, and `property_name` the second value for it.
+    char *(*take_property)(char **table, int64_t list, char *value, char *name, char *new_value, const int64_t *types);
+    char *property_method;
+    char *property_name;
+    void *last_empty_entries[2];
     // A tuple such as `(steps..., step)` uses this one. It makes a tuple in the place of an open type from `count` values of open types. A value whose place in
     // `are_lists` has a 1 gives its elements, and each other value is one part. `types` is that of the operations.
     char *(*collect_tuple)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types);

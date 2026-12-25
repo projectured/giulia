@@ -2745,8 +2745,8 @@ static void read_type_values(char **table, const int64_t *methods, const int64_t
 }
 
 // The row of a call, whose entry is that of the method that wins for the types, 0 when no method fits, or `NO_WINNER`. A new row goes into the table and into the record of
-// a test, also without a winner: a `catch` can take the exception, and the result of the test then depends on the methods. `select` is the slot of `select f(T)` or of
-// `has f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a method is its place in the block, and nobody asks for its types.
+// a test, also without a winner: a `catch` can take the exception, and the result of the test then depends on the methods. `select` is the slot of `select f(T)`, of
+// `has f(T)` or of `properties f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a method is its place in the block, and nobody asks for its types.
 static const Selection *select_row(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count, bool keeps_types) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t *key = make_key_room(count);
@@ -2799,8 +2799,6 @@ enum { READ_FIELD_MARK = '.', OTHER_FIELD_MARK = ':', JULIA_FIELD_MARK = '-', HI
 // The entry of a row for a type without the field, for a field that only Julia has, and for a type with more than one field of the name, which it can get by a
 // new name or by a merge. Each other entry is the address of the offset and of the type of the field in the description.
 enum { NO_FIELD = 0, JULIA_FIELD = 1, MORE_FIELDS = 2 };
-// Added to the entry of a row for a struct that has an own `getproperty` or `setproperty!`. An address has a 0 there.
-enum { OWN_METHOD_MARK = 4 };
 enum { TASK_FIELD_COUNT = 3 };          // the fields of a task that a program can read, as in `compiler/Type.gl`; a print shows only the first one
 
 // Ends the run for a use of a field that Julia allows and that the language does not have. No `catch` takes this end.
@@ -2820,21 +2818,6 @@ static bool has_own_method(const Text *fields, const char *method) {
         if (*line == HIDDEN_FIELD_MARK && strncmp(line + 1, method, size) == 0 && (line[size + 1] == '\n' || line[size + 1] == 0)) return true;
     }
     return false;
-}
-
-static int64_t mark_own_methods(const Text *fields, int64_t entry) {
-    return has_own_method(fields, "getproperty") || has_own_method(fields, "setproperty!") ? entry | OWN_METHOD_MARK : entry;
-}
-
-// The entry of a row without its mark. The code of a use of a property reads the field itself, so the run ends for a struct with an own `method`. A `getfield` has no method.
-static int64_t read_marked_entry(char **table, int64_t type, int64_t entry, const char *method, const Text *name) {
-    if (!(entry & OWN_METHOD_MARK)) return entry;
-    if (method && has_own_method(get_machine(table)->field_names[type], method)) {
-        const char *type_name = name_type(table, type);
-        stop_field(table, "%s has an own `%s`, which the language does not call yet for the use of %s where only the run knows the struct; test the value with `isa %s` first",
-                   type_name, method, name->bytes, type_name);
-    }
-    return entry & ~(int64_t)OWN_METHOD_MARK;
 }
 
 // Looks for the name in the names of the fields of a type: one in each line, with its mark, in the order of the description.
@@ -2869,8 +2852,8 @@ _Noreturn static RARE void stop_search(char **table, const char *value, int64_t 
     stop_field(table, "%s has more than one field %s", name_type(table, type), name->bytes);
 }
 
-// The offset of the field in the value, and the type of the field after it. `method` is the function of Julia that the use calls: `getproperty` or `setproperty!`.
-static const int64_t *find_field_part(char **table, int64_t slot, const char *value, const char *method) {
+// The offset of the field in the value, and the type of the field after it.
+static const int64_t *find_field_part(char **table, int64_t slot, const char *value) {
     const Machine *machine = get_machine(table);
     int64_t type = get_type(value);
     const Text *name = machine->names[slot], *fields = machine->field_names ? machine->field_names[type] : NULL;
@@ -2883,16 +2866,15 @@ static const int64_t *find_field_part(char **table, int64_t slot, const char *va
     if (row && row->methods) {
         entry = row->entry;
     } else {
-        entry = mark_own_methods(fields, find_field_entry((const TypeDescription *)table[type], fields, name));
+        entry = find_field_entry((const TypeDescription *)table[type], fields, name);
         if (selection_record) add_to_record(table, slot, &type, 1);
         add_selection_row((const int64_t *)fields, 2, entry, NULL, NULL);
     }
-    entry = read_marked_entry(table, type, entry, method, name);
     if (entry <= MORE_FIELDS) stop_search(table, value, entry, name);
     return (const int64_t *)entry;
 }
 
-static char *find_field(char **table, int64_t slot, char *value) { return value + find_field_part(table, slot, value, "getproperty")[0]; }
+static char *find_field(char **table, int64_t slot, char *value) { return value + find_field_part(table, slot, value)[0]; }
 
 // Whether a place of a type holds the address of a value with the number of its type before it.
 static bool holds_address(const JuliaPart *part) { return part->kind == VALUE_OPEN || is_address_kind(part->kind); }
@@ -2958,7 +2940,7 @@ static void check_field_value(char **table, const char *value, const int64_t *fi
 }
 
 static char *read_field(char **table, int64_t slot, char *value) {
-    const int64_t *field = find_field_part(table, slot, value, "getproperty");
+    const int64_t *field = find_field_part(table, slot, value);
     if (((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_WEAK) check_same_result(table, "getproperty(WeakRef, :value)");
     check_field_value(table, value, field, get_machine(table)->names[slot]);
     return make_open_value(table, field[1], value + field[0]);
@@ -3090,7 +3072,7 @@ static char *write_found_field(char **table, const int64_t *field, const char *f
 }
 
 static char *write_field(char **table, int64_t slot, char *value, char *new_value, const int64_t *types) {
-    return write_found_field(table, find_field_part(table, slot, value, "setproperty!"), get_machine(table)->names[slot]->bytes, value, new_value, types);
+    return write_found_field(table, find_field_part(table, slot, value), get_machine(table)->names[slot]->bytes, value, new_value, types);
 }
 
 // The functions of the language that find a field by a name, such as `getfield(x, name)`. A name that is a value has no slot of its own, so the record of a test
@@ -3122,8 +3104,8 @@ static void record_field_name(char **table, int64_t slot, int64_t type, const Te
     append_record_row(table, slot, words, 2 + (name->count + 7) / 8);
 }
 
-// The entry of a name in a type, as `find_field_entry` gives it. `symbol` is NULL when the slot has the name, and `method` for a function that calls no own method.
-static int64_t find_called_entry(char **table, int64_t slot, int64_t type, const Text *symbol, const char *method) {
+// The entry of a name in a type, as `find_field_entry` gives it. `symbol` is NULL when the slot has the name.
+static int64_t find_called_entry(char **table, int64_t slot, int64_t type, const Text *symbol) {
     const Text *name = symbol ? symbol : get_machine(table)->names[slot], *fields = get_field_names(table, type);
     if (!name) fail("the process does not have the name of a field");
     int64_t *key = make_key_room(3);
@@ -3131,47 +3113,147 @@ static int64_t find_called_entry(char **table, int64_t slot, int64_t type, const
     key[1] = (int64_t)table[type];
     key[2] = symbol ? (int64_t)symbol : 1;                  // another key than that of `find_field_part`, which takes a task
     Selection *row = selection_room ? find_selection_row(table, (const int64_t *)fields, key, 3) : NULL;
-    if (row && row->methods) return read_marked_entry(table, type, row->entry, method, name);
+    if (row && row->methods) return row->entry;
     check_julia_fields(table, type, fields);
-    int64_t entry = mark_own_methods(fields, find_field_entry((const TypeDescription *)table[type], fields, name));
+    int64_t entry = find_field_entry((const TypeDescription *)table[type], fields, name);
     if (selection_record && symbol) record_field_name(table, slot, type, symbol);
     else if (selection_record) add_to_record(table, slot, &type, 1);
     add_selection_row((const int64_t *)fields, 3, entry, NULL, NULL);
-    return read_marked_entry(table, type, entry, method, name);
+    return entry;
 }
 
-static const int64_t *find_called_part(char **table, int64_t slot, const char *value, const Text *symbol, const char *method) {
-    int64_t entry = find_called_entry(table, slot, get_type(value), symbol, method);
+static const int64_t *find_called_part(char **table, int64_t slot, const char *value, const Text *symbol) {
+    int64_t entry = find_called_entry(table, slot, get_type(value), symbol);
     if (entry <= MORE_FIELDS) stop_search(table, value, entry, symbol ? symbol : get_machine(table)->names[slot]);
     return (const int64_t *)entry;
 }
 
-// The numbers of `compiler/FieldName.gl`. `CALLED_PROPERTY` is added for a `getproperty`.
-enum CalledField { CALLED_FIELD_VALUE, CALLED_FIELD_ADDRESS, CALLED_PROPERTY };
+// The numbers of `compiler/FieldName.gl`.
+enum CalledField { CALLED_FIELD_VALUE, CALLED_FIELD_ADDRESS };
 
 static char *take_called_field(char **table, int64_t slot, char *value, const Text *symbol, int64_t form) {
-    const int64_t *field = find_called_part(table, slot, value, symbol, form & CALLED_PROPERTY ? "getproperty" : NULL);
+    const int64_t *field = find_called_part(table, slot, value, symbol);
     if (((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_WEAK) check_same_result(table, "getfield(WeakRef, :value)");
     check_field_value(table, value, field, symbol ? symbol : get_machine(table)->names[slot]);
-    return form & CALLED_FIELD_ADDRESS ? value + field[0] : make_open_value(table, field[1], value + field[0]);
+    return form == CALLED_FIELD_ADDRESS ? value + field[0] : make_open_value(table, field[1], value + field[0]);
 }
 
 // `setfield!` of Julia asks first whether the value can change, and then for the field. It converts nothing. With `types`, this is the write of `setproperty!`.
 static const char *write_called_field(char **table, int64_t slot, char *value, const Text *symbol, char *new_value, const int64_t *types) {
-    if (types) return write_found_field(table, find_called_part(table, slot, value, symbol, "setproperty!"), symbol->bytes, value, new_value, types);
+    if (types) return write_found_field(table, find_called_part(table, slot, value, symbol), symbol->bytes, value, new_value, types);
     int64_t type = get_type(value);
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (part->kind != VALUE_MUTABLE_STRUCT) {
         const char *name = is_tuple(table, value) ? get_type_name(table, (int64_t)value) : name_type(table, type);
         stop_field(table, "%s is no `mutable struct`, so `setfield!` can not change its fields", name);
     }
-    const int64_t *field = find_called_part(table, slot, value, symbol, NULL);
+    const int64_t *field = find_called_part(table, slot, value, symbol);
     mark_type(table, type);
     if (!can_hold_value(table, field[1], new_value)) return table[field[1]];
     write_open_value(table, field[1], value + field[0], new_value);
     void (*note_write)(char **, char *, int64_t, int64_t) = get_machine(table)->note_write;
     if (note_write) note_write(table, value, (field - part->fields) / 2 + 1, type);
     return NULL;
+}
+
+// ------------------------------------------------------------------------------------------------ the properties that only the run knows
+//
+// A use such as `item.size` whose struct can have an own `getproperty` calls `take_property`. It looks one time for the struct of the value and for the name, and one row keeps what it found:
+// the field of a plain struct, or the entry of an own method. So a plain field costs one search, as in `find_field_part`.
+
+// The words of the block `properties getproperty(Item, Symbol) where {.size}`, which `compiler/OpenProperty.gl` writes: the slot `field size`, the slot of the block of the own methods, and the slot
+// of the type `Symbol`. A struct with a code of its method for this name has two words after the count: the slot of its type, and the slot of the entry of the code.
+enum { PROPERTY_FIELD, PROPERTY_METHODS, PROPERTY_SYMBOL, PROPERTY_COUNT, PROPERTY_CODES };
+
+static int64_t find_property_code(const int64_t *list, int64_t type) {
+    for (int64_t index = 0; index < list[PROPERTY_COUNT]; index++)
+        if (list[PROPERTY_CODES + 2 * index] == type) return list[PROPERTY_CODES + 2 * index + 1];
+    return 0;
+}
+
+// The type of a new value that selects an own `setproperty!`, as the code of `select f(T)` gives it.
+static int64_t get_new_type(const int64_t *methods, const char *new_value) {
+    int64_t type = get_type(new_value);
+    return methods[0] & TYPES_MARK && (type == methods[3] || type == methods[4]) ? *(const int64_t *)new_value | TYPE_VALUE_MARK : type;
+}
+
+static RARE char *make_symbol_value(char **table, int64_t symbol_type, const Text *name) {
+    const Text *symbol = find_symbol(table, name);
+    char *value = make_object(table, symbol_type, sizeof symbol);
+    memcpy(value, &symbol, sizeof symbol);
+    return value;
+}
+
+// Lets a second row rest on the selection of a row: puts the types that this selection read into `selection_reads`.
+static void copy_type_reads(const Selection *row) {
+    if (selection_reads.room < row->read_count) {
+        selection_reads.room = row->read_count;
+        selection_reads.items = reallocate(selection_reads.items, 2 * selection_reads.room * sizeof *selection_reads.items);
+    }
+    selection_reads.count = row->read_count;
+    if (row->read_count) memcpy(selection_reads.items, selection_keys + row->key_place + row->count, 2 * row->read_count * sizeof *selection_keys);
+}
+
+// What a new row keeps. An entry below 0 is that of an own method: two times the slot, and 1 more when the method gets the name.
+typedef struct {
+    int64_t entry;
+    const int64_t *selected;
+} FoundProperty;
+
+// Looks for the property of a struct. The record of a test gets the name of the field, whose key says which own methods the struct has, and the selection of an own method.
+static RARE FoundProperty find_property(char **table, int64_t list_slot, const int64_t *types, int64_t count, const Text *symbol, const Text *name) {
+    const int64_t *list = (const int64_t *)table[list_slot];
+    int64_t type = types[0], slot = list[PROPERTY_FIELD], methods = list[PROPERTY_METHODS];
+    const Text *fields = get_field_names(table, type);
+    selection_reads.count = 0;
+    if (selection_record && symbol) record_field_name(table, slot, type, symbol);
+    else if (selection_record) add_to_record(table, slot, &type, 1);
+    if (has_own_method(fields, count == 3 ? "setproperty!" : "getproperty")) {
+        const Selection *row = select_row(table, list_slot, methods, types, count, true);
+        if (row->entry == NO_WINNER) return (FoundProperty){NO_WINNER, NULL};
+        copy_type_reads(row);
+        // The code for one name stands for the method that wins for each value of the struct.
+        int64_t code = find_property_code(list, type);
+        if (code) return (FoundProperty){-2 * code, NULL};
+        if (row->entry) return (FoundProperty){-2 * row->entry - 1, row->selected};
+        // The method of Julia itself takes the values that no own method takes.
+    }
+    if (symbol) check_julia_fields(table, type, fields);
+    return (FoundProperty){find_field_entry((const TypeDescription *)table[type], fields, name), NULL};
+}
+
+static char *take_property(char **table, int64_t list_slot, char *value, char *name, char *new_value, const int64_t *language_types) {
+    Machine *machine = get_machine(table);
+    const int64_t *list = (const int64_t *)table[list_slot], *methods = (const int64_t *)table[list[PROPERTY_METHODS]];
+    const Text *symbol = name ? *(const Text **)name : NULL, *field_name = symbol ? symbol : machine->names[list[PROPERTY_FIELD]];
+    int64_t type = get_type(value), count = new_value ? 3 : 2;
+    int64_t types[3] = {type, list[PROPERTY_SYMBOL], new_value ? get_new_type(methods, new_value) : 0};
+    int64_t key[5] = {(int64_t)list, (int64_t)methods, (int64_t)table[type], symbol ? (int64_t)symbol : 1};
+    if (new_value) key[4] = is_type_value(types[2]) ? types[2] : (int64_t)table[types[2]];
+    const int64_t *fields = (const int64_t *)get_field_names(table, type);
+    const Selection *row = selection_room ? find_selection_row(table, fields, key, count + 2) : NULL;
+    FoundProperty found;
+    if (row && row->methods) {
+        found = (FoundProperty){row->entry, row->selected};
+    } else {
+        found = find_property(table, list_slot, types, count, symbol, field_name);
+        memcpy(make_key_room(count + 2), key, (count + 2) * sizeof *key);
+        if (found.entry != NO_WINNER) add_selection_row(fields, count + 2, found.entry, found.selected, &selection_reads);
+    }
+    if (found.entry < 0) {
+        bool needs_name = found.entry == NO_WINNER || -found.entry % 2;
+        machine->property_name = !needs_name ? value : name ? name : make_symbol_value(table, list[PROPERTY_SYMBOL], field_name);
+        machine->property_method = found.entry == NO_WINNER ? take_refused_selection(table, list[PROPERTY_METHODS], count) : table[-found.entry / 2];
+        machine->selected_types = found.selected;
+        return NULL;
+    }
+    machine->property_method = NULL;
+    if (found.entry <= MORE_FIELDS) stop_search(table, value, found.entry, field_name);
+    const int64_t *field = (const int64_t *)found.entry;
+    if (new_value) return write_found_field(table, field, field_name->bytes, value, new_value, language_types);
+    if (((const TypeDescription *)table[type])->kind == DESCRIPTION_WEAK) check_same_result(table, "getproperty(WeakRef, :value)");
+    check_field_value(table, value, field, field_name);
+    return make_open_value(table, field[1], value + field[0]);
 }
 
 // Whether a description is that of a type without values of its own: an abstract type, `Any`, `Tuple`, `NamedTuple` or `Tuple{Int,Vararg{String}}`.
@@ -3297,7 +3379,7 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
     }
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (question == FIELD_QUESTION_COUNT) return part->kind == VALUE_TUPLE ? part->count : count_field_names(read_field_names(table, slot, type));
-    int64_t entry = find_called_entry(table, slot, type, symbol, NULL);
+    int64_t entry = find_called_entry(table, slot, type, symbol);
     const Text *name = symbol ? symbol : get_machine(table)->names[slot];
     if (question == FIELD_QUESTION_TYPE) return get_called_type(table, type, entry, name);
     if (entry == MORE_FIELDS) stop_field(table, "%s has more than one field %s", name_type(table, type), name->bytes);
@@ -3689,6 +3771,7 @@ _Static_assert(offsetof(Machine, compute_operation) == 132 * sizeof(void *), "th
 _Static_assert(offsetof(Machine, append_text) == 152 * sizeof(void *), "the code calls `append_text` at the wrong place");
 _Static_assert(offsetof(Machine, read_part) == 154 * sizeof(void *), "the code calls `read_part` at the wrong place");
 _Static_assert(offsetof(Machine, compute_open_hash) == 172 * sizeof(void *), "the code calls `compute_open_hash` at the wrong place");
+_Static_assert(offsetof(Machine, take_property) == 173 * sizeof(void *), "the code calls `take_property` at the wrong place");
 _Static_assert(offsetof(Machine, copy_c_text) == 117 * sizeof(void *), "the code of `unsafe_string` reads the wrong place");
 _Static_assert(offsetof(Machine, touched_values) == 136 * sizeof(void *) && offsetof(Machine, is_given) == 139 * sizeof(void *),
                "the code of a condition of a struct reads the wrong place");
@@ -3771,6 +3854,7 @@ MAKE_ENTRY(write_called_field, "");
 MAKE_ENTRY(ask_fields, "");
 MAKE_ENTRY(list_field_names, "");
 MAKE_ENTRY(take_field_at, "");
+MAKE_ENTRY(take_property, "");
 MAKE_ENTRY(ask_type, "");
 MAKE_ENTRY(list_types, "");
 MAKE_ENTRY(make_type, "");
@@ -3832,7 +3916,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .append_text = enter_append_text,
                      .read_part = enter_read_part, .describe_value = enter_describe_value, .get_part_type = enter_get_part_type,
                      .take_called_field = enter_take_called_field, .write_called_field = enter_write_called_field, .ask_fields = enter_ask_fields,
-                     .list_field_names = enter_list_field_names, .take_field_at = enter_take_field_at, .ask_type = enter_ask_type, .list_types = enter_list_types,
+                     .list_field_names = enter_list_field_names, .take_field_at = enter_take_field_at, .take_property = enter_take_property, .ask_type = enter_ask_type, .list_types = enter_list_types,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};
 }
 

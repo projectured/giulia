@@ -1633,11 +1633,11 @@ end
 - **When no own `setproperty!` takes the new value,** the assignment changes the field itself.
 - **These functions never use an own method:** `getfield`, `setfield!`, `isdefined`, `hasfield`, `fieldnames` and `show`. `hasproperty` and `propertynames` find the fields.
 - **A `maintains` is refused** for a struct with one of these methods.
-- **A use where only the run knows the struct does not call the method yet.** When the value is one of a struct with an own `getproperty`, a read such as `value.title` or `getproperty(value, name)` ends the run, and a write does so for an own
-  `setproperty!`. No `catch` takes this end. The message names the struct: ``Document has an own `getproperty`, which the language does not call yet for the use of title where only the run knows the struct; test the value with `isa Document` first``.
-  Behind `value isa Document`, the compiler knows the struct, and the use calls the method.
-- **The run selects the method of `setproperty!`** for a new value of an open type. When no own method takes the value, Julia writes the field, and the run of the language ends. No `catch` takes this end. So test such a value with `isa` first.
-- **A test with such an open use runs again** when its struct gets its first own method, and when it loses the last one.
+- **Where only the run knows the struct, the run selects the method,** as in each call with values of open types. `item.title` with `item::Item`, `getproperty(value, name)` and `value.title = other` call the own method of the struct. A plain struct
+  gives its field, or changes it. Such a use has the type `Any`, because each struct can say something else about the name. A test such as `value isa Document` gives the use the type of its method again.
+- **The run also selects the method of `setproperty!`** for a new value of an open type. When no own method takes the value, the assignment changes the field.
+- **Two methods that fit such a use, where none accepts fewer types,** throw a `MethodError` in the run, and the compiler gives a warning at the use.
+- **A test with such an open use runs again** when the method that it called changes, when its struct gets its first own method, and when it loses the last one.
 
 ## The exceptions of the faults
 
@@ -2057,7 +2057,7 @@ Each of them has a plan:
 | Not in the language | Plan |
 | --- | --- |
 | `Val{:name}`, `Type{T}` as the type of a field or of an element | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
-| an own `getproperty` for a use whose struct only the run knows, and own methods of `hasproperty` and `propertynames` | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
+| own methods of `hasproperty` and `propertynames` | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | a call that selects by the types in a tuple, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | `@lock` and `@sync`, a channel for one type, threads, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |

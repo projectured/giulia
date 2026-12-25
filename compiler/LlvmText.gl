@@ -2676,7 +2676,8 @@ function write_call_of!(writer::LlvmWriter, node::Node, arguments::Vector{String
     end
     append_text!(call, ")")
     note_node!(writer, node)
-    if !is_language_operation(writer.checker.program, writer.checker.called_slots[node.target])
+    # The use of a property that selects its method in the run has its check in `write_property_method!`.
+    if !selects_in_run(writer.checker, node) && !is_language_operation(writer.checker.program, writer.checker.called_slots[node.target])
         write_given_check!(writer, get_called_types(writer.checker, writer.checker.called_slots[node.target]), arguments)
     end
     pass_types!(writer, writer.checker.called_slots[node.target])

@@ -1,4 +1,4 @@
-# The own methods of `getproperty` and `setproperty!`, for a struct that the compiler knows. Each run is compared with stock Julia. The programs have the four forms
+# The own methods of `getproperty` and `setproperty!`, for a struct that the compiler knows and for one that only the run knows. Each run is compared with stock Julia. The programs have the four forms
 # of the editor: a cell for each field, the same with an exception for one name, a struct that hands on each name that it does not have, and a view that makes a value.
 
 load_helpers("LanguageRun", "LanguageText", "OpenStep")
@@ -157,7 +157,7 @@ const OWN_PROPERTY_PROGRAM = TEXT_FUNCTIONS * """
             try
                 error(string(name))
             catch exception
-                return exception.msg
+                return (exception::ErrorException).msg
             end
         elseif name === :changed
             return change_all(item -> item + sum, getfield(tried, :items))
@@ -406,7 +406,7 @@ const OWN_PROPERTY_RUNS = OWN_PROPERTY_PROGRAM * """
     @test find_differences(compile_program(OWN_PROPERTY_RUNS), OWN_PROPERTY_RUNS, calls) == []
 end
 
-# Uses whose struct only the run knows. The functions that read a field itself, and the structs without an own method, give what stock Julia gives.
+# Uses whose struct only the run knows. Each case runs alone, because an end of the run stands for one case.
 const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
     struct Label <: Item
         size::Int
@@ -426,6 +426,35 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
     function Base.getproperty(counted::Counted, name::Symbol)
         return getfield(counted, name) + 100
     end
+    # A plain struct that changes, beside structs with own methods.
+    mutable struct Point <: Item
+        size::Int
+        rate::Float64
+    end
+    # Two own methods for one struct, and none of them accepts fewer types.
+    abstract type Part end
+    mutable struct Wheel <: Part
+        size::Int
+    end
+    function Base.setproperty!(part::Part, name::Symbol, value::Int)
+        setfield!(part, name, value + 1)
+        return "a part"
+    end
+    function Base.setproperty!(wheel::Wheel, name::Symbol, value)
+        setfield!(wheel, name, 50)
+        return "a wheel"
+    end
+    # A method whose result has another type than the field, and that uses a property of another object of an open type.
+    struct Holder <: Item
+        item::Any
+        size::Int
+    end
+    function Base.getproperty(holder::Holder, name::Symbol)
+        if name === :size
+            return getfield(holder, :item).size
+        end
+        return getfield(holder, name)
+    end
     @noinline function get_open(value)
         return value
     end
@@ -439,12 +468,61 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
         return getproperty(value, name)
     end
     function write_named!(value, name::Symbol, other)
-        setproperty!(value, name, other)
-        return "written"
+        return setproperty!(value, name, other)
     end
-    # The fields with this name have one type, so the code reads the value at its place.
     function read_side(value)::Int
         return value.side
+    end
+    function read_item(item::Item)
+        return item.size
+    end
+    function read_one(item::Union{JsonObject,Document,Label})
+        return item.size
+    end
+    function note!(notes::Vector{String}, note::String, value)
+        push!(notes, note)
+        return value
+    end
+    function make_values()
+        return Any[make_json(), make_document(), Label(1, 2, 3, 4), Barrier(make_json(), 9), Bare(), Counted(1), Sheet(1, 0.5, 0), Point(6, 0.5), Strict(8), Holder(make_document(), 2),
+                   Other(6, 7), Tried(5, [1, 2])]
+    end
+    function run_reads(text::String)
+        shown = ""
+        for turn in 1:2
+            for value in make_values()
+                shown = string(shown, " ", tell(value.size))
+            end
+        end
+        for name in (:size, Symbol("depth"), :entries, :double)
+            for value in make_values()
+                try
+                    shown = string(shown, " ", tell(read_named(value, name)))
+                catch exception
+                    shown = string(shown, " ", describe(exception))
+                end
+            end
+        end
+        return shown
+    end
+    function run_writes(text::String)
+        shown = ""
+        for other in Any[4, 2.0, 2.5, "text"]
+            for value in Any[make_json(), Counted(1), Sheet(1, 0.5, 0), Point(6, 0.5), Wheel(1)]
+                try
+                    value.size = other
+                    shown = string(shown, " ", tell(value.size))
+                catch exception
+                    shown = string(shown, " ", describe(exception))
+                end
+                try
+                    shown = string(shown, " ", tell(write_named!(value, Symbol(text), other)), tell(read_named(value, Symbol(text))))
+                catch exception
+                    shown = string(shown, " ", describe(exception))
+                end
+            end
+        end
+        return shown
     end
     function run_fields(text::String)
         object, sheet, label = get_open(make_json()), get_open(Sheet(1, 0.5, 0)), get_open(Label(1, 2, 3, 4))
@@ -457,69 +535,218 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
         shown = string(shown, getfield(counted, :size))
         return string(shown, label.size, read_side(label), read_named(label, Symbol("double")), getfield(get_open(make_box("a")), :count))
     end
+    # The values that only an own method reaches stay alive, and the row of a use stays right after a collect.
+    function run_search(text::String)
+        objects = Any[]
+        for index in 1:200
+            object = JsonObject(Cell(string("entries", index)), Cell(index))
+            push!(objects, object)
+            push!(objects, Label(index, 2, 3, 4))
+        end
+        for object in objects
+            if object isa JsonObject
+                get_open(object).size = string("size", object.size)
+            end
+        end
+        GC.gc()
+        shown = ""
+        for object in objects
+            shown = string(shown, tell(object.size), ncodeunits(string(object.size)))
+        end
+        return shown
+    end
+    function run_order(text::String)
+        shown = ""
+        for value in Any[make_json(), Point(1, 2.0), nothing]
+            for other in Any[5, "text"]
+                notes = String[]
+                try
+                    note!(notes, "object", value).size = note!(notes, "value", other)
+                    push!(notes, "end")
+                catch exception
+                    push!(notes, describe(exception))
+                end
+                for note in notes
+                    shown = string(shown, note, " ")
+                end
+            end
+        end
+        return shown
+    end
+    function run_one(text::String)
+        if text == "read"
+            return string(get_open(make_json()).size)
+        elseif text == "one type"
+            return string(read_side(get_open(Square(1))), read_side(get_open(Label(1, 2, 3, 4))))
+        elseif text == "symbol"
+            return string(getproperty(get_open(make_json()), :size))
+        elseif text == "abstract type"
+            return string(tell(read_item(make_json())), tell(read_item(make_document())), tell(read_item(Label(1, 2, 3, 4))), tell(read_item(Bare())), tell(read_item(Point(1, 2.0))))
+        elseif text == "union"
+            return string(tell(read_one(make_json())), tell(read_one(make_document())), tell(read_one(Label(1, 2, 3, 4))))
+        elseif text == "special method"
+            return string(tell(get_open(Square(1)).side), tell(get_open(Circle(1)).side))
+        elseif text == "handed on"
+            barrier = get_open(Barrier(make_json(), 1))
+            return string(barrier.size, barrier.entries, barrier.depth)
+        elseif text == "no field"
+            path = get_open(Path(Symbol[])).first.second
+            shown = string(get_open(Bare()).size, get_open(Tried(5, [1, 2])).sum, get_open(Tried(5, [1, 2])).named, get_open(Other(6, 7)).width)
+            for name in getfield(path.names, :names)
+                shown = string(shown, " ", name)
+            end
+            return shown
+        elseif text == "no property"
+            return string(get_open(make_json()).depth)
+        elseif text == "own exception"
+            return string(get_open(Strict(1)).depth)
+        elseif text == "no property of a plain struct"
+            return string(get_open(Point(1, 2.0)).depth)
+        elseif text == "nothing"
+            return string(get_open(nothing).size)
+        elseif text == "write"
+            object, point = get_open(make_json()), get_open(Point(1, 2.0))
+            object.size, point.size = 5, 6
+            point.rate = 7
+            return string(object.size, point.size, point.rate, setproperty!(object, :size, 8), setproperty!(point, :rate, 9))
+        elseif text == "write to a fixed struct"
+            get_open(Label(1, 2, 3, 4)).size = 5
+            return "written"
+        elseif text == "new value"
+            # The value of the first call has a method, and Julia writes the field for the second one.
+            sheet = Sheet(1, 0.5, 0)
+            sheet.size = get_open(5)
+            shown = string(sheet.size, sheet.writes)
+            sheet.rate = get_open(2.5)
+            return string(shown, sheet.rate, sheet.writes, setproperty!(sheet, :size, get_open(6)), setproperty!(sheet, :size, get_open(7.0)), sheet.size)
+        elseif text == "wrong new value"
+            sheet = Sheet(1, 0.5, 0)
+            sheet.size = get_open("text")
+            return "written"
+        elseif text == "one type of values"
+            sheet = get_open(Sheet(1, 0.5, 0))
+            sheet.rate = 1.5
+            sheet.size = 2
+            return string(sheet.rate, sheet.size, sheet.writes)
+        elseif text == "a method for each value"
+            wheel = get_open(Wheel(1))
+            return string(setproperty!(wheel, :size, "text"), wheel.size)
+        elseif text == "no method wins"
+            get_open(Wheel(1)).size = 5
+            return "written"
+        elseif text == "type of the run"
+            # No code of the program has the type `Box{Bare}`.
+            box = get_open(make_box(get_open(Bare())))
+            return string(box.double, box.type, box.count, box.value isa Bare)
+        elseif text == "made type"
+            return string(get_open(make_box("a")).double, get_open(Box(1, 2)).type, get_open(Box(1, 2)).value)
+        elseif text == "named tuple"
+            return string(get_open((size = 3, depth = 4)).size, read_named((size = 3, depth = 4), :depth))
+        end
+        # A use in a closure and in a condition of a loop, and a number that the code computes with.
+        values = make_values()
+        get_size = item -> tell(item.size)
+        sizes = String[]
+        for value in values
+            push!(sizes, get_size(value))
+        end
+        index = 1
+        while get_open(values[index]).size != 5 || index == 1
+            index = index + 1
+        end
+        return string(sizes[1], sizes[2], sizes[3], index, get_open(values[3]).size + 1, get_open(values[2]).size * 2)
+    end
     function run_open(text::String)
         try
-            if text == "read"
-                return string(get_open(make_json()).size)
-            elseif text == "read again"
-                values = Any[Label(1, 2, 3, 4), make_json()]
-                return string(values[1].size, values[2].size)
-            elseif text == "one type"
-                return string(read_side(get_open(Square(1))))
-            elseif text == "symbol"
-                return string(getproperty(get_open(make_json()), :size))
-            elseif text == "name"
-                return string(read_named(make_json(), Symbol("size")))
-            elseif text == "handed on"
-                return string(get_open(Barrier(make_json(), 1)).size)
-            elseif text == "no field"
-                return string(get_open(Bare()).size)
-            elseif text == "write"
-                object = get_open(make_json())
-                object.size = 5
-                return "written"
-            elseif text == "write name"
-                return write_named!(make_json(), Symbol("size"), 5)
-            elseif text == "new value" || text == "other new value"
-                # The value of the first call has a method, and Julia writes the field for the second one.
-                sheet = Sheet(1, 0.5, 0)
-                sheet.size = get_open(5)
-                if text == "new value"
-                    return string(sheet.size, sheet.writes)
-                end
-                sheet.rate = get_open(2.5)
-                return "written"
-            elseif text == "one type of values"
-                sheet = get_open(Sheet(1, 0.5, 0))
-                sheet.rate = 1.5
-                return "written"
-            end
-            if text == "type of the run"
-                # No code of the program has the type `Box{Bare}`.
-                return string(get_open(make_box(get_open(Bare()))).double)
-            end
-            return string(get_open(make_box("a")).double)
+            return run_one(text)
         catch exception
-            return "a catch"
+            return describe(exception)
         end
     end
     """
 
-@testset "a use of an own method where only the run knows the struct ends the run, and no `catch` takes the end" begin
+const OPEN_PROPERTY_CASES = ["read", "one type", "symbol", "abstract type", "union", "special method", "handed on", "no field", "no property", "own exception", "no property of a plain struct",
+                             "nothing", "write", "new value", "wrong new value", "one type of values", "a method for each value", "no method wins", "type of the run",
+                             "made type", "uses"]
+
+# Uses that end the run for a plain field too.
+const OPEN_PROPERTY_ENDS = ["write to a fixed struct" => "Label is no `mutable struct`, so its field size can not change",
+                            "named tuple" => "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part size"]
+
+@testset "a use of an own method where only the run knows the struct" begin
+    calls = [["run_open" => name for name in OPEN_PROPERTY_CASES]; ["run_writes" => name for name in ("size", "depth", "rate")];
+             [name => "" for name in ("run_reads", "run_fields", "run_search", "run_order")]]
     program = compile_program(OPEN_PROPERTY_PROGRAM)
-    @test find_differences(program, OPEN_PROPERTY_PROGRAM, ["run_fields" => "", "run_open" => "new value"]) == []
-    describe_end(type, method, name) = "$type has an own `$method`, which the language does not call yet for the use of $name where only the run knows the struct; " *
-                                       "test the value with `isa $type` first"
-    ends = ["read" => ("JsonObject", "getproperty", "size"), "read again" => ("JsonObject", "getproperty", "size"), "one type" => ("Square", "getproperty", "side"),
-            "symbol" => ("JsonObject", "getproperty", "size"), "name" => ("JsonObject", "getproperty", "size"), "handed on" => ("Barrier", "getproperty", "size"),
-            "no field" => ("Bare", "getproperty", "size"), "write" => ("JsonObject", "setproperty!", "size"), "write name" => ("JsonObject", "setproperty!", "size"),
-            "one type of values" => ("Sheet", "setproperty!", "rate"), "made type" => ("Box{String}", "getproperty", "double"),
-            "type of the run" => ("Box{Bare}", "getproperty", "double")]
-    results = run_calls(program, ["run_open" => first(pair) for pair in ends])
-    @test [first(pair) => (result.outcome, result.text) for (pair, result) in zip(ends, results)] == [name => (Giulia.stopped, describe_end(parts...)) for (name, parts) in ends]
-    result = only(run_calls(program, ["run_open" => "other new value"]))
-    @test (result.outcome, result.text) == (Giulia.stopped, "no own method fits the call setproperty!(Sheet, Symbol, Any) with the type of the new value; " *
-                                                            "Julia writes the field then, which the language does not do yet; test the new value with `isa` first")
+    @test find_differences(program, OPEN_PROPERTY_PROGRAM, calls) == []
+    results = run_calls(program, ["run_open" => first(pair) for pair in OPEN_PROPERTY_ENDS])
+    @test [(result.outcome, result.text) for result in results] == [(Giulia.stopped, last(pair)) for pair in OPEN_PROPERTY_ENDS]
+end
+
+# A struct with a condition in an open use, and as the new value or a part of the object that an own method gets. The conditions are no part of Julia.
+const OPEN_PROPERTY_CONDITION_PROGRAM = OWN_PROPERTY_PROGRAM * """
+    mutable struct Span <: Item
+        size::Int
+        last::Int
+    end
+    maintains(Span, span -> span.size <= span.last)
+    mutable struct Keeper
+        item::Any
+    end
+    function Base.getproperty(keeper::Keeper, name::Symbol)
+        return getfield(keeper, name)
+    end
+    function Base.setproperty!(keeper::Keeper, name::Symbol, value)
+        setfield!(keeper, name, value)
+        return "kept"
+    end
+    mutable struct Place
+        item::Any
+    end
+    function change_open!(value, size::Int, more::Int)
+        value.size = size
+        value.last = value.last + more
+        return value.size
+    end
+    function give_new!(keeper, span::Span)
+        span.size = 100
+        keeper.item = span
+        span.size = 1
+        return "given"
+    end
+    function read_object(keeper, span::Span)
+        span.size = 100
+        item = keeper.item
+        span.size = 1
+        return string("read ", item === span)
+    end
+    function run_condition(text::String)
+        span = Span(1, 5)
+        try
+            if text == "good change"
+                return string(change_open!(span, 7, 5))
+            elseif text == "broken change"
+                return string(change_open!(span, 7, 0))
+            elseif text == "new value"
+                return give_new!(Keeper(1), span)
+            elseif text == "new value of a plain struct"
+                return give_new!(Place(1), span)
+            elseif text == "object"
+                return read_object(Keeper(span), span)
+            elseif text == "another object"
+                return read_object(Keeper(1), span)
+            end
+            return read_object(Place(span), span)
+        catch exception
+            return string(exception isa ConditionError)
+        end
+    end
+    """
+
+@testset "an own method that the run selects gets no value with a broken condition" begin
+    cases = ["good change" => "7", "broken change" => "true", "new value" => "true", "new value of a plain struct" => "given", "object" => "true", "another object" => "read false",
+             "object of a plain struct" => "read true"]
+    results = run_calls(compile_program(OPEN_PROPERTY_CONDITION_PROGRAM), ["run_condition" => first(pair) for pair in cases])
+    @test [first(pair) => result.text for (pair, result) in zip(cases, results)] == cases
 end
 
 # Cells that take no new value, beside another cell that takes one. The write goes through one function for all structs, as in the editor.

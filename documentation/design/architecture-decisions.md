@@ -873,7 +873,7 @@ mean it.
 
 ## 55. A struct can say what its fields give
 
-**Built in [OwnProperty.gl](../../compiler/OwnProperty.gl) for a use whose struct the compiler knows. The open uses are planned** in the same plan. **The owner.** A struct can have its own `getproperty` and `setproperty!`, as in Julia. If it has a field with the name, the use still holds the number of this
+**Built in [OwnProperty.gl](../../compiler/OwnProperty.gl) for a use whose struct the compiler knows, and in [OpenProperty.gl](../../compiler/OpenProperty.gl) for each other one.** **The owner.** A struct can have its own `getproperty` and `setproperty!`, as in Julia. If it has a field with the name, the use still holds the number of this
 field. If not, the use stays open.
 
 - **Why:** a field of a document of projectured holds a cell, and `document.title` gives what the cell holds.
@@ -883,8 +883,10 @@ field. If not, the use stays open.
 - **Rejected: only a copy of the machine code.** The check of the method does not know the name then, so each result has the type `Any`, and the read looks for the field when the program runs.
 - **Rejected: the name as a type parameter,** `Val{:title}`. The number of the field has no place in a type, so a new name would compile each user again.
 - **A name that the struct does not have is an error at the edit when the method can never give a value for it.** The owner, 2026-12-25.
-- **Until the open uses call the method, such a use ends the run with the name of the struct.** The owner agreed on 2026-12-25. A read of the field itself would be a silent difference to Julia. No `catch` takes this end, because it is a limit of the
-  language. The compiler accepts the function, because the value can be one of another struct.
+- **An open use calls the code for its name too.** The owner approved this on 2026-12-25. The run selects one of the codes for this name, one for each struct, and keeps the result in the table of selections. So the read needs less time than the
+  same one in Julia.
+- **Rejected: the ordinary code of the method for each open use.** It gets the name as a value, and needed three times the time of the code for the name.
+- **The result of an open use has the type `Any`.** Each struct can say something else about the name, and a method that uses a property of another object could not have a type of its own else.
 - **Shown by:** [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl) with stock Julia, and [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) for the store.
 
 ## 56. The library is our own code, and only its hard parts are copies

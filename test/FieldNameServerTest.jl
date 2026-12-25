@@ -819,13 +819,19 @@ const OWN_PROPERTY_STORE_PROGRAM = """
     end
 end
 
-@testset "an own `getproperty` repeats the tests that read the field where only the run knows the struct" begin
+@testset "an own `getproperty` changes the tests that use the property where only the run knows the struct" begin
     with_both_servers() do ask
         program = OWN_PROPERTY_STORE_PROGRAM * "    function get_size(value)\n        return value.size\n    end\n    function test_open()\n        return get_size(Label(3)) === 3\n    end\n"
         @test contains(ask("set"; input = program), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 4,")
-        answer = ask("set"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return getfield(label, name)\nend\n")
-        @test find_broken_tests(answer) == ["test_open"]
-        @test contains(answer, "Label has an own `getproperty`, which the language does not call yet for the use of size where only the run knows the struct; test the value with `isa Label` first")
+        get_method(body) = "function Base.getproperty(label::Label, name::Symbol)\n    return $body\nend\n"
+        @test sort(find_broken_tests(ask("set"; input = get_method("getfield(label, name) + 1")))) == ["test_label", "test_open"]
+        # The report has the name of the property, which the code of the method gets as no value.
+        @test contains(ask("explain", "test_open"), "\"call\": \"getproperty(Label(3), :size)\", \"place\": \"result\", \"before\": \"3\", \"now\": \"4\"")
+        # A method with an error blocks each test that can reach it.
+        @test contains(ask("set"; input = get_method("unknown(label)")), "{\"test\": \"test_open()\", \"error_in\": \"getproperty(Label, Symbol)\"}")
+        @test find_broken_tests(ask("set"; input = get_method("getfield(label, name)"))) == []
+        @test sort(find_broken_tests(ask("set"; input = get_method("name")))) == ["test_label", "test_open"]
+        # Without the method, the field itself is the value again.
         @test find_broken_tests(ask("delete", "getproperty(Label, Symbol)")) == []
         # An own `setproperty!` does not change what a read gives.
         @test find_broken_tests(ask("set"; input = "function Base.setproperty!(label::Label, name::Symbol, value)\n    return value\nend\n")) == []
@@ -921,18 +927,18 @@ end
             @test evaluate("label = Any[Label(4)][1]", "label.size") == ["Label(4)", "4"]
             send("set", "main"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return 5\nend\n")
             @test ask_json(send, "update", "a")["code"] == 0
-            @test startswith(ask_json(send, "evaluate", "a", "label.size")["reason"], "Label has an own `getproperty`, which the language does not call yet for the use of size")
+            @test evaluate("label.size", "getproperty(Any[label][1], Symbol(\"none\"))") == ["5", "5"]
             send("stop", "a")
             @test first(send("set", "main"; input = """
                 function find_size(arguments::Vector{String})::Int
                     document = Document(Cell("abc"), Cell(1))
                     document.height = arguments[1]
-                    return ncodeunits(document.height::String) + ncodeunits(document.title::String)
+                    return ncodeunits(document.height::String) + ncodeunits(document.title::String) + ncodeunits(Any[document][1].title::String)
                 end
                 """)) == 0
             path = joinpath(folder, "find-size")
             @test first(send("build", "main", "find_size(Vector{String})", path)) == 0
-            @test run(ignorestatus(`$path abcd`)).exitcode == 7
+            @test run(ignorestatus(`$path abcd`)).exitcode == 10
         end
     end
 end

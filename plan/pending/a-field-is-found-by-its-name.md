@@ -1065,16 +1065,18 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
     write that is right in Julia, such as `sheet.size = value` with a `value::Any` that holds an `Int`. A use in the general code of a method, whose name no struct has, ends the run.
 - [ ] **Part 3: an open use.** The three lists, the ordinary code for a name that is a value, the record of a test, the report, an instance, an executable and a traced run. Measures 2 and 3 are done here.
   Its technical decisions, by the assistant, before the code:
-  - **An open use with a possible own method is a call that selects,** with the slot `select getproperty(Item, Nothing) where {.size}`. So its result type, its block of methods, its record and its traced run come from the
+  - **An open use with a possible own method is a call that selects,** with the slot `select getproperty(Item, Symbol) where {.size}`. So its result type, its block of methods, its record and its traced run come from the
     code that each open call has. The block holds the first list: the codes for this name.
-  - **The second list is the block `methods getproperty(Any, Symbol)`,** one for the program.
+  - **The second list is the block `methods getproperty(Item, Symbol)`,** which each call `getproperty(item, name)` with these types has.
   - **One search in the run process looks into all three lists and keeps one row,** also for a plain field. So a plain field needs no second search, which measure 3 does not allow.
   - **A struct with type parameters comes to the second list,** also for its fields. Only 2 of the 613 documents have type parameters.
-  - **The two lists have a slot start of their own, `properties`,** because their entries always give the result in a box. The blocks `properties getproperty(Item, Symbol) where {.size}` and `properties getproperty(Item, Symbol)` have the type of the
+  - **The first list has a slot start of its own, `properties`.** The block `properties getproperty(Item, Symbol) where {.size}` names the field, the second list and the codes for this name. Both lists have the type of the
     object, so a test and an executable load only the methods that a value of this type can reach.
   - **The result of such a use has the type `Any`,** and not the join of the types of its codes. The second list gives `Any` for nearly each program, Julia gives `Any` too, and a method that uses a property of another object could not have its type else.
   - **The new entry `take_property` of the run process** gives the value of a plain field in a box, or no address. Then the code reads the entry of the method, and the symbol for a method of the second list, from the record of the machine, as it reads the selected types.
   - **A write looks into the first list only when one method takes each new value of its type,** as for a known struct. When no method takes the value, the entry writes the field, as Julia does. This also ends the limit of part 2c for a known struct.
+  - **The values that an own method gets need a true condition,** as at each call. So the caller checks them when a struct with an own method comes to the use. A plain struct has no check there,
+    because a method can use the fields of a struct while its condition is broken.
   - **The record of a test keeps the row `found size(JsonObject)`.** The answer of `ASK_FIELD` for an exact type, which is its key, also names the own methods that the type selects.
 - [ ] **Part 4: the lists.** `rename`, `set`, `merge` and `uses` with a name that a struct hands on, and own methods of `hasproperty` and `propertynames`.
 - [ ] **Part 5: the proof and the cost.** Random programs with own methods of the four forms, against stock Julia. Random edits that add, change and delete them, against an empty store. Faults put in on purpose must be found. Then

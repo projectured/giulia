@@ -2283,6 +2283,13 @@ function check_place_value!(checker::FunctionChecker, node::Node, place::Node, t
                 keep_call_type!(place, find_property_type!(checker, place, object_type, found))
                 return
             end
+        elseif selects_property(checker, NAME_SETPROPERTY, object_type)
+            found = find_given_type!(checker, node, type, part)
+            if place.kind == NODE_FIELD
+                change_to_property_call!(place, NAME_SETPROPERTY)
+            end
+            keep_call_type!(place, find_open_property_type!(checker, place, object_type, found))
+            return
         end
         if place.kind == NODE_CALL
             change_to_field!(place)
@@ -3433,6 +3440,9 @@ function find_field_type!(checker::FunctionChecker, node::Node)
     if has_own_property(checker, NAME_GETPROPERTY, type)
         change_to_property_call!(node, NAME_GETPROPERTY)
         return find_property_type!(checker, node, type, 0)
+    elseif selects_property(checker, NAME_GETPROPERTY, type)
+        change_to_property_call!(node, NAME_GETPROPERTY)
+        return find_open_property_type!(checker, node, type, 0)
     end
     return find_field_of_type!(checker, node, type)
 end

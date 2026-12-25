@@ -500,6 +500,9 @@ const BOXED_SLOT_START = "boxed "
 const HAS_SLOT_START = "has "
 const CALLED_SLOT_START = "called "
 
+# The block of the codes that the use of a property such as `item.size` can run, beside the block `methods getproperty(Item, Symbol)` (`OpenProperty.gl`).
+const PROPERTIES_SLOT_START = "properties "
+
 # The slots of the lists of types that only the run process reads: `below Item` for `subtypes(Item)`, and `arguments get_extensions(1)` for
 # `list_argument_types(get_extensions, 1)`. `below Any` leads to the list of each abstract type of the program.
 const BELOW_SLOT_START = "below "
@@ -548,7 +551,8 @@ end
 # Each other row is a selection of a method or a field that the run found. A call of a value, whose slot is `called f(Any)`, selects a method too.
 function is_shown_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
-    return !starts_with(text, SELECT_SLOT_START) && !starts_with(text, HAS_SLOT_START) && !starts_with(text, FIELD_SLOT_START) && !starts_with(text, CALLED_SLOT_START)
+    return !starts_with(text, SELECT_SLOT_START) && !starts_with(text, HAS_SLOT_START) && !starts_with(text, FIELD_SLOT_START) && !starts_with(text, CALLED_SLOT_START) &&
+           !starts_with(text, PROPERTIES_SLOT_START)
 end
 
 # Whether a slot stands behind a call with values of open types, behind the use of a field that the run process finds by its name, behind a type that the run makes, behind the
@@ -557,7 +561,7 @@ function is_selection_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
         starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) ||
-        starts_with(text, FIELD_SLOT_START) || starts_with(text, FORMS_SLOT_START) || starts_with(text, ENDED_SLOT_START) || is_type_list_slot(names, slot) || text == CALL_NAMES_SLOT
+        starts_with(text, PROPERTIES_SLOT_START) || starts_with(text, FIELD_SLOT_START) || starts_with(text, FORMS_SLOT_START) || starts_with(text, ENDED_SLOT_START) || is_type_list_slot(names, slot) || text == CALL_NAMES_SLOT
 end
 
 # Whether the entry of a slot is a list of types, such as `below Item`. The record of a test has a row for each list that its run read, as for a description.
@@ -567,14 +571,14 @@ end
 
 # Whether the entry of a slot is a block with methods, which only the run process reads.
 function is_block_slot(names::TextTable, slot::Int)
-    return has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START)
+    return has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START) || has_slot_start(names, slot, PROPERTIES_SLOT_START)
 end
 
 function has_slot_start(names::TextTable, slot::Int, start::String)
     return starts_with(get_text(names, slot), start)
 end
 
-# The slot of a call or of a method behind one of the six, such as `width(Item)` behind `select width(Item)`.
+# The slot of a call or of a method behind such a start, such as `width(Item)` behind `select width(Item)`.
 function get_inner_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return get_number!(names, get_text_part(text, find_byte(text, 32) + 1, ncodeunits(text)))
@@ -761,9 +765,13 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
     return kept
 end
 
-# The slots whose code a call with values of open types can run: for each method that can fit it, the method itself or its general code.
+# The slots whose code a call with values of open types can run: for each method that can fit it, the method itself or its general code. The use of a property can also run the
+# codes of the methods for its name.
 function find_possible_codes(program::Program, call::Int)
     codes = Int[]
+    if is_property_call(program, call)
+        codes = list_property_codes(program, call)
+    end
     for method in find_possible_methods(program, call)
         push!(codes, find_call_code(program, method, call))
     end
@@ -848,8 +856,11 @@ function list_written_places(names::TextTable, call::Int)
     return places
 end
 
-# The slot of a call as a person sees it, without the sign of a written type.
+# The slot of a call as a person sees it, without the sign of a written type and without the name of a property.
 function get_shown_call(names::TextTable, call::Int)
+    if find_property_name(names, call) != 0
+        return get_general_slot(names, call)
+    end
     if length(list_written_places(names, call)) == 0
         return call
     end
@@ -965,10 +976,14 @@ end
 # The result type of `select f(T)`: the join of the result types of the methods that can fit, and of what the language gives. Two exact types give `Any`. When
 # a method can come back without a value, the call gives none, so the checker refuses each use of its result. An error in the tree of a comparison is an error of
 # the call. A method that never comes back adds nothing, and
-# so does one that always throws for the keywords of the call. When each method throws for them, the call has the errors of all.
+# so does one that always throws for the keywords of the call. When each method throws for them, the call has the errors of all. The use of a property always gives `Any`
+# (`OpenProperty.gl`).
 function compute_select_result_type(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
+    if is_property_call(program, call)
+        return get_text(names, NAME_ANY)
+    end
     methods = find_possible_methods(program, call)
     joined = find_open_result(program, call)
     tree = find_open_tree(program, call)

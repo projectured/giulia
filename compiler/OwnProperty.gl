@@ -5,8 +5,7 @@
 # `getfield(object, name)` reads the field as `x.name` of a plain struct does, and a test such as `name === :title` is decided. The slot of such a code is that of an exact
 # code. A use calls it, or holds a copy of it, as each call does. For a name that is a value, as in `getproperty(x, name)`, the ordinary code of the method runs.
 #
-# When only the run knows the struct, as in `item.title` with `item::Item`, the code of the use reads the field itself. The run process ends the run there for a struct with an own
-# method, so no program gets the field in place of what the method gives.
+# `OpenProperty.gl` has the uses whose method only the run knows, as `item.title` with `item::Item`.
 
 # Whether a method of the program for `name`, which is `getproperty` or `setproperty!`, takes the values of a type.
 function has_property_method(program::Program, name::Int, type::Int)
@@ -100,8 +99,8 @@ function find_property_type!(checker::FunctionChecker, node::Node, type::Int, va
     if value_type != 0 && is_open_type(program, value_type)
         method = find_sure_method(program, call)
         if method == 0
-            # The type of the new value selects the method in the run. When none takes the value, Julia writes the field, and the run process ends the run.
-            return find_open_method_type!(checker, node, node.name, types)
+            # The type of the new value selects the method in the run. When none takes the value, the run process writes the field, as Julia does.
+            return select_property!(checker, node, field, types)
         end
     else
         method = select_method!(checker, node, call)
@@ -169,6 +168,9 @@ function find_named_property_type!(checker::FunctionChecker, node::Node, type::I
     types = [find_field_struct(checker.program, type), NAME_SYMBOL]
     if node.name == NAME_SETPROPERTY
         push!(types, value_type)
+        if value_type != 0 && is_open_type(checker.program, value_type)
+            return select_property!(checker, node, 0, types)
+        end
     end
     return find_method_type!(checker, node, node.name, types)
 end
@@ -197,12 +199,22 @@ function write_property_method!(writer::LlvmWriter, node::Node, values::Vector{S
     checker = writer.checker
     called_types = get_called_types(checker, checker.called_slots[node.target])
     struct_type = find_field_struct(checker.program, types[1])
-    if struct_type != types[1]
+    if selects_in_run(checker, node)
+        # The run process finds a struct without a field of the name. A plain struct can have a condition that reads the field.
+        if node.name == NAME_SETPROPERTY
+            write_field_touch!(writer, make_plain_use(node), values[1], 0)
+        else
+            write_read_touch!(writer, make_plain_use(node), values[1])
+        end
+    elseif struct_type != types[1]
         write_struct_test!(writer, node, values[1], struct_type)
     end
     arguments = String[]
     for index in 1:length(values)
         push!(arguments, write_argument!(writer, values[index], types[index], called_types[index]))
+    end
+    if selects_in_run(checker, node)
+        write_property_check!(writer, node, values[1], types[1], arguments)
     end
     return write_call_of!(writer, node, arguments)
 end
