@@ -112,6 +112,11 @@ types".
 
 - **Rejected:** the order of stock Julia. It comes from the names of the types, so a rename can change the result of a run.
 
+**D. A call has the type that is above all results of its methods, and `Any` when there is no such type** (fault 88, point 2 of section 3.4). The owner, 2026-12-25: "yes, use the type above all results,
+otherwise Any".
+
+- **Rejected:** always `Any` when the types differ. The checker then finds fewer errors, and more calls need a selection in the run.
+
 All other choices are proposals of the assistant. The owner approved the proposals 1 to 6 with the plan on 2026-12-22.
 
 | | Proposal | Rejected |
@@ -199,8 +204,8 @@ giulia show main show_area
 
 ### 3.4 Five reasons that the rule does not fit
 
-At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here, and the owner decides. The proposals are those of the assistant. Point 1 is decided
-(decision C of section 2), and the points 2 to 5 are open.
+At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here, and the owner decides. The proposals are those of the assistant. The points 1 and
+2 are decided (decisions C and D of section 2), and the points 3 to 5 are open.
 
 **1. The type that a type parameter gets (fault 89).** This is the worst one, because the run itself gives another value. Two computers can get different results from one program. A kept result of a
 test is then not the one that another store would get, and [GAR-RESULT-OF-JULIA](../../documentation/rule/architecture-invariants.md#gar-result-of-julia) does not hold.
@@ -262,11 +267,13 @@ end
 The errors are `there is no take_number(Shape); take_number exists as take_number(Int)` and `` `+` needs a value of an exact type, copy_part(Any) gives Shape; test it with `isa` first ``. With the type
 `Any`, the run selects the method, and the program has no error.
 
-- *Proposal:* the type of the call is the type of the results that has the values of all others, and `Any` when there is none. `find_widest_type` of `OpenField.gl` does this for the type of
+- **Decided (D):** the type of the call is the type of the results that has the values of all others, and `Any` when there is none. `find_widest_type` of `OpenField.gl` does this for the type of
   a field, and no order changes it. The parts of tuples follow the same rule. So each store gives `Shape`, and `count_part` has its error in each store.
-- *Rejected:* `Any` when no two of the types are equal. The checker then finds fewer errors, and a use of the result is an open one more often.
+- *Rejected:* `Any` when the types differ. The checker then finds fewer errors, and a use of the result is an open one more often.
 - *The cost:* `compute_select_result_type` of `Selection.gl` collects the types first, and `join_results` of `OpenOperation.gl` gets a list. The types of some calls in the tests can change from `Any` to a
   narrower type.
+- *The editor:* `map_operation_backward`, which most readers use, has methods with the results `EndSplitterDragOperation`, `InvokeActionOperation` and `Operation`, and the first two are below the third
+  one. So a call that can reach these three can have the fault. It is the only function with this form among those with a known result type in the first store of the editor.
 
 **3. The text of a union in a run (fault 85).**
 
@@ -289,6 +296,9 @@ in an error text of a run, and in each answer of the server.
   comparisons with Julia then need no exception for unions: today `sort_unions` of [LanguageRun.jl](../../test/LanguageRun.jl) hides the order in the comparisons of the language, of the
   executables and of the instances. It needs more work, because a run must know the group of each type. Stock Julia writes `Union{Nothing, Empty, Small, Box, Tube}` for
   a struct without fields, one with an `Int`, and two with a field of the type `Any`.
+- *The cost:* the names come into a text at one place, `write_names` of `ShownText.gl`, for the answers and for the runs. This place must sort the members of a union. Some texts in the tests with a union
+  of two types of the program change.
+- *The editor:* it writes the text of a type only into error messages and into a tooltip, and no code or test of it compares such a text. So nothing waits for the repair.
 
 **4. The cause of a fact in a cycle of calls.** `giulia explain main visit --facts` names one step as the cause of a fact. The program is "the facts of a cycle of exact calls":
 
