@@ -1026,6 +1026,9 @@ the branch of the type parameters, as its session says.
   - **The owner, 2026-12-24:** "Yes", to the question about these five repairs on one branch before 6.2b.
   - **The owner, 2026-12-25:** "yes, land and push short-tuples under those conditions". The conditions: all test files pass, the random comparisons show no difference, no measure is more than 2 % worse than its record on
     `main`, and the coordinator gives the sign. The branch lands with the second shared entry of this day.
+  - **A fault of Julia in the comparison `type-parameters`:** the round 225012 ends with a `StackOverflowError`. Julia 1.14.0-beta2.37 fills its stack when it defines `Made{Vector{<:T},T}(::Union{Nothing,Vector{T}}) where {T} = 1`
+    and then `Made{T,Vector{<:S}}(::Vector{<:T}) where {S<:Item,T} = 2` for `struct Made{P,Q<:Vector{P}}` with one field of the type `Q`. This text alone shows it, and Julia 1.12.7 takes both methods. **The owner, 2026-12-25:** "yes, the
+    fault of Julia does not count, land short-tuples".
   - **Shown by** `ShortTupleTest`: 37 methods with six tuples each, and 14 lists behind `...`, beside stock Julia, also with a search for free memory at each new value.
   - **What stays:** a tuple in a place of another type, such as a field of the type `String`, still ends the run in an exact code, where Julia throws the `MethodError` of `convert`.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
