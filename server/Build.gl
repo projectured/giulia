@@ -379,7 +379,7 @@ function find_method_tree(program::Program, slot::Int)
     if is_closure_slot(names, slot) && find_code_definition(program, slot) != 0
         return ask_tree(program, slot)
     end
-    if has_made_code(names, slot) || is_counted_method(names, slot) || has_slot_start(names, slot, FIRST_SLOT_START)
+    if has_made_code(names, slot) || is_counted_method(names, slot) || has_slot_start(names, slot, FIRST_SLOT_START) || has_slot_start(names, slot, SPREAD_SLOT_START)
         return make_node(NODE_NONE, 0, Node[])
     end
     method = get_positional_slot(names, slot)

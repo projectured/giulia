@@ -900,7 +900,7 @@ static bool find_next_source_part(char **table, SourceWalk *walk) {
         } else if (list.kind != VALUE_ARRAY) {
             char name[TYPE_NAME_ROOM];
             write_type_name(table, name, &list);
-            snprintf(fault_text, sizeof fault_text, "`...` in a tuple takes the elements of a tuple, an array, a text, a character or a number, and this value has the type %s", name);
+            snprintf(fault_text, sizeof fault_text, "`...` takes the elements of a tuple, an array, a text, a character or a number, and this value has the type %s", name);
             stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
         }
         if (passed == ((const Array *)source)->count) continue;

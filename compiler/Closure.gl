@@ -501,7 +501,7 @@ function mark_short_result!(closure::Node)
     statements = closure.children[3].children
     if closure.children[2].kind == NODE_NONE && length(statements) == 1 && statements[1].kind == NODE_RETURN && length(statements[1].children) == 1
         call = statements[1].children[1]
-        if call.kind == NODE_VALUE_CALL ||
+        if call.kind == NODE_VALUE_CALL || call.kind == NODE_LIST_CALL ||
            call.kind == NODE_CALL && (!is_language_name(call.name) || calls_first_value(call.name) || !is_value_operator(call.name) && takes_methods(call.name))
             statements[1].name = NAME_NOTHING
         end

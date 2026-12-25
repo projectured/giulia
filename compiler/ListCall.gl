@@ -1,6 +1,172 @@
 # A call with the elements of a list, such as `count_cells(title, row...)`.
+#
+# The reader makes one tuple of the values, `(title, row...)`. When the compiler knows the count of its parts, the call goes to a made slot such as
+# `spread count_cells(Tuple{String,Cell,Cell}; width::Int)`. Its tree gets the tuple and the keywords, and has the call with each part: `count_cells(t[1], t[2], t[3]; width = width)`.
+# So a call with a list follows each rule of the call with the values: the choice of the method, the default values, the changes of numbers and the errors. The slot
+# `spread ::(Tuple{Adder,Int})` calls the first part.
+
+const SPREAD_SLOT_START = "spread "
+
+# The name of the function in a made tree. No text can have it, and no slot starts with it.
+const SPREAD_NAME = "list call"
 
 function find_list_call_type!(checker::FunctionChecker, node::Node)
-    add_check_error!(checker, node, "a call with the elements of a list is not in the language yet")
-    return 0
+    program = checker.program
+    names = program.names
+    node.target = 0
+    values = node.children[1]
+    if node.name == 0 && is_named_type(values.children[1]) && !names_unknown_type(names, values.children[1].name)
+        # An exact code has the type in the place of the type parameter, so `T(parts...)` is the call of a type with a name.
+        node.name = values.children[1].name
+        values.children = copy_nodes(values.children, 2, length(values.children))
+    end
+    types = find_argument_types!(checker, node)
+    if has_number(types, 0)
+        return 0
+    end
+    parts = read_tuple_parts(names, types[1])
+    if parts.repeated != 0
+        add_check_error!(checker, node, "a call with the elements of a list whose count only the run knows is not in the language yet")
+        return 0
+    end
+    # The layout of a closure is a part of the check of its method, which waits for the result type of this call.
+    for index in 1:length(parts.types)
+        parts.types[index] = hide_closure_type(names, parts.types[index])
+    end
+    for index in 2:length(types)
+        types[index] = hide_closure_type(names, types[index])
+    end
+    name = node.name
+    if name == 0
+        name = NAME_DECLARE
+    end
+    slot = add_call_keywords(program, node, get_slot!(names, name, [make_tuple_type(names, parts.types)]), types)
+    return find_method_result_type!(checker, node, make_selection_slot(names, SPREAD_SLOT_START, slot))
+end
+
+# The call that a slot stands for: `count_cells(String, Cell; width::Int)` for `spread count_cells(Tuple{String,Cell}; width::Int)`.
+function get_spread_call(names::TextTable, slot::Int)
+    call = get_inner_slot(names, slot)
+    name = get_number!(names, get_text_part(get_text(names, call), 1, find_slot_byte(get_text(names, call), 40) - 1))
+    return copy_keywords(names, call, get_slot!(names, name, get_type_arguments(names, get_selecting_types(names, call)[1])))
+end
+
+# The tree in a slot `spread f(Tuple{A,B}; width::Int)`, or a `NODE_NONE` when the language has no such call of its function.
+function make_spread_tree(program::Program, slot::Int)
+    names = program.names
+    call = get_spread_call(names, slot)
+    name = find_function_name(program, call)
+    count = length(get_selecting_types(names, call))
+    given = list_keyword_names(names, call)
+    given_types = list_keyword_types(names, call)
+    tuple_type = get_selecting_types(names, get_inner_slot(names, slot))[1]
+    if is_language_name(name) && name != NAME_DECLARE
+        reading = read_spread_call(program, name, count, given)
+        if length(reading.error_lines) > 0
+            return make_node(NODE_NONE, 0, Node[])
+        end
+        tree = reading.definitions[1].tree
+        arguments = tree.children[1].children
+        arguments[1].children[1].name = tuple_type
+        for index in 1:length(given)
+            arguments[index + 1].children[1].name = given_types[index]
+        end
+        statements = tree.children[3].children
+        if statements[1].kind != NODE_RETURN && !is_throw(statements[1])
+            statements[1] = make_node(NODE_RETURN, NAME_NOTHING, [statements[1]])
+        end
+        tree.name = get_number!(names, SPREAD_NAME)
+        return tree
+    end
+    tuple_name = get_number!(names, combine_texts([ARGUMENT_NAME_START, "1"]))
+    arguments = [make_node(NODE_TYPED_NAME, tuple_name, [make_node(NODE_NAME, tuple_type, Node[])])]
+    values = Node[]
+    for index in 1:count
+        push!(values, make_node(NODE_INDEX, 0, [make_node(NODE_NAME, tuple_name, Node[]), make_node(NODE_INTEGER, index, Node[])]))
+    end
+    for index in 1:length(given)
+        keyword = get_given_name(names, given[index])
+        push!(arguments, make_node(NODE_TYPED_NAME, keyword, [make_node(NODE_NAME, given_types[index], Node[])]))
+        push!(values, make_node(NODE_KEYWORD, given[index], [make_node(NODE_NAME, keyword, Node[])]))
+    end
+    body = make_node(NODE_CALL, name, values)
+    if name == NAME_DECLARE
+        body = make_node(NODE_VALUE_CALL, 0, values)
+    end
+    # The name `nothing` of the `return` says that the call can give no value.
+    return make_function_tree(get_number!(names, SPREAD_NAME), arguments, [make_node(NODE_RETURN, NAME_NOTHING, [body])])
+end
+
+# The call of a function of the language with each part of a tuple, read from its text. The reader knows how many values each function takes, and the form of its call.
+function read_spread_call(program::Program, name::Int, count::Int, given::Vector{Int})
+    names = program.names
+    arguments = ["parts::Int"]
+    values = String[]
+    for index in 1:count
+        push!(values, combine_texts(["parts[", make_number_text(index), "]"]))
+    end
+    keywords = String[]
+    for index in 1:length(given)
+        argument = combine_texts(["given_", make_number_text(index)])
+        push!(arguments, combine_texts([argument, "::Int"]))
+        push!(keywords, combine_texts([get_text(names, given[index]), " = ", argument]))
+    end
+    separator = ""
+    if length(given) > 0
+        separator = "; "
+    end
+    start = ""
+    if is_value_operator(name)
+        start = "return "
+    end
+    return read_definitions(combine_texts(["function compute(", join_texts(arguments, ", "), ")\n", start, get_text(names, name), "(", join_texts(values, ", "), separator,
+        join_texts(keywords, ", "), ")\nend"]), names, true)
+end
+
+# The reason why the language has no call of a function with this count of values. The reader starts its message with the text of the call, which nobody wrote.
+function describe_spread_error(program::Program, call::Int)
+    names = program.names
+    message = read_spread_call(program, find_function_name(program, call), length(get_selecting_types(names, call)), list_keyword_names(names, call)).error_messages[1]
+    place = find_part(message, ")`: ", 1)
+    if place == 0 || !starts_with(message, "`")
+        return message
+    end
+    return get_text_part(message, place + 4, ncodeunits(message))
+end
+
+# The result type of a slot `spread f(Tuple{A,B})`. An error of the call in its body is an error of each call with the list, such as a method that does not exist.
+function compute_spread_result_type(program::Program, slot::Int)
+    names = program.names
+    tree = ask_tree(program, slot)
+    if program.needed != 0
+        return ""
+    elseif tree.kind != NODE_FUNCTION
+        return make_call_error([describe_spread_error(program, get_spread_call(names, slot))])
+    end
+    text = ask(program, ASK_BODY, slot)
+    if program.needed != 0 || text == ""
+        return ""
+    end
+    answer = read_function_answer(program, text)
+    if length(answer.error_messages) > 0
+        return make_call_error([answer.error_messages[1]])
+    elseif answer.obstacle != 0
+        return ""
+    elseif answer.result_type == NAME_NOTHING && is_spread_without_end(program, tree, answer)
+        return NEVER_RESULT
+    end
+    return get_text(names, answer.result_type)
+end
+
+# Whether the call in a made tree never comes back.
+function is_spread_without_end(program::Program, tree::Node, answer::FunctionAnswer)
+    if is_throw(tree.children[3].children[1])
+        return true
+    end
+    for slot in answer.called_slots
+        if ask(program, ASK_RESULT_TYPE, slot) == NEVER_RESULT
+            return true
+        end
+    end
+    return false
 end

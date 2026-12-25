@@ -898,10 +898,14 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_call_values!(printer, parts, 1, rest)
     elseif node.kind == NODE_LIST_CALL && node.name != 0
         print_name!(printer, node.name)
-        print_call_values!(printer, node.children, 1, rest)
+        print_call_values!(printer, list_given_values(node), 1, rest)
     elseif node.kind == NODE_VALUE_CALL || node.kind == NODE_LIST_CALL
-        print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), measure_list_start!(printer, node.children, 2, rest))
-        print_call_values!(printer, node.children, 2, rest)
+        values = node.children
+        if node.kind == NODE_LIST_CALL
+            values = list_given_values(node)
+        end
+        print_value!(printer, values[1], !can_have_suffix(values[1]), measure_list_start!(printer, values, 2, rest))
+        print_call_values!(printer, values, 2, rest)
     elseif node.kind == NODE_CLOSURE
         print_closure!(printer, node, rest)
     elseif node.kind == NODE_TYPED_VALUE

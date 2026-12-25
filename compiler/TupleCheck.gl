@@ -33,7 +33,7 @@ function find_splat_tuple_type!(checker::FunctionChecker, node::Node)
         parts = TupleParts([type], 0)
         if type != 0 && gives_elements(part)
             if !holds_tuples(names, type) && find_open_element_type(checker.program, type) == 0
-                add_check_error!(checker, value, combine_texts(["`...` in a tuple needs a tuple, an array, a text, a character or a number, ", describe_value(checker, value), " gives ",
+                add_check_error!(checker, value, combine_texts(["`...` needs a tuple, an array, a text, a character or a number, ", describe_value(checker, value), " gives ",
                     get_text(names, type)]))
                 type = 0
             end

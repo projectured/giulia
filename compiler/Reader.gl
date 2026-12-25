@@ -1928,9 +1928,10 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
 end
 
 # A call with the elements of a list. The count of its values can be known only in the run, so nothing here counts them. As in `check_call!`, the call of a variable gets the
-# variable as its first value.
+# variable as its first value. The values become one tuple, `(title, row...)`, which the call gives to its function.
 function check_list_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     names = reader.reading.names
+    node.children = list_given_values(node)
     if node.name == 0 && node.children[1].kind == NODE_PARAMETERS
         type = node.children[1]
         check_made_type!(reader, type)
@@ -1956,10 +1957,38 @@ function check_list_call!(reader::PathReader, node::Node, assigned::Vector{Bool}
         node.name = get_c_meaning(node.name)
         check_used_name!(reader.reading, node.name, node.line)
         check_condition_name!(reader.reading, node.name, node.line)
-        if is_language_name(node.name) || is_vector_type(names, node.name) || is_address_type(names, node.name)
+        if is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_address_type(names, node.name)
             add_code_error!(reader.reading, node, combine_texts(["the call of `", get_text(names, node.name), "` with a list is not in the language yet; give it each value"]))
         end
     end
+    values = Node[]
+    parts = [Node(NODE_SPLAT_TUPLE, 0, values, node.first, node.last, node.line, 0, 0, 0)]
+    for child in node.children
+        if child.kind == NODE_KEYWORD
+            push!(parts, child)
+        else
+            push!(values, child)
+        end
+    end
+    node.children = parts
+end
+
+# The values and the keywords of a call with a list, also when they are in one tuple already.
+function list_given_values(node::Node)
+    if node.children[1].kind != NODE_SPLAT_TUPLE || has_list(node)
+        return node.children
+    end
+    return join_nodes(node.children[1].children, copy_nodes(node.children, 2, length(node.children)))
+end
+
+# Whether a value of a node is the elements of a list, `row...`.
+function has_list(node::Node)
+    for child in node.children
+        if child.kind == NODE_SPLAT
+            return true
+        end
+    end
+    return false
 end
 
 # The call of a value: a variable, a type parameter, a field, or another expression. The compiler does not know the keywords of the function. The

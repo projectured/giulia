@@ -482,7 +482,7 @@ function find_blocking_method(program::Program, slot::Int)
         if program.needed != 0 || !is_valid
             return definition
         end
-    elseif !is_exact_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !is_default
+    elseif !is_exact_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !has_slot_start(names, slot, SPREAD_SLOT_START) && !is_default
         return definition
     end
     text = ask(program, ASK_BODY, slot)

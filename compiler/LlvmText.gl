@@ -311,7 +311,7 @@ end
 
 # Whether a tree calls a function of the program. The run process, a C function and the constructor of a struct do not count.
 function has_function_call(node::Node)::Bool
-    if (node.kind == NODE_CALL || node.kind == NODE_INDEX) && node.target != 0 || node.kind == NODE_VALUE_CALL
+    if (node.kind == NODE_CALL || node.kind == NODE_INDEX || node.kind == NODE_LIST_CALL) && node.target != 0 || node.kind == NODE_VALUE_CALL
         return true
     elseif node.kind == NODE_CLOSURE
         # The code of a closure is a function of its own.

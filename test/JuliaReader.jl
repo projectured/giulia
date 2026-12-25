@@ -729,6 +729,11 @@ function describe_node(names, node)
     kind == Compiler.NODE_BRACES && return join_parts("braces", parts...)
     kind == Compiler.NODE_CLOSURE && return join_parts("closure", name == "" ? "-" : name, parts[1], parts[2], describe_closure_block(names, children[3]))
     # A call of a variable is a call as each other one in the tree of Julia.
+    if kind == Compiler.NODE_LIST_CALL && children[1].kind == Compiler.NODE_SPLAT_TUPLE
+        # The reader puts the values of the call into one tuple.
+        children = Compiler.list_given_values(node)
+        parts = [describe_node(names, child) for child in children]
+    end
     kind == Compiler.NODE_LIST_CALL && name != "" && return join_parts(name, parts...)
     kind in (Compiler.NODE_VALUE_CALL, Compiler.NODE_LIST_CALL) && return children[1].kind == Compiler.NODE_NAME ? join_parts(parts...) : join_parts("call", parts...)
     kind == Compiler.NODE_TYPED_VALUE && return join_parts("::", parts...)

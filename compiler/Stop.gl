@@ -236,7 +236,7 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
     elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_SPLAT_TUPLE || kind == NODE_ARRAY ||
            kind == NODE_TYPED_ARRAY || kind == NODE_JOINED_TEXT
         add_arguments!(parts, node, 1)
-    elseif kind == NODE_VALUE_CALL
+    elseif kind == NODE_VALUE_CALL || kind == NODE_LIST_CALL
         add_arguments!(parts, node, 1)
     elseif kind == NODE_C_CALL
         add_arguments!(parts, node, 4)

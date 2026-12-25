@@ -240,7 +240,7 @@ function get_called_name(program::Program, slot::Int)
     end
     text = get_text(program.names, slot)
     name = get_text_part(text, 1, find_slot_byte(text, 40) - 1)
-    for start in [SELECT_SLOT_START, DEFAULT_SLOT_START, REST_SLOT_START, LANGUAGE_SLOT_START]
+    for start in [SELECT_SLOT_START, DEFAULT_SLOT_START, REST_SLOT_START, SPREAD_SLOT_START, LANGUAGE_SLOT_START]
         if starts_with(name, start)
             name = get_text_part(name, ncodeunits(start) + 1, ncodeunits(name))
             if name == "%text"

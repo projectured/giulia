@@ -1296,7 +1296,8 @@ The steps of part 5:
   `a == (b...)`, because `...` binds as a range does. The parser refuses this form, `a...` behind an operator as in `+(a...)`, and `x -> x...` with a message, also in a tuple.
 - [x] **5, step 2:** the definition and the call with a known number of values: the body, the made slot, the order, default values, keywords, type parameters, constructors, and values of open types. Done on 2026-12-25.
   3,900 calls of random functions with two to four methods give what stock Julia gives. Where Julia needs a union or a type parameter to find its winner, the call ends with the message for two methods.
-- [ ] **5, step 3:** a call with a list whose number of parts the compiler knows, also for a function of the language and for a value.
+- [x] **5, step 3:** a call with a list whose number of parts the compiler knows, also for a function of the language and for a value. Done on 2026-12-25. The random programs give 247 such calls with no difference.
+  A tree for a function that ends the call, such as `error(parts...)`, has the call as a statement, because the code has no value for it. An error message shows the call with the types of its values, and not the text of the made tree.
 - [ ] **5, step 4:** a call with each other list, the entry of a function with `...` as a value for each other number of values, and the test of the memory with 10,000 lists.
 - [ ] **5, step 5:** the random programs of the comparisons get both forms. The measure with 2, 10 and 50 methods, the documents, and decision 233.
 

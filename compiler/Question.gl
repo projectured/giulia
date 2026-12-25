@@ -1068,6 +1068,12 @@ function compute_tree(program::Program, slot::Int)
     bytes = UInt8[]
     if is_exact_slot(program.names, slot) && has_deep_type(program.names, slot)
         return ""                            # a call of it stops, so it has no code, which can name a slot with more types inside each other
+    elseif has_slot_start(program.names, slot, SPREAD_SLOT_START)
+        tree = make_spread_tree(program, slot)
+        if tree.kind == NODE_FUNCTION
+            append_tree!(bytes, program.names, tree)
+        end
+        return make_text(bytes)
     elseif has_keyword_part(program.names, slot)
         tree = make_keyword_tree(program, slot)
         if tree.kind == NODE_FUNCTION
