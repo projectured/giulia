@@ -835,9 +835,12 @@ end
 
 - **An array, a range, a text and a tuple keep their own loops,** which call no function. No program can write an `iterate` for them.
 - **The state is a value of each type:** a number, the rest of a list, or the state of another `iterate`. A struct with an array gives its loop to the array with `iterate(items.values)` and `iterate(items.values, state)`.
-- **`iterate` of the language** takes an array, a text and a tuple, also when only the run knows the type of the elements or the count of the parts. The state is an `Int`. It is a function only at a call: `map(iterate, values)` is refused.
-- **An abstract type or a union** works when each of its values is of the program: `for item in shape` with `shape::Shape` selects `iterate` in the run. When the methods give tuples of one size, each part of
-  the element has the type that they agree on. A value of the type `Any`, or a union with `Nothing` or an array, needs a test with `isa` first. So does a type below `Number`, `AbstractString`, `AbstractChar` or `AbstractArray`, because Julia has methods of its own for them.
+- **`iterate` of the language** takes an array, a text and a tuple, also when only the run knows the type of the elements or the count of the parts. The state is an `Int`. For a value of an open type, it also takes a number and a character, as in Julia. It is a function only at a call: `map(iterate, values)` is refused.
+- **An abstract type or a union** works too: `for item in shape` with `shape::Shape` selects `iterate` in the run. When the methods give tuples of one size, each part of the element has the type that they agree on.
+- **A value of the type `Any`, `AbstractVector{T}` or a union with an array** takes both ways. When a method of the program can take a value of this type, the run looks one time at the value before the first pass. It walks through an array, a
+  tuple, a text, a number and a character, and it calls `iterate` for each other value. A value without an `iterate`, such as `nothing`, throws the `MethodError` of Julia. A type of the program below `Number`, `AbstractString` or
+  `AbstractChar` needs a test with `isa` first, because Julia has methods of its own for it. So does `Union{Nothing,Stack}`, for which the language has no `iterate(nothing, state)`.
+- **An `iterate` with the result type `Any`** works too. A loop throws a `TypeError` when it gives another value than `nothing` or a tuple. Julia takes the fields of such a value.
 - **The compiler does not know whether such a loop ends,** because no rule says that `iterate` gives `nothing` at some time. So its method can not keep `ends`, as with a `while` without a measure.
 - **An `iterate` that can give `nothing` makes a tuple in memory of its own for each element,** because `Union{Nothing,Tuple{Int,Int}}` is an open type. So a method with such a loop can not keep `makes_nothing` or `exact_types`.
 - **One small difference from Julia:** `iterate(text, state)` with a state inside of a character throws a `StringIndexError`. Julia gives a character with an error.
@@ -1042,8 +1045,8 @@ A tuple is a list of values that can not change, and each part has its own type.
   variable of a loop over a tuple.
 - **`a, b = value` takes a tuple or an array.** The parts that are too many are lost, as in Julia. A tuple with too few parts is an error of the edit, and an array with too few elements throws a
   `BoundsError`. A value of an open type can also be a tuple with names, a text or a number, which gives its parts, its characters or itself, as in Julia. A loop over a value of an open type
-  takes the same values. Another value, such as `nothing`, ends the run with "not in the language yet". So does a value with an own [`iterate`](#a-loop-over-a-value-of-the-program-iterate), which needs
-  a test with `isa` first.
+  takes the same values. `nothing`, a symbol and a type throw a `MethodError`, as in Julia. For `a, b = value`, a struct ends the run with "not in the language yet", also one with an own
+  [`iterate`](#a-loop-over-a-value-of-the-program-iterate).
 - **The order of `a, b = value` is that of Julia.** With the values in the text, as in `x[i], i = 2, 9`, the code computes all values and then writes each place from left to right. With another
   value, each variable gets its part when the code reads it, and the fields and the elements get theirs after the last part.
 - **`==` compares the parts** by the rules of `==` for their types, and two tuples with different counts are not equal. So a part that is an array is compared element by element, and a method of
@@ -1835,7 +1838,7 @@ reach the method.
 | ``a method of `Base.hash` gives a UInt64, the value gives Int`` | an own `hash` or `isequal` with a result of another type |
 | ``the seed of `hash` is a UInt64, the value gives Int`` | `hash(x, 1)` |
 | ``there is no method iterate(Stack); `for` calls it for the first element, so write `Base.iterate` `` | a loop over a struct without an own `iterate`. For the second method, the text is ``there is no method iterate(Stack, Int); `for` calls it after each pass with the state of the pass, …``. |
-| ``` `for` needs `nothing` or a tuple with the element and the state from `iterate`, which gives Int``` | an own `iterate` that a loop calls and that can give another value, such as `1`, `(1,)`, or a value of the type `Any` |
+| ``` `for` needs `nothing` or a tuple with the element and the state from `iterate`, which gives Int``` | an own `iterate` that a loop calls and that can give another value, such as `1` or `(1,)` |
 | ``` `iterate` needs an array, a text or a tuple, or a method of the program, …``` | `iterate(5)` |
 | ``the state of `iterate` needs Int, the value gives String`` | `iterate([1], "a")` |
 | ``there is no method ∘(Turn, Int); `f ∘ g` needs a method of the program, …``, and the same for `\|>` and `in` | one of the three signs without a method of the program for its values |
@@ -1915,7 +1918,7 @@ reach the method.
 | ``get_pair() gives Tuple{Int,String}, which has no part 3`` | a written index outside of a tuple |
 | ``get_pair() gives Tuple{Int,String}, which has fewer than 3 parts`` | `a, b, c = get_pair()` |
 | ``only a tuple or an array gives its parts, value gives Int`` | `a, b = value` with another value, and `for (a, b) in values` with other elements |
-| ``a walk over the elements of a value of the type Nothing is not in the language yet`` | the reason of a run that ended at a loop over a value of an open type, or at `a, b = value`, when the value gives no elements |
+| ``a walk over the elements of a value of the type Stack is not in the language yet`` | the reason of a run that ended at a loop over a value of an open type, or at `a, b = value`, when the value is a struct or a function. A loop calls the own `iterate` of the struct |
 | ``only the run knows whether use(Any) fits use(Tuple{Int,Int}), …`` | a call that would select its method by the types in a tuple |
 | ``use has methods that differ only in the types of tuples, …`` | such a function as a value |
 | ``== is no value here: a call selects ==(Tuple{Int,Int}, Color) by the types in a tuple, …`` | a function of the language as a value, when it has an own method with a tuple type |

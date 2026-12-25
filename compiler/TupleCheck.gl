@@ -214,6 +214,16 @@ function gives_open_elements(program::Program, type::Int)
     return type != 0 && is_open_type(program, type) && find_open_element_type(program, type) != 0
 end
 
+# Whether a value of an open type can be one without elements, such as `nothing`, for which the run throws the `MethodError` of `iterate`.
+function can_miss_elements(program::Program, type::Int)
+    for member in get_member_types(program.names, type)
+        if !gives_elements(program.names, member) && member != NAME_CHAR && !is_real_type(member)
+            return true
+        end
+    end
+    return false
+end
+
 # The type of the elements of a value of an open type, or 0 when no value of the type gives elements. An array and a tuple give their parts, a text gives its characters, and a
 # number and a character give themselves, as in Julia.
 function find_open_element_type(program::Program, type::Int)

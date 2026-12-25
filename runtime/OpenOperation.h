@@ -14,7 +14,7 @@ enum OpenOperation {
     OPERATION_NEGATE, OPERATION_NOT, OPERATION_SQRT, OPERATION_ROUND, OPERATION_ROUND_TO, OPERATION_CHANGE, OPERATION_LENGTH, OPERATION_COPY, OPERATION_POP,
     OPERATION_POP_FIRST, OPERATION_BYTE, OPERATION_BYTE_COUNT, OPERATION_READ, OPERATION_WRITE, OPERATION_PUSH, OPERATION_COMPOSE, OPERATION_PIPE, OPERATION_OTHER_COUNT,
     OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS, OPERATION_IS_EQUAL,
-    OPERATION_HASH, OPERATION_LAST_INDEX, OPERATION_IN
+    OPERATION_HASH, OPERATION_LAST_INDEX, OPERATION_IN, OPERATION_ITERATE
 };
 // The code adds this to the number of an operation when no method of the program takes the values. The function then computes the operation in each case.
 enum { OPERATION_WITHOUT_METHOD = 256 };
@@ -28,13 +28,14 @@ static const char *const operation_names[] = {
     [OPERATION_COMPOSE] = "∘", [OPERATION_PIPE] = "|>",
     [OPERATION_EQUAL] = "==", [OPERATION_NOT_EQUAL] = "!=", [OPERATION_LESS] = "<", [OPERATION_LESS_EQUAL] = "<=", [OPERATION_GREATER] = ">",
     [OPERATION_GREATER_EQUAL] = ">=", [OPERATION_IS_LESS] = "isless", [OPERATION_IS_EQUAL] = "isequal", [OPERATION_HASH] = "hash",
-    [OPERATION_LAST_INDEX] = "lastindex", [OPERATION_IN] = "in"};
+    [OPERATION_LAST_INDEX] = "lastindex", [OPERATION_IN] = "in", [OPERATION_ITERATE] = "iterate"};
 
 // The places of the types in the list that the code gives, as `write_language_types!` of the compiler writes it: the types of numbers and characters, `Symbol`
 // and `Bool`, in their order, four abstract types above a struct, `String`, and `Integer` and `AbstractFloat`, which are above a struct too.
 enum LanguageType { TYPE_INT, TYPE_UINT8, TYPE_INT32, TYPE_UINT32, TYPE_UINT64, TYPE_INT8, TYPE_INT16, TYPE_UINT16, TYPE_FLOAT64, TYPE_FLOAT32, TYPE_CHAR,
                     TYPE_SYMBOL, TYPE_BOOL, TYPE_NUMBER, TYPE_REAL, TYPE_ABSTRACT_STRING, TYPE_ABSTRACT_CHAR, TYPE_STRING, TYPE_INTEGER,
-                    TYPE_ABSTRACT_FLOAT };
+                    TYPE_ABSTRACT_FLOAT,
+                    TYPE_NOTHING, TYPE_TUPLE };                                  // only in the code of `iterate`
 
 // What an operation needs to know about the type of a number. A `Bool` has one bit here.
 typedef struct {
@@ -696,6 +697,8 @@ static bool orders_values(char **table, int64_t operation, const Operand *first,
 // A comparison of two values, as 0 or 1, or `TEST_NEEDS_METHOD` or `TEST_NEEDS_TREE`.
 static int64_t test_operation(char **table, int64_t operation, char *first_value, char *second_value, const int64_t *types) {
     Operand first = read_operand(table, first_value), second = read_operand(table, second_value);
+    // A loop asks whether `iterate_value` gives the elements of its value. Each other value goes to `iterate`.
+    if (operation == OPERATION_ITERATE) return first.kind == VALUE_ARRAY || is_open_tuple_kind(first.kind) || first.kind == VALUE_TEXT || first.kind == VALUE_CHAR || is_number_kind(first.kind);
     if (operation % OPERATION_WITHOUT_METHOD == OPERATION_HASH) return test_hash(table, operation, &first, &second);
     bool has_own = can_have_method(&first) || can_have_method(&second);
     if (has_own && operation < OPERATION_WITHOUT_METHOD) return TEST_NEEDS_METHOD;
@@ -837,18 +840,22 @@ static int64_t find_character_start(const uint8_t *bytes, int64_t place) {
     return place;
 }
 
-// The character of a text at the index of a byte. A byte behind the first one of a character is no index.
-static uint32_t read_text_character(char **table, const Text *text, int64_t index) {
-    if ((uint64_t)index - 1 >= (uint64_t)text->count) stop(table, FAULT_TEXT_BOUNDS, index, (int64_t)text);
+// The character that starts with the byte at `place`, from 0 on. A byte that starts none is a character of its own.
+static uint32_t decode_character(const Text *text, int64_t place) {
     const uint8_t *bytes = (const uint8_t *)text->bytes;
-    int64_t place = index - 1;
-    if (find_character_start(bytes, place) != place) stop(table, FAULT_TEXT_INDEX, index, (int64_t)text);
     uint32_t character = (uint32_t)bytes[place] << 24;
     if (bytes[place] < 0xc0 || bytes[place] > 0xf7) return character;
     int more = character >= 0xf0000000 ? 3 : character >= 0xe0000000 ? 2 : 1;
     for (int part = 1; part <= more && place + part < text->count && (bytes[place + part] & 0xc0) == 0x80; part++)
         character |= (uint32_t)bytes[place + part] << (24 - 8 * part);
     return character;
+}
+
+// The character of a text at the index of a byte. A byte behind the first one of a character is no index.
+static uint32_t read_text_character(char **table, const Text *text, int64_t index) {
+    if ((uint64_t)index - 1 >= (uint64_t)text->count) stop(table, FAULT_TEXT_BOUNDS, index, (int64_t)text);
+    if (find_character_start((const uint8_t *)text->bytes, index - 1) != index - 1) stop(table, FAULT_TEXT_INDEX, index, (int64_t)text);
+    return decode_character(text, index - 1);
 }
 
 // The count of the bytes of a character in a text. The bytes stand at the high end of the character.
@@ -1039,6 +1046,8 @@ static char *iterate_value(char **table, char *value, int64_t *place, int64_t ne
         }
     } else if (is_julia_number(table, &operand, types) || operand.kind == VALUE_CHAR) {
         if (passed == 0) return value;
+    } else if (!can_have_method(&operand)) {
+        throw_missing_method(table, OPERATION_ITERATE, &operand, NULL);
     } else {
         char name[TYPE_NAME_ROOM], reason[TYPE_NAME_ROOM + 60];
         write_type_name(table, name, &operand);
@@ -1047,6 +1056,44 @@ static char *iterate_value(char **table, char *value, int64_t *place, int64_t ne
     }
     if (needed) stop(table, FAULT_INDEX, needed, (int64_t)value);
     return NULL;
+}
+
+static char *make_nothing(char **table, const int64_t *types) { return make_object(table, types[TYPE_NOTHING], 0); }
+
+// What `iterate` gives for an element: a tuple with the element and the next state.
+static char *make_element_pair(char **table, char *element, char *state, const int64_t *types) {
+    char *parts[] = {element, state};
+    return make_tuple(table, types[TYPE_TUPLE], 2, parts);
+}
+
+// `iterate(object)`, whose `state` is NULL, and `iterate(object, state)` for a value of the language. The state of an array, a tuple and a text is the index of the next element.
+static char *compute_iterate(char **table, const Operand *object, const Operand *state, const int64_t *types) {
+    int64_t kind = object->kind;
+    bool has_places = kind == VALUE_ARRAY || is_open_tuple_kind(kind) || kind == VALUE_TEXT;
+    bool is_character = kind == VALUE_CHAR || is_struct_below(table, object, types[TYPE_ABSTRACT_CHAR]);
+    if (!has_places && !is_character && !is_julia_number(table, object, types)) {
+        if (is_julia_array(table, object) || is_struct_below(table, object, types[TYPE_ABSTRACT_STRING])) stop_operation(table, OPERATION_ITERATE, object, state);
+        throw_missing_method(table, OPERATION_ITERATE, object, state);
+    }
+    if (state && (has_places ? state->kind != VALUE_INT : is_character && state->kind != VALUE_BOOL)) stop_operation(table, OPERATION_ITERATE, object, state);
+    if (is_character && !(state && read_operand_number(state).whole)) return make_element_pair(table, object->value, box_result(table, make_whole(VALUE_BOOL, 1), types), types);
+    if (!has_places) return state ? make_nothing(table, types) : make_element_pair(table, object->value, make_nothing(table, types), types);
+    int64_t place = state ? *(const int64_t *)state->value : 1;
+    int64_t count = kind == VALUE_TEXT ? ((const Text *)object->value)->count : count_elements(table, object);
+    if (place < 1 && is_open_tuple_kind(kind) && is_named_tuple(table, object->value)) stop(table, FAULT_INDEX, place, (int64_t)object->value);
+    if (place < 1 || place > count) return make_nothing(table, types);
+    char *element;
+    int64_t next = place + 1;
+    if (kind == VALUE_ARRAY) {
+        element = read_element(table, object, place - 1);
+    } else if (kind == VALUE_TEXT) {
+        uint32_t character = decode_character((const Text *)object->value, place - 1);
+        next = place + count_character_bytes(character);
+        element = box_character(table, types[TYPE_CHAR], character);
+    } else {
+        element = take_part(table, (const Tuple *)object->value, place + is_named_tuple(table, object->value));
+    }
+    return make_element_pair(table, element, box_result(table, make_whole(VALUE_INT, next), types), types);
 }
 
 // Julia changes the value into the type of the elements before it looks at the index, and it looks at the type of the index before both.
@@ -1259,11 +1306,13 @@ static char *compute_operation(char **table, int64_t operation, char *first_valu
     if (has_method && can_have_method(&first)) return NULL;
     if (operation == OPERATION_CHANGE) return compute_change(table, &first, (int64_t)second_value, types);
     if (operation == OPERATION_OTHER_COUNT) return refuse_count(table, (int64_t)second_value, (int64_t)third_value, &first, types);
+    if (operation == OPERATION_ITERATE && !second_value) return compute_iterate(table, &first, NULL, types);
     if (!second_value) return compute_one_value(table, operation, &first, types);
     Operand second = read_operand(table, second_value);
     if (has_method && can_have_method(&second)) return NULL;
     if (operation < OPERATION_NEGATE) return compute_two_values(table, operation, &first, &second, types);
     if (operation == OPERATION_READ) return compute_read(table, &first, &second, types);
+    if (operation == OPERATION_ITERATE) return compute_iterate(table, &first, &second, types);
     if (operation == OPERATION_ROUND_TO) return compute_round_to(table, &first, &second, types);
     if (operation == OPERATION_BYTE) {
         if (first.kind != VALUE_TEXT || !is_whole_kind(second.kind)) {

@@ -83,19 +83,20 @@ function make_loop_name(checker::FunctionChecker, loop::Node, variable::Int)
     return make_iteration_node(loop, NODE_NAME, checker.variables[variable], Node[])
 end
 
-# Whether a loop over a value of a type calls `iterate`: over a value whose type the program defines. Julia has an `iterate` for each number and for some values below
-# `AbstractString`, so a loop over a value of an abstract type below them needs the exact type.
+# Whether a loop over a value of a type calls `iterate`: over a value whose type the program defines, and over one of an open type when a method of the program can take it. Julia has an
+# `iterate` for each number and for some values below `AbstractString`, so a loop over a value of an own abstract type below them needs a method that takes this type.
 function calls_iterate(program::Program, type::Int)
-    if type == 0 || !is_own_type(program.names, type)
-        return false
-    elseif is_open_type(program, type)
-        for supertype in [NAME_NUMBER, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_ABSTRACT_ARRAY]
+    if type == 0 || !is_open_type(program, type)
+        return type != 0 && is_own_type(program.names, type)
+    elseif is_own_type(program.names, type)
+        for supertype in [NAME_NUMBER, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR]
             if is_subtype(program, type, supertype)
                 return false
             end
         end
+        return true
     end
-    return true
+    return length(find_possible_methods(program, get_slot!(program.names, NAME_ITERATE, [type]))) > 0
 end
 
 # Check a loop over a value of the type `type`, which calls `iterate`.
@@ -171,10 +172,13 @@ function check_passes_of_loop!(checker::FunctionChecker, loop::Node, first_type:
     end
 end
 
-# The statement `next = iterate(…)`. A call that never comes back gives `next` no value.
+# The statement `next = iterate(…)`. A call that never comes back gives `next` no value. A result of the type `Any` gets the check of `iterate(…)::Union{Nothing,NamedTuple,Tuple}`.
 function make_next_statement(checker::FunctionChecker, loop::Node, call::Node, next::Int, type::Int)
     if type == NEVER
         return call
+    elseif call.type == NAME_ANY
+        call = make_iteration_node(loop, NODE_TYPED_VALUE, 0, [call, make_iteration_node(loop, NODE_NAME, type, Node[])])
+        call.type = type
     end
     return make_hidden_statement(checker, loop, next, call)
 end
@@ -193,18 +197,20 @@ function find_iterate_type!(checker::FunctionChecker, loop::Node, call::Node)
     if length(checker.never_calls) > count
         pop!(checker.never_calls)
         return NEVER
+    elseif type == NAME_ANY
+        return make_union_type(checker.program.names, [NAME_NOTHING_TYPE, NAME_TUPLE, NAME_NAMED_TUPLE])
     elseif type != 0 && !check_pair!(checker, loop, type)
         return 0
     end
     return type
 end
 
-# Check that a method of `iterate` can take the values of a call that a loop makes. A type is 0 after an error in its value.
+# Check that a method of `iterate`, or the language for an open value, can take the values of a call that a loop makes. A type is 0 after an error in its value.
 function check_iterate_method!(checker::FunctionChecker, loop::Node, types::Vector{Int})
     names = checker.program.names
     if has_number(types, 0)
         return false
-    elseif length(find_possible_methods(checker.program, get_slot!(names, NAME_ITERATE, types))) > 0
+    elseif gives_open_elements(checker.program, types[1]) || length(find_possible_methods(checker.program, get_slot!(names, NAME_ITERATE, types))) > 0
         return true
     end
     use = "`for` calls it for the first element"
@@ -216,7 +222,7 @@ function check_iterate_method!(checker::FunctionChecker, loop::Node, types::Vect
 end
 
 # Check that a call of `iterate` gives only `nothing` and tuples with two parts: the element and the state. The run throws a `BoundsError` for a tuple with fewer parts when only the run knows
-# their count. Julia takes the fields of each other value, such as the size of an array, which is no state that a method means.
+# their count, and a `TypeError` for another value when the call gives an `Any`. Julia takes the fields of each other value, such as the size of an array, which is no state that a method means.
 function check_pair!(checker::FunctionChecker, loop::Node, type::Int)
     names = checker.program.names
     for member in get_member_types(names, type)
@@ -292,7 +298,12 @@ end
 function write_iteration!(writer::LlvmWriter, loop::Node)
     list = get_iteration(loop)
     values = get_loop_values(loop)
-    write_given_value!(writer, list.target, write_value!(writer, values), values.type)
+    given = write_value!(writer, values)
+    write_given_value!(writer, list.target, given, values.type)
+    if has_passes(loop) && gives_open_elements(writer.checker.program, values.type)
+        write_mixed_iteration!(writer, loop, given)
+        return
+    end
     write_statement!(writer, list.children[ITERATION_START])
     if !has_passes(loop)
         return
@@ -313,6 +324,63 @@ function write_iteration!(writer::LlvmWriter, loop::Node)
     write_loop_variable!(writer, loop, value, element.type)
     write_loop_body!(writer, loop.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
+    write_statement!(writer, list.children[ITERATION_STEP])
+    add_line!(writer, ["br label %count", number])
+    add_label!(writer, "count", number)
+    add_line!(writer, [next_left, " = sub i64 ", left, ", 1"])
+    is_full = add_value!(writer, ["icmp eq i64 ", next_left, ", 0"])
+    add_line!(writer, ["br i1 ", is_full, ", label %check", number, ", label %loop", number])
+    write_block_check!(writer, number)
+    add_label!(writer, "end", number)
+end
+
+# A loop that calls `iterate` for a value of the program and that walks through a value of the language, when only the run knows which one it has. The walk makes no tuple and no state
+# for a pass, as `write_open_loop!`. The run process says one time which way the loop takes.
+function write_mixed_iteration!(writer::LlvmWriter, loop::Node, given::String)
+    list = get_iteration(loop)
+    number = make_label_number!(writer)
+    next_left = make_value_name!(writer)
+    counter = make_memory!(writer, "i64")
+    add_line!(writer, ["store i64 0, ptr ", counter])
+    answer = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_TEST_OPERATION), "(ptr %table, i64 ", make_number_text(OPERATION_ITERATE), ", ptr ", given, ", ptr ", given, ", ptr ",
+        write_language_types!(writer), ")"])
+    is_walked = add_value!(writer, ["icmp ne i64 ", answer, ", 0"])
+    add_line!(writer, ["br i1 ", is_walked, ", label %block", number, ", label %start", number])
+    add_label!(writer, "start", number)
+    write_statement!(writer, list.children[ITERATION_START])
+    add_line!(writer, ["br label %block", number])
+    add_label!(writer, "block", number)
+    add_line!(writer, ["br label %loop", number])
+    add_label!(writer, "loop", number)
+    left = add_value!(writer, ["phi i64 [ ", make_number_text(CHECK_PASSES), ", %block", number, " ], [ ", next_left, ", %count", number, " ]"])
+    add_line!(writer, ["br i1 ", is_walked, ", label %walk", number, ", label %call", number])
+    element = list.children[ITERATION_ELEMENT]
+    add_label!(writer, "walk", number)
+    note_node!(writer, get_loop_values(loop))
+    walked = write_next_element!(writer, given, counter, 0)
+    has_element = add_value!(writer, ["icmp ne ptr ", walked, ", null"])
+    add_line!(writer, ["br i1 ", has_element, ", label %walked", number, ", label %end", number])
+    add_label!(writer, "walked", number)
+    walked_value = write_converted!(writer, walked, NAME_ANY, element.type)
+    add_line!(writer, ["br label %walked_end", number])
+    add_label!(writer, "walked_end", number)
+    add_line!(writer, ["br label %body", number])
+    add_label!(writer, "call", number)
+    condition = write_test!(writer, list.children[ITERATION_TEST])
+    add_line!(writer, ["br i1 ", condition, ", label %called", number, ", label %end", number])
+    add_label!(writer, "called", number)
+    called_value = write_value!(writer, element)
+    write_statement!(writer, list.children[ITERATION_STATE])
+    add_line!(writer, ["br label %called_end", number])
+    add_label!(writer, "called_end", number)
+    add_line!(writer, ["br label %body", number])
+    add_label!(writer, "body", number)
+    value = add_value!(writer, ["phi ", get_llvm_type!(writer.checker, element.type), " [ ", walked_value, ", %walked_end", number, " ], [ ", called_value, ", %called_end", number, " ]"])
+    write_loop_variable!(writer, loop, value, element.type)
+    write_loop_body!(writer, loop.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
+    add_label!(writer, "step", number)
+    add_line!(writer, ["br i1 ", is_walked, ", label %count", number, ", label %next", number])
+    add_label!(writer, "next", number)
     write_statement!(writer, list.children[ITERATION_STEP])
     add_line!(writer, ["br label %count", number])
     add_label!(writer, "count", number)

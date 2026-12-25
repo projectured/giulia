@@ -2837,7 +2837,7 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
     elseif name == NAME_HASH && length(types) == 1
         # No program has a method for one value, so this is a call of the language for each type.
         return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, types)))
-    elseif name == NAME_ITERATE && !is_own
+    elseif name == NAME_ITERATE && !is_own && (!is_open_type(program, types[1]) || find_language_method(names, name, types) == LANGUAGE_TREE)
         # The state for an array, a text or a tuple can have an open type, and no method of the program takes the call then.
         if find_language_method(names, name, types) != LANGUAGE_TREE
             return NO_METHOD
@@ -2929,8 +2929,6 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
     end
     if is_wait_name(name)
         return find_open_wait_type!(checker, node, slot, types)
-    elseif name == NAME_ITERATE && !is_own_type(names, types[1])
-        return NO_METHOD
     end
     is_in_place = find_language_method(names, name, types) == LANGUAGE_IN_PLACE && !has_open_place(program, name, types) || reads_open_tuple(program, name, types)
     if (is_in_place || name == NAME_BOOL || name == NAME_STRING || find_open_operation(name, length(types)) == OPERATION_OTHER_COUNT) &&

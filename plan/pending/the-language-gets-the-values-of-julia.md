@@ -1938,6 +1938,17 @@ because Julia makes another type with a `UInt8`.
   - *The comparison:* 4 rounds of `type-parameters`, with 6,000 random types, 90,000 tests of the run and 957 selections in the run, have no difference from stock Julia.
   - *`AbstractArray{T,N}` with a type parameter `N`* is refused. It comes with the general form of decision 236.
 - [ ] **4.2.2: the library for own lists.** `length`, `iterate`, `==`, `in`, `isempty`, `first`, `last`, `collect`, `end` in an index, and the print `[1, 2]`.
+  - *A loop over a value whose type only the run knows.* `iterate(value)` and `iterate(value, state)` take such a value, as an operation of the run (`OPERATION_ITERATE`, `compute_iterate`). The loop looks one
+    time at the value: it walks through a value of the language, and it calls `iterate` for each other value (`write_mixed_iteration!`). `nothing`, a symbol and a type throw the `MethodError` of Julia. `IterateTest`
+    compares 37 values, and 37 values with 12 states each, with stock Julia.
+  - *Measured, 3,000,000 passes over a `Vector{Int}` in a method with `items::AbstractVector{Int}`:* 15 ns for each pass with no own `iterate`, 17 to 19 ns with one, and 84 ns when each pass calls `iterate`. An own list needs 116 to
+    138 ns there, and 8 ns in a method with `items::A` and `A<:AbstractVector{Int}`. `probe/library-of-arrays/OpenLoopTest.jl` measures it: give its path to `test/runtests.jl`.
+  - *Next steps, in this order.*
+    1. Write the library: `size(items::Vector{T})` gives `(length(items),)`, `length(items)` of an own list comes from `size(items)[1]`, and `iterate` counts the places from 1. `==`, `isequal`, `hash` and `copy` can go
+       over `collect(items)`, so an own list has the hash of the array with its elements. Use the form `items::A` with `A<:AbstractVector`, because `items::AbstractVector{T}` gives no exact code.
+    2. Change `in`, `isempty`, `first`, `last` and `reverse` of `library/library/array.gl`, and the second list of `append!`, from `Vector{T}` to this form. Look first whether a call finds `T` in `A<:AbstractVector{T}`.
+    3. `end` in an index of an own list (`NODE_LAST_INDEX`), as `lastindex` of Julia. The print of an own list is that of `collect(items)`; compare a list of lists with stock Julia, because Julia omits the type of an inner list.
+  - *Limits that stay.* `first, second = items` does not call an own `iterate`. A loop over `Union{Nothing,Stack}` needs a test with `isa` when `iterate` has a state.
 - [ ] **4.2.3: the ranges as values.** `UnitRange`, `StepRange`, `OneTo` and their abstract types, `first:last` and `first:step:last` as calls of the library, `eachindex` as a value, and `items[a:b]`, `items[2:end]` and
   `text[a:b]`, which make a copy.
 - [ ] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. A function of the library for texts takes an `AbstractString` where the one of Julia does.

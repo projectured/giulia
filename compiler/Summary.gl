@@ -1393,6 +1393,9 @@ function add_walk_step!(facts::LocalFacts, checker::FunctionChecker, type::Int, 
         if !is_array_type(checker.program.names, type)
             add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
         end
+        if can_miss_elements(checker.program, type)
+            add_throw!(facts, checker, NAME_METHOD_ERROR, node)
+        end
         add_open_step!(facts, STEP_OPEN_USE, NAME_GETINDEX, node.number)
         add_make!(facts, checker, NAME_GETINDEX, node)
     end

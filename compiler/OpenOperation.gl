@@ -48,6 +48,7 @@ const OPERATION_IS_EQUAL = 39                 # `isequal`
 const OPERATION_HASH = 40                     # compares nothing, but `test_operation` says who computes it, as for a comparison
 const OPERATION_LAST_INDEX = 41               # `end` in an index, which is no call, so no method of the program takes its value
 const OPERATION_IN = 42                       # `item in items` needs a method of the program, as `f ∘ g`
+const OPERATION_ITERATE = 43                  # `iterate(items)` and `iterate(items, state)`
 # The code adds this to the number of an operation when no method of the program takes the values.
 const OPERATION_WITHOUT_METHOD = 256
 
@@ -55,6 +56,8 @@ const OPERATION_WITHOUT_METHOD = 256
 function find_open_operation(name::Int, count::Int)
     if name == NAME_SETINDEX && count == 3
         return OPERATION_WRITE
+    elseif name == NAME_ITERATE && (count == 1 || count == 2)
+        return OPERATION_ITERATE
     elseif name == NAME_GETINDEX && count != 2 || name == NAME_SETINDEX || name == NAME_PUSH && count != 2 || name == NAME_CODEUNIT && count == 1 ||
            name == NAME_XOR && count != 2 || name == NAME_SYMBOL && count != 1 ||
            count == 1 && (name == NAME_PLUS || name == NAME_TIMES || name == NAME_AMPERSAND || name == NAME_BAR) || needs_program_method(name, count)
@@ -291,6 +294,8 @@ function find_open_result(program::Program, call::Int)
         return choose_type(can_be_array(names, types[1]), NAME_NOTHING)
     elseif operation == OPERATION_LENGTH
         return choose_type(can_be_collection(names, types[1]), NAME_INT)
+    elseif operation == OPERATION_ITERATE
+        return find_iterate_result(program, types[1])
     elseif (operation == OPERATION_READ || operation == OPERATION_COPY || operation == OPERATION_POP || operation == OPERATION_POP_FIRST) && is_unknown_collection(names, types[1])
         return NAME_ANY
     end
@@ -308,6 +313,40 @@ function find_open_result(program::Program, call::Int)
             if joined != NAME_ANY
                 joined = join_results(program, joined, find_pair_result(names, operation, first, second))
             end
+        end
+    end
+    return joined
+end
+
+# The type of `iterate(items)` for the values of a type that the language takes: `nothing`, or a tuple with an element and the state for the next call. The state is the index of the next
+# element. A number is its own element, and the state behind it is `nothing`. For a character, the state is `true`.
+function find_iterate_result(program::Program, type::Int)
+    names = program.names
+    joined = 0
+    for member in get_member_types(names, type)
+        element = 0
+        state = NAME_INT
+        array_type = find_array_type(names, member)
+        if array_type != 0
+            element = find_item_type(names, array_type)
+        elseif holds_tuples(names, member)
+            if length(list_tuple_types(names, member)) > 0
+                element = find_common_type(list_tuple_types(names, member))
+            end
+        elseif member == NAME_ANY
+            element = NAME_ANY
+            state = NAME_ANY
+        elseif member == NAME_STRING || member == NAME_ABSTRACT_STRING
+            element = NAME_CHAR
+        elseif member == NAME_CHAR || member == NAME_ABSTRACT_CHAR
+            element = member
+            state = NAME_BOOL
+        elseif is_subtype(program, member, NAME_NUMBER)
+            element = member
+            state = NAME_NOTHING_TYPE
+        end
+        if element != 0
+            joined = join_results(program, joined, make_union_type(names, [make_tuple_type(names, [element, state]), NAME_NOTHING_TYPE]))
         end
     end
     return joined
@@ -408,15 +447,19 @@ function find_ambiguous_method(program::Program, call::Int)
 end
 
 # Whether Julia finds a method ambiguous with its own method for each array, in a call that can give it an array: the method takes an array because it takes each
-# value there, or the index can be a whole number and the method takes other indexes too. A union with an array type is narrower than the method of Julia.
+# value there, or the index can be a whole number and the method takes other indexes too. A union with an array type is narrower than the method of Julia. The `iterate` of Julia for an
+# array takes each state, so only a method for a state of the program is not one that the language hides.
 function is_ambiguous_for_array(program::Program, call::Int, method::Int)
     names = program.names
     name = find_function_name(program, call)
     given = get_slot_types(names, call)
-    if name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_PUSH || !can_be_array(names, given[1])
+    if name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_PUSH && name != NAME_ITERATE || !can_be_array(names, given[1])
         return false
     end
     types = find_limit_types(program, method)
+    if name == NAME_ITERATE
+        return length(types) == 2 && is_own_type(names, types[2]) && can_be_array(names, types[1]) && !has_array_member(names, types[1])
+    end
     if !can_be_array(names, types[1])
         return false
     elseif name == NAME_PUSH || !has_array_member(names, types[1]) && !has_abstract_array(names, types[1])
@@ -606,7 +649,8 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------------- the code
 
-# The constant of a function with the numbers of the types that the run process needs, in the order of `enum LanguageType` of `runtime/OpenOperation.h`.
+# The constant of a function with the numbers of the types that the run process needs, in the order of `enum LanguageType` of `runtime/OpenOperation.h`. Only the code of `iterate` has the
+# last two, for the values that it makes.
 function write_language_types!(writer::LlvmWriter)
     if !writer.has_language_types
         writer.has_language_types = true
@@ -617,6 +661,10 @@ function write_language_types!(writer::LlvmWriter)
         for type in [NAME_NUMBER, NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_STRING, NAME_INTEGER, NAME_ABSTRACT_FLOAT]
             push!(types, type)
         end
+        if makes_steps(writer.checker)
+            push!(types, NAME_NOTHING_TYPE)
+            push!(types, NAME_TUPLE)
+        end
         numbers = String[]
         for type in types
             push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
@@ -625,6 +673,12 @@ function write_language_types!(writer::LlvmWriter)
             "], align 8\n"]))
     end
     return "@o\$0"
+end
+
+# Whether the code of a function is that of a call of `iterate` with a value of an open type.
+function makes_steps(checker::FunctionChecker)
+    names = checker.program.names
+    return has_slot_start(names, checker.slot, SELECT_SLOT_START) && find_call_operation(checker.program, get_inner_slot(names, checker.slot)) == OPERATION_ITERATE
 end
 
 # The place of a type in the list of `write_language_types!`, for a type as a function.
