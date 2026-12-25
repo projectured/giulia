@@ -1276,9 +1276,9 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
 **Only part 1 belongs to the way to the JSON editor.** It depends on neither question. On 2026-12-25, the owner asked to work only on this way, so parts 2 and 3 and the two questions wait until the JSON editor runs.
 
 1. *(done 2026-12-25, on the local branch `tuple-part-by-name`)* The run gives the part and answers the questions of point 2, for a use that has the type `Any` already. The two programs of the editor are tests, with the same results as in stock Julia. As small programs, they have no own `getproperty`, so
-   each test gets one struct with such a method, as the editor has. A run of the converted text of the editor shows that the uses have the type `Any` there: until now, this is only read from the code.
+   each test gets one struct with such a method, as the editor has.
    `isdefined(value, name)` is not in this part: the local branch `named-tuple-forms` builds it, also for a value of the type `Any`. So this part lands after that branch.
-   **`keys(value)` of a tuple with names is in this part too,** a proposal after a request of 2026-12-25 from the session that converts the editor. 6 of the 127 tests of the key press wait only for it, as in `for name in keys(changes)` with
+   **`keys(value)` of a tuple with names is in this part too,** a proposal after a request of 2026-12-25 from the session that converts the editor. 6 of the 127 tests of the key press need it, as in `for name in keys(changes)` with
    `changes = (; replacements...)`. It is one method, `keys(items::NamedTuple) = propertynames(items)`, and gives the names as in Julia. The tests are a known tuple, a tuple from the keywords of a call, one without parts, and one from a
    list of `Any`.
    Facts from the work, by the assistant:
@@ -1286,6 +1286,9 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
    - **The facts had to change.** A part always gets a box, so a use of the type `Any` can make a value also when no field of this name needs a box. The check of the memory facts found this.
    - **Fault 153: an instance ended with a crash.** The server did not send the names of `NamedTuple` and of `Tuple` for a value that an earlier request made. So `value.size` and `getfield(value, name)` ended with "crashed" and
      no reason, in place of a message such as "a value of Tuple{Int64, Int64} has no field size". `main` has this fault too, at b547c0922. The instance keeps its variables after it. `can_have_layout` of [Code.gl](../../server/Code.gl) has the repair, and `FieldNameServerTest.jl` the test.
+   - **The converted text of the editor, counted by the session that converts it, on dc6c8c0b0, 2026-12-25:** 117 of the 127 tests of the key press and 237 of 254 checks pass, and no test gives another value than Julia. The two uses
+     `value.name` of the editor work, so they have the type `Any` there. The 6 tests with `keys(changes)` still wait, for a list `CellList{Int}` as a value, which another branch builds. Giulia accepts their function with
+     `keys(changes)` now, but no test runs it yet.
    - **Question 1 shows itself soon.** When a new name leaves only one struct with the field `size`, the use gets the type of this field. A test that reads the same name from a tuple then ends its run. In the editor this can not
      happen, because of its own `getproperty` methods.
 2. The types of question 1, the message of question 2, and the measures.
