@@ -195,6 +195,8 @@ that is a value. A third one, a type that only the run knows, comes with a later
 - [x] A test for each source of section 4.2: [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl) has 37 programs. Each one makes a value in one way only, and an open call then needs a method for it. A tuple with names and the values that end a run have tests of their own.
 - [x] A test for the trap of section 4.2: a small method that an open call copies, and that makes a value of a type that nothing else makes.
 - [x] A test that a file has no method of a type that the program does not make. It compares the counts of the functions with and without four methods for such a type.
+- [ ] After the merge of the second shared entry (f3c7450fa): the run process then makes a box for a type that only the run knows, such as `fieldtype(typeof(value), name)`, and the code names only `Type`. So a code that names `Type` must count `DataType` and
+  `UnionAll` as made, with a program in [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
 - [ ] The comparison `executables` with new seeds: each executable gives the results of the code of the tests, and no run gives the text of section 4.3. GitHub runs it before the land, because one of its processes needs up to 7 GB.
 
 **What the build of this step decided:**
@@ -211,7 +213,7 @@ that is a value. A third one, a type that only the run knows, comes with a later
 - **A step starts again when an answer is missing.** The questions about results and calls do not call each other: the first one without an answer goes into `program.needed`, and the function that asks must find it and start again. So each step keeps its finds apart until it has all
   answers. No program of the tests reaches this case, because the check for errors before it asks the same questions.
 
-**The numbers of 2026-12-25,** the builder of `main` and the new one, on the same machine one after the other. The results of all runs are equal: 1,428 runs of the 120 programs, whose files have the rule for the braces, and 254 runs of the other rows, whose files are from before this rule:
+**The numbers of 2026-12-25,** the builder of `main` and the new one, on the same machine one after the other. The results of all runs are equal, 1,428 of the 120 programs and 254 of the other rows. The first two rows and the compiler have the same sizes with the rule for the braces too:
 
 | With the library of `main` | Bytes of the file | Functions | The first build | A repeated build |
 |---|---|---|---|---|
