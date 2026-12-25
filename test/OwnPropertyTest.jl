@@ -383,6 +383,77 @@ const OWN_PROPERTY_RUNS = OWN_PROPERTY_PROGRAM * """
     function run_exact(text::String)
         return string(get_side(Square(1)), get_side(Circle(2)), set_size!(make_object(), 5), set_size!(Sheet(1, 1.5, 0), 5))
     end
+    # A second variable with the name of the object has a value of another struct: in a loop, as an argument of a closure and as a part of one, in a local function, and as
+    # an exception. A field of the object can have the name of a field of the other struct, or none has it.
+    struct Part
+        size::Int
+        title::String
+    end
+    struct Group
+        size::Int
+        way::Int
+        parts::Vector{Part}
+    end
+    function Base.getproperty(group::Group, name::Symbol)::Any
+        way = getfield(group, :way)
+        part = getfield(group, :parts)[1]
+        if way == 1
+            for group in getfield(group, :parts)
+                return getfield(group, name)
+            end
+        elseif way == 2
+            read_it = group -> getfield(group, name)
+            return read_it(part)
+        elseif way == 3
+            read_one(group) = getproperty(group, name)
+            return read_one(part)
+        elseif way == 4
+            try
+                error("no")
+            catch group
+                return isdefined(group, name)
+            end
+        elseif way == 5
+            for group in getfield(group, :parts)
+                return hasfield(typeof(group), name)
+            end
+        elseif way == 6
+            read_pair = ((group, count),) -> getfield(group, name)
+            return read_pair((part, 1))
+        elseif way == 7
+            for (group, count) in [(part, 1)]
+                return getfield(group, name)
+            end
+        end
+        return getfield(group, name)
+    end
+    mutable struct Total
+        size::Int
+    end
+    mutable struct Sum
+        size::Int
+        totals::Vector{Total}
+    end
+    function Base.setproperty!(sum::Sum, name::Symbol, value::Int)
+        for sum in getfield(sum, :totals)
+            setfield!(sum, name, value)
+        end
+        return value
+    end
+    function run_same_names(text::String)
+        shown = ""
+        for way in 0:7
+            group = Group(1, way, [Part(5, "part")])
+            shown = string(shown, way, " ", tell(group.size), " ", tell(getproperty(group, Symbol("size"))), "; ")
+        end
+        for way in 1:7
+            group = Group(1, way, [Part(5, "part")])
+            shown = string(shown, way, " ", tell(group.title), " ", tell(getproperty(group, Symbol("title"))), "; ")
+        end
+        sum = Sum(1, [Total(5), Total(6)])
+        sum.size = 7
+        return string(shown, sum.size, sum.totals[1].size, sum.totals[2].size)
+    end
     # The values of the cells stay alive when only an own method reaches them.
     function run_search(text::String)
         objects = JsonObject[]
@@ -401,7 +472,7 @@ const OWN_PROPERTY_RUNS = OWN_PROPERTY_PROGRAM * """
     """
 
 @testset "an own `getproperty` and an own `setproperty!` say what `x.name` means" begin
-    calls = [[name => "" for name in ("run_reads", "run_handed_on", "run_types", "run_tried", "run_parts", "run_writes", "run_unions", "run_order", "run_fields", "run_exact", "run_search")];
+    calls = [[name => "" for name in ("run_reads", "run_handed_on", "run_types", "run_tried", "run_parts", "run_writes", "run_unions", "run_order", "run_fields", "run_exact", "run_same_names", "run_search")];
              ["run_names" => name for name in ("size", "entries", "depth", "")]]
     @test find_differences(compile_program(OWN_PROPERTY_RUNS), OWN_PROPERTY_RUNS, calls) == []
 end

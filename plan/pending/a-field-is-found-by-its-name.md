@@ -1042,6 +1042,10 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - **The count for a copy leaves out the code for other names.** A method with a test of `:selection` has more than 20 nodes, and its code for `:title` has the size of `getfield(document, name)[]`. A test of two known symbols has no code.
   - **A new name of a field compiles nothing** and repeats no test, when all its uses have a known struct and the method does not use the name as a value.
   - **A code for one name can stop because of its types,** as `getfield(label, name) + 1` for a field with a text. The use of this name then has a warning with the method, its line and the name.
+  - **A second variable with the name of the object** has a value of another struct, as in `for sheet in getfield(sheet, :parts)`. When a method has such a variable, its code for one name uses the name of the field at each place, and not its
+    number. This was fault 112: the code read the field of the wrong struct.
+  - **A known limit, fault 111:** a property with the written result type `Any` that needs its own type, such as `depth` with `return next.depth + 1`, is refused with "calls itself and has no written result type". Its code for one name leaves
+    out the written `Any`. With `::Int` or `::Union{Int,Nothing}` the program is right. No property of the editor needs this. The repair comes with part 3.
   - **Two cases wait for part 3,** because only the run knows the method: a new value of an open type when each own `setproperty!` takes only some types, and a use in the general code of a method with type parameters.
 - [x] **Part 2b: a field by its number.** Done on 2026-12-25. `getfield(x, 1)`, `getfield(x, i)`, `isdefined(x, 1)` and `isdefined(x, i)`, as [a field by its number](#a-field-by-its-number) says.
   *Done when* each form gives what stock Julia gives, also for a wrong number, and the first test of the editor that waits lacks only what plan B has.
