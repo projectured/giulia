@@ -128,6 +128,7 @@ jobs:
         if: ${{ !startsWith(matrix.work, 'compare.jl') }}
         run: julia --project -e 'include("test/Workers.jl"); build_package()'
       # One runner can be two times slower than another one, so a file has more time than on the machine of an agent.
+      # A round of a comparison has 600 s, because a round of `executables` or `proof` needs more than 360 s on a slow runner.
       - name: The tests
         shell: bash
         run: |
@@ -136,7 +137,7 @@ jobs:
           is_equal=true
           for work in ${WORK#run-comparisons.jl}; do
             IFS=: read -r kind part <<< "$work"
-            julia --project test/run-comparisons.jl "$kind" --part "${part:-1/1}" --limit 360 2>&1 | tee -a tests.txt || is_equal=false
+            julia --project test/run-comparisons.jl "$kind" --part "${part:-1/1}" --limit 600 2>&1 | tee -a tests.txt || is_equal=false
           done
           $is_equal
       - name: The summary
