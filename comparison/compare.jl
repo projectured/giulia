@@ -20,7 +20,7 @@
 #              an executable and in an instance
 #   compiler   the source of the compiler, and in each round 20 random programs and 2,000 random changes of the compiler: the compiler as machine code and its source
 #              in stock Julia read, print and check them in the same way, and make the same text for LLVM
-#   julia-tests    the tests of Julia for the language: which share of the checks passes with the text that Julia has. It runs only by its name, needs about 4 minutes, and
+#   julia-tests    the tests of Julia for the language: which share of the checks passes with the text that Julia has. It runs alone and only by its name, needs about 4 minutes, and
 #              writes `report.md` and `record.tsv` into `build/julia-tests`, or into the folder behind `--folder`. `--only core:3153` shows one check of `core.jl`
 #
 # It starts a server of its own with a new store from the seed, which takes about 30 s. The exit code is 1 when a comparison found a difference, and a line for each
@@ -71,8 +71,14 @@ end
 
 const CHOSEN_KINDS, ROUND_COUNT, FIRST_SEED, TIME_LIMIT = read_arguments(REST_ARGUMENTS)
 
-# The tests of Julia ask no question to the compiler, so they need no build of it.
-CHOSEN_KINDS == ["julia-tests"] || include("Compiler.jl")
+# The tests of Julia ask no question to the compiler, so they need no build of it. They are also no test of the memory, whose settings make a server slow.
+if CHOSEN_KINDS == ["julia-tests"]
+    foreach(name -> delete!(ENV, name), MEMORY_SETTINGS)
+elseif "julia-tests" in CHOSEN_KINDS
+    error("`julia-tests` runs alone, because its server has other settings")
+else
+    include("Compiler.jl")
+end
 
 """
 Run the rounds of a comparison, each one with a seed of its own, and print what they counted. A round that ends with an error found a difference, as one that counted some.

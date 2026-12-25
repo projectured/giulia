@@ -30,6 +30,8 @@ const IMPLEMENTATION_CHECKS = @NamedTuple{file::String, check::String, reason::S
     (file = "atomics", check = "@test sizeof(T2) == 8", reason = "the place of a field in the memory: sizeof"),
     (file = "atomics", check = "@test 64 == sizeof(r) < sizeof(ar)", reason = "the place of a field in the memory: sizeof"),
     (file = "atomics", check = "@test sizeof(mr) == length(mr) * (sizeof(r) + 16)", reason = "the place of a field in the memory: sizeof"),
+    (file = "enums", check = raw"""@test repr("text/plain", Fruit) == "Enum $(string(Fruit)):\napple = 0\norange = 1\nkiwi = 2\"""", reason = "the print of a type"),
+    (file = "enums", check = raw"""@test repr("text/plain", UI8) == "Enum $(string(UI8)):\nten = 0x0a\nthr = 0x03\nsevn = 0x07\nfiftn = 0xf0\"""", reason = "the print of a type"),
     (file = "missing", check = "@test sprint(showerror, MissingException(\"test\")) == \"MissingException: test\"", reason = "the text of an exception"),
     (file = "error", check = "@test str == \"CompositeException()\\n\"", reason = "the text of an exception"),
     (file = "error", check = "@test str == \"something sad has happened even earlier\\n\\n...and 2 more exceptions.\\n\"", reason = "the text of an exception"),

@@ -16,10 +16,11 @@ count_result(rows, result) = count(row -> row.result == result, rows)
 
 find_known_difference(row) = findfirst(entry -> entry.file == row.file && entry.check == row.check, KNOWN_DIFFERENCES)
 
-"Write a table with its head and its rows. A column with a number stands right."
+"Write a table with its head and its rows, or nothing without a row. A column with a number stands right."
 function print_table(output, head, rows)
+    isempty(rows) && return
     println(output, "| ", join(head, " | "), " |")
-    println(output, "|", join((!isempty(rows) && first(rows)[index] isa Int ? "---:" : "---" for index in eachindex(head)), "|"), "|")
+    println(output, "|", join((first(rows)[index] isa Int ? "---:" : "---" for index in eachindex(head)), "|"), "|")
     foreach(row -> println(output, "| ", join((value isa Int ? write_number(value) : value for value in row), " | "), " |"), rows)
     println(output)
 end
@@ -37,9 +38,9 @@ function print_report(output, rows, commit)
     differing = filter(row -> row.result == "differs", counted)
     unknown, known = filter(row -> find_known_difference(row) === nothing, differing), filter(row -> find_known_difference(row) !== nothing, differing)
     println(output, "## Differences without a known cause: ", length(unknown), "\n")
-    isempty(unknown) || print_table(output, ["Check", "Code", "Giulia"], [[write_place(row), write_code(row.check), row.message] for row in unknown])
+    print_table(output, ["Check", "Code", "Giulia"], [[write_place(row), write_code(row.check), row.message] for row in unknown])
     println(output, "## Differences with a known cause: ", length(known), "\n")
-    isempty(known) || print_table(output, ["Check", "Code", "Cause"], [[write_place(row), write_code(row.check), KNOWN_DIFFERENCES[find_known_difference(row)].cause] for row in known])
+    print_table(output, ["Check", "Code", "Cause"], [[write_place(row), write_code(row.check), KNOWN_DIFFERENCES[find_known_difference(row)].cause] for row in known])
 
     println(output, "## The files\n")
     names = unique(row.file for row in rows)
@@ -79,9 +80,10 @@ end
 
 "The texts that Julia refuses. They are not in the share, because a language that refuses each text gets all of them right."
 function print_refused_texts(output, rows)
+    isempty(rows) && return
     asked = filter(row -> !isempty(row.program), rows)
     println(output, "## The texts that Julia refuses\n")
     println(output, "Giulia refuses ", count_result(asked, "refused"), " of ", length(asked), " texts too. They are not in the number. ", length(rows) - length(asked), " more texts can not be taken out of the file.\n")
     accepted = filter(row -> row.result != "refused", asked)
-    isempty(accepted) || print_table(output, ["Check", "Code"], [[write_place(row), write_code(row.check)] for row in accepted])
+    print_table(output, ["Check", "Code"], [[write_place(row), write_code(row.check)] for row in accepted])
 end

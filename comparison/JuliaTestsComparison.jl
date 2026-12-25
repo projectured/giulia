@@ -68,6 +68,14 @@ end
 
 # ── the run ─────────────────────────────────────────────────────────────────
 
+"Do a step of the run, and print how many seconds it needed."
+function with_time(action, name)
+    start = time()
+    value = action()
+    println(name, ": ", round(Int, time() - start), " s")
+    return value
+end
+
 "The tool finds for each check of the file with known answers what the comment behind the check says."
 function check_known_tests()
     lines = readlines(KNOWN_TESTS)
@@ -94,12 +102,13 @@ Measure the tests of the language, and write the report and the record into a fo
 output then has each row of it.
 """
 function compare_julia_tests(folder, only)
-    load_library()
-    check_known_tests()
+    with_time(get_server, "the start of the server")
+    with_time(load_library, "the library")
+    with_time(check_known_tests, "the file with known answers")
     name, line = only === nothing ? (nothing, nothing) : (split(only, ':')..., nothing)
     names = name === nothing ? LANGUAGE_FILES : [name]
-    parts = asyncmap(name -> cut_tests(joinpath(TEST_FOLDER, "$name.jl"), line), names; ntasks = TASK_COUNT)
-    rows = ask_giulia_about!(reduce(vcat, parts))
+    parts = with_time(() -> asyncmap(name -> cut_tests(joinpath(TEST_FOLDER, "$name.jl"), line), names; ntasks = TASK_COUNT), "the checks in stock Julia")
+    rows = with_time(() -> ask_giulia_about!(reduce(vcat, parts)), "the checks in Giulia")
     mkpath(folder)
     commit = readchomp(`git -C $ROOT_FOLDER rev-parse --short HEAD`)
     open(output -> print_report(output, rows, commit), joinpath(folder, "report.md"), "w")
