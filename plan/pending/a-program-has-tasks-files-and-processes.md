@@ -1518,6 +1518,7 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - A function that a test of Giulia calls in a copy of the run process has an empty standard input. The input of this process is the request.
     - Tests: `test/OutsideTest.jl` has the wait with pipes, the environment and the texts of both outputs in a run, an instance, a report and an executable.
   - [ ] **The library:** the streams, `ENV`, `homedir` and `getpid`. `withenv` and a loop over `ENV` need the type `Pair`, which part 3 of the plan of the memory brings. So these two come after it.
+    The branch `dictionaries` has the type `KeyError` too, in `library/library/set.gl`, and both branches have the same text of it. The branch that comes to `main` second deletes its own copy when it merges `main`.
   - [ ] **The proof:** the comparison with stock Julia, and the documents.
 - [ ] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
   *Done when* each one has a test against stock Julia, also for the errors, no test leaves a program behind, and 10,000 programs one after the other leave no open file and no dead process.
