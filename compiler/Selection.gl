@@ -399,14 +399,14 @@ function list_call_methods(program::Program, name::Int, count::Int)
     return methods
 end
 
-# The arguments of a method that a call must give: those before the first default value. A keyword is no such argument.
+# The arguments of a method or of a closure that a call must give: those before the first default value. A keyword is no such argument.
 function count_required_arguments(tree::Node)
     count = 0
-    if tree.kind != NODE_FUNCTION
+    if tree.kind != NODE_FUNCTION && tree.kind != NODE_CLOSURE
         return count
     end
     for argument in tree.children[1].children
-        if argument.kind != NODE_KEYWORD && length(argument.children) == 1
+        if argument.kind != NODE_KEYWORD && !has_default_value(argument)
             count = count + 1
         end
     end

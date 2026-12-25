@@ -322,6 +322,9 @@ end
 # `x isa T`. The compiler knows the answer when `x` has an exact type. Otherwise the code reads the number of the type before the value, or before a
 # part of a tuple.
 function write_isa!(writer::LlvmWriter, node::Node)
+    if tests_open_type(node)
+        return write_open_type_test!(writer, node)
+    end
     program = writer.checker.program
     value_node = node.children[1]
     value = write_value!(writer, value_node)
@@ -714,6 +717,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
             return make_number_text(length(get_part_types(writer.checker.program.names, node.children[1].type)))
         elseif is_open_tuple_type(writer.checker.program.names, node.children[1].type)
             return write_part_count!(writer, value)
+        elseif node.children[1].type == NAME_STRING
+            return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COUNT_CHARACTERS), "(ptr ", value, ")"])
         end
         return write_length!(writer, value)
     elseif node.name == NAME_PUSH

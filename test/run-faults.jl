@@ -126,14 +126,14 @@ const COMPILER_PARTS = [
     "the names of the fields" => (["FieldName", "FieldNumber"], ["TestProgramTest", "FieldNameTest", "FieldNumberTest", "OpenFieldTest", "NamedTupleTest"]),
     "the own properties" => (["OwnProperty", "OpenProperty"], ["TestProgramTest", "OwnPropertyTest", "PropertyTest", "OpenFieldTest"]),
     "the questions about types" => (["TypeQuestion"], ["TypeQuestionTest", "TypeQuestionServerTest"]),
-    "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest"]),
+    "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest", "DefaultClosureTest"]),
     "the scoped values" => (["ScopedValue"], ["TestProgramTest", "ScopedValueTest"]),
     "the tasks" => (["Task"], ["TestProgramTest", "TaskTest"]),
     "the random numbers" => (["Random"], ["TestProgramTest", "RandomTest", "TestRunTest"]),
     "the files" => (["File"], ["TestProgramTest", "FileTest"]),
     "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "LlvmTuple"], ["TestProgramTest", "TupleTest", "NamedTupleTest", "PairTest"]),
     "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "StructStep", "Cycle", "Bound", "Description", "EmptyStore", "NoStore"], ["TestProgramTest", "CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
-    "the machine code" => (["Layout", "SelectionCode", "MadeType", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["TestProgramTest", "CodeTest", "StructCheckTest", "TestRunTest", "LanguageTest"])]
+    "the machine code" => (["Layout", "SelectionCode", "MadeType", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["TestProgramTest", "CodeTest", "StructCheckTest", "TextLengthTest", "OpenArrayTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."
 function find_names(files)

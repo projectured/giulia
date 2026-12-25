@@ -65,6 +65,60 @@ const ARRAY_TYPES = ["AbstractVector", "AbstractVector{Int}", "AbstractVector{An
     @test find_differences(program, ["run_$index" => "" for index in eachindex(ARRAY_TYPES)]) == []
 end
 
+# The type of the test is a value that only the run knows, also a type above an array.
+@testset "a test with `isa` against a type that only the run knows, for each value and each type" begin
+    types = ["AbstractArray", "AbstractVector{Int}", "AbstractVector{Any}", "AbstractVector{Item}", "AbstractArray{Int,2}", "AbstractArray{Int,3}", "Vector", "Vector{Int}",
+             "Track", "Track{Int}", "Series", "Series{Int}", "Steps", "Union{Nothing,AbstractVector{Int}}", "Union{AbstractMatrix{Int},String}", "Any", "Int"]
+    program = ARRAY_TYPE_PROGRAM * """
+        struct Declared
+            type::Any
+        end
+        function list_values()::Vector{Any}
+            return Any[$(join(ARRAY_VALUES, ", "))]
+        end
+        function list_types()::Vector{Any}
+            return Any[$(join(types, ", "))]
+        end
+        @noinline function check_part(value, declared::Declared)
+            if value isa declared.type && value isa AbstractVector
+                return string("a list of ", length(value))
+            end
+            return string(value isa declared.type)
+        end
+        function run_values(text::String)
+            shown = text
+            for type in list_types()
+                for value in list_values()
+                    shown = string(shown, value isa type, " ")
+                end
+                shown = string(shown, [1] isa type, Track{Int}([4]) isa type, Steps(2) isa type, Grid{Int}([1], 1) isa type, "; ")
+            end
+            return shown
+        end
+        function run_parts(text::String)
+            shown = text
+            for type in list_types()
+                for value in Any[[1, 2], Item[Label(3)], Track{Int}([4, 5]), Any[1], 3, "text", nothing]
+                    if !(value isa AbstractVector) || value isa Vector
+                        shown = string(shown, check_part(value, Declared(type)), "; ")
+                    end
+                end
+            end
+            return shown
+        end
+        function run_order(text::String)
+            shown = text
+            for one in list_types()
+                for other in list_types()
+                    shown = string(shown, one <: other, " ")
+                end
+            end
+            return shown
+        end
+        """
+    @test find_differences(program, ["run_values" => "", "run_parts" => "", "run_order" => ""]) == []
+end
+
 @testset "a method with a type parameter takes the type of the elements" begin
     # A general code has no `T` as a value yet, and `typeof(T[])` names it.
     program = ARRAY_TYPE_PROGRAM * """

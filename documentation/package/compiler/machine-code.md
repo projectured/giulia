@@ -103,7 +103,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
 - **Closures and functions as values.** The type of a closure is `Closure {1, f(Int)}`: its number in the text of its method, and the slot of the method. The space
   before the brace says that only the compiler makes this type, so no struct of a program has the same text. An answer shows the type as `closure 1 of f(Int)`. It is a struct that can not change, whose fields are the variables that the closure uses. The code of the closure has the slot
   `Closure {1, f(Int)}(Any)`, and its first argument is the value of the closure. A call of a closure that the compiler knows calls this slot, or holds a copy of its
-  code. The type of the function `width` as a value is `Typeof {width}`, a struct without fields, and a call of such a value is a call of `width` by name.
+  code. A closure whose arguments have default values has one more slot for each shorter call, such as `Closure {1, f(Int)}()`. Its code gives each argument that the call leaves out its
+  default value, and then it has the same statements. The type of the function `width` as a value is `Typeof {width}`, a struct without fields, and a call of such a value is a call of `width` by name.
 - **A variable that a closure and its method share** lies in a box, a value of the type `Shared {Int}` with one field, `value`. The method makes the box at the
   start of the block that the variable belongs to, and each closure holds the address of the box. Each use of the variable reads or writes the box.
 - **The call of a value whose type only the run knows.** The code reads the number of the type of the value, and its description. The description has a list of

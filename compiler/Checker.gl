@@ -615,13 +615,11 @@ end
 function check_passes!(first::FunctionChecker)
     checker = first
     check_tree_once!(checker)
-    closure_count = 0
     shared_count = 0
-    before = ""
-    while has_grown_type(checker) || shared_count != length(checker.shared_names) || before != describe_closures(checker, closure_count)
-        closure_count = length(checker.closures)
+    before = String[]
+    while has_grown_type(checker) || shared_count != length(checker.shared_names) || has_changed_closure(checker, before)
         shared_count = length(checker.shared_names)
-        before = describe_closures(checker, closure_count)
+        before = list_closure_texts(checker)
         last = checker
         checker = make_checker(first.program, first.slot, first.tree, first.is_request, first.has_unknown_types, list_named_types(last))
         use_closures!(checker, last)
@@ -1923,7 +1921,7 @@ function set_test_types!(checker::FunctionChecker, node::Node, is_true::Bool)
     elseif node.name == NAME_AND && is_true || node.name == NAME_OR && !is_true
         set_test_types!(checker, node.children[1], is_true)
         set_test_types!(checker, node.children[2], is_true)
-    elseif node.name == NAME_ISA
+    elseif node.name == NAME_ISA && !tests_open_type(node)
         set_tested_type!(checker, node.children[1], node.children[2].name, is_true)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
         is_same = is_true == (node.name == NAME_IDENTICAL)
@@ -1967,7 +1965,7 @@ function can_hold(checker::FunctionChecker, node::Node, is_true::Bool)::Bool
         return can_hold(checker, node.children[1], is_true) && can_hold(checker, node.children[2], is_true)
     elseif node.name == NAME_AND || node.name == NAME_OR
         return can_hold(checker, node.children[1], is_true) || can_hold(checker, node.children[2], is_true)
-    elseif node.name == NAME_ISA
+    elseif node.name == NAME_ISA && !tests_open_type(node)
         return can_have_tested_type(checker, node.children[1], node.children[2].name, is_true)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
         is_same = is_true == (node.name == NAME_IDENTICAL)
@@ -2920,9 +2918,8 @@ function has_made_keywords(checker::FunctionChecker)
     return !checker.is_request && has_keyword_part(checker.program.names, checker.slot) && find_code_definition(checker.program, checker.slot) == 0
 end
 
-# Julia takes the type of an array from its values. So an array of values of an open type would have the type of the values that the program
-# has when it runs. Two functions have two types, and an array of them is a `Vector{Function}`. An array of more than one kind of number has the type to
-# which an operation changes them.
+# Julia takes the type of an array from its values. So only the run knows the type of an array with a value of an open type. Two functions have two types, and an
+# array of them is a `Vector{Function}`. An array of more than one kind of number has the type to which an operation changes them.
 function find_array_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
@@ -2945,12 +2942,11 @@ function find_array_type!(checker::FunctionChecker, node::Node)
             return 0
         end
         return get_vector_type(names, type)
-    elseif is_run_array(checker, types)
+    elseif is_run_array(program, types)
+        if has_number(types, 0)
+            return 0
+        end
         return find_run_array_type(program, types)
-    elseif type != 0 && !is_exact_type(program, type)
-        add_check_error!(checker, node, combine_texts(["an array takes the type of its values, ", describe_value(checker, node.children[1]), " gives the open type ",
-            get_text(names, type), "; write `", get_text(names, type), "[]` and `push!`"]))
-        type = 0
     end
     for index in 2:length(types)
         if type != 0 && is_real_type(type) && is_real_type(types[index])
@@ -3228,9 +3224,7 @@ function find_operation_type!(checker::FunctionChecker, node::Node)
     if node.name == NAME_AND || node.name == NAME_OR
         return find_choice_type!(checker, node)
     elseif node.name == NAME_ISA
-        type = find_value_type!(checker, node.children[1])
-        find_type!(checker, node.children[2].name, node.children[2])
-        return NAME_BOOL
+        return find_type_test_type!(checker, node)
     elseif node.name == NAME_SUBTYPE
         return find_subtype_test_type!(checker, node)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
@@ -4136,7 +4130,7 @@ function find_array_call_type!(checker::FunctionChecker, node::Node, types::Vect
     if node.name == NAME_LENGTH && types[1] != 0 && holds_tuples(checker.program.names, types[1])
         return NAME_INT
     end
-    type = find_element_of_type!(checker, first, types[1], user, false)
+    type = find_element_of_type!(checker, first, types[1], user, node.name == NAME_LENGTH)
     if node.name == NAME_PUSH
         check_placed_value!(checker, node.children[2], types[2], type, "this array")
         return NAME_NOTHING

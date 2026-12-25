@@ -313,7 +313,7 @@ end
         @test find_differences(text, ["run" => "abcd"]; is_direct) == []
         results = run_calls(compile_program(text; is_direct), ["run_plain" => "", "run_half" => "", "run_size" => ""])
         @test getproperty.(results, :text) == ["there is no method iterate(Plain); `for` calls it for the first element, so write `Base.iterate`",
-                                               "there is no method iterate(Half, Int); `for` calls it after each pass with the state of the pass, so write `Base.iterate`", "length needs an array, items gives Plain"]
+                                               "there is no method iterate(Half, Int); `for` calls it after each pass with the state of the pass, so write `Base.iterate`", "length needs an array or a text, items gives Plain"]
         @test results[1].exception == results[3].exception == "MethodError"
     end
 end

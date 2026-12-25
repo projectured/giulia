@@ -1035,9 +1035,9 @@ function print_call_values!(printer::Printer, values::Vector{Node}, first::Int, 
     print_closure_block!(printer, closure, indent)
 end
 
-# Whether the closure that a call gets first is a `do` block.
+# Whether the closure that a call gets first is a `do` block. The line of a `do` takes no default value.
 function is_do_block(printer::Printer, node::Node)
-    return node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
+    return node.kind == NODE_CLOSURE && !is_short_closure(printer, node) && count_required_arguments(node) == length(node.children[1].children)
 end
 
 # Print a closure as `x -> value`, or as `function (x) … end` with its block in lines of its own.
@@ -1049,7 +1049,7 @@ function print_closure!(printer::Printer, node::Node, rest::Int)
         return
     end
     arguments = node.children[1].children
-    if length(arguments) == 1 && arguments[1].name != 0 && arguments[1].children[1].name == NAME_ANY
+    if length(arguments) == 1 && arguments[1].name != 0 && arguments[1].children[1].name == NAME_ANY && !has_default_value(arguments[1])
         print_name!(printer, arguments[1].name)
     else
         print!(printer, "(")
