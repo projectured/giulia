@@ -456,6 +456,69 @@ const SOURCES = [
         end
         """, "for value in Any[Plain(1, 1), Counted(2, 0)]\n        println(name_kind(propertynames(value)[1]), hasproperty(value, :count), hasproperty(value, :total))\n    end",
      "name part truefalse\nname total falsetrue\n"),
+    ("an array of a value whose type only the run knows", """
+        @noinline function name_kind(value::Vector{Small})::String
+            return string("small ones ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector{Int})::String
+            return string("numbers ", length(value))
+        end
+
+        @noinline function wrap(value)
+            return [value]
+        end
+        """, "values = Any[Small(1), 2]\n    println(name_kind(wrap(values[1])))\n    println(name_kind(wrap(values[2])))", "small ones 1\nnumbers 1\n"),
+    ("an array of items whose types only the run knows", """
+        abstract type Item
+        end
+
+        struct Label <: Item
+            number::Int
+        end
+
+        struct Sheet <: Item
+            number::Int
+        end
+
+        @noinline function name_kind(value::Vector{Label})::String
+            return string("labels ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector{Sheet})::String
+            return string("sheets ", length(value))
+        end
+
+        @noinline function wrap(first::Item, second::Item)
+            return [first, second]
+        end
+        """, "items = Item[Label(1), Sheet(2)]\n    println(name_kind(wrap(items[1], items[1])))\n    println(name_kind(wrap(items[2], items[2])))", "labels 2\nsheets 2\n"),
+    ("the exception of a name and of a type that only the run knows", """
+        @noinline function name_kind(value::TypeError)::String
+            return string("type error of ", value.func)
+        end
+
+        @noinline function name_kind(value::FieldError)::String
+            return string("no field ", value.field)
+        end
+
+        @noinline function find_kind(value, name, type)
+            try
+                if value isa type
+                    return getfield(value, name)
+                end
+                return "another type"
+            catch exception
+                return exception
+            end
+        end
+        """, "values = Any[Small(1), Small, :number, :size, 2.5]\n    println(find_kind(values[1], values[3], values[2]))\n    println(name_kind(find_kind(values[1], values[4], values[2])))\n    println(name_kind(find_kind(values[1], values[5], values[2])))\n    println(name_kind(find_kind(values[1], values[3], values[5])))",
+     "1\nno field size\ntype error of getfield\ntype error of isa\n"),
+    ("the default value of an argument of a closure", """
+        @noinline function call_shorter(f, value)
+            return f(value)
+        end
+        """, "values = Any[(count, part = Small(count)) -> part, 2]\n    println(name_kind(call_shorter(values[1], 3)))\n    println(name_kind(values[1](3, 4)))", "small\nanother\n"),
     ("the arguments of the command line", """
         function name_kind(value::String)::String
             return "text"

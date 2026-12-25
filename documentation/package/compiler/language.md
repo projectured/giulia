@@ -1118,7 +1118,8 @@ end
 - **`a, b = pair` and `for (a, b) in pairs`** give the two values with their types. This also works when only the run knows that a value is a pair, or which types it has.
 - **As in Julia, the condition of an `if` or a `while` and the values of a `for` hold no pair without parentheses:** `for part in (1 => 2)`.
 - **`for part in pair` over one pair** works when only the run knows that the value is a pair. With a known type, the compiler refuses it.
-- **A struct of a program with the name `Pair` and two type parameters** has the same rules, because the language looks at the name and the form of the struct.
+- **A struct of a program with the name `Pair` and two type parameters** has the same rules, because the language looks at the name and the form of the struct. So a new name of the struct repeats the tests that took
+  such a value apart, also when only the run knew that it was a pair.
 - **An array of pairs needs one type for all.** `["a" => 1, "b" => 2]` is a `Vector{Pair{String,Int}}`. For pairs of different types, a program writes `Pair["a" => 1, "b" => 2.5]`. A pair does not change its type in a place with another one, so
   `Pair{String,Any}["a" => 1]` is refused, and Julia takes it.
 
@@ -1522,7 +1523,8 @@ end
 - **The type of `value isa T` can be a value,** such as an argument `type::Type`, `step.type`, `types[1]` or `typeof(other)`. The run tests the value, and throws a `TypeError` when the right side is no type. Such a test gives
   `value` no other type in the branch behind it, because the compiler does not know the type.
 - **A union as a value has no member below another one,** because Julia leaves out such a member: `Union{Label,Item}` is `Item` there. The compiler refuses the longer text and gives the
-  short one. When a union with a type parameter gets such a member in the run, as `Union{Item,T}` with `Label` for `T`, the run ends, and no `catch` takes this end.
+  short one. When a union with a type parameter gets such a member in the run, as `Union{Item,T}` with `Label` for `T`, the run ends, and no `catch` takes this end. The braces of a type have
+  the same rule. Behind `isa` and `<:` and as the type of a field, such a union has the answers of Julia, because the member changes no answer there.
 - **A union can print its members in another order than Julia:** `Nothing` is the first one here, and the others have the order of their texts. `Union{Box{Int},Float64}` is `Union{Float64, Box{Int64}}` in Julia.
 - **In a method with type parameters,** `T` can also be the type of a function, and `T <: Number` has its answer in each exact code. The branch for the other types is no code there. In the general code, the run gives the answer.
 - **`nameof(T)` gives the name of now.** After a new name of `Label`, a test that asked for this name runs again, and no function compiles.

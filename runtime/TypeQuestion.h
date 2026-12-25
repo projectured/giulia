@@ -12,6 +12,7 @@ static const int64_t *get_type_list(const TypeDescription *description) { return
 // A type as a value of the type `Type`: the address of its description in a box, whose type is `DataType`, `UnionAll` or `Union`. The description of `Type` names
 // them, in this order.
 static int64_t make_type_value(char **table, int64_t type, int64_t type_type) {
+    check_type_value(table, type);
     const int64_t *types = get_type_list((const TypeDescription *)table[type_type]) + 1;
     return (int64_t)make_word(table, types[get_type_place(table, type)], (int64_t)table[type]);
 }

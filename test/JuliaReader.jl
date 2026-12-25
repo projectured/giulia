@@ -245,7 +245,7 @@ describe_part_name(name) = all(==('_'), string(name)) ? string(name) : describe_
 
 "A place that an assignment gives a value."
 function describe_place(place)
-    check(place isa Symbol && !(place in (:Vector, :Type, :Val) || place in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, place)) || Meta.isexpr(place, :., 2) || Meta.isexpr(place, :ref))
+    check(place isa Symbol && !(place in (:Vector, :Type, :Val, :Union) || place in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, place)) || Meta.isexpr(place, :., 2) || Meta.isexpr(place, :ref))
     return describe_value(place)
 end
 
@@ -469,7 +469,7 @@ function describe_value(value)
     is_symbol(value) && return repr(value.value)
     # In the tree of Julia, `end` stands only in an index.
     value === :end && return "(end)"
-    value in (:Vector, :Tuple, :Type, :Val) && return describe_name(value)
+    value in (:Vector, :Tuple, :Type, :Val, :Union) && return describe_name(value)
     (value in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, value)) && return string(get_sign_function(value))
     value isa Symbol && return get(C_TYPES, value, describe_variable(value))
     check(value isa Expr)

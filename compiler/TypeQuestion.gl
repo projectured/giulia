@@ -65,11 +65,13 @@ function find_subtype_test_type!(checker::FunctionChecker, node::Node)
     return NAME_BOOL
 end
 
-# Check one side of `<:`: a type in the text, which can be one without all its braces, or a value that can be a type. The code tests a value of an open type, and a value
-# that is no type throws a `TypeError`, as in Julia. Return whether the side is good.
+# Check one side of `<:`: a type in the text, or a value that can be a type. The code tests a value of an open type, and a value that is no type throws a `TypeError`, as in
+# Julia. Return whether the side is good. A type in the text can be one without all its braces, or a union. A member of a union below another one changes no answer, also
+# when only the run knows the member, so the union is no value here.
 function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
     program = checker.program
-    if side.kind == NODE_NAME && find_checked_variable(checker, side.name) == 0 && stands_only_in_text(program, side.name)
+    is_text = side.kind == NODE_NAME && find_checked_variable(checker, side.name) == 0
+    if is_text && (is_union_type(program.names, side.name) || stands_only_in_text(program, side.name))
         side.type = NAME_DATA_TYPE
         return find_type!(checker, side.name, side) != 0
     end

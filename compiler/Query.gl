@@ -101,7 +101,7 @@ function list_callers(bound::BoundProgram, slot::Int)
     for read in list_call_questions!(program, slot)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
-            if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && is_calling(program, question.answer, slot) &&
+            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID && is_calling(program, question.answer, slot) &&
                !has_number(callers, question.name) && is_program_function(program.names, question.name)
                 push!(callers, question.name)
             end
@@ -138,7 +138,7 @@ function list_code_slots(program::Program, method::Int)
     for read in list_call_questions!(program, method)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
-            if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID
+            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID
                 add_called_code!(slots, program, question.answer, method)
             end
         end
@@ -779,11 +779,12 @@ function list_asked_objects(program::Program, method::Int, name::Int)
     return objects
 end
 
-# The code of an own method for a name, in which each test of the name is decided, or the method itself when it takes more than one struct.
+# The code of an own method for a name, in which each test of the name is decided, or the code for each value when the method takes more than one struct. The check of a method with type parameters does
+# not know the types of its values, so its general code stands for it.
 function find_name_code(program::Program, method::Int, name::Int)
     type = find_widest_types(program, method)[1]
     if !is_property_name(find_function_name(program, method)) || has_type_parameters(ask_tree(program, method)) || !is_exact_type(program, type)
-        return method
+        return find_run_code(program, method)
     end
     field = find_struct_field(program, get_text(program.names, name), type).field
     if field == 0
