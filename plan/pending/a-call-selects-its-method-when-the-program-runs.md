@@ -514,7 +514,7 @@ result was 1,820 kB then.
    29 % less.
 
    The owner approved the land on 2026-12-25 with four conditions: the edit stays below 100 ms on a quiet machine, all test files pass after the merge, the random comparisons find no difference, and
-   no measure gets more than 2 % worse.
+   no measure gets more than 2 % worse. After the quiet measure, the owner accepted that an edit in a quick series can wait for the search for free memory.
 
    With 400 methods and 10,000 functions, the first edit after a load needs 657 ms in place of 798 ms, and the second 279 ms in place of 456 ms: it writes the answers of the first search into the store.
 2. *Measure 5:* the limit goes away. It compares with a compiler that has fewer features, so each new part of the language makes the number worse. The row "the compiler as a file compiles its
