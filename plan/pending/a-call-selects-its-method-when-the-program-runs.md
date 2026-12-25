@@ -3023,6 +3023,47 @@ a type is not kept, and it runs again at each request.
 - *An executable was planned for part 5.* Only one line of the run process refused the types, so it comes now. *Rejected:* a message at the build, because the values of the command line decide which types the run makes.
 - *The reason of the end of an executable named an exact code with its slot,* such as `put!(Queue{#1}, #1) where {Int}`. It has the text of the servers now: `put!(Queue{T}, T) with T = Int`.
 
+### The steps of part 4
+
+Written on 2026-12-25, before the code. It follows "Types and symbols that select a method" above. The number of the steps is fixed: six. The owner said on that day to start this part, and that the rest of
+step 3.6 waits until after the JSON editor. Each point here is a decision of the assistant.
+
+**What the editor needs,** counted in its text on 2026-12-25 without the code that the macros make. The converter counts the methods that wait for a form.
+
+| Step | The form | In the text | What waits for it |
+|---|---|---:|---|
+| 4.1 | `new{typeof(a), typeof(b)}(a, b)` | 1, in the macro of the documents | 691 of the 2,980 structs: each document of the editor, so also the JSON document |
+| 4.2 | `::Type{Label}`, `::Type{<:Item}`, `::Type{T}` as the type of an argument | about 400 | 589 methods, 316 of them only for this form: the insertion of a document, the backends, the settings |
+| 4.3 | `::Val{:dark}`, `::Val{K}`, `Val(name)`, `Val{:dark}()` | 309, 48 and 70 | the wrappers of an editor, the marks of a document, the steps of a reference, the icons |
+| 4.4 | `Vector`, `Box` and `Type` as values, `K{Int}` with a variable `K`, `get_type_family` | 51, 7 and 21 | the copy of a document, the types of the cells |
+| 4.5 | a type as a function: `T(value)`, `type(value)`, `map(Label, texts)` | 33, 12 and about 10 | the change of a value into the type of a field, the insertion of a document |
+
+- [ ] **Step 4.1: `new` with types that the run computes.** *Done when* a struct with the constructor `Pair2(a, b) = new{typeof(a), typeof(b)}(a, b)` gives the same value and the same type as stock Julia, with exact values and
+  with values of an open type, and each place of the text (the printer, the uses, a new name, a merge) knows the form.
+  - *What stands in the braces:* a written type, the name of a type parameter, or `typeof` of a value. Each other computed type stays an error, as the design says.
+  - *A node of its own:* `new{typeof(a), T}` is a `NODE_COMPUTED_TYPE` with the name `new` and a child for each type, and the call is a `NODE_VALUE_CALL` of it. So a variable in the braces is a name in the tree, and a new name
+    of the variable changes it. *Rejected:* the text `new{typeof(a)}` as a name, as `new{T}` is one, because no name of a variable may hide in a text.
+  - *With exact types there is no new code:* where the checker knows the type of each value, `new{typeof(a)}(a)` is `new{Int}(a)`.
+  - *With an open value,* the code writes the type of the value into a list, and the form of the type names the places of this list, as the form `Vector{T}` names the types of a selection in a general code. So the run process needs no new entry.
+  - *The type for the checker* is the open type of all values that it can be: `Pair2`, or `Pair2{Int}` when only the second type is open.
+- [ ] **Step 4.2: a type that selects.** *Done when* random methods with `Type{…}` at their arguments select the same method as stock Julia, with a type in the text and with a type that only the run knows.
+  - *The type of a type in the text is `Type{Label}` in the slot of a call,* and each place that holds the value has the type `DataType`, as now. So `f(Label)` asks for the selection of `f(Type{Label})`, and a method `f(type::DataType)` keeps
+    its one code.
+  - *A type parameter gets the type itself:* `f(::Type{T}) where {T}` has the exact code `f(Type) where {Label}` for `f(Label)`. A type parameter that is the type of the argument gets `DataType`, as in Julia: `f(x::T) where {T}` for `f(Label)`.
+  - *In the run,* the key of a selection has the number of the type itself with a mark, but only at a place where a method of the function has a `Type{…}`. So a function without such a method makes no row for each type.
+  - *`Type{…}` is the type of an argument, and also a part of a union there,* and the type behind `isa`. As the type of a field, of an element, of a variable and of a result it stays refused, because the editor has none.
+- [ ] **Step 4.3: `Val`.** *Done when* each form in the table gives the result of stock Julia, with a symbol in the text and with a symbol that only the run knows.
+  - `Val` is a struct of the language without fields: `struct Val{x} end`, and `Val(x)` makes a `Val{x}()`. Its parameter is a symbol, a whole number or a `Bool`.
+  - *A type parameter with such a value* is this value in the body: `get_color(::Val{K}) where {K} = K` gives the symbol.
+- [ ] **Step 4.4: a type without its braces as a value.** `Vector`, `Box`, `Type` and `NamedTuple` as values have the type `UnionAll`, as in Julia (fault 54). `K{Int}` gives the type `Box{Int}` when the variable `K` is `Box`, and
+  `get_type_family(Box{Int})` gives `Box`. *Done when* the questions about a type, `isa`, `===` and the print give the results of stock Julia for these values.
+- [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a
+  struct with only its default constructor, and for a type of numbers.
+- [ ] **Step 4.6: the proof.** The forms of steps 4.1 to 4.5 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
+
+**What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, a union as a value, and `where` in the
+type of a value stay out. The exact code in place of the general code (the rest of step 3.6) comes after the JSON editor.
+
 ### Not in step 4
 
 - **`where` in the type of a value,** as in `Vector{Point{T}} where {T}`. `Vector{<:Point}` accepts other arrays, so the reader does not write the one for the other. The message says so.
