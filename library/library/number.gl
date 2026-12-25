@@ -178,3 +178,17 @@ end
 function iseven₃₅(number::Int)
     return (number & 1) == 0
 end
+
+# The largest power of the base that is not above the number.
+function prevpow₇₀₉₃(base::Int, number::Int)::Int
+    if number < 1
+        throw(DomainError(number, "`x` must be ≥ 1."))
+    elseif base <= 1
+        throw(DomainError(base, "`a` must be greater than 1."))
+    end
+    power = 1
+    while power <= number ÷ base
+        power = power * base
+    end
+    return power
+end

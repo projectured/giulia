@@ -29,9 +29,9 @@ a test file in Julia.
 | the machine code | `compiler/Llvm*.gl`, `CodeText.gl` | [machine-code.md](../package/compiler/machine-code.md) | `CodeTest`, `CodeTextTest.gl`, `LanguageTest`, and [comparison/](../../comparison/compare.jl) |
 | a run, the memory, a limit | `runtime/` | [runtime.md](../package/runtime/runtime.md), [memory.md](../package/runtime/memory.md) | `TestRunTest`, `LanguageTest`, `ProgramRunTest` |
 | a command, the store, a process of the server | `server/`, and `src/` for the server in Julia | [server.md](../package/server/server.md), [store.md](../package/server/store.md) | `NewServerTest`, `ServerTest`, `StoreTest` |
-| an instance | `runtime/InstanceRun.c`, `server/Instance.gl`, `compiler/Request.gl` | [instance.md](../package/runtime/instance.md) | `InstanceTest`, `InstanceCommandTest`, `RequestTest.gl` |
+| an instance | `runtime/InstanceRun.c`, `server/Instance.gl`, `compiler/Request.gl`; its update: `server/InstanceUpdate.gl`, `runtime/OldValue.h` | [instance.md](../package/runtime/instance.md) | `InstanceTest`, `OldValueTest`, `InstanceCommandTest`, `RequestTest.gl` |
 | a function of the library | `library/` | [library.md](../package/library/library.md) | `LibraryFunctionTest` |
-| an executable, the seed | `server/Build.gl`, `server/Seed.gl`, `runtime/Executable.c` | [executable.md](../package/runtime/executable.md), [seed.md](../package/server/seed.md) | `BuildTest`, `SeedTest`, `CloneTest`, `CloneErrorTest` |
+| an executable, the seed | `server/Build.gl`, `server/Seed.gl`, `runtime/Executable.c` | [executable.md](../package/runtime/executable.md), [seed.md](../package/server/seed.md) | `BuildTest`, `ExecutableTaskTest`, `SeedTest`, `CloneTest`, `CloneErrorTest` |
 
 [architecture-rules.md](../rule/architecture-rules.md) says into which part a new piece of code goes.
 

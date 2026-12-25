@@ -322,3 +322,45 @@ function append_character!₅₇(bytes::Vector{UInt8}, character::Char)
     push!(bytes, UInt8(128 + code % 64))
     return nothing
 end
+
+# The bytes of a text from a place to a place. Both ends can be in the middle of a character.
+function copy_bytes₆₇₆₁(text::String, first::Int, last::Int)::String
+    bytes = UInt8[]
+    for index in first:last
+        push!(bytes, codeunit(text, index))
+    end
+    return String(copy(bytes))
+end
+
+function first₇₀₈₃(text::String)::Char
+    return text[1]
+end
+
+# The first characters of a text, or the whole text when it has fewer of them.
+function first₇₀₈₃(text::String, count::Int)::String
+    place = nextind(text, 0, count)
+    if place == 0
+        return ""
+    elseif place > ncodeunits(text)
+        return text
+    end
+    return copy_bytes(text, 1, nextind(text, place) - 1)
+end
+
+function last₇₀₈₄(text::String)::Char
+    return text[thisind(text, ncodeunits(text))]
+end
+
+# The last characters of a text, or the whole text when it has fewer of them.
+function last₇₀₈₄(text::String, count::Int)::String
+    if count < 0
+        throw(ArgumentError("a count of characters can not be negative"))
+    end
+    start = ncodeunits(text) + 1
+    left = count
+    while left > 0 && start > 1
+        start = prevind(text, start)
+        left = left - 1
+    end
+    return copy_bytes(text, start, ncodeunits(text))
+end

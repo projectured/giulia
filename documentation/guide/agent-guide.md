@@ -104,7 +104,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - Write `x = x + 1` and not `x += 1`. Compare two values at a time.
 - `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the sign, also when you wrote the name. Write `UInt8(x & 255)` and not `x % UInt8`.
 - `f ∘ g` and `x |> f` need a method of the program, such as the one of `|>` in the library. Write `f(x)` and not `x |> f`: it is faster, and the compiler knows its type.
-- `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `resize!`, `empty!` and `sort!` of an array come from the library. Write `for place in eachindex(items)` for the places of an array. `eachindex(items)` has no other place.
+- `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `filter!`, `argmax`, `first`, `last`, `append!`, `pushfirst!`, `reverse`, `resize!`, `empty!` and `sort!` of an array come from the library, and so do `something` and `==(x)`. Write `for place in eachindex(items)` for the places of an array. `eachindex(items)` has no other place.
 - `IdSet{T}()` of the library is a set that compares its keys with `===`. It has `push!(set, key)`, `key in set`, `length`, `isempty` and `==`, and no loop yet. The language has no `Set` and no `Dict` yet.
 - Give each argument its type, also in a closure: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then works as in
   Julia, but the compiler can not find a wrong type, so the error comes only when a test runs.
@@ -117,7 +117,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
   value of an exact type for now. With a value of the type `Any`, the compiler refuses the call, so write the type: `get_first(values::Vector{Int})`.
 - There are no dictionaries, comprehensions, broadcasts, macros, modules and `using`.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`, and no `values[2:end]`. A loop is `for value in values`,
-  `for index in 1:length(values)` or `while`. There is no `append!`, `sum`, `any`, `map`, `in`, `sort` and `enumerate`.
+  `for index in 1:length(values)` or `while`. There is no `sum`, `map`, `sort`, `zip` and `enumerate`.
 - Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. A text has `ncodeunits` and no `length`.
 - Read a number with `parse(Int, text)`, which throws for a wrong text, or with `tryparse(Int, text)`, which gives `nothing` then. Both also take the other types of numbers, and no `base`.
 - `print` and `println` write numbers, `Bool`s, characters, symbols, texts and `nothing`, and no array, tuple or struct. A call is a statement of its own, and there is no `println(stderr, …)`.

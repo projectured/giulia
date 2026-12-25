@@ -28,10 +28,71 @@ end
 
 # The place of the first item for which the test is `true`, or `nothing`.
 function findfirst₆₈₇₅(test::F, items::Vector{T})::Union{Nothing,Int} where {F<:Function, T}
-    for place in eachindex(items)
+    for place in 1:length(items)
         if test(items[place])
             return place
         end
     end
     return nothing
+end
+
+# Keep only the items for which the test is `true`, in their order.
+function filter!₇₀₈₉(test::F, items::Vector{T})::Vector{T} where {F, T}
+    kept = 0
+    for item in items
+        items[kept + 1] = item
+        if test(item)
+            kept = kept + 1
+        end
+    end
+    return resize!(items, kept)
+end
+
+# The item for which the function gives the largest value, and the first one of them.
+function argmax₇₀₉₀(measure::F, items::Vector{T})::T where {F, T}
+    if length(items) == 0
+        throw(ArgumentError("reducing over an empty collection is not allowed"))
+    end
+    best = items[1]
+    largest = measure(best)
+    for place in 2:length(items)
+        item = items[place]
+        value = measure(item)
+        if isless(largest, value)
+            largest = value
+            best = item
+        end
+    end
+    return best
+end
+
+function argmax₇₀₉₀(measure::F, items::Tuple)::Any where {F}
+    if length(items) == 0
+        throw(ArgumentError("reducing over an empty collection is not allowed"))
+    end
+    best = items[1]
+    largest = measure(best)
+    for place in 2:length(items)
+        item = items[place]
+        value = measure(item)
+        if isless(largest, value)
+            largest = value
+            best = item
+        end
+    end
+    return best
+end
+
+# The function that `==(x)` gives.
+struct EqualTo₇₀₉₁{T} <: Function
+    x₇₀₉₂::T
+end
+
+function (test::EqualTo{T})(value::S) where {T, S}
+    return value == test.x
+end
+
+# `==(x)` is the function that compares each value with `x`, as in `findfirst(==(name), names)`.
+function Base.:(==)(x::T)::EqualTo{T} where {T}
+    return EqualTo{T}(x)
 end

@@ -725,7 +725,7 @@ Written on 2026-12-22 by the assistant, inside the approved design. Each point i
 - **An argument of a closure that is taken apart needs its type,** as in `((a, b)::Tuple{Int,Int},) -> a + b`. Without a type, its value is open, and `a, b = value` takes no value of an open type. The same is true for
   `for (a, b) in values` with a `Vector{Any}`.
 - **The call of a function as a value** tests the types in a tuple when the function has one method for the count of the values. A function with two such methods that differ in a tuple type is refused as a value.
-- **A loop over `()` is refused,** because its variable has no type and the loop never runs.
+- **A loop over `()` is refused,** because its variable has no type and the loop never runs. The steps of the short tuples before 6.2b replaced this point.
 - **The loops convert each element.** A loop whose body gives its variable `nothing` keeps a variable of the type `Union{Nothing,Int}`. Before this part, the code stored the number of the element in the place of
   this pointer, and the run crashed. The new code of the loops repairs this fault of `main`, and `run_changed_variables` of `TupleTest.jl` tests it.
 - **Two tuple types join and meet part by part.** `Tuple{Int,Nothing}` and `Tuple{Int,String}` join to `Tuple{Int,Union{Nothing,String}}`. Two counts do not join.
@@ -1016,6 +1016,22 @@ the branch of the type parameters, as its session says.
     The files of small programs are two or three pages of 4,096 bytes larger, 3.5 % to 5.2 %. The instructions of the compiled programs changed by at most 1.9 %, in `TextWork`.
     `CompilerRounds` as a file has 1,152 bytes more than the compiler as a file, so it grew by the same share, and the memory of its work grew by 0.4 %, or 2.2 % beside own-show.
     **The owner, 2026-12-24:** "Yes", to the question about these rows and the files of small programs, for the common land and push, and "Yes" to a second question about the two rows of `CompilerRounds`.
+- [x] **Short tuples, fault 46:** `typeof` of a tuple that only the run knows ends the run, and no `catch` takes this end. Before this step, it threw an `ErrorException`, so a program with a `catch` went on with a wrong
+  value. The adversarial test `TypeOfTupleStopsTheRun` passes.
+- [x] **Short tuples, fault 41:** a loop over `()` runs zero times. The check goes over it as over each other code that never runs, and takes it out of the tree. The adversarial test `LoopOverEmptyTuple` passes.
+- [x] **Short tuples, fault 42:** in an exact code, `value[3]`, `a, b = value` and `for (a, b) in values` throw the `BoundsError` of Julia for a tuple with too few parts. The stop holds the assignment without the missing
+  parts, so the variables before them have their values in a `catch`. The first pass of a loop stops, and a loop without a pass runs zero times.
+- [x] **Short tuples, fault 43:** in an exact code, an operator such as `value + 1`, `value < 1`, `-value` or `value ÷ 2` throws the `MethodError` of Julia for a tuple. `value < other` with two tuples, or with an `other`
+  that only the run knows, still ends the run as "not in the language yet", because Julia compares two tuples.
+- [x] **Short tuples, fault 30:** `(value..., 1)` takes a number, a character and a text, also when only the run knows the value.
+  - **The owner, 2026-12-24:** "Yes", to the question about these five repairs on one branch before 6.2b.
+  - **The owner, 2026-12-25:** "yes, land and push short-tuples under those conditions". The conditions: all test files pass, the random comparisons show no difference, no measure is more than 2 % worse than its record on
+    `main`, and the coordinator gives the sign. The branch lands with the second shared entry of this day.
+  - **A fault of Julia in the comparison `type-parameters`:** the round 225012 ends with a `StackOverflowError`. Julia 1.14.0-beta2.37 fills its stack when it defines `Made{Vector{<:T},T}(::Union{Nothing,Vector{T}}) where {T} = 1`
+    and then `Made{T,Vector{<:S}}(::Vector{<:T}) where {S<:Item,T} = 2` for `struct Made{P,Q<:Vector{P}}` with one field of the type `Q`. This text alone shows it, and Julia 1.12.7 takes both methods. **The owner, 2026-12-25:** "yes, the
+    fault of Julia does not count, land short-tuples".
+  - **Shown by** `ShortTupleTest`: 37 methods with six tuples each, and 14 lists behind `...`, beside stock Julia, also with a search for free memory at each new value.
+  - **What stays:** a tuple in a place of another type, such as a field of the type `String`, still ends the run in an exact code, where Julia throws the `MethodError` of `convert`.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
 
@@ -1399,6 +1415,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 5.2: arrays, functions that take a function, and the order.** *Done when* the functions of these groups that the cells and the thin chain call have both comparisons. *Needs* parts 4.2 and 4.3 for the second comparison, and
   nothing for the first one. The first comparison is done on 2026-12-22 ([what it found](#what-the-first-half-of-part-52-found)). The functions of the cells for arrays came into the library on 2026-12-24, with the second comparison: `isempty`, `in`, `any`, `foreach`, `findfirst`,
   `resize!`, `empty!`, `sort!`, and `eachindex` as the list of a `for` ([decision 204](../../documentation/design/architecture-decisions.md#204-the-functions-for-arrays-are-code-of-the-library-and-two-forms-of-the-language)). The other functions wait for the ranges and `AbstractVector{T}`.
+  On 2026-12-25 the functions that the JSON window calls came next: `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)`, `something` with `Some`, `prevpow` and `codepoint`
+  ([what they need](#what-the-functions-for-the-json-window-found)).
 - [ ] **Part 5.3: the list is complete.** *Done when* the converter finds no missing function in the methods of the cells and of the thin chain. *Needs* part 2 of the converter, and the parts above.
 
 **What the cells need** of their 15 functions: nine come with parts 5.1 and 5.2, `get` and `get!` with the dictionaries, and `print`, `show`, `repr` and `showerror` with part 4.4. The 47 checks of the cells with a print
@@ -2173,3 +2191,20 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
 
 - **The lists that grow** by one `push!` for each item get faster with `Vector{T}(undef, count)` of part 4.1.
 - **One sort does all kinds.** [The probe of step 1](../../probe/library-in-own-code.jl) has a faster one for numbers, at 0.9 to 1.2 times the time of Julia, and a faster `sum` of floats with tuples. Step 6 decides whether they come in.
+
+### What the functions for the JSON window found
+
+564 methods of the editor run from a key press in a JSON document to the new picture, and Giulia refuses 212 of them. The report of the converter for the thin chain names them. This part has two groups, in this order:
+
+- [ ] **Group 1, only code of the library:** `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)`, `something` with `Some`, `prevpow` and `codepoint`. It opens about 15 of the 212 methods.
+- [ ] **Group 2, a change of the compiler for each one:** `String(value)` as a call of methods, `enumerate(items)` and `zip(a, b)` behind the `in` of a `for`, `>>`, `string(number; base = 16)` and `round(x; digits = 6)`.
+
+**What the first drafts found,** with stock Julia beside them:
+
+- **`enumerate` and `zip` as code of the library are too slow, and too weak.** A pass of the loop costs 325 ns, and about 3 ns in stock Julia. A loop over a list with an open type is refused, because `iterate` gives `Any` for it. As forms
+  of the loop, as `eachindex(items)` is one, they need no tuple for each pass.
+- **A method for `Tuple{}` beside one for each tuple** makes a call with an open type an error. So `first`, `last` and `argmax` of a tuple have one method, which asks for the length.
+- **`something` has no written type of the result.** With `::T`, a tuple at a place with an open type stopped the run. So the result of a call with an open type is `Any`, and the call needs 30 to 60 ns.
+- **A struct for `==(x)` alone is faster** than one struct that holds the operator, because a call of a function in a field is a call that the run selects. So the library has `EqualTo` and no `Fix2`. The other comparisons with one value
+  can come in the same form when a method of the editor needs them.
+- **`findfirst` counts with `1:length(items)`,** because `eachindex(items)` needs an array of an exact type, also in the code that runs for each type.

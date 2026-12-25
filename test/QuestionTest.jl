@@ -150,6 +150,35 @@ end
     @test Giulia.compute_function_key(Giulia.use_questions!(first_check), "wrap(Int)") == first_check.keys["wrap(Int)"] != known.keys["wrap(Int)"]
 end
 
+@testset "a program moves to other memory with all that it holds" begin
+    (; CompilerMemory) = Giulia
+    program = ask_about(EXAMPLE)
+    describe_program(program) = (collect(program.names.texts), collect(program.answers.texts), collect(program.numbers),
+                                 [(question.kind, question.name, question.answer, collect(question.reads), collect(question.readers),
+                                   [(collect(record.reads), record.answer, record.number) for record in question.records]) for question in program.questions])
+    # A question and one of its records hold the same array.
+    count_shared(program) = count(question -> any(record -> CompilerMemory.get_identity(record.reads) == CompilerMemory.get_identity(question.reads), question.records), program.questions)
+    old_region, content, shared_count = CompilerMemory.get_region(program), describe_program(program), count_shared(program)
+    used_size, new_region = CompilerMemory.get_used_size(old_region), CompilerMemory.Region()
+    @test_throws "a value moves only into an empty region" CompilerMemory.move_value!(program, old_region)
+    program = CompilerMemory.move_value!(program, new_region)
+    @test describe_program(program) == content
+    @test count_shared(program) == shared_count > 0
+    @test CompilerMemory.get_region(program) === new_region && CompilerMemory.get_used_size(new_region) < used_size
+    # The old region has only zeros, and the program can move back into it.
+    @test all(iszero, unsafe_wrap(Array, old_region.start, used_size)) && CompilerMemory.get_used_size(old_region) == CompilerMemory.FIRST_PLACE
+    program = CompilerMemory.move_value!(program, old_region)
+    @test describe_program(program) == content && CompilerMemory.get_region(program) === old_region
+    # The compiler works on with the copy. An edit gives the answer of a program that never moved.
+    text = replace(EXAMPLE, "< 100" => "< 50")
+    slot = Compiler.get_number!(program.names, "wrap(Int)")
+    Compiler.set_definition!(program, slot, text[findfirst("function wrap(", text)[1]:findnext("\nend\n", text, findfirst("function wrap(", text)[1])[end]])
+    Compiler.update_program!(program)
+    edited = ask_about(text)
+    ask_code(program) = Compiler.read_code(program, Giulia.ask_compiler(Compiler, program, Compiler.ASK_CODE, Compiler.get_number!(program.names, "wrap(Int)"))).text
+    @test ask_code(program) == ask_code(edited) != ""
+end
+
 @testset "the search of the bytes that a call makes reads each method one time" begin
     # The search also waits for the facts of each method. So four times the methods need about four times the memory.
     function measure_search(count)

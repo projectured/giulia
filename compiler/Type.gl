@@ -53,13 +53,27 @@ function get_language_supertype(type::Int)
         return NAME_ABSTRACT_STRING
     elseif type == NAME_CHAR
         return NAME_ABSTRACT_CHAR
-    elseif type == NAME_DATA_TYPE
+    elseif is_type_of_types(type)
         return NAME_TYPE_TYPE
     end
     return NAME_ANY
 end
 
-# Whether a type is one of the abstract types above the types of the language, such as `Integer`, and `Type` above `DataType`.
+# Whether each value of a type is a type: `DataType`, or `UnionAll` for the types that stand for others.
+function is_type_of_types(type::Int)
+    return type == NAME_DATA_TYPE || type == NAME_UNION_ALL
+end
+
+# The type that a type has as a value, as `typeof` gives it: `UnionAll` for `NamedTuple`, which stands for each type with names and parts. `is_type_of_many` of
+# `runtime/MadeType.h` has the same answer.
+function get_type_of_type(type::Int)
+    if type == NAME_NAMED_TUPLE || type == NAME_TYPE_TYPE
+        return NAME_UNION_ALL
+    end
+    return NAME_DATA_TYPE
+end
+
+# Whether a type is one of the abstract types above the types of the language, such as `Integer`, and `Type` above `DataType` and `UnionAll`.
 function is_language_supertype(type::Int)
     return type >= NAME_NUMBER && type <= NAME_ABSTRACT_CHAR || type == NAME_TYPE_TYPE
 end
@@ -380,7 +394,7 @@ function make_defined_type_tree(names::TextTable, name::Int)
     elseif name == NAME_TYPE_ERROR
         add_field!(children, names, "func", NAME_SYMBOL)
         add_field!(children, names, "context", make_union_type(names, [NAME_STRING, NAME_SYMBOL]))
-        add_field!(children, names, "expected", NAME_DATA_TYPE)
+        add_field!(children, names, "expected", NAME_TYPE_TYPE)
         add_field!(children, names, "got", NAME_ANY)
     end
     return make_node(NODE_STRUCT, name, children)

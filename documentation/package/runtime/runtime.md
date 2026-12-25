@@ -285,6 +285,8 @@ test sees.
 - **`find_place` follows the links and each `..` of a path** and gives the place that the path names. At a place outside of `/tmp/giulia-test`, a question goes to the machine as [an input](#the-inputs-of-a-test), and a change ends the run.
 - **No path leaves the root,** also when `find_place` has a fault. `open_in_root` is the only place where the kernel follows a whole path, with `openat2` and `RESOLVE_IN_ROOT`: `..` and a link with an absolute name stay below the root.
   A call that makes, deletes or moves a name opens the folder of the name there, and gives the kernel the last name alone.
+- **A rename of another process does not reach a test.** While any process of the machine renames a file, `openat2` can refuse a path with `..` with `EAGAIN`, because the kernel can not prove that the path stays below the root. So
+  `open_in_root` tries again, 1,000 times at most. With a process that renames without a pause, about 6 % of the first tries of a test fail, and in 8.3 million opens no path needed more than two more.
 - **The run process gives each change its time,** because the kernel gives a file the time of the system. A change of a file changes its time, and a change of a name changes that of its folder.
 - **The numbers of the inodes** are the places of the files in a list of all files that the test asked about. The system can give the inode of a deleted file to a new one, so a delete takes the file out of the list.
 - **The number of an open file** is the first free one from 3 on, of the test alone. So a test can not reach the files of the run process.

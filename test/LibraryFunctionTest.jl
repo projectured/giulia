@@ -213,6 +213,14 @@ const KEEPER_SOURCE = """
         @test result.calls == 100 * length(LIBRARY_CALLS) && result.thrown > 50
     end
 
+    @testset "`prevpow` is right for the numbers beside each power, also where the one of Julia overflows" begin
+        pairs = [(base, number) for base in (3, 8, 10, 1000) for power in 1:62 for number in big(base)^power .+ (-1:1) if number <= typemax(Int)]
+        append!(pairs, [(base, typemax(Int)) for base in (2, 3, 8, 128, 2^21, typemax(Int) - 1, typemax(Int))])
+        find_power(base, number) = maximum(big(base)^power for power in 0:62 if big(base)^power <= number)
+        text = join(("push!(powers, prevpow($base, $number))" for (base, number) in pairs), "\n")
+        program = compile_program("$(read_library_group("number.gl"))\nfunction run_powers(text::String)\n powers = Int[]\n $text\n return string(powers)\nend")
+        @test only(run_calls(program, ["run_powers" => ""])).text == string(Int[find_power(base, number) for (base, number) in pairs])
+    end
     @testset "a store loads the library, and a program with a function of an equal name takes it" begin
         mktempdir() do folder
             git(folder, "init", "-q", "-b", "main")
