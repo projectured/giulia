@@ -6,7 +6,7 @@
 > its start ([section 19](#19-the-checks-part-1-of-step-2)). Part 2 of step 2, the tasks on one thread, is done too: the owner approved its design on 2026-12-23
 > ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, is built: the owner approved its design on 2026-12-23,
 > and its parts came to `main` from 2026-12-24 on ([section 21](#21-the-deterministic-tests-step-3)). The last one is the second half of part 2, the files that stay open. The owner approved its land on 2026-12-24.
-> Step 6 has a design for one thread since 2026-12-25, which waits for the owner ([section 23](#23-tasks-between-the-requests-step-6-on-one-thread)). It is the last of five language plans for the port of the projectured editor.
+> The owner approved the design of step 6 for one thread on 2026-12-25, and this step now comes before step 5 ([section 23](#23-tasks-between-the-requests-step-6-on-one-thread)). It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
 
@@ -311,7 +311,7 @@ end
 ```
 
 - **What a task did outside after the copy stays.** It can write a file again, or miss data that the instance already read.
-- **The limit of time of a request** counts only the processor time of its own task and of the tasks that it starts.
+- **The limit of time of a request** counts all that the process does since the request stands in the line (the owner, 2026-12-25, [section 23](#five-points-that-the-owner-approved)).
 - **A background task that ends with an exception** is in the next answer, with its reason. Nobody has to wait for it to see this.
 
 **Rejected:** the background tasks stand still during a request. A request that waits for one of them never ends. **Rejected:** no backup while tasks run. Each request that fails then ends the editor.
@@ -373,7 +373,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   **`@atomic` comes to the language in this step** (the owner, 2026-12-24). Until then, Giulia refuses it with a message, and the converter of the projectured editor writes a plain field, a plain read and a plain write in place of
   the three simple forms, which is right on one thread. The converter refuses all other forms, such as `@atomic x.count += value()`, because `value()` can wait, and `@atomicswap`. A check of the converter fails when Giulia gets `@atomic`.
 - [ ] **Step 6: instances and updates.** Sections 10 and 11.
-  [Section 23](#23-tasks-between-the-requests-step-6-on-one-thread) has a design for one thread and its five parts. It waits for the owner.
+  [Section 23](#23-tasks-between-the-requests-step-6-on-one-thread) has the design for one thread and its five parts, which the owner approved on 2026-12-25. It comes before step 5.
   *Done when* each row of the table of section 10 has a test, and each refusal of section 11 too.
   *Needs* the instances of [the tools of an agent](../done/the-tools-of-an-agent-are-functions.md), and the check of plan C.
 - [ ] **Step 7: the proof and the measures.** Section 14, with a report in this plan.
@@ -1389,8 +1389,8 @@ seed, so a part with new names needs a new seed only when [CloneTest.jl](../../t
 
 ## 23. Tasks between the requests: step 6 on one thread
 
-**Status (2026-12-25): a design of the assistant, which waits for the owner.** No code exists. The base is approved: the points 5 to 7 of [section 2](#2-what-is-decided), and sections
-[10](#10-background-tasks-in-an-instance) and [11](#11-the-update-of-a-running-program). This section says how they work with one thread, and [five points](#five-points-for-the-owner) need a decision.
+**Status: the owner approved this design on 2026-12-25,** with its [five points](#five-points-that-the-owner-approved). Part 1 starts when part 1 of step 4 is on `main`. The base is older: the points 5 to 7 of
+[section 2](#2-what-is-decided), and sections [10](#10-background-tasks-in-an-instance) and [11](#11-the-update-of-a-running-program). This section says how they work with one thread. The other points are proposals of the assistant inside of it.
 
 ```text
 giulia evaluate work 'counts = Int[]'
@@ -1408,7 +1408,7 @@ Today the second request fails with `1 task of the request did not end`. So a pr
 
 ### Why before the threads
 
-The map of the plans has step 5, the threads, before this step. But three things need only this step: the control of the tasks in [a copy](an-agent-works-on-a-copy-of-a-live-program.md), a program
+The first order of this plan had step 5, the threads, before this step. But three things need only this step: the control of the tasks in [a copy](an-agent-works-on-a-copy-of-a-live-program.md), a program
 that [a person starts](a-live-program-takes-a-changed-struct.md#37-a-program-that-a-person-starts), and `run(command; wait = false)` of step 4 in a request, because the library follows each such program with a task.
 The two needs that step 6 names are on `main`: the instances, and the check of the values before an update. It also needs the wait for an open file, part 1 of [step 4](#13-the-steps).
 
@@ -1534,7 +1534,7 @@ An update takes its turn as each request, so every other task waits. It passes w
 - **`giulia stop` runs no `finally`,** as the end of a program in Julia. An agent that needs it uses `--end all` first.
 - **An instance with `--no-backup`** keeps what a failed request changed, as today. The tasks that this request started get an `InterruptException`, and the others go on.
 
-### Five points for the owner
+### Five points that the owner approved
 
 | | Proposal | Rejected |
 |---|---|---|
