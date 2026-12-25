@@ -173,7 +173,10 @@ end                                            # all else that the block made be
 - **The end of the block reads no stack.** The block is a function that ended. Its result and an exception are copied out.
 - **One task uses it.** The block starts no task and does not wait. Open arenas can lie in each other.
 
-[Section 10 of the plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#10-the-open-arenas) has the rules, the end of a block, and the questions that a probe must answer first.
+[Section 10 of the plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#10-the-open-arenas) has the rules and the end of a block.
+
+**What the probe showed.** In a `set` of a large program, 63 % of the bytes that the compiler takes become free at the end of a question ([the probe](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#99-the-probe-of-the-open-arenas)).
+The limit for a search decides whether the program gets less memory or fewer searches from this. An arena frees only garbage, so the memory that lives stays.
 
 ## The wrappers
 

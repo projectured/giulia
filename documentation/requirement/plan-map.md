@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-25, 08:54. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-25, 11:25. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 33 open plans in [plan/pending/](../../plan/pending/) have 178 steps: 79 are done and on `main`, and 99 are open. The port of the editor is a
+The 34 open plans in [plan/pending/](../../plan/pending/) have 182 steps: 80 are done and on `main`, and 102 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 15 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
@@ -100,12 +100,13 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 
 ## Two stores
 
-![A new version of a store, the copy between two stores, the small merge, the common program of a team, and the test results](../design/diagrams/plan-map-two-stores.svg)
+![A new version of a store, the copy between two stores, the collect, the small merge, the common program of a team, and the test results](../design/diagrams/plan-map-two-stores.svg)
 
 | Name | Plan |
 | --- | --- |
 | New version | [a store takes a new version of Giulia](../../plan/pending/a-store-takes-a-new-version-of-giulia.md). It serves each store. The owner put its step 2 off, and the copy does not wait for it. |
 | Copy | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md) |
+| Collect | [a `collect` changes no program that stays](../../plan/pending/a-collect-changes-no-program-that-stays.md). The owner wants it before the step of the copy that gives a version its name. |
 | Small merge | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md) |
 | Team | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md) |
 | Results | [the test results go with a version](../../plan/pending/the-test-results-go-with-a-version.md) |
@@ -157,26 +158,29 @@ those of `main`.
 | `check-before-update` | C5 | Done on the branch: an update of a running program searches for the values of each struct whose fields changed. When there is one, the update is refused, and the answer says how many there are and where the first ones are. It lands with other repairs after the forms of the cells. |
 | on `main` | D5 | Done: `rename`, `set`, `merge` and `uses` find each use of a field, also on a value of an open type. |
 | on `main` | D7 | Done: a `new` can leave a field without a value, as in Julia, and `isdefined(cell, :value)` asks for it. |
-| `own-property` | D4 | In work: a struct can have an own `getproperty` and `setproperty!`. The design has five parts, and part 1 is in work. |
+| `own-property` | D4 | In work: a struct can have an own `getproperty` and `setproperty!`. A use on a value of a known struct is done on the branch. A use on a value of an open type comes as a land of its own. |
 | in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-31 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 8,914 of the 15,813 methods of the editor, which is 56.4 %. |
-| in the repository of the editor | Port 3 | In work, on `main` there: 84 of the 90 tests of the cells run in Giulia with the converted editor. Four of the other six test Julia itself. The last two wait for `isbitstype(T)`, for an own `getproperty`, and for a type without its parameters as a value. |
-| no branch yet | Port 4 | Not started. In Julia, 564 methods run from a key press in a JSON document to the new picture. Giulia accepts 352 of them, which is 62.4 %. The other methods need most of all dictionaries, types as values, and more functions of the library. |
+| in the repository of the editor | Port 3 | In work, on `main` there: 86 of the 88 tests of the cells run in Giulia with the converted editor. The last two wait for `isbitstype(T)`, for an own `getproperty`, and for a type without its parameters as a value. |
+| no branch yet | Port 4 | Not started. In Julia, 556 methods run from a key press in a JSON document to the new picture. Giulia accepts 352 of them, which is 63.3 %. The other methods need most of all dictionaries, types as values, and more functions of the library. |
 | on `main` | C3, parts 5 and 6 of 6 | Parts 1 to 4 are done: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, a `StackOverflowError` for a full stack, and the list of the calls that waited. Parts 5 and 6, the report of a fault with exceptions and the proof, come after the JSON editor. |
 | on `main` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`, and the two gains of speed that this work found. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
 | on `main` | Tests of Julia 1 | The probe is done: it cuts 4,892 checks out of 27 test files of Julia, and it gives a sample of 710 to Giulia with the text as it is. 15 pass, and the reader or the compiler refuses 694. The most frequent reasons are `let`, the short function `f(x) = x`, and code at the top level. The folder `comparison/`, which step 2 needs, is on `main` now. The owner decides about the start of step 2. |
 | `tests-of-julia` | Tests of Julia 2 | In work: the tool that counts the checks of 27 test files of Julia that pass, with a report and a record. |
 | `facts-proof` | Facts 12 | Done on the branch: the proof and the measures. They found a fault: the summary of a method did not name a scoped value that a task keeps. The repair is on the branch too. |
 | `function-argument-sets` | Restrictions 3 | Built on the branch: a function that comes in as an argument must keep the set too. Its last checks run. |
-| `names-all-probe` | Same answers 1 | In work: the probe that makes one program in 20 new stores with other random numbers, and lists each answer that differs. |
-| `smaller-executables-probe` | Smaller executables 1 | In work: the probe that counts what a build can leave out of six programs, with and without the dictionaries. |
+| `names-all-probe` | Same answers 1 | Done on the branch: the probe makes one program in 20 new stores with other random numbers, and lists each answer that differs. The owner decided the five open points. |
+| `executables-leave-out` | Smaller executables 1 and 2 | The probe is done on the branch, and step 2 is in work: the build leaves out each method that no value of the program can reach. |
 | on `main` | Less garbage 1 | Done: two functions of the compiler make less garbage, so the check of a program searches less often for free memory. The probe of five more changes waits for the owner. |
 | on `main` | Limits of the tests 1 | Done: one test file has a limit, and one job at GitHub has a limit of 10 minutes. The limit for the sum of all test files is gone, because each new part of the language broke it. |
 | on `main` | E3 | Done: a test with tasks has a clock of its own, `rand` gives the numbers of Julia from a seed that the test knows, each test has a temporary folder, and a test runs again only when a file that it read changed. A file can stay open, with `open`, `read`, `peek`, `write` and `seek` of Julia. Step 4, the processes, comes next. |
 | `processes` | E4 | In work: the first part, the start of another process. |
 | `store-identifier` | Copy 2 | In work: a store has an identifier, and the small number of a thing counts in its store. |
 | `kept-test-answers` | B2, part 6.4 | Built on the branch: a faster edit of a program with open types. Its measures and the word of the owner are open. |
-| `compare-forms` | outside of the pictures | Built on the branch: a new plan, "a comparison of two branches is always complete", steps 1 to 3. Its measures are open. |
-| on `main` | No Julia 4 | Parts 1 to 6 and the first half of part 7 are done. Part 6 is the folder `comparison/`: it compares Giulia with stock Julia only by the commands of Giulia, also each night. The tests of the reader, the printer, the names, the checker, the questions and the language are a program of Giulia in the branch `tests` of the store. The other half of part 7 comes next. |
+| `compare-forms` | outside of the pictures | Built on the branch: a new plan, "a comparison of two branches is always complete", steps 1 to 3. Its near tests pass, and one exact run is open. |
+| `simple-code-probe` | outside of the pictures | Built on the branch: step 1 of a new plan, "the code gets shorter and loses nothing". 2,245 short tests have a shorter form, and the machine code of the server is equal. |
+| on `main` | No Julia 4 | Done: the tests of the reader, the printer, the names, the checker, the questions and the language are a program of Giulia. The folder `comparison/` compares Giulia with stock Julia only by the commands of Giulia, also each night. |
+| on `main` | Executables 5 | The part for plan E is done: an executable can have tasks and files. The parts for the other plans wait for them. |
+| on `main` | Without a search 7 | The probe of the open arenas is done. The build waits for the JSON editor and for the check on all processors. |
 
 ## How to change the map
 

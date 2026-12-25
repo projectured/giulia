@@ -52,7 +52,7 @@
 <title>P3</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M1194.15,-115.14C1194.15,-115.14 1098,-115.14 1098,-115.14 1092,-115.14 1086,-109.14 1086,-103.14 1086,-103.14 1086,-78 1086,-78 1086,-72 1092,-66 1098,-66 1098,-66 1194.15,-66 1194.15,-66 1200.15,-66 1206.15,-72 1206.15,-78 1206.15,-78 1206.15,-103.14 1206.15,-103.14 1206.15,-109.14 1200.15,-115.14 1194.15,-115.14"/>
 <text xml:space="preserve" text-anchor="middle" x="1146.08" y="-100.37" font-family="Helvetica,sans-Serif" font-size="11.00">Port 3 · the cells</text>
-<text xml:space="preserve" text-anchor="middle" x="1146.08" y="-86.87" font-family="Helvetica,sans-Serif" font-size="11.00">84 of 90 tests pass</text>
+<text xml:space="preserve" text-anchor="middle" x="1146.08" y="-86.87" font-family="Helvetica,sans-Serif" font-size="11.00">86 of 88 tests pass</text>
 <text xml:space="preserve" text-anchor="middle" x="1146.08" y="-73.37" font-family="Helvetica,sans-Serif" font-size="11.00">(the next goal)</text>
 </g>
 <!-- D7&#45;&gt;P3 -->
@@ -100,15 +100,16 @@
 <!-- D4 -->
 <g id="node28" class="node">
 <title>D4</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M1160.15,-187.71C1160.15,-187.71 1052,-187.71 1052,-187.71 1046,-187.71 1040,-181.71 1040,-175.71 1040,-175.71 1040,-163.71 1040,-163.71 1040,-157.71 1046,-151.71 1052,-151.71 1052,-151.71 1160.15,-151.71 1160.15,-151.71 1166.15,-151.71 1172.15,-157.71 1172.15,-163.71 1172.15,-163.71 1172.15,-175.71 1172.15,-175.71 1172.15,-181.71 1166.15,-187.71 1160.15,-187.71"/>
-<text xml:space="preserve" text-anchor="middle" x="1106.08" y="-172.76" font-family="Helvetica,sans-Serif" font-size="11.00">D4 · own getproperty</text>
-<text xml:space="preserve" text-anchor="middle" x="1106.08" y="-159.26" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M1160.15,-194.28C1160.15,-194.28 1052,-194.28 1052,-194.28 1046,-194.28 1040,-188.28 1040,-182.28 1040,-182.28 1040,-157.14 1040,-157.14 1040,-151.14 1046,-145.14 1052,-145.14 1052,-145.14 1160.15,-145.14 1160.15,-145.14 1166.15,-145.14 1172.15,-151.14 1172.15,-157.14 1172.15,-157.14 1172.15,-182.28 1172.15,-182.28 1172.15,-188.28 1166.15,-194.28 1160.15,-194.28"/>
+<text xml:space="preserve" text-anchor="middle" x="1106.08" y="-179.51" font-family="Helvetica,sans-Serif" font-size="11.00">D4 · own getproperty</text>
+<text xml:space="preserve" text-anchor="middle" x="1106.08" y="-166.01" font-family="Helvetica,sans-Serif" font-size="11.00">(known structs are</text>
+<text xml:space="preserve" text-anchor="middle" x="1106.08" y="-152.51" font-family="Helvetica,sans-Serif" font-size="11.00">done on a branch)</text>
 </g>
 <!-- D3&#45;&gt;D4 -->
 <g id="edge22" class="edge">
 <title>D3&#45;&gt;D4</title>
-<path fill="none" stroke="#555555" d="M1245.68,-230.54C1218.96,-219.09 1183.76,-204 1155.39,-191.85"/>
-<polygon fill="#555555" stroke="#555555" points="1156.37,-189.6 1148.98,-189.1 1154.44,-194.1 1156.37,-189.6"/>
+<path fill="none" stroke="#555555" d="M1245.68,-230.54C1223.51,-221.04 1195.5,-209.03 1170.4,-198.28"/>
+<polygon fill="#555555" stroke="#555555" points="1171.51,-196.09 1164.11,-195.58 1169.58,-200.59 1171.51,-196.09"/>
 </g>
 <!-- D3&#45;&gt;P3 -->
 <g id="edge25" class="edge">
@@ -530,7 +531,7 @@
 <!-- D4&#45;&gt;P4 -->
 <g id="edge59" class="edge">
 <title>D4&#45;&gt;P4</title>
-<path fill="none" stroke="#555555" d="M1093.78,-151.14C1080.62,-129.99 1063.48,-93.83 1078.08,-66 1083.33,-55.98 1091.8,-47.67 1101.01,-40.97"/>
+<path fill="none" stroke="#555555" d="M1089.75,-144.37C1077.51,-122.84 1064.94,-91.04 1078.08,-66 1083.33,-55.98 1091.8,-47.67 1101.01,-40.97"/>
 <polygon fill="#555555" stroke="#555555" points="1102.12,-43.17 1106.55,-37.22 1099.38,-39.11 1102.12,-43.17"/>
 </g>
 <!-- P3&#45;&gt;P4 -->

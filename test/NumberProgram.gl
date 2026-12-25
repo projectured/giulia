@@ -1,5 +1,4 @@
-# The program that `make_number_program` and `make_float_program` of `test/LanguageTest.jl` make: the values near the limits of each type, and the
-# result of each operator and of each function for them.
+# The values near the limits of each type of a number, and the result of each operator and of each function for them. `NumberTest.gl` has the results of stock Julia.
 
 function get_UInt16()
     return [UInt16(0), UInt16(1), UInt16(2), UInt16(3), UInt16(7), UInt16(255), UInt16(256), UInt16(32768), UInt16(65535)]

@@ -114,7 +114,7 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test all(has_misread_method, misread) && all(text -> find_printer_fault(text) === nothing, misread)
     @test compare_readers(misread) == (; accepted = 0, rejected = 0, stricter = 0, different = 0)
     @test all(text -> JuliaReader.describe_definitions(text) != JuliaReader.describe_definitions(write_method("")), misread)
-    # A small round. The comparison `reader` of `run-comparisons.jl` does the large rounds, with new seeds.
+    # A small round. The kind `reader` of `comparison/compare.jl` does the large rounds, with new seeds.
     result = compare_random_texts(MersenneTwister(11), 200)
     @test result.different == 0
     @test result.accepted > 100

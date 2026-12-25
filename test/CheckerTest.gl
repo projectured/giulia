@@ -1464,6 +1464,17 @@ function test_checker_gives_no_type_of_a_branch_that_never_runs()
         SlotType("grows_in_loop(Box)", "Int"), SlotType("narrows_to_member(Union{Int,Shape})", "Int"), SlotType("grows_in_chain(Box)", "Int")]) == ""
 end
 
+# A loop has more passes while the types of its variables grow, and the end of an index needs a variable without a name in each pass. The types are those that Julia finds.
+function test_checker_finds_the_types_when_a_later_pass_needs_a_variable_without_a_name()
+    text = combine_texts([make_colored_shapes_text(),
+        "function grows_before_index(x::Box)\n y = nothing\n sum = 0\n for number in 1:3\n  if y isa Box\n   sum = sum + [y.size, 2][end]\n  end\n  y = x\n end\n",
+        " whole = 1\n text = \"text\"\n real = 2.5\n return string(sum, whole, text, real)\nend\n",
+        "function grows_in_closure(x::Box)\n add = function (first::Int)\n  y = nothing\n  sum = first\n  for number in 1:3\n   if y isa Box\n",
+        "    sum = sum + [y.size, 2][end]\n   end\n   y = x\n  end\n  whole = 1\n  text = \"text\"\n  return string(sum, whole, text)\n end\n return add(1)\nend\n"])
+    return find_wrong_check_errors(text, SlotError[]) == "" &&
+           find_wrong_defined_result_types(text, [SlotType("grows_before_index(Box)", "String"), SlotType("grows_in_closure(Box)", "String")]) == ""
+end
+
 # The blocks of a `try`, and a branch that ends with a `throw`.
 function make_dead_blocks_text()::String
     return combine_texts([make_colored_shapes_text(),
@@ -1505,6 +1516,20 @@ end
 function test_checker_takes_the_call_of_a_method_that_never_reaches_its_result_as_a_value()
     text = combine_texts([make_ending_text(), "function g()\n return end_here(Box(1), 1; name = \"b\")\nend\nfunction h()\n return [g(), 1]\nend"])
     return find_wrong_check_errors(text, SlotError[]) == "" && get_slot_result_type(text, "g()") == "nothing" && get_slot_result_type(text, "h()") == "nothing"
+end
+
+# In a program from a text, the names give the order of the types in a union. In a store, it comes from the random numbers of the structs.
+function test_checker_gives_the_errors_of_a_union_that_do_not_depend_on_the_order_of_its_types()
+    text = "struct Holder\n shape::Union{Box,Ring}\nend\nfunction hold(shape::Union{Box,Ring})\n return 1\nend\n"
+    slot = "hold(Union{Box,Ring})"
+    broken_ring = combine_texts(["struct Ring\n inner::Box\nend\n", text])
+    broken_box = combine_texts(["struct Box\n inner::Ring\nend\n", text])
+    return find_first_wrong_case([
+               CheckCase(broken_ring, [SlotError("Ring", 2, "there is no type Box"), SlotError("Holder", 2, "there is no type Box"), SlotError(slot, 1, "there is no type Box")]),
+               CheckCase(broken_box, [SlotError("Box", 2, "there is no type Ring"), SlotError("Holder", 2, "there is no type Ring"), SlotError(slot, 1, "there is no type Ring")]),
+               CheckCase(text, [SlotError("Holder", 2, "there is no type Box"), SlotError("Holder", 2, "there is no type Ring"),
+                                SlotError(slot, 1, "there is no type Box"), SlotError(slot, 1, "there is no type Ring")])]) == "" &&
+           get_slot_check(check_text(broken_ring), slot).blocked_by == "Ring" && get_slot_check(check_text(broken_box), slot).blocked_by == "Box"
 end
 
 # A type without a value decides no test, so the function has the error or the obstacle of the type.
@@ -1856,6 +1881,61 @@ function test_checker_selects_an_own_push_for_the_elements_of_an_array()
     errors = find_slot_errors(check_text(make_paint_push_text("Any")))
     return length(errors) == 1 &&
            starts_with(errors[1].message, "the call push!(Vector{Oil}, Oil) fits push!(Any, Paint) and push!(Vector{Oil}, Oil), and none of them accepts fewer types")
+end
+
+# Julia has methods of its own for each array, and it finds some calls ambiguous between one of them and an own method.
+
+# A program with own methods for a struct `Color` and a function with a call of one of them, where `v` is an array, `c` a color and `a` any value. `message` is the error
+# of the call, or "".
+function make_color_call_case(methods::String, body::String, message::String)::CheckCase
+    text = combine_texts(["struct Color\n red::Int\nend\n", methods, "function f(v::Vector{Int}, c::Color, a::Any)\n ", body, "\nend\n"])
+    if message == ""
+        return make_valid_case(text)
+    end
+    return make_error_case(text, "f(Vector{Int}, Color, Any)", 2, message)
+end
+
+# The error of a call of the function `name` that Julia finds ambiguous for an array, because the own method `method` takes other values too.
+function make_array_call_message(name::String, call::String, method::String)::String
+    return combine_texts(["Julia has a method of `", name, "` for each array, and it finds the call ", call, " ambiguous for an array, because ", method,
+                          " takes other values too; write a method for arrays only, or give the first argument a type that holds no array"])
+end
+
+function test_checker_refuses_an_own_index_that_julia_finds_ambiguous_for_an_array()
+    any_index = "function Base.getindex(items, color::Color)\n return 1\nend\n"
+    own_index = "function Base.getindex(items::Vector{Int}, color::Color)\n return 2\nend\n"
+    union_index = "function Base.getindex(items::Union{Color,Vector{Int}}, color::Color)\n return 3\nend\n"
+    return find_first_wrong_case([
+        make_color_call_case(any_index, "return v[c]", make_array_call_message("getindex", "getindex(Vector{Int}, Color)", "getindex(Any, Color)")),
+        make_color_call_case(any_index, "return a[c]", make_array_call_message("getindex", "getindex(Any, Color)", "getindex(Any, Color)")),
+        make_color_call_case(any_index, "return c[c]", ""), make_color_call_case(combine_texts([any_index, own_index]), "return v[c]", ""),
+        make_color_call_case(own_index, "return v[c]", ""), make_color_call_case(union_index, "return v[c]", ""),
+        make_color_call_case(union_index, "return c[c]", ""), make_color_call_case(union_index, "return a[c]", "")]) == ""
+end
+
+function test_checker_refuses_an_own_push_that_julia_finds_ambiguous_for_an_array()
+    any_push = "function Base.push!(items, color::Color)\n return 4\nend\n"
+    own_push = "function Base.push!(items::Vector{Int}, color::Color)\n return 5\nend\n"
+    union_push = "function Base.push!(items::Union{Color,Vector{Int}}, color::Color)\n return 9\nend\n"
+    return find_first_wrong_case([
+        make_color_call_case(any_push, "push!(v, c)\n return 1", combine_texts(["the call push!(Vector{Int}, Color) fits push!(Any, Color) and push!(Vector{Int}, Color), and none ",
+                             "of them accepts fewer types; write a method for push!(Vector{Int}, Color), or make one of them narrower"])),
+        make_color_call_case(any_push, "push!(a, c)\n return 1", make_array_call_message("push!", "push!(Any, Color)", "push!(Any, Color)")),
+        make_color_call_case(any_push, "push!(c, c)\n return 1", ""), make_color_call_case(combine_texts([any_push, own_push]), "push!(v, c)\n return 1", ""),
+        make_color_call_case(union_push, "push!(v, c)\n return 1", ""), make_color_call_case(union_push, "push!(a, c)\n return 1", "")]) == ""
+end
+
+function test_checker_refuses_an_own_change_of_an_element_that_julia_finds_ambiguous_for_an_array()
+    any_place = "function Base.setindex!(items::Vector{Int}, color::Color, place)\n return 6\nend\n"
+    whole_place = "function Base.setindex!(items::Vector{Int}, color::Color, place::Int)\n return 7\nend\n"
+    any_value = "function Base.setindex!(items, value, color::Color)\n return 8\nend\n"
+    return find_first_wrong_case([
+        make_color_call_case(any_place, "v[1] = c\n return 1", combine_texts(["the call setindex!(Vector{Int}, Color, Int) fits setindex!(Vector{Int}, Color, Any) and ",
+                             "setindex!(Vector{Int}, Color, Int), and none of them accepts fewer types; write a method for setindex!(Vector{Int}, Color, Int), or make one of them narrower"])),
+        make_color_call_case(any_place, "v[a] = c\n return 1", make_array_call_message("setindex!", "setindex!(Vector{Int}, Color, Any)", "setindex!(Vector{Int}, Color, Any)")),
+        make_color_call_case(any_value, "v[c] = 1\n return 1", make_array_call_message("setindex!", "setindex!(Vector{Int}, Int, Color)", "setindex!(Any, Any, Color)")),
+        make_color_call_case(any_place, "v[c] = c\n return 1", ""), make_color_call_case(whole_place, "v[1] = c\n return 1", ""),
+        make_color_call_case(any_value, "c[c] = 1\n return 1", "")]) == ""
 end
 
 # An error in an own method blocks its callers, also through a method of the language.
