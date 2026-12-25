@@ -187,7 +187,26 @@
 # each page of it, so that a full stack always reaches the pages without access at its end. The frame of a function has the alignment that each call
 # gives, also when LLVM keeps a register of 32 or 64 bytes in it. With another one, the function has a frame pointer, and `server/CallTable.gl` can
 # not count its frame.
-const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"no-realign-stack\" \"probe-stack\"=\"inline-asm\" }\n"
+# The nodes after the attributes are the kinds of the memory: `!1` to `!4` name them, and `!5` to `!8` are what a read or a write gets.
+const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"no-realign-stack\" \"probe-stack\"=\"inline-asm\" }
+!0 = !{!\"memory\"}
+!1 = !{!\"header\", !0}
+!2 = !{!\"element\", !0}
+!3 = !{!\"field\", !0}
+!4 = !{!\"mark\", !0}
+!5 = !{!1, !1, i64 0}
+!6 = !{!2, !2, i64 0}
+!7 = !{!3, !3, i64 0}
+!8 = !{!4, !4, i64 0}
+"
+
+# The kind of the memory that a read or a write touches, as the end of its line. Memory of one kind never lies in memory of another kind, so LLVM keeps the
+# length of an array in a register while a loop writes elements. A read or a write without a kind can touch each kind. So a place without a kind costs only speed,
+# and a wrong kind gives wrong results. A piece of memory changes its kind only behind a search for free memory, which is a call that LLVM does not know.
+const HEADER_KIND = ", !tbaa !5"            # the three numbers of an array
+const ELEMENT_KIND = ", !tbaa !6"           # an element of an array
+const FIELD_KIND = ", !tbaa !7"             # a field of an object
+const MARK_KIND = ", !tbaa !8"              # the byte of a function that says that it ran
 
 # Why a run ended. `runtime/Runtime.h` has the same numbers.
 const FAULT_ERROR = 1                        # `error(text)`
@@ -1169,7 +1188,7 @@ end
 # 16 bytes before them hold the number of the type of the array as a negative number, and how many elements have room. After `popfirst!`, the array
 # starts at a later element of the block, and the 8 bytes before this element hold how many elements it dropped, as a negative number.
 function write_make_array_helper()
-    return "define internal ptr @make_array(ptr %table, i64 %type, i64 %count, i64 %size) alwaysinline #0 {
+    return combine_texts(["define internal ptr @make_array(ptr %table, i64 %type, i64 %count, i64 %size) alwaysinline #0 {
   %elements_size = mul i64 %count, %size
   %block_size = add i64 %elements_size, 16
   %block = call ptr @allocate(ptr %table, i64 %block_size)
@@ -1179,23 +1198,23 @@ function write_make_array_helper()
   store i64 %count, ptr %room_place
   %elements = getelementptr i64, ptr %block, i64 2
   %array = call ptr @make_object(ptr %table, i64 %type, i64 24)
-  store ptr %elements, ptr %array
+  store ptr %elements, ptr %array", HEADER_KIND, "
   %count_address = getelementptr i64, ptr %array, i64 1
-  store i64 %count, ptr %count_address
+  store i64 %count, ptr %count_address", HEADER_KIND, "
   %room_address = getelementptr i64, ptr %array, i64 2
-  store i64 %count, ptr %room_address
+  store i64 %count, ptr %room_address", HEADER_KIND, "
   ret ptr %array
 }
-"
+"])
 end
 
 # Give an array one more element without a value. Return its place, counted from 0.
 function write_add_element_helper()
     return combine_texts(["define internal i64 @add_element(ptr %table, ptr %array, i64 %size) alwaysinline #0 {
   %count_address = getelementptr i64, ptr %array, i64 1
-  %count = load i64, ptr %count_address
+  %count = load i64, ptr %count_address", HEADER_KIND, "
   %room_address = getelementptr i64, ptr %array, i64 2
-  %room = load i64, ptr %room_address
+  %room = load i64, ptr %room_address", HEADER_KIND, "
   %is_full = icmp eq i64 %count, %room
   br i1 %is_full, label %full, label %free
 full:
@@ -1203,7 +1222,7 @@ full:
   br label %free
 free:
   %new_count = add i64 %count, 1
-  store i64 %new_count, ptr %count_address
+  store i64 %new_count, ptr %count_address", HEADER_KIND, "
   ret i64 %count
 }
 "])
@@ -1213,7 +1232,7 @@ end
 function write_last_place_helper()
     return combine_texts(["define internal i64 @get_last_place(ptr %table, ptr %array) alwaysinline #0 {
   %count_address = getelementptr i64, ptr %array, i64 1
-  %count = load i64, ptr %count_address
+  %count = load i64, ptr %count_address", HEADER_KIND, "
   %is_good = icmp ne i64 %count, 0
   call void @check(ptr %table, i1 %is_good, i64 ", make_number_text(FAULT_EMPTY_ARRAY), ", i64 0, i64 0)
   %place = sub i64 %count, 1
@@ -1233,7 +1252,7 @@ function write_drop_first_helper()
   %has_place = and i1 %has_words, %has_bytes
   br i1 %has_place, label %drop, label %move
 drop:
-  %elements = load ptr, ptr %array
+  %elements = load ptr, ptr %array", HEADER_KIND, "
   %old_place = getelementptr i64, ptr %elements, i64 -1
   %old_word = load i64, ptr %old_place
   %is_dropped = icmp slt i64 %old_word, 0
@@ -1242,17 +1261,17 @@ drop:
   %start = getelementptr i8, ptr %elements, i64 %size
   %place = getelementptr i64, ptr %start, i64 -1
   store i64 %word, ptr %place
-  store ptr %start, ptr %array
+  store ptr %start, ptr %array", HEADER_KIND, "
   %room_address = getelementptr i64, ptr %array, i64 2
-  %room = load i64, ptr %room_address
+  %room = load i64, ptr %room_address", HEADER_KIND, "
   %new_room = sub i64 %room, 1
-  store i64 %new_room, ptr %room_address
+  store i64 %new_room, ptr %room_address", HEADER_KIND, "
   ret void
 move:
-", read_machine(109), "  %first = load ptr, ptr %array
+", read_machine(109), "  %first = load ptr, ptr %array", HEADER_KIND, "
   %second = getelementptr i8, ptr %first, i64 %size
   %count_address = getelementptr i64, ptr %array, i64 1
-  %count = load i64, ptr %count_address
+  %count = load i64, ptr %count_address", HEADER_KIND, "
   %bytes = mul i64 %count, %size
   call ptr %f(ptr %first, ptr %second, i64 %bytes)
   ret void

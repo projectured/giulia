@@ -40,9 +40,10 @@ digraph plan_map_language {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  P3 [label="Port 3 · the cells\n(the next goal,\nin work on a branch)", group=P];
+  D4 [label="D4 · own getproperty\n(in work)", group=D];
+  P3 [label="Port 3 · the cells\n84 of 90 tests pass\n(the next goal)", group=P];
   C4D [label="C4 · dictionaries\n(built on a branch)", group=C];
-  B4 [label="B4 · type parameters\nparts 1 to 3 of 6 are done,\npart 4 is next", group=B];
+  B4 [label="B4 · type parameters\nparts 1 to 3 of 6 are done,\npart 4 is in work", group=B];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
   B2 [label="B2 · abstract types\npart 6.4 of 6 is done\n(the edit in work)", group=B];
@@ -63,7 +64,6 @@ digraph plan_map_language {
   A2N [label="A2 · tuples of each length\n(first half done)", group=A];
   A3 [label="A3 · arguments\nwith tuples", group=A];
   A4R [label="A4 · ranges, lists\nfrom a rule", group=A];
-  D4 [label="D4 · own getproperty", group=D];
   P4 [label="Port 4 · the JSON editor", group=P];
 
   // a step -> a step that needs it
