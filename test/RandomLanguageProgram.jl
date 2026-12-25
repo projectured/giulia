@@ -833,11 +833,14 @@ function make_arguments_text(generator, callee, variables)
         push!(arguments, "$(write_typed_name(generator, "a$place", type))$default")
         variables["a$place"] = type
     end
-    keyword_texts = String[]
+    keyword_texts, defaults = String[], String[]
     for keyword in callee.keywords
-        default = keyword.has_default ? " = $(make_value(generator, variables, keyword.type, 2))" : ""
+        # The compiler knows an earlier keyword with the type of its default value, so it refuses `steps[1]` in a default value when `steps::Tuple = ()`.
+        readable = filter(((name, type),) -> !(name in defaults && is_open_tuple(type)), variables)
+        default = keyword.has_default ? " = $(make_value(generator, readable, keyword.type, 2))" : ""
         push!(keyword_texts, "$(keyword.name)::$(keyword.type)$default")
         variables[keyword.name] = keyword.type
+        keyword.has_default && push!(defaults, keyword.name)
     end
     return join(arguments, ", ") * (isempty(callee.keywords) ? "" : "; " * join(keyword_texts, ", "))
 end
