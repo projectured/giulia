@@ -154,7 +154,7 @@ const LIST_PROGRAM = LIST_TYPES * """
     end
     function compare_lists(items::A, others::B, item::T)::String where {A, B, T}
         parts = String[string(items == others, others == items, items != others, isequal(items, others), items == collect(others)), string(item in items, item in others, in(item, collect(items)))]
-        append!(parts, [string(any(==(item), items), findfirst(==(item), items), any(other -> other === item, others)), string(findfirst(other -> other != item, others))])
+        append!(parts, [string(any(==(item), items), all(==(item), items), all(other -> other == other, items), findfirst(==(item), items), any(other -> other === item, others)), string(findfirst(other -> other != item, others))])
         push!(parts, string(append!(append!(Any[], items), others)))
         return join_texts(parts, "; ")
     end

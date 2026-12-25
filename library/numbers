@@ -8,6 +8,7 @@ getindex(5797) jt07z4c1no
 hash(AbstractVector, UInt64) crp9obc65t
 in(Any, 7077) w4rgiaq83x
 in(Any, AbstractVector) r01sg5vwmd
+in(Any, Union{NamedTuple,Tuple}) uc5bh9iq42
 isequal(AbstractVector, AbstractVector) efs8mdgg36
 iterate(AbstractVector) grs801ptdd
 iterate(AbstractVector, Tuple) x6n1iwcbzr
@@ -507,6 +508,7 @@ write(String, Vector{UInt8}) bppop5584i
 6872(Any) wlhpcsmc1g
 6873 dsstpfkymk
 6873(Any, AbstractVector) yvqsn83shr
+6873(Any, Union{NamedTuple,Tuple}) es48xo9prg
 6874 dmb41d329a
 6874(Any, AbstractVector) gsdeeo4qsy
 6875 gd5h7cvyo9
@@ -657,19 +659,22 @@ write(String, Vector{UInt8}) bppop5584i
 7096(Any, Any, Any, Any) ovm0f5kgy5
 7096(Nothing) edyts15q9w
 7097 loe0mdhjlj
-7098 hp62k7mx67 library/list.gl
-7099 rijkvaj3pv
-7099(AbstractVector, Int) eungz8m4xu
-7099(Vector) twv3vskyab
-7100 y8t80t8jgb
-7100(AbstractVector) rybxpx4a9p
-7100(String) qb1iobla86
-7101 wbnf0il6sb
-7101(AbstractVector) pgjfmy0xtl
-7101(AbstractVector, Int) g4ub392ekq
-7101(NamedTuple) ngu38v4c7n
-7101(String) xt62ruvt2n
-7101(Tuple) xzp607a6uq
-7102 nsnx48luuh
-7102(AbstractVector) vz1djcg4vi
-7102(String) fcx5aym7uu
+7098 u4f19a0a0n
+7098(Any, AbstractVector) f0jvebdnbg
+7098(Any, Union{NamedTuple,Tuple}) bdu739apme
+7099 hp62k7mx67 library/list.gl
+7100 rijkvaj3pv
+7100(AbstractVector, Int) eungz8m4xu
+7100(Vector) twv3vskyab
+7101 y8t80t8jgb
+7101(AbstractVector) rybxpx4a9p
+7101(String) qb1iobla86
+7102 wbnf0il6sb
+7102(AbstractVector) pgjfmy0xtl
+7102(AbstractVector, Int) g4ub392ekq
+7102(NamedTuple) ngu38v4c7n
+7102(String) xt62ruvt2n
+7102(Tuple) xzp607a6uq
+7103 nsnx48luuh
+7103(AbstractVector) vz1djcg4vi
+7103(String) fcx5aym7uu

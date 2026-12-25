@@ -603,7 +603,7 @@ function has_property_form(names::TextTable, node::Node, parameters::Vector{Node
         end
     end
     name = arguments[2].children[1]
-    return is_written_own_type(names, arguments[1].children[1], parameters, false) && name.kind == NODE_NAME && name.name == NAME_SYMBOL
+    return is_written_own_type(names, arguments[1].children[1], parameters, Int[]) && name.kind == NODE_NAME && name.name == NAME_SYMBOL
 end
 
 # Whether the arguments of a method of `hash` are a value and a seed. In Julia, `hash(x)` calls `hash(x, seed)`, so a method with one argument gives a value two hashes. A

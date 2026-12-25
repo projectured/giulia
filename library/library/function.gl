@@ -96,3 +96,27 @@ end
 function Base.:(==)(x::T)::EqualTo{T} where {T}
     return EqualTo{T}(x)
 end
+
+function any₆₈₇₃(test::F, items::I)::Bool where {F, I<:Union{NamedTuple,Tuple}}
+    for item in items
+        if test(item)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether the test is `true` for each item of the list. The items after the first one without it get no test.
+function all₇₀₉₈(test::F, items::A)::Bool where {F, A<:AbstractVector}
+    for item in items
+        test(item) || return false
+    end
+    return true
+end
+
+function all₇₀₉₈(test::F, items::I)::Bool where {F, I<:Union{NamedTuple,Tuple}}
+    for item in items
+        test(item) || return false
+    end
+    return true
+end

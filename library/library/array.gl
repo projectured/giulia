@@ -117,3 +117,13 @@ function isassigned₇₀₈₇(items::Vector{T}, place::Int)::Bool where {T}
         rethrow()
     end
 end
+
+# The values of a tuple with names count, and not its names, as in Julia.
+function Base.in(item::X, items::I)::Bool where {X, I<:Union{NamedTuple,Tuple}}
+    for other in items
+        if other == item
+            return true
+        end
+    end
+    return false
+end
