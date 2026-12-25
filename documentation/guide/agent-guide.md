@@ -105,7 +105,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the sign, also when you wrote the name. Write `UInt8(x & 255)` and not `x % UInt8`.
 - `f ∘ g` and `x |> f` need a method of the program, such as the one of `|>` in the library. Write `f(x)` and not `x |> f`: it is faster, and the compiler knows its type.
 - `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `resize!`, `empty!` and `sort!` of an array come from the library. Write `for place in eachindex(items)` for the places of an array. `eachindex(items)` has no other place.
-- `IdSet{T}()` of the library is a set that compares its keys with `===`. It has `push!(set, key)`, `key in set`, `length`, `isempty` and `==`, and no loop yet. The language has no `Set` and no `Dict` yet.
+- `Dict{K,V}()`, `Set{T}()`, `IdDict{K,V}()` and `IdSet{T}()` come from the library, with the functions of Julia. They keep the order of the new keys. A loop can remove keys, and after a new key its next step throws. There is no `Dict("a" => 1)` and no `Dict(k => v for …)` yet: write `Dict(["a" => 1])`, or fill it in a loop.
 - Give each argument its type, also in a closure: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then works as in
   Julia, but the compiler can not find a wrong type, so the error comes only when a test runs.
 - A function that calls itself needs a written result type: `function count(x::Int)::Int`.
@@ -115,7 +115,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - A struct can be a function, as in Julia: with `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. A command names it `"(::AtLeast)(Int)"`.
 - A struct and a method can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. A call of such a method needs a
   value of an exact type for now. With a value of the type `Any`, the compiler refuses the call, so write the type: `get_first(values::Vector{Int})`.
-- There are no dictionaries, comprehensions, broadcasts, macros, modules and `using`.
+- There are no comprehensions, broadcasts, macros, modules and `using`.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`, and no `values[2:end]`. A loop is `for value in values`,
   `for index in 1:length(values)` or `while`. There is no `append!`, `sum`, `any`, `map`, `in`, `sort` and `enumerate`.
 - Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. A text has `ncodeunits` and no `length`.

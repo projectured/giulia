@@ -6,6 +6,8 @@ function take!₁₁₀(io::IOBuffer)::Vector{UInt8}
     return Base.take!(io)
 end
 
+function get₅₇₉₃ end
+
 # The value of a key that an `IOContext` around an output has, or `default`. The key `:limit` says that a long array shows only its ends.
 function get₅₇₉₃(io::IO, key::Symbol, default)
     return Base.get(io, key, default)

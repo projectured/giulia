@@ -43,12 +43,12 @@ function write_splat_tuple!(writer::LlvmWriter, node::Node)::String
         type = get_argument(node.children[index]).type
         parts = [type]
         if gives_elements(node.children[index])
-            parts = get_part_types(names, type)
+            parts = list_known_parts(names, type)
         end
         for part_index in 1:length(parts)
             value = values[index]
             if gives_elements(node.children[index])
-                value = write_part!(writer, value, type, part_index)
+                value = write_read_part!(writer, node, value, type, part_index, "")
             end
             place = place + 1
             tuple = write_with_part!(writer, get_value_type(writer, node), tuple, get_llvm_type!(writer.checker, parts[part_index]), value, place)
@@ -609,12 +609,14 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------- a value that is taken apart
 
-# The type of the part `index` of a tuple, of an array or of a value of an open type.
+# The type of the part `index` of a tuple, of a pair, of an array or of a value of an open type.
 function get_read_type(checker::FunctionChecker, type::Int, index::Int)
     if holds_tuples(checker.program.names, type)
         return get_tested_type(checker.program.names, type, index)
     elseif is_open_type(checker.program, type)
         return find_open_element_type(checker.program, type)
+    elseif is_pair_type(checker.program, type)
+        return list_known_parts(checker.program.names, type)[index]
     end
     return get_element_type(checker.program.names, type)
 end
@@ -636,7 +638,7 @@ function write_next_element!(writer::LlvmWriter, value::String, walk::String, ne
         write_language_types!(writer), ")"])
 end
 
-# The part `index` of a tuple, of an array, or of a value of an open type with the memory `walk`. The run throws when the value has too few parts.
+# The part `index` of a tuple, of a pair, of an array, or of a value of an open type with the memory `walk`. The run throws when the value has too few parts.
 function write_read_part!(writer::LlvmWriter, node::Node, value::String, type::Int, index::Int, walk::String)
     checker = writer.checker
     if is_tuple_type(checker.program.names, type)
@@ -647,6 +649,8 @@ function write_read_part!(writer::LlvmWriter, node::Node, value::String, type::I
     elseif walk != ""
         note_node!(writer, node)
         return write_converted!(writer, write_next_element!(writer, value, walk, index), NAME_ANY, get_read_type(checker, type, index))
+    elseif is_pair_type(checker.program, type)
+        return add_value!(writer, ["extractvalue ", get_layout!(checker, type).fields_type, " ", value, ", ", make_number_text(index - 1)])
     end
     llvm_type = get_llvm_type!(checker, get_element_type(checker.program.names, type))
     note_node!(writer, node)

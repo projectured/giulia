@@ -819,6 +819,25 @@ function test_printer_breaks_a_range_with_a_long_name()
     return find_far_range_fault(31, 60) == ""
 end
 
+# `=>` is weaker than each operator with a value, and the pair on its right side needs no parentheses.
+function test_printer_keeps_the_parentheses_of_a_pair()
+    text = "function f(x, y)\n    z = x => y => 2\n    z = (x => y) => 2\n    z = x == 1 => y + 1\n    z = (x => y) == z\n    z = [x => 1, y => (x -> x + 1)]\n    z = f(x => 1, (x => 2).first)\n    if (x => y)\n        return x => y\n    end\n    return -(x => y)\nend\n"
+    return print_text(text) == text
+end
+
+# What is wrong with a definition that has long pairs, whose first name has each length from 1 to 60, or "".
+function test_printer_breaks_a_long_pair()
+    name = "n"
+    for size in 1:60
+        name = combine_texts([name, "a"])
+        value = combine_texts(["[", name, " => ", name, "(", name, ", 1), \"a key\" => (", name, " + ", name, ") => ", name, "]"])
+        if find_printer_fault(combine_texts(["function f(", name, ")\n x = ", value, "\n return ", name, " + ", name, " => ", name, " + ", name, "\nend"])) != ""
+            return false
+        end
+    end
+    return true
+end
+
 function test_printer_gives_the_same_definitions_for_the_written_text()
     return find_printer_fault(make_written_text()) == ""
 end

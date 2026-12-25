@@ -140,6 +140,18 @@ _Noreturn static void stop_run(const char *reason, int reason_size) {
     exit(1);
 }
 
+// The code in each empty place of the table. The build leaves a method out when the program can make no value for it, and the code of an open call still names its slot. So a run that
+// comes here shows a fault of the build, and it must end with a clear reason, and not with a jump to a wrong address.
+_Noreturn static void stop_at_missing_method(void) {
+    const char *reason = "internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program.";
+    stop_run(reason, (int)strlen(reason));
+}
+
+static void fill_empty_places(Program *program) {
+    for (int64_t slot = 1; slot <= program->slot_count; slot++)
+        if (!program->table[slot]) program->table[slot] = (char *)stop_at_missing_method;
+}
+
 // The output of the program.
 //
 // The buffer is that of `stdout` of the C library, so the texts of the program and of a C library that uses `printf` come in the order of their calls. This
@@ -316,6 +328,7 @@ void run_executable(int argument_count, char **arguments) {
         program.table[slot] = (char *)program.code + place;
     }
     free(entries);
+    fill_empty_places(&program);
     int64_t texts_place = list + (int64_t)sizeof header + header.entry_count * 2 * (int64_t)sizeof(int64_t);
     executable.end_text_count = header.end_text_count;
     executable.end_texts = allocate(header.end_text_count + 1, sizeof(EndText));
