@@ -132,15 +132,17 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  L3 [label="3 · list\n(done on a branch)", group=L];
+  CO1 [label="1 · the table\nof the lines\n(done on a branch)", group=CO];
+  LO1 [label="1 · probe of\nten loops\n(done on a branch)", group=LO];
   CP2 [label="2 · probe of the\ndivided check\n(done on a branch)", group=CP];
   S1 [label="1 · probe\n(done on a branch)", group=S];
   SX1 [label="1 · probe of\nsix programs\n(done on a branch)", group=SX];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  P4 [label="4 · JSON editor\n68 of 127 tests\nof a key press", group=P];
   SF1 [label="1 · another\nspelling\n(in work)", group=SF];
-  L3 [label="3 · list\n(in work)", group=L];
-  CO1 [label="1 · the table\nof the lines\n(in work)", group=CO];
   F12 [label="12 · proof\n(the last measures\nare open)", group=FF];
   TL3 [label="3 · probe of\nequal functions\n(in work)", group=TL];
   SX2 [label="2 · the build\nleaves out methods\n(in work)", group=SX];
@@ -163,7 +165,6 @@ digraph plan_map_progress {
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   JT3 [label="3 · run of\neach night\n(can start now)", group=JT];
-  LO1 [label="1 · probe of\nten loops\n(can start now)", group=LO];
   CP4 [label="4 · one list for\nthe compile\n(can start now)", group=CP];
   PF3 [label="3 · memory\n(can start now)", group=PF];
 
@@ -203,7 +204,6 @@ digraph plan_map_progress {
   E6 [label="6 · instances\nwith tasks", group=E];
   E7 [label="7 · proof", group=E];
   P2 [label="2 · the plans\nA to E", group=P];
-  P4 [label="4 · JSON editor", group=P];
   P5 [label="5 · rest of\nthe editor", group=P];
   P6 [label="6 · switch", group=P];
   M2 [label="2 · syntax", group=M];
@@ -261,7 +261,7 @@ digraph plan_map_progress {
   A -> A1 [style=invis]; A1 -> A2 -> A3 -> A4 -> A5 -> A6;
   D -> D1 [style=invis]; D1 -> D2 -> D3 -> D4 -> D5 -> D6 -> D7;
   J -> J1 [style=invis]; J1 -> J2 -> J3 -> J4 -> J5 -> J6 -> J7;
-  E -> E1 [style=invis]; E1 -> E2 -> E3 -> E4 -> E5 -> E6 -> E7;
+  E -> E1 [style=invis]; E1 -> E2 -> E3 -> E4 -> E6 -> E5 -> E7;
   H -> H1 [style=invis]; H1 -> H2 -> H3;
   P -> P1 [style=invis]; P1 -> P2 -> P3 -> P4 -> P5 -> P6;
   M -> M1 [style=invis]; M1 -> M2 -> M3 -> M4 -> M5 -> M6;
