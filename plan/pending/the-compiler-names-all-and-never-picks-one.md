@@ -112,6 +112,10 @@ types".
 
 - **Rejected:** the order of stock Julia. It comes from the names of the types, so a rename can change the result of a run.
 
+**C also holds when two members of the method's union fit with different types** (the second place of fault 89, point 6 of section 3.4). The owner, 2026-12-25: "yes, the same error that names both types".
+
+- **Rejected:** the order in the text of the method. Stock Julia does not follow it for `Type{…}`, and two unions with the same members are one type.
+
 **D. A call has the type that is above all results of its methods, and `Any` when there is no such type** (fault 88, point 2 of section 3.4). The owner, 2026-12-25: "yes, use the type above all results,
 otherwise Any".
 
@@ -214,7 +218,7 @@ giulia show main show_area
 
 ### 3.4 Six reasons that the rule does not fit
 
-At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here. The plan stopped at them, and the owner decided about the points 1 to 5 on 2026-12-25 (decisions C to F of section 2). Point 6 is open. The rest of each point is the text of the assistant.
+At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here. The plan stopped at them, and the owner decided about each one on 2026-12-25 (decisions C to F of section 2). The rest of each point is the text of the assistant.
 
 **1. The type that a type parameter gets (fault 89).** This is the worst one, because the run itself gives another value. Two computers can get different results from one program. A kept result of a
 test is then not the one that another store would get, and [GAR-RESULT-OF-JULIA](../../documentation/rule/architecture-invariants.md#gar-result-of-julia) does not hold.
@@ -332,8 +336,7 @@ the names in the compiler are the long numbers.
 
 - **Decided (F):** the cause is the first call in the text. Where the text gives no order, the server takes the first name in the alphabet when it shows the way, as in proposal 6 of section 2.
 
-**6. The text of the method's union decides (open).** This is a second place of fault 89. The session "Giulia type parameters" found it, and the owner did not decide about it yet. Decision C is only about the
-order of the random numbers. Here each store gives the same answer, but `main` gives another value than stock Julia, without an error:
+**6. The text of the method's union decides.** This is a second place of fault 89. The session "Giulia type parameters" found it. Here the random numbers decide nothing: each store gives the same answer, but `main` gives another value than stock Julia, without an error:
 
 | The type of `x` in the method | The call | `T` in Giulia | `T` in stock Julia |
 |---|---|---|---|
@@ -347,9 +350,9 @@ order of the random numbers. Here each store gives the same answer, but `main` g
 decides. In stock Julia, the first member in the text of the method wins in these five calls. But this is no rule for all: `f(::Union{Type{T},Type{Vector{T}}}) where {T}` gives `Int` for `f(Vector{Int})`, which
 is the second member. The branch `types-that-select` brings this form into Giulia.
 
-- *Proposal:* the same error as in decision C, when two members that have a type parameter in their braces fit with different types. A type parameter that is a member itself comes last, as in Julia, so
+- **Decided (C):** the same error, when two members that have a type parameter in their braces fit with different types. A type parameter that is a member itself comes last, as in Julia, so
   `f([1])` with `f(x::Union{T,Vector{S}}) where {T,S}` stays as it is.
-- *Other way:* the order in the text of the method. A union must then keep this order, although two unions with the same members are one type. For `Type{…}`, the answer is then still another one than in Julia.
+- *Rejected:* the order in the text of the method. A union must then keep this order, although two unions with the same members are one type. For `Type{…}`, the answer is then still another one than in Julia.
 - *The editor:* none of its 618 method heads with `where` has two such members in one union.
 - *The order of the work:* the repair lands after `types-that-select`.
 
@@ -363,7 +366,8 @@ the owner.
   the three examples of section 1, 500 random programs, and random programs in which methods with open types call each other without a written type.
   *Done when* the table of section 3.1 has each place that makes a difference, each with a small program that shows it, and the reason for the 4,409 and 4,428 errors of the
   converter is known. When a reason does not fit the rule of section 2, the step stops the plan.
-- [ ] **Step 2: each place names all.** Section 3, with the decisions C to F for the places of section 3.4. *Needs* step 1. `open-types-proof` is on `main`.
+- [ ] **Step 2: each place names all.** Section 3, with the decisions C to F for the places of section 3.4. *Needs* step 1. `open-types-proof` is on `main`. The part for
+  decision C also needs `types-that-select` on `main`, because this branch changes the same code.
   *Done when* the 20 stores of step 1 give equal answers for each text, each place of section 3.1 has a test that fails without its change, and the report of the converter has
   the same numbers with three seeds. The measures of section 5 are in this plan.
 - [ ] **Step 3: the guard.** The comparison of step 1 becomes the random comparison `numbers`, and the rule becomes the invariant `GAR-NO-ORDER-FROM-NUMBERS`: no answer depends on the order of
