@@ -1121,6 +1121,11 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - **The first form of this quick way had a fault:** the list of the layouts also has a struct whose text has no type parameters, such as `Box` of `struct Box{T}`. The compiler stopped at `x.value` with `x::Box` and an own method. The test of
     `is_abstract` repairs it, and `OwnPropertyTest.jl` has the program.
   - **The random programs have no struct with type parameters,** so they did not find this fault. The proof after the land needs them.
+  - **The checks before the land, on 2026-12-25:** 46 near files with 8,368 checks, 300 random programs and 400 random edits without a difference, and a seed that stays equal in the second clone.
+  - **The exact measures against the fourth shared entry,** which has the known structs: for the fixed source of 2bb1785, the compiler needs less than 0.1 % more instructions. The seed is 1.0 % larger, and the first build of the compiler needs
+    1.4 % more. Two rows of instructions are more than 2 % worse:
+    - **A new name of a field with 1,000 open uses: 3.6 % more.** The search for the uses now looks for the structs whose own method hands the name on.
+    - **The compiler as a file compiles its own source: 5.4 % more.** Its source is 1.6 % longer, and the run then has 10 searches of the collector in place of 9. The compiler of the fourth entry needs the same 16.46 G instructions for the new source.
 
 ### What this step needs, and what needs it
 
