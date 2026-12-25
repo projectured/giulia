@@ -212,8 +212,14 @@ read_group(path) = parse(Int, read(path * ".group", String))
         # `CloneTest` and `InstanceComparisonTest` reach the helper through other helpers.
         @test all(uses_server, ["HolderTest", "CloneTest", "InstanceComparisonTest"]) && !any(uses_server, ["NamesTest", "StoreTest", "MergeTest"])
         @test !uses_server("no-file.jl")
+        # The comparisons ask it for their helper files.
+        @test uses_server(joinpath(@__DIR__, "ServerComparison.jl")) && !uses_server(joinpath(@__DIR__, "NumberComparison.jl"))
     end
 
+    @testset "Julia keeps the machine code of the tests in a folder of the project" begin
+        # The command that started this process gave it the folder.
+        @test isfile(joinpath(ENV["JULIA_OBJCACHE_PATH"], "data.mdb"))
+    end
     @testset "a file has a limit, and the sum of all files has none" begin
         make_result(name, instructions) = JobResult(make_test_job(name), "", String[], "", 1.0, 0, instructions, 1)
         @test format_share("NamesTest", INSTRUCTION_LIMIT) == format_share("CloneTest", INSTRUCTIONS_OF_FILES["CloneTest"]) == "100 % of the limit"

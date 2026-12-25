@@ -7,6 +7,8 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  SX [label="Smaller executables\n0 of 3 steps\n(in work)"];
+  N [label="Same answers in each store\n0 of 3 steps\n(in work)"];
   S7 [label="Stage 7 · the copy between\ntwo stores\n1 of 6 steps\n(in work)"];
   TL [label="The limits of the tests\n1 of 5 steps\n(in work)"];
   R [label="Restrictions of a function\n3 of 4 steps"];
@@ -15,34 +17,34 @@ digraph plan_map {
   Y [label="Tests of a land run on GitHub\n4 of 5 steps\n(in work)"];
   P [label="The port of the editor\n0 of 6 steps\n(in work)"];
   A [label="A · values, library\n1 of 6 steps\n(in work)"];
-  J [label="Operations\n5 of 7 steps\n(in work)"];
+  J [label="Operations\n6 of 7 steps\n(the proof comes later)"];
   S10 [label="Stage 10 · the test results\ngo with a version\n3 of 5 steps"];
   S5 [label="Stage 5 · the copy\nof a live program\n3 of 6 steps"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
-  C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
-  F [label="Facts of a method\n10 of 11 steps\n(the proof is on a branch)"];
+  C [label="C · memory, exceptions\n3 of 6 steps\n(in work)"];
+  F [label="Facts of a method\n10 of 11 steps\n(the proof is in work)"];
   G [label="Measures\n4 of 7 steps\n(in work)"];
   S2 [label="Stage 2 · the compiler\nin its own cycle\n(in work)"];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  LO [label="A loop over an array\n0 of 4 steps\n(step 1 can start now)"];
   CP [label="The check on all processors\n1 of 5 steps\n(step 4 can start now)"];
   PF [label="Profile of a program\n2 of 6 steps\n(step 3 can start now)"];
-  N [label="Same answers in each store\n0 of 3 steps\n(step 1 can start now)"];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   I [label="New version of a store\n1 of 3 steps\n(step 2 comes later)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n5 of 6 steps"];
-  JT [label="The tests of Julia\nmeasure the language\n1 of 4 steps"];
+  JT [label="The tests of Julia\nmeasure the language\n2 of 4 steps"];
   GA [label="The compiler makes\nless garbage\n1 of 3 steps"];
   HO [label="A holder starts again\nfrom the store\n0 of 2 steps"];
   SF [label="The simple forms of Julia\n0 of 4 steps"];
-  LO [label="A loop over an array\n0 of 4 steps"];
   WH [label="Memory without a search\n1 of 6 steps"];
+  CO [label="A collect changes no\nprogram that stays\n0 of 4 steps"];
   S8 [label="Stage 8 · the common\nprogram of a team\n3 of 6 steps"];
   H [label="A struct as a function,\nfirst item of a list\n2 of 3 steps"];
-  S1 [label="Stage 1 · one server, no Julia\ncompiler 6 of 8,\nno Julia 3 of 6 steps"];
+  S1 [label="Stage 1 · one server, no Julia\ncompiler 6 of 8,\nno Julia 4 of 6 steps"];
   S4 [label="Stage 4 · a live program\ntakes a changed struct\n1 of 7 steps"];
   M [label="Macros\n1 of 6 steps"];
   X [label="Executables\n4 of 5 steps\nneeds plans B to E"];
@@ -72,6 +74,7 @@ digraph plan_map {
   S5 -> S6;
   P -> S6;
   S1 -> S7 [style=dashed];
+  CO -> S7 [label="step 3", style=dashed];
   S7 -> S8 [label="steps 4, 5"];
   S7 -> S10 [label="steps 4, 5"];
   S7 -> S9 [label="step 6"];
@@ -86,6 +89,7 @@ digraph plan_map {
   CP -> JT [style=invis];
   HO -> SF [style=invis];
   SF -> LO [style=invis];
+  SX -> C [label="step 2"];
   Y -> TL [style=invis];
   N -> GA [style=invis];
   GA -> HO [style=invis];

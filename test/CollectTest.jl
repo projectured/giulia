@@ -1,9 +1,6 @@
 using Giulia: run_query!
 
-load_helpers("Example", "GitBranchUse", "InstanceUse", "NamedProgram", "NewServerUse", "ServerUse", "StoreUse", "SystemComparison")
-
-# The numbers of the signals that stop a process and let it go on.
-const STOP_SIGNAL, CONTINUE_SIGNAL = 19, 18
+load_helpers("CollectUse", "Example", "GitBranchUse", "InstanceUse", "NamedProgram", "NewServerUse", "ServerUse", "StoreUse", "SystemComparison")
 
 count_rows(store, table) = @lock store.lock only(only(run_query!(store.database, "SELECT COUNT(*) FROM $table")))
 
@@ -17,41 +14,8 @@ function replace_old_code(send)
     @test first(send("test", "other")) == 0
 end
 
-has_open_store(process) = any(name -> endswith(try readlink("/proc/$(process.id)/fd/$name") catch; "" end, "store.sqlite"), try readdir("/proc/$(process.id)/fd") catch; String[] end)
-
 write_one(value) = "function get_one()\n    return $value\nend"
 write_functions(value) = write_one(value) * "\n\nfunction use_one()\n    return get_one() + 1\nend\n\nfunction test_one()\n    return use_one() == 2\nend"
-
-"""
-Send a command, and call `action` after the request read the store and before it writes. The request waits for this test, which writes. Then it stands still until the
-end of `action`. Return the text of its answer.
-"""
-function act_before_write(action, folder, arguments...; options...)
-    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
-    foreach(command -> run_query!(database, command), ("PRAGMA busy_timeout = 60000", "BEGIN IMMEDIATE"))
-    answer = @async send_command(folder, arguments...; options...)
-    sleep(0.3)
-    # The server and a request that waits for its copy have the store open too, and they are older.
-    server = only(process.id for process in list_process_tree(getpid()) if process.depth == 1 && endswith(rstrip(process.command), " start $folder"))
-    writer = last(filter(has_open_store, list_process_tree(server))).id
-    ccall(:kill, Cint, (Cint, Cint), writer, STOP_SIGNAL)
-    run_query!(database, "COMMIT"), Giulia.close_database!(database)
-    try
-        action()
-    finally
-        ccall(:kill, Cint, (Cint, Cint), writer, CONTINUE_SIGNAL)
-    end
-    return last(fetch(answer))
-end
-
-"The same with a `collect`, which deletes a program. `action` runs before the `collect`."
-function collect_before_write(folder, arguments...; action = () -> nothing, options...)
-    return act_before_write(folder, arguments...; options...) do
-        action()
-        code, answer = send_command(folder, "collect")
-        @test code == 0 && !contains(answer, "{\"deleted\": {\"programs\": 0,")
-    end
-end
 
 "Call a function while this process has a shared lock of a folder, as a request has it."
 function with_shared_lock(action, folder)
@@ -253,7 +217,7 @@ end
                     @test contains(collect_before_write(folder, "load", clone, "loaded"), "\"commits\": 1") && is_sound(send, "loaded", "Float64")
                 end
                 # The merge of a program with the tools of an instance.
-                send("start", "main", "a"), send("stop", "a"), send("set", "main", "main.gl"; input = "const A = 1")
+                send("start", "main", "a"), send("stop", "a"), send("set", "main", "main.gl"; input = "const A = 1"), leave_text(3.0)
                 @test contains(collect_before_write(folder, "start", "main", "b"), "\"instance\": \"b\"") && is_sound(send, "main", "Int")
                 send("stop", "b"), send("branch", "old", "loaded"), send("set", "old", "main.gl"; input = "const A = 1")
             end
@@ -265,6 +229,18 @@ end
         end
     end
 
+    @testset "a first start of an instance holds when another one makes the tools before its write, and after a collect" begin
+        for change in (send -> send("start", "main", "b"), send -> send("collect"))
+            mktempdir() do folder
+                with_new_server(folder; seed = 1) do send
+                    send("set", "main"; input = write_functions(1)), send("branch", "old", "main"), send("set", "old"; input = write_one(2.0)), send("delete-branch", "old")
+                    @test contains(act_before_write(() -> (@test first(change(send)) == 0), folder, "start", "main", "a"), "\"instance\": \"a\"")
+                    @test contains(last(send("evaluate", "a", "get_text(program, \"get_one\")")), "return 1")
+                end
+            end
+        end
+    end
+
     # `collect` asks each instance for its program, and then it writes. Between the two, a request can give an instance another program.
     @testset "an instance keeps its program when it gets it beside a collect" begin
         mktempdir() do folder
@@ -272,12 +248,13 @@ end
                 set_next(value) = ask_json(send, "set", "main"; input = "function compute_next(value::Int)\n    return value + $value\nend")["program"]
                 read_programs() = Dict(entry["name"] => entry["program"] for entry in ask_json(send, "instances")["instances"])
                 count_requests() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM kept WHERE reason = 'instance'")))
-                # The state after a `collect` that had no code to delete. After another one, an instance can take no new code.
+                # The rows as after a `collect`, with each program of before.
                 forget_requests() = run_store_query(folder, "DELETE FROM kept WHERE reason = 'instance'")
                 collect_again() = (answer = ask_json(send, "collect"); (answer["code"], answer["kept"]["programs"]))
                 first_program = set_next(1)
                 @test contains(act_before_write(() -> send("start", "main", "a"), folder, "collect"), "\"kept\": {\"programs\": 3,")
                 @test read_programs() == Dict("a" => first_program) && collect_again() == (0, 3) && count_requests() == 0
+                @test ask_json(send, "evaluate", "a", "compute_next(1)")["value"] == "2"
                 send("stop", "a")
 
                 # The program of the update stays, and the one before it goes away.
@@ -285,6 +262,7 @@ end
                 newest = set_next(2)
                 @test contains(act_before_write(() -> (@test first(send("update", "b")) == 0), folder, "collect"), "\"kept\": {\"programs\": 3,")
                 @test read_programs() == Dict("b" => newest) && collect_again() == (0, 3)
+                @test ask_json(send, "evaluate", "b", "compute_next(1)")["value"] == "3"
 
                 # The branch moves, and a `collect` deletes the program that the request read. No instance has it.
                 send("stop", "b"), forget_requests()
@@ -295,6 +273,135 @@ end
                 # Another `collect` deletes the same programs first.
                 set_next(4), forget_requests()
                 @test contains(act_before_write(() -> (@test first(send("collect")) == 0), folder, "collect"), "\"deleted\": {\"programs\": 0,")
+            end
+        end
+    end
+
+    # The code file stays while an instance lives, because an instance knows only the places of this file.
+    @testset "an instance takes new code after a collect, and the first collect without an instance makes the file small" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                set_next(value) = ask_json(send, "set", "main"; input = "function compute_next(value::Int)\n    return value + $value\nend")["program"]
+                read_value(name, code) = get(ask_json(send, "evaluate", name, code), "value", "none")
+                find_unused_code() = get(ask_json(send, "collect"), "unused_code", nothing)
+                set_next(1)
+                process = ask_json(send, "start", "main", "a")["process"]
+                files = list_code_files(folder)
+                # The code of the closure belongs to no program, so its rows go away. The next request that calls the closure makes its code again.
+                @test ask_json(send, "evaluate", "a", "step = (value::Int) -> value * 3")["outcome"] == "passed"
+                unused = find_unused_code()
+                @test unused["bytes"] > 0 && unused["instances"] == ["a"] && list_code_files(folder) == files
+                @test read_value("a", "step(14)") == "42" && read_value("a", "compute_next(step(1))") == "4"
+
+                # An update and a copy take new code too, and each `collect` can only find more unused code.
+                set_next(2)
+                @test ask_json(send, "update", "a")["code"] == 0 && find_unused_code()["bytes"] > unused["bytes"]
+                @test ask_json(send, "copy-instance", "a", "b")["code"] == 0 && find_unused_code()["instances"] == ["a", "b"]
+                @test all(name -> read_value(name, "compute_next(step(2))") == "8", ("a", "b"))
+                @test list_code_files(folder) == files && isempty(find_block_faults(folder))
+
+                # A process that a kill ended uses no code. The `collect` after the last instance deletes no program, and still writes the small file.
+                send("stop", "b")
+                size = filesize(get_code_path(folder))
+                @test ccall(:kill, Cint, (Cint, Cint), process, 9) == 0 && wait_until(() -> !isdir("/proc/$process"))
+                @test find_unused_code() === nothing && list_code_files(folder) != files && filesize(get_code_path(folder)) < size
+                files = list_code_files(folder)
+                @test find_unused_code() === nothing && list_code_files(folder) == files
+
+                # A request that died left bytes without a row at the end of the file. New code goes behind them, and a `collect` removes them.
+                size = filesize(get_code_path(folder))
+                open(file -> write(file, zeros(UInt8, 1001)), get_code_path(folder), "a")
+                set_next(3)
+                @test ask_json(send, "start", "main", "c")["code"] == 0 && read_value("c", "compute_next(1)") == "4"
+                @test isempty(find_block_faults(folder)) && filesize(get_code_path(folder)) > size + 1001
+                send("stop", "c")
+                @test find_unused_code() === nothing && isempty(find_block_faults(folder)) && filesize(get_code_path(folder)) < size + 1001
+            end
+        end
+    end
+
+    # No code of the program names these types as values, so a `collect` deletes the rows of their descriptions, and the next request makes the blocks again.
+    @testset "a type that an instance holds as a value stays the same type after a collect" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                set_program(change; small = "struct Small") = ask_json(send, "set", "main"; input = """
+                    abstract type Item end
+                    $small
+                        size::Int
+                    end
+                    struct Box{T}
+                        value::T
+                    end
+                    mutable struct Cell
+                        cell_type::Type
+                    end
+                    function open_it(value)::Any
+                        return value
+                    end
+                    function has_type(cell::Cell, value)::Bool
+                        return typeof(value) === cell.cell_type
+                    end
+                    function get_change()
+                        return $change
+                    end""")
+                set_program(1)
+                @test ask_json(send, "start", "main", "a")["code"] == 0
+                @test ask_json(send, "evaluate", "a", "kind = open_it(Small); kinds = Any[Small, Box{Int}, Tuple{Int,Int}]; value = open_it(Small(1)); cell = Cell(Box{Int})")["outcome"] == "passed"
+                questions = ["kind === Small", "kind == Small", "kinds[2] === Box{Int}", "kinds[3] === Tuple{Int,Int}", "typeof(value) === Small", "typeof(value) === kind",
+                             "value isa Small", "cell.cell_type === Box{Int}", "has_type(cell, open_it(Box(3)))", "kinds == Any[Small, Box{Int}, Tuple{Int,Int}]"]
+                find_wrong(name) = [question for question in questions if get(ask_json(send, "evaluate", name, question), "value", "none") != "true"]
+                collect_unused() = ask_json(send, "collect")["unused_code"]["bytes"]
+                @test find_wrong("a") == []
+                for _ in 1:2
+                    @test collect_unused() > 0 && find_wrong("a") == []
+                end
+                # A copy has the values and the descriptions of its instance, and an update brings other code beside them.
+                @test ask_json(send, "copy-instance", "a", "b")["code"] == 0 && collect_unused() > 0
+                set_program(2)
+                @test ask_json(send, "update", "a")["code"] == 0 && collect_unused() > 0
+                @test find_wrong("a") == [] && find_wrong("b") == []
+                # An update that is refused changes no description. Another supertype gives a new one, and then the old supertype gives the first one again.
+                set_program(2; small = "struct Small\n    weight::Int")
+                @test ask_json(send, "update", "a")["update"] == "refused" && collect_unused() > 0 && find_wrong("a") == []
+                for small in ("struct Small <: Item", "struct Small")
+                    set_program(2; small)
+                    @test ask_json(send, "update", "a")["code"] == 0 && find_wrong("a") == [] && collect_unused() > 0 && find_wrong("a") == []
+                end
+                @test find_wrong("b") == [] && isempty(find_block_faults(folder))
+            end
+        end
+    end
+
+    # `collect` asked the instance, and then a request starts in it. The rows of the code of this request go away, and other new code must not go to its places.
+    @testset "a request that runs in an instance beside a collect keeps its code" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                started, go = joinpath(folder, "wait.started"), joinpath(folder, "wait.go")
+                send("set", "main"; input = """
+                    const LIBC = "libc.so.6"
+                    function wait_for_test(started::String, go::String)
+                        ccall((:mkdir, LIBC), Int32, (Ptr{UInt8}, UInt32), started, UInt32(448))
+                        while ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), go, Int32(0)) != Int32(0)
+                            ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(2000))
+                        end
+                        return 0
+                    end""")
+                # The first `collect` deletes the row of `start`. So the second one writes only after it asked the instance.
+                send("start", "main", "a"), send("evaluate", "a", "1 + 1"), send("collect")
+                code = "wait_for_test($(repr(started)), $(repr(go)))\ntotal = 0\nfor index in 1:9\n    total = total + index\nend\ntotal"
+                running = Ref{Task}()
+                function start_request()
+                    running[] = @async ask_json(send, "evaluate", "a", code)
+                    @test wait_until(() -> isdir(started))
+                end
+                @test contains(act_before_write(start_request, folder, "collect"), "\"unused_code\"")
+                send("branch", "other", "main")
+                send("set", "other"; input = join("function test_$index()\n    return $index * 3 == $(3index)\nend\n" for index in 1:40))
+                @test contains(last(send("test", "other")), "\"passed\": 40")
+                write(go, "")
+                answer = fetch(running[])
+                @test (answer["outcome"], get(answer, "value", "none")) == ("passed", "45")
+                @test isempty(find_block_faults(folder))
             end
         end
     end

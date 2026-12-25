@@ -1274,7 +1274,6 @@ const WRONG_BODIES = [
     "return (1, drop(x))" => ["drop(Int) gives no value"],
     "for (a, b) in [1, 2]\nend\nreturn 1" => ["only a tuple, a pair or an array gives its parts, each pass of the loop gives Int"],
     "for (a, b, c) in [(1, 2)]\nend\nreturn 1" => ["each pass of the loop gives Tuple{Int,Int}, which has fewer than 3 parts"],
-    "for a in ()\nend\nreturn 1" => ["`()` has no part, so this loop never runs"],
     "return (1, 2) < (1, 2)" => ["`<` needs two numbers, it gets Tuple{Int,Int} and Tuple{Int,Int}"],
     "return (Odd(1), 1) === (Odd(1), 1)" => ["`===` compares no struct with a field of an open type, and Odd has one"],
     "return use((x, get_open(1)))" =>

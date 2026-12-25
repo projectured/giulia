@@ -498,7 +498,7 @@ function find_called_group(bound::BoundProgram, slot::Int)
 end
 
 # The number of a field that a struct defines. Without a number, it is the field of this struct with this name, or a new one. It is also a new one when another
-# struct has the field too, so an agent repairs such a program with one definition.
+# struct has the field too, so an agent repairs such a program with one definition. In a merge, the text can also take a field from a struct that goes away.
 function find_defined_field!(bound::BoundProgram, owner::Int, node::Node)
     names = bound.program.names
     parts = split_name!(bound, node.name)
@@ -507,7 +507,8 @@ function find_defined_field!(bound::BoundProgram, owner::Int, node::Node)
     elseif parts.thing != 0
         index = parts.thing
         field = load_thing!(bound, index)
-        if !can_be_meant(bound, index, true) || field.owner != 0 && field.owner != owner && !has_number(list_struct_fields(bound, owner), index)
+        is_free = field.owner == 0 || field.owner == owner || has_number(bound.emptied_structs, field.owner)
+        if !can_be_meant(bound, index, true) || !is_free && !has_number(list_struct_fields(bound, owner), index)
             refuse!(bound, combine_texts([get_text(names, node.name), " is no field of this struct"]))
             return 0
         end

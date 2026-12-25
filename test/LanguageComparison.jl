@@ -214,7 +214,7 @@ const CHECKED_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS; change = expression 
 
 """
 Run `count` random programs of the whole language, each one with or without direct code, and compare each call with stock Julia. Also compare the
-selections of the methods of the families of each program with stock Julia. A call that stops because the language does not have an operation of Julia counts as `limited`. Each run also proves two facts of the methods: a method that makes no value declares it, and one whose bytes the compiler knows declares them, its machine code takes no memory, and stock Julia
+selections of the methods of the families of each program with stock Julia. `divide_differences` says which calls count as `no_winner` and `limited`. Each run also proves two facts of the methods: a method that makes no value declares it, and one whose bytes the compiler knows declares them, its machine code takes no memory, and stock Julia
 checks what the result and the objects of the arguments hold after each call. The calls that wait in stock Julia are never more than the depth that the compiler finds. After them, `count` programs of objects get the check of the
 objects too, and a quarter as many programs with cycles of calls that of the depth.
 """
@@ -242,11 +242,10 @@ function compare_language_programs(random, count)
         isempty(depths.faults) || println("The calls go deeper than the compiler says: ", join(depths.faults, '\n'), "\nin the program:\n$text\n")
         calls += length(program_calls)
         program_module = define_in_julia(text; known = TEXT_MODULE, is_interpreted = true)
-        limits = filter(((_, _, result),) -> is_no_winner(result), differences)
-        no_winner += length(limits)
-        missing_operations = filter(((_, _, result),) -> is_missing_operation(program_module, result), differences)
-        limited += length(missing_operations)
-        differences = setdiff(differences, limits, missing_operations)
+        divided = divide_differences(text, differences, program_module; known_text = TEXT_FUNCTIONS, known = TEXT_MODULE)
+        no_winner += divided.no_winner
+        limited += divided.limited
+        differences = divided.differences
         different += length(differences)
         isempty(differences) || println("These calls differ: ", join(differences, '\n'), "\nin the program:\n$text\n")
         counts = compare_selections(random, program, text, program_module)
@@ -257,9 +256,28 @@ function compare_language_programs(random, count)
     objects = compare_kept_objects(random, count)
     cycles = compare_call_depths(random, cld(count, 4))
     return (; calls, different = different + objects.different + cycles.different, no_winner, limited, selections, made_nothing, made_bytes, checked = checked + objects.checked,
-            kept = kept + objects.kept, results = results + objects.results, fresh = fresh + objects.fresh, exact_depths = exact_depths + cycles.exact,
-            refused_calls = cycles.refused)
+            kept = kept + objects.kept, results = results + objects.results, fresh = fresh + objects.fresh, objects.caught, objects.references, objects.scoped, objects.tasks,
+            exact_depths = exact_depths + cycles.exact, refused_calls = cycles.refused)
 end
+
+"""
+Divide the calls that differ from stock Julia: `differences` has those that show a fault, `no_winner` counts the stops for two methods without a winner, and `limited` those for
+something that the language does not have yet. An instance makes no type that the code of its run does not name, and an executable makes it. So each call that stops for such a type
+runs again in an executable, and its difference there counts too. `program_module` has the program in stock Julia, and `known` the functions of `known_text`.
+"""
+function divide_differences(text, differences, program_module; known_text = "", known = nothing)
+    refused = filter(((_, _, result),) -> is_type_refusal(result), differences)
+    limited = filter(((_, _, result),) -> is_missing_operation(program_module, result), differences)
+    no_winner = filter(((_, _, result),) -> is_no_winner(result), differences)
+    counts = (; differences = setdiff(differences, refused, limited, no_winner), no_winner = length(no_winner), limited = length(refused) + length(limited))
+    isempty(refused) && return counts
+    again = find_differences(text, first.(refused); known_text, known, is_interpreted = true, time_limit = 0.02, is_direct = true)
+    others = divide_differences(text, again, program_module; known_text, known)
+    return (; differences = [counts.differences; others.differences], no_winner = counts.no_winner + others.no_winner, limited = counts.limited + others.limited)
+end
+
+"Whether an instance stops a call because the call needs a type that the code of its run does not name, and the program of the instance can change."
+is_type_refusal(result::CallResult) = result.outcome == Giulia.stopped && endswith(result.text, " in a run whose program can change, is not in the language yet")
 
 """
 Whether a call stops for two methods without a winner where the run process is not sure that stock Julia has none too. Julia can then continue its run, so its outcome tells

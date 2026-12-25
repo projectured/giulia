@@ -118,20 +118,51 @@ function check_server(source::String, starts::Vector{Pair{Int,String}})
     for (index, definition) in enumerate(reading.definitions)
         Compiler.set_definition!(program, definition.slot, Compiler.get_read_definition_text(reading, index))
     end
-    Compiler.update_program!(program)
+    # Only the program moves to other memory, so nothing of `reading` can be in use after this.
+    checked = [(; definition.slot, definition.first) for definition in reading.definitions if !is_plain_constant(definition.tree)]
+    program = answer_program!(program)
     errors = String[]
-    for definition in reading.definitions
-        definition.tree.kind == Compiler.NODE_CONSTANT && !Compiler.is_type_name(definition.tree) && !Compiler.is_scoped_value(definition.tree) &&
-            !Compiler.is_restriction_set(definition.tree) && continue
-        is_function = Compiler.find_function_name(program, definition.slot) != 0
-        answer = is_function ? Compiler.read_function_answer(program, ask_compiler(Compiler, program, Compiler.ASK_FUNCTION, definition.slot)) :
-                 Compiler.ask_layout(program, definition.slot)
-        for (line, message) in zip(Compiler.find_lines(program, definition.slot, answer.error_nodes), answer.error_messages)
-            path, first_line = split(find_source_line(source, starts, Int(definition.first)), ':')
+    for (slot, first_byte) in checked
+        is_function = Compiler.find_function_name(program, slot) != 0
+        answer = is_function ? Compiler.read_function_answer(program, ask_compiler(Compiler, program, Compiler.ASK_FUNCTION, slot)) : Compiler.ask_layout(program, slot)
+        for (line, message) in zip(Compiler.find_lines(program, slot, answer.error_nodes), answer.error_messages)
+            path, first_line = split(find_source_line(source, starts, Int(first_byte)), ':')
             push!(errors, string(path, ':', parse(Int, first_line) + line - 1, ": ", message))
         end
     end
     isempty(errors) || fail(errors)
+    return program
+end
+
+"Whether a tree is a constant without an answer, which is no name for a type, no scoped value and no set of restrictions."
+is_plain_constant(tree) = tree.kind == Compiler.NODE_CONSTANT && !Compiler.is_type_name(tree) && !Compiler.is_scoped_value(tree) && !Compiler.is_restriction_set(tree)
+
+# The compiler frees no memory while it works. So the build asks it about this many definitions at a time. When the program uses more than this much memory after them, and more than
+# three times what it holds, it moves to other memory.
+const ANSWERED_COUNT = 100
+const USED_MEMORY = 1 << 28
+
+"""
+Find the answers about a program. The program that comes back has them, and no value of the old one can be in use. The code of a function reads which functions call each other in a
+circle, and for this the compiler needs the calls of each function. So the calls come first, in parts too. The program uses two regions in turn, because new memory of the system costs
+more time than a region that is clear again.
+"""
+function answer_program!(program)
+    slots = collect(Int, program.changed_slots)
+    program.changed_slots = Int[]
+    Compiler.update_program!(program)
+    ask_calls!(program, slot) = Compiler.find_function_name(program, slot) == 0 || Compiler.find_answer!(program, Compiler.get_question!(program, Compiler.ASK_CALLS, slot))
+    answer_calls!(program, part) = foreach(slot -> ask_calls!(program, slot), part)
+    answer_all!(program, part) = (program.changed_slots = part; Compiler.update_program!(program))
+    other_region, limit = CompilerMemory.Region(), USED_MEMORY
+    for answer! in (answer_calls!, answer_all!), part in Iterators.partition(slots, ANSWERED_COUNT)
+        answer!(program, collect(part))
+        region = CompilerMemory.get_region(program)
+        CompilerMemory.get_used_size(region) > limit || continue
+        program, other_region = CompilerMemory.move_value!(program, other_region), region
+        limit = max(USED_MEMORY, 3 * CompilerMemory.get_used_size(CompilerMemory.get_region(program)))
+    end
+    CompilerMemory.free_memory!(other_region)
     return program
 end
 

@@ -42,7 +42,7 @@ const TYPE_DEFINITIONS = """
     """
 
 const PLAIN_TYPES = ["Int", "Int", "String", "String", "Any", "Any", "Nothing", "Nothing", "Item", "Item", "Label", "Label", "Image", "Image", "Tray", "Tray",
-                     "UInt8", "Bool", "Signed", "Integer", "Real", "Number", "AbstractString", "DataType", "Type"]
+                     "UInt8", "Bool", "Signed", "Integer", "Real", "Number", "AbstractString", "DataType", "UnionAll", "Type"]
 const TYPE_COUNTS = ["Vector" => 1, "Holder" => 1, "NamedHolder" => 2, "Box" => 1, "Slot" => 2, "Shelf" => 1]
 
 "The text of the type of a tuple with names, whose parts have types that `make_part` gives."
@@ -137,7 +137,7 @@ const PLAIN_VALUES = Dict("Int" => "3", "UInt8" => "UInt8(7)", "Bool" => "true",
                           "Vector" => "String[]", "Box" => "Box{Int}(3)", "Holder" => "Tray(Label(2))", "NamedHolder" => "Slot{Int,Any}(1, 2)", "Slot" => "Slot{Any,Int}(1, 2)",
                           "Shelf" => "Shelf{Int}([1])", "ItemBox" => "ItemBox{Item}(Label(1))", "Cell" => "Cell(1)", "Row" => "Cell[]", "Bin" => "Bin{String}(1, \"a\")", "NamedTuple" => "(b = 1,)",
                           "Tuple" => "(1, \"a\")", "Tuple{}" => "()",
-                          "DataType" => "Int", "Type" => "String")
+                          "DataType" => "Int", "UnionAll" => "NamedTuple", "Type" => "String")
 
 "The text of a value that fits a place of the type `text`. The value of `Box{<:Item}` is a `Box{Item}`."
 function make_fitting_value(text)

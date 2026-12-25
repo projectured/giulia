@@ -1,18 +1,113 @@
-# A clone whose server has an error does not start, and the error names the function.
+# A first start of a clone that fails: the error of its server names the function, and the store starts again after the repair.
 
 load_helpers("CloneUse")
 
-# The clone has a server of three functions, so the start checks only them. `CloneTest` starts a clone with the whole server.
+# The clone has a server of some small functions, so the start checks only them. `CloneTest` starts a clone with the whole server.
+const SMALL_SERVER = """
+    const LIBC = "libc.so.6"
+
+    function make_state()
+        ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), "The server is ready.\\n", 21)
+        return 1
+    end
+
+    function advance(state::Int)
+        ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(10000))
+        return state
+    end
+    """
+
+# With so many functions, a test can stop the start while it makes the program of the branch `server`.
+const MANY_FUNCTIONS = join("\nfunction add_$index(x::Int)\n    return x + $index\nend\n" for index in 1:2000)
+
+# A seed names the version of the groups that make a block of machine code.
+const BLOCK_FILES = ["Llvm", "CodeBlock", "CallTable"]
+
+"Make a clone whose server has the functions of a text."
+function make_small_clone(folder, text)
+    make_clone(folder, joinpath(dirname(get_server_program()), "seed"))
+    write(joinpath(folder, "server", "groups"), join("server/$name.gl\n" for name in [BLOCK_FILES; "Small"]))
+    foreach(name -> write(joinpath(folder, "server", "$name.gl"), "const VERSION_OF_$name = 1\n"), BLOCK_FILES)
+    write(joinpath(folder, "server", "Small.gl"), text)
+    return folder
+end
+
+"The number of things in the program of a branch, or `nothing` without the branch, or without a store."
+function count_branch_things(store, branch)
+    isfile(joinpath(store, "store.sqlite")) || return nothing
+    rows = try
+        run_store_query(store, "SELECT (SELECT COUNT(DISTINCT thing) FROM changes WHERE changes.program = branches.program) FROM branches WHERE name = ?", branch)
+    catch
+        # The start did not make the tables yet.
+        return nothing
+    end
+    return isempty(rows) ? nothing : only(only(rows))
+end
+
+"Start the server of a clone, and end it with all its copies when a condition holds."
+function end_first_start(condition, clone)
+    process = open(pipeline(`$(joinpath(clone, "giulia")) start $(joinpath(clone, "store"))`; stderr = devnull))
+    try
+        @test wait_until(condition)
+    finally
+        copies = [copy.id for copy in list_process_tree(getpid(process))]
+        kill(process, Base.SIGKILL)
+        foreach(id -> ccall(:kill, Cint, (Cint, Cint), id, Base.SIGKILL), copies)
+        wait(process)
+        # A copy has the lock of the store until its end.
+        @test wait_until(() -> !any(id -> ispath("/proc/$id"), copies))
+    end
+end
+
 @testset "a clone whose server has an error does not start" begin
     mktempdir() do folder
-        clone = joinpath(folder, "clone")
-        make_clone(clone, joinpath(dirname(get_server_program()), "seed"))
-        write(joinpath(clone, "server", "groups"), "server/Small.gl\n")
-        functions = "function make_state()\n    return 1\nend\n\nfunction advance(state::Int)\n    return state + 1\nend\n"
-        write(joinpath(clone, "server", "Small.gl"), "$functions\nfunction count_usage_lines()\n    return undefined_count + 1\nend\n")
+        clone = make_small_clone(joinpath(folder, "clone"), "$SMALL_SERVER\nfunction count_usage_lines()\n    return undefined_count + 1\nend\n")
+        # Each other clone of the tests has a copy of the program.
+        compile_as_documented!(clone)
+        @test readchomp(`$(joinpath(clone, "giulia")) runtime-version`) == Giulia.compute_runtime_version()
         fault = with_clone_server((store, round) -> nothing, clone)
         @test contains(fault, "the program has errors")
         @test contains(fault, "count_usage_lines()")
         @test !isfile(joinpath(clone, "store", "server", "table"))
+    end
+end
+
+@testset "a first start that ends early or is refused leaves no branch `server`, and the next start is a first one" begin
+    mktempdir() do folder
+        clone = make_small_clone(joinpath(folder, "clone"), SMALL_SERVER * MANY_FUNCTIONS)
+        store = joinpath(clone, "store")
+        for branch in ("main", "server")
+            end_first_start(() -> count_branch_things(store, branch) !== nothing, clone)
+            count = count_branch_things(store, "server")
+            @test count === nothing || count > 2000
+            @test with_clone_server((store, round) -> (@test read(joinpath(clone, "errors"), String) == ""), clone) == ""
+            @test count_branch_things(store, "server") > 2000
+            rm(store; recursive = true)
+        end
+        write(joinpath(clone, "server", "Small.gl"), "$SMALL_SERVER\nfunction add_one(x::Int)\n    return x +\nend\n")
+        fault = with_clone_server((store, round) -> nothing, clone)
+        @test contains(fault, "the server of the clone can not be made: ")
+        @test count_branch_things(store, "main") == 0
+        @test count_branch_things(store, "server") === nothing
+        write(joinpath(clone, "server", "Small.gl"), SMALL_SERVER)
+        @test with_clone_server((store, round) -> nothing, clone) == ""
+    end
+end
+
+@testset "a start fills an empty branch `server`, and says so" begin
+    mktempdir() do folder
+        clone = make_small_clone(joinpath(folder, "clone"), SMALL_SERVER)
+        store = joinpath(clone, "store")
+        end_first_start(() -> count_branch_things(store, "main") !== nothing, clone)
+        run_store_query(store, "DELETE FROM branches WHERE name = 'server'")
+        run_store_query(store, "INSERT INTO branches (name, program) SELECT 'server', program FROM branches WHERE name = 'main'")
+        @test count_branch_things(store, "server") == 0
+        fault = with_clone_server(clone) do store, round
+            @test read(joinpath(clone, "errors"), String) == "The branch server was empty. It has the files of $clone now.\n"
+        end
+        @test fault == ""
+        @test count_branch_things(store, "server") > 2
+        # The next start has nothing to repair.
+        @test with_clone_server((store, round) -> (@test read(joinpath(clone, "errors"), String) == ""), clone) == ""
     end
 end
