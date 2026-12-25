@@ -231,8 +231,32 @@ end
   can have such a type parameter too. `AbstractArray{Int,0x01}` is refused, because it is another type than `AbstractArray{Int,1}` in Julia.
 - **The program shows the name:** `AbstractArray{Int,1}` prints as `AbstractVector{Int64}`, as in Julia.
 - **The language has no array with two dimensions.** A program can have an own type below `AbstractMatrix{T}`.
-- **An own array type needs its own methods.** Julia computes `length`, `==`, `isequal`, `hash`, `copy` and an index from the `size` and the `getindex` of the program. The language refuses `==`, `isequal` and `hash`
+- **An own array type needs methods of the program.** [The library](../library/library.md#the-functions-for-each-list) has them for each type below `AbstractVector` that has a `size` and a `getindex`. Without the library, a program writes its own ones. Julia computes `length`, `==`, `isequal`, `hash`, `copy` and an index from the `size` and the `getindex` of the program. The language refuses `==`, `isequal` and `hash`
   of an own array type without a method, and the run ends when only it knows the type. No `catch` takes this end.
+
+### The last index of a value of the program
+
+As in Julia, `items[end]` means `items[lastindex(items)]` for a value of a type of the program, and `grid[end, 1]` means `grid[lastindex(grid, 1), 1]`:
+
+```julia
+struct Shelf
+    labels::Vector{Label}
+end
+function Base.getindex(shelf::Shelf, place::Int)::Label
+    return shelf.labels[place]
+end
+function lastindex(shelf::Shelf)::Int
+    return length(shelf.labels)
+end
+function get_last_label(shelf::Shelf)
+    return shelf[end]
+end
+```
+
+- **`lastindex` is a function of the program,** and no function of the language, as the `in` of `item in items`. [The library](../library/library.md#the-functions-for-each-list) has it for a list, a text and a tuple.
+- **The object runs one time:** `make_shelf()[end]` calls `make_shelf` once.
+- **The compiler has the last index of an array, of a text and of a tuple itself.** When only the run knows the type of the object, `end` calls `lastindex` if the program has a method that can take the object. Without one, the run process
+  finds the last index.
 
 ### A type as a value
 
@@ -295,7 +319,7 @@ end
 | a field | `value.field` |
 | a field by its name | `getfield(value, name)`, `setfield!(value, name, other)`, `isdefined(value, name)`, `hasfield(T, name)`, `fieldtype(T, name)`, `fieldnames(T)`, `fieldcount(T)` ([below](#the-functions-that-find-a-field-by-its-name)) |
 | an array | `T[]`, `[a, b]`, `T[a, b]`, `values[index]` with an index of each type of whole numbers, `length`, `push!`, `pop!`, `popfirst!`, `copy`. `==` and `!=` of two arrays compare the lengths, and then each pair of elements with `==`, so `[1] == [1.0]` is `true`. `===` asks if they are the same array. `T[a, b]` is an array with the type `T` of its elements, also when `T` is an open type such as `Any`, and it [changes each number into `T`](#two-kinds-of-numbers). |
-| the last index | `end` in an index, as in `values[end]` and `values[end - 1]`: the count of the elements of an array, the first byte of the last character of a text, and the count of the parts of a tuple |
+| the last index | `end` in an index, as in `values[end]` and `values[end - 1]`: the count of the elements of an array, the first byte of the last character of a text, and the count of the parts of a tuple. For a value of the program, it is a call of [`lastindex`](#the-last-index-of-a-value-of-the-program) |
 | a new array | `Vector{T}(undef, count)`, with `count` elements without a value ([below](#the-cases-where-the-result-of-julia-needs-care)) |
 | a text | `codeunit`, `ncodeunits`, `==`, `String(copy(bytes))`, `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
 | a text from values | `"$name of $(count + 1)"` and `string(a, b, …)` ([below](#a-text-from-values)) |
@@ -523,6 +547,9 @@ end
 - **An answer never uses an own `show`.** The value in the answer of `evaluate`, of `explain` and of a broken condition is [the print of the run process](../runtime/runtime.md), which shows each field. An agent then sees what the
   value holds, and no code of the program runs for the answer.
 - **A value that holds itself** shows `#= circular reference @-1 =#` in the inner place, as in Julia.
+- **An own list prints as an array:** a value of a type below `AbstractVector` without an own `show` gives `[4, 5]`, with the items that its own `length` and `getindex` give
+  ([decision 234](../../design/architecture-decisions.md#234-a-method-can-take-an-abstract-type-of-the-arrays-and-the-language-keeps-its-own-arrays)). An item whose read throws a `BoundsError` or an `UndefRefError` shows
+  `#undef`, as in Julia. In an answer, such a value has the print of a struct, because no code of the program runs there.
 - **A struct below `Integer`, `AbstractString` or `AbstractChar`** has the print of a struct, such as `Money(3)`. The print of stock Julia stops for it, because it reads the digits or the characters of the value. With an own `show` or
   `print`, each text that stock Julia gives is that of the language.
 - `show` takes an output and a value. `show(value)` alone and `show(io, MIME("text/plain"), value)` are not in the language.
@@ -914,8 +941,8 @@ end
 - **An operation that Giulia does not have, and Julia has,** ends the run: "Giulia has no `*` of `Int64` and `Vector{Int64}` yet, and Julia has one". No `catch` takes this end. Where Julia
   has no method either, the operation throws the `MethodError` of Julia.
 - **`wait`, `fetch` and `notify`** need a task or a condition whose type the compiler knows, as in `wait(task::Task)`. The value of a `notify` can have an open type.
-- **An index** is a whole number of any type. Another number throws an `ArgumentError`, as in Julia. An `end` in the index is the last index of the value that the run has there. For a value
-  without one, such as a symbol or a struct, it throws the `MethodError` of `lastindex`.
+- **An index** is a whole number of any type. Another number throws an `ArgumentError`, as in Julia. An `end` in the index is the last index of the value that the run has there
+  ([more](#the-last-index-of-a-value-of-the-program)). For a value without one, such as a symbol, it throws the `MethodError` of `lastindex`.
 - **A condition** with an open type, such as `if x`, `while x` and the left value of `&&`, tests for a `Bool`. Another value throws a `TypeError`. `a && b` with an open `b` gives the value of `b`
   without a test, as in Julia.
 - **A place with a type** takes a value of an open type and changes a number, as for exact types. A value that does not fit throws the `MethodError` of `convert`, and a result of a method too.
@@ -2026,8 +2053,7 @@ Each of them has a plan:
 - A text and a character have no `\0`, `\e`, `\a`, `\b`, `\f`, `\v`, no number with the base 8, such as `\101`, and no `\` before the end of a line. A text can not hold the character 0. A character has at most one byte by its
   number, so `'\xc3\xa9'` is refused. Julia reads all of them.
 - The count of `Vector{T}(undef, count)` can be so large that the array has no room. The run then ends at its memory limit, where Julia throws an `OutOfMemoryError`.
-- `end` in an index needs an array or a text. For a struct with a method of `Base.getindex`, Julia calls `lastindex`, which is not in the language.
-- `end` with two or more indexes, which only an own method of `Base.getindex` or `Base.setindex!` takes, needs an array whose type the compiler knows. In `items[own, end]`, it is 1, because an array has one
+- `end` with two or more indexes, which only an own method of `Base.getindex` or `Base.setindex!` takes, needs a method of `lastindex` for the object, or an array whose type the compiler knows. In `items[own, end]`, it is 1, because an array has one
   element in each dimension after the first, as in Julia. In `items[end, own]`, it is the count of the elements.
 - `end` in an index in a closure in the same index is not in the language. `first:last` is only in a `for`, so `values[2:end]` is not in the language.
 - A text has no `length`, and a character is no value of a call of C and of `reinterpret`.

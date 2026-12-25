@@ -2231,6 +2231,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return element
     elseif node.kind == NODE_LAST_INDEX
         return write_last_index!(writer, node)
+    elseif node.kind == NODE_NONE
+        return write_object_of_end!(writer, node)
     elseif node.kind == NODE_ARRAY || node.kind == NODE_TYPED_ARRAY
         return write_array!(writer, node)
     elseif node.kind == NODE_EMPTY_ARRAY
@@ -2505,6 +2507,11 @@ end
 # `end` in an index of an array, of a text, or of a value of an open type, whose last index the run process finds.
 function write_last_index!(writer::LlvmWriter, node::Node)::String
     object = node.children[1]
+    if object.kind == NODE_CALL && length(object.children) == 1 && is_open_type(writer.checker.program, object.children[1].type)
+        return write_open_last_index!(writer, node)
+    elseif object.kind == NODE_CALL
+        return write_value!(writer, object)  # the call of `lastindex`
+    end
     value = write_object_of_end!(writer, object)
     if object.type == NAME_STRING
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_FIND_LAST_CHARACTER), "(ptr ", value, ")"])
@@ -2513,11 +2520,40 @@ function write_last_index!(writer::LlvmWriter, node::Node)::String
     elseif is_vector_type(writer.checker.program.names, object.type)
         return write_length!(writer, value)
     end
+    return write_computed_last_index!(writer, node, write_converted!(writer, value, object.type, NAME_ANY))
+end
+
+# The last index that the run process finds for a value of an open type.
+function write_computed_last_index!(writer::LlvmWriter, node::Node, opened::String)
     note_node!(writer, node)
-    opened = write_converted!(writer, value, object.type, NAME_ANY)
     index = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(OPERATION_LAST_INDEX + OPERATION_WITHOUT_METHOD),
         ", ptr ", opened, ", ptr null, ptr null, ptr ", write_language_types!(writer), ")"])
     return write_unbox!(writer, index, NAME_INT)
+end
+
+# `end` in an index of a value of an open type, when a method of `lastindex` can take the value. The run process says whether the value has a last index in the language. Each other value
+# goes to the call.
+function write_open_last_index!(writer::LlvmWriter, node::Node)::String
+    call = node.children[1]
+    object = call.children[1]
+    opened = write_converted!(writer, write_object_of_end!(writer, object), object.type, NAME_ANY)
+    number = make_label_number!(writer)
+    answer = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_TEST_OPERATION), "(ptr %table, i64 ", make_number_text(OPERATION_LAST_INDEX), ", ptr ", opened, ", ptr ", opened, ", ptr ",
+        write_language_types!(writer), ")"])
+    is_computed = add_value!(writer, ["icmp ne i64 ", answer, ", 0"])
+    add_line!(writer, ["br i1 ", is_computed, ", label %computed", number, ", label %called", number])
+    add_label!(writer, "computed", number)
+    computed = write_converted!(writer, write_computed_last_index!(writer, node, opened), NAME_INT, node.type)
+    add_line!(writer, ["br label %computed_end", number])
+    add_label!(writer, "computed_end", number)
+    add_line!(writer, ["br label %last", number])
+    add_label!(writer, "called", number)
+    called = write_converted!(writer, write_value!(writer, call), call.type, node.type)
+    add_line!(writer, ["br label %called_end", number])
+    add_label!(writer, "called_end", number)
+    add_line!(writer, ["br label %last", number])
+    add_label!(writer, "last", number)
+    return add_value!(writer, ["phi ", get_value_type(writer, node), " [ ", computed, ", %computed_end", number, " ], [ ", called, ", %called_end", number, " ]"])
 end
 
 # Write the check that an element of an array has a value (`can_be_undefined`).

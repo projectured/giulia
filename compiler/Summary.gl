@@ -108,6 +108,8 @@ mutable struct LocalFacts
     has_make::Bool                           # there is a `STEP_MAKE` or a `STEP_MAKE_BOX`
     is_leaving::Bool                         # the steps run only before an exception that leaves the method, so a call that comes back does none of them
     is_repeated::Bool                        # the steps are in a loop
+    indexed_names::Vector{Int}               # the name of each index with an `end` whose object is no variable
+    indexed_values::Vector{Int}              # and the value of this object, or 0
 end
 
 const FACT_READS_ONLY = 1                    # the method changes no object of its arguments and of the scoped values, and not the memory of the run; a no
@@ -245,7 +247,7 @@ end
 
 function make_local_facts(argument_count::Int, value_count::Int)
     arguments = compute_argument_bits(argument_count)
-    return LocalFacts(true, argument_count, value_count, arguments, arguments, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], 0, 0, String[], fill_facts(0), 0, String[], String[], 0, 0, 0, Int[], 0, false, false, false)
+    return LocalFacts(true, argument_count, value_count, arguments, arguments, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], 0, 0, String[], fill_facts(0), 0, String[], String[], 0, 0, 0, Int[], 0, false, false, false, Int[], Int[])
 end
 
 # One number for each fact.
@@ -1416,7 +1418,11 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         end
         return
     end
-    object = add_value_steps!(facts, checker, target.children[1])
+    name = 0
+    if target.kind == NODE_INDEX
+        name = target.name
+    end
+    object = add_indexed_steps!(facts, checker, target.children[1], name)
     if calls_method(target)
         slot = checker.called_slots[target.target]
         add_select_step!(facts, checker, slot, target)
@@ -1941,14 +1947,40 @@ function add_first_value_step!(facts::LocalFacts, checker::FunctionChecker, node
     end
 end
 
+# Add the steps of the object of an index, and return its value. When the index has an `end` and this object is no variable, the facts keep the value for the `end`.
+function add_indexed_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, name::Int)
+    value = add_value_steps!(facts, checker, node)
+    if name != 0
+        push!(facts.indexed_names, name)
+        push!(facts.indexed_values, value)
+    end
+    return value
+end
+
+# The value of the object of the index that an `end` belongs to.
+function get_indexed_value(facts::LocalFacts, name::Int)
+    place = length(facts.indexed_names)
+    while facts.indexed_names[place] != name
+        place = place - 1
+    end
+    return facts.indexed_values[place]
+end
+
 # Add the steps of a value, and return the value, or 0 when it can hold no object.
 function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     program = checker.program
     kind = node.kind
     if kind == NODE_STOP
-        for part in node.children
+        name = find_indexed_name(node)
+        if node.target == STOP_CALL
+            name = node.name
+        end
+        for index in 1:length(node.children)
+            part = node.children[index]
             if part.kind == NODE_ASSIGNMENT  # the variables before the missing part of a tuple
                 add_assignment_steps!(facts, checker, part)
+            elseif part.kind != NODE_NONE && index == 1
+                add_indexed_steps!(facts, checker, part, name)
             elseif part.kind != NODE_NONE    # the object of an index, for its `end`
                 add_value_steps!(facts, checker, part)
             end
@@ -1995,12 +2027,21 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return value
     elseif calls_method(node) && !is_block_slot(program.names, checker.called_slots[node.target])
         arguments = Int[]
-        for child in node.children
-            push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
+        for index in 1:length(node.children)
+            child = get_argument(node.children[index])
+            if index == 1 && kind == NODE_INDEX
+                push!(arguments, add_indexed_steps!(facts, checker, child, node.name))
+            else
+                push!(arguments, add_value_steps!(facts, checker, child))
+            end
         end
         return add_method_steps!(facts, checker, node, arguments)
     elseif kind == NODE_FIELD || kind == NODE_INDEX
-        object = add_value_steps!(facts, checker, node.children[1])
+        name = 0
+        if kind == NODE_INDEX
+            name = node.name
+        end
+        object = add_indexed_steps!(facts, checker, node.children[1], name)
         if kind == NODE_INDEX
             add_value_steps!(facts, checker, node.children[2])
             add_index_throws!(facts, checker, node)
@@ -2023,6 +2064,17 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         end
         value = make_value!(facts)
         add_step!(facts, STEP_LOAD, value, object, node)
+        return value
+    elseif kind == NODE_NONE
+        return get_indexed_value(facts, node.name)
+    elseif kind == NODE_LAST_INDEX && node.children[1].kind == NODE_CALL
+        call = node.children[1]
+        value = add_value_steps!(facts, checker, call)
+        if length(call.children) == 1 && is_open_type(program, call.children[1].type)
+            # The run process gives the last index of a value of the language in a box.
+            add_make!(facts, checker, NAME_INT, node)
+            return place_value!(facts, checker, value, call.type, node.type, node)
+        end
         return value
     elseif kind == NODE_LAST_INDEX
         # A `NODE_NONE` stands for the object of the index, whose steps come before those of the index.

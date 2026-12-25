@@ -246,6 +246,239 @@ write_for_julia(text) = replace(text, "function size(" => "function Base.size(")
     @test find_differences(program, write_for_julia(program_text), ["run_lengths" => "", "run_equal" => "", "run_places" => "b"]) == []
 end
 
+"Lists of the program, and values that hold them. Each one is printed with its exact type and as a value of the type `Any`."
+const PRINTED_LISTS = ["Steps(3)", "Steps(0)", "Steps(25)", "Track{String}([\"a\", \"b\"])", "Track{Int32}(Int32[1, 2])", "Track{Int}(Int[])", "Track{Any}(Any[1, \"a\", nothing])",
+                       "Track{Union{Nothing,Int}}(Union{Nothing,Int}[1, nothing])", "Track{Tuple{Int,Float64}}([(1, 2.5)])", "Track{Label}([Label(1)])", "Track{Bool}([true])", "Track{Symbol}([:a])",
+                       "Track{Track{Int}}([Track{Int}([1])])", "Track{Vector{Int}}([[1], [2]])", "[Steps(1), Steps(2)]", "[Track{Int32}(Int32[1])]", "[Track{Bool}([true]), Track{Bool}([false])]",
+                       "Any[Steps(2), Track{Float32}([1.5f0])]", "AbstractVector{Int32}[Int32[1], Track{Int32}(Int32[2])]", "AbstractVector{Any}[Any[1], Track{Any}(Any[2])]", "AbstractVector[Any[1], Track{Any}(Any[2])]",
+                       "Series{Int}[Steps(2)]", "(Steps(2), 1)", "(items = Steps(2), count = 1)", "Frame{Int,Steps}(Steps(2), 1)", "Chain([1, 2])", "Any[Marked([1, 2]), Steps(1)]", "Track{Marked}([Marked([1])])"]
+
+@testset "the print of an own list is that of an array" begin
+    program_text = ARRAY_TYPE_PROGRAM * LIST_METHODS * """
+        mutable struct Chain <: AbstractVector{Any}
+            items::Vector{Any}
+        end
+        function Chain(items::Vector{Int})
+            chain = Chain(Any[])
+            for item in items
+                push!(chain.items, item)
+            end
+            push!(chain.items, chain)
+            return chain
+        end
+        struct Marked <: AbstractVector{Int}
+            items::Vector{Int}
+        end
+        function size(items::Union{Chain,Marked})
+            return (length(items.items),)
+        end
+        function Base.getindex(items::Chain, place::Int)
+            return items.items[place]
+        end
+        function Base.getindex(items::Marked, place::Int)
+            return items.items[place]
+        end
+        function Base.show(io::IO, items::Marked)
+            print(io, "<", length(items.items), " items>")
+        end
+        """ * join("""
+        function run_$index(text::String)
+            value = $value
+            return string(value, " ", repr(value), " ", get_open(value), " \$value ", repr(value; context = IOContext(IOBuffer(), :limit => true)))
+        end
+        """ for (index, value) in enumerate(PRINTED_LISTS)) * """
+        function run_wrong_place(text::String)
+            try
+                throw(BoundsError(Steps(3), 4))
+            catch exception
+                io = IOBuffer()
+                showerror(io, exception)
+                return string(String(Base.take!(io)), " ", repr(exception))
+            end
+        end
+        function run_no_item(text::String)
+            items = Track{String}(Vector{String}(undef, 2))
+            items.values[2] = text
+            return string(items, get_open(items))
+        end
+        """
+    program = compile_program(program_text * LIBRARY_METHODS)
+    @test find_differences(program, write_for_julia(program_text), [["run_$index" => "" for index in eachindex(PRINTED_LISTS)]; "run_wrong_place" => ""; "run_no_item" => "a"]; is_interpreted = true) == []
+    # Without a method for the length or for an item, the print ends the run, as each other use of the list does.
+    results = run_calls(compile_program(ARRAY_TYPE_PROGRAM * "function run(text::String)\n return string(Steps(3))\nend\nfunction run_open(text::String)\n return string(get_open(Track{Int}([1])))\nend"),
+                        ["run" => "", "run_open" => ""])
+    @test all(result -> startswith(result.text, "Giulia has no `length` "), results)
+end
+
+"The last index of a list, which the library gives. Stock Julia has these methods."
+const LAST_INDEX_METHODS = """
+    function lastindex(items::A)::Int where {A<:AbstractVector}
+        return length(items)
+    end
+    function lastindex(text::String)::Int
+        place = ncodeunits(text)
+        while place > 1 && div(Int(codeunit(text, place)), 64) == 2
+            place = place - 1
+        end
+        return place
+    end
+    """
+
+# The object of an index can be a variable or another value, whose code runs one time.
+@testset "an `end` in an index calls `lastindex` for a value of the program" begin
+    values = ["Track{Int}([4, 5, 6])", "Steps(4)", "[7, 8]", "Track{String}([\"a\", text])", "Track{Any}(Any[1, text])", "Shelf([Label(1), Label(2)])"]
+    program_text = ARRAY_TYPE_PROGRAM * LIST_METHODS * """
+        mutable struct Shelf
+            labels::Vector{Label}
+        end
+        struct Names
+            text::String
+        end
+        struct Closed
+            size::Int
+        end
+        struct Holder{A}
+            items::A
+        end
+        struct OpenHolder
+            items::Any
+        end
+        function Base.getindex(shelf::Shelf, place::Int)::Label
+            return shelf.labels[place]
+        end
+        function Base.setindex!(shelf::Shelf, label::Label, place::Int)
+            shelf.labels[place] = label
+        end
+        function Base.setindex!(items::Track{T}, item::T, place::Int) where {T}
+            items.values[place] = item
+        end
+        function lastindex(shelf::Shelf)::Int
+            return length(shelf.labels)
+        end
+        function Base.getindex(names::Names, name::Symbol)::String
+            return string(names.text, name)
+        end
+        function lastindex(names::Names)::Symbol
+            if names.text == ""
+                error("no name")
+            end
+            return :last
+        end
+        function Base.getindex(grid::Grid{T}, row::Int, column::Int)::T where {T}
+            return grid.values[(row - 1) * grid.width + column]
+        end
+        function lastindex(grid::Grid{T}, place::Int)::Int where {T}
+            if place == 2
+                return grid.width
+            end
+            return div(length(grid.values), grid.width)
+        end
+        function note(calls::Vector{String}, name::String, value::T)::T where {T}
+            push!(calls, name)
+            return value
+        end
+        function note_open(calls::Vector{String}, name::String, value)
+            push!(calls, name)
+            return value
+        end
+        function read_last(value::T) where {T}
+            return value[end]
+        end
+        function read_open_last(value)
+            return value[end]
+        end
+        function read_held_last(holder)
+            return holder.items[end]
+        end
+        function run_variable(text::String)
+            shown = ""
+            $(join(("items_$index = $value\n shown = string(shown, items_$index[end], items_$index[end - 1], read_last($value), read_held_last(Holder($value)), \"; \")\n" for (index, value) in enumerate(values))))
+            return shown
+        end
+        function run_value(text::String)
+            calls = String[]
+            shown = string($(join(("note(calls, \"$index\", $value)[end], ($value)[end - 1], Holder($value).items[end]" for (index, value) in enumerate(values)), ", ")))
+            return string(shown, calls)
+        end
+        function run_open(text::String)
+            shown = ""
+            calls = String[]
+            for value in Any[$(join(values, ", ")), text, (1, 2.5), (a = 1, b = text)]
+                shown = string(shown, value[end], read_open_last(value), read_held_last(OpenHolder(value)), get_open(value)[end], note_open(calls, "open", value)[end], "; ")
+            end
+            return string(shown, calls)
+        end
+        function run_changes(text::String)
+            calls = String[]
+            track = Track{Int}([1, 2, 3])
+            shelf = Shelf([Label(1), Label(2)])
+            track[end] = 7
+            shelf[end] = Label(8)
+            note(calls, "track", track)[note(calls, "index", end - 1)] = note(calls, "value", 9)
+            note(calls, "shelf", shelf)[end - 1] = note(calls, "label", Label(5))
+            get_open(track)[end - 2] = 6
+            return string(track.values, shelf.labels, calls)
+        end
+        function run_inner(text::String)
+            calls = String[]
+            steps, track = Steps(3), Track{Int}([1, 2, 3, 2])
+            return string(track[steps[end]], track[track[end]], note(calls, "a", track)[note(calls, "b", steps)[end] - 3 + end], note(calls, "c", track)[note(calls, "d", track)[end - 1] + end - 5], calls)
+        end
+        function run_grid(text::String)
+            calls = String[]
+            grid = Grid{Int}([1, 2, 3, 4, 5, 6], 3)
+            return string(grid[end, end], grid[1, end], grid[end, 1], note(calls, "grid", grid)[end - 1, end - 1], get_open(grid)[end, end], calls)
+        end
+        function run_other_index(text::String)
+            return string(Names(text)[end], get_open(Names(text))[end])
+        end
+        function run_missing(text::String)
+            shown = ""
+            for value in Any[Closed(1), :a, nothing, Closed]
+                for read in Function[() -> read_open_last(value), () -> get_open(value)[end - 1], () -> string(read_held_last(Holder(value)))]
+                    try
+                        shown = string(shown, read())
+                    catch exception
+                        shown = string(shown, exception isa MethodError)
+                    end
+                end
+            end
+            try
+                return string(read_last(Closed(1)))
+            catch exception
+                return string(shown, exception isa MethodError)
+            end
+        end
+        # The run process has the last index of a text, of an array and of a tuple.
+        function run_plain(text::String)
+            shown = ""
+            for value in Any[text, (), Int[], [2.5, 1.5], (1, "a"), (a = 1, b = 'c')]
+                try
+                    shown = string(shown, get_open(value)[end], "; ")
+                catch exception
+                    shown = string(shown, nameof(typeof(exception)), "; ")
+                end
+            end
+            return shown
+        end
+        function run_caught(text::String)
+            calls = String[]
+            try
+                return string(note(calls, "closed", get_open(Closed(1)))[note(calls, "index", 1) + end])
+            catch exception
+                return string(exception isa MethodError, calls)
+            end
+        end
+        """
+    program = compile_program(program_text * LIBRARY_METHODS * replace(LAST_INDEX_METHODS, "return text[end]" => "place = ncodeunits(text)\n while place > 1 && div(Int(codeunit(text, place)), 64) == 2\n place = place - 1\n end\n return place"))
+    for_julia = replace(write_for_julia(program_text), "function lastindex(" => "function Base.lastindex(")
+    calls = ["run_variable" => "b", "run_value" => "é", "run_open" => "bé", "run_changes" => "", "run_inner" => "", "run_grid" => "", "run_other_index" => "a", "run_other_index" => "", "run_missing" => "",
+             "run_plain" => "aé", "run_plain" => "", "run_caught" => ""]
+    @test find_differences(program, for_julia, calls) == []
+    # Without a method of `lastindex` in the program, the run process gives the last index of a value of the language.
+    @test find_differences(ARRAY_TYPE_PROGRAM * "function run(text::String)\n return string(get_open(text)[end], get_open([1, 2])[end], get_open((1, text))[end])\nend", ["run" => "é"]) == []
+end
+
 @testset "the functions whose methods can take an `AbstractVector{T}`" begin
     accepted = ["Base.length(items::AbstractVector{T}) where {T}", "Base.length(items::AbstractArray)", "Base.length(items::AbstractArray{T,1}) where {T}", "Base.length(items::A) where {T,A<:AbstractVector{T}}",
                 "Base.copy(items::AbstractVector{T}) where {T}", "Base.iterate(items::AbstractVector{T}) where {T}", "Base.getindex(items::AbstractVector{T}, place::Label) where {T}",
@@ -287,6 +520,19 @@ find_first_errors(text) = unique(last.(find_errors(ask_about(ARRAY_TYPE_PROGRAM 
         """ for (index, operation) in enumerate(operations)))
     results = run_calls(compile_program(program), ["run_$index" => "" for index in eachindex(operations)])
     @test [(operation, result.text) for (operation, result) in zip(operations, results) if !(startswith(result.text, "Giulia has no `") && endswith(result.text, " yet, and Julia has one"))] == []
+end
+
+@testset "an `end` in an index without a fitting method of `lastindex`" begin
+    needs_method = "an `end` in an index needs an array, a text or a value with a method of `lastindex`, items gives Track{Int}"
+    reads = "function Base.getindex(items::Track{T}, place) where {T}\n return 1\nend\nfunction f(items::Track{Int})\n return items[end]\nend\n"
+    @test find_first_errors(reads) == [needs_method]
+    @test only(find_first_errors(reads * "function lastindex(label::Label)\n return 1\nend")) == needs_method
+    @test find_first_errors(reads * "function lastindex(items::Track{T}) where {T}\n return 1\nend") == []
+    @test only(find_first_errors(reads * "function lastindex(items::Track{T}) where {T}\n return items.missing\nend")) |> contains("missing")
+    # One of two or more indexes needs a method with the place of the index.
+    grid = "function Base.getindex(grid::Grid{T}, row, column) where {T}\n return 1\nend\nfunction f(grid::Grid{Int})\n return grid[1, end]\nend\n"
+    @test only(find_first_errors(grid * "function lastindex(grid::Grid{T}) where {T}\n return 1\nend")) |> contains("with a method of `lastindex`, grid gives Grid{Int}")
+    @test find_first_errors(grid * "function lastindex(grid::Grid{T}, place::Int) where {T}\n return 1\nend") == []
 end
 
 @testset "a wrong abstract type of the arrays" begin

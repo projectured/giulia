@@ -25,12 +25,17 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
 | | `get` | an output, a key and the value for an output without the key |
 | | `sprint` | a function that takes an output and no, one or two values more, with the keywords `context` and `sizehint`. `context` is an output with keys, or `nothing`. |
-| [library/array.gl](../../../library/library/array.gl) | `isempty`, `item in items`, `resize!`, `empty!`, `pushfirst!`, `isassigned` | a `Vector` |
-| | `append!` | a `Vector`, with the items of another one or of a tuple |
-| | `first`, `last`, `reverse` | a `Vector` or a tuple |
+| [library/list.gl](../../../library/library/list.gl) | `size`, `length`, `firstindex`, `lastindex`, the loop with `iterate`, `collect`, `copy`, `==`, `isequal`, `hash` | [each list](#the-functions-for-each-list): a `Vector`, and an own type below `AbstractVector` |
+| | `firstindex`, `lastindex`, `collect` | a `String` |
+| | `lastindex` | a tuple |
+| [library/array.gl](../../../library/library/array.gl) | `isempty`, `item in items` | each list |
+| | `resize!`, `empty!`, `pushfirst!`, `isassigned` | a `Vector` |
+| | `append!` | a `Vector`, with the items of a list or of a tuple |
+| | `first`, `last`, `reverse` | each list, or a tuple |
 | [library/function.gl](../../../library/library/function.gl) | `x \|> f` | a value and a function that takes it |
-| | `any`, `foreach`, `findfirst`, `filter!` | a function and a `Vector` |
-| | `argmax` | a function and a `Vector` or a tuple |
+| | `any`, `foreach`, `findfirst` | a function and a list |
+| | `filter!` | a function and a `Vector` |
+| | `argmax` | a function and a list or a tuple |
 | | `==(x)` | a value, with which the function that it gives compares each other value |
 | | `identity` | each value |
 | [library/some.gl](../../../library/library/some.gl) | `something` | one to four values, of which it gives the first one that is not `nothing` |
@@ -94,6 +99,36 @@ end
 - **`sort!` keeps the places of two items that are equal in the order,** also with `rev = true`, as in Julia. How often it calls `lt` and `by` differs from Julia.
 - **An argument with a type makes a closure faster:** `any((entry::Entry) -> entry.place > 3, entries)` takes no measurable time beside the loop. Without the type, each item gets a box.
 - **What is missing:** `resize!` to a longer array, which is an `ErrorException`; the order of two texts, which [the language](../compiler/language.md#limits-of-today) does not have; `any(items)` without a function; `in(items)`; and these functions for a tuple, a range, a set or a dictionary.
+
+## The functions for each list
+
+A type below `AbstractVector` with a `size` and a `getindex` is a list, as in Julia. The group `library/list.gl` gives it the other functions:
+
+```julia
+struct Steps <: AbstractVector{Int}
+    last::Int
+end
+function size(steps::Steps)
+    return (steps.last,)
+end
+function Base.getindex(steps::Steps, place::Int)::Int
+    return 2 * place
+end
+function describe(steps::Steps)
+    for step in steps
+        step in [2, 4] || return string(steps, " ends with ", steps[end])        # [2, 4, 6] ends with 6
+    end
+    return "short"
+end
+```
+
+- **`size` is a function of the library,** so a program writes its method without `Base.`. `length`, `getindex`, `iterate`, `copy`, `==`, `isequal` and `hash` are functions of the language, and their methods have `Base.`.
+- **An own method of the program wins** against that of the library, because its type is below `AbstractVector`. An own `length` is enough in place of a `size`.
+- **The language keeps its own arrays:** `length([1, 2])` calls no method of the library ([decision 234](../../design/architecture-decisions.md#234-a-method-can-take-an-abstract-type-of-the-arrays-and-the-language-keeps-its-own-arrays)).
+- **Two lists with equal items are equal** and have one hash, also when one of them is an array.
+- **The list has its exact type in the methods:** they have the form `f(items::A) where {A<:AbstractVector}`. The form `f(items::AbstractVector{T}) where {T}` gives the same results, and each call inside of it selects its method in the run.
+  A pass of a loop then takes 116 to 138 ns in place of 8 ns.
+- **What is missing:** `collect` of a tuple, and `similar`, `axes` and an index with a list, as in `items[[1, 3]]`.
 
 ## The functions for collections, and `something`
 
@@ -352,6 +387,8 @@ calls that the cells of the editor make, and functions that change the array whi
 
 [CollectionLibraryTest.jl](../../../test/CollectionLibraryTest.jl) does the same for `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)` and `something`. It calls them with known and with open types,
 and in a loop that reads the array.
+
+[ListLibraryTest.jl](../../../test/ListLibraryTest.jl) calls the functions for each list with four own list types and with arrays, with known and with open types, and compares each text with stock Julia.
 
 [SetLibraryTest.jl](../../../test/SetLibraryTest.jl) makes 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` with ten kinds of keys, and compares them with the `IdSet` of stock Julia. It has different keys with one hash, the use of the
 cells, and searches of the memory at each new value. It also compares the machine code of a program without a set, with and without the group in the program.

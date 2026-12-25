@@ -1,0 +1,117 @@
+# Functions for each list: an array, and a value of a type below `AbstractVector` that has the methods `size` and `getindex`. The names and the results are those of Julia.
+
+function size₇₀₉₉(items::Vector{T})::Tuple{Int} where {T}
+    return (length(items),)
+end
+
+# A list has one dimension. Each dimension after it has the size 1.
+function size₇₀₉₉(items::A, dimension::Int)::Int where {A<:AbstractVector}
+    if dimension < 1
+        throw(ArgumentError("the number of a dimension is at least 1"))
+    elseif dimension > 1
+        return 1
+    end
+    return size(items)[1]
+end
+
+function Base.length(items::A)::Int where {A<:AbstractVector}
+    return size(items)[1]
+end
+
+function firstindex₇₁₀₀(items::A)::Int where {A<:AbstractVector}
+    return 1
+end
+
+function firstindex₇₁₀₀(text::String)::Int
+    return 1
+end
+
+# `end` in an index of a value of the program is a call of `lastindex`.
+function lastindex₇₁₀₁(items::A)::Int where {A<:AbstractVector}
+    return length(items)
+end
+
+# `end` in one of two or more indexes.
+function lastindex₇₁₀₁(items::A, dimension::Int)::Int where {A<:AbstractVector}
+    return size(items, dimension)
+end
+
+# The first byte of the last character.
+function lastindex₇₁₀₁(text::String)::Int
+    return thisind(text, ncodeunits(text))
+end
+
+function lastindex₇₁₀₁(parts::T)::Int where {T<:Tuple}
+    return length(parts)
+end
+
+function lastindex₇₁₀₁(parts::NamedTuple)::Int
+    return length(parts)
+end
+
+# A loop asks for the length one time, so an item that comes during the loop has no pass, as in Julia. The state has the length and the place of the next item.
+function Base.iterate(items::A) where {A<:AbstractVector}
+    return iterate(items, (length(items), 1))
+end
+
+function Base.iterate(items::A, state::S) where {A<:AbstractVector, S<:Tuple}
+    last, place = state
+    if place > last
+        return nothing
+    end
+    return (items[place], (last, place + 1))
+end
+
+# A new array with the items of a list, in the order of a loop over the list.
+function collect₇₁₀₂(items::A)::Vector{T} where {T, A<:AbstractVector{T}}
+    result = Vector{T}(undef, length(items))
+    place = 0
+    for item in items
+        place = place + 1
+        result[place] = item
+    end
+    return result
+end
+
+function collect₇₁₀₂(text::String)::Vector{Char}
+    result = Char[]
+    for character in text
+        push!(result, character)
+    end
+    return result
+end
+
+function Base.copy(items::A) where {A<:AbstractVector}
+    return collect(items)
+end
+
+function Base.:(==)(items::A, others::B)::Bool where {A<:AbstractVector, B<:AbstractVector}
+    count = length(items)
+    if length(others) != count
+        return false
+    end
+    for place in 1:count
+        if items[place] != others[place]
+            return false
+        end
+    end
+    return true
+end
+
+function Base.isequal(items::A, others::B)::Bool where {A<:AbstractVector, B<:AbstractVector}
+    count = length(items)
+    if length(others) != count
+        return false
+    end
+    for place in 1:count
+        if !isequal(items[place], others[place])
+            return false
+        end
+    end
+    return true
+end
+
+# Two lists that `isequal` calls equal have one hash, also when one of them is an array.
+function Base.hash(items::A, seed::UInt64)::UInt64 where {A<:AbstractVector}
+    return hash(collect(items), seed)
+end

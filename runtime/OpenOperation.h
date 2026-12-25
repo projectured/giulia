@@ -697,8 +697,8 @@ static bool orders_values(char **table, int64_t operation, const Operand *first,
 // A comparison of two values, as 0 or 1, or `TEST_NEEDS_METHOD` or `TEST_NEEDS_TREE`.
 static int64_t test_operation(char **table, int64_t operation, char *first_value, char *second_value, const int64_t *types) {
     Operand first = read_operand(table, first_value), second = read_operand(table, second_value);
-    // A loop asks whether `iterate_value` gives the elements of its value. Each other value goes to `iterate`.
-    if (operation == OPERATION_ITERATE) return first.kind == VALUE_ARRAY || is_open_tuple_kind(first.kind) || first.kind == VALUE_TEXT || first.kind == VALUE_CHAR || is_number_kind(first.kind);
+    // A loop asks whether `iterate_value` gives the elements of its value, and an `end` in an index asks for the last index. Each other value goes to `iterate` or to `lastindex`.
+    if (operation == OPERATION_ITERATE || operation == OPERATION_LAST_INDEX) return first.kind == VALUE_ARRAY || is_open_tuple_kind(first.kind) || first.kind == VALUE_TEXT || first.kind == VALUE_CHAR || is_number_kind(first.kind);
     if (operation % OPERATION_WITHOUT_METHOD == OPERATION_HASH) return test_hash(table, operation, &first, &second);
     bool has_own = can_have_method(&first) || can_have_method(&second);
     if (has_own && operation < OPERATION_WITHOUT_METHOD) return TEST_NEEDS_METHOD;

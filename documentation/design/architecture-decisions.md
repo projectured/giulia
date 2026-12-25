@@ -5205,6 +5205,8 @@ on 2026-12-24, and ordered the build. The other points are proposals of the assi
   for `AbstractVector{T}` would be refused at the call `[1] + [2]`, where Julia takes it.
 - **`push!` and `setindex!` do not have it,** because an element can be a value of the program. `push!(shapes, circle)` asks the methods of the program, and a method for `AbstractVector{T}` would then win against the language.
 - **An operation without a method ends the run,** where Julia computes it from the `size` and the `getindex` of an own array type. No `catch` takes this end.
+- **The print `[4, 5]` of an own list belongs to the language** ([LanguagePrint.gl](../../compiler/LanguagePrint.gl)), and not to the library. A method `Base.show(io::IO, items::AbstractVector)` would also take the arrays of the language, and
+  `show` does not have the addition. The print calls the own `length` and `getindex` of the list. A program without an own list gets no code for it.
 - **Rejected:** a rule of the compiler for each function of an own array type. Each one needs code in the compiler, and an agent can not change it as a function of the library.
 - **Shown by:** [AbstractArrayTest.jl](../../test/AbstractArrayTest.jl).
 

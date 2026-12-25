@@ -231,6 +231,8 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
         end
     elseif kind == NODE_FOR
         push!(parts, get_loop_values(node))
+    elseif kind == NODE_LAST_INDEX && length(node.children) > 0 && node.children[1].kind == NODE_CALL
+        push!(parts, node.children[1])
     elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
         push!(parts, node.children[1])
     elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_SPLAT_TUPLE || kind == NODE_ARRAY ||
@@ -451,6 +453,9 @@ end
 # The stop for an error of a node, with the exception of Julia where the types of its parts say that Julia throws one.
 function make_error_stop(checker::FunctionChecker, stopped::Node, message::String)
     node = get_field_use(stopped)
+    if node.kind == NODE_LAST_INDEX && length(node.children) > 0 && node.children[1].kind == NODE_CALL
+        node = node.children[1]              # the error of an `end` that calls `lastindex` is that of the call
+    end
     program = checker.program
     names = program.names
     stop = make_node(NODE_STOP, get_number!(names, message), Node[])
@@ -1190,13 +1195,23 @@ function write_limit_stop!(writer::LlvmWriter, reason::String)
     add_line!(writer, ["unreachable"])
 end
 
+# The object that an `end` asks for its last index, which is also the first value of a call of `lastindex`, or the node itself when it is no `end`.
+function get_object_of_end(node::Node)
+    if node.kind != NODE_LAST_INDEX
+        return node
+    elseif node.children[1].kind == NODE_CALL
+        return node.children[1].children[1]
+    end
+    return node.children[1]
+end
+
 # The name of the index with an `end` that asks for the first part of a stop, or 0. A stop for `[1, 2][end] = "a"` has the object, the new element and the index as its parts.
 # The name of an index is its number, so that of an index around the stop is below the number of the stop.
 function find_indexed_name(stop::Node)
     for index in 2:length(stop.children)
-        last = find_last_index(stop.children[index])
-        if last.kind == NODE_LAST_INDEX && last.children[1].kind == NODE_NONE && last.children[1].name > stop.number
-            return last.children[1].name
+        object = get_object_of_end(find_last_index(stop.children[index]))
+        if object.kind == NODE_NONE && object.name > stop.number
+            return object.name
         end
     end
     return 0

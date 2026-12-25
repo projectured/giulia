@@ -580,7 +580,7 @@ end
         """
     find_first_errors(action) = last.(find_errors(ask_about("$ARRAY_LIBRARY\n$(replace(text, "ACTION" => action))")))
     @test find_first_errors("any") == [] && find_first_errors("foreach") == []
-    @test find_first_errors("findfirst") == ["there is no findfirst(Limit, Vector{Int}); findfirst exists as findfirst(Function, Vector)"]
+    @test find_first_errors("findfirst") == ["there is no findfirst(Limit, Vector{Int}); findfirst exists as findfirst(Function, AbstractVector)"]
 end
 
 "What Julia has and the language does not have yet. Each one stops with a reason, and gives no wrong result."

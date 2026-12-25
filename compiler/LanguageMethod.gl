@@ -425,7 +425,10 @@ function make_language_tree(program::Program, slot::Int)
     name = find_function_name(program, call)
     source = find_language_definition(names, name, call)
     types = get_slot_types(names, call)
-    if source != ""
+    if reads_own_lists(names, slot) && !has_shown_list(program, NAME_ABSTRACT_ARRAY)
+        # Without such a list no print calls these two functions, so they need no method of the program.
+        return read_language_tree(program, name, get_empty_list_text(names, slot))
+    elseif source != ""
         return read_language_tree(program, name, source)
     elseif is_shown_name(name) || name == NAME_TEXT || name == NAME_REPR || name == NAME_END_TEXT
         return make_print_tree(program, name, types)
