@@ -131,7 +131,7 @@ function write_function_code!(writer::LlvmWriter)
         write_call_start!(writer)
     end
     mark = add_value!(writer, ["getelementptr i8, ptr %table, i64 -\$0"])
-    add_line!(writer, ["store i8 1, ptr ", mark, MARK_KIND])
+    add_line!(writer, ["store i8 1, ptr ", mark])
     write_variable_memory!(writer)
     write_question_memory!(writer)
     write_text_memory!(writer)
@@ -1493,7 +1493,7 @@ function write_place!(writer::LlvmWriter, place::Node, array::String, value::Str
     # Julia changes the value into the type of the elements before it looks at the index.
     placed = write_placed!(writer, place, value, type, place.type)
     address = write_element_address!(writer, place, owner, number)
-    add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, ELEMENT_KIND])
+    add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address])
     note_write!(writer, place.children[1].type, owner, number)
 end
 
@@ -1515,7 +1515,7 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
     address = write_field_address!(writer, place, object, struct_type)
     placed = write_placed!(writer, node, value, type, place.type)
     write_field_touch!(writer, place, object, 0)
-    add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address, FIELD_KIND])
+    add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address])
     note_write!(writer, struct_type, object, make_number_text(place.target))
 end
 
@@ -2132,9 +2132,9 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
         element = write_open_element!(writer, values, index, element_type)
     else
         type = get_llvm_type!(writer.checker, element_type)
-        elements = add_value!(writer, ["load ptr, ptr ", values, HEADER_KIND])
+        elements = add_value!(writer, ["load ptr, ptr ", values])
         address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", index])
-        element = add_value!(writer, ["load ", type, ", ptr ", address, ELEMENT_KIND])
+        element = add_value!(writer, ["load ", type, ", ptr ", address])
         if can_be_undefined(writer.checker, element_type)
             note_node!(writer, node.children[1])
             write_defined_check!(writer, element, element_type)
@@ -2226,7 +2226,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
             return add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_READ_CHARACTER), "(ptr %table, ptr ", array, ", i64 ", index, ")"])
         end
         address = write_element_address!(writer, node, array, index)
-        element = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, ELEMENT_KIND])
+        element = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
         write_defined_check!(writer, element, node.type)
         return element
     elseif node.kind == NODE_LAST_INDEX
@@ -2359,7 +2359,7 @@ function write_field!(writer::LlvmWriter, node::Node)
         if struct_type == NAME_WEAK_REFERENCE
             write_run_read_check!(writer, node)
         end
-        value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, FIELD_KIND])
+        value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
         if can_be_empty(checker, struct_type, node.target)
             write_field_check!(writer, node, value, struct_type)
         end
@@ -2430,7 +2430,7 @@ function write_open_field!(writer::LlvmWriter, node::Node, object::String)
         return write_converted!(writer, write_field_search!(writer, HELPER_READ_FIELD, node, object), NAME_ANY, node.type)
     end
     address = write_field_search!(writer, HELPER_FIND_FIELD, node, object)
-    value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, FIELD_KIND])
+    value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
     if can_be_undefined(writer.checker, node.type)
         # Only the run process knows the struct of the object, so it reads an empty field again and throws the `UndefRefError`.
         is_full = add_value!(writer, write_address_test!(writer, value, node.type))
@@ -2475,7 +2475,7 @@ function write_element_address!(writer::LlvmWriter, node::Node, array::String, i
     count = write_length!(writer, array)
     note_node!(writer, node)
     write_index_check!(writer, index, count, FAULT_INDEX, array)
-    elements = add_value!(writer, ["load ptr, ptr ", array, HEADER_KIND])
+    elements = add_value!(writer, ["load ptr, ptr ", array])
     place = add_value!(writer, ["sub i64 ", index, ", 1"])
     return add_value!(writer, ["getelementptr ", get_value_type(writer, node), ", ptr ", elements, ", i64 ", place])
 end
@@ -2544,7 +2544,7 @@ end
 # An array is the address of three numbers: the address of its elements, how many there are, and how many have room.
 function write_length!(writer::LlvmWriter, array::String)
     address = add_value!(writer, ["getelementptr i64, ptr ", array, ", i64 1"])
-    return add_value!(writer, ["load i64, ptr ", address, HEADER_KIND])
+    return add_value!(writer, ["load i64, ptr ", address])
 end
 
 # The size of a value in an array, as a constant that LLVM computes.
@@ -2574,10 +2574,10 @@ function write_array!(writer::LlvmWriter, node::Node)
     count = make_number_text(length(values))
     array = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_ARRAY), "(ptr %table, i64 ", get_type_number!(writer, node.type), ", i64 ", count,
         ", i64 ", get_size(type), ")"])
-    elements = add_value!(writer, ["load ptr, ptr ", array, HEADER_KIND])
+    elements = add_value!(writer, ["load ptr, ptr ", array])
     for index in 1:length(values)
         address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", make_number_text(index - 1)])
-        add_line!(writer, ["store ", type, " ", values[index], ", ptr ", address, ELEMENT_KIND])
+        add_line!(writer, ["store ", type, " ", values[index], ", ptr ", address])
     end
     return array
 end

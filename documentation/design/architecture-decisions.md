@@ -5084,20 +5084,6 @@ end
 - **Shown by:** [EmptyFieldTest.jl](../../test/EmptyFieldTest.jl), also with a search for free memory at each new value and with a cell that has the form of `ReactiveCell`; the tests of the checker in [CheckerTest.gl](../../test/CheckerTest.gl); and
   the comparisons `language`, `memory` and `proof`, whose random structs have a `new` that leaves fields empty.
 
-## 207. A read and a write say their kind of memory
-
-**Built in [LlvmHelper.gl](../../compiler/LlvmHelper.gl)** and at each place of the compiler that writes a read or a write of an array or of a field, by
-[the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md#239-the-probe-of-the-notes-about-writes-and-reads). **The owner approved it on 2026-12-24,** after the probe. The points
-below: proposals of the assistant. [machine-code.md](../package/compiler/machine-code.md#the-kinds-of-the-memory) has the kinds.
-
-- **Four kinds:** the header of an array, an element, a field of an object, and the mark of a function. LLVM then knows that a write of an element does not change the length of an array.
-- **Why:** a loop read the length and the address of the elements again after each write. `Fannkuch` needs 12 % fewer instructions, `Bodies` 4 % and `Quicksort` 3.5 %.
-- **The rule that it needs:** a piece of memory changes its kind only behind a call that LLVM does not know, or behind an instruction that LLVM sees as a write of all of the memory. Today only the search gives memory back.
-- **Rejected: more kinds,** for numbers, floats and addresses in elements and in fields. No program of the measure got fewer instructions.
-- **Rejected: a kind for each place of the memory.** A value that the code does not know well, such as the memory of C or a box, has none. Such a place can touch each kind, so it is always right.
-- **Limit:** a wrong kind gives a wrong result without a fault. So the test names the kind of each read and write of each form. Three wrong kinds, put in by hand, failed in both parts of the test.
-- **Shown by:** [MemoryKindTest.jl](../../test/MemoryKindTest.jl): the kinds in the text for LLVM, and a program that writes an object with one name and reads it with another one, against stock Julia.
-
 ## 210. One function without machine code takes the result only from the tests that reach it
 
 **Built** in step 3 of [the plan](../../plan/done/a-command-tells-the-truth-beside-another-one.md) ([Code.gl](../../server/Code.gl), [TestRun.gl](../../server/TestRun.gl), [Code.jl](../../src/Code.jl)). **The owner** approved the
