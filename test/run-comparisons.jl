@@ -17,8 +17,8 @@
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
 #   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
 #              of stock Julia gives; each method that makes no value declares it, and each other one the bytes that the compiler knows, and a run ends when
-#              the method made more; and in these programs and in 20 programs of objects, the result and the arguments hold after each call only what the
-#              summary of the method says
+#              the method made more; and in these programs and in 20 programs of objects, some with exceptions, `Ref`, scoped values or tasks, the result
+#              and the arguments hold after each call only what the summary of the method says
 #   type-parameters 1,500 pairs of random types, 600 functions with random methods with type parameters and 150 structs with constructors: the subtypes, the selected method
 #              with its types, and the methods that accept the same calls are those of stock Julia; and in 30 functions with random methods, the run
 #              process selects the method of stock Julia for values of the type `Any`; and a method that surely does not win against another one does not win in Julia
