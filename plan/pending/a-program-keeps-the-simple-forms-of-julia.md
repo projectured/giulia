@@ -197,7 +197,7 @@ tree and the text alone, as it finds `1_000` today. One new kind of note holds t
 | `a ≤ b` | The sign between the two values. | `≤` at the comparison |
 | `:+`, `:end` | It is a symbol as `:size` is, so it needs no note. `Symbol("+")` stays a call, as `Symbol("size")` is. | none |
 | `"""text"""` above a definition or a field | The node of the definition starts at the text, and no definition starts with a `"`. | the written text with its quotes, in its own kind |
-| `@inline`, `@inbounds` and the other marks | A mark stands before the first place of the node. | the mark at the node; two marks are one note |
+| `@inline`, `@inbounds` and the other marks | The node starts at the mark, and its first value does not. | the words of the marks, in their own kind |
 
 **A value that runs one time.** `low <= read_size(file) < high` calls `read_size` one time in Julia, and the long form has the value two times. A count on 2026-12-25 says how often the value in the middle is what:
 
@@ -236,8 +236,16 @@ need the same function, so the branch that lands second takes the one of the oth
 
 **The marks.**
 
-- **Before a method, a statement or a value,** the mark is a note of that node. `@simd ivdep` keeps its word.
-- **`@nospecialize(x)` and `@nospecialize x::Type` at an argument** are a note of the argument. The packages have them there, and not before a method.
+- **Before a method,** Giulia takes one mark: `@inline`, `@noinline` or `Base.@propagate_inbounds`. The name `@propagate_inbounds` alone is an error in Julia, so it is refused. The packages have two marks before a
+  method in 76 places, against 6,043 lines that start with `@inline`, so two stay refused.
+- **Before a statement or a value,** it takes `@inline` or `@inbounds`. A mark takes the rest of the line, as in Julia. The printer writes `@inbounds items[1]`, and `@inbounds(items[1])` where something follows the
+  value or where the value is an operand.
+- **`@simd` and `@simd ivdep`** stand only before a `for` with one name and without a `break` or a `continue`, as in Julia. Only `@inbounds` can stand before them.
+- **`@nospecialize(x)`, `@nospecialize(x::Type = value)` and `@nospecialize x::Type` at an argument** are a note of the argument, and the printer writes the parentheses. Julia takes `@nospecialize(x) = value` too. It
+  stays refused, because the packages have it in 3 places.
+- **Refused as in Julia:** a mark before a field, and before the place of an assignment, as in `@inbounds(items[1]) = 2`.
+- **Refused by the choice of this plan, because the mark says nothing there:** `@inline` alone in a line, and a mark before a struct, a constant, `function area end`, a name, a literal, `@async` or another mark.
+  Julia takes these.
 - **`@inbounds begin` … `end`** waits for step 3, because its block can give a value. In each fourth file of the packages, 39 of the 1,124 places with `@inbounds` have this form.
 - **A `@nospecialize` alone in its line** has no node, so it stays refused with its own message.
 

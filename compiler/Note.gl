@@ -12,6 +12,8 @@ const NOTE_FORM = 6                          # the short form of a construct, by
                                              # for a comparison with this sign; a space for a product without a sign, such as `2x`; at a loop, `=` for `for i = 1:3`,
                                              # and a `,` before it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`
 const NOTE_DESCRIPTION = 7                   # the text above a definition or a field, such as `"The area of a box."`, as it is written, with its quotes
+const NOTE_MARK = 8                          # the words of Julia that stand before the code and that the compiler only keeps: `@inline`, `@inbounds`, `@simd` or `@simd ivdep`,
+                                             # the last two also with `@inbounds` before them; `Base.@propagate_inbounds` before a method; `@nospecialize` at an argument
 
 struct Note
     node::Int
@@ -89,12 +91,66 @@ function find_quote_end(text::String, first::Int)
     return place + size - 1
 end
 
-# The place where the code of a definition or of a field starts, after the text above it.
-function find_code_start(reader::NoteReader, node::Node)
+# Whether a node starts with a mark that a note keeps.
+function can_have_mark(reader::NoteReader, node::Node)
+    if node.kind == NODE_FUNCTION
+        start = find_mark_start(reader, node)
+        return is_word_at(reader.text, start, "@inline") || has_text_at(reader.text, start, "Base.@")
+    elseif node.kind == NODE_TYPED_NAME
+        return is_word_at(reader.text, node.first, "@nospecialize")
+    end
+    return has_mark(reader.text, node)
+end
+
+# Whether a value or a statement starts with a mark. The first value of an operation can start at the same place as the operation, and the mark is then that of the value.
+function has_mark(text::String, node::Node)
+    if !is_word_at(text, node.first, "@inbounds") && !is_word_at(text, node.first, "@inline") && !is_word_at(text, node.first, "@simd")
+        return false
+    end
+    for child in node.children
+        if child.first == node.first
+            return false
+        end
+    end
+    return node.kind != NODE_NAME
+end
+
+# Whether a word starts at a place of a text and ends there.
+function is_word_at(text::String, place::Int, word::String)
+    return place > 0 && has_text_at(text, place, word) && find_name_end(text, place + 1) == place + ncodeunits(word) - 1
+end
+
+# Read the words of the marks that start at a place. Return the place of the code after them.
+function read_marks!(reader::NoteReader, words::Vector{String}, first::Int)
+    place = first
+    while length(words) == 0 && (peek_byte(reader.text, place) == 64 || has_text_at(reader.text, place, "Base.@")) || is_word_at(reader.text, place, "@simd") ||
+          length(words) > 0 && words[length(words)] == "@simd" && is_word_at(reader.text, place, "ivdep")
+        last = find_name_end(reader.text, place + 1)
+        if peek_byte(reader.text, place) == 66
+            last = find_name_end(reader.text, place + 6)
+        end
+        push!(words, get_text_part(reader.text, place, last))
+        place = find_next_code(reader, last + 1)
+    end
+    return place
+end
+
+# The place of the marks of a definition or of a statement, or of its code when it has none. The text above a definition stands before it.
+function find_mark_start(reader::NoteReader, node::Node)
     if !has_description(reader.text, node)
         return node.first
     end
-    place = find_quote_end(reader.text, node.first) + 1
+    return find_next_code(reader, find_quote_end(reader.text, node.first) + 1)
+end
+
+# The place where the code of a definition or of a statement starts, after the text above it and its marks.
+function find_code_start(reader::NoteReader, node::Node)
+    return read_marks!(reader, String[], find_mark_start(reader, node))
+end
+
+# The place of the first byte at a place or after it that is no space and not in a comment.
+function find_next_code(reader::NoteReader, first::Int)
+    place = first
     for comment in reader.comments
         while is_space(get_byte(reader.text, place))
             place = place + 1
@@ -111,6 +167,11 @@ end
 
 # The notes of the numbers, the texts and the characters that are not written in the usual way.
 function read_spellings!(reader::NoteReader, node::Node)
+    if can_have_mark(reader, node)
+        words = String[]
+        read_marks!(reader, words, find_mark_start(reader, node))
+        push!(reader.notes, Note(node.number, NOTE_MARK, join_texts(words, " ")))
+    end
     if node.kind == NODE_INTEGER
         digits = get_text_part(reader.text, node.first, node.last)
         if digits != make_number_text(node.name)
@@ -164,10 +225,11 @@ end
 # The form of the head of a loop: the `,` before it when it starts with no `for`, and its `=`.
 function get_loop_form(reader::NoteReader, loop::Node)
     form = ""
-    if !has_loop_word(reader.text, loop)
+    first = find_code_start(reader, loop)
+    if !has_loop_word(reader.text, first)
         form = ","
     end
-    for place in loop.first:(loop.children[1].first - 1)
+    for place in first:(loop.children[1].first - 1)
         if get_byte(reader.text, place) == 61 && !is_in_comment(reader, place)
             return combine_texts([form, "="])
         end
@@ -195,15 +257,15 @@ function is_in_comment(reader::NoteReader, place::Int)
 end
 
 # Whether the text of a loop starts with `for`. The second loop of `for i in 1:3, j in 1:3` starts with its variable, which can be a name such as `format`.
-function has_loop_word(text::String, loop::Node)
-    return get_text_part(text, loop.first, loop.first + 2) == "for" && is_byte_in(get_byte(text, loop.first + 3), " (#\t\r\n")
+function has_loop_word(text::String, first::Int)
+    return get_text_part(text, first, first + 2) == "for" && is_byte_in(get_byte(text, first + 3), " (#\t\r\n")
 end
 
 # The loops of one head, from the outer one to the inner one.
 function get_loops_of_head(text::String, loop::Node)
     loops = [loop]
     block = loop.children[2]
-    while length(block.children) == 1 && block.children[1].kind == NODE_FOR && !has_loop_word(text, block.children[1])
+    while length(block.children) == 1 && block.children[1].kind == NODE_FOR && !has_loop_word(text, block.children[1].first) && peek_byte(text, block.children[1].first) != 64
         push!(loops, block.children[1])
         block = block.children[1].children[2]
     end

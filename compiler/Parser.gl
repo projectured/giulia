@@ -19,6 +19,10 @@ const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(val
 const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
 const SYMBOL_FORM = "a symbol has the form `:name`, `:+` or `:(==)`, or `Symbol(text)` for each other text"
 const DESCRIPTION_FORM = "a text stands only above a function, a struct, a type, a constant or a field, and it holds no value: write `\\\$` for the sign"
+const MARK_FORM = "write `@inline` or `@inbounds` right before a method, a statement, a call or another operation, in the same line, and only one of them"
+const SIMD_FORM = "`@simd` stands only right before a `for` with one name, without a `break` or a `continue` in it"
+const PROPAGATE_FORM = "write `Base.@propagate_inbounds` right before a method, in the same line"
+const NOSPECIALIZE_FORM = "write `@nospecialize` only at an argument of a method, as in `f(@nospecialize(x::Int), y) = y`"
 const FIELD_NAME_FORM = "the name of a field is no keyword and no sign: write it as in `getfield(value, :size)`"
 const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in first:step:last`, as `for name in values`, as `for (name, other) in values`, or with `while`"
 const REST_FORM = "write a list in a tuple with a `,`, as in `(steps..., step)` or `(steps...,)`"
@@ -320,8 +324,8 @@ function parse_block!(parser::Parser, is_struct_body::Bool)::Node
         end
         if is_struct_body && is_quoted_text(parser, get_token(parser))
             push!(statements, parse_described!(parser, true))
-        elseif is_struct_body && is_method_start(parser)
-            push!(statements, parse_method!(parser))
+        elseif is_struct_body
+            push!(statements, parse_struct_part!(parser))
         else
             push!(statements, parse_statement!(parser))
         end
@@ -362,6 +366,8 @@ function parse_statement!(parser::Parser)::Node
             skip_statement!(parser)
             return finish_other(parser, start, NOT_IN_LANGUAGE)
         end
+    elseif is_marked_statement(parser)
+        return parse_marked_statement!(parser)
     elseif is_block_start(parser)
         skip_block!(parser)
         return finish_other(parser, start, NOT_IN_LANGUAGE)
@@ -375,6 +381,178 @@ function parse_statement!(parser::Parser)::Node
         return parse_declaration!(parser)
     end
     return make_local_function(make_guard(make_kept_restrictions(parser, parse_expression!(parser, true))))
+end
+
+# The word after an `@` at a place, or "" when no macro is there.
+function get_macro_word(parser::Parser, place::Int)
+    if !is_sign(parser.tokens[place], NAME_AT)
+        return ""
+    end
+    name = parser.tokens[place + 1]
+    if name.kind != TOKEN_NAME || name.first != parser.tokens[place].last + 1
+        return ""
+    end
+    return get_text(parser.names, name.name)
+end
+
+# Whether the text of a node starts with an `@`. A node that the parser made after a fault has no place.
+function starts_with_macro(parser::Parser, node::Node)
+    return node.first > 0 && peek_byte(parser.text, node.first) == 64
+end
+
+# Whether the next tokens are a mark and a statement that starts with a keyword, as in `@inbounds return items[1]`, or `@simd`. A mark before each other statement
+# is that of a value, whose spaces count.
+function is_marked_statement(parser::Parser)
+    word = get_macro_word(parser, parser.place)
+    if word == "simd"
+        return true
+    elseif word != "inbounds" && word != "inline"
+        return false
+    end
+    next = parser.tokens[parser.place + 2]
+    return get_macro_word(parser, parser.place + 2) == "simd" || is_keyword(next, NAME_FOR) || is_keyword(next, NAME_WHILE) || is_keyword(next, NAME_IF) || is_keyword(next, NAME_TRY) ||
+           is_keyword(next, NAME_RETURN) || is_keyword(next, NAME_BREAK) || is_keyword(next, NAME_CONTINUE)
+end
+
+# A statement with a mark before it. The node starts at the mark, and a note keeps the mark. `@simd` can have the word `ivdep` and an `@inbounds` before it.
+function parse_marked_statement!(parser::Parser)::Node
+    start = get_token(parser)
+    is_loop = get_macro_word(parser, parser.place) == "simd"
+    parser.place = parser.place + 2
+    if get_macro_word(parser, parser.place) == "simd"
+        is_loop = get_macro_word(parser, parser.place - 2) == "inbounds"
+        parser.place = parser.place + 2
+        if !is_loop
+            skip_statement!(parser)
+            return finish_other(parser, start, MARK_FORM)
+        end
+    end
+    next = parser.tokens[parser.place]
+    if is_loop && next.kind == TOKEN_NAME && get_text(parser.names, next.name) == "ivdep"
+        parser.place = parser.place + 1
+    end
+    if is_loop && !is_keyword(parser.tokens[parser.place], NAME_FOR)
+        skip_statement!(parser)
+        return finish_other(parser, start, SIMD_FORM)
+    end
+    node = parse_statement!(parser)
+    if node.kind == NODE_OTHER
+        return node
+    elseif is_loop && (node.kind != NODE_FOR || node.name == 0 || length(get_loops_of_head(parser.text, node)) > 1 || has_break_or_continue(node))
+        return finish_other(parser, start, SIMD_FORM)
+    end
+    node.first = start.first
+    return node
+end
+
+# Whether a `break` or a `continue` is in a node.
+function has_break_or_continue(node::Node)::Bool
+    if node.kind == NODE_BREAK || node.kind == NODE_CONTINUE
+        return true
+    end
+    for child in node.children
+        if has_break_or_continue(child)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a mark can stand before a value. It says nothing before a name, a literal, another mark and an `@async`, and a block with a mark is not in the language yet.
+function can_follow_mark(text::String, value::Node)
+    if is_literal(value) || is_based_number(text, value) || has_mark(text, value) || value.kind == NODE_CALL && value.name == NAME_ASYNC
+        return false
+    end
+    return value.kind != NODE_NONE && value.kind != NODE_NAME && value.kind != NODE_BLOCK && value.kind != NODE_KEYWORD && value.kind != NODE_SPLAT
+end
+
+# A value with a mark before it, as in `total + @inbounds(items[1])`. The node starts at the mark, and a note keeps the mark. A name and a literal need none.
+function parse_marked_value!(parser::Parser)::Node
+    start = take_token!(parser)
+    name = take_token!(parser)
+    next = parser.tokens[parser.place]
+    if is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+        arguments = parse_arguments!(parser)
+        if length(arguments) != 1
+            return finish_other(parser, start, MARK_FORM)
+        end
+        value = arguments[1]
+    elseif next.first == name.last + 1
+        skip_statement!(parser)
+        return finish_other(parser, start, MARK_FORM)
+    else
+        value = parse_macro_value!(parser)
+    end
+    if value.kind == NODE_OTHER
+        return value
+    elseif !can_follow_mark(parser.text, value) || value.kind == NODE_ASSIGNMENT && is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+        return finish_other(parser, start, MARK_FORM)
+    end
+    value.first = start.first
+    return value
+end
+
+# The value of a macro behind a space. As in Julia, it goes on to the end of its line, over each `,`, also in parentheses. A space before a sign such as the one of
+# `a -b` ends it, as in `[a -b]`. The macro then gets two values in Julia, and the result is a `NODE_NONE`, as without a value.
+function parse_macro_value!(parser::Parser)::Node
+    next = parser.tokens[parser.place]
+    if is_statement_end(next) || is_sign(next, NAME_COMMA) || get_bracket_step(next) == -1
+        return make_node(NODE_NONE, 0, Node[])
+    elseif is_keyword(next, NAME_FOR) && (parser.parentheses > 0 || parser.is_in_brackets)
+        # Julia reads the `for` as a part of the list in the brackets.
+        skip_statement!(parser)
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    parentheses = parser.parentheses
+    was_in_brackets = parser.is_in_brackets
+    parser.parentheses = 0
+    parser.is_in_brackets = true
+    value = parse_expression!(parser, true)
+    if has_other_value(parser, parentheses > 0 || was_in_brackets)
+        skip_statement!(parser)
+        value = make_node(NODE_NONE, 0, Node[])
+    end
+    parser.parentheses = parentheses
+    parser.is_in_brackets = was_in_brackets
+    return value
+end
+
+# An argument of a method with `@nospecialize` before it. The result is a `NODE_OTHER` with the argument as its child, and only a method takes the argument out of it.
+function parse_nospecialize!(parser::Parser)::Node
+    start = take_token!(parser)
+    name = take_token!(parser)
+    next = parser.tokens[parser.place]
+    if is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+        arguments = parse_arguments!(parser)
+    else
+        arguments = [parse_macro_value!(parser)]
+    end
+    node = finish_other(parser, start, NOSPECIALIZE_FORM)
+    if length(arguments) == 1 && arguments[1].kind != NODE_NONE && arguments[1].kind != NODE_KEYWORD && arguments[1].kind != NODE_OTHER
+        arguments[1].first = start.first
+        node.children = arguments
+    end
+    return node
+end
+
+# No argument of a method or of a closure starts with `@inline` or `@inbounds`.
+function refuse_marked_arguments!(parser::Parser, arguments::Vector{Node})
+    for index in 1:length(arguments)
+        argument = arguments[index]
+        if argument.kind != NODE_OTHER && starts_with_macro(parser, argument)
+            arguments[index] = Node(NODE_OTHER, get_number!(parser.names, MARK_FORM), Node[], argument.first, argument.last, argument.line, 0, 0, 0)
+        end
+    end
+end
+
+# Take the arguments with `@nospecialize` before them out of their nodes.
+function take_marked_arguments!(parser::Parser, arguments::Vector{Node})
+    for index in 1:length(arguments)
+        argument = arguments[index]
+        if argument.kind == NODE_OTHER && length(argument.children) == 1 && argument.name == get_number!(parser.names, NOSPECIALIZE_FORM)
+            arguments[index] = argument.children[1]
+        end
+    end
 end
 
 # A statement `keeps(Algorithm, ends)` says which restrictions a method keeps.
@@ -928,6 +1106,9 @@ function parse_expression!(parser::Parser, has_list::Bool)::Node
     value = parse_expression!(parser, has_list)
     if token.kind == TOKEN_DOTTED_SIGN || token.name == NAME_TILDE
         return finish_other(parser, start, NOT_IN_LANGUAGE)
+    elseif left.kind != NODE_OTHER && starts_with_macro(parser, left)
+        # A mark stands before the whole assignment.
+        return finish_other(parser, start, MARK_FORM)
     elseif token.name != NAME_ASSIGN
         return finish_update!(parser, start, token.name, left, value)
     end
@@ -1291,6 +1472,7 @@ function parse_do!(parser::Parser)::Node
             skip_new_lines!(parser)
         end
     end
+    refuse_marked_arguments!(parser, arguments)
     list = finish_node(parser, start, NODE_LIST, 0, arguments)
     block = parse_body!(parser)
     take_end!(parser, start)
@@ -1588,8 +1770,10 @@ function parse_field!(parser::Parser, start::Token, object::Node)::Node
     elseif is_sign(token, NAME_AT)
         # `Threads.@spawn value`
         call = parse_macro_call!(parser)
-        if call.kind == NODE_CALL
+        if call.kind == NODE_CALL && call.name == NAME_ASYNC
             return finish_other(parser, start, ASYNC_FORM)
+        elseif call.kind != NODE_OTHER || length(call.children) > 0
+            return finish_other(parser, start, NOT_IN_LANGUAGE)
         end
         return call
     end
@@ -1622,7 +1806,7 @@ function parse_arguments!(parser::Parser)::Vector{Node}
             argument = finish_other(parser, start, NOT_IN_LANGUAGE)
         elseif is_keyword(get_token(parser), NAME_FOR)
             return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets)
-        elseif is_update(argument)
+        elseif is_update(argument) || argument.kind == NODE_ASSIGNMENT && starts_with_macro(parser, argument)
             argument = finish_other(parser, start, ASSIGNMENT_GIVES_NO_VALUE)
         elseif has_keywords
             argument = make_keyword(parser, start, argument)
@@ -1759,6 +1943,7 @@ function parse_sign_value!(parser::Parser)::Node
     start = get_token(parser)
     if start.name == NAME_LEFT_PARENTHESIS && has_arrow_after_bracket(parser)
         arguments = parse_arguments!(parser)
+        refuse_marked_arguments!(parser, arguments)
         # `((x, y)) -> x` has two arguments, and `((x, y),) -> x` has one that is taken apart.
         if length(arguments) == 1 && arguments[1].kind == NODE_TUPLE && !has_last_comma(parser)
             arguments = arguments[1].children
@@ -1803,7 +1988,7 @@ function parse_sign_value!(parser::Parser)::Node
     return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), "`"]))
 end
 
-# The call of a macro of Julia. Only `@async` is in the language.
+# The call of a macro of Julia. Only `@async` and the marks are in the language.
 function parse_macro_call!(parser::Parser)::Node
     start = get_token(parser)
     name = parser.tokens[parser.place + 1]
@@ -1817,9 +2002,17 @@ function parse_macro_call!(parser::Parser)::Node
             return finish_other(parser, start, ASYNC_IN_INDEX)
         end
         return task
+    elseif text == "inline" || text == "inbounds"
+        return parse_marked_value!(parser)
+    elseif text == "nospecialize"
+        return parse_nospecialize!(parser)
     end
     skip_statement!(parser)
-    if text == "lock"
+    if text == "simd"
+        return finish_other(parser, start, SIMD_FORM)
+    elseif text == "propagate_inbounds"
+        return finish_other(parser, start, PROPAGATE_FORM)
+    elseif text == "lock"
         return finish_other(parser, start, LOCK_FORM)
     elseif text == "sync"
         return finish_other(parser, start, SYNC_FORM)
@@ -1841,9 +2034,8 @@ function has_other_value(parser::Parser, is_in_list::Bool)
     return token.kind == TOKEN_NAME || token.kind >= TOKEN_INTEGER && token.kind <= TOKEN_TEXT
 end
 
-# A call of `@async`, whose child is the closure without arguments that the task runs. As in Julia, a value after a space goes on to the end of its line, over
-# each `,`, also in parentheses. In parentheses directly behind the name, the value ends with them, and a list directly behind the name is the whole value: in
-# `@async[1] == 2`, the task is one side of the comparison.
+# A call of `@async`, whose child is the closure without arguments that the task runs. In parentheses directly behind the name, the value ends with them, and a
+# list directly behind the name is the whole value: in `@async[1] == 2`, the task is one side of the comparison.
 function parse_async!(parser::Parser)::Node
     start = take_token!(parser)
     name = take_token!(parser)
@@ -1866,29 +2058,12 @@ function parse_async!(parser::Parser)::Node
         block = make_value_block(parse_sign_value!(parser))
         closure = finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), block])
         return finish_node(parser, start, NODE_CALL, NAME_ASYNC, [closure])
-    elseif is_statement_end(next) || is_sign(next, NAME_COMMA) || get_bracket_step(next) == -1
-        return finish_other(parser, start, ASYNC_FORM)
-    elseif is_keyword(next, NAME_FOR) && (parser.parentheses > 0 || parser.is_in_brackets)
-        # Julia reads the `for` as a part of the list in the brackets.
-        skip_statement!(parser)
+    end
+    value = parse_macro_value!(parser)
+    if value.kind == NODE_NONE
         return finish_other(parser, start, ASYNC_FORM)
     end
-    # A space before a sign such as the one of `a -b` ends the value, as in `[a -b]`. The macro then gets two values in Julia.
-    parentheses = parser.parentheses
-    was_in_brackets = parser.is_in_brackets
-    parser.parentheses = 0
-    parser.is_in_brackets = true
-    block = make_value_block(parse_expression!(parser, true))
-    closure = finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), block])
-    has_other = has_other_value(parser, parentheses > 0 || was_in_brackets)
-    if has_other
-        skip_statement!(parser)
-    end
-    parser.parentheses = parentheses
-    parser.is_in_brackets = was_in_brackets
-    if has_other
-        return finish_other(parser, start, ASYNC_FORM)
-    end
+    closure = finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), make_value_block(value)])
     return finish_node(parser, start, NODE_CALL, NAME_ASYNC, [closure])
 end
 
@@ -2076,7 +2251,8 @@ function finish_named_tuple(parser::Parser, start::Token, parts::Vector{Node}, i
     for part in parts
         name = part.name
         values = [part]
-        if is_update(part)
+        if is_update(part) || starts_with_macro(parser, part)
+            # In `f(@inbounds a = 1)`, the mark makes an assignment of `a = 1`, and it is no named part.
             return finish_other(parser, start, ASSIGNMENT_GIVES_NO_VALUE)
         elseif part.kind == NODE_ASSIGNMENT && part.children[1].kind == NODE_NAME
             name = part.children[1].name
@@ -2631,6 +2807,7 @@ end
 # The next definition. Each other construct gives a `NODE_OTHER` that says what to write.
 function parse_definition!(parser::Parser)::Node
     start = get_token(parser)
+    place = parser.place
     parser.kept_count = 0
     if is_method_start(parser)
         return parse_method!(parser)
@@ -2657,6 +2834,10 @@ function parse_definition!(parser::Parser)::Node
     node = parse_statement!(parser)
     if node.kind == NODE_KEEPS || node.kind == NODE_OTHER && node.name == get_number!(parser.names, KEEPS_FORM)
         return make_function_set(parser, start, node)
+    elseif node.kind == NODE_OTHER && (node.name == get_number!(parser.names, PROPAGATE_FORM) || node.name == get_number!(parser.names, MARK_FORM))
+        return node
+    elseif get_macro_word(parser, place) == "inline"
+        return finish_other(parser, start, MARK_FORM)
     end
     return finish_other(parser, start, TOP_LEVEL_HOLDS)
 end
@@ -2694,6 +2875,19 @@ function make_function_set(parser::Parser, start::Token, node::Node)
     return finish_node(parser, start, NODE_FUNCTION_NAME, node.children[1].name, [set])
 end
 
+# A field or a method in a struct. No mark stands before a field.
+function parse_struct_part!(parser::Parser)::Node
+    if is_method_start(parser)
+        return parse_method!(parser)
+    end
+    start = get_token(parser)
+    field = parse_statement!(parser)
+    if field.kind != NODE_OTHER && has_mark(parser.text, field)
+        return finish_other(parser, start, MARK_FORM)
+    end
+    return field
+end
+
 # A text with the definition or the field that it describes, as in `"The area." area(box) = …`. The node starts at the text and has the line of its code, and a note keeps
 # the text.
 function parse_described!(parser::Parser, is_struct_body::Bool)::Node
@@ -2708,12 +2902,10 @@ function parse_described!(parser::Parser, is_struct_body::Bool)::Node
     take_token!(parser)
     text = make_quoted_node(parser, start)
     skip_new_lines!(parser)
-    if !is_struct_body
-        node = parse_definition!(parser)
-    elseif is_method_start(parser)
-        node = parse_method!(parser)
+    if is_struct_body
+        node = parse_struct_part!(parser)
     else
-        node = parse_statement!(parser)
+        node = parse_definition!(parser)
     end
     if text.kind == NODE_OTHER
         return text
@@ -2753,12 +2945,27 @@ function is_noinline(parser::Parser)
     return next.kind == TOKEN_NAME && next.name == NAME_NOINLINE && next.first == parser.tokens[parser.place].last + 1
 end
 
-# Whether the next tokens start a method: a `function`, or the head of a short method. An `@noinline` can stand before both, in the same line.
-function is_method_start(parser::Parser)
-    place = parser.place
-    if is_noinline(parser)
-        place = place + 2
+# The number of the tokens in the mark of a method: `@noinline`, `@inline` or `Base.@propagate_inbounds`. Without a mark, it is 0, and so it is before a `(` without a space,
+# where the mark ends with the `)`.
+function count_mark_tokens(parser::Parser)
+    word = get_macro_word(parser, parser.place)
+    first = parser.tokens[parser.place]
+    count = 0
+    if word == "noinline" || word == "inline"
+        count = 2
+    elseif first.kind == TOKEN_NAME && get_text(parser.names, first.name) == "Base" && is_sign(parser.tokens[parser.place + 1], NAME_DOT) &&
+           get_macro_word(parser, parser.place + 2) == "propagate_inbounds" && parser.tokens[parser.place + 2].first == first.last + 2
+        count = 4
     end
+    if count > 0 && parser.tokens[parser.place + count].first == parser.tokens[parser.place + count - 1].last + 1
+        return 0
+    end
+    return count
+end
+
+# Whether the next tokens start a method: a `function`, or the head of a short method. A mark can stand before both, in the same line.
+function is_method_start(parser::Parser)
+    place = parser.place + count_mark_tokens(parser)
     return is_keyword(parser.tokens[place], NAME_FUNCTION) || is_short_method_start(parser, place)
 end
 
@@ -2824,18 +3031,23 @@ function find_language_name_end(parser::Parser, first::Int)
     return 0
 end
 
-# A method in one of its two forms, with `@noinline` before it or without.
+# A method in one of its two forms, with a mark before it or without. The compiler obeys `@noinline`, which is a part of the tree. A note keeps each other mark.
 function parse_method!(parser::Parser)::Node
     parser.kept_count = 0
-    if !is_noinline(parser)
+    count = count_mark_tokens(parser)
+    if count == 0
         return parse_unmarked_method!(parser)
     end
-    start = take_token!(parser)
-    mark = finish_node(parser, take_token!(parser), NODE_NOINLINE, 0, Node[])
+    start = get_token(parser)
+    is_obeyed = is_noinline(parser)
+    parser.place = parser.place + count
+    mark = finish_node(parser, parser.tokens[parser.place - 1], NODE_NOINLINE, 0, Node[])
     node = parse_unmarked_method!(parser)
-    if node.kind == NODE_FUNCTION_NAME
+    if node.kind == NODE_FUNCTION_NAME && is_obeyed
         return finish_other(parser, start, NOINLINE_FORM)
-    elseif node.kind == NODE_FUNCTION
+    elseif node.kind == NODE_FUNCTION_NAME
+        return finish_other(parser, start, MARK_FORM)
+    elseif node.kind == NODE_FUNCTION && is_obeyed
         push!(node.children, mark)
     end
     node.first = start.first
@@ -2879,6 +3091,9 @@ function parse_short_method!(parser::Parser)::Node
     children = Node[]
     if is_good
         children = parse_signature!(parser)
+    end
+    if length(children) > 0
+        take_marked_arguments!(parser, children[1].children)
     end
     if length(children) == 0 || !is_sign(get_token(parser), NAME_ASSIGN)
         if !parser.has_fault
@@ -2992,6 +3207,7 @@ function parse_signature_and_block!(parser::Parser, start::Token)::Vector{Node}
     if length(signature) == 0
         return signature
     end
+    take_marked_arguments!(parser, signature[1].children)
     children = insert_block(signature, parse_block!(parser))
     take_end!(parser, start)
     return children
@@ -3056,6 +3272,7 @@ end
 function parse_signature!(parser::Parser)::Vector{Node}
     start = get_token(parser)
     arguments = finish_node(parser, start, NODE_LIST, 0, parse_arguments!(parser))
+    refuse_marked_arguments!(parser, arguments.children)
     result_type = make_node(NODE_NONE, 0, Node[])
     if is_sign(get_token(parser), NAME_DECLARE)
         take_token!(parser)

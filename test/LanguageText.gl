@@ -520,7 +520,17 @@ function make_pieces()::Vector{String}
         "@async[\n1\n]", "@async[x] -1", "@async[x] ? 1 : 2", "x ? @async[1] :a", "[@async[x], 1]", "[@async[x] 1]", "[@async[x] -1]",
         "@async[y for y in x] == 2", "@async[] == 2", "@async[x] do y end", "@async [x] == 2", "@async#=c=#[x] == 2", "@async{x} == 2", "@async'a'",
         "@async'a' == 'b'", "@async 'a' == 'b'", "@async\"a\" == 2", "@async:a == x", "@async-1", "@async!x", "@async1", "@async.x y", "@async...",
-        "@async@async x", "rand()", "rand(1:6)", "rand(1:6, 3)", "rand(x, 3)", "rand(1:2:9)", "Random.seed!(1)", " Random.seed!", "Random.rand(1)"]
+        "@async@async x", "rand()", "rand(1:6)", "rand(1:6, 3)", "rand(x, 3)", "rand(1:2:9)", "Random.seed!(1)", " Random.seed!", "Random.rand(1)",
+        # The forms that are another spelling of the same tree.
+        "x += 1", " += 1", " -= x", "x ÷= 2", "x.y += 1", "x[1] += 1", "x[f(x)] *= 2", "(x += 1)", "x += 1, 2", "x += y += 1", "x < y < 1",
+        " < x < 1", " == x == 1", "0 <= f(x) < 3", "x < y == 1 < 2", "!(x < y < 1)", "for y = x f(y) end", ", z = 1:2",
+        "for y in x, z = 1:2 f(y, z) end", "0x1f", "0x001f", "0b101", "0o17", "0x", "0b2", "-0x1", "0xffffffffffffffff", "0x1ffffffffffffffff", "2x",
+        "2(x + 1)", " 2x.y", "1.5x", "2f(x)", "x^2y", "-2x", "2x^2", "x ≤ y", " ≤ 1", "≥", " ≠ x", "≤(x, y)", "x ≤ y < 1", ":(<=)", ":≤", ":if",
+        ":!", "f(:+, :end)", "\"a\"\n", "\"a\" ", "\"a\"\n\n", "\"\"\"\na\n\"\"\"\n", "\"a \$x\"\n", "\"a\"\n\"b\"\n", "@inline x", "@inline f(x)",
+        "@inbounds x[1]", "@inbounds(x[1])", "@inbounds x[1] = 2", "@inbounds return x", "@inbounds begin x end", "@inline f(x) = x",
+        "@inline @inbounds ", "@simd for y in x f(y) end", "@inbounds @simd ivdep for y in x end", "@simd ", "@nospecialize(x)", "@nospecialize x",
+        "@nospecialize(y::Int)", ", @nospecialize(y::Int)", "Base.@propagate_inbounds ", "Base.@propagate_inbounds f(x) = x", "@propagate_inbounds ",
+        "x == 1 && @inbounds x[1] = 2", "y -> @inbounds x[1]", "f(y) = x", "f(y)::Int = x", "f(y) where {T} = x"]
 end
 
 # The texts with a place `|` for a piece.

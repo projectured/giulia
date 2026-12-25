@@ -185,10 +185,74 @@ function test_reader_refuses_noinline_in_a_body()
     return are_refused(cases)
 end
 
-function test_reader_refuses_inline_and_a_method_with_noinline_of_another_name()
-    return are_refused([
-        RefusedText("@inline function f()\n return 1\nend", 1, "the top level holds only"),
-        RefusedText("struct Row\n count::Int\n @noinline function make()\n  return 1\n end\nend", 3, "is a method of it, so it has the name Row")])
+function test_reader_refuses_a_method_with_a_mark_and_another_name_in_a_struct()
+    cases = RefusedText[]
+    for mark in ["@noinline", "@inline", "Base.@propagate_inbounds"]
+        push!(cases, RefusedText(combine_texts(["struct Row\n count::Int\n ", mark, " function make()\n  return 1\n end\nend"]), 3, "is a method of it, so it has the name Row"))
+    end
+    return are_refused(cases)
+end
+
+# A mark such as `@inline` before a method, a statement or a value
+
+function test_reader_takes_a_mark_before_a_method()
+    texts = String[]
+    for mark in ["@inline", "Base.@propagate_inbounds", "@noinline", "\"a\"\n@inline"]
+        for method in ["f(x) = x", "function f(x)\n return x\nend", "function (x::A)(y)\n return y\nend", "(x::A)(y) = y", "Base.length(x::A) = 1", "f(x::T) where {T} = x"]
+            push!(texts, combine_texts([mark, " ", method]))
+        end
+        push!(texts, combine_texts(["struct A\n x::Int\n ", mark, " A(x) = new(x)\n ", mark, " function A()\n  return new(1)\n end\nend"]))
+    end
+    return are_read(texts)
+end
+
+function test_reader_refuses_a_bad_mark_before_a_definition()
+    cases = RefusedText[]
+    for text in ["@inline\nf(x) = 1", "@inline @noinline f(x) = 1", "@inline @inline f(x) = 1", "@inline struct A\nend", "@inline function f end", "@inline(f(x) = 1)", "@inline"]
+        push!(cases, RefusedText(text, 1, "right before a method"))
+    end
+    for text in ["@propagate_inbounds f(x) = 1", "Base.@propagate_inbounds struct A\nend", "Base.@propagate_inbounds\nf(x) = 1"]
+        push!(cases, RefusedText(text, 1, "write `Base.@propagate_inbounds` right before a method"))
+    end
+    for text in ["@inbounds f(x) = 1", "@simd f(x) = 1", "Base.@inline f(x) = 1", "@nospecialize f(x) = 1"]
+        push!(cases, RefusedText(text, 1, "the top level holds only"))
+    end
+    for field in ["@inline x::Int", "@inbounds x", "\"a\" @inline x::Int"]
+        push!(cases, RefusedText(combine_texts(["struct A\n ", field, "\nend"]), 2, "write each field as"))
+    end
+    return are_refused(cases)
+end
+
+function test_reader_takes_a_mark_before_a_statement_or_a_value()
+    return are_read(wrap_each_in_function([
+        "@inbounds a[1] = 2; @inbounds a[1] += 2; @inline f(a, b); @inbounds return a[1]", "@inbounds for i in a\n @inbounds i == 1 && continue\n @inline break\nend",
+        "@simd for i in a\n f(i, b)\nend\n@inbounds @simd ivdep for i = 1:2 a[i] = 1 end\n@simd for i in a\n for j in b\n end\nend", "@inbounds while a[1] > 2\n a[1] -= 1\nend\n@inbounds if a[1] == 1\nend",
+        "x = @inbounds a[1] + 1, 2; x = @inbounds(a[1]) + 1; x = (@inbounds a[1]) + 1", "x = f(@inbounds(a[1]), @inbounds a[1]); x = a[@inline f(a, b)]", "x = @inbounds a[1] == 1; @async @inbounds a[1] = 2",
+        "a[1] == 1 && @inbounds a[1] = 2; a[1] == 1 || @inbounds return 1; return 2", "g(x) = @inbounds x[1]; @inline h(x) = x; map(x -> @inbounds(x[1]), a)"]))
+end
+
+function test_reader_refuses_a_bad_mark_in_a_method()
+    cases = RefusedText[]
+    for statement in ["@inline", "@inline a", "@inbounds 1", "@inline(a, 1)", "@inbounds[a]", "@inbounds begin\n a[1]\nend", "@inline @inbounds a[1]", "@inline f(a, b) -b", "@inbounds(a[1]) = 2", "x = @inline 0x1f", "@async @inline @async f(a, b)"]
+        push!(cases, make_refused_body(combine_texts([statement, "\nreturn 1"]), 2, "right before a method, a statement, a call or another operation"))
+    end
+    for loop in ["while a\nend", "for i in a\n break\nend", "for i in a\n for j in b\n  continue\n end\nend", "for i in a, j in b\nend", "for (i, j) in a\nend", "@inbounds for i in a\nend", "f(a, b)"]
+        push!(cases, make_refused_body(combine_texts(["@simd ", loop, "\nreturn 1"]), 2, "`@simd` stands only right before a `for`"))
+    end
+    push!(cases, make_refused_body("@propagate_inbounds f(a, b)", 2, "write `Base.@propagate_inbounds` right before a method"))
+    return are_refused(cases)
+end
+
+function test_reader_takes_nospecialize_only_at_an_argument_of_a_method()
+    texts = String[]
+    for argument in ["@nospecialize(x)", "@nospecialize(x::Int)", "@nospecialize(::Int)", "@nospecialize(x::Int = 1)", "@nospecialize x"]
+        push!(texts, combine_texts(["f(", argument, ") = 1"]))
+        push!(texts, combine_texts(["function f(y, ", argument, ")\n return y\nend"]))
+    end
+    form = "only at an argument of a method"
+    return are_read(texts) && are_refused([
+        make_refused_body("@nospecialize a", 2, form), make_refused_body("@nospecialize", 2, form), make_refused_body("f(@nospecialize(a), b)", 2, form), RefusedText("f(@nospecialize x, y) = 1", 1, "write each argument as"),
+        RefusedText("f(@inline x) = 1", 1, "write each argument as"), RefusedText("f(x; @nospecialize(y = 1)) = 1", 1, "write each argument as")])
 end
 
 # A method without `function` and `end`

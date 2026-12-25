@@ -426,7 +426,17 @@ const PIECES = [
     "const A = Int", "const A = Cint", "const A = Box{Int}", "const A = Box{<:Int}", "const A = Union{Int,Bool}", "const A = Vector", "const A = Vector{T} where T", "const A = Vector{T} where {T}", "const A = nothing", "const A = length", "const A = Box{Int}(1)", "const A = Tuple{Int}", "const A{T} = Vector{T}",
     "abstract type A{T} end", "abstract type A{T} <: B{T} end", "abstract type A{T<:B} <: C end", "abstract type A{} end", "abstract type A{T, T} end", "abstract type A{T} x end", "struct B{T} x::T end", "struct B{T}x::T end", "struct B{T}<:A{T}x::T end", "struct B{T}<:A x::T end", "struct B{T}\n x::T\nend", "mutable struct B{K, V<:Item} <: C{K,V}\n x::Vector{V}\nend",
     "struct B{T}\n x::T\n function B{T}(x) where {T}\n  return new{T}(x)\n end\nend", "struct B{T}\n x::T\n function B(x::T) where {T}\n  return new{T}(x)\n end\nend", "struct B{T}\n x::T\n function B(x)\n  return new{Int}(x)\n end\nend",
-    "function g(x::T) where {T} f(x) end", "function g{T}(x::T) f(x) end", "function (x::T) where {T} f(x) end", "g(x::T) where {T} = x", "g(x::T)::T where {T} = x", "g{T}(x::T) = x", "(x::T) where {T} -> x"]
+    "function g(x::T) where {T} f(x) end", "function g{T}(x::T) f(x) end", "function (x::T) where {T} f(x) end", "g(x::T) where {T} = x", "g(x::T)::T where {T} = x", "g{T}(x::T) = x", "(x::T) where {T} -> x",
+    # The forms that are another spelling of the same tree.
+    "x += 1", " += 1", " -= x", "x ÷= 2", "x.y += 1", "x[1] += 1", "x[f(x)] *= 2", "(x += 1)", "x += 1, 2", "x += y += 1", "x < y < 1", " < x < 1",
+    " == x == 1", "0 <= f(x) < 3", "x < y == 1 < 2", "!(x < y < 1)", "for y = x f(y) end", ", z = 1:2", "for y in x, z = 1:2 f(y, z) end", "0x1f",
+    "0x001f", "0b101", "0o17", "0x", "0b2", "-0x1", "0xffffffffffffffff", "0x1ffffffffffffffff", "2x", "2(x + 1)", " 2x.y", "1.5x", "2f(x)", "x^2y",
+    "-2x", "2x^2", "x ≤ y", " ≤ 1", "≥", " ≠ x", "≤(x, y)", "x ≤ y < 1", ":(<=)", ":≤", ":if", ":!", "f(:+, :end)", "\"a\"\n", "\"a\" ", "\"a\"\n\n",
+    "\"\"\"\na\n\"\"\"\n", "\"a \$x\"\n", "\"a\"\n\"b\"\n", "@inline x", "@inline f(x)", "@inbounds x[1]", "@inbounds(x[1])", "@inbounds x[1] = 2",
+    "@inbounds return x", "@inbounds begin x end", "@inline f(x) = x", "@inline @inbounds ", "@simd for y in x f(y) end",
+    "@inbounds @simd ivdep for y in x end", "@simd ", "@nospecialize(x)", "@nospecialize x", "@nospecialize(y::Int)", ", @nospecialize(y::Int)",
+    "Base.@propagate_inbounds ", "Base.@propagate_inbounds f(x) = x", "@propagate_inbounds ", "x == 1 && @inbounds x[1] = 2", "y -> @inbounds x[1]",
+    "f(y) = x", "f(y)::Int = x", "f(y) where {T} = x"]
 const PLACES = [
     "function f(x::Int)|\n return x\nend", "function f(x::Int)\n if x < 1|\n  return 1\n end\n return x\nend",
     "function f(x::Int)\n if x < 1\n  return 1\n else|\n  return 2\n end\n return x\nend", "function f(x::Int)\n y = x|\n return x\nend",

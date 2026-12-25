@@ -25,7 +25,7 @@ const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" 
 "The definitions of a text, or `nothing` when the text holds anything else."
 function describe_definitions(text::String; has_values = false)
     try
-        return map(definition -> describe_definition(definition; has_values), mapreduce(split_struct, vcat, map(write_long_forms ∘ remove_description, collect_definitions(Meta.parseall(text))); init = []))
+        return map(definition -> describe_definition(definition; has_values), mapreduce(split_struct, vcat, map(write_long_forms ∘ remove_method_marks ∘ remove_description, collect_definitions(Meta.parseall(text))); init = []))
     catch exception
         exception isa NotInLanguageException && return nothing
         # The parser of Julia stops with such errors for some wrong texts, such as `.:=`.
@@ -46,6 +46,52 @@ function remove_description(expression)
     check(expression.args[3] isa String && !Meta.isexpr(expression.args[4], :macrocall, 4) && !(Meta.isexpr(expression.args[4], :call) && expression.args[4].args[1] === :maintains))
     return expression.args[4]
 end
+
+const PROPAGATE_MARK = Expr(:., :Base, QuoteNode(Symbol("@propagate_inbounds")))
+
+"A method without the mark before it and without those at its arguments, and a struct with such methods in it. Each other definition stays."
+function remove_method_marks(definition)
+    if Meta.isexpr(definition, :struct, 3)
+        is_mutable, head, block = definition.args
+        parts = map(remove_method_marks, block.args)
+        check(!any(is_marked_value, parts))
+        return Expr(:struct, is_mutable, head, Expr(:block, parts...))
+    end
+    is_marked = Meta.isexpr(definition, :macrocall, 3) && definition.args[1] in (Symbol("@inline"), PROPAGATE_MARK) && is_unmarked_method(definition.args[3])
+    method = is_marked ? definition.args[3] : definition
+    # No other mark stands before a method or before `function name end` at the top level or in a struct.
+    check(!(is_marked_value(method) && Meta.isexpr(method.args[3], (:function, :(=)))))
+    Meta.isexpr(method, :macrocall, 3) && find_noinline_method(method) !== nothing && return Expr(:macrocall, method.args[1], method.args[2], remove_method_marks(method.args[3]))
+    return is_unmarked_method(method) ? Expr(method.head, remove_argument_marks(method.args[1]), method.args[2]) : method
+end
+
+is_unmarked_method(expression) = is_short_method(expression) || Meta.isexpr(expression, :function, 2) && is_call_definition(first(split_where(expression.args[1])))
+
+"The signature of a method without `@nospecialize` before its arguments. In the parentheses of the mark, a value of an argument that a call can leave out is an assignment."
+function remove_argument_marks(signature)
+    Meta.isexpr(signature, (:where, :(::))) && return Expr(signature.head, remove_argument_marks(signature.args[1]), signature.args[2:end]...)
+    Meta.isexpr(signature, :call) || return signature
+    arguments = map(signature.args[2:end]) do argument
+        Meta.isexpr(argument, :macrocall, 3) && argument.args[1] === Symbol("@nospecialize") || return argument
+        return Meta.isexpr(argument.args[3], :(=)) ? Expr(:kw, argument.args[3].args...) : argument.args[3]
+    end
+    return Expr(:call, signature.args[1], arguments...)
+end
+
+is_marked_value(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] in (Symbol("@inline"), Symbol("@inbounds"))
+
+"Whether an argument of a method or of a closure starts with `@inline` or `@inbounds`. The arguments of `(x; y) -> x` are a block."
+has_marked_argument(signature) = is_marked_value(signature) || Meta.isexpr(signature, (:where, :(::), :call, :tuple, :parameters, :block, :kw)) && any(has_marked_argument, signature.args)
+
+"The loop behind `@simd` and `@simd ivdep`. Julia takes one name and no `break` or `continue` there."
+function find_simd_loop(args)
+    loop = args[end]
+    check(length(args) == 3 || length(args) == 4 && args[3] === :ivdep)
+    check(Meta.isexpr(loop, :for, 2) && Meta.isexpr(loop.args[1], :(=), 2) && loop.args[1].args[1] isa Symbol && !has_break_or_continue(loop))
+    return loop
+end
+
+has_break_or_continue(value) = Meta.isexpr(value, (:break, :continue)) || value isa Expr && any(has_break_or_continue, value.args)
 
 "The fields and the methods in a struct without the texts above them. Julia has such a text as a value of its own before the field."
 function remove_field_descriptions(parts)
@@ -96,10 +142,19 @@ end
 
 function write_long_form(expression::Expr)
     (; head, args) = expression
-    # In a call or a tuple, `x = 1` gives a name to a value, and `x += 1` does not.
+    if head === :macrocall && is_marked_value(expression)
+        check(!Meta.isexpr(args[3], (:const, :abstract, :struct, :block)) && !(args[3] isa Symbol) && !is_marked_value(args[3]) && !is_async(args[3]))
+        return write_long_form(args[3])
+    end
+    head === :macrocall && args[1] === Symbol("@simd") && return write_long_form(find_simd_loop(args))
+    head in (:(=), keys(UPDATES)...) && check(!is_marked_value(args[1]))
+    (head in (:->, :function) || is_short_method(expression)) && check(!has_marked_argument(args[1]))
+    # Behind a mark, `x = 1` is an assignment, and no value of a call or of a tuple.
+    head in (:call, :tuple, :parameters) && check(!any(part -> is_marked_value(part) && Meta.isexpr(part.args[3], (:(=), keys(UPDATES)...)), args))
     head === :comparison && return write_long_chain(args)
     head === :for && Meta.isexpr(args[1], :block) && return write_long_loop(args[1].args, args[2])
     head === :call && length(args) == 3 && haskey(LETTER_SIGNS, args[1]) && return Expr(:call, LETTER_SIGNS[args[1]], map(write_long_form, args[2:3])...)
+    # In a call or a tuple, `x = 1` gives a name to a value, and `x += 1` does not.
     parts = head in (:call, :tuple, :parameters) ? map(part -> Meta.isexpr(part, keys(UPDATES)) ? part : write_long_form(part), args) : map(write_long_form, args)
     haskey(UPDATES, head) || return Expr(head, parts...)
     place, value = parts

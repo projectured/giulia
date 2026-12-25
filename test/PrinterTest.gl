@@ -729,6 +729,65 @@ function test_printer_keeps_the_text_above_a_method_of_a_struct()
            "\"a\"\nstruct A\n    \"b\"\n    x::Int\n    \"e\"\n    y::Int\nend\n\n\"c\"\nA(x) = new(x)\n\n\"\"\"\n  d\n\"\"\"\nfunction A()\n    return new(1)\nend\n"
 end
 
+# A mark such as `@inline` changes no tree, and its words are a note of the method, of the statement or of the value.
+function test_printer_keeps_the_mark_of_a_method()
+    pairs = FormPair[]
+    for mark in ["@inline", "Base.@propagate_inbounds"]
+        for method in ["f(x) = x", "function f(x)\n    return x\nend", "(x::A)(y) = y", "Base.length(x::A) = 1", "function f(x::T)::T where {T}\n    return x\nend"]
+            push!(pairs, FormPair(combine_texts([mark, " ", method]), method))
+            push!(pairs, FormPair(combine_texts(["# above\n\"a\"\n", mark, " ", method]), method))
+        end
+        push!(pairs, FormPair(combine_texts(["struct A\n    x::Int\nend\n\n", mark, " A(x) = new(x)"]), "struct A\n    x::Int\nend\n\nA(x) = new(x)"))
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
+function test_printer_keeps_nospecialize_before_an_argument()
+    pairs = FormPair[]
+    for argument in ["x", "x::Int", "::Int", "x::Int = 1"]
+        push!(pairs, FormPair(combine_texts(["f(y, @nospecialize(", argument, ")) = y"]), combine_texts(["f(y, ", argument, ") = y"])))
+        push!(pairs, FormPair(combine_texts(["function f(@nospecialize(z), @nospecialize(", argument, "))\n    return z\nend"]), combine_texts(["function f(z, ", argument, ")\n    return z\nend"])))
+    end
+    return find_wrong_pair(pairs) == "" && print_text("f(y, @nospecialize x::Int) = y") == "f(y, @nospecialize(x::Int)) = y\n"
+end
+
+function test_printer_keeps_the_mark_of_a_statement()
+    pairs = FormPair[]
+    for statement in ["x[1] = 2", "x[1] += 2", "f(x, y)", "return x[1]", "x, y = y, x", "g(y) = y", "x[1] == 1 && return", "if x[1] == 1\n        f(x, y)\n    end", "while x[1] == 1\n        f(x, y)\n    end", "for i = x\n        f(i, y)\n    end"]
+        for mark in ["@inline ", "@inbounds "]
+            push!(pairs, FormPair(wrap_statement(combine_texts([mark, statement])), wrap_statement(statement)))
+        end
+    end
+    for mark in ["@simd ", "@simd ivdep ", "@inbounds @simd ", "@inbounds @simd ivdep "]
+        push!(pairs, FormPair(wrap_statement(combine_texts([mark, "for i in x\n        f(i, y)\n    end"])), wrap_statement("for i in x\n        f(i, y)\n    end")))
+        # The loop in the block of the one with the mark stays there, because `@simd` takes only one name.
+        push!(pairs, FormPair(wrap_statement(combine_texts([mark, "for i in x\n        for j in y\n        end\n    end"])), wrap_statement("for i in x, j in y\n end")))
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
+# A mark takes the rest of the line, so the printer writes parentheses when something follows the value, and around an operand. The `M` stands for the mark.
+function test_printer_keeps_the_mark_of_a_value()
+    forms = [
+        FormPair("z = M x[1] + 1", "z = x[1] + 1"), FormPair("z = M(x[1]) + 1", "z = x[1] + 1"), FormPair("z = 1 + M(x[1] + 1)", "z = 1 + (x[1] + 1)"), FormPair("z = 1 + M(x[1]) + 1", "z = 1 + x[1] + 1"),
+        FormPair("z = -M(x[1])", "z = -x[1]"), FormPair("return M x[1]", "return x[1]"), FormPair("f(M(x[1]), M x[1])", "f(x[1], x[1])"), FormPair("z = x[M f(x, y)]", "z = x[f(x, y)]"),
+        FormPair("z = [M(x[1]), 2]", "z = [x[1], 2]"), FormPair("z = M(f(x, y))[1]", "z = f(x, y)[1]"), FormPair("z = map((z -> M z[1]), x)", "z = map(z -> z[1], x)"), FormPair("g(z) = M return z[1]", "g(z) = z[1]"),
+        FormPair("x[1] == 1 && M x[1] += 2", "x[1] == 1 && (x[1] += 2)"), FormPair("x[1] == 1 || M return", "x[1] == 1 || return"), FormPair("@async M x[1] = 2", "@async (x[1] = 2)"),
+        FormPair("@async M return x[1]", "@async x[1]"), FormPair("for i in M(f(x, y)), j = M f(x, y)\n    end", "for i in f(x, y), j in f(x, y)\n    end")]
+    pairs = FormPair[]
+    for mark in ["@inline", "@inbounds"]
+        for form in forms
+            push!(pairs, FormPair(wrap_statement(replace_text(form.short, "M", mark)), wrap_statement(form.long)))
+        end
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
+function test_printer_writes_the_mark_of_a_value_in_one_form()
+    return print_text("f(x) = @inbounds(x[1])\n\nf(x) = @inbounds(x[1] + 1)\n\nf(x) = @inbounds #= c =# x[1]\n\nf(x, y) = g((@inbounds x[1]), @inbounds(y[1]))") ==
+           "f(x) = @inbounds x[1]\n\nf(x) = @inbounds x[1] + 1\n\n# c\nf(x) = @inbounds x[1]\n\nf(x, y) = g(@inbounds(x[1]), @inbounds y[1])\n"
+end
+
 function test_printer_keeps_the_head_of_a_loop()
     pairs = FormPair[]
     for sign in ["in", "="]
