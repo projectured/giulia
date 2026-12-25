@@ -192,57 +192,6 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "")
 end
 
-# The slots of an executable: `reached` holds all of them, and `ended` those that stand for the values whose text can be in the reason of the end of the run.
-struct ExecutableSlots
-    reached::Vector{Int}
-    ended::Vector{Int}
-end
-
-# Whether the function for the text of a value at the end of a run can run. It can reach an own `show` that is not valid, or that the run can not select. The executable
-# then writes only the name of the type.
-function can_write_end(program::Program, slot::Int)
-    if !has_own_print(program)
-        return true
-    end
-    for reached in find_reached_slots(program, ASK_DIRECT_CODE, [get_end_text_slot(program.names, slot)])
-        if find_question_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, reached), reached) == ""
-            return false
-        end
-    end
-    return true
-end
-
-# The slots that an executable needs when its run starts with some slots. A slot `ended NoLabel` stands for the values of a type that can end the run, and
-# `ended Any` for each value. The function for the text of such a value is in the executable too, and it can throw values of other types, so the search
-# goes on from it.
-function find_executable_slots(program::Program, starts::Vector{Int})
-    names = program.names
-    known = make_number_map()
-    reached = Int[]
-    ended = Int[]
-    added = starts
-    index = 1
-    has_any = false
-    while length(added) > 0
-        add_reached_slots!(program, ASK_DIRECT_CODE, added, known, reached)
-        added = Int[]
-        while index <= length(reached)
-            slot = reached[index]
-            if !has_any && has_slot_start(names, slot, ENDED_SLOT_START) && can_write_end(program, slot)
-                if get_inner_slot(names, slot) == NAME_ANY
-                    has_any = true
-                    ended = Int[]
-                    added = Int[]
-                end
-                push!(ended, slot)
-                push!(added, get_end_text_slot(names, slot))
-            end
-            index = index + 1
-        end
-    end
-    return ExecutableSlots(reached, ended)
-end
-
 # The conditions and the declarations that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the
 # number of each slot in the table of the executable, which the first number of a broken condition, also of a struct, and of a broken declaration holds. The reason
 # of a declaration that a call of a function or an exception breaks ends before the name of this function or of this type, which the run gives.
