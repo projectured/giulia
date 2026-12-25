@@ -20,7 +20,7 @@
 #              an executable and in an instance
 #   compiler   the source of the compiler, and in each round 20 random programs and 2,000 random changes of the compiler: the compiler as machine code and its source
 #              in stock Julia read, print and check them in the same way, and make the same text for LLVM
-#   julia-tests    the tests of Julia for the language: which share of the checks passes with the text that Julia has. It runs alone and only by its name, needs about 4 minutes, and
+#   julia-tests    the tests of Julia for the language: which share of the checks passes with the text that Julia has. It runs alone and only by its name, needs 7 to 9 minutes, and
 #              writes `report.md` and `record.tsv` into `build/julia-tests`, or into the folder behind `--folder`. `--only core:3153` shows one check of `core.jl`
 #
 # It starts a server of its own with a new store from the seed, which takes about 30 s. The exit code is 1 when a comparison found a difference, and a line for each

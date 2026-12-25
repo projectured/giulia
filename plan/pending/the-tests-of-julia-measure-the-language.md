@@ -2,7 +2,7 @@
 
 > **Status (2026-12-24):** written after three answers of the owner, and approved by the owner on the same day, with the start of step 1. Section 2 says which decisions are the
 > owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is done, and its four answers stand in section 5.1.
-> The owner started step 2 on 2026-12-25: "Yes, start step 2 of the Julia tests plan". It is in work on the branch `tests-of-julia`, and section 5.2 says what it built.
+> The owner started step 2 on 2026-12-25: "Yes, start step 2 of the Julia tests plan". It is done, and section 5.2 says what it built.
 > Steps 3 and 4 are not started, and each one needs a word of the owner.
 
 ## 1. The goal
@@ -204,7 +204,7 @@ The count of the steps is fixed. Each step ends with its measures in this file, 
 
   *Done when* the four answers stand in this file. *The work goes back to the owner* when more than 10 % of the checks can not be cut, or when both numbers together need more than 45 minutes on a runner of GitHub, which is the
   limit of a comparison there.
-- [ ] **Step 2: the number of the language,** for the 27 files: the tool, the two lists, the report and the record.
+- [x] **Step 2: the number of the language,** done on 2026-12-25 ([what it built](#52-what-step-2-built)), for the 27 files: the tool, the two lists, the report and the record.
   *Done when* two runs give the same report, each check in the number passes in stock Julia, each difference has a cause, and a small test file with known answers gives them. One check of this file must differ, so that the test shows that the tool finds
   a fault.
   *Needs* step 1, and `comparison/` on `main`.
@@ -313,12 +313,48 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
 - **The class comes from the program that Giulia gets.** Step 1 chose it from the shortest cut. A longer cut takes more statements, and these can need the implementation, such as `ccall`. So the tool chooses again for the final cut.
 - **The list of single checks has 15 entries,** such as the field `iter` of a generator, the text of `showerror`, and the print of a type. Three rules are new: the last part of a name counts, so `Base.methods` is out as `methods` is; the
   fields `.super`, `.flags`, `.cache` and `.mem` are fields of a type; and `unsafe_convert` is a part of the memory.
+- **The first level of the cut takes less.** It has only the first definition of a type that the file defines again: `atomics.jl` does this to test it, and 175 later checks got definitions that they do not need. And a method of
+  an imported function, such as `+` behind `import Base: +`, counts only when the check needs a type of its arguments: 86 checks of `core.jl` had the method for a type `A6142`, and 8 have it now. The second level takes all of these.
 - **Each test file has a process of its own in stock Julia,** because a test file can change the process that runs it.
 - **The server runs without the settings that test the memory.** All other kinds use them, and with them the server needs far more time for each check. So `julia-tests` runs alone, and only by its name.
 - **A check that differs gets a second try alone,** because it can pass its time limit on a busy machine.
 - **The report has no time of the run,** so two runs of one commit give the same text. The output of the command has the time of each step.
 - **A reason names its plan.** The table `PLANS` finds the plan and its step from the kind and the name of a reason. A test says when a plan has no file. A reason without a plan has an empty place in the report.
+- **A program can have more tests than the one of the check,** because Giulia sees a function `test_old()` of the file as a test too. When such a function gives no `Bool`, Giulia refuses the program. These 35 checks stay refused, because
+  the text stays as it is (decision 3).
 - **The probe of step 1 is deleted.** [simple-forms-of-julia.jl](../../probe/simple-forms-of-julia.jl) used its functions, and it reads the record of the tool now.
+
+**The number of 2026-12-25: 107 of 4,809 checks pass, which is 2.2 %,** with Giulia a624d0979 and the changes of this step, and with Julia 1.14.0-beta2.37. 4,700 checks are refused and 2 differ. Giulia refuses all 222 texts that Julia refuses
+and that the tool can take out of the files.
+
+| Class | Step 1 | Step 2 |
+|---|---|---|
+| counts | 4,892 | 4,809 |
+| implementation | 2,188 | 2,268 |
+| asks the compiler | 805 | 809 |
+| refused by Julia | 241 | 241 |
+| can not be cut | 221 | 220 |
+| broken in Julia | 77 | 77 |
+| no check | 6 | 6 |
+
+**The two differences are wanted.** `core.jl:6029`: a struct below `Integer` [has the print of a struct](../../documentation/package/compiler/language.md#the-print-of-a-value), and the print of stock Julia stops for it. `namedtuple.jl:272` is the one of
+step 1.
+
+**The most frequent reasons.** The report has 60 of them, and it names the plan for each one that has a plan:
+
+| Checks that have it | Checks with no other reason | Reason | Plan |
+|---|---|---|---|
+| 843 | 576 | `let` | simple forms, step 3 |
+| 807 | 303 | a short function `f(x) = x` | simple forms, step 1 |
+| 564 | 132 | code at the top level | a decision against it |
+| 281 | 169 | a type with its own `where` | none |
+| 280 | 18 | a last value without `return` | simple forms, step 2 |
+| 248 | 49 | an operator as a value in parentheses, such as `(<:)` | none |
+| 237 | 137 | `missing` | the library, when the editor needs it |
+| 213 | 0 | an `@atomic` field | the tasks, step 5 |
+
+**Two runs of one commit gave the same report and the same record,** byte for byte. A full run needed 6 min 43 s to 8 min 30 s with 2 cores, while other jobs used the machine, and 2.6 GB. The start of the server and the library need
+2 minutes of it, stock Julia 3 to 4, and Giulia 2.
 
 ## 6. Risks
 
