@@ -23,6 +23,19 @@ function make_facts_text(kind)
 """ * line)
 end
 
+list_matches(pattern, text) = [match[1] for match in eachmatch(pattern, text)]
+
+"A program some times, where each name that it defines ends with the number of the copy, as in `large-check-times.jl`."
+function make_copies(text, count)
+    shared = Set([list_matches(r"^ *const (\w+) = \"lib[^\"]*\""m, text); list_matches(r"^ *const (\w+_is_pure)\b"m, text)])
+    patterns = (r"^ *function (\w+!?)\("m, r"^ *(?:mutable )?struct (\w+)"m, r"^ *abstract type (\w+)"m, r"^ *const (\w+)"m)
+    names = setdiff(Set(Iterators.flatten(list_matches(pattern, text) for pattern in patterns)), shared)
+    without_shared = isempty(shared) ? text : replace(text, Regex("^ *const (?:$(join(shared, '|'))) = .*\n", "m") => "")
+    rename(name, number) = name in names ? (endswith(name, '!') ? "$(chop(name))_$(number)!" : "$(name)_$number") : name
+    copies = [replace(without_shared, r"(?<!\w)[A-Za-z_]\w*(?:!(?!=))?" => name -> rename(name, number)) for number in 2:count]
+    return join([text; copies], "\n")
+end
+
 "For each program: its text, the function that starts it, and its argument."
 const PROGRAMS = Dict(
     "compiler" => () -> (CompilerInJulia.SOURCE * "\n" * COMPILE_TEXT, "compile_text", CompilerInJulia.SOURCE),
@@ -31,6 +44,8 @@ const PROGRAMS = Dict(
     "facts" => () -> (CompilerInJulia.SOURCE * "\n" * make_facts_text("ASK_SUMMARY"), "compile_text", CompilerInJulia.SOURCE),
     # The same program for a small input, to look at single samples.
     "small" => () -> (CompilerInJulia.SOURCE * "\n" * COMPILE_TEXT, "compile_text", read(joinpath(CompilerInJulia.FOLDER, "Text.gl"), String)),
+    # The compiler four times, with other names in each copy, and so about four times as many methods.
+    "copies" => () -> (CompilerInJulia.SOURCE * "\n" * COMPILE_TEXT, "compile_text", make_copies(CompilerInJulia.SOURCE, 4)),
     "tree" => make_measure("BinaryTree", "run_binary_tree", 40),
     "sort" => make_measure("Quicksort", "run_quicksort", 40),
     "bodies" => make_measure("Bodies", "run_bodies", 500),

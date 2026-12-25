@@ -7,12 +7,12 @@ digraph plan_map_own_program {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  N4 [label="No Julia 4 · tests of\nthe compiler", group=N];
   K6 [label="Compiler\nsteps 1 to 6", group=K];
   N3 [label="No Julia\nsteps 1 to 3", group=N];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  N4 [label="No Julia 4 · tests of\nthe compiler\n(in work)", group=N];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];

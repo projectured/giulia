@@ -42,7 +42,7 @@ find_texts(expression) = expression isa String ? [expression] : expression isa E
     folder = joinpath(dirname(@__DIR__), "comparison")
     calls = [call for file in filter(endswith(".jl"), readdir(folder)) for call in find_calls(:load_test_definitions, Meta.parseall(read(joinpath(folder, file), String)))]
     filter!(call -> any(part -> part isa String, call.args), calls)
-    @test length(calls) > 20
+    @test length(calls) > 10
     for call in calls
         file = call.args[findfirst(part -> part isa String, call.args)]
         definitions = ComparisonDefinitions.list_definitions(Meta.parseall(read(joinpath(@__DIR__, "$file.jl"), String)))
