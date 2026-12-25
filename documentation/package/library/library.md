@@ -278,12 +278,18 @@ end
 - **The order is that of the first `dictionary[key] = value` of each key.** A new value keeps the place of its key. The rules for a loop, for the keys and for a key of another type are those of [the sets](#the-sets): a `Dict` follows a `Set`, and an `IdDict` an `IdSet`.
 - **`dictionary[key]` without the key** throws a `KeyError`, as in Julia. `get(dictionary, key, default)` and `get(make, dictionary, key)` give a value for this case, and `get!` also puts it in.
   `get!(make, dictionary, key)` looks for the key again after the call of `make`, because `make` can change the dictionary.
+- **`get(dictionary, key, default)` has the type of the values with that of the default.** So `tile = get(tiles, key, nothing)` has the type `Union{Nothing,Tile}`, and `tile` is a `Tile` after `if tile === nothing` … `tile = Tile(7)` … `end`.
+  Two types that do not join, such as `Int` and `String`, give `Any`. A variable with such a value takes no value of a third type, as each other variable. The default can not be a `Val`.
+  A function as the default, such as `get(actions, key, x -> x)`, gives `Any`. For a variable that takes values of any type, and for a `Val`, write the default as a function without arguments:
+  `count = get(() -> 0, counts, key)` has the type `Any`.
 - **An exception in an own `hash` or `isequal`** leaves the dictionary as it was.
 - **`keys(dictionary)` and `values(dictionary)`** are looks at the dictionary and no copies. `keys` is a set, so `union(keys(a), keys(b))` works. `collect` gives an array.
 - **A dictionary with entries:** `Dict(1 => 2)` has one entry. `Dict(pairs)` takes an array of pairs or of tuples with two parts, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.
 - **A struct with a field of an open type** is no key of a `Dict{Key,V}` or an `IdDict{Key,V}`, as in [the sets](#the-sets). A `Dict{Any,V}` and an `IdDict{Any,V}` take such keys.
 - **Two dictionaries are equal** when they have the same keys with equal values, in any order. A `Dict` and an `IdDict` are never equal, as in Julia.
 - **The code of a dictionary is exact** when the compiler knows its type. When only the run knows it, the general code works in the same way and needs more time.
+  A key and a value can be tuples there too, as in `sizes[("a", 14)] = value` with `value::Any`. An own function such as `find_place(items::Vector{T}, item::T)` takes no tuple of an open type yet, because its
+  header compares the tuple with `T`.
 - **A key or a value that a program removes** can stay in the memory until a new key closes the gaps of the lists, or until the dictionary is empty. `empty!` keeps nothing.
 - **`sizehint!(dictionary, count)`** gives the dictionary back and changes nothing, because its lists grow by two times when they are full.
 - **What is missing:** `Dict("a" => 1, "b" => 2)` with two pairs or more as arguments, and `Dict(key => value for …)`; `WeakKeyDict`; `mapvalues`, `findfirst`, `any` and `foreach` over a dictionary; `mergewith!`; `convert` of a dictionary, so a field

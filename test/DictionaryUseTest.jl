@@ -352,6 +352,98 @@ const USES = [
         d[Int[]] = Int[]
         return string(length(d), length(d[[1, 2]]), haskey(d, [2, 1]), d[Int[]] == Int[])
         """,
+    # Only the run knows the type of `hide(value)`, so it selects the methods that put the entry in. No such method compares a tuple with a type parameter.
+    "a tuple as the key of a value of an open type" => """
+        d = Dict{Tuple{String,Int},Int}()
+        d[("a", 14)] = hide(3)
+        d[("a", 14)] = hide(4.0)
+        d[("b", 1)] = hide(5)
+        push!(d, ("c", 2) => hide(6))
+        return string(d[("a", 14)], d[("b", 1)], d[("c", 2)], length(d))
+        """,
+    "get! of a tuple with a function that gives an open value" => """
+        d = Dict{Tuple{String,Int},Int}()
+        a = get!(() -> 3, d, ("a", 14))
+        b = get!(() -> hide(4.0), d, ("b", 14))
+        c = get!(() -> hide(9), d, ("a", 14))
+        return string(a, b, c, d[("a", 14)], d[("b", 14)], length(d))
+        """,
+    "get! of a tuple with a default of an open type" => """
+        d = Dict{Tuple{String,Int},Int}()
+        a = get!(d, ("a", 14), hide(3))
+        b = get!(d, ("b", 14), hide(4.0))
+        c = get!(d, ("a", 14), hide(9))
+        return string(a, b, c, d[("a", 14)], d[("b", 14)], length(d))
+        """,
+    "a tuple of an open type as the key" => """
+        d = Dict{Tuple{String,Int},Int}()
+        d[hide(("a", 14))] = 3
+        d[hide(("a", 14))] = hide(4)
+        hide(d)[("b", 2)] = 5
+        return string(d[("a", 14)], hide(d)[hide(("b", 2))], haskey(d, hide(("a", 14))), length(d))
+        """,
+    "a tuple of an open type as the value" => """
+        d = Dict{String,Tuple{Int,Int}}()
+        d["a"] = hide((1, 2))
+        b = get!(d, "b", hide((3, 4)))
+        c = get!(() -> hide((5, 6)), d, "c")
+        return string(d["a"] === (1, 2), b === (3, 4), c === (5, 6), d["b"] === b, d["c"] === c, length(d))
+        """,
+    "a tuple with names as the key of an open value" => """
+        d = Dict{@NamedTuple{a::Int},Int}()
+        d[(a = 1,)] = hide(3)
+        d[hide((a = 2,))] = hide(4)
+        return string(d[(a = 1,)], d[(a = 2,)], length(d))
+        """,
+    "identity dict with a tuple as the key of an open value" => """
+        d = IdDict{Tuple{Int,Int},Int}()
+        d[(1, 2)] = hide(3)
+        d[hide((1, 2))] = hide(5)
+        a = get!(() -> hide(7), d, (3, 4))
+        return string(d[(1, 2)], a, d[(3, 4)], length(d))
+        """,
+    "entries of an open dictionary with a tuple as the key" => """
+        d = Dict{Tuple{String,Int},Int}()
+        other = Dict{Any,Any}()
+        other[("a", 14)] = hide(3)
+        other[hide(("b", 1))] = (1, 2)
+        a = other[("b", 1)] === (1, 2)
+        delete!(other, ("b", 1))
+        merge!(d, other)
+        return string(a, d[("a", 14)], length(d))
+        """,
+    "get with a default of another type, of an open type, and without a test for nothing" => """
+        d = Dict([1 => Place(5)])
+        place = get(d, 1, nothing)
+        other = get(d, 2, nothing)
+        if other === nothing
+            other = Place(7)
+        end
+        lists = Dict([1 => [8, 9]])
+        a = get(lists, 1, nothing)[2] + length(get(lists, 1, nothing)) + get(Dict([1 => 4]), 1, nothing)
+        b = string(get(d, 2, "none"), get(d, 2, Int), get(d, 2, hide(1)), get(d, 2, (hide(1), 2)), get(hide(d), 1, nothing).x)
+        return string(place.x, get(d, 1, nothing).x, other.x, a, b)
+        """,
+    "get with a function as the default" => """
+        d = Dict{Int,Function}()
+        d[1] = x -> 2 * x
+        a = string(get(d, 1, x -> x + 1)(4), get(d, 2, x -> x + 1)(4), get(d, 2, hide(x -> x + 2))(4), get(d, hide(2), x -> x + 3)(4), get(hide(d), 2, sqrt)(4.0))
+        return string(a, get(Dict([1 => 2]), 1, x -> x), get(Dict{Any,Any}(1 => 3), 1, x -> x), get(() -> x -> x + 4, d, 2)(4))
+        """,
+    "get with a function that makes the default leaves the type open" => """
+        count = get(() -> 0, Dict([1 => 3]), 1)
+        if count == 3
+            count = "three"
+        end
+        side = get(() -> Val(:dark), Dict{Int,Any}(1 => 2), 2)
+        return string(count, side === Val(:dark))
+        """,
+    "set of tuples of an open type" => """
+        set = Set{Tuple{String,Int}}()
+        push!(set, hide(("a", 14)))
+        push!(set, ("a", 14))
+        return string(length(set), ("a", 14) in set, hide(("a", 14)) in set)
+        """,
 ]
 
 const USE_TYPES = """
@@ -366,6 +458,10 @@ const USE_TYPES = """
     end
     function Base.hash(name::Name, seed::UInt64)::UInt64
         return hash(lowercase(name.text), seed)
+    end
+    # The same value, for a caller that does not know its type.
+    function hide(value)::Any
+        return value
     end
     struct Bad
         x::Int
@@ -402,6 +498,7 @@ const THROWN = [
     "set refuses a number" => "push!(Set{Int}(), 1.5)\n return 1", "set pop of an unknown key" => "pop!(Set([1]), 5)\n return 1", "set pop of an empty set" => "pop!(Set{Int}())\n return 1",
     "dict unknown key" => "return Dict{String,Int}()[text]", "dict pop of an unknown key" => "pop!(Dict([1 => 2]), 5)\n return 1", "dict pop of an empty one" => "pop!(Dict{Int,Int}())\n return 1",
     "a value of another type" => "d = Dict{Int,String}()\n d[1] = Any[5][1]\n return 1", "a key of another type" => "d = Dict{Int,String}()\n d[Any[text][1]] = text\n return 1",
+    "a value of another type for a tuple" => "d = Dict{Tuple{String,Int},Int}()\n d[(\"a\", 14)] = hide(\"x\")\n return 1",
     "identity set refuses a number" => "push!(IdSet{Float64}(), 1)\n return 1", "identity dict refuses a number" => "d = IdDict{Float64,Int}()\n d[1] = 2\n return 1"]
 
 @testset "the functions, the loops and the prints give what those of stock Julia give" begin
@@ -492,6 +589,37 @@ end
     @test only(run_calls(compile_program(TEXT_FUNCTIONS * own_struct), ["run" => ""])).text == "7"
 end
 
+@testset "get with a default gives the type of the values with that of the default" begin
+    program = ask_about("""
+        $DICTIONARY_LIBRARY
+        struct Tile
+            number::Int
+        end
+        function find_tile(tiles::Dict{Int,Tile})
+            return get(tiles, 1, nothing)
+        end
+        function make_tile(tiles::Dict{Int,Tile})
+            tile = get(tiles, 1, nothing)
+            if tile === nothing
+                tile = Tile(7)
+            end
+            return tile
+        end
+        function read_count(counts::Dict{String,Int})
+            return get(counts, "a", 0)
+        end
+        function read_other(counts::Dict{String,Int})
+            return get(counts, "a", "none")
+        end
+        function read_action(counts::Dict{String,Int})
+            return get(counts, "a", x -> x)
+        end
+        """)
+    @test find_errors(program) == []
+    types = ["read_action(Dict{String,Int})" => "Any", "find_tile(Dict{Int,Tile})" => "Union{Nothing,Tile}", "make_tile(Dict{Int,Tile})" => "Tile", "read_count(Dict{String,Int})" => "Int", "read_other(Dict{String,Int})" => "Any"]
+    @test [slot => string(get_answer(program, Compiler.ASK_RESULT_TYPE, slot)) for (slot, _) in types] == types
+end
+
 const WRONG_USE = """
     struct Loose
         x::Int
@@ -505,6 +633,8 @@ const WRONG_USE = """
     make_wrong_program(body) = "$DICTIONARY_LIBRARY\n$USE_TYPES\n$WRONG_USE\nfunction run(text::String)\n $body\nend\n"
     for (body, message) in ("return length(Dict(1 => 2, 3 => 4))" => "there is no Dict(Pair{Int,Int}, Pair{Int,Int}); Dict exists as Dict(), Dict(AbstractDict), Dict(Pair), Dict(Vector{Pair{#1,#2}}), Dict(Vector{Tuple{#1,#2}})",
                             "return length(Set(1))" => "there is no Set(Int); Set exists as Set(), Set(IndexedSet), Set(Vector)",
+                            "return get(Dict([1 => 2]), 1, Val(:a))" => "a type parameter that is the type of a `Val`, as `T` of `f(x::T)`, is not in the language yet; write `x::Val` or `x` in the method",
+                            "count = get(Dict([1 => 2]), 1, 0)\n count = text\n return count" => "count is Int, text gives String",
                             "return Dict([1 => 2]) + 1" => "`+` needs two numbers, it gets Dict{Int,Int} and Int")
         @test unique(last.(find_errors(ask_about(make_wrong_program(body))))) == [message]
     end

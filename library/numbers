@@ -374,6 +374,7 @@ write(String, Vector{UInt8}) bppop5584i
 5792 s8ozxmc5h2 library/output.gl
 5793 ds0jhzno63
 5793(7140, Any, Any) tt8bhh4208
+5793(7140, Any, Function) ixy9gwdi7q
 5793(Function, 7140, Any) ijkh1br0e8
 5793(IO, Symbol, Any) ytalv345mx
 5794 ilvq4grn6k
@@ -862,10 +863,10 @@ write(String, Vector{UInt8}) bppop5584i
 7143(NamedTuple, Int) fg9qqf0181
 7143(NamedTuple, Symbol) ogkjbbc567
 7144 nakcgojs5e
-7144(7140{#1,#2}, #1, #2, UInt32) qut7gm9xyp
+7144(7140, Any, Any, UInt32) hj5zlsgw6g
 7145 sux0aeiyw9
-7145(7141{#1,#2}, #1, #2) iql48yy00u
-7145(7142{#1,#2}, #1, #2) gelilzv8wj
+7145(7141, Any, Any) k66run9xfm
+7145(7142, Any, Any) po8h402t1t
 7146 z2jqly6lkb
 7146(7141, Any) xn52kn96x5
 7146(7142, Any) u9mgzaf5k1
