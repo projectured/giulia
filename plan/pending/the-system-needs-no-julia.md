@@ -1,8 +1,8 @@
 # The system needs no Julia
 
-> **Status (2026-12-22):** approved by the owner. Steps 1 to 3 are done ([section 9](#9-what-step-1-gave), [section 10](#10-what-step-2-gave),
-> [section 12](#12-what-step-3-gave)). Steps 4 to 6 come directly after step 6 of [the compiler that compiles itself](the-compiler-compiles-itself.md),
-> and before its step 7. Step 6 of that plan is done, so step 4 started on 2026-12-22. [Section 13](#13-the-design-of-step-4) has its design.
+> **Status (2026-12-25):** approved by the owner. Steps 1 to 4 are done ([section 9](#9-what-step-1-gave), [section 10](#10-what-step-2-gave),
+> [section 12](#12-what-step-3-gave), [section 14](#14-what-step-4-gave)). Steps 5 and 6 are open. They come before step 7 of
+> [the compiler that compiles itself](the-compiler-compiles-itself.md).
 
 ## 1. The goal
 
@@ -463,7 +463,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
    these four, with only the commands of `giulia`. If a comparison needs a command that `giulia` does not have, the part stops for a decision of the owner.
 7. **Measure 4** for 1,000 random faults in the compiler, with the tests in Julia beside the tests in Giulia. If it holds, the 12 files in Julia go away,
    with each helper that only they use. This large run is a job of the evening or of GitHub, as the order of the sessions says.
-   **The first half is done on 2026-12-23 ([section 14](#part-7-first-half-the-measure-and-the-test-sets-that-go)), and commit 1 of the second half on 2026-12-24 ([section 14](#part-7-second-half-the-test-sets-that-ask-stock-julia)).**
+   **The first half is done on 2026-12-23 ([section 14](#part-7-first-half-the-measure-and-the-test-sets-that-go)), commit 1 of the second half on 2026-12-24, and commits 2 and 3 on 2026-12-25 ([section 14](#part-7-second-half-the-test-sets-that-ask-stock-julia)).**
 
 **The order changed on 2026-12-23, and the owner agreed.** The measure of part 7 comes before part 6, and after it each Julia test set that has a version in Giulia
 goes away. The reason: each day brought large changes of these Julia files, and each change had to go into the Giulia files too. Part 6 and the rest of part 7
@@ -802,7 +802,8 @@ checks in Giulia, one time. Each merge has its own commit:
 3. Write each new or changed check of the list into the file `test/<Name>Test.gl`, with the same input and the same expected answer. The testing guide says how, in "The tests in Giulia". A check stays in Julia
    when it asks stock Julia, compiles with LLVM, runs machine code, or uses a server or a store.
 4. Give each new file of `compiler/` its line in `test/groups`, in the order of `src/CompilerInJulia.jl`.
-5. A new function `run_…` or `fail_…` of `LanguageProgram.gl` needs no line in Giulia: `LanguageTest.jl` still compares each of them with stock Julia. Part 6 moves this comparison.
+5. Give each new function `run_…` or `fail_…` of `LanguageProgram.gl` a test in `LanguageTest.gl`, with the result of stock Julia. Since commit 2 of the second half, the kind `language` of `comparison/` asks stock
+   Julia for it, and `LanguageTest.jl` does not.
 6. Give each new piece of text of `LanguageText.jl` also to `LanguageText.gl`. `PrinterTest` fails without it.
 7. Run `julia --project test/runtests.jl TestProgramTest ReaderProgramTest LanguageProgramTest` and the Julia files that you changed.
 
@@ -901,8 +902,8 @@ Each test set that asks stock Julia, and that `comparison/` replaces, goes away.
 some of the files:
 
 1. **Done on 2026-12-24:** the files that no waiting branch changes: `MutationTest.jl`, `PrinterTest.jl`, `NamesTest.jl`, `SelfCompileTest.jl` and `CodeTest.jl`.
-2. `CheckerTest.jl` and `LanguageTest.jl`, after the waiting branches that change them are on `main`; and the types of the requests of `RequestTest.jl`, which need a version in `comparison/` first.
-3. The kinds `reader`, `printer`, `language` and `library` of `run-comparisons.jl`, which `comparison/` has too. The command of the land names these kinds, so it needs a way to run `comparison/`.
+2. **Done on 2026-12-25:** `CheckerTest.jl` and `LanguageTest.jl`, after the waiting branches that change them came to `main`; and the types of the requests of `RequestTest.jl`, which have a version in `comparison/` now.
+3. **Done on 2026-12-25:** the kinds `reader`, `printer`, `language` and `library` of `run-comparisons.jl`, which `comparison/` has too. The command of the land names these kinds, so it runs `comparison/` for them now.
 
 `BinderTest.jl`, `ReaderTest.jl`, `CheckedProgramTest.jl` and `QuestionTest.jl` ask stock Julia nothing now, so they stay as they are until step 5.
 
@@ -926,6 +927,42 @@ some of the files:
   fails. With a sum in place of a product with the constant 29, `code` fails on the program with large structs and 30 choices. Its random round did not find this fault. For `printer`, `types` and `compiler`, the
   table of [part 6](#part-6-the-folder-comparison-the-design) has their planted faults.
 - **The count:** the five files had 312 checks at the land of part 6, and they have 49 now. With a seed of its own, a night makes many times the random programs of the deleted sets.
-- **What changes for a land:** the deleted test sets ran at each land, and `comparison/` runs in the night and when an agent that changes the language, its library or the machine code starts it
+- **What changed for a land with commit 1:** the deleted test sets ran at each land, and `comparison/` runs in the night and when an agent that changes the language, its library or the machine code starts it
   ([the optional check](#the-optional-check)). So a fault that only `names`, `types`, `code` or `compiler` sees can be on `main` for some hours. Before a land, the short comparisons `reader`, `printer` and
   `language` still ask stock Julia when the land names them, and `CheckerTest`, `LanguageTest` and `ReaderComparisonTest` ask it each time. Commit 3 gives the land a way to name a kind of `comparison/`.
+
+**What the second commit took away, and where each check is now:**
+
+| File | What went away | Where the check is now | What stays |
+|---|---|---|---|
+| `CheckerTest.jl` | the types of nine programs, and the 20 calls that Julia finds ambiguous | the kind `types`, and five new tests of `CheckerTest.gl` | the chain of 10,000 calls, until step 5 |
+| `RequestTest.jl` | the types of 41 requests | the kind `types`, which has a new question to the compiler, and `RequestTest.gl` | LLVM compiles each request |
+| `LanguageTest.jl` | the 494 calls of the language program, numbers, floats, characters, symbols, the texts of 10,000 random values, three programs that stock Julia runs without their rules, the kept objects, and the depths of the calls | the kind `language`, `LanguageTest.gl` and `NumberTest.gl` | the ends of runs, the limits, the settings of the memory and of the compiler, direct code, the memory of C, and the safety level 2 |
+
+- **Which set stays (a proposal of the assistant):** a set stays until step 5 when it is about the end of a run, a setting, the memory of C or a random kind that `comparison/` does not have, such as `numbers`.
+- **Each call of a deleted set was looked up in the tests in Giulia.** Of the 494 calls, 18 had no test there, and of the 41 requests one. They have one now. Stock Julia gave the expected results.
+- **`LanguageTest.jl` still runs the 494 calls,** without copies of small functions and with direct code, and compares only how they end with the program that an agent gets.
+- **A call that always throws gives no value,** so the start function that `comparison/` writes calls it as a statement. No random program had such a function.
+- **An edit with an error made each later edit of the comparison wrong,** because the comparison kept the number of the program before it. It keeps the new number now.
+- **The moved checks find a fault** that I put into a copy of the project. With the type of another variable for each variable that a request gives back, `types` fails. With `convert` in place of `trunc` in the
+  exception of a number that does not fit, `language` names 9 of the 494 calls, in an executable and in an instance. Two faults in the C text of an `InexactError` were not found: one changes no text
+  of these calls, and no call of the program prints the other one. `ShowErrorTest.jl` compares this text with stock Julia.
+- **The count:** `CheckerTest.jl` has 7 lines and was 331, `RequestTest.jl` 74 and was 123, and `LanguageTest.jl` 3,241 and was 3,602. The kind `types` needs 8 s and the kind `language` 3 min 6 s for one round
+  with 2 cores. Of this, the 494 calls in both ways need 92 s.
+
+**What the third commit changed (proposals of the assistant):**
+
+- **The kinds `reader`, `printer`, `language` and `library` are only in `comparison/`.** Their functions in `test/` stay, because `comparison/`, the kind `memory` and three test files use them.
+- **A land names both sorts of kinds in one list,** such as `--compare proof,language`, because no name is in both. The workflow of the tests looks for the name in `comparison/compare.jl`. Such a kind has a
+  job of its own.
+- **`--processes 3`:** the comparison is one process, and a machine of GitHub has four cores. So the option starts three processes, each one with a server and seeds of its own. Only the first one runs the chosen
+  programs, because the others get the option `--rounds-only`. A land gives each process 300 s, and a night 2,400 s. The time counts from the start of the kind, with the chosen programs, and at least one round runs.
+- **A night has a job for each kind of `comparison/`,** in place of one job of 40 minutes for all eight. The night of 2026-12-24 made 835 rounds of `reader`, 859 of `printer`, 181 of `language` and 352 of
+  `library` with `run-comparisons.jl`, in 45 minutes with four processes. The first night after the land shows the new counts, and `--processes` and `--time` can change then.
+- **Each process has a clone of its own:** a folder with its own program `giulia` and links to the files of the repository. Two processes that wrote the file `giulia` of one clone failed. A file that one of them
+  replaces by its name is no solution: a server starts its program again for an instance, for a run of tests and for a profile, and then the file is gone. The first entry of this commit on GitHub, 3231, was
+  red for this reason, in `language` only, because `reader`, `names` and `types` start no instance.
+- **A fault of the comparison came out:** `names` ended with an error when it ran after `reader`, because `reader` adds names that have no rank.
+- **The first counts on GitHub,** in 300 s with three processes: 47 rounds of `reader`, 124 of `types`, and 5 of `language` in one process. The start of a process needs 160 s there, because the three start at the
+  same time.
+- **What changes for a land:** it can name `names`, `types`, `code` and `compiler` too. So a fault that only `comparison/` sees comes to `main` only when no land named its kind. The night then finds it.

@@ -101,25 +101,9 @@ find_types(definition::Giulia.AbstractTypeDefinition) = [definition.supertype]
 find_types(definition::FunctionDefinition) = [[argument.type for argument in definition.arguments]; something(definition.result_type, String[])]
 find_types(::Giulia.Definition) = String[]
 
-"The name of a type of Julia in the language."
-describe_type(type) = type === Int ? "Int" : type <: Vector ? "Vector{$(describe_type(eltype(type)))}" : type === Ptr{UInt8} ? "Ptr{UInt8}" : string(nameof(type))
-
 "The result type that the checker finds for each function of a program, by slot."
 find_result_types(program) =
     Dict(slot => check.result_type for (slot, check) in check_program(program) if check isa FunctionCheck)
-
-"The result type that Julia finds for each function of a program, by slot. A function that never ends has none."
-function find_julia_result_types(program)
-    julia_module = load_in_julia(program)
-    find_type(name) = Core.eval(julia_module, Meta.parse(name))
-    return Base.invokelatest() do
-        Dict(slot => begin
-                 argument_types = Tuple{(find_type(argument.type) for argument in definition.arguments)...}
-                 type = only(Base.return_types(getglobal(julia_module, Symbol(definition.name)), argument_types))
-                 type === Union{} ? "no result" : describe_type(type)
-             end for (slot, definition) in program.definitions if definition isa FunctionDefinition)
-    end
-end
 
 """
 The text of a program in an order that Julia can run: the constants are first, a type comes after its supertype and after the types of its

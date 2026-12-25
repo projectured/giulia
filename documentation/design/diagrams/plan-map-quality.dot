@@ -37,6 +37,7 @@ digraph plan_map_quality {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  JT2 [label="Tests of Julia 2 · the\nnumber of the language\n(in work)", group=JT];
   SX1 [label="Smaller executables 1 ·\nthe probe of six programs\n(in work)", group=SX];
   S1 [label="Same answers 1 · the probe\n(in work)", group=S];
   WH7 [label="Without a search 7 · \nthe open arenas\n(the probe in work)", group=WH];
@@ -52,7 +53,6 @@ digraph plan_map_quality {
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  JT2 [label="Tests of Julia 2 · the\nnumber of the language\n(waits for the owner)", group=JT];
   SF1 [label="Simple forms 1 · another\nspelling, such as f(x) = x\n(waits for the owner)", group=SF];
   GA2 [label="Less garbage 2 · the probe\nof five changes\n(waits for the owner)", group=GA];
   HO1 [label="A holder again 1 · the probe\n(waits for the owner)", group=HO];

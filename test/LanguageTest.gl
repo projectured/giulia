@@ -154,6 +154,10 @@ function test_language_run_selection()
     return run_selection("") == "a shape, a round shape, the label x, a shape, a value, a value, a value / [10 12 0 0] / [3 1 2 12 1003]"
 end
 
+function test_language_run_many_selections()
+    return run_many_selections("") == "[658458562 658458562]"
+end
+
 function test_language_run_open_values()
     return run_open_values("") == "Int 5; String five; Bool yes; nothing; Box 6; the label on; another shape; another value; another value"
 end
@@ -626,6 +630,7 @@ function test_language_run_fault()
         LanguageCase("root", "DomainError,sqrt was called with a negative real argument but will only return a complex result if called with a complex argument. Try sqrt(Complex(x)).,single,-6", ""),
         LanguageCase("power", "DomainError,Cannot raise an integer x to a negative power -3.\nMake x or -3 a float by adding a zero decimal (e.g., 2.0^-3 or 2^-3.0 instead of 2^-3) or write 1/x^3, float(x)^-3, x^float(-3) or (x//1)^-3.,-3", ""),
         LanguageCase("empty", "ArgumentError,array must be non-empty", ""),
+        LanguageCase("queue", "ArgumentError,array must be non-empty", ""),
         LanguageCase("zero", "ArgumentError,Symbol name may not contain \\0", ""),
         LanguageCase("point", "another", ""),
         LanguageCase("bytes", "another", ""),
@@ -680,6 +685,7 @@ function test_language_fail_fault()
         LanguageCase("root", "", "DomainError"),
         LanguageCase("power", "", "DomainError"),
         LanguageCase("empty", "", "ArgumentError"),
+        LanguageCase("queue", "", "ArgumentError"),
         LanguageCase("zero", "", "ArgumentError"),
         LanguageCase("point", "", "Base.CodePointError{UInt32}"),
         LanguageCase("bytes", "", "Base.InvalidCharError{Char}"),
@@ -734,6 +740,7 @@ function test_language_fail_fault_again()
         LanguageCase("root", "", "DomainError"),
         LanguageCase("power", "", "DomainError"),
         LanguageCase("empty", "", "ArgumentError"),
+        LanguageCase("queue", "", "ArgumentError"),
         LanguageCase("zero", "", "ArgumentError"),
         LanguageCase("point", "", "Base.CodePointError{UInt32}"),
         LanguageCase("bytes", "", "Base.InvalidCharError{Char}"),
@@ -788,6 +795,7 @@ function test_language_run_kept_calls()
         LanguageCase("root", "DomainError,sqrt was called with a negative real argument but will only return a complex result if called with a complex argument. Try sqrt(Complex(x)).,single,-6", ""),
         LanguageCase("power", "DomainError,Cannot raise an integer x to a negative power -3.\nMake x or -3 a float by adding a zero decimal (e.g., 2.0^-3 or 2^-3.0 instead of 2^-3) or write 1/x^3, float(x)^-3, x^float(-3) or (x//1)^-3.,-3", ""),
         LanguageCase("empty", "ArgumentError,array must be non-empty", ""),
+        LanguageCase("queue", "ArgumentError,array must be non-empty", ""),
         LanguageCase("zero", "ArgumentError,Symbol name may not contain \\0", ""),
         LanguageCase("point", "another", ""),
         LanguageCase("bytes", "another", ""),
@@ -842,6 +850,7 @@ function test_language_fail_caught()
         LanguageCase("root", "", "Caught"),
         LanguageCase("power", "", "Caught"),
         LanguageCase("empty", "", "Caught"),
+        LanguageCase("queue", "", "Caught"),
         LanguageCase("zero", "", "Caught"),
         LanguageCase("point", "", "Caught"),
         LanguageCase("bytes", "", "Caught"),
@@ -865,7 +874,19 @@ function test_language_fail_caught()
         LanguageCase("bolt", "", "Caught"),
         LanguageCase("nothing", "", "Caught"),
         LanguageCase("small", "", "Caught"),
-        LanguageCase("last", "", "Caught")
+        LanguageCase("last", "", "Caught"),
+        LanguageCase("index", "", "Caught"),
+        LanguageCase("write", "", "Caught"),
+        LanguageCase("Int8", "", "Caught"),
+        LanguageCase("UInt8", "", "Caught"),
+        LanguageCase("UInt64", "", "Caught"),
+        LanguageCase("UInt32", "", "Caught"),
+        LanguageCase("Int32", "", "Caught"),
+        LanguageCase("wide", "", "Caught"),
+        LanguageCase("half", "", "Caught"),
+        LanguageCase("single", "", "Caught"),
+        LanguageCase("round", "", "Caught"),
+        LanguageCase("minus", "", "Caught")
     ]) == ""
 end
 
