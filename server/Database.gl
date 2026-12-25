@@ -20,6 +20,16 @@ function check_database(database::Int, status::Int)
     end
 end
 
+# Close a connection, with each statement that is still open, also after a request that did not end its work.
+function close_database(database::Int)
+    statement = ccall((:sqlite3_next_stmt, SQLITE), Int, (Int, Int), database, 0)
+    while statement != 0
+        ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+        statement = ccall((:sqlite3_next_stmt, SQLITE), Int, (Int, Int), database, 0)
+    end
+    ccall((:sqlite3_close, SQLITE), Int32, (Int,), database)
+end
+
 # Run one or more commands that have no values and give no rows.
 function run_commands!(database::Int, commands::String)
     check_database(database, Int(ccall((:sqlite3_exec, SQLITE), Int32, (Int, Ptr{UInt8}, Int, Int, Int), database, commands, 0, 0, 0)))
@@ -66,6 +76,11 @@ function run_statement!(statement::Int)
     if next_row!(statement)
         error("the store: a command gave a row")
     end
+end
+
+# The number of the row that a statement added, which was the last one of its connection to add one.
+function get_last_row(statement::Int)
+    return ccall((:sqlite3_last_insert_rowid, SQLITE), Int, (Int,), ccall((:sqlite3_db_handle, SQLITE), Int, (Int,), statement))
 end
 
 # The columns are counted from 1.

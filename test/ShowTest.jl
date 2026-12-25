@@ -316,6 +316,45 @@ const NEW_NAME_NOTE = "the two runs differ, and no changed function did it; a na
         end
     end
 
+    # An update asks for the print of `Vector{Item}` again before it checks the function that calls it, and then `Item` can have no definition. The struct `Late` has a field
+    # without a value.
+    @testset "an edit takes away a type whose values a program prints inside other values, in both servers" begin
+        types = ["Vector{Item}", "Vector{Vector{Item}}", "Vector{Tuple{Item,Int}}", "Vector{Union{Nothing,Item}}", "Tuple{Item,Int}", "@NamedTuple{first::Item}", "Union{Int,Item}",
+                 "Union{Int,Vector{Item}}", "Holder{Item}", "Vector{Holder{Item}}", "Outer", "Vector{Outer}", "Late", "Vector{Late}", "Item"]
+        uses = ["string(value)", "repr(value)", "string(value, 1)"]
+        definition = "struct Item\n    size::Int\nend"
+        text = """
+            $definition
+            struct Holder{T}
+                value::T
+            end
+            struct Outer
+                item::Item
+            end
+            mutable struct Late
+                count::Int
+                item::Item
+                function Late()
+                    return new(1)
+                end
+            end
+            function get_text()
+                return string([Item(1)])
+            end
+            function test_text()
+                return get_text() == "Item[Item(1)]"
+            end
+            """ * join("function show_$(place)_$number(value::$type)\n    return $use\nend\n" for (place, type) in enumerate(types) for (number, use) in enumerate(uses))
+        with_both_servers() do ask
+            @test contains(ask("set"; input = text), "\"errors\": []")
+            answer = ask("set"; input = "struct Item\n    size::MissingType\nend")
+            @test contains(answer, "there is no type MissingType") && contains(answer, "\"test\": \"test_text()\", \"error_in\": \"get_text()\"")
+            @test contains(ask("set"; input = definition), "\"errors\": []") && contains(ask("test"), "\"passed\": 1")
+            answer = ask("delete", "Item", "--all")
+            @test contains(answer, " was deleted") && contains(answer, "\"test\": \"test_text()\", \"error_in\": \"get_text()\"")
+        end
+    end
+
     @testset "the server in the language keeps the results by the names too" begin
         mktempdir() do folder
             with_new_server(folder) do send
