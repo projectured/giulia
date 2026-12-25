@@ -543,6 +543,19 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
     struct Shelf
         box::Box
     end
+    # The new value is a type, a type that stands for others, or a union, and each one selects its method.
+    mutable struct Choice
+        kind::Any
+    end
+    function Base.setproperty!(choice::Choice, name::Symbol, kind::DataType)
+        setfield!(choice, :kind, "a type")
+    end
+    function Base.setproperty!(choice::Choice, name::Symbol, kind::UnionAll)
+        setfield!(choice, :kind, "a type that stands for others")
+    end
+    function Base.setproperty!(choice::Choice, name::Symbol, kind::Union)
+        setfield!(choice, :kind, "a union")
+    end
     # `Box` and `Tray` without braces are open types, so only the run knows the struct.
     function read_box(box::Box)
         return string(box.count)
@@ -737,6 +750,17 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
             return read_held_box(Shelf(make_box("a")))
         elseif text == "write no braces"
             return write_tray!(Tray(1))
+        elseif text == "a type as the new value"
+            shown = ""
+            for kind in Any[Int, Box, Union{Nothing,Int}, 4, Int]
+                choice = Choice(0)
+                choice.kind = kind
+                shown = string(shown, choice.kind, " ")
+                get_open(choice).kind = "no type"
+                get_open(choice).kind = kind
+                shown = string(shown, choice.kind, " ")
+            end
+            return shown
         elseif text == "made type"
             return string(get_open(make_box("a")).double, get_open(Box(1, 2)).type, get_open(Box(1, 2)).value)
         elseif text == "named tuple"
@@ -766,7 +790,7 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
 
 const OPEN_PROPERTY_CASES = ["read", "one type", "symbol", "abstract type", "union", "special method", "handed on", "no field", "no property", "own exception", "no property of a plain struct",
                              "nothing", "write", "new value", "wrong new value", "one type of values", "a method for each value", "no method wins", "type of the run",
-                             "no braces", "no braces of a field", "write no braces", "made type", "uses"]
+                             "no braces", "no braces of a field", "write no braces", "a type as the new value", "made type", "uses"]
 
 # Uses that end the run for a plain field too.
 const OPEN_PROPERTY_ENDS = ["write to a fixed struct" => "Label is no `mutable struct`, so its field size can not change",

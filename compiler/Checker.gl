@@ -2632,20 +2632,22 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         return NAME_FLOAT64
     elseif node.name == NAME_INF32 || node.name == NAME_NAN32
         return NAME_FLOAT32
-    elseif is_union_type(program.names, node.name) && has_made_keywords(checker)
-        # The `TypeError` of a keyword holds its declared type.
-        return NAME_DATA_TYPE
-    elseif is_union_type(program.names, node.name)
-        add_check_error!(checker, node, "a union is no value in the language; write each of its types")
-        return 0
     elseif node.name == NAME_C_NULL
         return get_address_type(program.names, NAME_NOTHING_TYPE)
     elseif stands_for_type(program, node.name)
         if find_type!(checker, node.name, node) == 0
             return 0
-        elseif has_braces(program.names, node.name) && leaves_part_open(program, node.name) || node.name == NAME_TYPE_TYPE && !has_made_keywords(checker)
-            add_check_error!(checker, node, combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET]))
+        elseif stands_only_in_text(program, node.name) && !has_made_keywords(checker)
+            # The `TypeError` of a keyword holds its declared type, which can be each type.
+            fault = describe_member_below(program, node.name, " as a value")
+            if fault == ""
+                fault = combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET])
+            end
+            add_check_error!(checker, node, fault)
             return 0
+        elseif is_union_type(program.names, node.name) && names_unknown_type(program.names, node.name)
+            # Only the run knows whether the union has more than one type: `Union{Nothing,T}` is `Nothing` when `T` is.
+            return NAME_TYPE_TYPE
         end
         return get_type_of_type(program, node.name)
     end

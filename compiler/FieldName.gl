@@ -231,13 +231,10 @@ function check_asked_name!(checker::FunctionChecker, node::Node, type::Int, is_k
         end
         if place < 0
             return false
-        elseif place != 0 && node.name == NAME_FIELDTYPE && is_union_type(names, layout.field_types[place])
-            add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type ",
-                get_text(names, layout.field_types[place]), ", and a union is no value in the language"]))
-            return false
-        elseif place != 0 && node.name == NAME_FIELDTYPE && layout.field_types[place] == NAME_TYPE_TYPE
-            add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type Type, ",
-                "and the type Type as a value", NOT_CHECKED_YET]))
+        elseif place != 0 && node.name == NAME_FIELDTYPE && stands_only_in_text(program, layout.field_types[place])
+            field_type = get_text(names, layout.field_types[place])
+            add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type ", field_type,
+                ", and the type ", field_type, " as a value", NOT_CHECKED_YET]))
             return false
         end
     end

@@ -367,6 +367,7 @@ const SOURCES = [
         struct Slip
             size::Int
             place::NamedTuple
+            other::Union{Nothing,Small}
         end
 
         @noinline function name_kind(value::DataType)::String
@@ -377,11 +378,15 @@ const SOURCES = [
             return "a type that stands for others"
         end
 
+        @noinline function name_kind(value::Union)::String
+            return "a union"
+        end
+
         function get_kind(value, name::Symbol)::Type
             return fieldtype(typeof(value), name)
         end
-        """, "values = Any[Slip(1, (a = 1,)), 2]\n    println(name_kind(get_kind(values[1], :size)))\n    println(name_kind(get_kind(values[1], :place)))",
-     "a type\na type that stands for others\n"),
+        """, "values = Any[Slip(1, (a = 1,), nothing), 2]\n    println(name_kind(get_kind(values[1], :size)))\n    println(name_kind(get_kind(values[1], :place)))\n    println(name_kind(get_kind(values[1], :other)))",
+     "a type\na type that stands for others\na union\n"),
     ("an element without a value whose type comes from a list of the types below another one", LISTED_TYPES,
      "println(name_slowly(make_value(subtypes(Shape)[1])))", "dot 1 2\n"),
     ("a type from the list below a type that only the run knows", LISTED_TYPES,

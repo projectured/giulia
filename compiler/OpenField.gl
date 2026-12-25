@@ -414,6 +414,8 @@ function list_julia_fields(names::TextTable, type::Int)
         return ["name", "super", "parameters", "types", "instance", "layout", "hash", "flags"]
     elseif type == NAME_UNION_ALL
         return ["var", "body"]
+    elseif type == NAME_UNION
+        return ["a", "b"]
     elseif type == NAME_METHOD_ERROR
         return ["world"]
     elseif type == NAME_TASK

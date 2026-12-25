@@ -5330,14 +5330,14 @@ proposals of the assistant. [language.md](../package/compiler/language.md#a-type
 - **The problem:** `NamedTuple isa DataType` was `true`, `DataType[NamedTuple]` was no error, and `pick(NamedTuple)` selected the method for a `DataType`. Julia has another answer for each.
 - **`UnionAll` stands below `Type`, beside `DataType`.** So the selection of a method, `isa`, a union and a place of the type `Type` need no rule of their own.
 - **A value has the same form as a `DataType`:** the address of the description. Only the number of the type before the value in a box is another one. So the print, the hash and the functions that take a type read both in one way.
-- **One function says which of the two types a type has,** `get_type_of_type` in the compiler, and `is_type_of_many` in the run process.
+- **One function says which of these types a type has,** `get_type_of_type` in the compiler, and `get_type_place` in the run process.
 - **`Vector`, and a type of the program without its type parameters, are values of this type too.** Part 4 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-steps-of-part-4)
   added them, because the editor has methods such as `get_kind(::Type{<:Cell}) = Cell`. Such a type has a description already, for `isa` and for the selection. The description also says now whether the type is a struct and
   whether its values can change.
 - **`Box{<:Item}` and `Pair{Int}` stay no value.** In Julia, each is a `UnionAll` with its own form, and the editor has none as a value.
 - **`supertype(Box)` has an answer only when the type above has all its types in braces, or none.** Julia compares two types without their type parameters by the names of these parameters, and the language does not keep them.
 - **`fieldtype(T, name)` has the type `Type`** when only the run knows the type of the field. The run process makes the box with the right type. The field `expected` of a `TypeError` has the type `Type`, as in Julia.
-- **The description of `Type` names both types,** as the one of a union names its members. A mark in it says that `Type` is no union, because `Type` is not below `Union{DataType,UnionAll}`.
+- **The description of `Type` names each of these types,** as the one of a union names its members. A mark in it says that `Type` is no union, because `Type` is not below `Union{DataType,UnionAll}`.
 - **A type parameter as a value keeps the type `DataType` in a general code.** The run ends before such a code can use a type parameter that stands for `NamedTuple`, so no value has a wrong type.
 - **Rejected:** `NamedTuple` as no value, as `Type` is. The editor has places of the type `NamedTuple`, and `fieldtype` of such a field must give it.
 - **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl) and [OpenStructTest.jl](../../test/OpenStructTest.jl), which compare each use with stock Julia, and the random comparisons `prints` and `type-parameters`, whose programs have values of this type.
@@ -5369,3 +5369,23 @@ A `build` wrote such an executable and said that all is good. A test failed for 
 - **Not here:** a `collect` that changes no row of a program that stays. Then the memory of a program can read each later state, and the checks of a write and of a copy can go. It is a change of `collect` and of the lines.
 - **What it costs:** 0.19 ms for a request that makes or finds machine code, to open the second connection and prepare its statements, with a store of 112 MB. It was measured with the C library alone, on 2026-12-25.
 - **Shown by:** [CollectBesideRunTest.jl](../../test/CollectBesideRunTest.jl), which stops a request before its write until a `collect` ended.
+
+## 245. A union as a value has the type `Union`
+
+**Built** in [BracesType.gl](../../compiler/BracesType.gl), [Checker.gl](../../compiler/Checker.gl) and [MadeType.h](../../runtime/MadeType.h). **The owner** decided on 2026-12-25 that the language gets a union as a value before `Val`.
+**The form is a proposal.**
+
+The constructor of a document of the editor checks each field against its declared type, which is often a union, as in `check_field(document, :selection, Union{Nothing,Reference})`. So such a type must be a value.
+
+- **`Union` stands below `Type`, beside `DataType` and `UnionAll`.** `Union{Nothing,Int} isa Union` is `true`, and `pick(::Union)` wins against `pick(::Type{T}) where {T}`, as in Julia. `Union` itself is a `DataType`.
+- **A value has the form of each type as a value:** the address of the description. A union had a description before, for `isa`, for a field and for the selection, so there is no new form in the memory.
+- **A union has one form in the language,** so `===` compares two addresses: `Union{Int,Nothing} === Union{Nothing,Int}`.
+- **The three types have one order,** `DataType`, `UnionAll` and `Union`: in the names of the compiler, in the description of `Type`, in the list of the types of the exceptions, and before the methods of a block that selects by a type.
+- **`Union{Nothing,T}` has the type `Type` in a general code,** because it is `Nothing` when `T` is. The run process makes the union and the box.
+- **A union with a member that is no value,** such as `Union{Nothing,Box{<:Item}}`, is refused as a value, as this member alone.
+- **A union with a member below another one,** such as `Union{Label,Item}`, is refused as a value, and the text of the error gives the type to write. Julia leaves out the member and has the type `Item`.
+  When the run makes such a union, the run ends. So no program gets a type that Julia does not have.
+- **`nameof` and `supertype` of a union** are an error of the edit, or end the run. In Julia, they throw a `MethodError`.
+- **Not here:** the parts `type.a` and `type.b` of a union, `Base.uniontypes(type)`, and a union of two types that only the run knows. One method of the editor uses the first and the last one.
+- **Rejected:** a union as a value with the type `DataType`. A method for a `DataType` would then take it, and Julia selects another one.
+- **Shown by:** [UnionValueTest.jl](../../test/UnionValueTest.jl), which compares each use with stock Julia.

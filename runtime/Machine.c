@@ -472,7 +472,7 @@ static RARE void start_method_text(const char *start) {
 static RARE void add_name_mark(int64_t slot, enum NameForm form) { add_method_text(&method_text, "\1%d%" PRId64 "\2", form, slot); }
 
 // The bit in the type of a value of a call, when this value is a type and a method can have a type such as `Type{Label}`. The other bits are those of its address in the code of
-// the call, and the numbers of `DataType` or `UnionAll` and of the type itself in the comparisons, as `read_type_values` gives them.
+// the call, and the numbers of its type, such as `DataType`, and of the type itself in the comparisons, as `read_type_values` gives them.
 static const int64_t TYPE_VALUE_MARK = (int64_t)1 << 62;
 static bool is_type_value(int64_t type) { return type > 0 && type & TYPE_VALUE_MARK; }
 
@@ -619,7 +619,7 @@ static const char FULL_STACK_TYPE[] = "StackOverflowError", INTERRUPT_TYPE[] = "
 typedef struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } EmptyException;
 static EmptyException full_stack_exception, interrupt_exception;
 static int64_t get_program_type(int64_t type);
-static bool is_type_of_many(char **table, int64_t type);
+static int64_t get_type_place(char **table, int64_t type);
 
 // The bytes that the name of the type of a thrown tuple can have in the text of a fault.
 enum { TUPLE_NAME_LIMIT = 200 };
@@ -1647,7 +1647,7 @@ static char *take_named_part(char **table, const Tuple *tuple, const Text *name)
 // the values in them. The numbers stand from `INT_TYPE` on in the order of `enum LanguageType`.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
                      UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, FIELD_ERROR, CONDITION_ERROR, TYPE_ERROR,
-                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, UNION_ALL_TYPE, TUPLE_TYPE, INT_TYPE,
+                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, UNION_ALL_TYPE, UNION_TYPE, TUPLE_TYPE, INT_TYPE,
                      FLOAT64_TYPE = INT_TYPE + 8, FLOAT32_TYPE, BOOL_TYPE,
                      TASK_TYPE, BACKTRACE_TYPE, NUMBERS_TYPE };       // only the functions of the tasks need these three
 
@@ -1722,7 +1722,7 @@ static char *make_type_error(char **table, const int64_t *types, int64_t value, 
     // A condition gives the type `Bool` with a `-` before its number.
     object[0] = find_named_symbol(table, type < 0 ? "if" : "typeassert");
     int64_t expected = type < 0 ? -type : type;
-    object[2] = (int64_t)make_word(table, types[is_type_of_many(table, expected) ? UNION_ALL_TYPE : DATA_TYPE], (int64_t)table[expected]);
+    object[2] = (int64_t)make_word(table, types[DATA_TYPE + get_type_place(table, expected)], (int64_t)table[expected]);
     object[1] = copy_message(table, types, "");
     return (char *)object;
 }
@@ -2060,7 +2060,7 @@ static const int64_t HIDDEN_WINNER_MARK = (int64_t)1 << 36;
 // The bit for the call of a type in braces, such as `Held{Int}(value)`. The last type of the call is then `Vector{Held{Int}}`, which stands for this type and for no value.
 static const int64_t MADE_MARK = (int64_t)1 << 35;
 
-// The bit there when a method has a type such as `Type{Label}`. The numbers of `DataType` and of `UnionAll` stand before the methods then, and the key of a value that is a type is the address of
+// The bit there when a method has a type such as `Type{Label}`. The numbers of `DataType`, `UnionAll` and `Union` stand before the methods then, and the key of a value that is a type is the address of
 // this value, a description, with `TYPE_VALUE_MARK`.
 static const int64_t TYPES_MARK = (int64_t)1 << 37;
 
@@ -2242,8 +2242,8 @@ static bool fits_braces(char **table, const BracesPart *braces, const BracesPart
     return true;
 }
 
-// Whether a type is a union with members. `Any` and `Type` have the description of a union too. The list of `Any` has a 0, and the one of `Type` has `DataType` and
-// `UnionAll`. Each value of `Type` is of one of these two types, but `Type` itself is not below their union, so its part for the print has a mark.
+// Whether a type is a union with members. `Any` and `Type` have the description of a union too. The list of `Any` has a 0, and the one of `Type` has `DataType`,
+// `UnionAll` and `Union`. Each value of `Type` is of one of these types, but `Type` itself is not below their union, so its part for the print has a mark.
 static bool has_members(const TypeDescription *description) {
     return description->kind == DESCRIPTION_UNION && description->places[description->place_count] > 1 && !find_julia_part(description)->count;
 }
@@ -2496,7 +2496,7 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
     bool fits[method_count > 0 ? method_count : 1];
     int64_t entries[method_count > 0 ? method_count : 1];
     const int64_t *words[method_count > 0 ? method_count : 1];
-    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 5 : 3);
+    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 6 : 3);
     for (int64_t method = 0; method < method_count; method++) {
         entries[method] = *word++;
         words[method] = word;
@@ -2757,14 +2757,14 @@ static const int64_t *keep_selected_types(char **table, const int64_t *method, c
 // The entry of a row for types that two methods fit and where none wins.
 enum { NO_WINNER = -1 };
 
-// The types of a call for the comparisons and for the texts. A value that is a type has the numbers of its type, `DataType` or `UnionAll`, and of itself there, and not its address.
+// The types of a call for the comparisons and for the texts. A value that is a type has the numbers of its type, such as `DataType`, and of itself there, and not its address.
 static void read_type_values(char **table, const int64_t *methods, const int64_t *types, int64_t count, int64_t *found) {
     for (int64_t index = 0; index < count; index++) {
         found[index] = types[index];
         if (!is_type_value(types[index])) continue;
         const TypeDescription *value = (const TypeDescription *)(types[index] & ~TYPE_VALUE_MARK);
         int64_t type = find_julia_part(value)->type;
-        found[index] = TYPE_VALUE_MARK | methods[3 + is_type_of_many(table, type)] << 32 | type;
+        found[index] = TYPE_VALUE_MARK | methods[3 + get_type_place(table, type)] << 32 | type;
     }
 }
 
@@ -3207,7 +3207,7 @@ static int64_t find_property_code(const int64_t *list, int64_t type) {
 // The type of a new value that selects an own `setproperty!`, as the code of `select f(T)` gives it.
 static int64_t get_new_type(const int64_t *methods, const char *new_value) {
     int64_t type = get_type(new_value);
-    return methods[0] & TYPES_MARK && (type == methods[3] || type == methods[4]) ? *(const int64_t *)new_value | TYPE_VALUE_MARK : type;
+    return methods[0] & TYPES_MARK && (type == methods[3] || type == methods[4] || type == methods[5]) ? *(const int64_t *)new_value | TYPE_VALUE_MARK : type;
 }
 
 static RARE char *make_symbol_value(char **table, int64_t symbol_type, const Text *name) {
@@ -3407,8 +3407,8 @@ static int64_t get_called_type(char **table, int64_t type, int64_t entry, const 
         stop_field(table, "the field %s of %s can have another type in Julia, so `fieldtype` does not give it", name->bytes, name_type(table, type));
     const TypeDescription *description = (const TypeDescription *)table[((const int64_t *)entry)[1]];
     const int64_t *members = description->places + description->place_count + 1;
-    if (description->kind == DESCRIPTION_UNION && members[0] != 0)
-        stop_field(table, "the field %s of %s has a union or `Type` as its type, which is no value in the language", name->bytes, name_type(table, type));
+    if (description->kind == DESCRIPTION_UNION && members[0] != 0 && !has_members(description))
+        stop_field(table, "the field %s of %s has the type `Type`, which is no value in the language", name->bytes, name_type(table, type));
     return (int64_t)description;
 }
 
