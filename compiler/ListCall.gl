@@ -39,18 +39,32 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     names = program.names
     node.target = 0
     values = node.children[1]
-    if node.name == 0 && is_named_type(values.children[1]) && !names_unknown_type(names, values.children[1].name)
-        # An exact code has the type in the place of the type parameter, so `T(parts...)` is the call of a type with a name.
-        node.name = values.children[1].name
-        values.children = copy_nodes(values.children, 2, length(values.children))
+    is_unknown = false                       # whether the call is one of a type that each exact code has for itself, as `T(parts...)`
+    if node.name == 0 && values.children[1].kind == NODE_NAME
+        first = values.children[1]
+        find_value_type!(checker, first)     # it says whether the name is a type
+        is_unknown = is_named_type(first) && names_unknown_type(names, first.name)
+        if is_named_type(first) && !is_unknown
+            # An exact code has the type in the place of the type parameter, so `T(parts...)` is the call of a type with a name.
+            node.name = first.name
+            values.children = copy_nodes(values.children, 2, length(values.children))
+        end
     end
     types = find_argument_types!(checker, node)
+    if is_unknown
+        return 0
+    elseif node.name != 0 && is_vector_type(names, node.name)
+        return find_array_type_call!(checker, node)
+    end
     if has_number(types, 0) && !checker.has_unknown_types || !check_listed_name!(checker, node) || has_number(types, 0)
         return 0
     end
     parts = read_tuple_parts(names, types[1])
     if parts.repeated != 0 && node.name == 0 && can_be_function(names, parts.types[1])
         add_check_error!(checker, node, "the call of a value with a list whose count only the run knows is not in the language yet")
+        return 0
+    elseif parts.repeated != 0 && node.name == 0 && !has_value_method(program, parts.types[1])
+        add_sure_error!(checker, node, combine_texts(["a call needs a function, ", describe_value(checker, values.children[1]), " gives ", get_text(names, parts.types[1])]))
         return 0
     elseif parts.repeated != 0 && is_language_name(node.name) && node.name != NAME_ITERATE
         add_check_error!(checker, node, combine_texts(["the call of `", get_text(names, node.name), "` with a list whose count only the run knows is not in the language yet"]))
@@ -76,6 +90,16 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     end
     slot = add_call_keywords(program, node, get_slot!(names, name, [make_tuple_type(names, parts.types)]), types)
     return find_method_result_type!(checker, node, make_selection_slot(names, SPREAD_SLOT_START, slot))
+end
+
+# Whether the program has a method for the call of a value of a type, such as `function (limit::AtLeast)(value::Int)`.
+function has_value_method(program::Program, type::Int)
+    for method in list_methods(program, NAME_DECLARE)
+        if can_meet(program, type, get_method_types(program, method)[1])
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a call with a list calls a value, a function of the language or a function with a method. When the program has no function with the name, no count of the list makes the call right, so
@@ -265,7 +289,7 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     counts = Int[]
     throwing = Bool[]                        # for each count, and then for each method with a part that repeats, whether the call throws for the keywords
     can_be_plain = takes_open_names(names, call) && has_plain_method(program, name)
-    gives_value = !can_be_plain || have_results(program, ask_methods(program, name))
+    gives_value = !can_be_plain || have_results(program, list_named_methods(program, name))
     types = copy(parts.types)
     limit = find_count_limit(program, name)
     for count in length(parts.types):limit
@@ -336,14 +360,14 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
     for type in parts.types
         push!(open_types, NAME_ANY)
     end
-    block = make_selection_slot(names, METHODS_SLOT_START, copy_keywords(names, opened, get_slot!(names, name, open_types)))
+    block = make_refused_block(names, copy_keywords(names, opened, get_slot!(names, name, open_types)))
     push!(statements, make_throw(make_node(NODE_CALL, block, [make_node(NODE_SPLAT, 0, [make_tuple_name(names)])])))
     return make_function_tree(get_number!(names, SPREAD_NAME), make_spread_arguments(names, call, tuple_type), statements)
 end
 
 # Whether a function has a method without keywords, or a default constructor.
 function has_plain_method(program::Program, name::Int)
-    for method in ask_methods(program, name)
+    for method in list_named_methods(program, name)
         if !has_keywords(ask_tree(program, method))
             return true
         end
@@ -386,7 +410,7 @@ function find_count_limit(program::Program, name::Int)
     if name == NAME_ITERATE
         limit = 2                            # the language has `iterate(items)` and `iterate(items, state)`
     end
-    for method in ask_methods(program, name)
+    for method in list_named_methods(program, name)
         limit = get_larger(limit, count_fixed_arguments(names, get_slot_types(names, method)))
     end
     constructor = find_default_constructor(program, name)
@@ -406,11 +430,22 @@ function has_method_result(program::Program, slot::Int)
     return tree.kind != NODE_FUNCTION || tree.children[2].kind != NODE_NONE || has_result(tree.children[3])
 end
 
+# The methods of the program that a call of a name can go to. The methods of `Box{Int}` and `Box{String}` are in one list, and a call of `Box{Int}` can go only to those of its type.
+function list_named_methods(program::Program, name::Int)
+    methods = Int[]
+    for method in ask_methods(program, name)
+        if fits_called_type(program, name, method)
+            push!(methods, method)
+        end
+    end
+    return methods
+end
+
 # The methods with a part that repeats that can fit a list of a type with more values than each of their other arguments.
 function list_repeated_methods(program::Program, call::Int, parts::TupleParts)
     names = program.names
     methods = Int[]
-    for method in ask_methods(program, find_function_name(program, call))
+    for method in list_named_methods(program, find_function_name(program, call))
         types = find_widest_types(program, method)
         can_fit = find_repeated_place(names, types) != 0
         for place in 1:get_larger(length(types), length(parts.types))

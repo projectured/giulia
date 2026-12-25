@@ -2932,6 +2932,9 @@ stops shows the names of the program. The form of the names and the seed of the 
 
 - **The name of a block `methods f(T)`** is the text of the names that the block holds: the call and each method that can fit, with a line end
   between two. `make_methods_names` of [SelectionCode.gl](../../compiler/SelectionCode.gl) makes it from the same list as the block.
+- **The block `methods refused f(T)`** is for a call for which a made tree throws a `MethodError`, as for a keyword that the method does not
+  have, or for a list whose values fit no method. No run selects from it, so it has only the names of the call. The program then
+  needs no code of a method that would fit, which can be a code without a result type, or a code that nothing else reaches.
 - **Which run processes get them:** those that print for the person itself. These are the run of a program, an executable, and the seed of the
   server. They get the name of each block that their code reaches, after the names of the types, as the program shows it. The server shows
   the output of an instance, of a run of tests and of a traced run with `show_names`, so these get no name of a block: the block has the same
@@ -5485,8 +5488,8 @@ the work. The points about the made slots and about the order of the methods are
 - **Rejected:** a code for each list of types, as Julia makes up to a limit. A call with lists of random types then compiles without an end.
 - **Cost:** a call with a list whose count only the run knows makes a tuple of all values and one of the rest, and tests the count and the types. With three values it needs about 510 ns. The same call with written values needs 41 ns, and
   the call with the list needs 33 ns in Julia, which compiles a code for the types of the list. The number of the methods of the function changes little. The walk over the list for one tuple needs about 130 ns of this.
-- **Shown by:** [ListArgumentTest.jl](../../test/ListArgumentTest.jl) and [ListArrayTest.jl](../../test/ListArrayTest.jl), which compare each rule with stock Julia, the random comparison `list-arguments`, and the random
-  programs of the language. [ListCallServerTest.jl](../../test/ListCallServerTest.jl) has the edits, for both servers.
+- **Shown by:** [ListArgumentTest.jl](../../test/ListArgumentTest.jl), [ListConstructorTest.jl](../../test/ListConstructorTest.jl) and [ListArrayTest.jl](../../test/ListArrayTest.jl), which compare each rule with stock
+  Julia, the random comparison `list-arguments`, and the random programs of the language. [ListCallServerTest.jl](../../test/ListCallServerTest.jl) has the edits, for both servers.
 
 ## 249. A list of keywords is one tuple with names, and the method opens it
 
@@ -5580,7 +5583,7 @@ The constructor of a document of the editor checks each field against its declar
 
 ## 250. A closure has one code for each count of values that a call can give
 
-**Built** in [Closure.gl](../../compiler/Closure.gl) and [ClosureCheck.gl](../../compiler/ClosureCheck.gl) by [five forms for the JSON editor](../../plan/pending/five-forms-for-the-json-editor.md). **The owner** ordered
+**Built** in [Closure.gl](../../compiler/Closure.gl) and [ClosureCheck.gl](../../compiler/ClosureCheck.gl) by [five forms for the JSON editor](../../plan/done/five-forms-for-the-json-editor.md). **The owner** ordered
 the work on 2026-12-25. **The form is a proposal.** The numbers from 231 to 249 belong to other branches.
 
 `(a, b = 1) -> a + b` has two methods in Julia: one for two values, and one for one value, which computes `b` and calls the first one. A function with a name has a slot of its own for the second method.
@@ -5598,7 +5601,7 @@ the work on 2026-12-25. **The form is a proposal.** The numbers from 231 to 249 
 
 ## 251. The run tests a name, a type and an element of an open type
 
-**Built** in [FieldName.gl](../../compiler/FieldName.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl) and [MadeType.gl](../../compiler/MadeType.gl) by [five forms for the JSON editor](../../plan/pending/five-forms-for-the-json-editor.md).
+**Built** in [FieldName.gl](../../compiler/FieldName.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl) and [MadeType.gl](../../compiler/MadeType.gl) by [five forms for the JSON editor](../../plan/done/five-forms-for-the-json-editor.md).
 **The owner** ordered the work on 2026-12-25. **The form is a proposal.**
 
 - **`getfield(value, name)` with an open `name`** finds the field by its name for a symbol and by its number for an `Int`, and `S <: T` tests that each open side is a type. Each other value throws the `TypeError` of Julia,

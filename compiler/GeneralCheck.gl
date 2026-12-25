@@ -318,7 +318,7 @@ function find_parameter_use(names::TextTable, tree::Node, name::Int)
 end
 
 function find_name_use(names::TextTable, node::Node, name::Int)::Node
-    if (node.kind == NODE_NAME || node.kind == NODE_CALL) && node.name != 0 && count_uses(names, node.name, name, USE_AT_EACH_PLACE) != 0
+    if (node.kind == NODE_NAME || is_named_call(node)) && node.name != 0 && count_uses(names, node.name, name, USE_AT_EACH_PLACE) != 0
         return node
     end
     for child in node.children

@@ -533,7 +533,7 @@ function make_unknown_keyword_throw(names::TextTable, slot::Int, values::Vector{
     if has_slot_start(names, call, NEW_SLOT_START)
         call = copy_keywords(names, call, get_inner_slot(names, get_positional_slot(names, call)))
     end
-    return make_throw(make_node(NODE_CALL, make_selection_slot(names, METHODS_SLOT_START, call), values))
+    return make_throw(make_node(NODE_CALL, make_refused_block(names, call), values))
 end
 
 # The end of a small code: the tests of the default values in `untested`, and the call of the body with all values.
@@ -651,7 +651,7 @@ function make_default_error(program::Program, slot::Int, values::Vector{Node})
         push!(types, NAME_ANY)
     end
     call = get_slot!(names, find_function_name(program, get_positional_slot(names, get_general_slot(names, slot))), types)
-    return make_node(NODE_CALL, make_selection_slot(names, METHODS_SLOT_START, call), given)
+    return make_node(NODE_CALL, make_refused_block(names, call), given)
 end
 
 function make_throw(exception::Node)

@@ -3954,7 +3954,7 @@ function check_single_value!(checker::FunctionChecker, node::Node, type::Int)
 end
 
 # A made tree names the slot of its call: the body of a method with keywords, or the default constructor of a type, whose value the code makes in
-# place. The block `methods f(T)` stands for the exception of a call that no method fits.
+# place. The block `methods refused f(T)` stands for the exception of a call that no method fits.
 function find_slot_call_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     has_error = false

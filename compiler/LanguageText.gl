@@ -475,9 +475,9 @@ function name_machine_calls!(names::TextTable, node::Node)
         if name == "make_context"
             node.name = NAME_IO_CONTEXT
         elseif name == "refuse_string"
-            node.name = make_selection_slot(names, METHODS_SLOT_START, get_slot!(names, NAME_STRING_CALL, [NAME_ANY]))
+            node.name = make_refused_block(names, get_slot!(names, NAME_STRING_CALL, [NAME_ANY]))
         elseif name == "refuse_round"
-            node.name = make_selection_slot(names, METHODS_SLOT_START, get_slot!(names, NAME_ROUND, [NAME_ANY]))
+            node.name = make_refused_block(names, get_slot!(names, NAME_ROUND, [NAME_ANY]))
         end
     elseif node.kind == NODE_NAME && node.name > LAST_SIGN && get_text(names, node.name) == "Backtrace"
         node.name = NAME_BACKTRACE

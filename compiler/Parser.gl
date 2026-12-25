@@ -420,8 +420,7 @@ function make_local_function(node::Node)::Node
         result_type = target.children[2]
         target = target.children[1]
     end
-    is_call = target.kind == NODE_CALL || target.kind == NODE_LIST_CALL && target.name != 0
-    if !is_call || target.name >= FIRST_SIGN && target.name <= LAST_SIGN || has_module_name(target.name)
+    if !is_named_call(target) || target.name >= FIRST_SIGN && target.name <= LAST_SIGN || has_module_name(target.name)
         return node
     end
     arguments = Node(NODE_LIST, 0, target.children, target.first, target.last, target.line, 0, 0, 0)

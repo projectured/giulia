@@ -10,7 +10,7 @@ function is_abstract_type(program::Program, type::Int)
         return false
     elseif is_selecting_type(names, type)
         return get_stored_type(program, type) == NAME_TYPE_TYPE
-    elseif is_array_type(names, type) || get_type_name(names, type) == NAME_ABSTRACT_ARRAY || is_open_tuple_type(names, type) || is_unknown_type(names, type)
+    elseif is_array_type(names, type) || is_abstract_array_type(names, type) || is_open_tuple_type(names, type) || is_unknown_type(names, type)
         return true
     end
     return ask_tree_kind(program, type) == NODE_ABSTRACT_TYPE || !has_braces(names, type) && takes_type_parts(program, type)

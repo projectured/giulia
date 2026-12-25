@@ -204,6 +204,47 @@ const COUNTED_KEYWORD_CALLS = [
     @test find_count_errors("by_count(items...; c = \"x\")") == ["by_count(Any) has no keyword c"]
 end
 
+# One method of each function has the keyword. The other one has none, and it has a default value or takes each number of values, so no call with a keyword selects it.
+const BARE_METHODS = """
+    function with_default(x::Int, others...; k = 1)
+        return ("numbers", k, others)
+    end
+    function with_default(x::String = "a")
+        return "a text"
+    end
+    function with_rest(x::Int, others...; k = 1)
+        return ("numbers", k, others)
+    end
+    function with_rest(texts::String...)
+        return ("texts", texts)
+    end
+    function with_count(x::Int, y::Int; k = 1)
+        return ("two numbers", k)
+    end
+    function with_count(x::String = "a")
+        return "a text"
+    end
+    function with_two(x::Int, others...; k::Int = 1)
+        return ("numbers", k, others)
+    end
+    function with_two(x::String, y = 1)
+        return ("a text", y)
+    end
+    function with_other(x::Int, others...; k = 1)
+        return ("numbers", k, others)
+    end
+    function with_other(x::String = "a"; z = 1)
+        return ("a text", z)
+    end
+    """
+
+@testset "a call with a list and a keyword that a method of default values does not have" begin
+    calls = ["$name($values$keywords)" for name in ("with_default", "with_rest", "with_count", "with_two", "with_other")
+             for values in ("Int[1, 2]...", "Any[1, 2]...", "Any[]...", "Any[\"a\"]...", "Any[\"a\", \"b\"]...", "hide((1, 2))...")
+             for keywords in ("", "; k = 7", "; k = hide(7)", "; k = hide(\"x\")", "; hide((k = 7,))...")]
+    @test find_value_differences(BARE_METHODS, calls) == []
+end
+
 # Lists of values whose count only the run knows, with a list of keywords.
 const OPEN_KEYWORD_CALLS = [
     "both(Any[1]...; O...)", "both(Any[1]...; E...)", "both(Any[\"s\"]...; O...)", "both(Any[\"s\"]...; E...)", "none(Any[1]...; E...)", "draw(Any[1]...; O...)", "gather(Any[1, 2, 3]...; O...)",

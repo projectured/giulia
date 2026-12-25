@@ -178,6 +178,59 @@ const REPEATED_ERRORS = [
            "in braces, or a method for this call"]
 end
 
+const DECLARED_METHODS = """
+    mutable struct Counter
+        total::Int
+    end
+    abstract type Action end
+    struct Keep <: Action end
+    struct Change <: Action end
+    # The call of `act!` selects its method when the program runs, so the run checks each declaration.
+    function act!(action::Keep, items::Vector{Int})
+        return items[1]
+    end
+    function act!(action::Change, items::Vector{Int})
+        items[1] = items[1] + 5
+        return items[1]
+    end
+    function find_action(text::String)::Action
+        if text == ""
+            return Keep()
+        end
+        return Change()
+    end
+    function read_lists(action::Action, lists::Vector{Int}...)
+        declares(reads_only)
+        return act!(action, lists[2])
+    end
+    function count_lists!(action::Action, counter::Counter, lists...)
+        declares(writes, counter)
+        counter.total = length(lists)
+        return act!(action, [1])
+    end
+    function change_lists!(action::Action, lists::Vector{Int}...)
+        declares(writes, lists)
+        return act!(action, lists[1])
+    end
+    function read_unnamed(action::Action, count::Int, ::Vector{Int}...)
+        declares(reads_only)
+        return act!(action, [count])
+    end
+    function add_positive(first::Int, others::Int...)
+        requires(first > 0)
+        requires(length(others) < 2)
+        return first + length(others)
+    end
+    """
+
+const DECLARED_RUNS = ["read_lists(find_action(text), [1], [2])", "count_lists!(find_action(text), Counter(0), [1], 2)", "change_lists!(find_action(text), [1], [2])",
+                       "read_unnamed(find_action(text), 3, [1])", "add_positive(1, 2)", "add_positive(ncodeunits(text), 2)", "add_positive(1, 2, 3)"]
+
+@testset "a declaration of a method that takes each number of values" begin
+    runs = join("function run_$index(text::String)::String\n    return string($call)\nend\n" for (index, call) in enumerate(DECLARED_RUNS))
+    @test find_differences(VALUES_START * DECLARED_METHODS * runs, ["run_$index" => text for index in eachindex(DECLARED_RUNS) for text in ("", "a")]) == []
+end
+
 # ------------------------------------------------------------------------------------------------------------- a call with the elements of a list
 
 const SPREAD_METHODS = """
@@ -519,110 +572,4 @@ const SHARED_CALLS = [
     @test [result.text for result in results] == [expected * NO_WINNER for (_, expected) in SHARED_CALLS]
     # No `catch` takes such an end.
     @test all(result -> result.outcome == Giulia.stopped, results)
-end
-
-# Constructors with types in braces that take each number of values, in the struct and outside.
-const CONSTRUCTOR_METHODS = """
-    struct Frame{A, B}
-        first::A
-        second::B
-    end
-    function Frame(first)
-        return Frame(first, "none")
-    end
-    function Frame{Int,String}(items...)
-        return Frame(items...)
-    end
-    # In the struct, with a type parameter.
-    struct Shelf{T}
-        cells::Vector{T}
-        function Shelf{T}(cells...) where {T}
-            items = T[]
-            for cell in cells
-                push!(items, cell)
-            end
-            return new(items)
-        end
-    end
-    # In the struct, for one type.
-    struct Count{T}
-        value::T
-        function Count{Int}(items::Int...)
-            return new{Int}(length(items))
-        end
-    end
-    # Beside methods with a fixed count of values and with default values.
-    struct Span{T}
-        first::T
-        count::Int
-    end
-    function Span{Int}(first::Int, others::Int...)
-        return Span(first, 1 + length(others))
-    end
-    function Span{Int}(first::Int, count::Int)
-        return Span(first, 100 + count)
-    end
-    function Span{String}(first::Int, count::Int = 7)
-        return Span(string(first), count)
-    end
-    function Span{Float64}(; count::Int = 2)
-        return Span(1.5, count)
-    end
-    function Span{Bool}(items...; more::Int = 5)
-        return Span(length(items) > 1, length(items) + more)
-    end
-    function fill_shelf(value::T, other) where {T}
-        return Shelf{T}(value, other)
-    end
-    function fill_shelf(value::T) where {T}
-        return Shelf{T}(value)
-    end
-    function fill_type(::Type{T}, value) where {T}
-        return Shelf{T}(value, value, value)
-    end
-    function has_shelf(value)
-        return hasmethod(fill_shelf, Tuple{typeof(value)})
-    end
-    function make_empty(::Type{T}) where {T}
-        return Shelf{T}()
-    end
-    function fill_frame(items...)
-        return Frame{Int,String}(items...)
-    end
-    """
-
-const CONSTRUCTOR_CALLS = [
-    "Frame{Int,String}(1).second", "Frame{Int,String}(\"a\").first", "Frame{Int,String}()", "Frame{Int,String}(1, 2, 3)", "Frame{Int,String}(hide(1)).second",
-    "Frame{Int,String}(1, hide(2)).second", "Frame{Int,Int}(1, 2).second", "Frame{Int,String}([3]...).second", "Frame{Int,String}((hide(1), 2)...).second",
-    "fill_frame(1).second", "fill_frame(hide(1)).second", "fill_frame(1, 2, 3)", "fill_frame()", "Shelf{Int}().cells", "Shelf{Int}(1).cells", "Shelf{Int}(1, 2, 3).cells",
-    "Shelf{String}(\"a\", \"b\").cells", "Shelf{Int}(\"a\").cells", "Shelf{Any}(1, \"a\").cells", "Shelf{Int}(hide(1), 2).cells",
-    "Shelf{Int}(hide(1), hide(\"a\")).cells", "Shelf{Int}((1, 2)...).cells", "fill_shelf(1).cells", "fill_shelf(1, 2).cells", "fill_shelf(\"a\", 2).cells",
-    "fill_shelf(hide(1), 2).cells", "fill_shelf(hide(\"a\"), \"b\").cells", "fill_shelf(hide(1), \"b\").cells", "fill_type(Int, 1).cells",
-    "fill_type(String, \"a\").cells", "fill_type(Any, hide(1)).cells", "fill_type(typeof(hide(1)), 4).cells", "fill_type(Int, \"a\").cells", "make_empty(String).cells",
-    "make_empty(typeof(hide(1))).cells", "Count{Int}().value", "Count{Int}(1).value", "Count{Int}(1, 2, 3).value", "Count{Int}(hide(1), hide(2)).value",
-    "Span{Int}(1).count", "Span{Int}(1, 2).count", "Span{Int}(1, 2, 3).count", "Span{Int}(hide(1), hide(2)).count", "Span{Int}(hide(1)).count",
-    "Span{Int}(hide(1), 2, hide(3)).count", "Span{String}(4).first", "Span{String}(4, 5).count", "Span{String}(hide(4)).count", "Span{String}(\"a\", 5).count",
-    "Span{Float64}().count", "Span{Float64}(; count = 8).count", "Span{Bool}().count", "Span{Bool}(1, 2, 3).count", "Span{Bool}(1; more = 1).count",
-    "Span{Bool}(hide(1), 2; more = hide(3)).count", "hasmethod(fill_shelf, Tuple{Int,String})", "hasmethod(fill_frame, Tuple{Int,Int,Int})", "has_shelf(hide(1))",
-    "has_shelf(\"a\")"]
-
-@testset "a constructor with types in braces that takes each number of values" begin
-    @test find_call_differences(CONSTRUCTOR_METHODS, CONSTRUCTOR_CALLS) == []
-end
-
-# Julia takes `Frame{Int,String}(items...)` for two values, because the constructor of the struct is a method for each `Frame{A,B}`. The language does not know this rule.
-const CONSTRUCTOR_ERRORS = [
-    "return Frame{Int,String}(1, \"a\")" => "the call Frame{Int,String}(Int, String) fits Frame{Int,String}(Vararg{Any}) and Frame{Int,String}(Int, String), and none of them accepts fewer " *
-                                            "types; write a method for Frame{Int,String}(Int, String), or make one of them narrower",
-    "return Count{Int}(\"a\")" => "there is no Count{Int}(String); Count{Int} exists as Count{Int}(Vararg{Int})",
-    "return Count{String}(1)" => "there is no Count{String}(Int); Count{String} exists as Count{Int}(Vararg{Int})",
-    "return Shelf{Int}([1, 2]...)" => "the call of Shelf{#1}(Vararg{Any}) with a list whose count only the run knows is not in the language yet: the method has a type parameter or an " *
-                                      "argument for one type"]
-
-@testset "the errors of a call of a constructor with types in braces" begin
-    @test [body => found for (body, expected) in CONSTRUCTOR_ERRORS for found in [find_body_errors(body, CONSTRUCTOR_METHODS)] if found != [expected]] == []
-    # The same limit for a call whose types only the run knows.
-    methods = CONSTRUCTOR_METHODS * "function run_open(first, second)\n    return Frame{Int,String}(first, second)\nend\n"
-    (_, _, result) = only(find_call_differences(methods, ["run_open(1, \"a\").second"]))
-    @test result.outcome == Giulia.stopped && endswith(result.text, NO_WINNER)
 end

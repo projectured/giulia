@@ -40,12 +40,14 @@ digraph plan_map_progress {
   HO [label="A holder starts\nagain from the store\n0 of 2 done", group=HO];
   SF [label="Simple forms\nof Julia\n0 of 4 done", group=SF];
   LO [label="Loop over an array\n0 of 4 done", group=LO];
-  SX [label="Smaller\nexecutables\n0 of 3 done", group=SX];
+  SX [label="Smaller\nexecutables\n2 of 3 done", group=SX];
   TL [label="Limits of the\ntests\n1 of 5 done", group=TL];
   Y [label="Tests of a land\nrun on GitHub\n4 of 5 done", group=Y];
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  SX2 [label="2 · the build\nleaves out methods", group=SX];
+  SX1 [label="1 · probe of\nsix programs", group=SX];
   P3 [label="3 · the cells\n87 of 88 tests,\n10,000 graphs equal", group=P];
   JT2 [label="2 · number of\nthe language", group=JT];
   C5 [label="5 · check before\nan update", group=C];
@@ -137,17 +139,15 @@ digraph plan_map_progress {
   LO1 [label="1 · probe of\nten loops\n(done on a branch)", group=LO];
   CP2 [label="2 · probe of the\ndivided check\n(done on a branch)", group=CP];
   S1 [label="1 · probe\n(done on a branch)", group=S];
-  SX1 [label="1 · probe of\nsix programs\n(done on a branch)", group=SX];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  P4 [label="4 · JSON editor\n68 of 127 tests\nof a key press", group=P];
+  P4 [label="4 · JSON editor\n105 of 127 tests\nof a key press", group=P];
   SF1 [label="1 · another\nspelling\n(in work)", group=SF];
   F12 [label="12 · proof\n(the last measures\nare open)", group=FF];
   TL3 [label="3 · probe of\nequal functions\n(in work)", group=TL];
-  SX2 [label="2 · the build\nleaves out methods\n(in work)", group=SX];
-  D4 [label="4 · own getproperty\n(first part done\non a branch)", group=D];
-  C4 [label="4 · scoped values,\ndictionaries\n3 of 5 parts done", group=C];
+  D4 [label="4 · own getproperty\n4 of 5 parts done\n(5, the proof, later)", group=D];
+  C4 [label="4 · scoped values,\ndictionaries\n4 of 5 parts done", group=C];
   O2 [label="2 · identifier\nof a store\n(in work)", group=O];
   E4 [label="4 · processes,\nsockets, files\n(in work)", group=E];
   R3 [label="3 · function as\nan argument\n(in work)", group=R];
@@ -164,6 +164,7 @@ digraph plan_map_progress {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  SX3 [label="3 · guard\n(can start now)", group=SX];
   JT3 [label="3 · run of\neach night\n(can start now)", group=JT];
   CP4 [label="4 · one list for\nthe compile\n(can start now)", group=CP];
   PF3 [label="3 · memory\n(can start now)", group=PF];
@@ -178,7 +179,7 @@ digraph plan_map_progress {
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   WH7 [label="7 · open arenas\n(the probe\nis done)", group=WH];
   I2 [label="2 · server with\nnewer data\n(later)", group=I];
-  A4 [label="4 · texts, print\n2 of 5 parts done", group=A];
+  A4 [label="4 · texts, print\n2 of 5 parts done\n(ranges done too)", group=A];
   TL2 [label="2 · jobs at\nGitHub", group=TL];
   TL4 [label="4 · compile\nthem one time", group=TL];
   TL5 [label="5 · proof", group=TL];
@@ -188,7 +189,6 @@ digraph plan_map_progress {
   LO2 [label="2 · four kinds\nof memory", group=LO];
   LO3 [label="3 · one check\nfor a block", group=LO];
   LO4 [label="4 · guard", group=LO];
-  SX3 [label="3 · guard", group=SX];
   GA3 [label="3 · the five\nchanges", group=GA];
   HO2 [label="2 · design,\nbuild", group=HO];
   CP5 [label="5 · the real\nprograms", group=CP];

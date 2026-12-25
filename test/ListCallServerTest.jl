@@ -21,7 +21,13 @@ const VALUE_CALLS = [
     "function call(f, items::Tuple{Int,Int})\n    return f(items...)\nend\n\nfunction test_call()\n    return call(pair, (1, 2)) == 12\nend\n",
     "function call(f)\n    return f((1, 2)...)\nend\n\nfunction test_call()\n    return call(pair) == 12\nend\n",
     "function test_call()\n    add = (a, b) -> a * 10 + b\n    return add((1, 2)...) == 12\nend\n",
-    "function call(items::Vector{Int}, options::NamedTuple)\n    return string(pair(items...), draw(\"a\"; options...))\nend\n\nfunction test_call()\n    return call([1, 2], (size = 3,)) == \"12a3\"\nend\n"]
+    "function call(items::Vector{Int}, options::NamedTuple)\n    return string(pair(items...), draw(\"a\"; options...))\nend\n\nfunction test_call()\n    return call([1, 2], (size = 3,)) == \"12a3\"\nend\n",
+    "struct Crate{T}\n    value::T\n    count::Int\nend\n\nfunction Crate{T}(items...; more::T = 1) where {T}\n    return Crate(more, length(items) + 10)\nend\n\n" *
+    "function get_open(value)::Any\n    return value\nend\n\nfunction test_call()\n    return Crate{Int}(get_open(1)).count == 11\nend\n",
+    # A call for which the code throws a `MethodError` needs no code of a method that fits it. After an edit that keeps `test_call()`, the server in Giulia does not name
+    # it as a caller of the removed `own(String)`, so this program is the last one.
+    "function own(x::Int, others...; size = 1)\n    return size + length(others)\nend\n\nfunction own(text::String = \"a\")\n    return 0\nend\n\n" *
+    "function test_call()\n    return own([1, 2]...; size = 7) == 8\nend\n"]
 
 # The method `show_it` with a wrong call, and the message of the edit.
 const WRONG_CALLS = [
@@ -76,12 +82,75 @@ const MAP_TEXT = """
     end
     """
 
+# A method with a type parameter that a call with a list names in braces.
+const MAKE_CRATE = """
+    function make_crate(value::T, others...) where {T}
+        return Crate{T}(value, others...)
+    end
+    """
+
+# The same, also in a condition.
+const MAKE_SLIP = """
+    function make_slip(value::T, others::Int...) where {T}
+        requires(Slip{T}(value, others...).size > 0)
+        return Slip{T}(value, others...)
+    end
+    """
+
+const CRATE_TEXT = """
+    struct Crate{T}
+        value::T
+        count::Int
+    end
+
+    struct Slip{T}
+        value::T
+        size::Int
+    end
+
+    function get_open(value)::Any
+        return value
+    end
+
+    function Crate{Int}(items...)
+        return Crate(0, length(items))
+    end
+
+    function make_text(items::Vector{Int})
+        return Crate{String}(items...)
+    end
+
+    """ * MAKE_CRATE * "\n" * MAKE_SLIP * """
+
+    function throws_method_error(items::Vector{Int})
+        try
+            make_text(items)
+        catch exception
+            return exception isa MethodError
+        end
+        return false
+    end
+
+    function test_written_type()
+        return Crate{Int}(get_open((1, 2, 3))...).count == 3 && Crate{Int}([1, 2, 3]...).value == 0
+    end
+
+    function test_other_type()
+        return throws_method_error([1, 2, 3])
+    end
+
+    function test_type_parameter()
+        return make_crate("a", 2).value == "a" && make_slip("b", 3).size == 3
+    end
+    """
+
 # The same, where no method takes two values, so that the call with a list finds no code for its count.
 const LONG_MAP_TEXT = replace(MAP_TEXT, "map(change, items::Tuple)" => "map(change, items::Tuple, rest)", "map(add_one, get_open((1, 2)))" => "map(add_one, (1, 2), 3)",
                               "map(add_one, get_open((width = 1, height = 2)))" => "map(Any[add_one, (width = 1, height = 2)]...)")
 
 "The outcome and the text of each test in an answer that did not pass."
-read_problems(answer) = [String(match[1]) => (String(match[2]), String(match[3])) for match in eachmatch(r"\{\"test\": \"([^\"]*)\", \"outcome\": \"([^\"]*)\", \"reason\": \"([^\"]*)\"", answer)]
+read_problems(answer) = [String(match[1]) => (String(match[2]), String(match[3])) for match in
+                         eachmatch(r"\{\"test\": \"([^\"]*)\", \"outcome\": \"([^\"]*)\", (?:\"exception\": \"[^\"]*\", )?\"reason\": \"([^\"]*)\"", answer)]
 
 "The slots and the messages of the errors in an answer."
 read_errors(answer) = [String(match[1]) => replace(match[2], "\\\"" => "\"") for match in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"line\": \d+, \"message\": \"((?:[^\"\\]|\\.)*)\"", answer)]
@@ -102,6 +171,22 @@ read_errors(answer) = [String(match[1]) => replace(match[2], "\\\"" => "\"") for
             end
             answer = set_program(ask, "function count_down(number::Int; options...)\n    if number == 0\n        return 0\n    end\n    return count_down(number - 1; options...)\nend\n")
             @test first.(read_errors(answer)) == ["count_down(Int)"] && contains(answer, "written result type")
+        end
+
+        @testset "a call with a list of a type in braces calls only the constructor of this type" begin
+            answer = set_program(ask, CRATE_TEXT)
+            @test read_errors(answer) == []
+            @test read_problems(ask("test", "--all")) == []
+            # The uses of the type, also those in a call with a list, and the callers of the constructor.
+            uses = ask("uses", "Crate")
+            @test all(name -> contains(uses, "\"slot\": \"$name\""), ("test_written_type()", "make_text(Vector{Int})", "make_crate(Any, Vararg{Any})"))
+            @test contains(ask("show", "Crate{Int}(Vararg{Any})"), "\"callers\": [\"test_written_type()\"]")
+            # Another name of the type parameter.
+            answer = ask("set"; input = replace(MAKE_CRATE * "\n" * MAKE_SLIP, "T" => "S"))
+            @test read_errors(answer) == [] && read_problems(ask("test", "--all")) == []
+            # Without the constructor, the call has no method for three values.
+            answer = ask("delete", "Crate{Int}(Vararg{Any})", "--all")
+            @test read_errors(answer) == [] && first.(read_problems(ask("test", "--all"))) == ["test_written_type()"]
         end
 
         @testset "an edit deletes the function of a call with a list" begin

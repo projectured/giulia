@@ -328,10 +328,14 @@ function name_each_argument(head)
     arguments = Tuple{Symbol,String}[]
     named = map(enumerate(head.args[2:end])) do (place, argument)
         Meta.isexpr(argument, :parameters) && return argument
-        if Meta.isexpr(argument, :(::)) && length(argument.args) == 1
+        # The last argument can take each number of values, as in `shapes::Shape...`.
+        is_repeated = Meta.isexpr(argument, :...)
+        single = is_repeated ? argument.args[1] : argument
+        if Meta.isexpr(single, :(::)) && length(single.args) == 1
             name = gensym(:argument)
             push!(arguments, (name, "the argument $place"))
-            return Expr(:(::), name, argument.args[1])
+            named = Expr(:(::), name, single.args[1])
+            return is_repeated ? Expr(:..., named) : named
         end
         name = get_argument_name(argument)
         push!(arguments, (name, "the argument `$name`"))
@@ -345,7 +349,7 @@ function name_each_argument(head)
 end
 
 function get_argument_name(argument)
-    Meta.isexpr(argument, :kw) && return get_argument_name(argument.args[1])
+    (Meta.isexpr(argument, :kw) || Meta.isexpr(argument, :...)) && return get_argument_name(argument.args[1])
     Meta.isexpr(argument, :(::)) && return argument.args[1]
     return argument
 end
@@ -651,6 +655,10 @@ method are no part of its name.
 function describe_method(head)
     call = get_head_call(head)
     arguments = filter(argument -> !Meta.isexpr(argument, :parameters), call.args[2:end])
-    types = [Meta.isexpr(argument, :(::)) ? replace(string(last(argument.args)), ", " => ",") : "Any" for argument in arguments]
-    return "$(call.args[1])($(join(types, ", ")))"
+    return "$(call.args[1])($(join(map(describe_argument_type, arguments), ", ")))"
+end
+
+function describe_argument_type(argument)
+    Meta.isexpr(argument, :...) && return "Vararg{$(describe_argument_type(argument.args[1]))}"
+    return Meta.isexpr(argument, :(::)) ? replace(string(last(argument.args)), ", " => ",") : "Any"
 end

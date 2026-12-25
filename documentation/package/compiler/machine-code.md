@@ -144,7 +144,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   keyword changes only these codes ([decision 57](../../design/architecture-decisions.md#57-a-small-code-fills-in-the-keywords-that-a-caller-does-not-give)).
 - **The small code does what the call of Julia does.** It goes over the keywords in the order of the definition. A keyword without a value gets its default
   value or throws an `UndefKeywordError`. A value of an open type stays in a slot such as `draw(String; size::Any)`, whose small code tests it and
-  throws a `TypeError`. A keyword that the method does not have throws a `MethodError` after them. The last statement calls the slot of the body by
+  throws a `TypeError`. A keyword that the method does not have throws a `MethodError` after them, with the names of the call in the block
+  `methods refused draw(String; size::Int)`, which has no methods. The last statement calls the slot of the body by
   its name, so it selects nothing.
 - **A call with keywords that selects its method when the program runs** goes to `select area(Shape; scale::Int)`. The run process gets only the types
   of the values before the `;`. Its block `methods area(Shape; scale::Int)` has the small code of each method that can fit, for exactly these
