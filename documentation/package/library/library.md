@@ -58,7 +58,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/order.gl](../../../library/library/order.gl) | `sort!` | a `Vector`, with the keywords `lt`, `by` and `rev` |
 | [library/set.gl](../../../library/library/set.gl) | `Set{T}()`, `Set(items)`, `IdSet{T}()`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `key in set`, `==`, `copy`, `collect` | [a set](#the-sets) |
 | | `union`, `union!`, `setdiff`, `setdiff!`, `intersect`, `intersect!`, `issubset`, `filter`, `filter!` | one set and another one; `union!`, `union`, `setdiff!` and `setdiff` also take an array |
-| [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `IdDict{K,V}()`, `dictionary[key]`, `dictionary[key] = value`, `haskey` also of a tuple with names, `get`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
+| [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `IdDict{K,V}()`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
 | | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them |
 | [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |

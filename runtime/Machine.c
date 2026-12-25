@@ -3062,8 +3062,8 @@ _Noreturn static RARE void stop_search(char **table, const char *value, int64_t 
     stop_field(table, "%s has more than one field %s", name_type(table, type), name->bytes);
 }
 
-// The offset of the field in the value, and the type of the field after it.
-static const int64_t *find_field_part(char **table, int64_t slot, const char *value) {
+// The entry of the field in the value, as `find_field_entry` gives it.
+static int64_t find_used_entry(char **table, int64_t slot, const char *value) {
     const Machine *machine = get_machine(table);
     int64_t type = get_type(value);
     const Text *name = machine->names[slot], *fields = machine->field_names ? machine->field_names[type] : NULL;
@@ -3071,16 +3071,18 @@ static const int64_t *find_field_part(char **table, int64_t slot, const char *va
     int64_t *key = make_key_room(2);
     key[0] = slot;
     key[1] = (int64_t)table[type];
-    int64_t entry;
     Selection *row = selection_room ? find_selection_row(table, (const int64_t *)fields, key, 2) : NULL;
-    if (row && row->methods) {
-        entry = row->entry;
-    } else {
-        entry = find_field_entry((const TypeDescription *)table[type], fields, name);
-        if (selection_record) add_to_record(table, slot, &type, 1);
-        add_selection_row((const int64_t *)fields, 2, entry, NULL, NULL);
-    }
-    if (entry <= MORE_FIELDS) stop_search(table, value, entry, name);
+    if (row && row->methods) return row->entry;
+    int64_t entry = find_field_entry((const TypeDescription *)table[type], fields, name);
+    if (selection_record) add_to_record(table, slot, &type, 1);
+    add_selection_row((const int64_t *)fields, 2, entry, NULL, NULL);
+    return entry;
+}
+
+// The offset of the field in the value, and the type of the field after it.
+static const int64_t *find_field_part(char **table, int64_t slot, const char *value) {
+    int64_t entry = find_used_entry(table, slot, value);
+    if (entry <= MORE_FIELDS) stop_search(table, value, entry, get_machine(table)->names[slot]);
     return (const int64_t *)entry;
 }
 
@@ -3149,10 +3151,14 @@ static void check_field_value(char **table, const char *value, const int64_t *fi
     stop(table, FAULT_UNDEFINED, UNDEFINED_FIELD, 0);
 }
 
-static char *read_field(char **table, int64_t slot, char *value) {
-    const int64_t *field = find_field_part(table, slot, value);
+static char *read_field(char **table, int64_t slot, char *value, int64_t takes_part) {
+    const Text *name = get_machine(table)->names[slot];
+    int64_t entry = find_used_entry(table, slot, value);
+    if (entry == NO_FIELD && takes_part && is_named_tuple(table, value)) return take_named_part(table, (const Tuple *)value, name);
+    if (entry <= MORE_FIELDS) stop_search(table, value, entry, name);
+    const int64_t *field = (const int64_t *)entry;
     if (((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_WEAK) check_same_result(table, "getproperty(WeakRef, :value)");
-    check_field_value(table, value, field, get_machine(table)->names[slot]);
+    check_field_value(table, value, field, name);
     return make_open_value(table, field[1], value + field[0]);
 }
 
@@ -3339,9 +3345,11 @@ static const int64_t *find_called_part(char **table, int64_t slot, const char *v
 }
 
 // The numbers of `compiler/FieldName.gl`.
-enum CalledField { CALLED_FIELD_VALUE, CALLED_FIELD_ADDRESS };
+enum CalledField { CALLED_FIELD_VALUE, CALLED_FIELD_ADDRESS, CALLED_FIELD_PART };
 
 static char *take_called_field(char **table, int64_t slot, char *value, const Text *symbol, int64_t form) {
+    if (form == CALLED_FIELD_PART && is_named_tuple(table, value))
+        return take_named_part(table, (const Tuple *)value, symbol ? symbol : get_machine(table)->names[slot]);
     const int64_t *field = find_called_part(table, slot, value, symbol);
     if (((const TypeDescription *)table[get_type(value)])->kind == DESCRIPTION_WEAK) check_same_result(table, "getfield(WeakRef, :value)");
     check_field_value(table, value, field, symbol ? symbol : get_machine(table)->names[slot]);
@@ -3472,6 +3480,7 @@ static char *take_property(char **table, int64_t list_slot, char *value, char *n
         return NULL;
     }
     machine->property_method = NULL;
+    if (found.entry == NO_FIELD && !new_value && is_named_tuple(table, value)) return take_named_part(table, (const Tuple *)value, field_name);
     if (found.entry <= MORE_FIELDS) stop_search(table, value, found.entry, field_name);
     const int64_t *field = (const int64_t *)found.entry;
     if (new_value) return write_found_field(table, field, field_name->bytes, value, new_value, language_types);
@@ -3598,7 +3607,7 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
     int64_t type;
     if (question == FIELD_QUESTION_DEFINED || question == FIELD_QUESTION_PROPERTY) {
         const char *user = question == FIELD_QUESTION_DEFINED ? "isdefined" : "hasproperty";
-        if (question == FIELD_QUESTION_DEFINED && is_named_tuple(table, asked))
+        if (is_named_tuple(table, asked))
             return find_named_part(table, (const Tuple *)asked, symbol ? symbol : get_machine(table)->names[slot]) != 0;
         if (is_tuple(table, asked)) stop_field(table, "`%s` takes no tuple in the place of an open type; test it with `isa` first", user);
         type = get_type(asked);
@@ -3623,7 +3632,28 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
     return entry != NO_FIELD;
 }
 
+// The names of the parts of a tuple with names, as a tuple of symbols.
+static char *list_part_names(char **table, const Tuple *tuple, int64_t tuple_type, int64_t symbol_type) {
+    int64_t count = tuple->count ? tuple->count - 1 : 0, types[count + 1];
+    const Text *symbols[count + 1];
+    char *values[count + 1];
+    const char *start = read_part_names(table, tuple);
+    for (int64_t index = 0; index < count; index++) {
+        int64_t size = (int64_t)strcspn(start, ",");
+        _Alignas(Text) char room[sizeof(Text) + size + 1];
+        Text *name = (Text *)room;
+        name->count = size;
+        memcpy(name->bytes, start, size);
+        symbols[index] = find_symbol(table, name);
+        types[index] = symbol_type;
+        values[index] = (char *)&symbols[index];
+        start += size + 1;
+    }
+    return make_typed_tuple(table, tuple_type, count, types, values);
+}
+
 static char *list_field_names(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value) {
+    if (takes_value && is_named_tuple(table, asked)) return list_part_names(table, (const Tuple *)asked, tuple_type, symbol_type);
     if (takes_value && is_tuple(table, asked)) stop_field(table, "`propertynames` takes no tuple in the place of an open type; test it with `isa` first");
     const TypeDescription *description = (const TypeDescription *)(takes_value ? table[get_type(asked)] : asked);
     if (takes_value && description->kind == DESCRIPTION_ARRAY) return make_typed_tuple(table, tuple_type, 0, NULL, NULL);

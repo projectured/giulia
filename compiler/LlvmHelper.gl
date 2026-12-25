@@ -90,7 +90,7 @@
 #   112    compute_float_rest(table, x, y)               the exact rest of a division of two `Float64`
 # The use of a field that the run process finds by its name uses the next three. `slot` is the slot `field X` of the name:
 #   113    find_field(table, slot, value)                gives the address of the field in a value of an open type, or throws a `FieldError`
-#   114    read_field(table, slot, value)                gives the value of the field, in a box when its type needs one
+#   114    read_field(table, slot, value, takes_part)    gives the value of the field, in a box when its type needs one. With `takes_part`, a tuple with names gives its part
 #   115    write_field(table, slot, value, new_value, types)   writes a value of an open type into the field, as a value of the type of the field, and gives this value
 # The read of a part by its name uses the next one, where only the run knows the names or the name:
 #   116    take_named_part(table, tuple, name)           gives the part of an open tuple with the symbol `name`, as a value of an open type, or ends the run
@@ -660,7 +660,8 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_FIND_FIELD
         return write_field_helper("@find_field", 113)
     elseif helper == HELPER_READ_FIELD
-        return write_field_helper("@read_field", 114)
+        return combine_texts(["define internal ptr @read_field(ptr %table, i64 %slot, ptr %value, i64 %takes_part) alwaysinline #0 {\n", read_machine(114),
+            "  %field = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %takes_part)\n  ret ptr %field\n}\n"])
     elseif helper == HELPER_WRITE_FIELD
         return combine_texts(["define internal ptr @write_field(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types) alwaysinline #0 {\n", read_machine(115),
             "  %written = call ptr %f(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types)\n  ret ptr %written\n}\n"])

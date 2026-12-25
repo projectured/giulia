@@ -803,11 +803,10 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
 
 const OPEN_PROPERTY_CASES = ["read", "one type", "symbol", "abstract type", "union", "special method", "handed on", "no field", "no property", "own exception", "no property of a plain struct",
                              "nothing", "write", "new value", "wrong new value", "one type of values", "a method for each value", "no method wins", "type of the run",
-                             "no braces", "no braces of a field", "write no braces", "a type as the new value", "a name in braces", "made type", "uses"]
+                             "no braces", "no braces of a field", "write no braces", "a type as the new value", "a name in braces", "made type", "named tuple", "uses"]
 
 # Uses that end the run for a plain field too.
-const OPEN_PROPERTY_ENDS = ["write to a fixed struct" => "Label is no `mutable struct`, so its field size can not change",
-                            "named tuple" => "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part size"]
+const OPEN_PROPERTY_ENDS = ["write to a fixed struct" => "Label is no `mutable struct`, so its field size can not change"]
 
 @testset "a use of an own method where only the run knows the struct" begin
     calls = [["run_open" => name for name in OPEN_PROPERTY_CASES]; ["run_writes" => name for name in ("size", "depth", "rate")];

@@ -838,6 +838,78 @@ end
     end
 end
 
+# The same uses get a struct and a tuple with names. The fields `size` have three types, so the use has the type `Any`, also when one of the structs loses the name.
+const NAMED_VALUE_STORE_PROGRAM = """
+    struct Label
+        size::Int
+    end
+    struct Note
+        size::String
+    end
+    struct Mark
+        size::Symbol
+    end
+    function get_size(value)
+        return value.size
+    end
+    function read_part(value, name::Symbol)
+        return getproperty(value, name)
+    end
+    function test_label()
+        return get_size(Label(3)) === 3
+    end
+    function test_tuple()
+        return get_size((a = 1, size = 4)) === 4
+    end
+    function test_name()
+        return read_part((a = 1, size = 4), :size) === 4
+    end
+    function test_names()
+        return propertynames(Any[(a = 1, size = 4)][1]) === (:a, :size) && hasproperty(Any[(a = 1, size = 4)][1], :size)
+    end
+    """
+
+@testset "a use of a name takes a tuple with names in the store, in an instance and in an executable" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = NAMED_VALUE_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 4,")
+        # The part of a tuple has no number, so its name stays.
+        answer = ask("rename", "Label.size", "width")
+        @test find_broken_tests(answer) == ["test_label"] && contains(answer, "\"open_uses\"")
+        @test find_broken_tests(ask("rename", "Label.width", "size")) == []
+        # The first own method changes the code of each use, and not what a tuple gives.
+        @test find_broken_tests(ask("set"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return getfield(label, name) + 1\nend\n")) == ["test_label"]
+        @test find_broken_tests(ask("rename", "Label.size", "width")) == ["test_label"]
+        @test find_broken_tests(ask("delete", "getproperty(Label, Symbol)")) == ["test_label"]
+        @test contains(ask("test"), "\"passed\": 3")
+    end
+    mktempdir() do folder
+        with_new_server(folder) do send
+            @test first(send("set", "main"; input = NAMED_VALUE_STORE_PROGRAM)) == 0
+            ask_json(send, "start", "main", "a")
+            evaluate(codes...) = [get(answer, "value", get(answer, "reason", answer)) for code in codes for answer in [ask_json(send, "evaluate", "a", code)]]
+            reads = ("get_size(value)", "read_part(value, :a)", "propertynames(value)", "hasproperty(value, :b)", "get_size((b = 1,))")
+            shown = ["\"text\"", "1", "(:a, :size)", "false", "no part of the tuple has the name size, its names are b"]
+            @test evaluate("value = Any[(a = 1, size = \"text\")][1]", reads...) == ["(a = 1, size = \"text\")"; shown]
+            @test evaluate("pair = Any[(1, 2)][1]", "get_size(pair)") == ["(1, 2)", "a value of Tuple{Int64, Int64} has no field size"]
+            send("set", "main"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return getfield(label, name) + 1\nend\n")
+            @test ask_json(send, "update", "a")["code"] == 0 && evaluate(reads..., "get_size(pair)") == [shown; "a value of Tuple{Int64, Int64} has no field size"]
+            send("stop", "a")
+            @test first(send("set", "main"; input = """
+                function find_sizes(arguments::Vector{String})::Int
+                    total = 0
+                    for value in Any[Label(1), (a = 5, size = 10), (size = ncodeunits(arguments[1]),)]
+                        total = total + get_size(value)::Int + read_part(value, :size)::Int
+                    end
+                    return total
+                end
+                """)) == 0
+            path = joinpath(folder, "find-sizes")
+            @test first(send("build", "main", "find_sizes(Vector{String})", path)) == 0
+            @test run(ignorestatus(`$path abc`)).exitcode == 2 * (2 + 10 + 3)
+        end
+    end
+end
+
 @testset "a run finds the names of now" begin
     program = replace(FOUND_FIELD_RUN, "return value.size" => "return getfield(value, Symbol(\"size\"))")
     @test program != FOUND_FIELD_RUN
