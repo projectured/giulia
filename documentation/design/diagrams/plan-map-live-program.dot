@@ -17,10 +17,10 @@ digraph plan_map_live_program {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  L3 [label="Update 3 · the list\n(done on a branch)", group=L];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  L3 [label="Update 3 · the list\n(in work)", group=L];
   E4 [label="E4 · processes,\nsockets, files\n(in work)", group=E];
 
   // waits for the steps that its arrows come from
@@ -48,7 +48,7 @@ digraph plan_map_live_program {
   P6 [label="Port 6 · the switch"];
 
   // a step -> a step that needs it
-  E1 -> E2 -> E3 -> E4 -> E5 -> E6;
+  E1 -> E2 -> E3 -> E4 -> E6 -> E5;
   L1 -> L2 -> L3 -> L4 -> L5 -> L6 -> L7;
   V1 -> V2 -> V3 -> V4 -> V5 -> V6 -> S6;
   E6 -> V4;
