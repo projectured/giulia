@@ -52,6 +52,9 @@ const UNION_VALUES = """
     function get_maybe(::Type{T}) where {T}
         return Union{Nothing,T}
     end
+    function add_item(::Type{T}) where {T}
+        return Union{Item,T}
+    end
     function describe_maybe(::Type{T}) where {T}
         type = Union{Nothing,T}
         return string(type, typeof(type), type === Maybe, type <: Maybe, Int <: Union{Nothing,T}, pick(Union{Nothing,T}))
@@ -61,7 +64,7 @@ const UNION_VALUES = """
         if T <: D
             return string(name, " fits")
         end
-        return string(name, " needs ", D)
+        return string(name, " does not fit")
     end
     function check_field(value, type::Type{T}) where {T}
         return value isa T
@@ -102,15 +105,15 @@ const UNION_VALUES = """
     end
     """
 
-const UNION_NAMES = ["Union{Nothing,Int}", "Union{Int,Nothing}", "Maybe", "Union{Int,String}", "Union{String,Int}", "Union{Nothing,Item}", "Union{Label,Sheet,Nothing}", "Union{Box,Int}", "Union{Box{Int},Float64}",
-                     "Union{Nothing,Vector{Int}}", "Union{Symbol,DataType}", "Union{Int}", "Union{Label,Item}", "Union", "Int", "Label", "Nothing", "Box"]
+const UNION_NAMES = ["Union{Nothing,Int}", "Union{Int,Nothing}", "Maybe", "Union{Int,String}", "Union{String,Int}", "Union{Nothing,Item}", "Union{Label,Sheet,Nothing}", "Union{Box,Nothing}", "Union{Box{Int},String}",
+                     "Union{Nothing,Vector{Int}}", "Union{Symbol,DataType}", "Union{Int}", "Union", "Int", "Label", "Nothing", "Box"]
 
 @testset "a union is a value" begin
     questions = ["pick(#)", "name(#)", "typeof(#)", "string(#)", "ask(#)", "# isa DataType", "# isa UnionAll", "# isa Union", "# isa Type", "ismutable(#)", "isbits(#)", "Any[#, 1]", "Type[#, Int]",
                  "(#, 1)", "hash(#) == hash(hide(#))", "# === hide(#)", "test_value(1, #)", "test_value(nothing, #)", "test_value(Label(1), #)", "test_value([1], #)", "test_value(Box(1), #)",
                  "check_field(1, #)", "check_field(nothing, #)", "check_field(Label(1), #)", "get_itself(#)", "show_itself(#)", "get_maybe(#)", "typeof(get_maybe(#))", "describe_maybe(#)",
                  "fits_field(1, :size, #)", "fits_field(hide(nothing), :label, #)", "fits_field(hide(Label(1)), :label, #)"]
-    is_refused(question, value) = startswith(value, "hide") && (question == "get_itself(#)" || startswith(question, "fits_field")) && !(value in ["hide(Int)", "hide(Label)", "hide(Nothing)", "hide(Union{Int})", "hide(Union{Label,Item})", "hide(Union)"])
+    is_refused(question, value) = startswith(value, "hide") && (question == "get_itself(#)" || startswith(question, "fits_field")) && !(value in ["hide(Int)", "hide(Label)", "hide(Nothing)", "hide(Union{Int})", "hide(Union)"])
     calls = [replace(question, "#" => value) for question in questions for name in UNION_NAMES for value in (name, "hide($name)") if !is_refused(question, value)]
     append!(calls, ["$question($value)" for question in ("isabstracttype", "isconcretetype", "isstructtype", "ismutabletype", "isbitstype") for name in UNION_NAMES for value in (name, "hide($name)::Type")])
     append!(calls, ["catch_call(() -> take_data(hide($name)))" for name in UNION_NAMES])
@@ -128,6 +131,8 @@ end
                 "return supertype(Union{Int,String})" => "`supertype` takes no union, as in Julia",
                 "return supertype(Union)" => "`supertype` takes no Union, because the type above it in Julia is `Type`, which is no value in the language",
                 "return Union{Int,Box{<:Item}}" => "the type Union{Box{<:Item},Int} as a value" * Compiler.NOT_CHECKED_YET,
+                "return Union{Label,Item}" => "write Item in place of Union{Item,Label} as a value, because Label is below Item",
+                "return Union{Int,Integer}" => "write Integer in place of Union{Int,Integer} as a value, because Int is below Integer",
                 "return [Union{Int,String}, Int]" => "this array needs Union, Int gives DataType",
                 "return DataType[Union{Int,String}]" => "this array needs DataType, Union{Int,String} gives Union"]
     found = [body => [last(error) for error in find_errors(ask_about("$(UNION_VALUES)function run(text::String)\n$body\nend\n"))] for (body, _) in refusals]
@@ -140,6 +145,7 @@ end
     ends = ["nameof(hide(Maybe)::Type)" => "`nameof` takes no union, as in Julia",
             "supertype(hide(Maybe)::Type)" => "`supertype` takes no union, as in Julia",
             "supertype(hide(Union)::Type)" => "`supertype` takes no Union, because the type above it in Julia is `Type`, which is no value in the language",
+            "add_item(hide(Label))" => "the type Union{Item, Label}, where Julia leaves out a type that is below another one, is not in the language yet",
             "get_itself(hide(Maybe))" => "a type parameter that only the run knows stands for Union{Nothing, Int64}, which has the type `Union`, and its use as a value is not in the language yet"]
     text, runs = make_call_program(UNION_VALUES, ["string($(first(pair)))" for pair in ends])
     results = run_calls(compile_program(text), runs)

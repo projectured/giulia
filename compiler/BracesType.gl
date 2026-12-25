@@ -493,15 +493,22 @@ function describe_inner_union(program::Program, type::Int)::String
             end
         end
         return ""
-    elseif !is_union_type(names, type)
+    end
+    return describe_member_below(program, type, " in braces")
+end
+
+# Why a use of a union needs another text, or "": Julia leaves out a member that is below another one. `place` is the use, such as " as a value".
+function describe_member_below(program::Program, type::Int, place::String)::String
+    names = program.names
+    if !is_union_type(names, type)
         return ""
     end
     members = get_member_types(names, type)
     for member in members
         for other in members
             if member != other && is_subtype(program, member, other)
-                return combine_texts(["write ", get_text(names, make_union_type(names, remove_member(members, member))), " in place of ", get_text(names, type),
-                    " in braces, because ", get_text(names, member), " is below ", get_text(names, other)])
+                return combine_texts(["write ", get_text(names, make_union_type(names, remove_member(members, member))), " in place of ", get_text(names, type), place,
+                    ", because ", get_text(names, member), " is below ", get_text(names, other)])
             end
         end
     end

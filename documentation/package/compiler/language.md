@@ -1493,6 +1493,9 @@ end
 
 - **Each answer is the one of Julia,** for a type in the text and for a type that only the run knows. Only `list_argument_types` is no function of Julia. It gives the methods that the program wrote.
 - **A side of `<:` in the text can be a type that is no value,** as after `isa`: `type <: Box{<:Item}`.
+- **A union as a value has no member below another one,** because Julia leaves out such a member: `Union{Label,Item}` is `Item` there. The compiler refuses the longer text and gives the
+  short one. When a union with a type parameter gets such a member in the run, as `Union{Item,T}` with `Label` for `T`, the run ends, and no `catch` takes this end.
+- **A union can print its members in another order than Julia:** `Nothing` is the first one here, and the others have the order of their texts. `Union{Box{Int},Float64}` is `Union{Float64, Box{Int64}}` in Julia.
 - **In a method with type parameters,** `T` can also be the type of a function, and `T <: Number` has its answer in each exact code. The branch for the other types is no code there. In the general code, the run gives the answer.
 - **`nameof(T)` gives the name of now.** After a new name of `Label`, a test that asked for this name runs again, and no function compiles.
 - **`list_argument_types` finds the parts of a program that extend it.** A program can name its file formats in the methods of one function:
@@ -1688,7 +1691,7 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
   `invoke`. The compiler refuses to read them. The print of a `MethodError` shows only `args`: `MethodError((1, "a"))`. `showerror` writes
   [the text of Julia](#the-text-of-an-exception) for all exceptions.
 - **A program can make a `BoundsError`,** such as `BoundsError(items, (5,))`. It can not make an `InexactError`, whose method takes any number of values, or a `MethodError`.
-- **The print of a `TypeError` can name the types of a `Union` in another order than Julia,** and it keeps a type below another one of them. The order of Julia depends on the names and the
+- **The print of a `TypeError` can name the types of a `Union` in another order than Julia,** as each print of a union does, and it keeps a type below another one of them. The order of Julia depends on the names and the
   fields of the types, and a server shows a kept result with the names of now.
 - **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, the exponent of a float outside of -4096 to 24576, a use
   of the result of a called value that gave none, some uses of [a field of a value of an open type](#a-field-of-a-value-of-an-open-type) and of
@@ -1868,7 +1871,7 @@ reach the method.
 | ``T of Bag takes only a type below Item, and not Int`` | `Bag{Int}` for `struct Bag{T<:Item}` |
 | ``Slot{<:Item}{Int} gives types to a type that has a limit in its braces; write all types of Slot here`` | `Low{Int}` for `const Low = Slot{<:Item}` |
 | ``Numbers is a name for Vector{Int}, which a call can not have; write the type itself here`` | a call such as `Numbers(3)`, `Way(address)` and `Job(f)` for a name of a type of an array, a `Ptr`, a `Task`, a union or a tuple |
-| ``write Item in place of Union{Item,Label} in braces, because Label is below Item`` | a union in braces with a member below another one. Julia makes one type of `Vector{Union{Item,Label}}` and `Vector{Item}`. |
+| ``write Item in place of Union{Item,Label} in braces, because Label is below Item`` | a union in braces, or as a value, with a member below another one. Julia makes one type of `Vector{Union{Item,Label}}` and `Vector{Item}`. |
 | ``f(#1<:Int, #1) and f(Int, Int) accept the same calls, and Julia has one method for them; take one of them away`` | two methods with two slots that are one method in Julia |
 | ``Box{#1}(Any) takes the same values as the default constructor of Box; this method makes the value with `new` `` | a method of a struct with type parameters that would be a second default constructor |
 | ``Bag{Label}(Label) is the default constructor, so write the limits of Bag in the other method too: `where {T<:Item}` `` | a call that fits the default constructor and a method without its limits |

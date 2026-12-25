@@ -891,6 +891,14 @@ static int64_t find_refused_part(char **table, const MadeType *type) {
     return 0;
 }
 
+// Whether a new type is a union with a member below another one. Julia leaves out such a member, so the type here is another one.
+static bool has_member_below(char **table, const MadeType *type) {
+    for (int64_t index = 0; is_union(type) && index < type->above.count; index++)
+        for (int64_t other = 0; other < type->above.count; other++)
+            if (index != other && is_type_below(table, type->above.items[index].type, type->above.items[other].type, NULL)) return true;
+    return false;
+}
+
 // Takes away the new types, because the program can not have one of them.
 static void forget_new_types(char **table) {
     Machine *run = get_machine(table);
@@ -923,9 +931,15 @@ static void complete_new_types(char **table) {
         int64_t refused = SLOT_LIMIT + 1 + place;
         if (fits_limits(table, &made_types[place])) {
             refused = find_refused_part(table, &made_types[place]);
-            if (!refused) continue;
-            start = "a part with the type ";
-            end = " in the type of a tuple with names";
+            if (refused) {
+                start = "a part with the type ";
+                end = " in the type of a tuple with names";
+            } else if (has_member_below(table, &made_types[place])) {
+                refused = SLOT_LIMIT + 1 + place;
+                end = ", where Julia leaves out a type that is below another one,";
+            } else {
+                continue;
+            }
         }
         char reason[300];
         snprintf(reason, sizeof reason, "%s%.200s%s", start, run->names[refused]->bytes, end);

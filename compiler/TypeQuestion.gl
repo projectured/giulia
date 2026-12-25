@@ -69,7 +69,7 @@ function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
 end
 
 # Whether a type is no value of the language, so it can stand only in the text: a type with a limit or with too few types in its braces, `Type`, or a union with such a
-# member.
+# member or with a member below another one.
 function stands_only_in_text(program::Program, type::Int)
     names = program.names
     for member in get_member_types(names, type)
@@ -77,7 +77,7 @@ function stands_only_in_text(program::Program, type::Int)
             return true
         end
     end
-    return false
+    return describe_member_below(program, type, "") != ""
 end
 
 # Why the language has no answer to a question about a type where Julia has one, or "". The type is 0 when only the run knows it.
@@ -251,7 +251,8 @@ function find_type_answer(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_ISBITSTYPE
         return make_type_answer(is_bits_type(checker, type))
     elseif node.name == NAME_ISSTRUCTTYPE
-        return make_type_answer(!has_abstract_definition(program, type) && !is_real_type(type) && type != NAME_CHAR && !is_address_type(program.names, type))
+        return make_type_answer(!has_abstract_definition(program, type) && !is_union_type(program.names, type) && !is_real_type(type) && type != NAME_CHAR &&
+                                !is_address_type(program.names, type))
     end
     if leaves_part_open(program, type)
         return make_type_answer(get_definition_kind(program, type) == NODE_MUTABLE_STRUCT)

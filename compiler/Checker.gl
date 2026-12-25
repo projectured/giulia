@@ -2619,7 +2619,11 @@ function find_name_type!(checker::FunctionChecker, node::Node)
             return 0
         elseif stands_only_in_text(program, node.name) && !has_made_keywords(checker)
             # The `TypeError` of a keyword holds its declared type, which can be each type.
-            add_check_error!(checker, node, combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET]))
+            fault = describe_member_below(program, node.name, " as a value")
+            if fault == ""
+                fault = combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET])
+            end
+            add_check_error!(checker, node, fault)
             return 0
         elseif is_union_type(program.names, node.name) && names_unknown_type(program.names, node.name)
             # Only the run knows whether the union has more than one type: `Union{Nothing,T}` is `Nothing` when `T` is.
