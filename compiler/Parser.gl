@@ -23,7 +23,8 @@ const REST_FORM = "write a list in a tuple with a `,`, as in `(steps..., step)` 
 const LIST_RANK_FORM = "write the value before `...` in parentheses, as `(a == b)...`; without them, Julia puts the elements of `b` behind the operator"
 const OPERATOR_LIST_FORM = "the call of an operator with a list, such as `+(numbers...)`, is not in the language; write `reduce(+, numbers)`"
 const NAMED_TUPLE_FORM = "each part of a tuple with names has a name, as in `(width = 3, height = 4)`, or is a variable, as in `(; width, height)`"
-const NAMES_FROM_VALUE_FORM = "`...` and `=>` in a tuple with names are not in the language yet; write each part, as in `(width = 3, height = 4)`"
+const NAME_FROM_VALUE_FORM = "`=>` in a tuple with names is not in the language yet; write each part, as in `(width = 3, height = 4)`"
+const LIST_OF_NAMES_FORM = "write a list of names behind a `;`, as in `(; width = 3, options...)`"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
 const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"`, `\\\$`, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
 const LONG_TEXT_FORM = "a text in `\"\"\"…\"\"\"` holds no value: write `\\\$` for the sign, or write the text in `\"…\"`"
@@ -1184,8 +1185,10 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
     elseif takes_field_name(name) && length(values) >= 2 && values[2].kind == NODE_SYMBOL
         values[2].kind = NODE_FIELD_NAME
     end
-    if has_kind(arguments, NODE_SPLAT)
-        kind = NODE_LIST_CALL
+    for argument in arguments
+        if argument.kind == NODE_SPLAT || is_list_of_names(argument)
+            kind = NODE_LIST_CALL
+        end
     end
     return finish_node(parser, start, kind, name, values)
 end
@@ -1433,14 +1436,12 @@ function parse_arguments!(parser::Parser)::Vector{Node}
             start = get_token(parser)
         end
         argument = parse_expression!(parser, false)
-        if is_sign(get_token(parser), NAME_DOTS) && has_keywords
-            take_token!(parser)
-            argument = finish_other(parser, start, NOT_IN_LANGUAGE)
-        elseif is_sign(get_token(parser), NAME_DOTS)
+        if is_sign(get_token(parser), NAME_DOTS)
             argument = finish_part!(parser, start, argument)
         elseif is_keyword(get_token(parser), NAME_FOR)
             return finish_arguments!(parser, start, arguments, was_in_question, was_in_brackets)
-        elseif has_keywords
+        end
+        if has_keywords
             argument = make_keyword(parser, start, argument)
         end
         push!(arguments, argument)
@@ -1458,7 +1459,7 @@ function parse_arguments!(parser::Parser)::Vector{Node}
 end
 
 # An argument after the `;` of a call or of a definition. `size = 14` and `size` have the name `size`, and the reader gives `size` the value
-# `size` in a call. `size::Int` and `size::Int = 12` are a typed name, which only a definition takes.
+# `size` in a call. `size::Int` and `size::Int = 12` are a typed name, which only a definition takes. `options...` has the name 0 too.
 function make_keyword(parser::Parser, start::Token, argument::Node)::Node
     if argument.kind == NODE_ASSIGNMENT && argument.children[1].kind == NODE_NAME && argument.children[1].name != NAME_CONDITION
         return finish_node(parser, start, NODE_KEYWORD, argument.children[1].name, [argument.children[2]])
@@ -1468,7 +1469,7 @@ function make_keyword(parser::Parser, start::Token, argument::Node)::Node
         typed = argument.children[1]
         typed.children = [typed.children[1], argument.children[2]]
         return finish_node(parser, start, NODE_KEYWORD, 0, [typed])
-    elseif argument.kind == NODE_TYPED_NAME || argument.kind == NODE_OTHER
+    elseif argument.kind == NODE_TYPED_NAME || argument.kind == NODE_OTHER || argument.kind == NODE_SPLAT && argument.children[1].kind != NODE_ASSIGNMENT
         return finish_node(parser, start, NODE_KEYWORD, 0, [argument])
     end
     return finish_other(parser, start, NOT_IN_LANGUAGE)
@@ -1826,13 +1827,14 @@ function parse_parentheses!(parser::Parser)::Node
     return node
 end
 
-# The rest of `(; width, height = 4)`, from the `;` on.
+# The rest of `(; width, height = 4, options...)`, from the `;` on.
 function parse_named_parts!(parser::Parser, start::Token)::Node
     take_token!(parser)
     parts = Node[]
     has_next = !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS) && !is_sign(get_token(parser), NAME_SEMICOLON)
     while has_next
-        push!(parts, parse_expression!(parser, false))
+        part_start = get_token(parser)
+        push!(parts, finish_part!(parser, part_start, parse_expression!(parser, false)))
         has_next = is_sign(get_token(parser), NAME_COMMA)
         if has_next
             take_token!(parser)
@@ -1843,20 +1845,17 @@ function parse_named_parts!(parser::Parser, start::Token)::Node
     if is_sign(token, NAME_RIGHT_PARENTHESIS)
         take_token!(parser)
         return finish_named_tuple(parser, start, parts, true)
-    elseif is_sign(token, NAME_SEMICOLON) || is_sign(token, NAME_DOTS) || is_keyword(token, NAME_FOR)
-        message = NAMED_TUPLE_FORM
-        if is_sign(token, NAME_DOTS)
-            message = NAMES_FROM_VALUE_FORM
-        end
+    elseif is_sign(token, NAME_SEMICOLON) || is_keyword(token, NAME_FOR)
         skip_bracket!(parser)
-        return finish_other(parser, start, message)
+        return finish_other(parser, start, NAMED_TUPLE_FORM)
     end
     return fail!(parser, "`)` is missing")
 end
 
-# A tuple with names. Behind a `;`, a variable `width` is the part `width`, and a field `size.width` is too.
+# A tuple with names. Behind a `;`, a variable `width` is the part `width`, and a field `size.width` is too. A list is there only behind a `;`.
 function finish_named_tuple(parser::Parser, start::Token, parts::Vector{Node}, is_behind_sign::Bool)::Node
     named = Node[]
+    kind = NODE_NAMED_TUPLE
     for part in parts
         name = part.name
         values = [part]
@@ -1865,14 +1864,19 @@ function finish_named_tuple(parser::Parser, start::Token, parts::Vector{Node}, i
             values = [part.children[2]]
         elseif is_behind_sign && part.kind == NODE_NAME
             values = Node[]
-        elseif part.kind == NODE_SPLAT || is_behind_sign && part.kind == NODE_CALL && part.name == NAME_PAIR
-            return finish_other(parser, start, NAMES_FROM_VALUE_FORM)
+        elseif is_behind_sign && part.kind == NODE_SPLAT && part.children[1].kind != NODE_ASSIGNMENT
+            kind = NODE_SPLAT_NAMED_TUPLE
+            name = 0
+        elseif part.kind == NODE_SPLAT
+            return finish_other(parser, start, LIST_OF_NAMES_FORM)
+        elseif is_behind_sign && part.kind == NODE_CALL && part.name == NAME_PAIR
+            return finish_other(parser, start, NAME_FROM_VALUE_FORM)
         elseif !is_behind_sign || part.kind != NODE_FIELD
             return finish_other(parser, start, NAMED_TUPLE_FORM)
         end
         push!(named, Node(NODE_KEYWORD, name, values, part.first, part.last, part.line, 0, 0, 0))
     end
-    return finish_node(parser, start, NODE_NAMED_TUPLE, 0, named)
+    return finish_node(parser, start, kind, 0, named)
 end
 
 # Whether `@NamedTuple{` is here, with no space in it.

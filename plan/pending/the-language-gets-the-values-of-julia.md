@@ -1315,15 +1315,18 @@ Written on 2026-12-25, before the code. These points are proposals of the assist
 other ones it is a variable with a written tuple with names, such as `styles = (color = blue, size = 3)`.
 
 - **The keywords of a call are one tuple with names,** `(; size = 1, options..., color = 2)`, as Julia merges them: a name keeps its first place, and the last value with this name wins. So the step for this tuple comes first, and it gives the
-  form `(; options...)` too.
-- **With names that the compiler knows,** the type of this tuple is known, and the call is the call with these keywords: `draw(text; size = t.size, color = t.color)`. Each rule of a call with keywords holds without a change.
-- **With other names,** the run process makes the tuple. When it is empty, the call is `draw(text)`, which can select a method without keywords, as in Julia. Else the call has one keyword without a name for all of them, and selects its method by the
-  values before the `;` as each call with keywords does.
-- **The small code of the method for this one keyword** does for each keyword in the order of the definition what a small code does now: it takes the value from the tuple, or it computes the default value. Then it compares the number of the names that it found with the
-  number of the names in the tuple. When they differ, it throws the `MethodError`. So this code belongs to the method, and a new keyword compiles no caller.
-- **`function draw(text; color = 1, options...)`** has one body, and `options` has the type `NamedTuple` there. The slot of the body names it `options::Vararg{Any}`, so no call with a keyword of the name `options` has the same slot. The small code gives it the names that
-  the method does not have.
-- **A limit from the approved design:** in Julia, `options` is a `Base.Pairs`, and a loop over it gives `name => value`. Here it is a tuple with names. A loop over `options` in the body is refused with a message, so that it gives no other values than Julia.
+  form `(; options...)` too. In the tree after the reader, such a call has one keyword with the name `...`, and this tuple is its value. The printer opens it again.
+- **The call goes to the slot of a call with a list,** `spread draw(Tuple{String}; ...::NamedTuple)` from part 5. So no new kind of slot is necessary, and a list of values and a list of keywords can stand in one call.
+- **With names that the compiler knows,** the type of this tuple is known, and the tree of the slot has the call with these keywords: `draw(t[1]; size = k.size, color = k.color)`. Each rule of a call with keywords holds without a change.
+- **With other names,** the run process makes the tuple (entry 182, `collect_names`). The tree of the slot has the call `draw(t[1]; ... = k)`, whose slot is `draw(String; ...::NamedTuple)`. It selects its method by the values before the `;` as each call with
+  keywords does. When the tuple is empty, Julia calls `draw(text)`, which can select a method without keywords. So the tree tests the length first, but only when such a method can fit. Without this rule, a method with a keyword that has no
+  default value would be an error of the call for the empty tuple.
+- **The small code of the method for the keyword `...`** makes the tuple `known = (; color = mark, size = mark, k...)`, where `mark` is a new object. Because a name keeps its first place, each keyword of the method has a known place there, and the other names stand behind them. For each
+  keyword in the order of the definition, the code takes the value and tests its type, or it computes the default value when the mark is still there. Then a longer tuple has a name that the method does not have, and the code throws the `MethodError`. So this code
+  belongs to the method, and a new keyword compiles no caller. A method without keywords throws the `MethodError` for each list.
+- **`function draw(text; color = 1, options...)`** has one body, `draw(String; color::Any, ...::NamedTuple)`, and `options` has the type `NamedTuple` there. The small code gives it the names that the method does not have.
+- **`options` in the body is stricter than the approved design.** In Julia, `options` is a `Base.Pairs`, and a loop over it gives `name => value`. The design accepted that it is a tuple with names here. Then `options[1]`, `string(options)` and a loop would give another result
+  than Julia without a message. So the reader allows only `options...` behind a `;` and `length(options)`, and each other use is an error. The editor has few other uses: `keys`, `haskey` and `get` in about ten methods.
 
 The steps of part 6:
 

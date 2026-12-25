@@ -1,0 +1,118 @@
+# Compares calls with keywords from a value, as `f(1; a = 2, options...)`, with stock Julia. The functions have random keywords, and some of them take each other keyword. The names in a
+# list are known to the compiler, or only the run knows them. A method gives its number and all its values.
+
+using Random
+
+load_helpers("LanguageRun", "LanguageText")
+
+const KEYWORD_LIST_DEFINITIONS = TEXT_FUNCTIONS * """
+    function hide(value)::Any
+        return value
+    end
+    function hide_names(names::NamedTuple)::NamedTuple
+        return names
+    end
+    function name_error(exception)
+        if exception isa MethodError
+            return "stopped: MethodError"
+        elseif exception isa UndefKeywordError
+            return string("stopped: UndefKeywordError ", exception.var)
+        elseif exception isa TypeError
+            return string("stopped: TypeError ", exception.context, " ", exception.got)
+        end
+        return string("stopped: ", typeof(exception))
+    end
+    """
+const KEYWORD_NAMES = ["a", "b", "c", "d", "e"]
+const KEYWORD_VALUES = ["1" => "Int", "2" => "Int", "\"x\"" => "String", "nothing" => "Nothing", "2.5" => "Float64", "(1, 2)" => "Tuple"]
+const KEYWORD_TYPES = ["Any" => first.(KEYWORD_VALUES), "Any" => first.(KEYWORD_VALUES), "Int" => ["1", "2"], "String" => ["\"x\""], "Union{Int,Nothing}" => ["1", "nothing"], "Real" => ["1", "2.5"]]
+const POSITION_TYPES = ["Any", "Any", "Int", "String", "Real"]
+
+"One keyword of a method: with a type or without one, and with a default value, with the value of a keyword before it, or without a default value."
+function make_keyword(random, name, others)
+    type, values = rand(random, KEYWORD_TYPES)
+    typed = type == "Any" && rand(random, Bool) ? name : "$name::$type"
+    choice = rand(random)
+    choice < 0.15 && return typed
+    type == "Any" && choice < 0.4 && !isempty(others) && return "$typed = $(rand(random, others))"
+    return "$typed = $(rand(random, values))"
+end
+
+"Up to `count` methods of a function with other types before the `;`. Some of them have no keyword."
+function make_keyword_methods(random, name, count)
+    methods, seen = String[], Set{Vector{String}}()
+    for _ in 1:count
+        types = rand(random, POSITION_TYPES, rand(random, 0:2))
+        repeats = rand(random) < 0.2
+        key = repeats ? [types; "..."] : types
+        # Two methods where none wins for some values are an error of another kind, which `list-arguments` compares.
+        any(other -> length(filter(!=("..."), other)) == length(types) || "..." in key || "..." in other, seen) && continue
+        push!(seen, key)
+        names = rand(random) < 0.25 ? String[] : sort!(shuffle(random, KEYWORD_NAMES)[1:rand(random, 0:3)])
+        keywords = [make_keyword(random, name, names[1:(place-1)]) for (place, name) in enumerate(names)]
+        takes_others = rand(random) < 0.4
+        takes_others && push!(keywords, "options...")
+        arguments = ["x$place::$type" for (place, type) in enumerate(types)]
+        values = [["x$place" for place in eachindex(types)]; names]
+        repeats && (push!(arguments, "rest..."); push!(values, "rest"))
+        takes_others && push!(values, "(; options...)", "length(options)")
+        push!(methods, "function $name($(join(arguments, ", "))$(isempty(keywords) ? "" : "; " * join(keywords, ", ")))\n return string($(join([string(length(methods) + 1); values], ", \" \", ")))\nend\n")
+    end
+    return methods
+end
+
+"Some parts of a tuple with names or keywords of a call, each name one time."
+write_named(random, names) = ["$name = $(rand(random) < 0.2 ? "hide($value)" : value)" for name in names for value in (first(rand(random, KEYWORD_VALUES)),)]
+
+"A list with keywords: a written tuple with names, one whose names only the run knows, or one with a list in it."
+function make_name_list(random)
+    parts = write_named(random, shuffle(random, KEYWORD_NAMES)[1:rand(random, 0:2)])
+    tuple = isempty(parts) ? "(;)" : "(; $(join(parts, ", ")))"
+    choice = rand(random)
+    choice < 0.35 && return "$tuple..."
+    choice < 0.85 && return "hide_names($tuple)..."
+    return "(; $(rand(random, KEYWORD_NAMES)) = 1, $(rand(random, Bool) ? tuple : "hide_names($tuple)")...)..."
+end
+
+function make_keyword_call(random, name)
+    values = [rand(random) < 0.3 ? "hide($value)" : value for value in first.(rand(random, KEYWORD_VALUES[1:3], rand(random, 0:2)))]
+    rand(random) < 0.2 && (values = rand(random, Bool) ? ["($(join(values, ", "))$(length(values) == 1 ? "," : ""))..."] : ["Any[$(join(values, ", "))]..."])
+    written = write_named(random, shuffle(random, KEYWORD_NAMES)[1:rand(random, 0:2)])
+    keywords = shuffle(random, [written; [make_name_list(random) for _ in 1:rand(random, 1:2)]])
+    return "$name($(join(values, ", ")); $(join(keywords, ", ")))"
+end
+
+"""
+The calls of `count` random functions whose result or exception is another one than in stock Julia. A call that always throws is an error of the checker when it knows the names.
+"""
+function compare_keyword_lists(random, count)
+    functions = Dict("f$index" => make_keyword_methods(random, "f$index", rand(random, 1:4)) for index in 1:count)
+    calls = unique(make_keyword_call(random, "f$index") for index in 1:count for _ in 1:10)
+    get_function(index) = functions[match(r"^f\d+", calls[index]).match]
+    write_run(index) = "function run_$index(text::String)::String\n try\n  return string($(calls[index]))\n catch exception\n  return name_error(exception)\n end\nend\n"
+    write_program(indexes) = KEYWORD_LIST_DEFINITIONS * join(join(functions["f$index"]) for index in 1:count) * join(write_run(index) for index in indexes)
+    refused = Dict{Int,String}()
+    differences = String[]
+    for (slot, _, message) in find_errors(ask_about(write_program(eachindex(calls))))
+        found = match(r"^run_(\d+)\(", slot)
+        found === nothing ? push!(differences, "$slot: $message") : (refused[parse(Int, found[1])] = message)
+    end
+    expected = define_in_julia(write_program(eachindex(calls)))
+    show_difference(index, found) = push!(differences, "$(join(get_function(index)))$(calls[index]): Julia gives $(run_in_julia(expected, "run_$index", "")[2]), and Giulia $found")
+    stopped = 0
+    for (index, message) in refused
+        is_expected = contains(message, r"there is no |has no keyword|needs the keyword|the keyword \w+ of .* needs") && startswith(run_in_julia(expected, "run_$index", "")[2], "stopped: ")
+        is_expected ? (stopped += 1) : show_difference(index, message)
+    end
+    kept = filter(index -> !haskey(refused, index), eachindex(calls))
+    isempty(differences) || return (; report_keyword_differences(differences)..., compared = 0)
+    for ((name, _), _, result) in find_differences(write_program(kept), ["run_$index" => "" for index in kept])
+        show_difference(parse(Int, chopprefix(name, "run_")), result.text)
+    end
+    return (; report_keyword_differences(differences)..., compared = length(kept), stopped)
+end
+
+function report_keyword_differences(differences)
+    foreach(println, differences)
+    return (; different = length(differences))
+end

@@ -934,6 +934,72 @@ static char *collect_tuple(char **table, int64_t type, int64_t count, char *cons
     return (char *)tuple;
 }
 
+// A part of a tuple with names. The name stands in the symbol with all names of a tuple or in one of its own.
+typedef struct {
+    const char *name;
+    int64_t size, type;
+    const char *value;                  // as `make_typed_tuple` takes it
+} NamedPart;
+
+// A name keeps its first place, and the last value with it wins.
+static int64_t put_named_part(NamedPart *parts, int64_t count, NamedPart part) {
+    int64_t place = 0;
+    while (place < count && (parts[place].size != part.size || memcmp(parts[place].name, part.name, part.size) != 0)) place++;
+    parts[place] = part;
+    return place == count ? count + 1 : count;
+}
+
+static char *collect_names(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const Text *const *names, const int64_t *types) {
+    int64_t limit = 0, part_count = 0;
+    for (int64_t source = 0; source < count; source++) {
+        if (are_lists[source]) {
+            Operand list = read_operand(table, values[source]);
+            if (!is_open_tuple_kind(list.kind) || !is_named_tuple(table, values[source])) {
+                char name[TYPE_NAME_ROOM];
+                write_type_name(table, name, &list);
+                snprintf(fault_text, sizeof fault_text, "`...` behind a `;` takes the parts of a tuple with names, and this value has the type %s", name);
+                stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+            }
+        }
+        limit += are_lists[source] ? ((const Tuple *)values[source])->count : 1;
+    }
+    NamedPart parts[limit + 1];
+    for (int64_t source = 0; source < count; source++) {
+        if (!are_lists[source]) {
+            part_count = put_named_part(parts, part_count, (NamedPart){names[source]->bytes, names[source]->count, get_type(values[source]), values[source]});
+            continue;
+        }
+        TuplePart part = {.tuple = (const Tuple *)values[source]};
+        if (!find_next_part(table, &part)) continue;
+        const char *name = (*(const Text *const *)part.value)->bytes;
+        for (int64_t place = 1; find_next_part(table, &part); place++) {
+            int64_t size = (int64_t)strcspn(name, ",");
+            const char *value = part.is_address ? *(const char *const *)part.value : part.value;
+            if (place >= are_lists[source]) part_count = put_named_part(parts, part_count, (NamedPart){name, size, part.type, value});
+            name += size + 1;
+        }
+    }
+    if (!part_count) return make_tuple(table, type, 0, NULL);
+    // The addresses of the values stand on the stack, so a search for free memory does not move them.
+    int64_t part_types[part_count + 1], name_bytes = 0;
+    char *part_values[part_count + 1];
+    for (int64_t index = 0; index < part_count; index++) name_bytes += parts[index].size + 1;
+    int64_t joined[(sizeof(Text) + name_bytes) / 8 + 1];
+    Text *text = (Text *)joined;
+    text->count = 0;
+    for (int64_t index = 0; index < part_count; index++) {
+        if (index) text->bytes[text->count++] = ',';
+        memcpy(text->bytes + text->count, parts[index].name, parts[index].size);
+        text->count += parts[index].size;
+        part_types[index + 1] = parts[index].type;
+        part_values[index + 1] = (char *)parts[index].value;
+    }
+    const Text *symbol = find_symbol(table, text);
+    part_types[0] = types[TYPE_SYMBOL];
+    part_values[0] = (char *)&symbol;
+    return make_typed_tuple(table, type, part_count + 1, part_types, part_values);
+}
+
 // An index that is no whole number throws the `ArgumentError` of Julia, and an array of indexes ends the run.
 _Noreturn static RARE void refuse_index(char **table, int64_t operation, const Operand *array, const Operand *index) {
     if (index->kind == VALUE_ARRAY) stop_operation(table, operation, array, index);

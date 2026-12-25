@@ -871,8 +871,10 @@ const DEFAULT_FORM = "write the arguments with a default value after the others"
 
 const REPEATED_ARGUMENT_FORM = "an argument with `...` takes each other value of a call, so write it as the last one, before the `;` of the keywords"
 
+const LAST_KEYWORD_FORM = "a keyword with `...` takes each other keyword of a call, so write it as the last one"
+
 # A name without a type is one with the type `Any`. An argument can be without a name. An argument of a function can have a default value, and
-# the arguments after the `;` are keywords. The type of the argument `cells::Cell...` is `Vararg{Cell}`.
+# the arguments after the `;` are keywords. The type of the argument `cells::Cell...` is `Vararg{Cell}`, and that of the keyword `options...` is `NamedTuple`.
 function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
     has_default = false
     for index in 1:length(nodes)
@@ -883,6 +885,16 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
             is_last = index == length(nodes) || nodes[index + 1].kind == NODE_KEYWORD
             if !is_last
                 add_code_error!(reading, node, REPEATED_ARGUMENT_FORM)
+            end
+        elseif role == "argument" && is_list_of_names(node)
+            if index != length(nodes)
+                add_code_error!(reading, node, LAST_KEYWORD_FORM)
+            end
+            variable = node.children[1].children[1]
+            if variable.kind == NODE_NAME
+                typed = make_any_name(variable)
+                typed.children[1].name = NAME_NAMED_TUPLE
+                node = Node(NODE_KEYWORD, NAME_DOTS, [typed], node.first, node.last, node.line, 0, 0, 0)
             end
         elseif role == "argument"
             node = read_argument(node)
@@ -1173,6 +1185,29 @@ function check_function_definition!(reading::Reading, node::Node)
     end
     if check_statements_from!(reader, block, first, assigned) && reader.gives_value
         add_error!(reading, node.line, combine_texts(["a path through ", get_text(reading.names, node.name), " ends without `return`"]))
+    end
+    if length(arguments) > 0 && arguments[length(arguments)].kind == NODE_KEYWORD && arguments[length(arguments)].name == NAME_DOTS
+        check_other_keywords!(reading, block, get_argument(arguments[length(arguments)]).name)
+    end
+end
+
+# Check the uses of `options` in the body of `draw(text; options...)`. Julia has a `Base.Pairs` there, and the language has a tuple with names. Both give the same keywords to a call and
+# have the same length, but a loop and a field differ.
+function check_other_keywords!(reading::Reading, node::Node, name::Int)
+    if node.kind == NODE_NAME && node.name == name
+        text = get_text(reading.names, name)
+        add_code_error!(reading, node, combine_texts(["a method can only give its other keywords to a call, as `", text, "...` behind a `;`, and count them with `length(", text, ")`"]))
+        return
+    end
+    value = node
+    if is_list_of_names(node)
+        value = node.children[1]
+    end
+    if (value.kind == NODE_SPLAT && node.kind == NODE_KEYWORD || node.kind == NODE_CALL && node.name == NAME_LENGTH && length(node.children) == 1) && value.children[1].kind == NODE_NAME
+        return
+    end
+    for child in node.children
+        check_other_keywords!(reading, child, name)
     end
 end
 
@@ -1744,7 +1779,7 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         check_name!(reader.reading, node.name, node.line)
     elseif node.kind == NODE_FIELD_NAME
         check_name!(reader.reading, node.name, node.line)
-    elseif node.kind == NODE_NAMED_TUPLE
+    elseif node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE
         read_part_names!(reader.reading, node)
         for part in node.children
             check_expression!(reader, part.children[1], assigned)
@@ -1810,17 +1845,24 @@ end
 # come after the other values, and only a method of the program, a `schedule` and a `notify` take them.
 function read_call_keywords!(reading::Reading, node::Node)
     has_keyword = false
+    has_list = false
+    error_count = length(reading.error_lines)
+    node.children = open_keywords(node.children)
     for index in 1:length(node.children)
         child = node.children[index]
         if child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_NAME && child.children[1].name != NAME_CONDITION
             child = Node(NODE_KEYWORD, child.children[1].name, [child.children[2]], child.first, child.last, child.line, 0, 0, 0)
+        elseif is_list_of_names(child)
+            has_list = true
         elseif child.kind == NODE_KEYWORD && child.name != 0 && length(child.children) == 0
             child.children = [Node(NODE_NAME, child.name, Node[], child.first, child.last, child.line, 0, 0, 0)]
         end
         node.children[index] = child
         if child.kind == NODE_KEYWORD
-            if child.name == 0 || is_method_operator(child.name)
+            if child.name == 0 && !is_list_of_names(child) || is_method_operator(child.name)
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
+            elseif is_list_of_names(child) && is_language_name(node.name)
+                add_code_error!(reading, child, combine_texts(["the call of `", get_text(reading.names, node.name), "` with keywords from a value is not in the language yet; write each keyword"]))
             elseif is_language_name(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && (!takes_methods(node.name) || node.name >= FIRST_SIGN || is_shown_name(node.name)) || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
@@ -1834,6 +1876,32 @@ function read_call_keywords!(reading::Reading, node::Node)
             add_code_error!(reading, child, "write the keywords of a call after its other values")
         end
     end
+    if has_list && length(reading.error_lines) == error_count
+        join_keywords!(node)
+    end
+end
+
+# Whether a keyword is a list with names, as `options...` in `draw(text; options...)`.
+function is_list_of_names(node::Node)
+    return node.kind == NODE_KEYWORD && node.name == 0 && node.children[1].kind == NODE_SPLAT
+end
+
+# Put the keywords of a call into one tuple with names, `(; width = 3, options...)`, which is the value of the keyword `...`. No text can give a keyword this name.
+function join_keywords!(node::Node)
+    values = Node[]
+    keywords = Node[]
+    for child in node.children
+        if child.kind == NODE_KEYWORD
+            push!(keywords, child)
+        else
+            push!(values, child)
+        end
+    end
+    start = keywords[1]
+    last = keywords[length(keywords)].last
+    tuple = Node(NODE_SPLAT_NAMED_TUPLE, 0, keywords, start.first, last, start.line, 0, 0, 0)
+    push!(values, Node(NODE_KEYWORD, NAME_DOTS, [tuple], start.first, last, start.line, 0, 0, 0))
+    node.children = values
 end
 
 # The parser knows no variables. So a call of a variable gets its own kind of node here, with the variable as its first value.
@@ -1981,10 +2049,10 @@ function list_given_values(node::Node)
     return join_nodes(node.children[1].children, copy_nodes(node.children, 2, length(node.children)))
 end
 
-# Whether a value of a node is the elements of a list, `row...`.
+# Whether a value of a node is the elements of a list, `row...`, or a keyword is a list with names.
 function has_list(node::Node)
     for child in node.children
-        if child.kind == NODE_SPLAT
+        if child.kind == NODE_SPLAT || is_list_of_names(child)
             return true
         end
     end

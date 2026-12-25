@@ -299,7 +299,7 @@ const NAMED_TUPLE_PROGRAM = """
     end
     """
 
-# Each form of an argument that takes each other value of a call, and of a call and an array with the elements of a list.
+# Each form of an argument and of a keyword that takes each other value of a call, and of a call, an array and a tuple with names with the elements of a list.
 const LIST_CALL_PROGRAM = """
     struct Row
         cells::Vector{Int}
@@ -348,6 +348,19 @@ const LIST_CALL_PROGRAM = """
         callback(pair..., collect_cells(items...)...)
         return row(pair...) + count_cells(title, items, items..., (1, pair...)...) +
                collect_cells(x -> x, items...)
+    end
+
+    function draw_cells(title::String, cells...; limit::Int = 3, options...)
+        return count_cells(title, Int[], cells...; limit, options...)
+    end
+
+    function draw_all(title::String, items::Vector{Int}, options::NamedTuple; others...)
+        style = (; limit = 3, options..., (name = title,)...)
+        draw_cells(title; options...)
+        draw_cells(title, items...; name = title, style..., limit = 5)
+        pick = value -> draw_cells(value; (; others...)...)
+        return draw_cells(title; limit = items[1], (; options..., others...)...) + draw_cells(title, 1, 2; others...,
+                          limit = 4)
     end
     """
 

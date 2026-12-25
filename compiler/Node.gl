@@ -45,7 +45,8 @@ const NODE_FLOAT = 34                        # `name` is the number of its writt
 const NODE_CHARACTER = 35                    # `name` is the 32 bits of the character, as `Char` of Julia has them
 const NODE_SYMBOL = 36                       # `name` is the name after the `:`, such as `size` of `:size`
 const NODE_KEYWORD = 37                      # a keyword: in a call, `name` is its name and the child its value; in a definition, `name` is 0
-                                             # and the child is a typed name, with its default value as a second child or without one
+                                             # and the child is a typed name, with its default value as a second child or without one. For `options...` in a
+                                             # definition, `name` is `...`, and the type is `NamedTuple`
 const NODE_DECLARES = 38                     # a fact that a method declares, after its conditions; `name` is the fact, and each child is a
                                              # value of the fact: first each value without a name, then each keyword with a value
 const NODE_TRY = 39                          # its block, its `catch` block and its `finally` block; a part that is not written is a `NODE_NONE`;
@@ -80,6 +81,9 @@ const NODE_LIST_CALL = 62                    # a call with the elements of a lis
 
 const NODE_LIST_ARRAY = 63                   # only in the checker: an array with the elements of a list, such as `Item[first, rest...]` or `[first, rest...]`. The children are
                                              # those of a `NODE_SPLAT_TUPLE`, and `name` is the written type of the elements, or 0
+
+const NODE_SPLAT_NAMED_TUPLE = 65            # a tuple with names from lists, such as `(; width = 3, options...)`: each child is a `NODE_KEYWORD`, and a list is one with the name 0 and
+                                             # a `NODE_SPLAT`. It is also the value of the one keyword `...` that a call such as `draw(text; width = 3, options...)` has
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an

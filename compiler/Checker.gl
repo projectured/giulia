@@ -2497,6 +2497,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = find_tuple_type!(checker, node)
     elseif node.kind == NODE_SPLAT_TUPLE
         type = find_splat_tuple_type!(checker, node)
+    elseif node.kind == NODE_SPLAT_NAMED_TUPLE
+        type = find_splat_named_tuple_type!(checker, node)
     elseif node.kind == NODE_ARRAY || node.kind == NODE_LIST_ARRAY
         type = find_array_type!(checker, node)
     elseif node.kind == NODE_EMPTY_ARRAY

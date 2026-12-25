@@ -176,7 +176,9 @@
 #   180    refuse_call(table, kind, first, count, called)   gives the function that the code calls with the values, and that throws the `MethodError`
 # An array such as `Item[first, rest...]` uses this one:
 #   181    collect_list(table, type, empty, count, values, are_lists, types)   gives an array with the parts that `collect_tuple` gives a tuple, as `Item[first, rest...]`
-# The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 182 to 189 are empty.
+# A tuple with names such as `(; width = 3, options...)` uses this one:
+#   182    collect_names(table, type, count, values, are_lists, names, types)   gives an open tuple with names from the values with the symbols `names` and from lists
+# The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 183 to 189 are empty.
 #   190    ask_type(table, question, asked, other)       gives the answer of a `TYPE_QUESTION_` of `TypeQuestion.gl`
 #   191    list_types(table, slot, asked, type, element) gives the array of `subtypes(T)` or `list_argument_types(f, place)` from the list in a slot
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
@@ -293,6 +295,7 @@ const COLLECT_TUPLE_PLACE = 179
 # called value, the address of the text of the reason, or the number of the slot of the block of a call that no method fits.
 const REFUSE_CALL_PLACE = 180
 const COLLECT_LIST_PLACE = 181
+const COLLECT_NAMES_PLACE = 182
 const REFUSED_VALUE = 1
 const REFUSED_TEXT = 2
 const REFUSED_SELECTION = 3
@@ -420,7 +423,8 @@ const HELPER_COMPUTE_OPEN_HASH = 125         # the numbers 123 and 124 and from 
 const HELPER_COLLECT_TUPLE = 131             # a tuple with the elements of a list, such as `(steps..., step)`
 const HELPER_REFUSE_CALL = 132                # the function that throws the `MethodError` of a call and gets its values
 const HELPER_COLLECT_LIST = 133              # an array with the elements of a list, such as `Item[first, rest...]`
-const HELPER_ASK_TYPE = 140                  # the answer to a question about a type; the numbers from 134 to 139 are empty
+const HELPER_COLLECT_NAMES = 134             # a tuple with names from lists, such as `(; width = 3, options...)`
+const HELPER_ASK_TYPE = 140                  # the answer to a question about a type; the numbers from 135 to 139 are empty
 const HELPER_LIST_TYPES = 141
 const HELPER_COUNT = 141
 # The words of the machine for them: the first function, and the types that the last selection found for the type parameters of a method.
@@ -446,7 +450,7 @@ function get_helper_name(helper::Int)
              "@list_field_names", "@draw_number", "@fill_array", "@seed_numbers", "@call_system",
              "@append_text", "@read_part", "@describe_value", "@get_part_type", "", "", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
              "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
-             "@collect_list", "", "", "", "", "", "", "@ask_type", "@list_types"]
+             "@collect_list", "@collect_names", "", "", "", "", "", "@ask_type", "@list_types"]
     return names[helper]
 end
 
@@ -742,6 +746,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_COLLECT_LIST
         return combine_texts(["define internal ptr @collect_list(ptr %table, i64 %type, i64 %empty, i64 %count, ptr %values, ptr %marks, ptr %types) alwaysinline #0 {\n",
             read_machine(COLLECT_LIST_PLACE), "  %array = call ptr %f(ptr %table, i64 %type, i64 %empty, i64 %count, ptr %values, ptr %marks, ptr %types)\n  ret ptr %array\n}\n"])
+    elseif helper == HELPER_COLLECT_NAMES
+        return combine_texts(["define internal ptr @collect_names(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks, ptr %names, ptr %types) alwaysinline #0 {\n",
+            read_machine(COLLECT_NAMES_PLACE), "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks, ptr %names, ptr %types)\n  ret ptr %tuple\n}\n"])
     elseif helper == HELPER_REFUSE_CALL
         return combine_texts(["define internal ptr @refuse_call(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called) alwaysinline #0 {\n",
             read_machine(REFUSE_CALL_PLACE), "  %refused = call ptr %f(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called)\n  ret ptr %refused\n}\n"])

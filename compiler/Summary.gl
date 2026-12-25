@@ -2036,7 +2036,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TYPED_ARRAY || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE
         return add_part_steps!(facts, checker, node)
     elseif kind == NODE_SPLAT_TUPLE
-        return add_splat_tuple_steps!(facts, checker, node)
+        return add_splat_tuple_steps!(facts, checker, node, node.children)
+    elseif kind == NODE_SPLAT_NAMED_TUPLE
+        return add_splat_tuple_steps!(facts, checker, node, list_named_sources(node))
     elseif kind == NODE_LIST_ARRAY
         return add_list_array_steps!(facts, checker, node)
     elseif kind == NODE_C_CALL
@@ -2130,14 +2132,15 @@ function add_run_value_steps!(facts::LocalFacts, checker::FunctionChecker, node:
     return value
 end
 
-# A tuple such as `(steps..., step)` holds the values that its lists hold. When only the run knows the count of its parts, the run process reads the lists.
-function add_splat_tuple_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
-    is_open = node.type != 0 && is_open_tuple_type(checker.program.names, node.type)
-    values = add_list_values!(facts, checker, node, is_open)
+# A tuple such as `(steps..., step)` or `(; width = 3, options...)` holds the values that its lists hold. When only the run knows the count of its parts, the run process reads the lists. The
+# parts are the values and the lists.
+function add_splat_tuple_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, parts::Vector{Node})::Int
+    is_open = node.type == NAME_NAMED_TUPLE || node.type != 0 && is_open_tuple_type(checker.program.names, node.type)
+    values = add_list_values!(facts, checker, node, parts, is_open)
     if is_open
         add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
         add_make!(facts, checker, node.type, node)
-        add_list_throws!(facts, checker, node)
+        add_list_throws!(facts, checker, node, parts)
     end
     if node.type == 0 || !can_hold_object(checker.program, node.type)
         return 0
@@ -2149,10 +2152,10 @@ end
 
 # The same for an array such as `Item[first, rest...]`, whose elements the run process changes into their type.
 function add_list_array_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
-    values = add_list_values!(facts, checker, node, true)
+    values = add_list_values!(facts, checker, node, node.children, true)
     add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
     add_make!(facts, checker, node.type, node)
-    add_list_throws!(facts, checker, node)
+    add_list_throws!(facts, checker, node, node.children)
     add_run_change!(facts, checker, node)
     if node.type == 0 || !can_hold_object(checker.program, node.type)
         return 0
@@ -2171,8 +2174,8 @@ function add_holds!(facts::LocalFacts, holder::Int, values::Vector{Int}, node::N
 end
 
 # The read of a list whose element has no value throws.
-function add_list_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
-    for part in node.children
+function add_list_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node, parts::Vector{Node})
+    for part in parts
         if gives_elements(part)
             add_undefined_throws!(facts, checker, part.children[1].type, node)
         end
@@ -2180,9 +2183,9 @@ function add_list_throws!(facts::LocalFacts, checker::FunctionChecker, node::Nod
 end
 
 # The objects that the parts of a tuple or of an array with lists can hold, with 0 for a part without one. `is_open` says that the run process reads the lists.
-function add_list_values!(facts::LocalFacts, checker::FunctionChecker, node::Node, is_open::Bool)
+function add_list_values!(facts::LocalFacts, checker::FunctionChecker, node::Node, parts::Vector{Node}, is_open::Bool)
     values = Int[]
-    for part in node.children
+    for part in parts
         value = add_value_steps!(facts, checker, get_argument(part))
         if gives_elements(part) && get_argument(part).type == NAME_STRING
             value = 0                        # a character holds nothing of its text

@@ -496,6 +496,10 @@ function make_default_tree(program::Program, slot::Int)
         push!(arguments, make_node(NODE_TYPED_NAME, name, [make_node(NODE_NAME, types[index], Node[])]))
         push!(values, make_node(NODE_KEYWORD, given[index], [make_node(NODE_NAME, name, Node[])]))
     end
+    if has_number(given, NAME_DOTS) && !has_keywords(tree)
+        # A method without keywords takes none of a list, also when the call with all values selects another method.
+        return make_function_tree(tree.name, arguments, [make_unknown_keyword_throw(names, get_inner_slot(names, slot), copy_nodes(values, 1, count))])
+    end
     if is_value_method(tree)
         return make_made_function(tree, arguments, statements, make_node(NODE_VALUE_CALL, 0, values))
     end

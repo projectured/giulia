@@ -61,6 +61,15 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     definitions = ["function f$(replace(head, "@" => name))\n return 1\nend" for head in heads for name in names]
     @test compare_readers(definitions).different == 0
     @test compare_readers(definitions).accepted > 20
+    # Behind a `;`, it stands behind a list with keywords, and behind the last keyword of a definition.
+    lists = ["f(; @)", "f(a; @)", "f(; @, b...)", "f(; b = 1, @)", "f(; @, b = 1)", "f(a...; @)", "(; @)", "(; @,)", "(; b = 1, @)", "(; @, x.b)", "f(b = 1; @)", "f(; @) do y\n y\nend", "[(; @)]", "f(; (; @)...)",
+             "f(; b = 2, @, b = 1)", "(; b, @, b = 1)", "x.f(; @)", "(@; b)", "(b = 1, @)", "+(; @)", "Box{Int}(; @)", "f(; @; b)", "(; @; b)"]
+    @test compare_statements([replace(list, "@" => value) for list in lists for value in values]).different == 0
+    @test compare_statements([replace(list, "@" => value) for list in lists[1:14] for value in values[1:9]]).accepted == 14 * 9
+    heads = ["(; @)", "(a; @)", "(a; b = 1, @)", "(a, b...; @)", "(a; @, b = 1)", "(a; @, b...)"]
+    definitions = ["function f$(replace(head, "@" => name))\n return 1\nend" for head in heads for name in names]
+    @test compare_readers(definitions).different == 0
+    @test compare_readers(definitions).accepted > 4
     # An operator alone is a value.
     places = ["x = @", "x = @ # c", "x = f(@, a)", "x = f(a, @)", "x = f(a; b = @)", "x = [@, a]", "x = (@, a)", "x = (@)", "x = (@)(a, b)", "x = y -> @", "return @", "@", "a < b && return @"]
     statements = [replace(place, "@" => operator) for place in places for operator in JuliaReader.VALUE_OPERATORS]

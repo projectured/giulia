@@ -61,6 +61,73 @@ function find_splat_tuple_type!(checker::FunctionChecker, node::Node)
     return make_tuple_type(names, types)
 end
 
+# The type of `(; width = 3, options...)`. A name keeps its first place, and the last value with it wins, as in Julia. When only the run knows the names of a list, or when some parts
+# have an open type that the text has written and only the run knows the types of others, the type is `NamedTuple`.
+function find_splat_named_tuple_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    part_names = Int[]
+    types = Int[]
+    has_error = false
+    knows_names = true
+    has_unknown = false                      # only the run knows the type of a part
+    has_written = false                      # a part has a written open type
+    for part in node.children
+        value = get_argument(part.children[1])
+        type = get_checked_type(checker, value, find_value_type!(checker, value))
+        if type == 0
+            has_error = true
+        elseif part.name != 0
+            put_part_type!(part_names, types, part.name, type)
+            has_unknown = has_unknown || !is_exact_type(program, type)
+        elseif is_named_tuple_type(names, type)
+            list_names = get_part_names(names, type)
+            list_types = get_part_types(names, type)
+            for index in 1:length(list_names)
+                put_part_type!(part_names, types, list_names[index], list_types[index])
+            end
+            if has_parts_limit(names, type)
+                has_unknown = true
+            elseif !is_exact_type(program, get_parts_tuple(names, type))
+                has_written = true
+            end
+        elseif is_open_type(program, type) && can_meet(program, type, NAME_NAMED_TUPLE)
+            knows_names = false
+        else
+            add_check_error!(checker, value, combine_texts(["`...` behind a `;` needs a tuple with names, ", describe_value(checker, value), " gives ", get_text(names, type)]))
+            has_error = true
+        end
+    end
+    if has_error
+        return 0
+    elseif !knows_names || has_unknown && has_written
+        return NAME_NAMED_TUPLE
+    elseif has_written
+        return make_named_tuple_type(names, part_names, make_tuple_type(names, types))
+    end
+    return make_type_of_values(program, part_names, types)
+end
+
+# Give a name its type in the lists of the names and of the types. A new name comes behind the others.
+function put_part_type!(part_names::Vector{Int}, types::Vector{Int}, name::Int, type::Int)
+    place = find_number_place(part_names, name)
+    if place != 0
+        types[place] = type
+        return
+    end
+    push!(part_names, name)
+    push!(types, type)
+end
+
+# The values and the lists of `(; width = 3, options...)`, as the children of a `NODE_SPLAT_TUPLE` have them.
+function list_named_sources(node::Node)
+    sources = Node[]
+    for part in node.children
+        push!(sources, part.children[1])
+    end
+    return sources
+end
+
 # The types behind the first `count` ones, or none.
 function copy_last_types(types::Vector{Int}, count::Int)
     last = Int[]

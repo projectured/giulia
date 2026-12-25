@@ -2225,6 +2225,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_tuple!(writer, node)
     elseif node.kind == NODE_SPLAT_TUPLE
         return write_splat_tuple!(writer, node)
+    elseif node.kind == NODE_SPLAT_NAMED_TUPLE
+        return write_splat_named_tuple!(writer, node)
     elseif node.kind == NODE_INDEX && holds_tuples(writer.checker.program.names, node.children[1].type)
         return write_indexed_part!(writer, node)
     elseif node.kind == NODE_INDEX

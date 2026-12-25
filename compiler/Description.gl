@@ -524,7 +524,7 @@ function get_call_name(program::Program, slot::Int)
     return combine_texts([get_call_head(program, slot), "(", join_texts(texts, ", "), get_called_keywords(program, slot), ")"])
 end
 
-# The keywords in the name of a call, as `; width::Int64`, or "".
+# The keywords in the name of a call, as `; width::Int64`, or "". Only the run knows the names in a list, which is `; ...` here.
 function get_called_keywords(program::Program, slot::Int)
     names = program.names
     slot = get_named_slot(names, slot)
@@ -532,7 +532,11 @@ function get_called_keywords(program::Program, slot::Int)
     types = list_keyword_types(names, slot)
     texts = String[]
     for index in 1:length(keywords)
-        push!(texts, combine_texts([get_text(names, keywords[index]), "::", get_julia_type_name(program, types[index])]))
+        if keywords[index] == NAME_DOTS
+            push!(texts, "...")
+        else
+            push!(texts, combine_texts([get_text(names, keywords[index]), "::", get_julia_type_name(program, types[index])]))
+        end
     end
     if length(texts) == 0
         return ""

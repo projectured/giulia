@@ -768,8 +768,10 @@ function get_next_column(printer::Printer)
     return column
 end
 
-# Print values with a `,` between them. An `@async` that a `,` follows is in parentheses, because Julia takes the values after the `,` as a part of it.
-function print_list!(printer::Printer, nodes::Vector{Node}, first::Int, rest::Int)
+# Print values with a `,` between them. An `@async` that a `,` follows is in parentheses, because Julia takes the values after the `,` as a part of it. The one keyword `...` of a
+# call stands for the keywords that the text has.
+function print_list!(printer::Printer, values::Vector{Node}, first::Int, rest::Int)
+    nodes = open_keywords(values)
     column = get_next_column(printer)
     for index in first:length(nodes)
         size = 1
@@ -788,6 +790,15 @@ function print_list!(printer::Printer, nodes::Vector{Node}, first::Int, rest::In
             print_next_value!(printer, nodes[index], is_enclosed, size, " ", column)
         end
     end
+end
+
+# The values of a call with each keyword of its text. After the reader, the keywords of `draw(text; width = 3, options...)` are one tuple.
+function open_keywords(values::Vector{Node})
+    count = length(values)
+    if count == 0 || values[count].kind != NODE_KEYWORD || values[count].name != NAME_DOTS || values[count].children[1].kind != NODE_SPLAT_NAMED_TUPLE
+        return values
+    end
+    return join_nodes(copy_nodes(values, 1, count - 1), values[count].children[1].children)
 end
 
 # Whether the text of a value ends with an `@async` without parentheses.
@@ -878,7 +889,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_SPLAT
         print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), rest + 3)
         print!(printer, "...")
-    elseif node.kind == NODE_NAMED_TUPLE
+    elseif node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE
         print_named_tuple!(printer, node, rest)
     elseif node.kind == NODE_PARAMETERS
         print_name!(printer, node.name)
@@ -953,6 +964,11 @@ end
 function print_keyword!(printer::Printer, node::Node, rest::Int)
     if node.name == 0
         print_parts!(printer, node.children[1], false, rest)
+        return
+    elseif node.name == NAME_DOTS
+        # In a definition. The text of a call has each keyword of its own.
+        print_name!(printer, node.children[1].name)
+        print!(printer, "...")
         return
     end
     print_name!(printer, node.name)
@@ -1384,7 +1400,7 @@ end
 # Whether a field, an index, a call or a type can follow a value without parentheses.
 function can_have_suffix(node::Node)
     return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
-           node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_LIST_CALL ||
+           node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_LIST_CALL ||
            node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && !takes_rest(node) && node.name != NAME_NOT
 end
 
