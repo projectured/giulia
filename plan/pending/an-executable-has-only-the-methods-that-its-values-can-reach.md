@@ -225,7 +225,7 @@ that is a value. A third one, a type that only the run knows, comes with a later
 | the `print` of section 5 | 333,601 → 324,833 | 124 → 87 | 295 → 210 ms | 43 → 35 ms |
 | `push!`, `length` and `==` | 306,401 → 298,785 | 69 → 40 | 87 → 48 ms | 21 → 15 ms |
 | the program of section 1 | 333,729 → 324,961 | 125 → 88 | 59 → 61 ms | 42 → 36 ms |
-| 5 random programs, the mean | 426,619 → 406,484 | 330 → 290 | 544 → 524 ms | 125 → 90 ms |
+| 5 random programs, the mean | 426,619 → 406,484 | 330 → 290 | 504 → 524 ms | 125 → 90 ms |
 | 40 random programs with the seed 74000, the mean | 428,407 → 403,819 | 324 → 274 | 533 → 441 ms | not measured |
 | the compiler as a program | 2,986,401 → 2,964,193 | 2,876 → 2,836 | 14.4 → 14.1 s | 561 → 555 ms |
 
