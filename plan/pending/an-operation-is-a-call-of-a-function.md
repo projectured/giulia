@@ -389,7 +389,7 @@ types of the values.
 |---|---|
 | `nameof(T)`, `nameof(f)` | the name as a symbol |
 | `supertype(T)`, `S <: T` | the type above, and the test |
-| `isabstracttype`, `isconcretetype`, `isstructtype`, `ismutabletype`, `ismutable` | a `Bool`. `ismutable` is built, with `isbits` ([decision 203](../../documentation/design/architecture-decisions.md#203-ismutable-and-isbits-ask-for-the-type-of-a-value-and-give-the-answer-of-julia)). |
+| `isabstracttype`, `isconcretetype`, `isstructtype`, `ismutabletype`, `isbitstype`, `ismutable` | a `Bool`. The owner ordered `isbitstype` on 2026-12-25 for the test "ImmutableCell" of the cells. `ismutable` is built, with `isbits` ([decision 203](../../documentation/design/architecture-decisions.md#203-ismutable-and-isbits-ask-for-the-type-of-a-value-and-give-the-answer-of-julia)). |
 | `subtypes(T)` | the types directly below an abstract type of the program, in the order of their texts, as in Julia |
 | `list_argument_types(f, place)` | the types that the methods of `f` have at a place, each one once, in the order of their texts |
 

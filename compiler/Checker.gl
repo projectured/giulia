@@ -1903,7 +1903,7 @@ function can_hold(checker::FunctionChecker, node::Node, is_true::Bool)::Bool
             return is_run_type(checker, type) || is_run_type(checker, other) || is_same == (type == other)
         end
     elseif (node.name == NAME_SUBTYPE || tests_kind_of_type(node.name)) && runs_exact_code(checker) && node.type == NAME_BOOL
-        answer = find_type_answer(checker.program, node)
+        answer = find_type_answer(checker, node)
         return answer == ANSWER_OF_RUN || is_true == (answer == ANSWER_YES)
     end
     return true

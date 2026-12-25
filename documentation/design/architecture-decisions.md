@@ -5183,6 +5183,8 @@ ordered this part on 2026-12-24. The points below are proposals of the assistant
 - **The function of `list_argument_types` is one that the compiler knows,** and the place is a number in the text, because the slot needs both.
 - **A type that is no value ends the run,** and no question gives a wrong answer for it: `Box` without its braces in a list, a union, and a type parameter of a method. The same holds where Julia has a type that the language does not have, as in
   `supertype(Vector{Int})`.
+- **`isbitstype(T)`** came on 2026-12-25 by an order of the owner, for a test of the cells of the editor. `isbitstype(typeof(value))` is `isbits(value)`. In Julia, the type of a closure names the type of the value in each of its
+  variables. Here, the type of a closure does not say it for a variable of an open type, so the question has no right answer for such a closure. It is an error of the edit, or ends the run.
 - **Rejected:** a constant list in the code of each caller. Then each new type compiles the callers of `subtypes`.
 - **Rejected:** a search in the program table by the run process. It would find types that the program does not have any more, and the record of a test could not say what it read.
 - **Shown by:** [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), which compares each question for 60 types with stock Julia, for a type in the text, for `typeof` of a value and for a type of the run.

@@ -1,4 +1,4 @@
-# The questions about types: `nameof`, `supertype`, `<:`, `isabstracttype`, `isconcretetype`, `isstructtype` and `ismutabletype`. Each run is compared with stock
+# The questions about types: `nameof`, `supertype`, `<:`, `isabstracttype`, `isconcretetype`, `isstructtype`, `ismutabletype` and `isbitstype`. Each run is compared with stock
 # Julia, for a type in the text, for the `typeof` of a value, and for a type that only the run knows.
 
 load_helpers("LanguageRun", "LanguageText", "OpenStep")
@@ -47,11 +47,11 @@ const COMPARED_FAMILIES = ["Box", "Holder", "Union{Box,Nothing}", "Vector", "Hol
 
 "The lines of a function that joins the texts of some values, a few in each statement."
 join_values(values) = join(("shown = string(shown, $(join(part, ", ")))\n" for part in Iterators.partition(values, 40)))
-const TESTS = ["isabstracttype", "isconcretetype", "isstructtype", "ismutabletype"]
+const TESTS = ["isabstracttype", "isconcretetype", "isstructtype", "ismutabletype", "isbitstype"]
 
 const COMPARED_QUESTIONS = """
     @noinline function show_tests(type::DataType)::String
-        return string(isabstracttype(type), isconcretetype(type), isstructtype(type), ismutabletype(type))
+        return string(isabstracttype(type), isconcretetype(type), isstructtype(type), ismutabletype(type), isbitstype(type))
     end
     @noinline function is_below(type::DataType, other::DataType)::Bool
         return type <: other
@@ -183,7 +183,7 @@ end
 # Each exact code of a method with type parameters knows the types, so a branch for other types is no code there.
 const TYPE_PARAMETER_QUESTION_PROGRAM = TYPE_QUESTION_PROGRAM * """
     @noinline function show_type(x::T)::String where {T}
-        shown = string(nameof(T), " ", T <: Number, T <: Item, Int <: T, Vector{T} <: Vector{Int}, Box{T} <: Box, isabstracttype(T), isconcretetype(Vector{T}), ismutabletype(T))
+        shown = string(nameof(T), " ", T <: Number, T <: Item, Int <: T, Vector{T} <: Vector{Int}, Box{T} <: Box, isabstracttype(T), isconcretetype(Vector{T}), ismutabletype(T), isbitstype(T), isbitstype(Box{T}))
         shown = string(shown, isstructtype(Box{T}), nameof(supertype(T)), " ", nameof(Box{T}), nameof(Vector{T}), supertype(Holder{T}) === Shape, supertype(Held{T}) === Holder{T})
         return string(shown, supertype(Slot{T}) === Holder{Vector{T}}, nameof(supertype(supertype(Slot{T}))), " ")
     end
@@ -279,7 +279,7 @@ const TYPE_PLACE_PROGRAM = TYPE_QUESTION_PROGRAM * """
         for write in Write[Write(:first, Held{Int}), Write(:second, Label), Write(:third, get_type(get_open(Sheet(1))))]
             kind = write.kind
             shown = string(shown, nameof(kind), nameof(write.kind), nameof(supertype(kind)), " ", write.kind <: Holder, write.kind <: Item, Label <: write.kind, kind <: get_type(Label(1)),
-                           kind <: Type, isabstracttype(kind), isconcretetype(write.kind), isstructtype(kind), ismutabletype(kind), " ")
+                           kind <: Type, isabstracttype(kind), isconcretetype(write.kind), isstructtype(kind), ismutabletype(kind), isbitstype(kind), " ")
         end
         return string(shown, only_kind(Write[Write(:first, Held{Int})]), length(subtypes(Write(:first, Item).kind)), get_type(Int) <: Type, DataType <: Type, Type <: Any)
     end
@@ -366,6 +366,7 @@ const GOOD_BODIES = [
     "return isconcretetype(type)" => "Bool",
     "return isstructtype(typeof(label))" => "Bool",
     "return ismutabletype(type)" => "Bool",
+    "return isbitstype(type)" => "Bool",
     "return subtypes(Item)" => "Vector{Any}",
     "return subtypes(Holder)" => "Vector{Any}",
     "return subtypes(type)" => "Vector{Any}",
@@ -430,10 +431,11 @@ const OPEN_BODIES = [
     "return isconcretetype(typeof(value))" => "isconcretetype",
     "return isstructtype(type)" => "isstructtype",
     "return ismutabletype(type)" => "ismutabletype",
+    "return isbitstype(type)" => "isbitstype",
     "return subtypes(type)" => "subtypes"]
 const EXACT_BODIES = [
     "return nameof(Label)", "return nameof(width)", "return nameof(typeof(label))", "return supertype(Label)", "return Label <: Item", "return type <: Any", "return isabstracttype(Item)",
-    "return isconcretetype(typeof(label))", "return isstructtype(Label)", "return ismutabletype(Sheet)", "return subtypes(Item)", "return list_argument_types(width, 1)"]
+    "return isconcretetype(typeof(label))", "return isstructtype(Label)", "return ismutabletype(Sheet)", "return isbitstype(Label)", "return subtypes(Item)", "return list_argument_types(width, 1)"]
 
 "The use that breaks the fact in the function with a body, or an empty text, and whether the machine code agrees with it."
 function find_open_use(body::String)

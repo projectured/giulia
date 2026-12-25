@@ -210,6 +210,7 @@ function test_names_have_their_texts()
         NamedText(NAME_ISCONCRETETYPE, "isconcretetype"),
         NamedText(NAME_ISSTRUCTTYPE, "isstructtype"),
         NamedText(NAME_ISMUTABLETYPE, "ismutabletype"),
+        NamedText(NAME_ISBITSTYPE, "isbitstype"),
         NamedText(NAME_SUBTYPES, "subtypes"),
         NamedText(NAME_LIST_ARGUMENT_TYPES, "list_argument_types"),
         NamedText(NAME_REINTERPRET, "reinterpret"),

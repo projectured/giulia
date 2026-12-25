@@ -1,10 +1,10 @@
-// What a program asks about a type that only the run knows: `nameof(T)`, `supertype(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)` and
-// `ismutabletype(T)`. And the arrays of types that `subtypes(T)` and `list_argument_types(f, place)` give. `Machine.c` holds this file, and `compiler/TypeQuestion.gl` has the same answers for a type that the compiler knows. The functions read the
+// What a program asks about a type that only the run knows: `nameof(T)`, `supertype(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`,
+// `ismutabletype(T)` and `isbitstype(T)`. And the arrays of types that `subtypes(T)` and `list_argument_types(f, place)` give. `Machine.c` holds this file, and `compiler/TypeQuestion.gl` has the same answers for a type that the compiler knows. The functions read the
 // description of the type. They mark each type that they read, so a kept result of a test goes when the type gets another description.
 
 // `compiler/TypeQuestion.gl` has the same numbers.
 enum TypeQuestion { TYPE_QUESTION_NAME = 1, TYPE_QUESTION_FUNCTION_NAME, TYPE_QUESTION_SUPERTYPE, TYPE_QUESTION_BELOW, TYPE_QUESTION_ABSTRACT, TYPE_QUESTION_CONCRETE,
-                    TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE, TYPE_QUESTION_VALUE };
+                    TYPE_QUESTION_STRUCT, TYPE_QUESTION_MUTABLE, TYPE_QUESTION_VALUE, TYPE_QUESTION_BITS };
 
 // The list behind the places of a description: a count, and then the types above the type, the members of a union, or the types of the parts of a `Tuple` that repeats one.
 static const int64_t *get_type_list(const TypeDescription *description) { return description->places + description->place_count; }
@@ -107,6 +107,25 @@ static int64_t find_function_name(char **table, int64_t type) {
     return find_name_symbol(table, name + sizeof START - 1, (int64_t)(strlen(name) - sizeof START));
 }
 
+// Whether the type of a value in Julia names the type of a value in a part of an open type.
+static bool names_value_types(char **table, int64_t type) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE) return true;
+    for (int64_t index = 0; has_value_types(part) && index < part->count; index++)
+        if (names_value_types(table, part->fields[2 * index + 1])) return true;
+    return false;
+}
+
+// Whether a type is that of a closure with a variable of an open type, or has such a type in it, as `has_open_variable` of the compiler says.
+static bool has_open_variable(char **table, int64_t type) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    mark_type(table, type);
+    if (part->kind == VALUE_FUNCTION && names_value_types(table, type)) return true;
+    for (int64_t index = 0; has_inline_parts(part->kind) && index < part->count; index++)
+        if (has_open_variable(table, part->fields[2 * index + 1])) return true;
+    return false;
+}
+
 // `asked` and `other` are the addresses of two descriptions. `other` is the right side of `<:`, `Any` for `supertype`, `Type` for the type as a value, and NULL for each other question.
 static int64_t ask_type(char **table, int64_t question, const char *asked, const char *other) {
     const TypeDescription *description = (const TypeDescription *)asked;
@@ -125,6 +144,9 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
         return part->kind == VALUE_TEXT || (part->kind > VALUE_CHAR && description->kind != DESCRIPTION_ABSTRACT && description->kind != DESCRIPTION_UNION);
     case TYPE_QUESTION_MUTABLE: return has_identity(part);
     case TYPE_QUESTION_VALUE: return make_type_value(table, part->type, other_type);
+    case TYPE_QUESTION_BITS:
+        if (has_open_variable(table, part->type)) stop_field(table, "`isbitstype` takes no type of a closure that uses a variable of an open type, because Julia has another type for each value; ask the value with `isbits`");
+        return is_bits_type(table, part->type);
     default: fail("the code asks an unknown question about a type");
     }
 }
