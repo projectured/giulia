@@ -378,7 +378,7 @@ const NEEDS_PLACE = "`list_argument_types` needs the place of an argument as a n
 
 const WRONG_BODIES = [
     "return nameof(label)" => ["`nameof` needs a type, label gives Label"],
-    "return nameof(value)" => ["`nameof` needs a type, value gives Any; test it with `isa DataType` first"],
+    "return nameof(value)" => ["`nameof` needs a type, value gives Any; test it with `isa Type` first"],
     "return nameof(typeof(width))" => ["`nameof` takes no type of a function; write `nameof(f)` for the name of the function"],
     "return nameof(x -> x)" => ["`nameof` has no name for a closure; it takes a type or a function with a definition"],
     "return supertype(label)" => ["`supertype` needs a type, label gives Label"],
@@ -388,7 +388,7 @@ const WRONG_BODIES = [
     "return nameof(Type)" => ["the type Type as a value" * Compiler.NOT_CHECKED_YET],
     "return supertype(DataType)" => ["`supertype` takes no DataType, because the type above it in Julia is `Type`, which is no value in the language"],
     "return label <: Item" => ["`<:` needs a type, label gives Label"],
-    "return type <: value" => ["`<:` needs a type, value gives Any; test it with `isa DataType` first"],
+    "return type <: value" => ["`<:` needs a type, value gives Any; test it with `isa Type` first"],
     "return type <: 5" => ["`<:` needs a type, the value gives Int"],
     "try\nwidth(label)\ncatch\nreturn nameof(typeof(catch_backtrace()))\nend\nreturn :a" => ["`nameof` takes no type of a `catch_backtrace()`, because it is another one in Julia"],
     "return isabstracttype(5)" => ["`isabstracttype` needs a type, the value gives Int"],
