@@ -345,14 +345,12 @@ function has_hidden_value(checker::FunctionChecker, node::Node)
     return false
 end
 
-# Whether a value of a call has an open type, in the own check of a method. When the type of another value names an unknown type, only the exact code knows which methods
-# the run can select, and what the language computes.
+# Whether a value of a call has an open type, where another value has an error or a type that only an exact code knows. The run then selects the method, so the open value
+# has no error of its own.
 function has_open_value(checker::FunctionChecker, types::Vector{Int})
-    if checker.has_unknown_types
-        for type in types
-            if type != 0 && is_open_type(checker.program, type)
-                return true
-            end
+    for type in types
+        if type != 0 && is_open_type(checker.program, type)
+            return true
         end
     end
     return false

@@ -14,13 +14,14 @@ function find_checked_closure(checker::FunctionChecker, type::Int)::CheckedClosu
             return closure
         end
     end
-    return CheckedClosure(0, 0, 0, make_function_layout(), false, Int[], StructStep[], "")
+    return CheckedClosure(0, 0, 0, 0, make_function_layout(), false, Int[], StructStep[], "")
 end
 
 # The text of a closure for the comparison of two passes of the check.
 function describe_closure(program::Program, closure::CheckedClosure)
     bytes = UInt8[]
     append_name_field!(bytes, program, closure.slot)
+    append_number_field!(bytes, closure.required_count)
     append_field!(bytes, make_number_text(closure.result_type))
     append_text!(bytes, write_layout(program, closure.layout))
     return make_text(bytes)
@@ -64,6 +65,7 @@ function list_closure_answers(checker::FunctionChecker)
             else
                 append_field!(bytes, "")
             end
+            append_number_field!(bytes, closure.required_count)
             append_text!(bytes, write_layout(program, closure.layout))
         end
         push!(answers, make_text(bytes))
@@ -150,6 +152,7 @@ function find_closure_type!(checker::FunctionChecker, node::Node)
             push!(checker.closures, closure)
         end
         closure.slot = slot
+        closure.required_count = count_required_arguments(node)
         closure.layout = layout
         closure.result_type = node.children[2].name
         closure.is_open = true
@@ -264,6 +267,13 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     end
     if own_type != 0
         add_variable!(inner, node.name, own_type)
+    end
+    # A default value names no argument after it, so each one has its variables here.
+    for index in 1:length(arguments)
+        typed = get_argument(arguments[index])
+        if has_default_value(typed)
+            check_fits!(inner, typed.children[2], inner.variable_types[index], combine_texts(["the argument ", get_text(names, typed.name)]))
+        end
     end
     for index in 1:length(arguments)
         if has_part_names(arguments[index])
@@ -480,25 +490,45 @@ function describe_closure_type(names::TextTable, type::Int)
     return get_text(names, make_closure_type(names, get_closure_number(names, type), method))
 end
 
+# The slots of the codes of a closure of this method or of another one, one for each count of values that a call can give, or none when its method gives no answer.
+function list_called_closure_slots(checker::FunctionChecker, type::Int)
+    closure = find_checked_closure(checker, type)
+    if closure.type == 0
+        return ask_closure_slots(checker.program, type)
+    end
+    return list_closure_slots(checker.program.names, closure.slot, type, closure.required_count)
+end
+
+# The counts of the values that some slots take, such as `2`, `1 or 2` and `0 to 2`. The first slot takes the most values, and each other one takes one value less.
+function describe_value_counts(names::TextTable, slots::Vector{Int})
+    most = length(get_slot_types(names, slots[1]))
+    if length(slots) == 1
+        return make_number_text(most)
+    end
+    word = " to "
+    if length(slots) == 2
+        word = " or "
+    end
+    return combine_texts([make_number_text(most + 1 - length(slots)), word, make_number_text(most)])
+end
+
 # The type of the call of a closure. When a value of an open type can fit the written type of its argument, the run tests it, as for a closure of an open type.
 function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int, types::Vector{Int})
     program = checker.program
     names = program.names
     closure = find_checked_closure(checker, type)
-    slot = closure.slot
-    if closure.type == 0
-        slot = ask_closure_slot(program, type)
-    end
-    if slot == 0
+    slots = list_called_closure_slots(checker, type)
+    if length(slots) == 0
         set_obstacle!(checker, get_closure_method(names, type), node)
         return 0
     end
-    written = get_slot_types(names, slot)
-    if length(written) != length(types)
-        add_check_error!(checker, node, combine_texts([describe_closure_type(names, type), " takes ", make_number_text(length(written)), " values, the call gives ",
+    slot = find_slot_of_count(names, slots, length(types))
+    if slot == 0
+        add_check_error!(checker, node, combine_texts([describe_closure_type(names, type), " takes ", describe_value_counts(names, slots), " values, the call gives ",
             make_number_text(length(types))]))
         return 0
     end
+    written = get_slot_types(names, slot)
     for index in 1:length(types)
         if !can_meet(program, types[index], written[index])
             add_check_error!(checker, node, combine_texts(["the value ", make_number_text(index), " of ", describe_closure_type(names, type), " is ",
@@ -561,7 +591,7 @@ function find_typed_value_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     test = open_code_type(checker, test)
-    if node.name == 1
+    if node.name != 0
         return test
     elseif !can_meet(program, type, test)
         add_sure_error!(checker, node, combine_texts([describe_value(checker, node.children[1]), " gives ", get_text(names, type), ", which is never a ",

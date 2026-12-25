@@ -258,13 +258,10 @@ function list_parameter_limits(program::Program, type::Int)
     return limits
 end
 
-# Whether only the run knows the type of an array such as `[a, b]`: a value in a general code can have an open type, where the exact code has the type of the value.
-function is_run_array(checker::FunctionChecker, types::Vector{Int})
-    if has_number(types, 0) || !is_general_code(checker.program.names, checker.closure_method)
-        return false
-    end
+# Whether only the run knows the type of an array such as `[a, b]`: a value has an open type.
+function is_run_array(program::Program, types::Vector{Int})
     for type in types
-        if !is_exact_type(checker.program, type)
+        if type != 0 && !is_exact_type(program, type)
             return true
         end
     end
@@ -394,6 +391,10 @@ function write_run_array!(writer::LlvmWriter, node::Node)
     else
         for value in node.children
             add_named_types!(writer, value.type)
+        end
+        if !names_unknown_type(writer.checker.program.names, node.type)
+            # The builder of an executable finds in this type which arrays the program can make.
+            get_type_number!(writer, node.type)
         end
     end
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ",

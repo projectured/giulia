@@ -240,7 +240,7 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
         add_arguments!(parts, node, 1)
     elseif kind == NODE_C_CALL
         add_arguments!(parts, node, 4)
-    elseif kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR || node.name == NAME_ISA)
+    elseif kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR || node.name == NAME_ISA && !tests_open_type(node))
         push!(parts, node.children[1])
     elseif kind == NODE_CALL && (node.name == NAME_REINTERPRET || node.name == NAME_ROUND && length(node.children) == 2 && node.children[1].type == NAME_DATA_TYPE)
         push!(parts, node.children[2])
@@ -346,7 +346,7 @@ function plan_parameter_stops!(plan::StopPlan, path::Vector{Node}, result::Int):
     end
     # The `return` of a made function has the name `nothing`, and the method that it calls changes the value.
     if node.kind == NODE_RETURN && length(node.children) > 0 && result != 0 && node.name != NAME_NOTHING
-        changed = make_node(NODE_TYPED_VALUE, 1, [node.children[1], make_node(NODE_NAME, result, Node[])])
+        changed = make_node(NODE_TYPED_VALUE, CHANGED_VALUE, [node.children[1], make_node(NODE_NAME, result, Node[])])
         changed.number = node.number
         node.children[1] = changed
     end

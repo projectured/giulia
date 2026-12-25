@@ -2792,10 +2792,10 @@ function write_typed_value!(writer::LlvmWriter, node::Node)
     type = node.children[1].type
     test = node.children[2].name
     value = write_value!(writer, node.children[1])
-    if node.name == 1
+    if node.name == CHANGED_VALUE
         note_node!(writer, node)
         return write_run_conversion!(writer, value, node)
-    elseif !is_subtype(writer.checker.program, type, test)
+    elseif node.name != PLACED_VALUE && !is_subtype(writer.checker.program, type, test)
         note_node!(writer, node)
         write_type_check!(writer, value, type, test)
     end

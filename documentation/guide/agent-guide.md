@@ -118,7 +118,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - There are no comprehensions, broadcasts, macros, modules and `using`.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`, and no `values[2:end]`. A loop is `for value in values`,
   `for index in 1:length(values)` or `while`. There is no `append!`, `sum`, `any`, `map`, `in`, `sort` and `enumerate`.
-- Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. A text has `ncodeunits` and no `length`.
+- Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. `ncodeunits(text)` is the count of its bytes, and `length(text)` is the count of its characters.
 - Read a number with `parse(Int, text)`, which throws for a wrong text, or with `tryparse(Int, text)`, which gives `nothing` then. Both also take the other types of numbers, and no `base`.
 - `print` and `println` write numbers, `Bool`s, characters, symbols, texts and `nothing`, and no array, tuple or struct. A call is a statement of its own, and there is no `println(stderr, …)`.
   In a test, the answer of `set` does not show the text. `explain` shows it for a test that does not pass, and `evaluate` for each call.

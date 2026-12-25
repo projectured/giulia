@@ -738,7 +738,8 @@ end
 # a call of a value, and the type of a value.
 function test_reader_takes_closures_and_local_functions()
     return are_read(wrap_each_in_function([
-        "return x -> x + a", "return (x, y::Int) -> x", "return () -> a", "return ::Int -> 1", "return function (x)\n return x\nend",
+        "return x -> x + a", "return (x, y::Int) -> x", "return (x, y = 1) -> x + y", "return (x = a, y::Int = x + a) -> y", "return ((x, y), z = a) -> z",
+        "return function (x, y = a)\n return x\nend", "g(x, y = 1) = x\nreturn g(a) + g(a, 2)", "function g(x, y = g(x, 1))::Int\n return x\nend\nreturn 1", "return () -> a", "return ::Int -> 1", "return function (x)\n return x\nend",
         "return x -> begin\n y = x\n return y\nend", "f(a) do x, y\n return x\nend\nreturn 1", "f(a) do\n f(1)\nend\nreturn 1",
         "f(() -> push!(b, a))\nreturn 1", "f(() -> (b.x = a))\nreturn 1", "f(x -> x > 0 && push!(b, x))\nreturn 1",
         "return x -> if x\n return 1\nelse\n return 2\nend", "return x -> y -> x + y + a", "return f(a; size = x -> x)",
@@ -810,11 +811,12 @@ end
 # An argument is `name` or `name::Type`.
 function test_reader_refuses_a_bad_argument_of_a_closure()
     return are_refused([
-        make_refused_return("(x = 1) -> x", "no default value"), make_refused_return("(x; y) -> x", "is no keyword"),
-        make_refused_return("(x; y = 1) -> x", "is no keyword"), make_refused_return("(x...) -> x", "write each argument as"),
+        make_refused_return("(x; y = 1) -> x", "an argument of a closure is no keyword"), make_refused_return("(x...) -> x", "write each argument as"),
         make_refused_return("x.y -> 1", "write each argument as"),
         make_refused_return("(x, x) -> x", "two arguments with the name x"), make_refused_return("Int64x::Dict{} -> 1", "a type is"),
-        make_refused_return("function (x, y = 1)\n return x\nend", "no default value"),
+        make_refused_return("(x, y = y) -> x", "names y, which is no argument before it"), make_refused_return("(x, y = z, z = 1) -> x", "names z, which is no argument before it"),
+        make_refused_return("((a, b), y = b) -> y", "names b, which is no argument before it"), make_refused_return("(x = 1, y) -> x", "write the arguments with a default value after the others"),
+        make_refused_return("(x, y = z -> z) -> x", "a closure in the default value"), make_refused_return("(x; y) -> x", "an argument of a closure is no keyword"),
         make_refused_return("function (x::Int) where T\n return x\nend", "only a method that starts with `function` has a `where`")])
 end
 
@@ -831,7 +833,7 @@ function test_reader_refuses_a_second_method_or_value_of_a_local_function()
         make_refused_body("g(x) = x\nf(() -> (g = 3))\nreturn g(a)", 3, "g is a local function here, so it gets no other value"),
         make_refused_body("g(x) = x\nfor g in 1:3\n f(g)\nend\nreturn g(a)", 3, "g is a local function here, so it gets no other value"),
         make_refused_body("a(x) = x\nreturn a(1)", 2, "a has a value before this place, so a local function needs another name"),
-        make_refused_body("f(a; b = 1)::Int = 2\nreturn 1", 2, "an argument of a closure has no default value and is no keyword")])
+        make_refused_body("f(a; b = 1)::Int = 2\nreturn 1", 2, "an argument of a closure is no keyword")])
 end
 
 function test_reader_refuses_a_keyword_in_a_call_of_a_value()

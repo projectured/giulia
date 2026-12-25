@@ -185,7 +185,7 @@ function find_single_result(names::TextTable, name::Int, operation::Int, type::I
             return name
         end
         return 0
-    elseif operation == OPERATION_LENGTH && (is_array_type(names, type) || is_tuple_type(names, type)) || operation == OPERATION_BYTE_COUNT && type == NAME_STRING
+    elseif operation == OPERATION_BYTE_COUNT && type == NAME_STRING
         return NAME_INT
     elseif operation == OPERATION_COPY && is_array_type(names, type) || operation == OPERATION_NOT && type == NAME_BOOL
         return type
@@ -290,7 +290,7 @@ function find_open_result(program::Program, call::Int)
     elseif operation == OPERATION_WRITE || operation == OPERATION_PUSH
         return choose_type(can_be_array(names, types[1]), NAME_NOTHING)
     elseif operation == OPERATION_LENGTH
-        return choose_type(can_be_collection(names, types[1]), NAME_INT)
+        return choose_type(can_be_collection(names, types[1]) || has_number(list_language_types(program, types[1]), NAME_STRING), NAME_INT)
     elseif (operation == OPERATION_READ || operation == OPERATION_COPY || operation == OPERATION_POP || operation == OPERATION_POP_FIRST) && is_unknown_collection(names, types[1])
         return NAME_ANY
     end

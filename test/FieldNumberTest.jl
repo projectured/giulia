@@ -253,3 +253,107 @@ const GETFIELD_NUMBER_PROGRAM = FIELD_NUMBER_PROGRAM * """
     @test only(run_calls(program, ["run_written" => ""])).outcome == Giulia.passed
     @test [result.text for result in run_calls(program, ["run_end" => "aaa", "run_end_again" => "aaa"])] == ["a value of Label has no field 3", "a value of Label has no field 3"]
 end
+
+# Only the run knows whether a name of an open type is the symbol of a field or its number.
+const OPEN_NAME_PROGRAM = FIELD_NUMBER_PROGRAM * """
+    struct Step
+        name::Any
+    end
+    struct Path
+        name::Union{Int,Symbol}
+        last::Union{Nothing,Symbol}
+    end
+    function describe_read(exception)::String
+        if exception isa FieldError
+            return string("FieldError ", exception.field)
+        elseif exception isa TypeError
+            return string("TypeError ", exception.func, exception.context)
+        end
+        return describe(exception)
+    end
+    @noinline function follow(value, step::Step)
+        return getfield(value, step.name)
+    end
+    @noinline function follow_label(label::Label, step::Step)
+        return getfield(label, step.name)
+    end
+    @noinline function follow_item(item::Item, step::Step)
+        return getfield(item, step.name)
+    end
+    @noinline function follow_point(point::Point, step::Step)
+        return getfield(point, step.name)
+    end
+    @noinline function follow_size(size::@NamedTuple{width::Int,height::Float64}, step::Step)
+        return getfield(size, step.name)
+    end
+    @noinline function follow_maybe(label::Union{Nothing,Label}, step::Step)
+        return getfield(label, step.name)
+    end
+    @noinline function follow_cell(cell::Cell{T}, name) where {T}
+        return getfield(cell, name)
+    end
+    @noinline function follow_path(value, path::Path)
+        return getfield(getfield(value, path.name), path.last)
+    end
+    @noinline function follow_all(value::T, name::N) where {T,N}
+        return getfield(value, name)
+    end
+    function list_names()
+        return Any[:size, :text, 1, 2, 3, 0, -1, :x, :width, :height, :next, :value, :item, :other, "size", nothing, 1.0, UInt8(1), 'a', true, Int, (1,), Label(1, "a")]
+    end
+    # A tuple without a part of the name ends the run, and no `catch` takes this end.
+    function keep_part_name(name)
+        if name isa Symbol && name !== :width
+            return :height
+        end
+        return name
+    end
+    """ * join("""
+    function run_$name(text::String)
+        shown = ""
+        for name in list_names()
+            for value in $values
+                try
+                    shown = string(shown, tell($call), "; ")
+                catch exception
+                    shown = string(shown, describe_read(exception), "; ")
+                end
+            end
+        end
+        return shown
+    end
+    """ for (name, values, call) in (
+        ("open", "Any[make_label(), Point(1, 2), Empty(), Cell{Int}(5), Cell{String}(), make_holder()]", "follow(value, Step(name))"), ("label", "[make_label()]", "follow_label(value, Step(name))"),
+        ("item", "Item[make_label(), Empty()]", "follow_item(value, Step(name))"), ("point", "[Point(1, 2)]", "follow_point(value, Step(name)) + 1"),
+        ("size", "[(width = 1, height = 2.5)]", "follow_size(value, Step(keep_part_name(name)))"), ("maybe", "Union{Nothing,Label}[make_label()]", "follow_maybe(value, Step(name))"),
+        ("cell", "[Cell{Int}(5)]", "follow_cell(value, get_open(name))"), ("text_cell", "[Cell{String}(), Cell{String}(\"c\")]", "follow_cell(value, get_open(name))"),
+        ("all", "Any[make_label(), Point(1, 2), Empty()]", "follow_all(value, name)"))) * """
+    function run_path(text::String)
+        holder = make_holder()
+        shown = string(tell(follow_path(holder, Path(:item, :size))), tell(follow_path(holder, Path(2, :text))))
+        try
+            follow_path(holder, Path(:item, nothing))
+        catch exception
+            shown = string(shown, describe_read(exception))
+        end
+        return shown
+    end
+    function run_change(text::String)
+        cell = Cell{Int}(5)
+        cell.value = 7
+        label = make_label()
+        cell.next = label
+        return string(tell(follow(cell, Step(:value))), tell(follow(cell, Step(2))), follow(cell, Step(:next)) === label, tell(follow(follow(cell, Step(1)), Step(:text))))
+    end
+    function run_failure(text::String)
+        return tell(follow(make_label(), Step(text)))
+    end
+    """
+
+@testset "getfield takes a name that only the run knows as a symbol or as a number" begin
+    calls = ["run_$name" => "size" for name in ("open", "label", "item", "point", "size", "maybe", "cell", "text_cell", "all", "path", "change", "failure")]
+    @test find_errors(ask_about(OPEN_NAME_PROGRAM)) == []
+    for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
+        @test find_differences(OPEN_NAME_PROGRAM, calls; settings...) == []
+    end
+end

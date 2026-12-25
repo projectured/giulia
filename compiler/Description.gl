@@ -272,16 +272,13 @@ function add_braces!(program::Program, type::Int, slots::Vector{Int}, words::Vec
     end
 end
 
-# The call behind each entry `called …` of a type: the code of a closure, and for a function with a name and for a struct with methods of its call one call
+# The call behind each entry `called …` of a type: each code of a closure, and for a function with a name and for a struct with methods of its call one call
 # with values of the type `Any` for each count of values that a call can give.
 function list_called_calls(program::Program, type::Int)
     names = program.names
     calls = Int[]
     if is_closure_type(names, type)
-        code = ask_closure_slot(program, type)
-        if code != 0
-            push!(calls, code)
-        end
+        return ask_closure_slots(program, type)
     else
         name = NAME_DECLARE
         first = [type]

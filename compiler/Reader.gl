@@ -1304,6 +1304,11 @@ function is_side_statement(node::Node)
     return is_condition(node) || node.kind == NODE_DECLARES || node.kind == NODE_KEEPS
 end
 
+# Whether the right side of `value isa T` is a value, whose type only the run knows: a variable, a call, a field or an index. Each other form is a type in the text.
+function stands_for_value(reader::PathReader, node::Node)
+    return node.kind == NODE_NAME && has_number(reader.variables, node.name) || node.kind == NODE_CALL || node.kind == NODE_FIELD || node.kind == NODE_INDEX
+end
+
 # Check a type that Julia reads inside a function, where a variable with its name hides it.
 function check_inner_type!(reader::PathReader, node::Node)
     check_written_names!(reader, node)
@@ -1653,10 +1658,13 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool})
     check_typed_names!(reading, arguments, "argument")
     outer_count = length(reader.variables)
     inner = copy(assigned)
-    for argument in arguments
+    for index in 1:length(arguments)
+        argument = arguments[index]
         typed = get_argument(argument)
-        if argument.kind == NODE_KEYWORD || length(typed.children) == 2
-            add_code_error!(reading, argument, "an argument of a closure has no default value and is no keyword")
+        if argument.kind == NODE_KEYWORD
+            add_code_error!(reading, argument, "an argument of a closure is no keyword")
+        elseif has_default_value(typed)
+            check_default_value!(reader, arguments, index, inner)
         end
         if typed.name != 0
             check_variable_name!(reading, typed.name, typed.line)
@@ -1691,6 +1699,49 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool})
     reader.catches = outer.catches
     reader.finally_loops = outer.finally_loops
     remove_path_variables!(reader, outer_count)
+end
+
+# Check the default value of an argument of a closure, which sees the arguments before it. The name of another argument is a variable around the closure in Julia, and the
+# code of the closure has no place for this variable beside its argument.
+function check_default_value!(reader::PathReader, arguments::Vector{Node}, index::Int, assigned::Vector{Bool})
+    reading = reader.reading
+    value = arguments[index].children[2]
+    if has_closure(value)
+        add_code_error!(reading, value, "a closure in the default value of an argument of a closure is not in the language yet")
+        return
+    end
+    check_expression!(reader, value, assigned)
+    hidden = Int[]
+    for place in 1:length(arguments)
+        if place >= index
+            push!(hidden, get_argument(arguments[place]).name)
+        end
+        if has_part_names(arguments[place])
+            for part in arguments[place].children[3].children
+                push!(hidden, part.name)
+            end
+        end
+    end
+    name = find_listed_name(value, hidden)
+    if name != 0
+        text = get_text(reading.names, name)
+        add_code_error!(reading, value, combine_texts(["the default value of the argument ", get_text(reading.names, arguments[index].name), " names ", text,
+            ", which is no argument before it; Julia takes the variable around the closure here, so give the argument ", text, " another name"]))
+    end
+end
+
+# The first name of a list that a node uses as a variable, or 0.
+function find_listed_name(node::Node, listed::Vector{Int})::Int
+    if node.kind == NODE_NAME && has_number(listed, node.name)
+        return node.name
+    end
+    for child in node.children
+        name = find_listed_name(child, listed)
+        if name != 0
+            return name
+        end
+    end
+    return 0
 end
 
 # The place of a name in `variables`, or 0. The innermost variable with the name counts.
@@ -1898,7 +1949,7 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     count = length(node.children)
     for index in 1:count
         child = node.children[index]
-        if node.name == NAME_ISA && index == 2
+        if node.name == NAME_ISA && index == 2 && !stands_for_value(reader, child)
             check_inner_type!(reader, child)
         elseif child.kind == NODE_KEYWORD
             if child.name != 0

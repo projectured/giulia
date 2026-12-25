@@ -1601,6 +1601,42 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "an instance keeps a closure with a default value, and an update gives it the default value of now" begin
+        text = """
+            const STEP = 2
+            struct Cell
+                compute::Function
+            end
+            function make_cell(limit::Int)
+                return Cell((value::Int, step::Int = limit * STEP) -> value + step)
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            ask_json(send, "evaluate", "a", "cell = make_cell(10)")
+            ask_values() = [get(ask_json(send, "evaluate", "a", code), "value", "") for code in ("cell.compute(1)", "cell.compute(1, 2)")]
+            function update_program(text)
+                newest = set_program!(send, text)
+                answer = ask_json(send, "update", "a")
+                return answer["code"] == 0 && answer["program"] == newest ? "" : list_old_values(answer)
+            end
+            @test ask_values() == ["21", "3"]
+            # The default value is a part of the code of the closure, and not of its value.
+            text = replace(text, "limit * STEP" => "limit * STEP + 1")
+            @test update_program(text) == "" && ask_values() == ["22", "3"]
+            @test update_program(replace(text, "STEP = 2" => "STEP = 3")) == "" && ask_values() == ["32", "3"]
+            @test ask_json(send, "rename", "main", "STEP", "WIDTH")["code"] == 0
+            @test contains(last(send("show", "main", "make_cell")), "step::Int = limit * WIDTH + 1) -> value + step")
+            @test ask_json(send, "update", "a")["code"] == 0 && ask_values() == ["32", "3"]
+            text = replace(text, "STEP = 2" => "WIDTH = 3", "* STEP" => "* WIDTH")
+            # A default value more, and a closure without one, which takes no call with one value.
+            @test update_program(replace(text, "+ 1) -> value + step" => "+ 1, last::Int = 100) -> value + step + last")) == ""
+            @test ask_values() == ["132", "103"]
+            @test update_program(replace(text, "step::Int = limit * WIDTH + 1) -> value + step" => "step::Int) -> value + step * limit")) == ""
+            @test ask_values() == ["", "21"]
+        end
+    end
+
     @testset "a variable that a closure shares refuses an update also before it has a value" begin
         text = """
             struct Point
