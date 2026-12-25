@@ -126,6 +126,11 @@ function get₅₇₉₃(dictionary::D, key::S, default::W) where {S, W, D<:Stor
     return dictionary.values[number]
 end
 
+# A function as the default leaves the type of the result open. The method above would need a written result type for a closure.
+function get₅₇₉₃(dictionary::D, key::S, default::Function) where {S, D<:StoredDict}
+    return get(() -> default, dictionary, key)
+end
+
 # `make` gives the value for a key that the dictionary does not have.
 function get₅₇₉₃(make::Function, dictionary::D, key::S) where {S, D<:StoredDict}
     number = find_key(dictionary, key)

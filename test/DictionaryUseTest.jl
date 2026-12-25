@@ -424,6 +424,12 @@ const USES = [
         b = string(get(d, 2, "none"), get(d, 2, Int), get(d, 2, hide(1)), get(d, 2, (hide(1), 2)), get(hide(d), 1, nothing).x)
         return string(place.x, get(d, 1, nothing).x, other.x, a, b)
         """,
+    "get with a function as the default" => """
+        d = Dict{Int,Function}()
+        d[1] = x -> 2 * x
+        a = string(get(d, 1, x -> x + 1)(4), get(d, 2, x -> x + 1)(4), get(d, 2, hide(x -> x + 2))(4), get(d, hide(2), x -> x + 3)(4), get(hide(d), 2, sqrt)(4.0))
+        return string(a, get(Dict([1 => 2]), 1, x -> x), get(Dict{Any,Any}(1 => 3), 1, x -> x), get(() -> x -> x + 4, d, 2)(4))
+        """,
     "set of tuples of an open type" => """
         set = Set{Tuple{String,Int}}()
         push!(set, hide(("a", 14)))
@@ -597,9 +603,12 @@ end
         function read_other(counts::Dict{String,Int})
             return get(counts, "a", "none")
         end
+        function read_action(counts::Dict{String,Int})
+            return get(counts, "a", x -> x)
+        end
         """)
     @test find_errors(program) == []
-    types = ["find_tile(Dict{Int,Tile})" => "Union{Nothing,Tile}", "make_tile(Dict{Int,Tile})" => "Tile", "read_count(Dict{String,Int})" => "Int", "read_other(Dict{String,Int})" => "Any"]
+    types = ["read_action(Dict{String,Int})" => "Any", "find_tile(Dict{Int,Tile})" => "Union{Nothing,Tile}", "make_tile(Dict{Int,Tile})" => "Tile", "read_count(Dict{String,Int})" => "Int", "read_other(Dict{String,Int})" => "Any"]
     @test [slot => string(get_answer(program, Compiler.ASK_RESULT_TYPE, slot)) for (slot, _) in types] == types
 end
 
