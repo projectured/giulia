@@ -145,6 +145,13 @@ A block without the mark is that of a call without such methods.
 The entry of the method in the block is that of its [general code](../compiler/machine-code.md#the-exact-codes-and-the-general-code-of-a-method). A tuple in the place of an open type has its types in its value, and
 not in its type number. When only these types say whether a method fits, the run stops with "not in the language yet".
 
+### A type that selects a method
+
+`describe(::Type{Label})` takes only the type `Label`, and all types as values have one type number, that of `DataType`. So when a method of a call has a `Type{…}`, the first word of the block has the mark `TYPES_MARK`, and the
+key of a value that is a type is the address of its description with the mark `TYPE_VALUE_MARK`. This address is the value itself, so the code reads it from the value without a call. In a match and in the record of a test, such a
+value has two numbers: that of `DataType`, which each `T` of `f(value::T)` gets, and that of the type itself, which stands in the braces of `Type{…}`. A block without the mark has one row for all types, so a function that
+takes each `DataType` makes no row for each type.
+
 ### The types that only the run makes
 
 `Box{T}(value)` in the general code of a method makes a value of a type that no text of the program can name. `make_type` in [MadeType.h](../../../runtime/MadeType.h) gives the number of this type. It gets the
@@ -218,6 +225,10 @@ The variables that a closure uses are names of fields with this mark, because Ju
 record of a test then holds the type and the bytes of the name, because a symbol is an address of this process: `found size(Label)`. A name that the struct does not have is in the record too, so a field with this name repeats the test.
 `fieldnames` and `fieldcount` put the type alone into the record: `found (Label)`, whose key is the list of all names. A mark before each name says that a type of the language, such as `ArgumentError`, can have other types of its fields in Julia,
 so `fieldtype` ends the run there. Another mark, without a name, stands for a field that only the language has, as the text of a `MethodError` for `showerror`: no name finds it, and `fieldcount` does not count it.
+A struct with an own `getproperty` or `setproperty!` has one more line behind its fields for each of them, `+getproperty` or `+setproperty!`. Their mark says that no name finds them, and `fieldcount` does not count them. The row of a field then has
+the bit `OWN_METHOD_MARK`, so a plain struct pays only the test of this bit. A use with the bit reads the line of its method, in `read_marked_entry`: a `getproperty` for a read, and a `setproperty!` for a write. If the line is there, the run ends with a message that
+names the struct. `getfield`, `setfield!` and the questions about the fields do not look at the bit.
+`getproperty`, `setproperty!`, `hasproperty` and `propertynames` use the same entries. The form that the code gives to `take_called_field` says whether the use is a `getproperty`. `setproperty!` gives `write_called_field` the list of types for `convert_value`, so the entry changes the value as `write_field` does.
 
 Each kind of run gets the names in the same way: a test, a traced run, `giulia run`, an instance, a seed, and an executable, which has them in its file. The names
 of an executable do not change.

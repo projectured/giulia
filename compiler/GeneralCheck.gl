@@ -556,7 +556,11 @@ function find_unknown_space(text::String, start::Int)
     return ncodeunits(text)
 end
 
-# A text with the names of the type parameters in the place of the unknown types: `Box{T}` for `Box{#T {Item}}`. The hidden type is `Any` there.
+# The start of the name of the unknown type for `typeof(a)` in the braces of `new`, before the name of the variable.
+const COMPUTED_TYPE_START = "typeof:"
+
+# A text with the names of the type parameters in the place of the unknown types: `Box{T}` for `Box{#T {Item}}`, and `Box{typeof(a)}` for `Box{#typeof:a {Any}}`. The hidden
+# type is `Any` there.
 function show_unknown_types(text::String)
     bytes = UInt8[]
     place = 1
@@ -566,6 +570,8 @@ function show_unknown_types(text::String)
         space = find_unknown_space(text, next)
         if space == next + 1
             append_text!(bytes, "Any")
+        elseif has_text_at(text, next + 1, COMPUTED_TYPE_START)
+            append_text!(bytes, combine_texts(["typeof(", get_text_part(text, next + 1 + ncodeunits(COMPUTED_TYPE_START), space - 1), ")"]))
         else
             append_text!(bytes, get_text_part(text, next + 1, space - 1))
         end

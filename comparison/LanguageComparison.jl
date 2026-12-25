@@ -14,8 +14,8 @@ load_test_definitions("LanguageRun", "find_thrown_types", "can_throw", "run_in_j
 load_test_definitions("ExecutableComparison", "find_file_reason")
 load_test_definitions("KeptObjects"; except = ("describe_body_slot", "read_definition", "list_result_objects"))
 load_test_definitions("CallDepths")
-load_test_definitions("LanguageComparison", "TEXT_MODULE", "CHECKED_TEXT_MODULE", "compare_language_programs", "is_no_winner", "is_missing_operation",
-                      "compare_selections", "find_julia_selection", "write_julia_signature", "write_slot_type", "normalize_signature")
+load_test_definitions("LanguageComparison", "TEXT_MODULE", "CHECKED_TEXT_MODULE", "compare_language_programs", "divide_differences", "is_type_refusal", "is_no_winner",
+                      "is_missing_operation", "compare_selections", "find_julia_selection", "write_julia_signature", "write_slot_type", "normalize_signature")
 
 "Call a function or a type of a program that stock Julia just loaded."
 call_in_julia(program_module, name, arguments...) = Base.invokelatest(Base.invokelatest(getglobal, program_module, name), arguments...)
@@ -54,6 +54,25 @@ function compare_programs_without_rules()
     program_module = define_in_julia(text)
     @test call_in_julia(program_module, :get_half, 8) == 4 && call_in_julia(program_module, :get_third, 9) == 3
     @test_throws "the caller broke `whole >= 0` of `get_half(Int)`" call_in_julia(program_module, :get_half, -2)
+end
+
+"""
+An instance stops a call that needs a type which the code of its run does not name. The comparison counts this stop as `limited` and runs the call in an executable. A difference
+there still counts, which the second function of stock Julia shows, because it gives another number.
+"""
+function compare_refused_types()
+    measure = "function measure(value::T) where {T}\n    return length(T[])\nend\n"
+    for (julia_measure, count) in (measure => 0, replace(measure, "length(T[])" => "length(T[]) + 1") => 1)
+        @test Base.invokelatest(count_refused_types, measure, define_in_julia(julia_measure)) == (1, count, 1, 0)
+    end
+end
+
+"The calls that differ in an instance, those that differ in an executable too, and how many calls count as `limited` and as `no_winner`."
+function count_refused_types(known_text, known)
+    text = "function hide(value)::Any\n    return value\nend\n\nfunction run_type(text::String)\n    return string(measure(hide(Int8(1))))\nend\n"
+    refused = find_differences(text, ["run_type" => "a"]; known_text, known, is_interpreted = true)
+    (; differences, limited, no_winner) = divide_differences(text, refused, define_in_julia(text; known, is_interpreted = true); known_text, known)
+    return length(refused), length(differences), limited, no_winner
 end
 
 "The result and the arguments of a call hold only what the summary of its method says, and the calls that wait inside it are never more than its depth."
@@ -96,5 +115,6 @@ function compare_chosen_programs()
     compare_language_tests()
     compare_language_calls()
     compare_programs_without_rules()
+    compare_refused_types()
     compare_summaries()
 end

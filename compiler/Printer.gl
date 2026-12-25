@@ -1384,7 +1384,7 @@ end
 # Whether a field, an index, a call or a type can follow a value without parentheses.
 function can_have_suffix(node::Node)
     return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
-           node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_LIST_CALL ||
+           node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_LIST_CALL || node.kind == NODE_PARAMETERS ||
            node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && !takes_rest(node) && node.name != NAME_NOT
 end
 

@@ -66,6 +66,8 @@ function describe_condition_type(program::Program, slot::Int, type::Int)
         return combine_texts(["a `maintains` names each type in the braces or none, as `maintains(", get_text(names, family), ", …)`"])
     elseif family != type && slot == get_slot!(names, NAME_MAINTAINS, [type]) && ask_tree_kind(program, get_slot!(names, NAME_MAINTAINS, [family])) == NODE_FUNCTION
         return combine_texts(["a value has one condition, and `maintains(", get_text(names, family), ", …)` is that of each value of ", text])
+    elseif has_property_method(program, NAME_GETPROPERTY, type) || has_property_method(program, NAME_SETPROPERTY, type)
+        return combine_texts(["a `maintains` of ", text, ", which has an own `getproperty` or `setproperty!`, is not in the language yet"])
     end
     return ""
 end
