@@ -108,6 +108,7 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
         drop_double_method!(merge, index)
     end
     separate_fields!(merge)
+    bound.emptied_structs = list_emptied_structs(merge)
     decide!(bound, removed, text)
     remove_emptied_things!(merge)
     join_fields!(merge)
@@ -760,6 +761,18 @@ end
 function is_emptied(merge::Merge, index::Int)
     item = find_item(merge, index)
     return item != 0 && has_number(merge.emptied_things, item) && length(list_thing_methods(merge.bound, index)) == 0 && !has_number(merge.bound.given_things, index)
+end
+
+# The structs that go away when the decision does not keep them. The agent saw a program without them.
+function list_emptied_structs(merge::Merge)
+    structs = Int[]
+    for item in merge.emptied_things
+        index = merge.places[item]
+        if is_struct_thing(load_thing!(merge.bound, index)) && is_emptied(merge, index)
+            push!(structs, index)
+        end
+    end
+    return structs
 end
 
 function separate_field!(merge::Merge, index::Int, field::Int, keeper::Int)

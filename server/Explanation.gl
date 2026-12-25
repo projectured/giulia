@@ -82,15 +82,6 @@ function make_shown_answer(text::String)
     return Answer(true, combine_texts([text, "\n"]))
 end
 
-# Whether the definition in a slot is a test: a function without arguments whose name starts with `test_`.
-function is_test_slot(program::Program, slot::Int)
-    if ask(program, ASK_SOURCE, slot) == ""
-        return false
-    end
-    tree = ask_tree(program, slot)
-    return tree.kind == NODE_FUNCTION && length(tree.children[1].children) == 0 && ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST
-end
-
 function write_outcome!(writer::JsonWriter, bound::BoundProgram, result::TestResult)
     write_text_field!(writer, "outcome", get_outcome_name(result.outcome))
     if result.outcome == OUTCOME_STOPPED
@@ -114,7 +105,7 @@ end
 
 function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int, level::Int)
     end_time = get_time() + SEARCH_TIME
-    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, false, Int[], Int[], Int[], String[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0)))
+    none = PassedProgram(0, bound, make_no_result(test))
     # No program before the first one that got the name of the test has it.
     statement = prepare_query!(store, QUERY_FIRST_CHANGE, "SELECT MIN(program) FROM changes WHERE thing = ?")
     bind_number!(statement, 1, find_name_number!(bound.program, find_function_name(bound.program, test)))
