@@ -1303,7 +1303,7 @@ function add_operation_throws!(facts::LocalFacts, checker::FunctionChecker, node
         add_conversion_throws!(facts, checker, node.children[2].type, node.type, node)
     elseif name == NAME_HASMETHOD && node.target != 0
         add_throw!(facts, checker, NAME_METHOD_ERROR, node)
-    elseif name == NAME_ERROR || name == NAME_TYPEOF && can_be_open_tuple(checker.program, node.children[1].type)
+    elseif name == NAME_ERROR
         add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
     elseif name == NAME_THROW
         add_throw!(facts, checker, node.children[1].type, node)

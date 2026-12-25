@@ -294,7 +294,7 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the tests
 
-const TUPLE_TYPE_ERROR = "typeof of a tuple in the place of a value of an open type is not in the language yet; test the value with `isa` first"
+const TUPLE_TYPE_LIMIT = "typeof of a tuple in the place of a value of an open type is not in the language yet; test the value with `isa` first"
 
 # Whether a value of a type, which can be open, or a tuple with a part of an open type, has another type.
 function write_known_type_test!(writer::LlvmWriter, value::String, type::Int, test::Int)::String

@@ -1050,6 +1050,13 @@ function write_stop!(writer::LlvmWriter, node::Node)
     add_line!(writer, ["unreachable"])
 end
 
+# End the run at a place where Julia does something that the language does not have yet. No `catch` takes this end.
+function write_limit_stop!(writer::LlvmWriter, reason::String)
+    address = add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, reason), " to i64"])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_NOT_YET), ", i64 ", address, ", i64 0)"])
+    add_line!(writer, ["unreachable"])
+end
+
 # The name of the index with an `end` that asks for the first part of a stop, or 0. A stop for `[1, 2][end] = "a"` has the object, the new element and the index as its parts.
 # The name of an index is its number, so that of an index around the stop is below the number of the stop.
 function find_indexed_name(stop::Node)
