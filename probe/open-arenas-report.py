@@ -9,16 +9,17 @@ ZONES = re.findall(r'"([^"]+)"', open(os.path.join(os.path.dirname(os.path.abspa
 
 def main(folder, name):
     kinds, zones, writes = {}, {}, []
-    # A process of the server writes the names of the slots into its report.
+    # A process of the server writes the names of the types into its report, and the build of the server has the names of the functions.
     is_server = not os.path.exists(f"{folder}/{name}.arenas")
     path = f"{folder}/{name}" if is_server else f"{folder}/{name}.arenas"
-    names = dict(line.rstrip("\n").split("\t") for line in open(f"{folder}/{name}.slots")) if not is_server else {}
+    names = dict(line.rstrip("\n").split("\t") for line in open(f"{folder}/{name}.slots")) if not is_server else \
+        dict(line.rstrip("\n").split(" ", 1) for line in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../build/slots")))
     questions = {int(number): kind for kind, number in re.findall(r"^const (ASK_\w+) = (\d+)", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../compiler/Question.gl")).read(), re.M)}
     questions.update({65 + index: zone for index, zone in enumerate(ZONES)})
     for line in open(path):
         if line.startswith("S "):
             slot, text = line[2:].rstrip("\n").split("\t")
-            names.setdefault(slot, text)
+            names[slot] = text
             continue
         key, *parts = line.split()
         if key == "Z":
