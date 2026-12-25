@@ -1113,10 +1113,14 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
 - [ ] **Part 5: the proof and the cost.** Random programs with own methods of the four forms, against stock Julia. Random edits that add, change and delete them, against an empty store. Faults put in on purpose must be found. Then
   the measures, and the documents.
   Done on 2026-12-25: `test/PropertyComparison.jl` and the kind `properties` of `test/run-comparisons.jl`. `OwnPropertyTest.jl` runs 12 programs, and 12 edits of each of 3 programs. Open: the large run, the faults put in on purpose, the measures.
-  Two facts for measure 4, by the assistant:
+  **The land comes before the large proof.** On 2026-12-25, the owner asked to work only on the path to the JSON editor. The assistant proposes from this: the land needs the near files, 20 rounds of `properties`, the seed and the exact measures. The faults put in on purpose and the
+  measures of times come after it.
+  Facts from the work, by the assistant:
   - **The known structs made the compiler 1.55 % slower,** because `has_own_property` read the text of the layout again at each use of a field. The commit 38f36e1c2 of the fourth shared entry looks into the layouts that the checker already has. The
-    fixed source of 2bb1785 then needs 0.04 % more instructions than before own properties. This branch takes the repair with `main`.
-  - **`selects_property` of part 3 does a smaller work of this kind:** it calls `find_field_struct` at each use of a field, also where the checker has the layout of the struct. Measure 4 shows its cost.
+    fixed source of 2bb1785 then needs 0.04 % more instructions than before own properties. `selects_property` has the same quick way.
+  - **The first form of this quick way had a fault:** the list of the layouts also has a struct whose text has no type parameters, such as `Box` of `struct Box{T}`. The compiler stopped at `x.value` with `x::Box` and an own method. The test of
+    `is_abstract` repairs it, and `OwnPropertyTest.jl` has the program.
+  - **The random programs have no struct with type parameters,** so they did not find this fault. The proof after the land needs them.
 
 ### What this step needs, and what needs it
 
