@@ -1058,6 +1058,7 @@ JSON editor need these forms: `make_output_path_cells` and `_with_path_cells`. T
 
 - [x] **6.4, step 1:** the three forms with their tests beside stock Julia, the programs in an executable, and the documents. 20 near test files pass.
 - [ ] **6.4, step 2:** the near test files, the seed and the measures.
+  A server saved the library with the two methods `haskey`, so `giulia load` takes the commit. The merge with the branch `own-lists` needs a new save, because both branches give new numbers.
 
 ### Part 7: the proof of the step
 
