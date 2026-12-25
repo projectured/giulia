@@ -62,6 +62,9 @@ end
 @testset "a clone whose server has an error does not start" begin
     mktempdir() do folder
         clone = make_small_clone(joinpath(folder, "clone"), "$SMALL_SERVER\nfunction count_usage_lines()\n    return undefined_count + 1\nend\n")
+        # Each other clone of the tests has a copy of the program.
+        compile_as_documented!(clone)
+        @test readchomp(`$(joinpath(clone, "giulia")) runtime-version`) == Giulia.compute_runtime_version()
         fault = with_clone_server((store, round) -> nothing, clone)
         @test contains(fault, "the program has errors")
         @test contains(fault, "count_usage_lines()")

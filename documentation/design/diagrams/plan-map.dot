@@ -21,8 +21,8 @@ digraph plan_map {
   S10 [label="Stage 10 · the test results\ngo with a version\n3 of 5 steps"];
   S5 [label="Stage 5 · the copy\nof a live program\n3 of 6 steps"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
-  C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
-  F [label="Facts of a method\n10 of 11 steps\n(the proof is on a branch)"];
+  C [label="C · memory, exceptions\n3 of 6 steps\n(in work)"];
+  F [label="Facts of a method\n10 of 11 steps\n(the proof is in work)"];
   G [label="Measures\n4 of 7 steps\n(in work)"];
   S2 [label="Stage 2 · the compiler\nin its own cycle\n(in work)"];
 
@@ -36,7 +36,7 @@ digraph plan_map {
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   I [label="New version of a store\n1 of 3 steps\n(step 2 comes later)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n5 of 6 steps"];
-  JT [label="The tests of Julia\nmeasure the language\n1 of 4 steps"];
+  JT [label="The tests of Julia\nmeasure the language\n2 of 4 steps"];
   GA [label="The compiler makes\nless garbage\n1 of 3 steps"];
   HO [label="A holder starts again\nfrom the store\n0 of 2 steps"];
   SF [label="The simple forms of Julia\n0 of 4 steps"];

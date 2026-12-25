@@ -22,7 +22,7 @@
 <title>C</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M503.15,-434.84C503.15,-434.84 381.5,-434.84 381.5,-434.84 375.5,-434.84 369.5,-428.84 369.5,-422.84 369.5,-422.84 369.5,-397.7 369.5,-397.7 369.5,-391.7 375.5,-385.7 381.5,-385.7 381.5,-385.7 503.15,-385.7 503.15,-385.7 509.15,-385.7 515.15,-391.7 515.15,-397.7 515.15,-397.7 515.15,-422.84 515.15,-422.84 515.15,-428.84 509.15,-434.84 503.15,-434.84"/>
 <text xml:space="preserve" text-anchor="middle" x="442.33" y="-420.07" font-family="Helvetica,sans-Serif" font-size="11.00">C · memory, exceptions</text>
-<text xml:space="preserve" text-anchor="middle" x="442.33" y="-406.57" font-family="Helvetica,sans-Serif" font-size="11.00">2 of 6 steps</text>
+<text xml:space="preserve" text-anchor="middle" x="442.33" y="-406.57" font-family="Helvetica,sans-Serif" font-size="11.00">3 of 6 steps</text>
 <text xml:space="preserve" text-anchor="middle" x="442.33" y="-393.07" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- SX&#45;&gt;C -->
@@ -362,10 +362,10 @@
 <!-- F -->
 <g id="node16" class="node">
 <title>F</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M1001.03,-531.98C1001.03,-531.98 869.62,-531.98 869.62,-531.98 863.62,-531.98 857.62,-525.98 857.62,-519.98 857.62,-519.98 857.62,-494.84 857.62,-494.84 857.62,-488.84 863.62,-482.84 869.62,-482.84 869.62,-482.84 1001.03,-482.84 1001.03,-482.84 1007.03,-482.84 1013.03,-488.84 1013.03,-494.84 1013.03,-494.84 1013.03,-519.98 1013.03,-519.98 1013.03,-525.98 1007.03,-531.98 1001.03,-531.98"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M988.28,-531.98C988.28,-531.98 882.38,-531.98 882.38,-531.98 876.38,-531.98 870.38,-525.98 870.38,-519.98 870.38,-519.98 870.38,-494.84 870.38,-494.84 870.38,-488.84 876.38,-482.84 882.38,-482.84 882.38,-482.84 988.28,-482.84 988.28,-482.84 994.28,-482.84 1000.28,-488.84 1000.28,-494.84 1000.28,-494.84 1000.28,-519.98 1000.28,-519.98 1000.28,-525.98 994.28,-531.98 988.28,-531.98"/>
 <text xml:space="preserve" text-anchor="middle" x="935.33" y="-517.21" font-family="Helvetica,sans-Serif" font-size="11.00">Facts of a method</text>
 <text xml:space="preserve" text-anchor="middle" x="935.33" y="-503.71" font-family="Helvetica,sans-Serif" font-size="11.00">10 of 11 steps</text>
-<text xml:space="preserve" text-anchor="middle" x="935.33" y="-490.21" font-family="Helvetica,sans-Serif" font-size="11.00">(the proof is on a branch)</text>
+<text xml:space="preserve" text-anchor="middle" x="935.33" y="-490.21" font-family="Helvetica,sans-Serif" font-size="11.00">(the proof is in work)</text>
 </g>
 <!-- F&#45;&gt;R -->
 <g id="edge28" class="edge">
@@ -429,7 +429,7 @@
 <path fill="#eeeeee" stroke="#777777" d="M1093.4,-129.28C1093.4,-129.28 979.25,-129.28 979.25,-129.28 973.25,-129.28 967.25,-123.28 967.25,-117.28 967.25,-117.28 967.25,-92.14 967.25,-92.14 967.25,-86.14 973.25,-80.14 979.25,-80.14 979.25,-80.14 1093.4,-80.14 1093.4,-80.14 1099.4,-80.14 1105.4,-86.14 1105.4,-92.14 1105.4,-92.14 1105.4,-117.28 1105.4,-117.28 1105.4,-123.28 1099.4,-129.28 1093.4,-129.28"/>
 <text xml:space="preserve" text-anchor="middle" x="1036.33" y="-114.51" font-family="Helvetica,sans-Serif" font-size="11.00">The tests of Julia</text>
 <text xml:space="preserve" text-anchor="middle" x="1036.33" y="-101.01" font-family="Helvetica,sans-Serif" font-size="11.00">measure the language</text>
-<text xml:space="preserve" text-anchor="middle" x="1036.33" y="-87.51" font-family="Helvetica,sans-Serif" font-size="11.00">1 of 4 steps</text>
+<text xml:space="preserve" text-anchor="middle" x="1036.33" y="-87.51" font-family="Helvetica,sans-Serif" font-size="11.00">2 of 4 steps</text>
 </g>
 <!-- CP&#45;&gt;JT -->
 <!-- PF&#45;&gt;CP -->
