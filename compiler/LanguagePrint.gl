@@ -1396,7 +1396,8 @@ function make_print_tree(program::Program, name::Int, types::Vector{Int})
     else
         type = types[2]
         body.types = [type]
-        if !is_plain_type(type) && !is_open_type(program, type) && !stands_for_type(program, type)
+        if leaves_part_open(program, type) || !is_plain_type(type) && !is_open_type(program, type) && !stands_for_type(program, type)
+            # No value has such a type itself. An edit that gives a struct a type parameter asks again for the print of the struct from before.
             return make_node(NODE_NONE, 0, Node[])
         elseif name != NAME_SHOW && is_union_type(names, type)
             add_member_lines!(body, names, type, get_text(names, name))
