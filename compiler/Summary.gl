@@ -2484,6 +2484,15 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         end
         return 0
+    elseif is_val_call(program.names, node)
+        for child in node.children
+            add_value_steps!(facts, checker, child)
+            if child.type != 0 && child.type != NAME_SYMBOL && child.type != NAME_BOOL && !is_literal(child)
+                # The code puts the value into a place of an open type before it reads the 8 bytes.
+                add_make!(facts, checker, child.type, node)
+            end
+        end
+        return 0
     elseif is_vector_type(program.names, name)
         # `Vector{T}(undef, count)`
         add_value_steps!(facts, checker, node.children[1])

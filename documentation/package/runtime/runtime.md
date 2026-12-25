@@ -152,6 +152,10 @@ key of a value that is a type is the address of its description with the mark `T
 value has two numbers: that of `DataType`, which each `T` of `f(value::T)` gets, and that of the type itself, which stands in the braces of `Type{…}`. A block without the mark has one row for all types, so a function that
 takes each `DataType` makes no row for each type.
 
+A `Val` works in the same way. All values of `Val` have one type number, and their 8 bytes say what stands in the braces: the bit of `TYPE_VALUE_MARK`, 2 bits for a symbol, a whole number or a `Bool`, and 59 bits for the address of the
+symbol or for the number. Bit 59 is 0. These 8 bytes are the key of the value, and the match compares them with the value in the braces of a method. The type parameter `K` of a `Val{K}` gets them too. In the record of a test, a symbol has the
+count of its bytes in the place of its address, and the bytes follow.
+
 ### The types that only the run makes
 
 `Box{T}(value)` in the general code of a method makes a value of a type that no text of the program can name. `make_type` in [MadeType.h](../../../runtime/MadeType.h) gives the number of this type. It gets the

@@ -192,6 +192,8 @@ function has_type(program::Program, type::Int)::Bool
         return has_type(program, get_address_target(names, type))
     elseif is_type_of_type(names, type)
         return has_type(program, get_part_type(names, get_type_of_value(names, type)))
+    elseif is_val_in_braces(names, type)
+        return true
     elseif is_union_type(names, type)
         for member in get_member_types(names, type)
             if !has_type(program, member)
@@ -983,16 +985,18 @@ function set_obstacle!(checker::FunctionChecker, slot::Int, node::Node)
 end
 
 # The type of the value of an argument or of a keyword with a written type, or 0 when no value of it can exist. A type such as `Type{Label}` selects a method, and the value is
-# a `DataType`.
+# a `DataType`. The value of a `Val{:dark}` is a `Val`.
 function find_argument_type!(checker::FunctionChecker, type::Int, argument::Node)
     names = checker.program.names
-    if argument.kind == NODE_KEYWORD || !has_type_of_type_member(names, type) || describe_unchecked_argument(names, checker.tree.name, type) != ""
+    if argument.kind == NODE_KEYWORD || !has_selecting_member(names, type) || describe_unchecked_argument(names, checker.tree.name, type) != ""
         return find_type!(checker, type, argument)
     end
     for member in get_member_types(names, type)
         part = member
         if is_type_of_type(names, member)
             part = get_part_type(names, get_type_of_value(names, member))
+        elseif is_val_in_braces(names, member)
+            part = NAME_VAL
         end
         if find_type!(checker, part, argument) == 0
             return 0
@@ -1129,7 +1133,7 @@ function can_have_values(checker::FunctionChecker, type::Int)::Bool
             end
         end
         return true
-    elseif get_type_name(names, type) == NAME_VECTOR || is_unknown_type(names, type) || is_type_of_type(names, type)
+    elseif get_type_name(names, type) == NAME_VECTOR || is_unknown_type(names, type) || is_selecting_type(names, type)
         return has_type(checker.program, type)
     end
     return has_type(checker.program, type) && is_layout_valid(get_layout!(checker, type))
@@ -2617,7 +2621,7 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     elseif stands_for_type(program, node.name)
         if find_type!(checker, node.name, node) == 0
             return 0
-        elseif stands_only_in_text(program, node.name) && !has_made_keywords(checker)
+        elseif (stands_only_in_text(program, node.name) || node.name == NAME_VAL) && !has_made_keywords(checker)
             # The `TypeError` of a keyword holds its declared type, which can be each type.
             fault = describe_member_below(program, node.name, " as a value")
             if fault == ""
@@ -2861,6 +2865,9 @@ function find_array_type!(checker::FunctionChecker, node::Node)
             return 0
         end
         return get_vector_type(names, type)
+    elseif type == NAME_VAL
+        add_check_error!(checker, node, "write `Val[...]` for an array with a `Val`; Julia gives an array without a written type the type of the value, such as `Vector{Val{:dark}}`")
+        return 0
     elseif is_run_array(checker, types)
         return find_run_array_type(program, types)
     elseif type != 0 && !is_exact_type(program, type)
@@ -3597,6 +3604,8 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
         return find_context_type!(checker, node)
     elseif is_address_type(checker.program.names, node.name)
         return find_address_conversion_type!(checker, node)
+    elseif is_val_call(checker.program.names, node)
+        return find_val_type!(checker, node)
     elseif is_name_of_new(checker.program.names, node.name)
         return find_new_type!(checker, node)
     elseif is_vector_type(checker.program.names, node.name)
@@ -3667,9 +3676,9 @@ function find_selected_type!(checker::FunctionChecker, node::Node, types::Vector
 end
 
 # The types of the values of a call, as they select its method: a type in the text, such as `Label` in `f(Label)`, has the type `Type{Label}` there, and each other value that is a type
-# is a `DataType`. The code of the method gets a `DataType` in both cases. For a function of the language, each type is a `DataType`.
+# is a `DataType`. The code of the method gets a `DataType` in both cases. For a function of the language, each type is a `DataType`. A `Val(:dark)` has the type `Val{:dark}` there.
 function list_selecting_types(program::Program, name::Int, values::Vector{Node}, types::Vector{Int})
-    if !has_type_of_types(types)
+    if !has_selecting_value(types)
         return types
     end
     names = program.names
@@ -3679,6 +3688,8 @@ function list_selecting_types(program::Program, name::Int, values::Vector{Node},
         if is_type_of_types(types[index]) && value.kind == NODE_NAME && value.target == 0 && has_program_methods(name) && stands_for_type(program, value.name) &&
            !names_unknown_type(names, value.name)
             selecting[index] = make_braces_type(names, NAME_TYPE_TYPE, [value.name])
+        elseif types[index] == NAME_VAL && is_val_call(names, value) && has_program_methods(name)
+            selecting[index] = get_selecting_val(names, value)
         end
     end
     return selecting
@@ -4116,6 +4127,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         type = check_known_type!(checker, first, user)
         if type != 0 && (type == NAME_NAMED_TUPLE || is_open_tuple_type(checker.program.names, type))
             add_unknown_type_error!(checker, first, user, type)
+        elseif type == NAME_VAL
+            add_check_error!(checker, node, VAL_TYPE_ERROR)
         end
         return NAME_DATA_TYPE
     elseif node.name == NAME_REINTERPRET
@@ -4279,6 +4292,9 @@ function find_shown_type!(checker::FunctionChecker, node::Node, types::Vector{In
         return find_text_type!(checker, node, types[1])
     elseif node.name == NAME_ASK
         return NAME_INT
+    elseif node.name == NAME_PART && checker.has_unknown_types
+        # The value of a type parameter such as the `K` of `f(::Val{K}) where {K}`.
+        return get_hidden_type(checker.program.names)
     elseif node.name == NAME_PART
         return NAME_ANY
     elseif node.name == NAME_PART_TYPE
@@ -4612,6 +4628,9 @@ function find_question_type!(checker::FunctionChecker, node::Node)
     end
     for index in 1:length(types)
         types[index] = open_code_type(checker, types[index])
+        if is_val_in_braces(program.names, types[index]) && names_unknown_type(program.names, types[index])
+            types[index] = NAME_VAL
+        end
     end
     slot = get_slot!(program.names, name, types)
     for method in find_possible_methods(program, slot)
@@ -4768,7 +4787,7 @@ end
 
 # Whether only the run knows the type parameters of a method for values of some types: one has an open type, or it is a type that only the run knows and the method has a `Type{T}`.
 function leaves_parameter_open(program::Program, method::Int, types::Vector{Int})
-    return has_open_type(program, types) || has_type_of_types(types) && selects_by_types(program, [method])
+    return has_open_type(program, types) || has_selecting_value(types) && selects_by_types(program, [method])
 end
 
 # The exact code that an `invoke` calls, or 0 when its method has no type parameters. The written types select the method, and the values give the type of each type
@@ -4798,14 +4817,16 @@ function list_question_types(node::Node)
     return types
 end
 
-# Whether the run process answers a `hasmethod` or selects the method of an `invoke`: a value of `typeof(x)` has an open type, or only the run knows a written type.
+# Whether the run process answers a `hasmethod` or selects the method of an `invoke`: a value of `typeof(x)` has an open type, only the run knows a written type, or the value in the braces
+# of a `Val` says which method takes it.
 function is_run_question(program::Program, node::Node)
     for member in node.children[2].children
         if member.kind == NODE_CALL && is_open_type(program, member.children[1].type) || member.kind == NODE_NAME && names_unknown_type(program.names, member.name)
             return true
         end
     end
-    return false
+    types = list_question_types(node)
+    return has_number(types, NAME_VAL) && selects_by_types(program, find_possible_methods(program, get_slot!(program.names, node.children[1].name, types)))
 end
 
 # The answer of the compiler to a `hasmethod` that the run process does not answer.

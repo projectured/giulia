@@ -8,7 +8,7 @@ function is_abstract_type(program::Program, type::Int)
         return true
     elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_tuple_type(names, type)
         return false
-    elseif is_type_of_type(names, type)
+    elseif is_selecting_type(names, type)
         return get_stored_type(program, type) == NAME_TYPE_TYPE
     elseif get_type_name(names, type) == NAME_VECTOR || is_open_tuple_type(names, type) || is_unknown_type(names, type)
         return true
@@ -89,7 +89,7 @@ function is_subtype(program::Program, type::Int, other::Int)::Bool
         return holds_tuples(names, other) && is_tuple_subtype(program, type, other) || other == NAME_NAMED_TUPLE && is_named_tuple_type(names, type)
     elseif is_function_type(names, type)
         return other == NAME_FUNCTION_TYPE
-    elseif is_plain_type(type) && !is_language_supertype(other)
+    elseif is_plain_type(type) && !is_language_supertype(other) || is_type_value(names, type)
         return false
     end
     above = find_type_above(program, fill_open_parts(program, type), get_type_name(names, other))

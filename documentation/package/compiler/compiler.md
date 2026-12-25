@@ -76,6 +76,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [GeneralCheck.gl](../../../compiler/GeneralCheck.gl) | the own check of a method with type parameters: it finds what is wrong for each type, with an unknown type in the place of each type parameter |
 | [Stop.gl](../../../compiler/Stop.gl) | the places where an exact code stops because of its types, those where a general code stops because it names a type parameter, and the calls that never come back |
 | [TypeParameter.gl](../../../compiler/TypeParameter.gl) | the type parameters of a definition, the types in braces, and the slot of a method with type parameters |
+| [Val.gl](../../../compiler/Val.gl) | `Val(x)` and `Val{K}`: the type of such a call, the value that a type parameter stands for, and the 8 bytes of a `Val` |
 | [Printer.gl](../../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |
 | [Layout.gl](../../../compiler/Layout.gl) | the answers about structs and abstract types |

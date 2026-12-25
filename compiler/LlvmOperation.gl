@@ -782,7 +782,7 @@ function write_language_call!(writer::LlvmWriter, node::Node)
     elseif node.name == NAME_ASK
         return write_value_question!(writer, node)
     elseif node.name == NAME_PART
-        value = write_value!(writer, node.children[1])
+        value = write_converted!(writer, write_value!(writer, node.children[1]), node.children[1].type, NAME_ANY)
         index = write_value!(writer, node.children[2])
         note_node!(writer, node)
         return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_READ_PART), "(ptr %table, ptr ", value, ", i64 ", index, ")"])
@@ -810,9 +810,15 @@ function write_question!(writer::LlvmWriter, node::Node)::String
     end
     members = node.children[2].children
     types = String[]
+    takes_types = selects_by_types(program, find_possible_methods(program, get_inner_slot(program.names, writer.checker.called_slots[node.target])))
     for member in members
-        if member.kind == NODE_CALL && is_open_type(program, member.children[1].type)
-            push!(types, write_value_type_number!(writer, write_value!(writer, member.children[1])))
+        if member.kind == NODE_CALL && takes_types && member.children[1].type == NAME_VAL
+            push!(types, add_value!(writer, ["extractvalue ", get_llvm_type!(writer.checker, NAME_VAL), " ", write_value!(writer, member.children[1]), ", 0"]))
+        elseif member.kind == NODE_CALL && is_open_type(program, member.children[1].type)
+            value = write_value!(writer, member.children[1])
+            push!(types, write_question_key!(writer, value, takes_types && can_meet(program, member.children[1].type, NAME_VAL)))
+        elseif member.kind == NODE_NAME && is_val_in_braces(program.names, member.name)
+            push!(types, write_val_parameter!(writer, member.name))
         elseif member.kind == NODE_CALL
             push!(types, get_type_number!(writer, member.children[1].type))
         else
@@ -852,16 +858,20 @@ function write_type_of!(writer::LlvmWriter, node::Node)::String
         return get_type_number!(writer, value_node.type)
     end
     type = write_value_type_number!(writer, value)
-    if can_be_open_tuple(writer.checker.program, value_node.type)
+    if hides_type(writer.checker.program, value_node.type)
         number = make_label_number!(writer)
         is_plain = add_value!(writer, ["icmp eq i64 ", type, ", ", get_type_number!(writer, NAME_TUPLE)])
         is_named = add_value!(writer, ["icmp eq i64 ", type, ", ", get_type_number!(writer, NAME_NAMED_TUPLE)])
+        is_val = add_value!(writer, ["icmp eq i64 ", type, ", ", get_type_number!(writer, NAME_VAL)])
         is_tuple = add_value!(writer, ["or i1 ", is_plain, ", ", is_named])
-        add_line!(writer, ["br i1 ", is_tuple, ", label %is_tuple", number, ", label %no_tuple", number])
-        add_label!(writer, "is_tuple", number)
+        is_hidden = add_value!(writer, ["or i1 ", is_tuple, ", ", is_val])
+        add_line!(writer, ["br i1 ", is_hidden, ", label %is_hidden", number, ", label %no_hidden", number])
+        add_label!(writer, "is_hidden", number)
         note_node!(writer, node)
-        write_limit_stop!(writer, TUPLE_TYPE_LIMIT)
-        add_label!(writer, "no_tuple", number)
+        limit_text = write_constant_text!(writer, TUPLE_TYPE_LIMIT)
+        val_text = write_constant_text!(writer, VAL_TYPE_ERROR)
+        write_limit_text_stop!(writer, add_value!(writer, ["select i1 ", is_val, ", ptr ", val_text, ", ptr ", limit_text]))
+        add_label!(writer, "no_hidden", number)
     end
     return type
 end
@@ -891,7 +901,7 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
             seed = get_type_number!(writer, type)
         end
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", bits, ", i64 ", seed, ")"])
-    elseif is_open_type(checker.program, type) || is_type_of_types(type)
+    elseif is_open_type(checker.program, type) || is_type_of_types(type) || type == NAME_VAL
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OPEN_OBJECT_ID), "(ptr %table, ptr ", write_converted!(writer, value, type, NAME_ANY), ")"])
     elseif is_vector_type(checker.program.names, type) || (!is_plain_type(type) && get_layout!(checker, type).is_mutable)
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OBJECT_NUMBER), "(ptr %table, ptr ", value, ")"])

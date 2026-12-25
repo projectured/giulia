@@ -408,8 +408,10 @@ function read_selections(program::Program, slots::NumberMap, words::Vector{Int},
             end
         else
             types = Int[]
-            for offset in 1:words[place + 1]
-                push!(types, read_type_slot(program.names, slots, words[place + 1 + offset]))
+            offset = 1
+            while offset <= words[place + 1]
+                push!(types, read_type_slot(program.names, slots, words, place + 1 + offset))
+                offset = offset + count_type_words(words[place + 1 + offset])
             end
             push!(selections, make_selected_name(program.names, slot, types))
         end
@@ -418,13 +420,38 @@ function read_selections(program::Program, slots::NumberMap, words::Vector{Int},
     return selections
 end
 
-# The slot of the type of a value in a row. A value that is a type has its own number there with a mark, and its type is `Type{Label}`.
-function read_type_slot(names::TextTable, slots::NumberMap, number::Int)
+# The slot of the type of a value in a row, from the word at a place. A value that is a type has its own number there with a mark, and its type is `Type{Label}`. A `Val` has its 8 bytes,
+# with the count of the bytes of a symbol in the place of its address, and the bytes behind it.
+function read_type_slot(names::TextTable, slots::NumberMap, words::Vector{Int}, place::Int)
+    number = words[place]
     if number & TYPE_VALUE_MARK == 0
         return find_value(slots, number)
+    elseif number >= VAL_SYMBOL_START
+        return get_type_slot(names, make_braces_type(names, NAME_VAL, [get_number!(names, read_val_text(words, place))]))
     end
     type = get_slot_type(names, find_value(slots, number & 4294967295))
     return get_type_slot(names, make_braces_type(names, NAME_TYPE_TYPE, [type]))
+end
+
+# How many words of a row stand for the type that starts with a word.
+function count_type_words(word::Int)
+    if is_symbol_word(word)
+        return 1 + div(get_val_word(word) + 7, 8)
+    end
+    return 1
+end
+
+# The text of the value in the braces of a `Val`, from the words of a row.
+function read_val_text(words::Vector{Int}, place::Int)
+    if !is_symbol_word(words[place])
+        return print_val_word(words[place])
+    end
+    bytes = UInt8[]
+    push!(bytes, UInt8(58))
+    for index in 0:get_val_word(words[place])-1
+        push!(bytes, UInt8((words[place + 1 + div(index, 8)] >> (8 * rem(index, 8))) & 255))
+    end
+    return make_text(bytes)
 end
 
 # Read the questions of a test about files of the machine, each one with its key, from two texts with a zero byte after each one.

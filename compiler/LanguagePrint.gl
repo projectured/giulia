@@ -44,6 +44,8 @@ const PRINT_FUNCTIONS = """
                 write(io, string(type_name(value), "("))
                 show_tuple(io, value, true)
                 write(io, ")")
+            elseif form == 10
+                write(io, val_text(value))
             else
                 write(io, string(type_name(value), "(", shown(value), ")"))
             end
@@ -737,6 +739,16 @@ const PRINT_FUNCTIONS = """
         return byte >= 48 && byte <= 57 || byte >= 97 && byte <= 102 || byte >= 65 && byte <= 70
     end
 
+    function val_text(value::Any)::String
+        held = part(value, 1)
+        if held isa Symbol
+            return string("Val{", quote_symbol(held), "}()")
+        elseif held isa Bool
+            return string("Val{", held, "}()")
+        end
+        return string("Val{", shown(held), "}()")
+    end
+
     function quote_symbol(value::Symbol)::String
         name = string(value)
         if name == ":" || name == "::" || name == ":=" || name == "=" || name == "==" || name == "===" || name == "=>"
@@ -1039,7 +1051,7 @@ end
 
 # Whether the print of a value is a part of a text, which needs no function of its own.
 function is_text_type(names::TextTable, type::Int)
-    return is_basic_type(type) || type == NAME_NOTHING_TYPE || is_type_of_types(type) || is_address_type(names, type) || is_function_type(names, type)
+    return is_basic_type(type) || type == NAME_NOTHING_TYPE || is_type_of_types(type) || type == NAME_VAL || is_address_type(names, type) || is_function_type(names, type)
 end
 
 # The part of a text for a value of such a type. `is_known` says that the value stands where its type is known.
@@ -1048,6 +1060,8 @@ function make_print_part(names::TextTable, value::String, type::Int, is_known::B
         return combine_texts(["quote_text(", value, ")"])
     elseif type == NAME_SYMBOL
         return combine_texts(["quote_symbol(", value, ")"])
+    elseif type == NAME_VAL
+        return combine_texts(["val_text(", value, ")"])
     elseif is_type_of_types(type)
         return value
     elseif is_function_type(names, type)

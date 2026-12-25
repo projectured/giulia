@@ -5278,6 +5278,22 @@ for a program.
 - **Shown by:** [TypeSelectionTest.jl](../../test/TypeSelectionTest.jl), which compares calls with a type in the text, with a `DataType` and with a value of the type `Any` with stock Julia, and random methods with `Type{…}` in the
   comparison `type-parameters`.
 
+## 228. All values of `Val` have one type with 8 bytes, and these bytes are the key of the selection
+
+**Built** in part 4 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-steps-of-part-4) ([Val.gl](../../compiler/Val.gl),
+[SelectionCode.gl](../../compiler/SelectionCode.gl), [TypeMatch.h](../../runtime/TypeMatch.h)). The points are proposals of the assistant. [language.md](../package/compiler/language.md#a-value-that-selects-a-method) has the rules
+for a program.
+
+- **One type for all values.** `Val(:dark)` has the type `Val{:dark}` for the selection, and the type `Val` in each place that holds it, as `Label` has the types `Type{Label}` and `DataType`
+  ([decision 227](#227-a-type-in-the-text-of-a-call-has-the-type-typelabel-and-only-a-function-with-such-a-method-selects-by-a-type-in-the-run)). So `Val(name)` makes no type in the run.
+- **The 8 bytes say what stands in the braces:** the mark of the key, 2 bits for a symbol, a whole number or a `Bool`, and 59 bits for the value. A symbol is there with its address, which stays the same until the process ends. So the key of
+  a call is the value itself, and a call by a `Val` costs as much as one by a type.
+- **`K` is a literal in an exact code.** A general code gets the 8 bytes from the selection, as it gets the types of its type parameters, and opens them into a value of the type `Any`.
+- **The record of a test has the text of a symbol,** because its address is another one in the next process. A test that selects by a symbol with other characters than letters, digits, `_` and `!` runs at each request.
+- **Rejected:** a type with a number and a description for each `Val{:dark}`, as Julia has. Most calls of `Val` in the editor have a symbol that only the run knows, and a run whose program can change makes no type.
+- **Rejected:** a number that needs more than 59 bits, in a place of its own. The editor has no such number.
+- **Shown by:** [ValTest.jl](../../test/ValTest.jl), which compares each form with stock Julia, with a value in the text and with one that only the run knows.
+
 ## 229. `NamedTuple` as a value has the type `UnionAll`
 
 **Built** on 2026-12-25 for the fault that [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#9-questions-about-types) names

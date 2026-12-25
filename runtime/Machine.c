@@ -6,6 +6,7 @@
 // Julia, put them one after the other, and nothing becomes free before the end of the run.
 
 #include "Runtime.h"
+#include <ctype.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <inttypes.h>
@@ -474,10 +475,30 @@ static RARE void add_name_mark(int64_t slot, enum NameForm form) { add_method_te
 // The bit in the type of a value of a call, when this value is a type and a method can have a type such as `Type{Label}`. The other bits are those of its address in the code of
 // the call, and the numbers of its type, such as `DataType`, and of the type itself in the comparisons, as `read_type_values` gives them.
 static const int64_t TYPE_VALUE_MARK = (int64_t)1 << 62;
-static bool is_type_value(int64_t type) { return type > 0 && type & TYPE_VALUE_MARK; }
+static bool is_type_value(int64_t type) { return type >> 60 == 4; }
+
+// The type number of `Val`, from the block of the last selection with a method that has a type such as `Type{Label}` or `Val{:dark}`.
+static int64_t selected_val_type;
+
+static RARE void add_val_text(MethodText *text, int64_t key) {
+    if (get_val_kind(key) == VAL_NUMBER) {
+        add_method_text(text, "Val{%" PRId64 "}", get_val_word(key));
+    } else if (get_val_kind(key) == VAL_BOOL) {
+        add_method_text(text, "Val{%s}", get_val_word(key) ? "true" : "false");
+    } else {
+        size_t size;
+        char *symbol = make_symbol_text((const Text *)get_val_word(key), &size);
+        add_method_text(text, "Val{%.*s}", (int)size, symbol);
+        free(symbol);
+    }
+}
 
 static RARE void add_argument_type(int64_t type) {
     add_method_text(&method_text, method_text.bytes[method_text.size - 1] == '(' ? "::" : ", ::");
+    if (is_val_key(type)) {
+        add_val_text(&method_text, type);
+        return;
+    }
     if (is_type_value(type)) add_method_text(&method_text, "Type{");
     add_name_mark((uint32_t)type, NAME_WHOLE);
     if (is_type_value(type)) add_method_text(&method_text, "}");
@@ -2060,8 +2081,8 @@ static const int64_t HIDDEN_WINNER_MARK = (int64_t)1 << 36;
 // The bit for the call of a type in braces, such as `Held{Int}(value)`. The last type of the call is then `Vector{Held{Int}}`, which stands for this type and for no value.
 static const int64_t MADE_MARK = (int64_t)1 << 35;
 
-// The bit there when a method has a type such as `Type{Label}`. The numbers of `DataType`, `UnionAll` and `Union` stand before the methods then, and the key of a value that is a type is the address of
-// this value, a description, with `TYPE_VALUE_MARK`.
+// The bit there when a method has a type such as `Type{Label}` or `Val{:dark}`. The numbers of `DataType`, `UnionAll`, `Union` and `Val` stand before the methods then. The key of a value that is a type is the address
+// of this value, a description, with `TYPE_VALUE_MARK`, and the key of a `Val` is its 8 bytes.
 static const int64_t TYPES_MARK = (int64_t)1 << 37;
 
 typedef struct {
@@ -2460,11 +2481,52 @@ static void append_record_row(char **table, int64_t select_slot, const int64_t *
     selection_record[0] = used + 2 + count;
 }
 
-// The names of a selection with a type that the run made have no place in the record, whose test then runs at each request.
+// A symbol with another character than a letter, a digit, `_` and `!` can have a text that no slot can hold.
+enum { LONGEST_SYMBOL_NAME = 1 << 10 };
+
+static bool has_plain_name(const Text *symbol) {
+    if (symbol->count == 0 || symbol->count > LONGEST_SYMBOL_NAME) return false;
+    for (int64_t index = 0; index < symbol->count; index++) {
+        unsigned char byte = symbol->bytes[index];
+        if (!isalnum(byte) && byte != '_' && byte != '!' && byte < 128) return false;
+    }
+    return true;
+}
+
+static bool has_unnamed;
+
+// Whether a test selected a method by a symbol that its record can not name. The test then runs at each request.
+bool has_unnamed_selection(void) { return has_unnamed; }
+
+// Adds the types of a selection to the record of a test. A row has a word for each type. A `Val` with a symbol has more: the word has the count of the bytes in the place of the
+// address, and the bytes follow. The names of a selection with a type that the run made have no place in the record, whose test then runs at each request.
 static void add_to_record(char **table, int64_t select_slot, const int64_t *types, int64_t count) {
-    for (int64_t index = 0; index < count; index++)
-        if ((uint32_t)types[index] > SLOT_LIMIT) return;
-    append_record_row(table, select_slot, types, count);
+    int64_t size = 0;
+    for (int64_t index = 0; index < count; index++) {
+        size++;
+        if (!is_val_key(types[index])) {
+            if ((uint32_t)types[index] > SLOT_LIMIT) return;
+        } else if (get_val_kind(types[index]) == VAL_SYMBOL) {
+            const Text *symbol = (const Text *)get_val_word(types[index]);
+            if (!has_plain_name(symbol)) {
+                has_unnamed = true;
+                return;
+            }
+            size += (symbol->count + 7) / 8;
+        }
+    }
+    if (size > selection_record_size) stop_full_record(table);
+    int64_t words[size + 1], place = 0;
+    for (int64_t index = 0; index < count; index++) {
+        words[place++] = types[index];
+        if (!is_val_key(types[index]) || get_val_kind(types[index]) != VAL_SYMBOL) continue;
+        const Text *symbol = (const Text *)get_val_word(types[index]);
+        words[place - 1] = make_val_word(VAL_SYMBOL, symbol->count);
+        words[place + (symbol->count - 1) / 8] = 0;
+        memcpy(words + place, symbol->bytes, symbol->count);
+        place += (symbol->count + 7) / 8;
+    }
+    append_record_row(table, select_slot, words, size);
 }
 
 // The bit of another method in the row of a method.
@@ -2496,7 +2558,7 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
     bool fits[method_count > 0 ? method_count : 1];
     int64_t entries[method_count > 0 ? method_count : 1];
     const int64_t *words[method_count > 0 ? method_count : 1];
-    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 6 : 3);
+    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 7 : 3);
     for (int64_t method = 0; method < method_count; method++) {
         entries[method] = *word++;
         words[method] = word;
@@ -2613,6 +2675,12 @@ static uint64_t mix_object_id(uint64_t bits, uint64_t seed) {
 
 static int64_t compute_open_object_id(char **table, char *value);
 
+// A number for the value in the braces of a `Val`, which does not depend on the address of a symbol.
+static uint64_t compute_val_number(int64_t key) {
+    if (key == 0) return 0;
+    return (uint64_t)get_val_kind(key) << VAL_KIND_PLACE ^ (get_val_kind(key) == VAL_SYMBOL ? compute_text_hash((const Text *)get_val_word(key)) : (uint64_t)get_val_word(key));
+}
+
 // `objectid` of the value at `value`, which has the type with the number `type`. A text, an array and a struct that can change are an address
 // at `value`. A struct that can not change and a tuple mix the numbers of their fields into the number with which their type starts. Each tuple
 // starts with the number of the slot `type Tuple`, so a tuple has one number in each place. One with names starts with that of `type NamedTuple`, and mixes
@@ -2676,6 +2744,7 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     case VALUE_UINT8: bits = *(const uint8_t *)value; break;
     case VALUE_BOOL: bits = *value & 1; break;
     case VALUE_NOTHING: break;
+    case VALUE_VAL: bits = compute_val_number(*(const int64_t *)value); break;
     }
     return mix_object_id(bits, part->seed);
 }
@@ -2733,8 +2802,9 @@ static const int64_t *keep_selected_types(char **table, const int64_t *method, c
 // The entry of a row for types that two methods fit and where none wins.
 enum { NO_WINNER = -1 };
 
-// The types of a call for the comparisons and for the texts. A value that is a type has the numbers of its type, such as `DataType`, and of itself there, and not its address.
+// The types of a call for the comparisons and for the texts. A value that is a type has the numbers of its type, such as `DataType`, and of itself there, and not its address. A `Val` keeps its key.
 static void read_type_values(char **table, const int64_t *methods, const int64_t *types, int64_t count, int64_t *found) {
+    if (methods[0] & TYPES_MARK) selected_val_type = methods[6];
     for (int64_t index = 0; index < count; index++) {
         found[index] = types[index];
         if (!is_type_value(types[index])) continue;
@@ -2750,7 +2820,7 @@ static void read_type_values(char **table, const int64_t *methods, const int64_t
 static const Selection *select_row(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count, bool keeps_types) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t *key = make_key_room(count);
-    for (int64_t index = 0; index < count; index++) key[index] = is_type_value(types[index]) ? types[index] : (int64_t)table[types[index]];
+    for (int64_t index = 0; index < count; index++) key[index] = types[index] & TYPE_VALUE_MARK ? types[index] : (int64_t)table[types[index]];
     const Selection *known = selection_room ? find_selection_row(table, methods, key, count) : NULL;
     if (known && !known->methods) known = NULL;
     if (known && known->entry != NO_WINNER) return known;
@@ -3560,6 +3630,7 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
     case VALUE_UINT8: bits = *(const uint8_t *)value; break;
     case VALUE_BOOL: bits = *value & 1; break;
     case VALUE_NOTHING: break;
+    case VALUE_VAL: bits = compute_val_number(*(const int64_t *)value); break;
     }
     return mix_content(number, bits);
 }

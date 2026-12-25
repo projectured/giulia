@@ -105,8 +105,18 @@ enum ValueKind {
     VALUE_FUNCTION,                     // a closure or a function with a name: as a struct, but the print shows no field
     VALUE_TUPLE,                        // a tuple in a field, in an array or as a result: as a struct whose type names its parts
     VALUE_OPEN_TUPLE,                   // a tuple in the place of an open type: the address of a `Tuple`
-    VALUE_NAMED_TUPLE                   // as `VALUE_TUPLE`, for a tuple whose parts have names
+    VALUE_NAMED_TUPLE,                  // as `VALUE_TUPLE`, for a tuple whose parts have names
+    VALUE_VAL                           // a `Val`: 8 bytes that hold a symbol, a whole number or a `Bool`; its part has the count 0, and then the type numbers of these three types
 };
+
+// The 8 bytes of a `Val`, which are also its key in a selection: the bit 62, 2 bits that say what stands in the braces, a 0, and 59 bits with the address of the symbol, the whole
+// number, or a 0 or 1. `compiler/Val.gl` has the same limit of the numbers.
+enum { VAL_SYMBOL = 5, VAL_NUMBER, VAL_BOOL };
+enum { VAL_KIND_PLACE = 60, VAL_VALUE_BITS = 59 };
+static inline bool is_val_key(int64_t type) { return type >> VAL_KIND_PLACE > 4; }
+static inline int64_t get_val_kind(int64_t key) { return key >> VAL_KIND_PLACE; }
+static inline int64_t make_val_word(int64_t kind, int64_t value) { return kind << VAL_KIND_PLACE | (value & (((int64_t)1 << VAL_VALUE_BITS) - 1)); }
+static inline int64_t get_val_word(int64_t key) { return (int64_t)((uint64_t)key << 5) >> 5; }
 
 // Whether a value of a kind is the address of its data in each place. A value of another type lies in the place itself, and in the place of an
 // open type, it lies in a box.
@@ -802,6 +812,7 @@ void allow_made_types(void);
 void refuse_made_types(const char *reason);
 void forget_known_types(void);
 bool has_made_types(void);
+bool has_unnamed_selection(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);

@@ -976,6 +976,10 @@ static const int64_t *keep_selected_types(char **table, const int64_t *method, c
     fits_method(table, method, types, count, NULL, found);
     int64_t selected[PARAMETER_LIMIT] = {0};
     for (int64_t index = 0; index < method[0]; index++) {
+        if (found[index].count == 1 && is_val_key(found[index].types[0])) {
+            selected[index] = found[index].types[0];        // the value in the braces of a `Val`
+            continue;
+        }
         FormTypes members = {0};
         for (int64_t place = 0; place < found[index].count; place++) add_form_type(&members, false, llabs(found[index].types[place]));
         if (members.count) selected[index] = find_union(table, &members);
@@ -1014,7 +1018,7 @@ static bool has_no_address(char **table, int64_t type, const HolderType *holders
             if (members[index] == 0 || !has_no_address(table, members[index], &inner)) return false;
         return true;
     }
-    if (holds_address(part) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE) return false;
+    if (holds_address(part) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE || part->kind == VALUE_VAL) return false;
     for (int64_t index = 0; has_inline_parts(part->kind) && index < part->count; index++) {
         const int64_t field = part->fields[2 * index + 1];
         const bool is_exact = part->kind != VALUE_TUPLE || ((const TypeDescription *)table[field])->kind != DESCRIPTION_UNION;

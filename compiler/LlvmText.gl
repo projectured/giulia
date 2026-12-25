@@ -2280,6 +2280,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MAKE_SYMBOL), "(ptr %table, ptr ", text, ")"])
     elseif node.name == NAME_STRING
         return write_new_text!(writer, node)
+    elseif is_val_call(writer.checker.program.names, node)
+        return write_val!(writer, node)
     elseif is_vector_type(writer.checker.program.names, node.name)
         return write_undefined_array!(writer, node)
     end

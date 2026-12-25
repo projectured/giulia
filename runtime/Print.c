@@ -131,7 +131,7 @@ static int64_t read_open_value(Printer *printer, const char *place, const char *
 static bool is_undefined(Printer *printer, int64_t type, const char *value) {
     const JuliaPart *part = get_part(printer, type);
     switch ((enum ValueKind)part->kind) {
-    case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE: return !read_address(value);
+    case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE: case VALUE_VAL: return !read_address(value);
     case VALUE_STRUCT: case VALUE_FUNCTION: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
         for (int64_t field = 0; field < part->count; field++)
             if (is_undefined(printer, get_field_type(part, field), value + get_field_offset(part, field))) return true;
@@ -685,6 +685,20 @@ static void show_symbol(Printer *printer, const Text *symbol) {
     }
 }
 
+// `Val{:dark}()`, from the 8 bytes of a `Val`.
+static void show_val(Printer *printer, int64_t key) {
+    put(printer, "Val{");
+    if (get_val_kind(key) == VAL_SYMBOL) {
+        show_symbol(printer, (const Text *)get_val_word(key));
+    } else if (get_val_kind(key) == VAL_BOOL) {
+        put(printer, get_val_word(key) ? "true" : "false");
+    } else {
+        char bytes[24];
+        put_bytes(printer, bytes, snprintf(bytes, sizeof bytes, "%" PRId64, get_val_word(key)));
+    }
+    put(printer, "}()");
+}
+
 char *make_symbol_text(const Text *symbol, size_t *size) {
     Printer printer = {0};
     show_symbol(&printer, symbol);
@@ -782,6 +796,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
     }
     case VALUE_SYMBOL: show_symbol(printer, (const Text *)read_address(value)); break;
     case VALUE_TEXT: show_text(printer, (const Text *)read_address(value)); break;
+    case VALUE_VAL: show_val(printer, *(const int64_t *)value); break;
     case VALUE_ARRAY: show_array(printer, type, (const Array *)read_address(value), typeinfo); break;
     case VALUE_STRUCT: show_struct(printer, type, value, value); break;
     case VALUE_MUTABLE_STRUCT: show_struct(printer, type, read_address(value), read_address(value)); break;

@@ -64,10 +64,10 @@ function is_type_of_types(type::Int)
     return type >= NAME_DATA_TYPE && type <= NAME_UNION
 end
 
-# Whether one of some types is the type of a type as a value.
-function has_type_of_types(types::Vector{Int})
+# Whether one of some types has values that can select a method by more than their own type: a type as a value, and a `Val`.
+function has_selecting_value(types::Vector{Int})
     for type in types
-        if is_type_of_types(type)
+        if is_type_of_types(type) || type == NAME_VAL
             return true
         end
     end
@@ -301,6 +301,8 @@ end
 # `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
 # `ConditionError`: `kind` is `:requires` when the caller is wrong, `:provides` when the method is wrong and `:maintains` when a method leaves a value that breaks the condition of
 # its struct. `value` is this value, or what the method gave, or `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
+# `struct Val key::Symbol end` is the type of each `Val{:dark}` as a value. Its 8 bytes are the key of `make_val_key` in `runtime/Machine.c`, which says what stands in the braces. They are 0
+# only in a place without a value, as for a `Symbol`.
 # `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
 # A `Task` and a `Base.Condition` are no exceptions. `runtime/Task.c` makes them, and the fields of a `Task` are those of the struct `Task` of
@@ -313,6 +315,10 @@ function make_defined_type_tree(names::TextTable, name::Int)
         fields = Node[]
         add_field!(fields, names, "value", NAME_ANY)
         return make_node(NODE_MUTABLE_STRUCT, name, fields)
+    elseif name == NAME_VAL
+        fields = Node[]
+        add_field!(fields, names, "key", NAME_SYMBOL)
+        return make_node(NODE_STRUCT, name, fields)
     elseif name == NAME_BACKTRACE
         fields = Node[]
         add_field!(fields, names, "calls", get_vector_type(names, NAME_INT))
@@ -419,7 +425,7 @@ function count_shown_fields(type::Int, count::Int)
         return count - 1
     elseif type == NAME_METHOD_ERROR || type == NAME_TASK
         return 1
-    elseif type == NAME_CONDITION
+    elseif type == NAME_CONDITION || type == NAME_VAL
         return 0
     end
     return count
@@ -446,13 +452,15 @@ function describe_missing_field(type::Int, field::String)
         return "is not for a program: `Base.take!(io)` gives the bytes"
     elseif type == NAME_IO_CONTEXT
         return "is not for a program: it holds what a print knows about the place of its value"
+    elseif type == NAME_VAL
+        return "is not for a program: a method with `::Val{K}` gets the value as `K`"
     end
     return ""
 end
 
 # Whether a field of a type of the language has no field of Julia with its name: the text that `showerror` writes for two exceptions.
 function is_hidden_field(type::Int, field::String)
-    return (type == NAME_INEXACT_ERROR || type == NAME_METHOD_ERROR) && field == "text"
+    return (type == NAME_INEXACT_ERROR || type == NAME_METHOD_ERROR) && field == "text" || type == NAME_VAL
 end
 
 # Why a program can not call an exception type as a constructor, or "".
@@ -666,29 +674,39 @@ function get_type_of_value(names::TextTable, type::Int)
     return get_type_arguments(names, type)[1]
 end
 
-# Whether a list has a type such as `Type{Label}`, also as a member of a union.
-function has_type_of_type(names::TextTable, types::Vector{Int})
+# Whether a type is `Val` with something in its braces: `Val{:dark}`, or `Val{K}` with a type parameter. It stands at the same places as `Type{Label}`.
+function is_val_in_braces(names::TextTable, type::Int)
+    return type > LAST_SIGN && has_text_at(get_text(names, type), 1, "Val{")
+end
+
+# Whether a type stands only at an argument and in the slot of a call, where it selects a method: `Type{Label}` and `Val{:dark}`.
+function is_selecting_type(names::TextTable, type::Int)
+    return is_type_of_type(names, type) || is_val_in_braces(names, type)
+end
+
+# Whether a list has a type such as `Type{Label}` or `Val{:dark}`, also as a member of a union.
+function has_selecting_type(names::TextTable, types::Vector{Int})
     for type in types
-        if has_type_of_type_member(names, type)
+        if has_selecting_member(names, type)
             return true
         end
     end
     return false
 end
 
-# Whether a type is one such as `Type{Label}`, or a union with such a member. The compiler asks this for each type of each call, so the text of the type answers it for almost all.
-function has_type_of_type_member(names::TextTable, type::Int)
+# Whether a type is one such as `Type{Label}` or `Val{:dark}`, or a union with such a member. The compiler asks this for each type of each call, so the text of the type answers it for almost all.
+function has_selecting_member(names::TextTable, type::Int)
     if type <= LAST_SIGN
         return false
     end
     text = get_text(names, type)
-    if starts_with(text, "Type{")
+    if starts_with(text, "Type{") || starts_with(text, "Val{")
         return true
-    elseif !starts_with(text, "Union{") || find_part(text, "Type{", 7) == 0
+    elseif !starts_with(text, "Union{") || find_part(text, "Type{", 7) == 0 && find_part(text, "Val{", 7) == 0
         return false
     end
     for member in get_member_types(names, type)
-        if is_type_of_type(names, member)
+        if is_selecting_type(names, member)
             return true
         end
     end

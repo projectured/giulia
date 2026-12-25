@@ -231,6 +231,7 @@ end
 # value of the keyword (`make_small_code_tree`). In the body, a type parameter is an unknown type, and the
 # check refuses each use of it there.
 function put_open_types!(names::TextTable, tree::Node, parameters::Vector{Node})
+    put_value_parts!(tree, names, list_value_parameters(names, tree, parameters))
     for argument in tree.children[1].children
         if argument.kind != NODE_KEYWORD
             type = argument.children[1]
@@ -1206,8 +1207,8 @@ function close_value_type(program::Program, type::Int, place::Int)::Int
     names = program.names
     if type == NAME_TUPLE || is_repeated_part(names, type)
         return type                          # its parts can have more than one type in one value
-    elseif type == NAME_TYPE_TYPE
-        # A value of the type `Type` is one type, so it fits the `Type{T}` of a method.
+    elseif type == NAME_TYPE_TYPE || type == NAME_VAL
+        # A value of the type `Type` is one type, so it fits the `Type{T}` of a method. A `Val` has one value in its braces, so it fits the `Val{K}` of a method.
         return make_braces_type(names, type, [make_unknown_type(names, combine_texts(["+", make_number_text(place), ".1"]), NAME_ANY)])
     elseif grows_with_parts(names, type)
         parts = Int[]

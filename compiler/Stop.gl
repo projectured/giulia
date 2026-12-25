@@ -1209,7 +1209,12 @@ end
 
 # End the run at a place where Julia does something that the language does not have yet. No `catch` takes this end.
 function write_limit_stop!(writer::LlvmWriter, reason::String)
-    address = add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, reason), " to i64"])
+    write_limit_text_stop!(writer, write_constant_text!(writer, reason))
+end
+
+# The same with a pointer to the text of the reason, which the code can select.
+function write_limit_text_stop!(writer::LlvmWriter, reason::String)
+    address = add_value!(writer, ["ptrtoint ptr ", reason, " to i64"])
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_NOT_YET), ", i64 ", address, ", i64 0)"])
     add_line!(writer, ["unreachable"])
 end

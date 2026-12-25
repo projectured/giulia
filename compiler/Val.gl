@@ -1,0 +1,306 @@
+# `Val`, the type whose braces hold a value: `Val{:dark}`, `Val{3}` and `Val{true}`.
+#
+# All values of `Val` have one type with one layout, 8 bytes that say what stands in the braces. `Val{:dark}` is the type of such a value only at an argument of a method and in the slot of a
+# call, where it selects the method, as `Type{Label}` does. Each place that holds the value has the type `Val`. So a `Val(name)` whose symbol only the run knows makes no type.
+#
+# A type parameter such as `K` of `f(::Val{K}) where {K}` is no type but this value. An exact code has it as a literal. A general code and the own check of a method read it from the `Val`.
+
+const VAL_NEEDS = "`Val` needs a symbol, a whole number or a `Bool`, "
+# A number has 59 bits in the 8 bytes of a `Val`: 2 bits say what the value is, and one marks the key of a selection.
+const VAL_NUMBER_LIMIT = 288230376151711744
+const VAL_NUMBERS_ARE = "a whole number in a `Val` is from -288230376151711744 to 288230376151711743 here"
+
+# Whether a node makes a `Val`: `Val(name)`, `Val{:dark}()` or `Val{K}()`.
+function is_val_call(names::TextTable, node::Node)
+    return node.kind == NODE_CALL && node.name != 0 && get_type_name(names, node.name) == NAME_VAL
+end
+
+# The type parameters of a method that stand for the value in a `Val`, such as `K` of `f(::Val{K}) where {K}`.
+function list_value_parameters(names::TextTable, tree::Node, parameters::Vector{Node})
+    found = Int[]
+    for type in list_argument_nodes(tree)
+        for member in get_member_types(names, type.name)
+            if is_val_in_braces(names, member)
+                part = get_type_arguments(names, member)[1]
+                for parameter in parameters
+                    if parameter.name == part && !has_number(found, part)
+                        push!(found, part)
+                    end
+                end
+            end
+        end
+    end
+    return found
+end
+
+# Put the value that a `Val` holds at each place where the body names a type parameter for it: `%part(Val{K}(), 1)`. The names of the type parameters then get their types as in each type.
+function put_value_parts!(node::Node, names::TextTable, value_parameters::Vector{Int})
+    if node.kind == NODE_NAME && has_number(value_parameters, node.name)
+        made = make_inner_node(node, NODE_CALL, make_braces_type(names, NAME_VAL, [node.name]), Node[])
+        node.children = [made, make_inner_node(node, NODE_INTEGER, 1, Node[])]
+        node.kind = NODE_CALL
+        node.name = NAME_PART
+    elseif node.kind != NODE_TYPE_PARAMETERS
+        for child in node.children
+            put_value_parts!(child, names, value_parameters)
+        end
+    end
+end
+
+# Make the name of a value in braces the literal of this value: `:dark`, `3` or `true`.
+function make_value_literal!(names::TextTable, node::Node)
+    requires(is_type_value(names, node.name))
+    text = get_text(names, node.name)
+    if node.name == NAME_TRUE || node.name == NAME_FALSE
+        node.kind = NODE_BOOL
+        node.name = Int(node.name == NAME_TRUE)
+    elseif get_byte(text, 1) == 58
+        node.kind = NODE_SYMBOL
+        node.name = get_number!(names, get_text_part(text, 2, ncodeunits(text)))
+    else
+        node.kind = NODE_INTEGER
+        node.name = read_whole_text(text)
+    end
+end
+
+# The number of a text such as `-3`.
+function read_whole_text(text::String)
+    first = 1
+    if get_byte(text, 1) == 45
+        first = 2
+    end
+    # A number below 0 has one value more than the numbers above it, so the digits count down.
+    number = 0
+    for index in first:ncodeunits(text)
+        number = number * 10 - (get_byte(text, index) - 48)
+    end
+    if first == 1
+        return -number
+    end
+    return number
+end
+
+# Whether a type in the braces of a `hasmethod` is a `Val` with a variable, such as `Val{name}`.
+function names_val_variable(reader::PathReader, node::Node)
+    return node.kind == NODE_PARAMETERS && node.name == NAME_VAL && length(node.children) == 1 && node.children[1].kind == NODE_NAME && find_variable(reader, node.children[1].name) != 0
+end
+
+# The tree has `Val{name}` as `typeof(Val(name))`, so each place that knows `typeof(x)` there knows it too. The printer writes `Val{name}` again.
+function make_val_member!(node::Node)
+    node.children = [make_inner_node(node, NODE_CALL, NAME_VAL, node.children)]
+    node.kind = NODE_CALL
+    node.name = NAME_TYPEOF
+end
+
+# The parts in braces as a program writes them: `Val{name}` for `typeof(Val(name))`.
+function list_written_parts(parts::Vector{Node})
+    written = Node[]
+    for part in parts
+        if part.kind == NODE_CALL && part.name == NAME_TYPEOF && part.children[1].kind == NODE_CALL && part.children[1].name == NAME_VAL
+            push!(written, make_inner_node(part, NODE_PARAMETERS, NAME_VAL, part.children[1].children))
+        else
+            push!(written, part)
+        end
+    end
+    return written
+end
+
+# The type of a call that makes a `Val`.
+function find_val_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    if has_braces(names, node.name)
+        part = get_type_arguments(names, node.name)[1]
+        if is_type_value(names, part) && !fits_val(names, part)
+            add_check_error!(checker, node, VAL_NUMBERS_ARE)
+        end
+        return NAME_VAL
+    end
+    value = node.children[1]
+    if value.kind == NODE_KEYWORD
+        add_check_error!(checker, node, "`Val` takes no keyword")
+        return NAME_VAL
+    end
+    type = find_value_type!(checker, value)
+    if type != 0 && !can_be_in_val(program, type)
+        add_check_error!(checker, node, combine_texts([VAL_NEEDS, describe_value(checker, value), " gives ", get_text(names, type)]))
+    elseif type == NAME_INT && is_type_value_node(value) && !fits_val(names, get_number!(names, print_flat_value(names, value)))
+        add_check_error!(checker, node, VAL_NUMBERS_ARE)
+    end
+    return NAME_VAL
+end
+
+# Whether a value of a type can stand in a `Val`. Only the run knows it for a value of an open type.
+function can_be_in_val(program::Program, type::Int)
+    return type == NAME_SYMBOL || type == NAME_INT || type == NAME_BOOL ||
+           is_open_type(program, type) && (can_meet(program, type, NAME_SYMBOL) || can_meet(program, type, NAME_INT) || can_meet(program, type, NAME_BOOL))
+end
+
+# Whether the 8 bytes of a `Val` can hold a value in braces.
+function fits_val(names::TextTable, part::Int)
+    text = get_text(names, part)
+    if get_byte(text, 1) == 58 || part == NAME_TRUE || part == NAME_FALSE
+        return true
+    end
+    number = read_whole_text(text)
+    return number >= -VAL_NUMBER_LIMIT && number < VAL_NUMBER_LIMIT
+end
+
+# The type of a `Val` in the text, as it selects a method: `Val{:dark}` for `Val(:dark)` and for `Val{:dark}()`. It is `Val` when only the run knows the value.
+function get_selecting_val(names::TextTable, node::Node)
+    requires(is_val_call(names, node))
+    if has_braces(names, node.name)
+        if is_type_value(names, get_type_arguments(names, node.name)[1])
+            return node.name
+        end
+        return NAME_VAL
+    elseif is_type_value_node(node.children[1])
+        return make_braces_type(names, NAME_VAL, [get_number!(names, print_flat_value(names, node.children[1]))])
+    end
+    return NAME_VAL
+end
+
+# The 8 bytes of a `Val` with a whole number or a `Bool`, as `runtime/Machine.c` reads them.
+const VAL_SYMBOL_START = 5764607523034234880
+const VAL_NUMBER_START = 6917529027641081856
+const VAL_BOOL_START = 8070450532247928832
+
+function make_val_word(names::TextTable, value::Int)
+    if value == NAME_TRUE
+        return VAL_BOOL_START + 1
+    elseif value == NAME_FALSE
+        return VAL_BOOL_START
+    end
+    return VAL_NUMBER_START | (read_whole_text(get_text(names, value)) & (2 * VAL_NUMBER_LIMIT - 1))
+end
+
+# The 8 bytes of `Val{K}` in a general code, which the selection of the code found.
+function write_val_parameter!(writer::LlvmWriter, type::Int)
+    program = writer.checker.program
+    use_selected_types!(writer)
+    index = find_number_place(list_code_parameters(program, writer.checker.slot), get_type_arguments(program.names, type)[1])
+    place = add_value!(writer, ["getelementptr i64, ptr %selected, i64 ", make_number_text(index - 1)])
+    return add_value!(writer, ["load i64, ptr ", place])
+end
+
+# The word of a question such as `hasmethod(f, Tuple{typeof(x)})` for a value of an open type: the number of its type, or the 8 bytes of a `Val` when `takes_val` says that they can
+# select a method.
+function write_question_key!(writer::LlvmWriter, value::String, takes_val::Bool)
+    number = write_value_type_number!(writer, value)
+    if !takes_val
+        return number
+    end
+    is_val = add_value!(writer, ["icmp eq i64 ", number, ", ", get_type_number!(writer, NAME_VAL)])
+    # Each value of an open type has 8 bytes before it, so the code reads one of the two places without a branch.
+    header = add_value!(writer, ["getelementptr i8, ptr ", value, ", i64 -8"])
+    source = add_value!(writer, ["select i1 ", is_val, ", ptr ", value, ", ptr ", header])
+    word = add_value!(writer, ["load i64, ptr ", source])
+    return add_value!(writer, ["select i1 ", is_val, ", i64 ", word, ", i64 ", number])
+end
+
+# `Val(x)`, `Val{:dark}()` and `Val{K}()`. The value has the 8 bytes as its only field.
+function write_val!(writer::LlvmWriter, node::Node)
+    checker = writer.checker
+    program = checker.program
+    names = program.names
+    key = ""
+    value = node
+    if has_braces(names, node.name)
+        part = get_type_arguments(names, node.name)[1]
+        if is_type_value(names, part)
+            value = make_inner_node(node, NODE_NAME, part, Node[])
+            make_value_literal!(names, value)
+        else
+            key = write_val_parameter!(writer, node.name)
+        end
+    else
+        value = node.children[1]
+    end
+    if key == "" && (value.kind == NODE_INTEGER || value.kind == NODE_BOOL)
+        key = make_number_text(make_val_word(names, get_number!(names, print_flat_value(names, value))))
+    elseif key == "" && (value.kind == NODE_SYMBOL || value.type == NAME_SYMBOL)
+        key = add_value!(writer, ["or i64 ", write_value!(writer, value), ", ", make_number_text(VAL_SYMBOL_START)])
+    elseif key == "" && value.type == NAME_BOOL
+        wide = add_value!(writer, ["zext i1 ", write_value!(writer, value), " to i64"])
+        key = add_value!(writer, ["or i64 ", wide, ", ", make_number_text(VAL_BOOL_START)])
+    elseif key == ""
+        held = write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY)
+        note_node!(writer, node)
+        reason = write_constant_text!(writer, "a `Val` of a value that is no symbol, no `Bool` and no whole number from -288230376151711744 to 288230376151711743 is not in the language yet")
+        key = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MAKE_VAL_KEY), "(ptr %table, ptr ", held, ", i64 ", get_type_number!(writer, NAME_SYMBOL), ", i64 ",
+            get_type_number!(writer, NAME_INT), ", i64 ", get_type_number!(writer, NAME_BOOL), ", ptr ", reason, ")"])
+    end
+    return add_value!(writer, ["insertvalue ", get_llvm_type!(checker, NAME_VAL), " zeroinitializer, i64 ", key, ", 0"])
+end
+
+# The 8 bytes of a `Val` for a value in a place of an open type, or the end of the run for a value that has no place there.
+function write_val_helper()
+    return combine_texts(["define internal i64 @make_val_key(ptr %table, ptr %value, i64 %symbol_type, i64 %whole_type, i64 %bool_type, ptr %reason) #0 {
+  %header_place = getelementptr i8, ptr %value, i64 -8
+  %header = load i64, ptr %header_place
+  %type = and i64 %header, 4294967295
+  %is_symbol = icmp eq i64 %type, %symbol_type
+  br i1 %is_symbol, label %symbol, label %no_symbol
+symbol:
+  %address = load i64, ptr %value
+  %symbol_key = or i64 %address, ", make_number_text(VAL_SYMBOL_START), "
+  ret i64 %symbol_key
+no_symbol:
+  %is_whole = icmp eq i64 %type, %whole_type
+  br i1 %is_whole, label %whole, label %no_whole
+whole:
+  %number = load i64, ptr %value
+  %moved = add i64 %number, ", make_number_text(VAL_NUMBER_LIMIT), "
+  %fits = icmp ult i64 %moved, ", make_number_text(2 * VAL_NUMBER_LIMIT), "
+  %bits = and i64 %number, ", make_number_text(2 * VAL_NUMBER_LIMIT - 1), "
+  %whole_key = or i64 %bits, ", make_number_text(VAL_NUMBER_START), "
+  br i1 %fits, label %good, label %bad
+good:
+  ret i64 %whole_key
+no_whole:
+  %is_bool = icmp eq i64 %type, %bool_type
+  br i1 %is_bool, label %bool, label %bad
+bool:
+  %byte = load i8, ptr %value
+  %bit = and i8 %byte, 1
+  %wide = zext i8 %bit to i64
+  %bool_key = or i64 %wide, ", make_number_text(VAL_BOOL_START), "
+  ret i64 %bool_key
+bad:
+  %text = ptrtoint ptr %reason to i64
+  call void @stop(ptr %table, i64 ", make_number_text(FAULT_NOT_YET), ", i64 %text, i64 0)
+  unreachable
+}
+"])
+end
+
+const VAL_TYPE_ERROR = "`typeof` of a `Val` is not in the language yet; a method with `::Val{K}` gets the value in its braces as `K`"
+
+# Whether a value of an open type can have a type in Julia that its description does not name: a tuple, and a `Val`, whose type has the value in its braces.
+function hides_type(program::Program, type::Int)
+    return can_be_open_tuple(program, type) || is_open_type(program, type) && can_meet(program, type, NAME_VAL)
+end
+
+# Whether the 8 bytes of a `Val` hold a symbol.
+function is_symbol_word(word::Int)
+    return word >= VAL_SYMBOL_START && word < VAL_NUMBER_START
+end
+
+# The address of the symbol, the whole number, or the 0 or 1 in the 8 bytes of a `Val`.
+function get_val_word(word::Int)
+    held = word & (2 * VAL_NUMBER_LIMIT - 1)
+    if held >= VAL_NUMBER_LIMIT
+        return held - 2 * VAL_NUMBER_LIMIT
+    end
+    return held
+end
+
+# The text in the braces of a `Val` with a whole number or a `Bool`.
+function print_val_word(word::Int)
+    if word == VAL_BOOL_START
+        return "false"
+    elseif word == VAL_BOOL_START + 1
+        return "true"
+    end
+    return make_number_text(get_val_word(word))
+end

@@ -244,17 +244,38 @@ function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
         elseif is_shown_slot(slots[select])
             union!(selections, list_shown_names(slots[select]))
         else
-            push!(selections, make_selected_name(slots[select], [read_type_slot(slots, type) for type in numbers[place+2:place+1+count]]))
+            push!(selections, make_selected_name(slots[select], read_type_slots(slots, numbers[place+2:place+1+count])))
         end
         place += 2 + count
     end
     return selections
 end
 
-"The slot of the type of a value in a row. A value that is a type has its own number there with a mark, and its type is `Type{Label}`."
-function read_type_slot(slots::Dict{Int,String}, number::Int)
-    number & Compiler.TYPE_VALUE_MARK == 0 && return slots[number]
-    return string(Compiler.TYPE_SLOT_START, "Type{", chopprefix(slots[number&typemax(UInt32)], Compiler.TYPE_SLOT_START), "}")
+"""
+The slots of the types of the values in a row. A value that is a type has its own number there with a mark, and its type is `Type{Label}`. A `Val` has its 8 bytes, with the count of
+the bytes of a symbol in the place of its address, and the bytes behind it.
+"""
+function read_type_slots(slots::Dict{Int,String}, words::Vector{Int})
+    types = String[]
+    place = 1
+    while place <= length(words)
+        word = words[place]
+        if word & Compiler.TYPE_VALUE_MARK == 0
+            push!(types, slots[word])
+        elseif word < Compiler.VAL_SYMBOL_START
+            push!(types, string(Compiler.TYPE_SLOT_START, "Type{", chopprefix(slots[word&typemax(UInt32)], Compiler.TYPE_SLOT_START), "}"))
+        elseif Compiler.is_symbol_word(word)
+            count = Compiler.get_val_word(word)
+            size = cld(count, 8)
+            name = String(reinterpret(UInt8, words[place+1:place+size])[1:count])
+            push!(types, string(Compiler.TYPE_SLOT_START, "Val{:", name, "}"))
+            place += size
+        else
+            push!(types, string(Compiler.TYPE_SLOT_START, "Val{", Compiler.print_val_word(word), "}"))
+        end
+        place += 1
+    end
+    return types
 end
 
 describe_end(process::Base.Process) = process.termsignal == 0 ? "the exit code $(process.exitcode)" : "the signal $(process.termsignal)"

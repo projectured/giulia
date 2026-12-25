@@ -10,6 +10,7 @@ compiler/Parser.gl
 compiler/JuliaNames.gl
 compiler/Reader.gl
 compiler/TypeParameter.gl
+compiler/Val.gl
 compiler/Printer.gl
 compiler/Field.gl
 compiler/EmptyStore.gl

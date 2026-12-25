@@ -21,7 +21,8 @@ enum ValueForm {
     FORM_TUPLE,
     FORM_NAMED_TUPLE,
     FORM_TYPED_NAMED_TUPLE,             // a part has an open type, so the type of the tuple stands before the parts
-    FORM_POINTER
+    FORM_POINTER,
+    FORM_VAL
 };
 
 // Whether the print of a field is the same in each place. A `Bool` and a `Float32` show their type only where it is not known.
@@ -50,6 +51,7 @@ static enum ValueForm get_value_form(char **table, const JuliaPart *part, const 
     case VALUE_STRUCT: case VALUE_MUTABLE_STRUCT: return has_plain_fields(table, part) ? FORM_PLAIN_STRUCT : FORM_STRUCT;
     case VALUE_FUNCTION: return FORM_FUNCTION;
     case VALUE_POINTER: return FORM_POINTER;
+    case VALUE_VAL: return FORM_VAL;
     case VALUE_OPEN_TUPLE: return has_part_names(part) ? get_named_tuple_form(table, (const Tuple *)value) : FORM_TUPLE;
     default: return FORM_PLAIN;
     }
@@ -59,7 +61,7 @@ static enum ValueForm get_value_form(char **table, const JuliaPart *part, const 
 static bool is_assigned(char **table, int64_t type, const char *place) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     switch ((enum ValueKind)part->kind) {
-    case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE:
+    case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE: case VALUE_VAL:
         return *(char *const *)place != NULL;
     case VALUE_STRUCT: case VALUE_FUNCTION: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
         for (int64_t index = 0; index < part->count; index++)
@@ -167,10 +169,14 @@ static int64_t describe_value(char **table, int64_t question, const char *value,
     }
 }
 
-// The field of a struct at a place, from 1 on, as a value of an open type.
+// The field of a struct at a place, from 1 on, as a value of an open type. For a `Val` it is the value in its braces.
 static char *read_part(char **table, char *value, int64_t index) {
     const TypeDescription *description = (const TypeDescription *)table[get_type(value)];
     const JuliaPart *part = find_julia_part(description);
+    if (part->kind == VALUE_VAL) {
+        int64_t key = *(const int64_t *)value, held = get_val_word(key);
+        return make_open_value(table, part->fields[get_val_kind(key) - VAL_SYMBOL], (const char *)&held);
+    }
     if (description->kind == DESCRIPTION_WEAK) check_same_result(table, "show");
     return make_open_value(table, part->fields[2 * index - 1], value + part->fields[2 * index - 2]);
 }

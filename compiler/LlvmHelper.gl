@@ -425,7 +425,8 @@ const HELPER_COMPUTE_OPEN_HASH = 125         # the numbers 123 and 124 and from 
 const HELPER_COLLECT_TUPLE = 131             # a tuple with the elements of a list, such as `(steps..., step)`
 const HELPER_REFUSE_CALL = 132                # the function that throws the `MethodError` of a call and gets its values
 const HELPER_MAKE_COMPUTED_TYPE = 136        # the type of `new{typeof(a)}(a)`; the numbers from 133 to 135 are empty
-const HELPER_ASK_TYPE = 140                  # the answer to a question about a type; the numbers from 137 to 139 are empty
+const HELPER_MAKE_VAL_KEY = 137             # the 8 bytes of `Val(x)` for a value of an open type
+const HELPER_ASK_TYPE = 140                  # the answer to a question about a type; the numbers 138 and 139 are empty
 const HELPER_LIST_TYPES = 141
 const HELPER_COUNT = 141
 # The words of the machine for them: the first function, and the types that the last selection found for the type parameters of a method.
@@ -451,7 +452,7 @@ function get_helper_name(helper::Int)
              "@list_field_names", "@draw_number", "@fill_array", "@seed_numbers", "@call_system",
              "@append_text", "@read_part", "@describe_value", "@get_part_type", "@take_field_at", "", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
              "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
-             "", "", "", "@make_computed_type", "", "", "", "@ask_type", "@list_types"]
+             "", "", "", "@make_computed_type", "@make_val_key", "", "", "@ask_type", "@list_types"]
     return names[helper]
 end
 
@@ -477,7 +478,7 @@ function get_needed_helpers(helper::Int)
         return [HELPER_READ_CONTINUED]
     elseif helper == HELPER_FIND_ENTRY
         return [HELPER_REFUSE_CALL]
-    elseif helper == HELPER_CHECK_TOUCHED
+    elseif helper == HELPER_CHECK_TOUCHED || helper == HELPER_MAKE_VAL_KEY
         return [HELPER_STOP]
     elseif helper == HELPER_CHECK_GIVEN
         return [HELPER_STOP, HELPER_STACK_SAVE, HELPER_SET_JUMP, HELPER_TOUCH_VALUE, HELPER_COUNT_MEMORY]
@@ -753,6 +754,8 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_MAKE_COMPUTED_TYPE
         return combine_texts(["define internal i64 @make_computed_type(ptr %table, ptr %form, ptr %types, i64 %count) alwaysinline #0 {\n", read_machine(MAKE_COMPUTED_TYPE_PLACE),
             "  %type = call i64 %f(ptr %table, ptr %form, ptr %types, i64 %count)\n  ret i64 %type\n}\n"])
+    elseif helper == HELPER_MAKE_VAL_KEY
+        return write_val_helper()
     elseif helper == HELPER_ASK_TYPE
         return combine_texts(["define internal i64 @ask_type(ptr %table, i64 %question, ptr %asked, ptr %other) alwaysinline #0 {\n", read_machine(TYPE_QUESTION_PLACE),
             "  %answer = call i64 %f(ptr %table, i64 %question, ptr %asked, ptr %other)\n  ret i64 %answer\n}\n"])
