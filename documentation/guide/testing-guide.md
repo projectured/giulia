@@ -43,7 +43,7 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 [TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 12 need the setting `copy limit=0`. These tests say which
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
-process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits:
+process of its own. At most 8 run at the same time, and fewer with fewer cores or with less than 2 GB of free memory for each one. In a job with a memory limit, the free memory is that of the job. A file has limits:
 [429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` can use 462 G instructions. `KeptAnswerTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
 `/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
 adds little. A process that still uses the memory of its parent, because its own program did not start yet, adds nothing. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
@@ -76,7 +76,7 @@ CloneTest           over the limit of 462 G instructions  41.0 s  104 % of the l
 1 of 2 files did not pass, 2,420 checks, 41.9 s, 738 G instructions
 ```
 
-The first run of new code costs up to 13 points of the limit more, because Julia compiles this code and keeps it for later runs. A source file of the package that changes during a run costs much more: the next test
+The first run of new code costs up to 13 points of the limit more, because Julia compiles this code and keeps it for later runs in `build/machine-code`. A source file of the package that changes during a run costs much more: the next test
 process builds the package, and one build needs 624 G instructions. So when a file is over its limit, run it a second time, without an edit beside it, and take this count.
 
 When a file comes near its limit, make its tests cheaper, move random rounds to the [random comparison](#the-random-comparisons) of the part, or divide the file. Only the owner
@@ -199,11 +199,14 @@ When a run is red, read its summary on the page that `gh run view <number> --web
 ## The run of each night
 
 Many rounds of random work find rare faults, and nobody must wait for them. So GitHub does this work each night. The workflow is
-[night.yml](../../.github/workflows/night.yml), and it starts at 01:17 UTC. It has a job for each [random comparison](#the-random-comparisons), with the count of a
+[night.yml](../../.github/workflows/night.yml). It has a job for each [random comparison](#the-random-comparisons), with the count of a
 night, a second job with other seeds for `store` and `forms`, which find the most faults in an hour, one for [the faults](#the-faults), with a report for each part of the compiler, and one with
 40 minutes for [the comparison with stock Julia by commands](#the-comparison-with-stock-julia-by-commands). The first seed of a night is its date
 and four digits, such as `202612230000`, so each night does new work.
 
+- **A timer on the machine of the owner starts the run at 02:17,** so that it ends before the lands of the morning. The timer calls
+  [start-night.sh](../../.github/start-night.sh). GitHub also starts the run by itself, but often about six hours late. This is the reserve for a night in which the
+  machine is off: when the day has a run, the second one ends after its first job.
 - **A comparison ends itself after 45 minutes,** and says how many of its rounds it made. The rounds that ran then do not count. It passes when no round found a difference
   and it made at least the rounds of its short comparison. So a kind that needs more time for all its rounds opens no issue, and a kind that nearly stopped does.
   The report of the faults ends itself in the same way, and says for each part of the compiler how many faults have no result.
@@ -265,7 +268,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `AgentRuns.jl`, `ScriptedAgent.jl` | a run of an agent: its folder, its sandbox, its start from a prepared store and the count of what it did; the script that takes the place of a model |
 | `AgentNumbers.jl` | the comparison of the two ways of work: the ratio of a number with its interval, and Fisher's exact test |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
-| `Depot.jl` | not a helper of a test: each process of the tests keeps the compiled code of the packages in `build/depot`, so a build in another worktree does not delete it |
+| `Depot.jl` | not a helper of a test: each process of the tests keeps the compiled code of the packages in `build/depot`, so a build in another worktree does not delete it, and the machine code of single functions in `build/machine-code`, with at most 512 MB on the disk |
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
 | `make-character-tables.jl` | writes the tables of characters of `library/character.gl` from the functions of Julia ([library.md](../package/library/library.md#the-tables-of-characters)) |

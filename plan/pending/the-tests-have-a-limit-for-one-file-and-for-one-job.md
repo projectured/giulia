@@ -170,3 +170,21 @@ branch with own `==` and `hash` (bead666e):
 - One build of the package needs 624 G instructions, 18.9 % of the old budget. A test process builds the package when a source file changed after the start of the run. This fits the 28.7 %, but the log of that run is gone, so it is not proven.
 - **`KeptAnswerTest` has only 5 to 7 % of room on this branch,** and its cost grows with the program of the compiler, which it edits. Step 3 does not help it, because it runs few test programs. When it is over the limit, the
   session whose land made it so moves edits to the comparison `questions`, or divides the file.
+
+**The machine code of the tests has a folder of its own in each worktree.** Julia keeps the machine code of single functions in one file for all projects of the machine. This file reached its largest size, 17.2 GB, on
+2026-12-24, and `BuildTest` was over its limit without a change. The shares of the limit of a file, on the branch of step 1:
+
+| File | The shared file, full | No kept code | A folder of its own, runs 2 to 5 | A folder of its own that is too small |
+|---|---|---|---|---|
+| `BuildTest` | 113 and 116 % | 65 % | 54 % | 65 % |
+| `QuestionTest` | 59 and 60 % | 26 % | 17 to 18 % | 24 to 25 % |
+| `TypeParameterTest` | 20 and 22 % | 56 % | 19 % | 22 to 23 % |
+
+- The owner approved a folder for each worktree on 2026-12-24, with a limit of at most 512 MB. The limit is 256 MB, and the file can have two times this size on the disk.
+- These three files need 25 MB. In the last column the limit was 8 MB, so a small file that is full costs no more than no kept code. The large cost of the shared file comes from its size,
+  and not from a full cache.
+- **All 98 files on 2026-12-25,** two runs with 3 processes that started with an empty folder: 9,035 and then 8,732 G instructions, and 276 and then 334 MB on the disk. All files passed. The files nearest to their limits were
+  `CloneTest` with 94 %, `TestProgramTest` with 92 %, `KeptAnswerTest` with 85 % and `ProofTest` with 71 %. The two runs used at most 8.7 GB of memory.
+- **A run without `--processes` counts 2 GB for each process.** With 1 GB for each one, a job with 14 GB and 8 cores started 8 processes, and the system ended three of them. The owner approved this on 2026-12-25.
+- **Rejected:** no kept code, because `TypeParameterTest` then needs almost three times the instructions. A link in `build/depot` to a cache, because a copy of the project for a fault must use the folder of its project: the
+  setting `JULIA_OBJCACHE_PATH` goes to each child process by itself.
