@@ -534,6 +534,26 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
     @noinline function make_box(value::T) where {T}
         return Box(value, 3)
     end
+    mutable struct Tray{T}
+        value::T
+    end
+    function Base.setproperty!(tray::Tray, name::Symbol, value)
+        return setfield!(tray, :value, value)
+    end
+    struct Shelf
+        box::Box
+    end
+    # `Box` and `Tray` without braces are open types, so only the run knows the struct.
+    function read_box(box::Box)
+        return string(box.count)
+    end
+    function read_held_box(shelf::Shelf)
+        return string(shelf.box.count)
+    end
+    function write_tray!(tray::Tray)
+        tray.value = 5
+        return string(tray.value)
+    end
     function make_json()
         return JsonObject(Cell("a"), Cell(1))
     end
@@ -711,6 +731,12 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
             # No code of the program has the type `Box{Bare}`.
             box = get_open(make_box(get_open(Bare())))
             return string(box.double, box.type, box.count, box.value isa Bare)
+        elseif text == "no braces"
+            return read_box(make_box("a"))
+        elseif text == "no braces of a field"
+            return read_held_box(Shelf(make_box("a")))
+        elseif text == "write no braces"
+            return write_tray!(Tray(1))
         elseif text == "made type"
             return string(get_open(make_box("a")).double, get_open(Box(1, 2)).type, get_open(Box(1, 2)).value)
         elseif text == "named tuple"
@@ -740,7 +766,7 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
 
 const OPEN_PROPERTY_CASES = ["read", "one type", "symbol", "abstract type", "union", "special method", "handed on", "no field", "no property", "own exception", "no property of a plain struct",
                              "nothing", "write", "new value", "wrong new value", "one type of values", "a method for each value", "no method wins", "type of the run",
-                             "made type", "uses"]
+                             "no braces", "no braces of a field", "write no braces", "made type", "uses"]
 
 # Uses that end the run for a plain field too.
 const OPEN_PROPERTY_ENDS = ["write to a fixed struct" => "Label is no `mutable struct`, so its field size can not change",
@@ -782,49 +808,6 @@ const EDITOR_PROPERTY_PROGRAM = TEXT_FUNCTIONS * """
         return string(get_iomap_projection(iomap) == 1, project_output(Cell(iomap)) == "a")
     end
     """
-
-const OPEN_BOX_PROGRAM = """
-    struct Box{T}
-        value::T
-        count::Int
-    end
-    mutable struct Slot{T}
-        value::T
-    end
-    function Base.getproperty(box::Box, name::Symbol)::Any
-        if name === :double
-            return getfield(box, :count) * 2
-        end
-        return getfield(box, name)
-    end
-    function Base.setproperty!(slot::Slot, name::Symbol, value)
-        setfield!(slot, name, value + 1)
-        return nothing
-    end
-    function make_box(number::Int)::Box
-        if number == 1
-            return Box("one", 1)
-        end
-        return Box(2, number)
-    end
-    function read_value(box::Box)
-        return box.value
-    end
-    function read_double(box::Box{Int})
-        return box.double
-    end
-    function write_slot(slot::Slot)
-        slot.value = 5
-        return getfield(slot, :value)
-    end
-    function run(text::String)
-        return string(text, read_value(make_box(1)), read_value(make_box(2)), make_box(1).double, read_double(Box(3, 4)), write_slot(Slot(3)))
-    end
-    """
-
-@testset "a use of an own method where the text has the struct without its type parameters" begin
-    @test find_differences(OPEN_BOX_PROGRAM, ["run" => "a "]) == []
-end
 
 @testset "the two open uses of the JSON editor" begin
     program = compile_program(EDITOR_PROPERTY_PROGRAM)
