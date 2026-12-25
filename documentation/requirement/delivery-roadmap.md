@@ -105,10 +105,10 @@ rounds and the runs with faults, and a difference opens an issue. The limits of 
 ## The next goal
 
 **The tests of the cells of the projectured editor run in Giulia.** A cell holds a value or a computation. When a value changes, each cell that read it computes again, and the
-whole editor stands on this. On 2026-12-24, 1 of the 90 tests of the cells can run. They need seven forms of Julia, and these
-forms count only together. With all seven, 40 tests can run. This number is an upper limit, from a count of the definitions that Giulia accepts ([the plan of the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md)).
+whole editor stands on this. On 2026-12-25, 84 of the 90 tests of the cells run in Giulia with the converted editor ([the plan of the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md)).
+Four of the other six test Julia itself. The last two wait for `isbitstype(T)`, for an own `getproperty`, and for a type without its parameters as a value. The seven forms of Julia that the tests needed first are all on `main`:
 
-| Form | Plan | State on 2026-12-24 |
+| Form | Plan | State on 2026-12-25 |
 | --- | --- | --- |
 | `isdefined(cell, :value)` | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md), step 3 | on `main` |
 | A `new` that leaves a field without a value | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md), step 7 | on `main` |
