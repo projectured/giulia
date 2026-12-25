@@ -481,10 +481,42 @@ result was 1,820 kB then.
 
 **How to continue.** The owner agreed on 2026-12-24 to these three proposals of the assistant:
 
-1. *Measure 1:* a request finds the answers for its tests before it makes the copy, so the next request of the branch has them in its memory. The owner decides about this change after a probe.
+1. *Measure 1:* a request finds the answers for its tests before it makes the copy, so the next request of the branch has them in its memory. The owner decided on 2026-12-24, after a probe, to build
+   this change ([decision 94](../../documentation/design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
    The probe of 2026-12-24 has this change in `find_test_answer`, on `main` fe293417. An edit in the program of the measure then needs 75 ms in place of 464 ms, as the median of 25 edits for each
    version, one version after the other on a machine with other jobs. So the change reaches the limit. With 1,000 functions, the median is 53 ms in place of 287 ms with 400 methods, 25 ms in place of
    45 ms with 100, and 19 ms in place of 16 ms with 10. The second edit after a load still needs 286 ms.
+
+   Built on 2026-12-25 in `keep_test_plan!` of [TestRun.gl](../../server/TestRun.gl). The proposals of the assistant in it:
+   - The request makes the whole plan of the tests: which tests must run, and what they reach. The copy takes this plan, so no search runs two times. This removes the loss of the probe with 10 methods.
+   - The next edit writes the new answers into the store. Nothing new was necessary for this, because the answers of a read go the same way.
+   - The answer about the version of a library of C can be only in the memory of the holder now, so `update_libraries!` compares it too. The test "a new version of a library of C runs the tests that
+     call it again" found this.
+   - `list_tests` reads only the start of the tree of each test, and `find_kept_result` makes one result and not two. Before, each edit of a program with 1,000 tests left 4.4 MB of garbage in the
+     holder. Now it leaves 2.6 MB, and 0.4 MB without the change. The holder removes it in a search when no request comes for 100 ms.
+   - After a fault in the search, the memory counts as one from before a `collect`. So the copy for the tests, a commit of git that waits, and each later request open the program again.
+
+   The same machine with other jobs, one version after the other, the median of 25 edits, the third edit after a load, the own memory of the holder and the size of the store after 30 edits:
+
+   | Methods, functions | Edit | Third edit | Holder | Store |
+   |---|---|---|---|---|
+   | 400, 10,000 | 484 → 59 ms | 466 → 46 ms | 219 → 215 MB | 56.0 → 51.5 MB |
+   | 400, 1,200 | 324 → 31 ms | 309 → 32 ms | 68 → 66 MB | 20.6 → 15.1 MB |
+   | 100, 1,000 | 40 → 16 ms | 39 → 16 ms | 45 → 31 MB | 9.6 → 10.3 MB |
+   | 10, 1,000 | 13.3 → 13.1 ms | 12.9 → 11.9 ms | 44 → 49 MB | 8.3 → 8.6 MB |
+
+   **Measure 1 holds.** On 2026-12-25 at 09:30, with `main` 316024ac5 in the branch and no other work on the machine, the median of 100 edits was 34 to 35 ms in five rounds. The limit is 100 ms, and
+   the result of 2026-12-24 was 531 ms. The slowest edit of each round took 213 to 222 ms. The cause is the search for free memory: an edit of this program leaves about 4 MB of garbage in the
+   holder, and the next holder searches after 128 MB. So in a series without a pause, each 31st edit waits about 180 ms for this search. With a pause of 0.6 s between the edits, the search runs in
+   the pause, and none of 51 edits was slow. The server without the change needed 414 ms for each edit in the same hour. It had no such edit in 60, because the garbage ended with the copy.
+
+   The exact measures of this state, against those of `main`: no count of instructions is worse by more than its step, and six rows are better. Two of them are the edit of an older program, with
+   29 % less.
+
+   The owner approved the land on 2026-12-25 with four conditions: the edit stays below 100 ms on a quiet machine, all test files pass after the merge, the random comparisons find no difference, and
+   no measure gets more than 2 % worse. After the quiet measure, the owner accepted that an edit in a quick series can wait for the search for free memory.
+
+   With 400 methods and 10,000 functions, the first edit after a load needs 657 ms in place of 798 ms, and the second 279 ms in place of 456 ms: it writes the answers of the first search into the store.
 2. *Measure 5:* the limit goes away. It compares with a compiler that has fewer features, so each new part of the language makes the number worse. The row "the compiler as a file compiles its
    source of 2bb1785, instructions" of `measure/record.tsv` already finds each change that makes the compiler slower, because its source stays the same. Done on 2026-12-24.
 3. *Measure 6:* a row gets 24 bytes, and the table grows when it is three quarters full. 10,000 rows then need 16,384 places, which are 384 kB, so the result is about 930 kB. One of the two changes
