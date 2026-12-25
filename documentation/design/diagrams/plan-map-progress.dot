@@ -142,7 +142,7 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  P4 [label="4 · JSON editor\n100 of 127 tests\nof a key press", group=P];
+  P4 [label="4 · JSON editor\n105 of 127 tests\nof a key press", group=P];
   SF1 [label="1 · another\nspelling\n(in work)", group=SF];
   F12 [label="12 · proof\n(the last measures\nare open)", group=FF];
   TL3 [label="3 · probe of\nequal functions\n(in work)", group=TL];
@@ -179,7 +179,7 @@ digraph plan_map_progress {
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   WH7 [label="7 · open arenas\n(the probe\nis done)", group=WH];
   I2 [label="2 · server with\nnewer data\n(later)", group=I];
-  A4 [label="4 · texts, print\n2 of 5 parts done", group=A];
+  A4 [label="4 · texts, print\n2 of 5 parts done\n(ranges done too)", group=A];
   TL2 [label="2 · jobs at\nGitHub", group=TL];
   TL4 [label="4 · compile\nthem one time", group=TL];
   TL5 [label="5 · proof", group=TL];
