@@ -339,12 +339,6 @@ function put_slot_name!(program::Program, slot::Int, tree::Node)
     if gives_name(names, tree.children[3], argument.name)
         return false
     end
-    result = tree.children[2]
-    if result.kind == NODE_NAME && result.name == NAME_ANY
-        # The results for all names need the written type `Any`. The code for one name has the type of its own results.
-        result.kind = NODE_NONE
-        result.name = 0
-    end
     object = arguments[1].name
     if gives_name(names, tree.children[3], object)
         object = 0                           # the name of the object can mean another value, of another struct, so no use has the number of the field

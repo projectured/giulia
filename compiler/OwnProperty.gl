@@ -76,6 +76,34 @@ function change_to_field!(node::Node)
     pop!(node.children)
 end
 
+# ------------------------------------------------------------------------------------------------------------------------------- the result type
+
+# Whether the code of a method for one name leaves out the written result type `Any` of the method. The results for all names need this type, but the code for one name has the type of its own
+# results. A property whose code needs its own type first, such as `depth` with `return next.depth + 1`, keeps `Any`.
+function drops_written_type(program::Program, slot::Int, tree::Node)
+    return has_open_result(program.names, slot, tree) && ask(program, ASK_PROPERTY_BODY, slot) != ""
+end
+
+# Whether a tree is the code of a property method for one name, with the written result type `Any`.
+function has_open_result(names::TextTable, slot::Int, tree::Node)
+    return is_property_name(tree.name) && tree.children[2].kind == NODE_NAME && tree.children[2].name == NAME_ANY && find_slot_name(names, slot) != 0
+end
+
+function drop_written_type!(tree::Node)
+    tree.children[2].kind = NODE_NONE
+    tree.children[2].name = 0
+end
+
+# The answer of the body of such a code without the written type. While it waits for another answer, it has no text, also when this other answer waits for it (`answer_property_circle!`).
+function compute_property_body(program::Program, slot::Int)
+    tree = ask_tree(program, slot)
+    if tree.kind != NODE_FUNCTION || !has_open_result(program.names, slot, tree)
+        return ""
+    end
+    drop_written_type!(tree)
+    return write_checker_answer(program, slot, check_tree(program, slot, tree, false, false))
+end
+
 # --------------------------------------------------------------------------------------------------------------------------------- the check
 
 # The type of a call of an own method, where the text has the name: `x.name`, `getproperty(x, :name)`, `setproperty!(x, :name, value)` or the place of an assignment. `type` is

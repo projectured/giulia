@@ -3,6 +3,8 @@
 
 load_helpers("LanguageRun", "LanguageText", "OpenStep")
 
+using Random: Xoshiro, shuffle
+
 const OWN_PROPERTY_PROGRAM = TEXT_FUNCTIONS * """
     mutable struct Cell
         value::Any
@@ -1043,4 +1045,83 @@ end
     @test find_property_facts("x::JsonObject", "return x.entries")[3] == [] && find_property_facts("x::Union{Nothing,JsonObject}", "return x.entries")[3] == ["FieldError"]
     message = only(find_errors(ask_about(OWN_PROPERTY_PROGRAM * "maintains(Sheet, sheet -> sheet.size > 0)\n")))[3]
     @test message == "a `maintains` of Sheet, which has an own `getproperty` or `setproperty!`, is not in the language yet"
+end
+
+# Definitions of a program where a property needs its own type first, or does not. One of each list is in the program. `depth` can need itself, `height` can need `depth` and the other way, and
+# `weight` can need itself through a function without a written result type, whose result is a text all the same.
+const CHAIN_PARTS = [
+    ["""
+    function Base.getproperty(chain::Chain, name::Symbol)::Any
+        next = getfield(chain, :next)
+        if name === :depth
+            if next === nothing
+                return 0
+            end
+            return $depth
+        elseif name === :height
+            return $height
+        elseif name === :weight
+            return measure(chain)
+        end
+        return getfield(chain, name)
+    end
+    """ for (depth, height) in [("next.depth + 1", "chain.depth * 2"), ("next.height + 1", "chain.depth * 2"), ("7", "8")]],
+    ["""
+    function measure(chain::Chain)
+        next = getfield(chain, :next)
+        if next === nothing
+            return "end"
+        end
+        return $weight
+    end
+    """ for weight in ["string(next.weight, 1)", "string(next.height, next.weight)", "string(next.depth)", "\"text\""]],
+    ["""
+    function describe(chain::Chain)
+        return $text
+    end
+    """ for text in ["chain.weight", "chain.depth", "string(chain.height, chain.weight)"]]]
+
+const CHAIN_START = TEXT_FUNCTIONS * """
+    struct Chain
+        next::Union{Nothing,Chain}
+    end
+    function run_chain(text::String)
+        chain = Chain(Chain(Chain(nothing)))
+        shown = string(tell(chain.depth), tell(chain.height), tell(chain.weight), tell(describe(chain)))
+        return string(shown, tell(getproperty(chain, Symbol("depth"))), tell(getproperty(chain, Symbol("weight"))))
+    end
+    """
+
+@testset "an own property with the written type `Any` can need its own type" begin
+    for (own, measure, describe) in Iterators.product(CHAIN_PARTS...)
+        text = CHAIN_START * own * measure * describe
+        @test find_differences(compile_program(text), text, ["run_chain" => ""]) == []
+    end
+end
+
+"The answers about the functions of a program that has them, by their kinds and slots. The kinds are those of the questions that a circle of properties can change."
+function collect_property_answers(program)
+    kinds = (Compiler.ASK_RESULT_TYPE, Compiler.ASK_BODY, Compiler.ASK_PROPERTY_BODY, Compiler.ASK_FUNCTION, Compiler.ASK_CODE)
+    slots = [(question.kind, program.names.texts[question.name]) for question in program.questions if question.kind in kinds]
+    return Dict((kind, slot) => get_answer(program, kind, slot) for (kind, slot) in slots)
+end
+
+@testset "an edit that opens or closes a circle of properties gives the answers of a new program" begin
+    generator = Xoshiro(111)
+    parts = first.(CHAIN_PARTS)
+    program = ask_about(join([CHAIN_START; parts]))
+    circles = 0
+    for _ in 1:80
+        for place in rand(generator, 1:3, rand(generator, 1:2))
+            parts[place] = rand(generator, CHAIN_PARTS[place])
+            slot = ("getproperty(Chain, Symbol)", "measure(Chain)", "describe(Chain)")[place]
+            Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), parts[place])
+        end
+        Compiler.update_program!(program)
+        # The first question of a new program can be about each function of a circle, so the order of the definitions changes no answer.
+        expected = collect_property_answers(ask_about(join([CHAIN_START; shuffle(generator, parts)])))
+        @test [key for (key, answer) in expected if get_answer(program, key...) != answer] == []
+        circles += count((((kind, _), answer),) -> kind == Compiler.ASK_PROPERTY_BODY && answer == "", expected)
+    end
+    @test circles > 50
 end
