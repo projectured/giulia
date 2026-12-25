@@ -40,9 +40,9 @@ jobs:
           # with the longest first, goes to the job with the least time. A job gets about 300 s, as the parts of the test files, while eight jobs are
           # enough. Else there are more jobs, with at most 450 s for each one, because a runner can be two times slower than another one. A kind that needs more
           # than 450 s alone has parts of at most 300 s, such as `builds:2/2`, and together they make all its rounds. A kind of `comparison/compare.jl` has a job
-          # of its own, because it has three processes with a server each. They make the same rounds in each land, for about 250 s, and start no round after 600 s. All kinds need 26 jobs.
+          # of its own, because it has three processes with a server each. They make the same rounds in each land, for about 250 s, and start no round after 600 s. All kinds need 27 jobs.
           # `times` has the seconds on GitHub with the number of processes that `run-comparisons.jl` chooses there, and a kind without a number counts 100 s.
-          times=' builds 735 questions 495 proof 420 memory 370 instances 355 executables 320 prints 260 reports 240 harmless 230
+          times=' builds 735 questions 495 executables 480 proof 420 memory 370 instances 355 prints 260 reports 240 harmless 230
             conditions 225 again 215 merges 215 kills 185 collect 180 binder 165 programs 165 exchange 140 git-merges 140 servers 140
             agents 130 forms 130 histories 130 queries 130 small-merges 130 tasks 130 store 120 operations 115 texts 115 type-parameters 115 field-renames 110 loads 110
             git-moves 95 scopes 95 program-merges 65 structs 60 list-arguments 60 keyword-lists 60 repeats 50 numbers 40 queues 25 files 20 '
@@ -128,6 +128,7 @@ jobs:
         if: ${{ !startsWith(matrix.work, 'compare.jl') }}
         run: julia --project -e 'include("test/Workers.jl"); build_package()'
       # One runner can be two times slower than another one, so a file has more time than on the machine of an agent.
+      # A round of a comparison has 600 s, because a round of `executables` or `proof` needs more than 360 s on a slow runner.
       - name: The tests
         shell: bash
         run: |
@@ -136,7 +137,7 @@ jobs:
           is_equal=true
           for work in ${WORK#run-comparisons.jl}; do
             IFS=: read -r kind part <<< "$work"
-            julia --project test/run-comparisons.jl "$kind" --part "${part:-1/1}" --limit 360 2>&1 | tee -a tests.txt || is_equal=false
+            julia --project test/run-comparisons.jl "$kind" --part "${part:-1/1}" --limit 600 2>&1 | tee -a tests.txt || is_equal=false
           done
           $is_equal
       - name: The summary
