@@ -1240,6 +1240,9 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
 
 ### The parts
 
-1. The run gives the part and answers the questions of point 2, for a use that has the type `Any` already. The two programs of the editor are tests, with the same results as in stock Julia.
+**Only part 1 belongs to the way to the JSON editor.** It depends on neither question. On 2026-12-25, the owner asked to work only on this way, so parts 2 and 3 and the two questions wait until the JSON editor runs.
+
+1. The run gives the part and answers the questions of point 2, for a use that has the type `Any` already. The two programs of the editor are tests, with the same results as in stock Julia. As small programs, they have no own `getproperty`, so
+   each test gets one struct with such a method, as the editor has. A run of the converted text of the editor shows that the uses have the type `Any` there: until now, this is only read from the code.
 2. The types of question 1, the message of question 2, and the measures.
 3. The random programs of `test/PropertyComparison.jl` get tuples with names, and structs with type parameters. Decision 250 and the documents.
