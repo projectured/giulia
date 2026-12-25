@@ -16,8 +16,8 @@
 #   type-parameters 1,500 pairs of random types, 600 functions with random methods with type parameters and 150 structs with constructors: the subtypes, the selected method
 #              with its types, and the methods that accept the same calls are those of stock Julia; and in 30 functions with random methods, the run
 #              process selects the method of stock Julia for values of the type `Any`; and a method that surely does not win against another one does not win in Julia
-#   keyword-lists 600 calls of 60 functions with random keywords and with `options...`, with keywords from lists whose names the compiler knows and from lists whose names only the run
-#              knows: each call has the result or the exception of stock Julia
+#   keyword-lists 600 calls of 60 functions with random keywords and with `options...`, with keywords from lists whose names the compiler knows, also from `map`, and from lists whose names
+#              only the run knows: each call has the result or the exception of stock Julia
 #   list-arguments 600 calls of 60 functions whose methods can take each number of values, with values, with lists whose count the compiler knows and with lists whose count only the
 #              run knows: each call selects the method of stock Julia, or the language says that it does not know the winner or that it does not have the call yet
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with

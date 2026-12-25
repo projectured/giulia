@@ -193,7 +193,8 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     append!(parts, (make_open_helper(type) for type in helped_types))
     named_types = unique(filter(has_open_part, types))
     append!(parts, (make_named_helpers(type) for type in named_types))
-    any(is_named_tuple, types) && push!(parts, "function take_part(options::NamedTuple, name::Symbol)\n    return getfield(options, name)\nend\n")
+    any(is_named_tuple, types) && push!(parts, "function take_part(options::NamedTuple, name::Symbol)\n    if isdefined(options, name) && options[name] === getfield(options, name)\n        return options[name]\n    end\n" *
+                                            "    return getfield(options, name)\nend\n")
     any(owner -> !isempty(owner.field_types), generator.structs) && push!(parts, FIELD_NAME_FUNCTIONS)
     operation_count = isempty(generator.structs) ? 0 : choose(generator, 0:8)
     heads = shuffle(random, [fill(nothing, function_count); [make_operation(generator) for _ in 1:operation_count]])

@@ -12,6 +12,9 @@ const KEYWORD_LIST_DEFINITIONS = TEXT_FUNCTIONS * """
     function hide_names(names::NamedTuple)::NamedTuple
         return names
     end
+    function keep(value)
+        return value
+    end
     function name_error(exception)
         if exception isa MethodError
             return "stopped: MethodError"
@@ -66,10 +69,11 @@ end
 "Some parts of a tuple with names or keywords of a call, each name one time."
 write_named(random, names) = ["$name = $(rand(random) < 0.2 ? "hide($value)" : value)" for name in names for value in (first(rand(random, KEYWORD_VALUES)),)]
 
-"A list with keywords: a written tuple with names, one whose names only the run knows, or one with a list in it."
+"A list with keywords: a written tuple with names, one that `map` makes from it, one whose names only the run knows, or one with a list in it."
 function make_name_list(random)
     parts = write_named(random, shuffle(random, KEYWORD_NAMES)[1:rand(random, 0:2)])
     tuple = isempty(parts) ? "(;)" : "(; $(join(parts, ", ")))"
+    rand(random) < 0.3 && (tuple = "map($(rand(random, ["keep", "value -> value", "hide(keep)"])), $tuple)")
     choice = rand(random)
     choice < 0.35 && return "$tuple..."
     choice < 0.85 && return "hide_names($tuple)..."
