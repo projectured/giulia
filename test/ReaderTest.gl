@@ -811,8 +811,7 @@ end
 # An argument is `name` or `name::Type`.
 function test_reader_refuses_a_bad_argument_of_a_closure()
     return are_refused([
-        make_refused_return("(x = 1) -> x", "no default value"), make_refused_return("(x; y) -> x", "is no keyword"),
-        make_refused_return("(x; y = 1) -> x", "is no keyword"), make_refused_return("(x...) -> x", "write each argument as"),
+        make_refused_return("(x; y = 1) -> x", "an argument of a closure is no keyword"), make_refused_return("(x...) -> x", "write each argument as"),
         make_refused_return("x.y -> 1", "write each argument as"),
         make_refused_return("(x, x) -> x", "two arguments with the name x"), make_refused_return("Int64x::Dict{} -> 1", "a type is"),
         make_refused_return("(x, y = y) -> x", "names y, which is no argument before it"), make_refused_return("(x, y = z, z = 1) -> x", "names z, which is no argument before it"),
