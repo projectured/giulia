@@ -9,9 +9,10 @@ const TEST_FILES = ["CloneTest", "LanguageTest", "TestProgramTest", "NewServerTe
                     "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "SavedOriginsTest", "CollectBesideRunTest", "StoreFormTest", "ScopedValueTest", "StoreTest", "CheckerTest", "SeedTest",
                     "SaveTest", "CloneErrorTest", "OperationServerTest", "ScopedValueServerTest", "NumberTextTest", "NumberKeywordTest", "LibraryTest", "LibraryFunctionTest", "TypeFieldTest", "StructFunctionTest", "ShortFormTest", "ValueTypeTest", "SignTest", "ArrayLibraryTest", "CollectionLibraryTest", "ConversionTest", "TypeFunctionTest", "TextPartTest", "ListLibraryTest", "RangeLibraryTest", "SetLibraryTest", "DictionaryTest", "DictionaryUseTest", "PairTest", "ExecutableSlotsTest", "WaitingCallsTest", "WindowTest", "QueueTest", "MeasureTableTest", "LandTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
 
-# These tests say which functions an edit compiles. They hold when no function is copied into another.
+# These tests say which functions an edit compiles. They hold when no function is copied into another. The two files with the tests of the compiler in Giulia compile most of
+# the compiler as a program under test. Without copies, LLVM needs fewer instructions for it, and what the tests check does not change.
 const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest",
-                              "ProgramRunTest", "ProofTest", "ServerTest", "StoreTest", "TestRunTest"]
+                              "ProgramRunTest", "ProofTest", "ServerTest", "StoreTest", "TestRunTest", "TestProgramTest", "ReaderProgramTest"]
 
 # A run without a name and without a part leaves these files to GitHub, which runs all files at each land. They cost much, and most of them test a part
 # that few branches change. The testing guide says which branch runs one of them by its name before its land.

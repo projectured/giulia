@@ -40,8 +40,9 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 12 need the setting `copy limit=0`. These tests say which
-functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 14 get the setting `copy limit=0`. 12 of them say which
+functions an edit compiles, so they hold only when no function is copied into another. `TestProgramTest` and `ReaderProgramTest` compile most of the compiler as a program under
+test, and without copies `TestProgramTest` needs 89 % of its limit in place of 99 %. The command gives the files the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer with fewer cores or with less than 2 GB of free memory for each one. In a job with a memory limit, the free memory is that of the job. A file has limits:
 [429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` and `TestProgramTest` can use 490 G instructions, because they compile the whole compiler and grow with it. `KeptAnswerTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
