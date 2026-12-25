@@ -1,8 +1,8 @@
 # A value that can be nothing stays in registers
 
-> **Status (2026-12-25):** a design, and nothing of it is built. **The owner** decided the direction on 2026-12-25 ("Yes"): it is
-> [decision 235](the-language-gets-the-values-of-julia.md#the-design-of-parts-42-and-43), a plan of its own after the ranges and the lists from a rule, which do not wait for it. All other points here are
-> proposals of the assistant. [Section 5](#5-the-open-questions) has the questions for the owner. The start of the work and the land need a word of the owner.
+> **Status (2026-12-25):** approved, and nothing of it is built. **The owner** decided the direction ("Yes") and approved the plan on 2026-12-25 ("Yes, I approve the plan, with the measurement first"). It is
+> [decision 235](the-language-gets-the-values-of-julia.md#the-design-of-parts-42-and-43). It starts after the ranges and the lists from a rule are on `main`, with step 1. The steps 2 to 5 need a word of the owner about the numbers of
+> step 1. [Section 5](#5-the-answers-of-the-owner) has the answers of the owner, and all other points here are proposals of the assistant. The land needs a word of the owner.
 
 ## 1. The goal
 
@@ -62,7 +62,7 @@ and 9 `Union{Nothing,Bool}`.
 | behind such a test | reads the value from the box | takes the value |
 | a place of a wider type, such as `Any` | the same address | makes the box there |
 | a value from a wider type | the same address | reads the type and the value |
-| a field and an element of an array | the address of a box | as now, until question 1 has its answer |
+| a field and an element of an array | the address of a box | as now ([question 1](#5-the-answers-of-the-owner)) |
 
 - **One new question, `holds_flag(program, type)`,** says whether a type has this form. `is_open_type` stays the question about the type.
 - **The type system does not change.** The checker, the selection of a method, the names of the types and each message stay as they are. Only the layout, the facts and the code change.
@@ -74,15 +74,17 @@ and 9 `Union{Nothing,Bool}`.
 
 The number is fixed. Each step ends with its tests green, the comparison with stock Julia, the documents up to date and one commit.
 
-- [ ] **Step 1: the measure.** The three loops of section 1, `findfirst` and `tryparse`, in Giulia and in stock Julia, each as the time of one pass and as the bytes that it makes. The result says whether the plan is worth its work.
+- [ ] **Step 1: the measure.** The three loops of section 1, `findfirst` and `tryparse`, in Giulia and in stock Julia, each as the time of one pass and as the bytes that it makes. The owner decides with these numbers about the other steps.
 - [ ] **Step 2: the two questions.** Each of the 157 places asks either about the type or about the address. No code changes, which the comparison of the machine code of the compiler shows.
 - [ ] **Step 3: the form.** The layout, the code of a variable, of a test and of a conversion, and the entries of a method.
 - [ ] **Step 4: the facts.** `makes_nothing` and `exact_types`, and the sizes of the made values.
 - [ ] **Step 5: the check.** The random programs of the comparison `language` have variables, arguments and results of these types. The measure of step 1 again. The size and the time of the compiler itself.
 
-## 5. The open questions
+## 5. The answers of the owner
 
 1. **Do a field and an element of an array have this form too?** Julia keeps `Union{Nothing,Int}` in a field in place, with one byte for the type. It saves the box of each such field, but it changes the layout of each struct, the
-   collector and the answer to an agent. The recommendation of the assistant: not in this plan. Step 5 measures how many boxes stay.
-2. **Does a union of two numbers, such as `Union{Int,Float64}`, get such a form?** Decision 235 names only `nothing` and one exact type. The recommendation of the assistant: no.
-3. **When does it start?** After the ranges and the lists from a rule. The roadmap has no place for it yet.
+   collector and the answer to an agent. **The owner, 2026-12-25: "I agree, not in this plan".** Step 5 measures how many boxes stay.
+2. **Does a union of two numbers, such as `Union{Int,Float64}`, get such a form?** Decision 235 names only `nothing` and one exact type. **The owner, 2026-12-25: "I agree, only nothing with one exact type".** The flag is
+   the simplest case of a number that names the type, so such a form can come later.
+3. **When does it start?** After the ranges and the lists from a rule are on `main`. **The owner, 2026-12-25: "Yes, I approve the plan, with the measurement first".** The owner sees the numbers of step 1 and then decides about the
+   other four steps.
