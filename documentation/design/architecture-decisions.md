@@ -5357,7 +5357,8 @@ The constructor of a document of the editor checks each field against its declar
 - **`Union{Nothing,T}` has the type `Type` in a general code,** because it is `Nothing` when `T` is. The run process makes the union and the box.
 - **A union with a member that is no value,** such as `Union{Nothing,Box{<:Item}}`, is refused as a value, as this member alone.
 - **A union with a member below another one,** such as `Union{Label,Item}`, is refused as a value, and the text of the error gives the type to write. Julia leaves out the member and has the type `Item`.
-  When the run makes such a union, the run ends. So no program gets a type that Julia does not have.
+  When such a union becomes a value in the run, or stands in the braces of a type that the run makes, the run ends. So no program gets a type that Julia does not have. The run also makes such unions
+  for `isa`, for `<:` and for the type of a field. The member changes no answer there, so the run goes on.
 - **`nameof` and `supertype` of a union** are an error of the edit, or end the run. In Julia, they throw a `MethodError`.
 - **Not here:** the parts `type.a` and `type.b` of a union, `Base.uniontypes(type)`, and a union of two types that only the run knows. One method of the editor uses the first and the last one.
 - **Rejected:** a union as a value with the type `DataType`. A method for a `DataType` would then take it, and Julia selects another one.
