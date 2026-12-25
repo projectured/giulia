@@ -783,6 +783,49 @@ const EDITOR_PROPERTY_PROGRAM = TEXT_FUNCTIONS * """
     end
     """
 
+const OPEN_BOX_PROGRAM = """
+    struct Box{T}
+        value::T
+        count::Int
+    end
+    mutable struct Slot{T}
+        value::T
+    end
+    function Base.getproperty(box::Box, name::Symbol)::Any
+        if name === :double
+            return getfield(box, :count) * 2
+        end
+        return getfield(box, name)
+    end
+    function Base.setproperty!(slot::Slot, name::Symbol, value)
+        setfield!(slot, name, value + 1)
+        return nothing
+    end
+    function make_box(number::Int)::Box
+        if number == 1
+            return Box("one", 1)
+        end
+        return Box(2, number)
+    end
+    function read_value(box::Box)
+        return box.value
+    end
+    function read_double(box::Box{Int})
+        return box.double
+    end
+    function write_slot(slot::Slot)
+        slot.value = 5
+        return getfield(slot, :value)
+    end
+    function run(text::String)
+        return string(text, read_value(make_box(1)), read_value(make_box(2)), make_box(1).double, read_double(Box(3, 4)), write_slot(Slot(3)))
+    end
+    """
+
+@testset "a use of an own method where the text has the struct without its type parameters" begin
+    @test find_differences(OPEN_BOX_PROGRAM, ["run" => "a "]) == []
+end
+
 @testset "the two open uses of the JSON editor" begin
     program = compile_program(EDITOR_PROPERTY_PROGRAM)
     @test find_differences(program, EDITOR_PROPERTY_PROGRAM, ["run_editor" => ""]) == []

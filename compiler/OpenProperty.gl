@@ -128,6 +128,10 @@ end
 # Whether only the run knows the struct of a value whose property a use reads or writes, and one of these structs can have an own method. `name` is `getproperty` or
 # `setproperty!`. The methods of the language, such as `show` of a struct, read the fields themselves.
 function selects_property(checker::FunctionChecker, name::Int, type::Int)
+    place = find_number_place(checker.layout_names, type)
+    if place > 0 && !checker.layouts[place].is_abstract
+        return false
+    end
     program = checker.program
     names = program.names
     if type == 0 || type == NAME_NAMED_TUPLE || find_field_struct(program, type) != 0 || names_unknown_type(names, type) || has_slot_start(names, checker.slot, LANGUAGE_SLOT_START)
