@@ -220,12 +220,29 @@ Each step ends on `main` with all its tests, and the store is good after each on
   edit that copies a whole program is measured. When this time is over 200 ms with 10,000 functions, the plan stops and asks the owner.
   - [x] The table `lines`, P5, and the line of a new program or check in the command that writes its row. `collect` still writes programs again, and it writes `lines` with them. So the start of each line is a
     program that stays, and a new program needs no look at the starts yet.
-  - [ ] The proof. `StoreFormTest` passes with 51 checks. The short comparisons `small-merges`, `program-merges`, `servers`, `forms` and `exchange` have no difference (2026-12-25). **Not run yet:** `git-merges`,
-    `histories`, `store`, `loads`, `collect`, and the near test files with this step (they passed for the faster write of decision 230, the commit before): `CollectTest`, `NewServerTest`, `HolderTest`,
-    `InstanceCommandTest`, `OldValueTest`, `ExplanationTest`, `BuildTest`, `KeptAnswerTest`, `ProgramRunTest`, `DocumentationTest`, `LoadTest`, `SavedOriginsTest`. No test needs `has_parent_place` for sure:
-    take it out one time and look whether `git-merges` finds a difference.
-  - [ ] The measures of the *done when*, in the real server: `probe/line-counts.jl 2000 1000 4` (pieces and times) and `probe/copy-costs.jl 10000` (the copy of a whole program). Neither script ran yet with this
-    step. In SQLite alone, the copy of 40,000 rows took 40 to 50 ms and their count 1 ms.
+  - [x] The proof (2026-12-25). 15 near test files pass. The short comparisons `small-merges`, `program-merges`, `servers`, `forms`, `exchange`, `git-merges`, `histories`, `store`, `loads` and `collect` have no
+    difference. `StoreFormTest` finds each of five planted faults: a copy with an older version, a line that says that it took changes and did not, a line that takes nothing, and two wrong starts after a `collect`.
+    `git-merges` does not find a server that counts a copied place as a given one, because this needs a merge in git whose two parents deleted a definition that comes back. `SavedOriginsTest` has this case and finds
+    the fault.
+  - [x] The measures of the *done when*, in the real server ([line-counts.jl](../../probe/line-counts.jl), [copy-costs.jl](../../probe/copy-costs.jl), 2026-12-25).
+
+    | 2,000 merges of 4 agents, 1,000 functions, no holder | Pieces of `main` | Pieces of its check | `show` | `set` | `merge` |
+    |---|---|---|---|---|---|
+    | before the merges | 1 | 1 | 2.5 ms | 37.1 ms | 4.4 ms |
+    | after them, without a `collect` | 6 | 506 | 3.3 ms | 40.4 ms | 11.3 ms |
+    | after a `collect` | 1 | 1 | 2.8 ms | 39.6 ms | 4.9 ms |
+
+    No branch had more than 7 pieces after any command. The time of `merge` is the search through the history (P7, step 2), and the check has many pieces until step 3.
+
+    | An edit in a program with 10,000 functions | Before step 1 | With step 1 |
+    |---|---|---|
+    | the branch is ready in a holder, and nothing is copied | 25 ms | 26 ms |
+    | the same, and the edit copies the whole program, 60,309 rows | 26 ms | 131 ms, at most 181 ms |
+    | the branch has no holder, and nothing is copied | 432 ms | 414 ms |
+    | the same, and the edit copies the whole program | 426 ms | 546 ms |
+
+    So the limit of 200 ms holds for a branch that is ready. Without a holder the edit reads the whole program first, and this took more than 200 ms before step 1 too. A copy of a whole program needs a small line below
+    a large one, or a very large edit.
   - [ ] Then "Giulia coordinator" gives the time for the seed and the exact measure (how much of the 5.4 % of `evaluate` went away with the faster write), and the owner is asked before the land.
 - [ ] **Step 2: `collect` only deletes programs.** P1, P2, P4, P6, P7, P8 and P10. `explain` skips a program that is gone. Four functions of step 1 rely on the rows of all programs of a line, and must change:
   `find_new_line` looks at the starts in `lines` too (section 4.1), `start_line!`, `take_changes!` and `add_line_things!` find the changes of a line without the table `programs` (an index of `changes` by its line),
