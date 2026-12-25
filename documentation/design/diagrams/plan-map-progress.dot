@@ -39,6 +39,7 @@ digraph plan_map_progress {
   HO [label="A holder starts\nagain from the store\n0 of 2 done", group=HO];
   SF [label="Simple forms\nof Julia\n0 of 4 done", group=SF];
   LO [label="Loop over an array\n0 of 4 done", group=LO];
+  SX [label="Smaller\nexecutables\n0 of 3 done", group=SX];
   TL [label="Limits of the\ntests\n1 of 5 done", group=TL];
   Y [label="Tests of a land\nrun on GitHub\n4 of 5 done", group=Y];
 
@@ -131,6 +132,7 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  S1 [label="1 · probe\n(in work)", group=S];
   P3 [label="3 · cells\n(in work)", group=P];
   C4 [label="4 · scoped values,\ndictionaries\n3 of 5 parts done", group=C];
   WH7 [label="7 · open arenas\n(the probe\nin work)", group=WH];
@@ -152,9 +154,9 @@ digraph plan_map_progress {
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   LO1 [label="1 · probe of\nten loops\n(can start now)", group=LO];
+  SX1 [label="1 · probe of\nsix programs\n(can start now)", group=SX];
   CP4 [label="4 · one list for\nthe compile\n(can start now)", group=CP];
   PF3 [label="3 · memory\n(can start now)", group=PF];
-  S1 [label="1 · probe\n(can start now)", group=S];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
@@ -178,6 +180,8 @@ digraph plan_map_progress {
   LO2 [label="2 · four kinds\nof memory", group=LO];
   LO3 [label="3 · one check\nfor a block", group=LO];
   LO4 [label="4 · guard", group=LO];
+  SX2 [label="2 · the build\nleaves out\nmethods", group=SX];
+  SX3 [label="3 · guard", group=SX];
   GA3 [label="3 · the five\nchanges", group=GA];
   HO2 [label="2 · design,\nbuild", group=HO];
   CP3 [label="3 · divided\ncheck", group=CP];
@@ -244,7 +248,7 @@ digraph plan_map_progress {
 
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> D -> J -> E -> H -> P -> M -> X -> K -> N -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> CP -> GA -> HO -> Y -> TL -> JT -> SF -> LO; }
+    B -> C -> A -> D -> J -> E -> H -> P -> M -> X -> K -> N -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> CP -> GA -> HO -> Y -> TL -> JT -> SF -> LO -> SX; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -279,6 +283,7 @@ digraph plan_map_progress {
   HO -> HO1 [style=invis]; HO1 -> HO2;
   SF -> SF1 [style=invis]; SF1 -> SF2 -> SF3 -> SF4;
   LO -> LO1 [style=invis]; LO1 -> LO2 -> LO3 -> LO4;
+  SX -> SX1 [style=invis]; SX1 -> SX2 -> SX3;
   TL -> TL1 [style=invis]; TL1 -> TL2 -> TL3 -> TL4 -> TL5;
   JT -> JT1 [style=invis]; JT1 -> JT2 -> JT3 -> JT4;
 }
