@@ -917,10 +917,10 @@ static void complete_new_types(char **table) {
     ready_count = made_count;
 }
 
-// The number of the type of a form in which the type parameters have some types.
-static int64_t read_made_type(char **table, const int64_t *form, const int64_t *types) {
-    FormType filled[PARAMETER_LIMIT];
-    for (int64_t index = 0; index < PARAMETER_LIMIT; index++) {
+// The number of the type of a form in which `count` type parameters have some types.
+static int64_t read_made_type(char **table, const int64_t *form, const int64_t *types, int64_t count) {
+    FormType filled[count];
+    for (int64_t index = 0; index < count; index++) {
         bool is_tuple = types[index] && ((const TypeDescription *)table[types[index]])->kind == DESCRIPTION_TUPLE;
         filled[index] = (FormType){false, is_tuple ? TUPLE_IN_RUN : types[index]};
     }

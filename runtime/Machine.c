@@ -471,9 +471,16 @@ static RARE void start_method_text(const char *start) {
 
 static RARE void add_name_mark(int64_t slot, enum NameForm form) { add_method_text(&method_text, "\1%d%" PRId64 "\2", form, slot); }
 
+// The bit in the type of a value of a call, when this value is a type and a method can have a type such as `Type{Label}`. The other bits are those of its address in the code of
+// the call, and the numbers of `DataType` or `UnionAll` and of the type itself in the comparisons, as `read_type_values` gives them.
+static const int64_t TYPE_VALUE_MARK = (int64_t)1 << 62;
+static bool is_type_value(int64_t type) { return type > 0 && type & TYPE_VALUE_MARK; }
+
 static RARE void add_argument_type(int64_t type) {
     add_method_text(&method_text, method_text.bytes[method_text.size - 1] == '(' ? "::" : ", ::");
-    add_name_mark(type, NAME_WHOLE);
+    if (is_type_value(type)) add_method_text(&method_text, "Type{");
+    add_name_mark((uint32_t)type, NAME_WHOLE);
+    if (is_type_value(type)) add_method_text(&method_text, "}");
 }
 
 // The same for the type of a value. The mark of a tuple has the types of its parts.
@@ -2053,6 +2060,10 @@ static const int64_t HIDDEN_WINNER_MARK = (int64_t)1 << 36;
 // The bit for the call of a type in braces, such as `Held{Int}(value)`. The last type of the call is then `Vector{Held{Int}}`, which stands for this type and for no value.
 static const int64_t MADE_MARK = (int64_t)1 << 35;
 
+// The bit there when a method has a type such as `Type{Label}`. The numbers of `DataType` and of `UnionAll` stand before the methods then, and the key of a value that is a type is the address of
+// this value, a description, with `TYPE_VALUE_MARK`.
+static const int64_t TYPES_MARK = (int64_t)1 << 37;
+
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
     int64_t entry;                      // the slot of the entry, or 0 when no method fits; for the use of a field what `find_field_entry` gives
@@ -2452,7 +2463,7 @@ static void append_record_row(char **table, int64_t select_slot, const int64_t *
 // The names of a selection with a type that the run made have no place in the record, whose test then runs at each request.
 static void add_to_record(char **table, int64_t select_slot, const int64_t *types, int64_t count) {
     for (int64_t index = 0; index < count; index++)
-        if (types[index] > SLOT_LIMIT) return;
+        if ((uint32_t)types[index] > SLOT_LIMIT) return;
     append_record_row(table, select_slot, types, count);
 }
 
@@ -2485,7 +2496,7 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
     bool fits[method_count > 0 ? method_count : 1];
     int64_t entries[method_count > 0 ? method_count : 1];
     const int64_t *words[method_count > 0 ? method_count : 1];
-    const int64_t *word = methods + 3;
+    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 5 : 3);
     for (int64_t method = 0; method < method_count; method++) {
         entries[method] = *word++;
         words[method] = word;
@@ -2722,23 +2733,36 @@ static const int64_t *keep_selected_types(char **table, const int64_t *method, c
 // The entry of a row for types that two methods fit and where none wins.
 enum { NO_WINNER = -1 };
 
+// The types of a call for the comparisons and for the texts. A value that is a type has the numbers of its type, `DataType` or `UnionAll`, and of itself there, and not its address.
+static void read_type_values(char **table, const int64_t *methods, const int64_t *types, int64_t count, int64_t *found) {
+    for (int64_t index = 0; index < count; index++) {
+        found[index] = types[index];
+        if (!is_type_value(types[index])) continue;
+        const TypeDescription *value = (const TypeDescription *)(types[index] & ~TYPE_VALUE_MARK);
+        int64_t type = find_julia_part(value)->type;
+        found[index] = TYPE_VALUE_MARK | methods[3 + is_type_of_many(table, type)] << 32 | type;
+    }
+}
+
 // The row of a call, whose entry is that of the method that wins for the types, 0 when no method fits, or `NO_WINNER`. A new row goes into the table and into the record of
 // a test, also without a winner: a `catch` can take the exception, and the result of the test then depends on the methods. `select` is the slot of `select f(T)` or of
 // `has f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a method is its place in the block, and nobody asks for its types.
 static const Selection *select_row(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count, bool keeps_types) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t *key = make_key_room(count);
-    for (int64_t index = 0; index < count; index++) key[index] = (int64_t)table[types[index]];
+    for (int64_t index = 0; index < count; index++) key[index] = is_type_value(types[index]) ? types[index] : (int64_t)table[types[index]];
     const Selection *known = selection_room ? find_selection_row(table, methods, key, count) : NULL;
     if (known && !known->methods) known = NULL;
     if (known && known->entry != NO_WINNER) return known;
     int64_t entry = 0;
     const int64_t *winner = NULL, *selected = NULL;
+    int64_t found[count + 1];
+    read_type_values(table, methods, types, count, found);
     selection_reads.count = 0;
-    if (find_winner(table, methods_slot, types, count, &entry, &winner) == -2) entry = NO_WINNER;       // each such call needs the text of its reason
+    if (find_winner(table, methods_slot, found, count, &entry, &winner) == -2) entry = NO_WINNER;       // each such call needs the text of its reason
     if (known) return known;
-    if (selection_record) add_to_record(table, select_slot, types, count);
-    if (keeps_types && winner && methods[0] & FORMS_MARK && winner[0] > 0) selected = keep_selected_types(table, winner, types, count);
+    if (selection_record) add_to_record(table, select_slot, found, count);
+    if (keeps_types && winner && methods[0] & FORMS_MARK && winner[0] > 0) selected = keep_selected_types(table, winner, found, count);
     return add_selection_row(methods, count, entry, selected, &selection_reads);
 }
 
@@ -2750,9 +2774,11 @@ static char *select_method(char **table, int64_t select_slot, int64_t methods_sl
         get_machine(table)->selected_types = row->selected;
         return table[row->entry];
     }
-    int64_t marks = ((const int64_t *)table[methods_slot])[0];
+    const int64_t *methods = (const int64_t *)table[methods_slot];
+    int64_t marks = methods[0], found[count + 1];
     if (row->entry == 0 && marks & LANGUAGE_MARK) return NULL;
-    if (row->entry == 0) write_selection_reason(table, methods_slot, types, count, -1, -1);
+    read_type_values(table, methods, types, count, found);
+    if (row->entry == 0) write_selection_reason(table, methods_slot, found, count, -1, -1);
     return take_refused_selection(table, methods_slot, marks & MADE_MARK ? count - 1 : count);
 }
 
@@ -3612,31 +3638,40 @@ static int64_t is_given(char **table, const TouchedValue *entry, const int64_t *
 // The types that the last forms gave. A general code in a loop makes the same types again, and then the run process reads no form.
 typedef struct {
     const int64_t *form;
-    int64_t type, types[PARAMETER_LIMIT];
+    int64_t type, count, room, *types;
 } FoundType;
 
 enum { FOUND_TYPE_COUNT = 1 << 8 };
 static FoundType found_types[FOUND_TYPE_COUNT];
 
-static int64_t make_type(char **table, const int64_t *form, const int64_t *types) {
+// `new{typeof(a), typeof(b)}(a, b)` gives the types of a struct with any number of type parameters.
+static int64_t make_computed_type(char **table, const int64_t *form, const int64_t *types, int64_t count) {
     uint64_t hash = (uint64_t)form;
-    for (int64_t index = 0; index < PARAMETER_LIMIT; index++) hash = hash * 31 + types[index];
+    for (int64_t index = 0; index < count; index++) hash = hash * 31 + types[index];
     FoundType *found = &found_types[hash * 0x9E3779B97F4A7C15 >> 56];
-    bool is_same = found->form == form;
-    for (int64_t index = 0; index < PARAMETER_LIMIT; index++) is_same &= found->types[index] == types[index];
+    bool is_same = found->form == form && found->count == count;
+    for (int64_t index = 0; is_same && index < count; index++) is_same = found->types[index] == types[index];
     if (!is_same) {
-        int64_t type = read_made_type(table, form, types);
-        *found = (FoundType){.form = form, .type = type};
-        memcpy(found->types, types, sizeof found->types);
+        int64_t type = read_made_type(table, form, types, count);
+        if (found->room < count) {
+            found->types = reallocate(found->types, count * sizeof *types);
+            found->room = count;
+        }
+        found->form = form;
+        found->type = type;
+        found->count = count;
+        memcpy(found->types, types, count * sizeof *types);
     }
     return found->type;
 }
+
+static int64_t make_type(char **table, const int64_t *form, const int64_t *types) { return make_computed_type(table, form, types, PARAMETER_LIMIT); }
 
 // The next use of a form reads the types of the program again, because the program changed.
 void forget_known_types(void) {
     free(known_types);
     known_types = NULL;
-    memset(found_types, 0, sizeof found_types);
+    for (int64_t index = 0; index < FOUND_TYPE_COUNT; index++) found_types[index].form = NULL;
 }
 #include "ShownValue.h"
 #include "TypeQuestion.h"
@@ -3659,6 +3694,7 @@ _Static_assert(offsetof(Machine, touched_values) == 136 * sizeof(void *) && offs
                "the code of a condition of a struct reads the wrong place");
 _Static_assert(offsetof(Machine, is_subtype) == 140 * sizeof(void *), "the test of a value for a type in braces reads the wrong place");
 _Static_assert(offsetof(Machine, make_type) == 163 * sizeof(void *), "the code of a method with type parameters reads the wrong place");
+_Static_assert(offsetof(Machine, make_computed_type) == 186 * sizeof(void *), "the code of `new{typeof(a)}(a)` calls `make_computed_type` at the wrong place");
 _Static_assert(offsetof(Machine, take_called_field) == 158 * sizeof(void *), "the code calls `take_called_field` at the wrong place");
 _Static_assert(offsetof(Machine, ask_type) == 189 * sizeof(void *), "the code calls `ask_type` at the wrong place");
 _Static_assert(offsetof(Machine, list_types) == 190 * sizeof(void *), "the code calls `list_types` at the wrong place");
@@ -3738,6 +3774,7 @@ MAKE_ENTRY(take_field_at, "");
 MAKE_ENTRY(ask_type, "");
 MAKE_ENTRY(list_types, "");
 MAKE_ENTRY(make_type, "");
+MAKE_ENTRY(make_computed_type, "");
 MAKE_ENTRY(make_struct, "");
 MAKE_ENTRY(make_array, "");
 MAKE_ENTRY(collect_values, "");
@@ -3787,7 +3824,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .compute_open_hash = enter_compute_open_hash, .convert_value = enter_convert_value,
                      .print_parts = enter_print_parts,
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
-                     .is_subtype = enter_is_subtype, .make_type = enter_make_type, .make_struct = enter_make_struct, .make_array = enter_make_array,
+                     .is_subtype = enter_is_subtype, .make_type = enter_make_type, .make_computed_type = enter_make_computed_type, .make_struct = enter_make_struct, .make_array = enter_make_array,
                      .collect_values = enter_collect_values, .iterate_value = enter_iterate_value,
                      .parse_number = enter_parse_number,
                      .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers, .call_system = enter_call_system,

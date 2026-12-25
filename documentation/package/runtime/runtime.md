@@ -145,6 +145,13 @@ A block without the mark is that of a call without such methods.
 The entry of the method in the block is that of its [general code](../compiler/machine-code.md#the-exact-codes-and-the-general-code-of-a-method). A tuple in the place of an open type has its types in its value, and
 not in its type number. When only these types say whether a method fits, the run stops with "not in the language yet".
 
+### A type that selects a method
+
+`describe(::Type{Label})` takes only the type `Label`, and all types as values have one type number, that of `DataType`. So when a method of a call has a `Type{…}`, the first word of the block has the mark `TYPES_MARK`, and the
+key of a value that is a type is the address of its description with the mark `TYPE_VALUE_MARK`. This address is the value itself, so the code reads it from the value without a call. In a match and in the record of a test, such a
+value has two numbers: that of `DataType`, which each `T` of `f(value::T)` gets, and that of the type itself, which stands in the braces of `Type{…}`. A block without the mark has one row for all types, so a function that
+takes each `DataType` makes no row for each type.
+
 ### The types that only the run makes
 
 `Box{T}(value)` in the general code of a method makes a value of a type that no text of the program can name. `make_type` in [MadeType.h](../../../runtime/MadeType.h) gives the number of this type. It gets the

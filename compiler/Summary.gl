@@ -2400,6 +2400,13 @@ const OPEN_CALL_SLOT = "the call of a value"
 
 # The call of a closure gets the closure as its first value, and a method of a struct gets the struct.
 function add_value_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    if calls_computed_new(node)
+        for part in node.children[1].children
+            if part.kind == NODE_CALL
+                add_value_steps!(facts, checker, part)
+            end
+        end
+    end
     if node.name != 0
         return add_value_steps!(facts, checker, node.children[2])
     end

@@ -244,11 +244,17 @@ function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
         elseif is_shown_slot(slots[select])
             union!(selections, list_shown_names(slots[select]))
         else
-            push!(selections, make_selected_name(slots[select], [slots[type] for type in numbers[place+2:place+1+count]]))
+            push!(selections, make_selected_name(slots[select], [read_type_slot(slots, type) for type in numbers[place+2:place+1+count]]))
         end
         place += 2 + count
     end
     return selections
+end
+
+"The slot of the type of a value in a row. A value that is a type has its own number there with a mark, and its type is `Type{Label}`."
+function read_type_slot(slots::Dict{Int,String}, number::Int)
+    number & Compiler.TYPE_VALUE_MARK == 0 && return slots[number]
+    return string(Compiler.TYPE_SLOT_START, "Type{", chopprefix(slots[number&typemax(UInt32)], Compiler.TYPE_SLOT_START), "}")
 end
 
 describe_end(process::Base.Process) = process.termsignal == 0 ? "the exit code $(process.exitcode)" : "the signal $(process.termsignal)"
