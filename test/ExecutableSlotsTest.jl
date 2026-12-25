@@ -1,0 +1,413 @@
+# Which functions `giulia build` puts into an executable: a method of an open call only when the program can make a value for it.
+
+load_helpers("NewServerUse")
+
+const VALUES = """
+    struct Small
+        number::Int
+    end
+
+    struct Other
+        text::String
+    end
+
+    function Base.show(io::IO, value::Small)
+        print(io, "<", value.number, ">")
+    end
+
+    function name_kind(value)::String
+        return "another"
+    end
+
+    function name_kind(value::Small)::String
+        return "small"
+    end
+
+    function name_kind(value::Other)::String
+        return "other"
+    end
+
+    function print_kinds(values::Vector{Any})
+        for value in values
+            println(name_kind(value))
+        end
+    end
+    """
+
+# Each program makes a value only in one way, and an open call then needs a method for this value: the name, the definitions, the start function, and the output.
+# A program with a missing source ends with the error of the run process.
+const SOURCES = [
+    ("a constructor", "", "print_kinds(Any[Small(1), Other(\"a\"), 2])", "small\nother\nanother\n"),
+    ("a part of a tuple", "", "println(Any[(Small(1), \"a\"), 2][1])", "(<1>, \"a\")\n"),
+    ("a part of a tuple with names", "", "println(Any[(a = Small(1),), 2][1])", "(a = <1>,)\n"),
+    ("a field and an element of a field", """
+        struct Outer
+            small::Small
+            others::Vector{Other}
+        end
+
+        function get_part(value, name::Symbol)
+            return getfield(value, name)
+        end
+        """, "values = Any[Outer(Small(1), [Other(\"x\")]), 2]\n    println(values[1])\n    println(name_kind(get_part(values[1], :small)))",
+     "Outer(<1>, Other[Other(\"x\")])\nsmall\n"),
+    ("a field of a union", """
+        struct Row
+            small::Union{Nothing,Small}
+        end
+
+        function name_kind(value::Nothing)::String
+            return "nothing"
+        end
+        """, "for row in Any[Row(Small(1)), Row(nothing)]\n        println(name_kind(getfield(row, :small)))\n    end", "small\nnothing\n"),
+    ("the result of a method that an open call selects", """
+        function make_part(value::Int)
+            return Small(value)
+        end
+
+        function make_part(value::String)
+            return Other(value)
+        end
+        """, "values = Any[1, \"b\"]\n    println(name_kind(make_part(values[1])), name_kind(make_part(values[2])))", "smallother\n"),
+    ("the result of a method with a keyword", """
+        function draw(value::Int; size = 1)
+            return Small(size)
+        end
+
+        function draw(value::String; size = 1)
+            return Other(value)
+        end
+        """, "values = Any[1, \"b\"]\n    println(name_kind(draw(values[1]; size = 3)), name_kind(draw(values[2])))", "smallother\n"),
+    ("a value in the result of a small method that the code of an open call copies", """
+        function wrap(value::Int)
+            return Any[Small(value)]
+        end
+
+        function wrap(value::String)
+            return Any[value]
+        end
+        """, "values = Any[1, \"b\"]\n    println(name_kind(wrap(values[1])[1]), name_kind(wrap(values[2])[1]))", "smallanother\n"),
+    ("the result of a closure", "", "makers = Any[number::Int -> Small(number)]\n    println(name_kind(makers[1](1)))", "small\n"),
+    ("a value that a closure keeps", "", "kept = Small(1)\n    makers = Any[() -> kept, 2]\n    println(name_kind(makers[1]()))", "small\n"),
+    ("the result of a function that is a value", """
+        function make_small(number::Int)
+            return Small(number)
+        end
+        """, "makers = Any[make_small]\n    println(name_kind(makers[1](1)))", "small\n"),
+    ("the result of a struct that is a function", """
+        struct Adder
+            step::Int
+        end
+
+        function (adder::Adder)(value::Int)
+            return Small(value + adder.step)
+        end
+        """, "makers = Any[Adder(2)]\n    println(name_kind(makers[1](1)))", "small\n"),
+    ("an exception that the run process throws", """
+        function name_kind(value::BoundsError)::String
+            return "bounds"
+        end
+
+        function name_kind(value::DivideError)::String
+            return "divide"
+        end
+        """, "values = Int[]\n    try\n        println(values[length(arguments) + 1])\n    catch exception\n        println(name_kind(exception))\n        println(exception)\n    end",
+     "bounds\nBoundsError(Int64[], (1,))\n"),
+    ("the exception of a task", """
+        function name_kind(value::TaskFailedException)::String
+            return "failed"
+        end
+        """, "task = @async error(\"stop\")\n    try\n        wait(task)\n    catch exception\n        println(name_kind(exception))\n    end", "failed\n"),
+    ("a struct whose type the run makes", """
+        struct Held{T}
+            value::T
+        end
+
+        function hold(value::T) where {T}
+            return Held{T}(value)
+        end
+
+        function name_kind(value::Held{Small})::String
+            return "held"
+        end
+        """, "values = Any[Small(1), 2]\n    println(name_kind(hold(values[1])), name_kind(hold(values[2])))", "heldanother\n"),
+    ("an array whose type the run makes", """
+        function name_kind(value::Vector{Small})::String
+            return "list"
+        end
+
+        function collect_two(value::T) where {T}
+            return [value, value]
+        end
+
+        function make_list(value::T) where {T}
+            return T[value]
+        end
+        """, "values = Any[Small(1), 2]\n    println(name_kind(collect_two(values[1])), name_kind(collect_two(values[2])), name_kind(make_list(values[1])))", "listanotherlist\n"),
+    ("an array that a closure in a method with type parameters makes", """
+        function name_kind(value::Vector{Small})::String
+            return "list"
+        end
+
+        function make_maker(value::T) where {T}
+            return () -> T[value]
+        end
+        """, "values = Any[Small(1), 2]\n    makers = Any[make_maker(values[1]), 2]\n    println(name_kind(makers[1]()))", "list\n"),
+    ("a number that an operation with open values makes", """
+        function name_kind(value::Float64)::String
+            return "float"
+        end
+        """, "values = Any[parse_number(arguments), 2]\n    println(name_kind(values[1] / values[2]))", "float\n"),
+    ("the converted value of a field", """
+        struct Wide
+            number::Float64
+        end
+
+        function name_kind(value::Float64)::String
+            return "float"
+        end
+        """, "values = Any[1, \"b\"]\n    parts = Any[Wide(values[1])]\n    println(name_kind(parts[1].number))", "float\n"),
+    ("the type of a value", """
+        function name_kind(value::Type)::String
+            return "type"
+        end
+        """, "values = Any[Small(1), 2]\n    println(name_kind(typeof(values[1])))\n    println(typeof(values[1]))", "type\nSmall\n"),
+    ("the name of a field", """
+        function name_kind(value::Symbol)::String
+            return "symbol"
+        end
+        """, "values = Any[fieldnames(Small)[1], 2]\n    println(name_kind(values[1]))", "symbol\n"),
+    ("a character of a text in a loop and at an index", """
+        function name_kind(value::Char)::String
+            return "character"
+        end
+        """, "for part in Any[\"ab\", 2][1]\n        println(name_kind(part))\n    end\n    println(name_kind(Any[\"ab\", 2][1][1]))", "character\ncharacter\ncharacter\n"),
+    ("a part of a tuple in a loop and at an index", "", "values = Any[(Small(1), \"a\"), 2]\n    for part in values[1]\n        println(name_kind(part))\n    end\n    println(name_kind(values[1][1]))",
+     "small\nanother\nsmall\n"),
+    ("the result of a task", "", "task = @async Small(1)\n    println(name_kind(fetch(task)))", "small\n"),
+    ("the exception in a task that failed", """
+        struct Stop <: Exception
+            small::Small
+        end
+
+        function name_kind(value::Stop)::String
+            return "stop"
+        end
+        """, "task = @async throw(Stop(Small(1)))\n    try\n        wait(task)\n    catch exception\n        println(name_kind(exception.task.exception), name_kind(exception.task.exception.small))\n    end",
+     "stopsmall\n"),
+    ("a value in an exception that the run process throws", """
+        function name_kind(value::Vector{Small})::String
+            return "list"
+        end
+
+        function get_text(value::Small)::String
+            return "text"
+        end
+        """, "values = Any[[Small(1)], 2]\n    try\n        println(values[1][3])\n    catch exception\n        println(name_kind(exception.a))\n    end\n" *
+             "    try\n        println(get_text(values[2]))\n    catch exception\n        println(name_kind(exception.args[1]))\n    end", "list\nanother\n"),
+    ("a converted element of an open array", """
+        function name_kind(value::Float64)::String
+            return "float"
+        end
+        """, "values = Any[Float64[], 2]\n    push!(values[1], 1)\n    println(name_kind(values[1][1]))", "float\n"),
+    ("the value of a closure that an open field holds", """
+        struct Maker
+            make::Any
+        end
+
+        function make_other(maker)
+            return maker.make("a")
+        end
+        """, "makers = Any[Maker(text -> Other(text)), 2]\n    println(name_kind(make_other(makers[1])))", "other\n"),
+    ("the arguments of the command line", """
+        function name_kind(value::String)::String
+            return "text"
+        end
+
+        function name_kind(value::Vector{String})::String
+            return "texts"
+        end
+        """, "values = Any[arguments, 2]\n    println(name_kind(values[1]), length(arguments))", "texts0\n")]
+
+const PARSE_NUMBER = """
+
+    function parse_number(arguments::Vector{String})::Int
+        return length(arguments) + 1
+    end
+    """
+make_program(definitions, body) = "$VALUES\n$definitions$PARSE_NUMBER\nfunction main(arguments::Vector{String})::Int\n    $body\n    return 0\nend\n"
+
+"Run a file with arguments, and give its exit code, or the number of its signal as a negative number, with its output and its error output."
+function run_file(path, arguments...)
+    output, errors = IOBuffer(), IOBuffer()
+    process = run(pipeline(ignorestatus(`$path $arguments`); stdout = output, stderr = errors))
+    return (process.termsignal != 0 ? -process.termsignal : process.exitcode, String(take!(output)), String(take!(errors)))
+end
+
+read_number_field(answer, name) = parse(Int, match(Regex("\"$name\": (\\d+)"), answer)[1])
+
+"Put a program into a branch of its own, and build its function `main` into a file with the name of the branch. Give the answer and the path."
+function build_main(send, folder, branch, program)
+    @test first(send("branch", branch, "main")) == 0
+    code, answer = send("set", branch; input = program)
+    @test code == 0 && contains(answer, "\"errors\": []")
+    path = joinpath(folder, branch)
+    code, answer = send("build", branch, "main(Vector{String})", path)
+    @test code == 0
+    return answer, path
+end
+
+# Ends the run with a value or with a fault, as the count of the arguments says. The method for `Never` throws a value of an open type, and nobody calls it, so the
+# file has only the functions for the texts of `Stop`, `String` and the exceptions that the run process makes.
+const ENDS = """
+    struct Never
+        text::String
+    end
+
+    struct Stop <: Exception
+        small::Small
+    end
+
+    function Base.showerror(io::IO, exception::Stop)
+        print(io, "stop at ", exception.small)
+    end
+
+    function throw_open(value)
+        throw(value)
+    end
+
+    function dive(depth::Int)::Int
+        return dive(dive(depth + 1) + depth)
+    end
+
+    function describe(value::Never)::Int
+        throw_open(Any[value.text][1])
+        return 1
+    end
+
+    function describe(value::Int)::Int
+        if value == 1
+            return div(1, value - 1)
+        elseif value == 2
+            return Int[1][value]
+        elseif value == 3
+            return dive(1)
+        elseif value == 4
+            return Int(UInt8(value + 1000))
+        elseif value == 5
+            wait(@async error("the task"))
+        elseif value == 6
+            throw(Stop(Small(value)))
+        elseif value == 7
+            throw("a text")
+        end
+        return value
+    end
+    """
+
+@testset "the functions of an executable" begin
+    @testset "an executable has the methods for each value that its program can make, wherever the value comes from" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                for (index, (name, definitions, body, output)) in enumerate(SOURCES)
+                    @testset "$name" begin
+                        _, path = build_main(send, folder, "source-$index", make_program(definitions, body))
+                        @test run_file(path) == (0, output, "")
+                    end
+                end
+            end
+        end
+    end
+
+    @testset "an executable has no method of a type that its program does not make" begin
+        # `Never` has methods for the print and for an own function, and each one calls a function that nothing else calls.
+        methods = """
+            struct Never
+                text::String
+            end
+
+            function compute_length(value::Never)::Int
+                return ncodeunits(value.text) * 3
+            end
+
+            function Base.show(io::IO, value::Never)
+                print(io, "never ", compute_length(value))
+            end
+
+            function write_never(value::Never)::String
+                return string("never ", compute_length(value))
+            end
+
+            function name_kind(value::Never)::String
+                return write_never(value)
+            end
+            """
+        body = "values = Any[Small(1), 2]\n    println(values[1], name_kind(values[1]), hasmethod(name_kind, Tuple{Never}))"
+        unused = "struct Never\n    text::String\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                with_methods, path = build_main(send, folder, "with-methods", make_program(methods, body))
+                without_methods, other_path = build_main(send, folder, "without-methods", make_program(unused, body))
+                # The question `hasmethod` keeps the whole list of the methods, so it gives the answer of a test.
+                @test run_file(path) == (0, "<1>smalltrue\n", "")
+                @test run_file(other_path) == (0, "<1>smalltrue\n", "")
+                @test read_number_field(with_methods, "functions") <= read_number_field(without_methods, "functions") + 2
+                made, made_path = build_main(send, folder, "made", make_program(methods, replace(body, "Small(1), 2" => "Small(1), Never(\"abc\")")))
+                @test read_number_field(made, "functions") >= read_number_field(with_methods, "functions") + 4
+                # An error in a method that the file would not have stops the build, so an edit in another place never brings an old error.
+                broken = replace(make_program(methods, body), "ncodeunits(value.text) * 3" => "ncodeunits(value.missing) * 3")
+                @test first(send("set", "with-methods"; input = broken)) == 0
+                code, answer = send("build", "with-methods", "main(Vector{String})", path)
+                @test code == 1 && contains(answer, "main(Vector{String}) reaches errors")
+            end
+        end
+    end
+
+    @testset "an exception that ends a run has its text also when the file has no function for the text of each value" begin
+        ends = [(0, "0\n", ""), (1, "", "a division by zero, or the smallest number divided by -1"), (1, "", "the index 2 is outside, the number of elements is 1"), (1, "", "the stack is full"),
+                (1, "", "the number 1004 does not fit into the type"), (1, "", "the task"), (1, "", "stop at <6>"), (1, "", "\"a text\"")]
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answer, path = build_main(send, folder, "ends", make_program(ENDS, "values = Any[length(arguments)]\n    println(describe(values[1]))"))
+                for (count, (code, output, reason)) in enumerate(ends)
+                    found = run_file(path, fill("a", count - 1)...)
+                    @test found[1:2] == (code, output)
+                    @test first(split(found[3], "\nends: made from")) == (code == 0 ? "" : "ends: $reason")
+                end
+            end
+        end
+    end
+
+    @testset "a run that selects a method without code ends with a reason" begin
+        marked = """
+            struct Marked
+                text::String
+            end
+
+            @noinline function name_kind(value::Marked)::String
+                return "the text of the marked method"
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                _, path = build_main(send, folder, "damaged", make_program(marked, "print_kinds(Any[Small(1), Marked(\"a\")])"))
+                @test run_file(path) == (0, "small\nthe text of the marked method\n", "")
+                bytes = read(path)
+                read_words(place, count) = collect(reinterpret(Int, bytes[place+1:place+8*count]))
+                # The list has the number of the blocks and the place and the size of the code, and then a slot and a place for each block.
+                list = only(read_words(length(bytes) - 16, 1))
+                _, block_count, _, _, _, code_place, code_size = read_words(list, 7)
+                entries = list + 13 * 8
+                places = read_words(entries, 2 * block_count)[2:2:end]
+                has_mark(index) = contains(String(bytes[code_place+places[index]+1:code_place+(index == block_count ? code_size : places[index+1])]), "the text of the marked method")
+                index = only(filter(has_mark, 1:block_count))
+                # The block gets the slot of another one, so the slot of the method has no code.
+                bytes[entries+16*(index-1)+1:entries+16*index] = bytes[entries+1:entries+16]
+                write(path, bytes)
+                text = "internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program."
+                code, output, errors = run_file(path)
+                @test (code, output) == (1, "small\n") && startswith(errors, "damaged: $text\ndamaged: made from program ")
+            end
+        end
+    end
+end

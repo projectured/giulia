@@ -57,6 +57,33 @@ build compiled, the size, the C libraries, the safety level and the processor:
 {"program": 2, "file": "/home/…/count-words", "functions": 17, "compiled": 17, "size": 229025, "libraries": ["libc.so.6"], "safety": 2, "processor": "znver5"}
 ```
 
+## The methods in the file
+
+An open call such as `print(shape)` can reach each `show` of the program and of the library, but a program makes only values of some types. So the file has a method of an open call only when the program can make a value for each open place of this call. A program without a
+dictionary has no `show` of a dictionary. `find_executable_slots` of [ExecutableSlots.gl](../../../server/ExecutableSlots.gl) finds these methods with two lists, the slots whose code the program can run and the types of the values that it can make. They grow until no
+rule adds a slot or a type:
+
+1. The start function is in the first list. `Vector{String}` is in the second list when the function takes the arguments.
+2. A slot that the code of a method calls comes into the first list, and a type that this code names comes into the second list. The code that makes a value in an open place names its type.
+3. A method that an open call can select comes into the first list when the second list has a type for each open place that the method takes. The code of the open call names the types of all its methods, only to compare them, so these names add no type.
+4. The parts of a made type are made types too: the fields of a struct, the elements of an array and the parts of a tuple.
+
+| A value that the code of a method does not name | The rule |
+| --- | --- |
+| a tuple | `Tuple` stands for each tuple, also with names |
+| an array of a type that the run makes, such as `T[a, b]` | arrays of all types count as made when the program has the code of a method for all types of its type parameters |
+| a struct of a type that the run makes, such as `Held{typeof(x)}` | the name of the struct stands for each type with this name |
+| the result of an operation with open values, such as `a + b` | the numbers, `Char`, `Symbol`, `Bool` and `String` count as made |
+| the result of a method that an open call selects | its type counts as made when the call has an open result |
+
+- **The builder keeps a method when it is not sure.** A test such as `x isa Circle` names the type, so `Circle` counts as made.
+- **A build refuses the same programs as a run.** An error in a method that the file does not have still stops the build. Without this, an edit in another place could bring an old error.
+- **`hasmethod` and the texts of the errors do not change.** The list of the methods of a call stays whole, and only the code of the methods is not there.
+- **An empty place of the table has code that ends the run.** `fill_empty_places` of [Executable.c](../../../runtime/Executable.c) puts it there. No program comes there when the lists are right. When a run does, a value has a source that the builder does not know, and the run ends
+  with ``internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program.``
+
+A new form of the language that makes a value in an open place, and whose code does not name the type, needs a rule here and a program in [ExecutableSlotsTest.jl](../../../test/ExecutableSlotsTest.jl).
+
 ## The processor
 
 The code of a file is for the processor of the machine that builds it
@@ -130,8 +157,8 @@ The print of a value is code of the language ([machine-code.md](../compiler/mach
 
 1. **The code of a function names the types.** A `throw` of a value, a `provides` with a value, an index of an open type and an `errormonitor` add the slot `ended NoLabel` to the slots of their code, or `ended Any` when only the run knows the type. A number, a
    `Bool`, a character, `nothing` and an `ErrorException` need no slot, because the run process writes their texts itself.
-2. **The build finds the functions.** `find_executable_slots` of [Build.gl](../../../server/Build.gl) walks through the slots that the run reaches. For each slot `ended NoLabel` it adds `language %end_text(NoLabel)`, and goes on from there, because a `showerror` can throw a value of one more type. One `ended Any`
-   stands for all types.
+2. **The build finds the functions.** `find_executable_slots` of [ExecutableSlots.gl](../../../server/ExecutableSlots.gl) finds the slots that the run reaches. For each slot `ended NoLabel` it adds `language %end_text(NoLabel)`, and goes on from there, because a `showerror` can throw a value of one more type. One `ended Any`
+   stands for all types, and the file then has no other of these functions.
 3. **The run process calls the function** before the run leaves its stack, so the value is still in memory. `write_end_text` of [Executable.c](../../../runtime/Executable.c) finds it by the type of the value. The function calls `showerror` with a buffer. When
    `showerror` throws, a `catch` in the function gives the name of the type and the type of the second exception.
 4. **Without the function, the text is the name of the type.** The build leaves the function out when it can reach an own `show` with an error (`can_write_end`). The program itself does not call this `show`, so
