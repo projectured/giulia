@@ -45,7 +45,7 @@ function ask_giulia!(row::TestRow, number)
         row.result, row.message = "refused", "the test does not run"
     else
         problem = only(answer["tests"]["problems"])
-        row.result, row.message = "differs", strip(string(problem["outcome"], ": ", get(problem, "exception", ""), " ", get(problem, "reason", "")))
+        row.result, row.message = "differs", strip(string(problem["outcome"], ": ", get(problem, "exception", ""), " ", get(problem, "reason", "")), [':', ' '])
     end
     return row
 end

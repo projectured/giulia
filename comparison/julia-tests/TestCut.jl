@@ -128,7 +128,7 @@ end
 Cut a check out. Each level takes what the one before it takes, and more:
 
 1. only the statements that the check needs;
-2. all statements before it in its test sets and blocks;
+2. all statements before it in its test sets and blocks, and each method of an imported function that it names;
 3. the checks before it there, as plain values;
 4. each statement at the top level that names something needed, or that calls a function that uses a needed variable;
 5. the checks among them, as plain values.
@@ -141,6 +141,7 @@ function cut_check(check::Check, level::Int; is_opposite = false)
     definitions = Node[]; statements = Node[]
     root = path[1]; start = first(get_range(root))
     needed = copy(find_names(path[end])); names = copy(needed)
+    extended = level == 1 ? find_imported_functions(check.before) : Set{String}()
     edits = Tuple{UnitRange{Int}, String}[]
     remove!(range, text = "") = push!(edits, (range .- start .+ 1, text))
     take!(part) = (forget_value!(needed, part); union!(needed, find_names(part)); union!(names, find_names(part)))
@@ -167,7 +168,7 @@ function cut_check(check::Check, level::Int; is_opposite = false)
                     is_call ? (has_check(part) ? replace_checks!(remove!, part) : nothing; take!(part)) : remove!(get_range(part))
                 elseif is_collection(part)
                     remove!(get_range(part))
-                elseif !is_definition(part) && has_check(part) ? level >= 3 : level > 1 || is_needed(part, needed)
+                elseif !is_definition(part) && has_check(part) ? level >= 3 : level > 1 || is_needed(part, needed, extended)
                     is_top_definition(part) ? (push!(definitions, part); remove!(get_range(part))) : replace_checks!(remove!, part)
                     take!(part)
                 else
@@ -199,14 +200,14 @@ function cut_check(check::Check, level::Int; is_opposite = false)
         if place_of_call !== nothing
             push!(calls, write_plain(check.after[place_of_call])); take!(check.after[place_of_call])
             for part in reverse(check.after[1:place_of_call-1])
-                is_definition(part) && is_needed(part, needed) && (push!(definitions, part); take!(part))
+                is_definition(part) && is_needed(part, needed, extended) && (push!(definitions, part); take!(part))
             end
         end
     end
     users = level >= 4 ? find_users(check, needed) : Set{String}()
     for part in reverse(check.before)
         (is_import(part) || is_collection(part)) && continue
-        is_taken = is_needed(part, needed) || level >= 4 && !is_definition(part) && has_call(part) && (shares_name(part, needed) || !isdisjoint(find_names(part), users))
+        is_taken = is_needed(part, needed, extended) || level >= 4 && !is_definition(part) && has_call(part) && (shares_name(part, needed) || !isdisjoint(find_names(part), users))
         is_taken && (level == 5 || !has_check(part) || is_definition(part)) || continue
         push!(is_definition(part) ? definitions : statements, part); take!(part)
     end
@@ -278,12 +279,27 @@ function write_plain_value(node)
     return get_check_kind(node) == "test_nowarn" ? strip_inferred(get_check_values(node)[1]) : "nothing"
 end
 
-function is_needed(part::Node, needed::Set{String})
+"Whether a statement gives a value to a needed name, or can change one. `extended` has the functions of other modules whose methods count only by the types of their arguments."
+function is_needed(part::Node, needed::Set{String}, extended::Set{String})
     defined = get_defined_names(part)
-    any(in(needed), defined) && return true
-    is_definition(part) && isempty(defined) && return names_needed_type(part, needed)
+    any(name -> name in needed && !(name in extended), defined) && return true
+    is_definition(part) && issubset(defined, extended) && return names_needed_type(part, needed)
     is_definition(part) && return false
     return shares_name(part, needed) && has_change(part)
+end
+
+"The functions behind `import`, such as `+` of `import Base: +` or of `import Base.+`. A method of the file with this name is one of the other module."
+function find_imported_functions(parts)
+    names = Set{String}()
+    for part in parts
+        get_kind(part) == K"import" || continue
+        text = replace(get_text(part), r"^import\s+" => "")
+        found = match(r"^[\w.]*\w\s*:(.*)$"s, text)
+        for name in split(found === nothing ? text : found[1], ',')
+            push!(names, match(r"^\s*(?:\w+\.)*:?\(?(.*?)\)?\s*$"s, name)[1])
+        end
+    end
+    return names
 end
 
 "Whether a statement names something needed that the file makes. A name of Julia, such as `Dict`, connects no statements."

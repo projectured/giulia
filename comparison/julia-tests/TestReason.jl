@@ -14,6 +14,21 @@ const MESSAGE_END = " ⏎ "
 "The different reasons of a refused check, in the order of the messages."
 list_reasons(row::TestRow) = unique(map(read_reason, split(row.message, MESSAGE_END)))
 
+const SHORT_FUNCTION = "write the function with `function`, `return` and `end`"
+
+# One message of Giulia can stand for more than one missing form. The code in it says which one: the start of the message, the code, and the reason.
+const REASONS_BY_CODE = [
+    (r"^(write each field as|the top level holds only)", r"^[^=]*\)[^=]*=(?!=)", SHORT_FUNCTION),
+    (r"^write each field as", r"^const ", "a `const` field"),
+    (r"^write each field as", r"^@atomic\b", "an `@atomic` field"),
+    (r"^write each field as", r"=", "a default value of a field"),
+    (r"^write each argument as", r"\.\.\.$", "a variable number of arguments"),
+    (r"^write each argument as", r"^\(", "a tuple in the place of an argument"),
+    (r"^only a variable, a field or an element", r"^\w+\{", "a name with type parameters for a type, as `Pairs{T} = Vector{Pair{T}}`"),
+    (r"^only a variable, a field or an element", r"^\w+::", "a variable with a written type"),
+    (r"^`Val` takes", r"", "a value as a type parameter"),
+    (r"^write the type of the elements before", r"", "an array `[]` without the type of its elements")]
+
 """
 The reason in a message, without the code of the check. A name of Julia that Giulia does not have is a function, an exception, a type or a value of `Base`,
 and each other reason is a form of the language.
@@ -23,9 +38,13 @@ function read_reason(message::AbstractString)
     found === nothing || return describe_missing_name(String(found[1]))
     text = replace(message, r"^`(?:[^`]|``)*`: " => "")                    # the code that the message is about
     text == "this is not in the language" && return TestReason("form", describe_form(message))
+    code = match(r"^`((?:[^`]|``)*)`: ", message)
+    place = code === nothing ? nothing : findfirst(((start, pattern, _),) -> occursin(start, text) && occursin(pattern, code[1]), REASONS_BY_CODE)
+    place === nothing || return TestReason("form", last(REASONS_BY_CODE[place]))
     startswith(text, "the operators are") && return TestReason("form", string("the operator ", describe_form(message)))
     text = replace(text, r"^a type is `Int`.*" => "a type that Giulia does not have", r"it gets .*" => "it gets …", r"^(\w+) is a variable here" => "a name is a variable here",
-        r"^a path reads \w+ before" => "a path reads a variable before", r"a local function has one method, and \w+" => "a local function has one method, and f")
+        r"^a path reads \w+ before" => "a path reads a variable before", r"a local function has one method, and \w+" => "a local function has one method, and f",
+        r"^the text defines .* two times" => "the text defines a name two times", r"^a path through \w+ ends" => "a path through f ends", r"^the type (\w+)\{.*?\} (?=is|as)" => s"the type \1{…} ")
     return TestReason("form", String(first(text, 110)))
 end
 

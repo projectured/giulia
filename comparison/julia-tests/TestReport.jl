@@ -68,7 +68,7 @@ function print_reasons(output, refused)
     println(output, "## The reasons for a refused check: ", length(counts), "\n")
     println(output, "The reader stops before the checker, so a check can have more reasons than this table shows. A count says how many checks wait there now, and not how many pass with the feature.\n")
     kinds = count_values(first(own).kind for own in reasons)
-    println(output, "The first reason of a check is ", join(("a $kind for $(write_number(count))" for (kind, count) in kinds), ", "), ".\n")
+    println(output, "The kind of the first reason: ", join(("$kind $(write_number(count))" for (kind, count) in kinds), ", "), ".\n")
     shown = first(counts, SHOWN_REASONS)
     print_table(output, ["Kind", "Reason", "Plan", "Checks", "With no other reason", "Example"], map(shown) do (reason, count)
         example = refused[findfirst(own -> reason in own, reasons)]

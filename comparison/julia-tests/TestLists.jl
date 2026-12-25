@@ -40,6 +40,8 @@ const IMPLEMENTATION_CHECKS = @NamedTuple{file::String, check::String, reason::S
 
 # Each check that Giulia accepts and that gives another result than in Julia. `cause` names the exception in the document of the language, or the open fault.
 const KNOWN_DIFFERENCES = @NamedTuple{file::String, check::String, cause::String}[
+    (file = "core", check = "@test_throws ErrorException show(io, Sgnd(1))", cause = "a struct below `Integer` has the print of a struct, and the print of Julia stops for it (language.md, \"The print of a value\")"),
+    (file = "namedtuple", check = "@test_throws FieldError abstr_nt_22194_2()", cause = "a name that no part of a tuple has ends the run, and no `catch` takes it (language.md, \"Tuples with names\")"),
 ]
 
 # The plans that the table below names, as files of `plan/`.
@@ -51,18 +53,19 @@ const PLAN_FILES = Dict(
 # The plan that brings what a message of Giulia names, or that decided against it. The first pattern that fits `"<kind>: <name>"` counts, and a reason with an empty text or without a
 # pattern has no plan.
 const PLANS = [
+    r"^form: write `@noinline` right before" => "simple forms, step 1",
     r"@(inline|inbounds|simd|propagate_inbounds|nospecialize|noinline)\b" => "simple forms, step 1",
     r"@(atomic\w*|spawn|threads)\b|an `@atomic`" => "tasks, step 5",
     r"@isdefined\b" => "",
-    r"^form: the macro @|^function: @|`@(lock|sync)`" => "macros, step 2",
+    r"^form: (the macro @|a default value of a field)|^function: @|`@(lock|sync)`" => "macros, step 2",
     r"^form: (write the function with `function`|write the whole assignment|compare two values at a time|write a loop as|write the text about a definition)" => "simple forms, step 1",
     r"^form: (write a number with decimal digits|a symbol has the form|write `\*` between)" => "simple forms, step 1",
     r"^form: (a path through|nothing uses this value)" => "simple forms, step 2",
-    r"^form: (let$|an `if` is a statement|a `try` is a statement|an assignment is a statement|begin$|block$)" => "simple forms, step 3",
-    r"^form: write a struct as" => "simple forms, step 4",
+    r"^form: (let$|an `if` is a statement|a `try` is a statement|an assignment is a statement|begin$|block$|local$|a value is missing before `local`)" => "simple forms, step 3",
+    r"^form: a `const` field" => "simple forms, step 4",
     r"^form: the top level holds only" => "the smallest language decided against it",
     r"^form: a type has no `where` of its own" => "",
-    r"^form: (\.\.\.|`\.\.\.` before the `=`)" => "values, step 3",
+    r"^form: (\.\.\.|`\.\.\.` before the `=`|a variable number of arguments)" => "values, step 3",
     r"^form: (generator|comprehension|typed_comprehension|vcat|hcat|ncat|typed_\w+|dotcall|the operator :$|a new line can not be after the `:`)| with a dot$" => "values, step 4",
     r"^form: (a union is no value|Union)" => "calls, step 4",
     r"step 4 of plan/pending/a-call-selects" => "calls, step 4",
@@ -70,7 +73,7 @@ const PLANS = [
     r"^type: (BigInt|BigFloat|Int128|UInt128|Complex|ComplexF\d+|Rational)$" => "values decided against it",
     r"^type: (UnionAll|TypeVar|Union|Core\.TypeofBottom)$" => "calls, step 4",
     r"^type: (Matrix|Array|AbstractArray|AbstractMatrix|AbstractVector|UnitRange|AbstractRange|StepRange|OneTo|Regex|SubString)$" => "values, step 4",
-    r"^function: (getproperty|setproperty!|propertynames|hasproperty)$" => "fields, step 4",
+    r"^function: (getproperty|setproperty!|propertynames|hasproperty)$|^form: `(getproperty|setproperty!)` of Julia takes" => "fields, step 4",
     r"^function: (supertype|typejoin|typeintersect|nameof|isabstracttype|isconcretetype|isstructtype|isprimitivetype|ismutabletype|isbitstype|fieldtype|fieldtypes|eltype)$" => "operations, step 6",
     r"^(function|type|value|exception): " => "values, step 5",
 ]

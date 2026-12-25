@@ -2,7 +2,8 @@
 
 > **Status (2026-12-24):** written after three answers of the owner, and approved by the owner on the same day, with the start of step 1. Section 2 says which decisions are the
 > owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is done, and its four answers stand in section 5.1.
-> Steps 2 to 4 are not started, and each one needs a word of the owner.
+> The owner started step 2 on 2026-12-25: "Yes, start step 2 of the Julia tests plan". It is in work on the branch `tests-of-julia`, and section 5.2 says what it built.
+> Steps 3 and 4 are not started, and each one needs a word of the owner.
 
 ## 1. The goal
 
@@ -194,7 +195,7 @@ The record has a row for each check. Its key is the file and the hash of the tex
 
 The count of the steps is fixed. Each step ends with its measures in this file, the documents up to date, and one land with the word of the owner.
 
-- [x] **Step 1: the probe,** in [tests-of-julia.jl](../../probe/tests-of-julia.jl), with `keywordargs.jl`, `some.jl` and `tuple.jl`. They have 738 checks, and 671 of them count.
+- [x] **Step 1: the probe,** whose functions are now in the folder [julia-tests](../../comparison/julia-tests/cut-tests.jl) of the tool, with `keywordargs.jl`, `some.jl` and `tuple.jl`. They have 738 checks, and 671 of them count.
   It answers four questions:
   1. How many checks can be cut out, so that stock Julia passes them alone?
   2. How much time does a check need, with 4 cores?
@@ -288,6 +289,36 @@ The owner asked for the plan of the simple forms on 2026-12-24, after a first ve
 next land. A check needs each form around it, so one missing form refuses the whole check. The number says little about a program that somebody writes for Giulia.
 
 **The place of this work.** It serves no step to the JSON editor, so it comes behind that work: one job at a time, and the session "Giulia coordinator" says when.
+
+### 5.2 What step 2 built
+
+The tool is the kind `julia-tests` of the comparison with stock Julia:
+
+```bash
+julia --project=comparison comparison/compare.jl julia-tests                   # all 27 files
+julia --project=comparison comparison/compare.jl julia-tests --only core:3153  # one check, with its program and the answer of Giulia
+```
+
+| File | What it does |
+|---|---|
+| [JuliaTestsComparison.jl](../../comparison/JuliaTestsComparison.jl) | starts the workers, gives each program to Giulia, checks the file with known answers, and writes the report and the record |
+| [cut-tests.jl](../../comparison/julia-tests/cut-tests.jl) | a worker of stock Julia for one test file: it cuts each check, runs it and its opposite, and writes a row for it |
+| [TestFile.jl](../../comparison/julia-tests/TestFile.jl), [TestCut.jl](../../comparison/julia-tests/TestCut.jl), [TestChoice.jl](../../comparison/julia-tests/TestChoice.jl) | the names in a test file, the cut of section 4.2, and the class of a check of section 4.1 |
+| [TestLists.jl](../../comparison/julia-tests/TestLists.jl) | all that a person wrote: the files, the names and the single checks that depend on the implementation, the known differences, and the plan behind each reason |
+| [TestReason.jl](../../comparison/julia-tests/TestReason.jl), [TestReport.jl](../../comparison/julia-tests/TestReport.jl), [TestRow.jl](../../comparison/julia-tests/TestRow.jl) | the reasons in the messages of Giulia, the report, and the record |
+| [KnownTests.jl](../../comparison/julia-tests/KnownTests.jl) | 13 checks with known answers. Each run asks them first. `@test !(NamedTuple isa DataType)` must differ. |
+
+**What the work decided:**
+
+- **The class comes from the program that Giulia gets.** Step 1 chose it from the shortest cut. A longer cut takes more statements, and these can need the implementation, such as `ccall`. So the tool chooses again for the final cut.
+- **The list of single checks has 15 entries,** such as the field `iter` of a generator, the text of `showerror`, and the print of a type. Three rules are new: the last part of a name counts, so `Base.methods` is out as `methods` is; the
+  fields `.super`, `.flags`, `.cache` and `.mem` are fields of a type; and `unsafe_convert` is a part of the memory.
+- **Each test file has a process of its own in stock Julia,** because a test file can change the process that runs it.
+- **The server runs without the settings that test the memory.** All other kinds use them, and with them the server needs far more time for each check. So `julia-tests` runs alone, and only by its name.
+- **A check that differs gets a second try alone,** because it can pass its time limit on a busy machine.
+- **The report has no time of the run,** so two runs of one commit give the same text. The output of the command has the time of each step.
+- **A reason names its plan.** The table `PLANS` finds the plan and its step from the kind and the name of a reason. A test says when a plan has no file. A reason without a plan has an empty place in the report.
+- **The probe of step 1 is deleted.** [simple-forms-of-julia.jl](../../probe/simple-forms-of-julia.jl) used its functions, and it reads the record of the tool now.
 
 ## 6. Risks
 
