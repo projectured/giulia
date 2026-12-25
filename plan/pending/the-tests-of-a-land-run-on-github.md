@@ -322,3 +322,15 @@ machine of the agents, on aa2bcbf3 and on the compiler of 39fd2f2b.
   a function in it. Two branches can have no function left. An edit can give a running program a call without an end, where Giulia says `stack_full` and Julia throws a `StackOverflowError`.
 - **A job of an entry that left the queue ends in its first step.** GitHub goes on with the run of a deleted branch, and on this day such a run took eight machines from the entries that
   waited. A failure of the network does not end the job.
+
+## 18. What the third night changed (2026-12-25)
+
+**A timer on the machine of the owner starts the night run at 02:17.** GitHub starts the run of a schedule late: the workflow asked for 02:17, and the runs of 12-23 and 12-24 started at 08:22 and 08:29.
+They took 2:18 and 2:46 hours with up to 12 of the 20 runners, in the time of the first lands of the day. With the timer, a run ends at about 05:00. The owner approved this on 12-25.
+
+- **The schedule of GitHub stays as the reserve,** 30 minutes after the time of the timer, for a night in which the machine is off or nobody is logged in.
+- **A day has one night run.** Two runs of one day take the same seeds, so the second one does the same work again. The script [start-night.sh](../../.github/start-night.sh) looks for a run of the day. The
+  timer starts no run when there is one, and a run that GitHub starts then ends after its first job. A run by hand with a kind, a count or a seed has another title and does not count.
+- **Not chosen: an earlier time in the schedule alone.** Two delays of about six hours do not say how long the next one is. Without a delay, the run comes in the evening, in the time of the lands.
+- The timer is a unit of systemd in the home folder of the owner, `giulia-night.timer`, and it is not in the repository, as the timer of the check of each day.
+- [ ] The proof is the night of 12-26: the run starts at 02:17, and the run that GitHub starts ends after its first job.
