@@ -92,6 +92,10 @@ waited, with its method and its expression
 **A program with a window.** A program has the forms of Julia for a C library such as SDL2: addresses, the names of the types of C, reads and writes of the memory of C, and `Ref`. A test
 opens a window without a screen, and its pixels and its events are those of stock Julia ([a-program-opens-a-window.md](../../plan/done/a-program-opens-a-window.md)).
 
+**Five forms for the JSON editor.** A closure can have default values, `length` counts the characters of a text, and `getfield`, `value isa T` and `S <: T` take a name or a type that
+only the run knows. A list `[value]` takes a value of an open type, and a message about a call names the value that has the error
+([five-forms-for-the-json-editor.md](../../plan/done/five-forms-for-the-json-editor.md)).
+
 **The tests in many processes,** and the version of each C library in the store
 ([the-tests-run-in-many-processes.md](../../plan/done/the-tests-run-in-many-processes.md),
 [the-store-keeps-the-version-of-each-library.md](../../plan/done/the-store-keeps-the-version-of-each-library.md)).
