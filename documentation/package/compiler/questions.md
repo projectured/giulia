@@ -128,7 +128,8 @@ its body in the circle, and a summary says that nothing is known.
 
 A computation that reads many answers asks them with `ask_each`, which takes a list of names of one kind. When answers are missing, the
 computation gives the loop all of their questions, and the loop finds each of them before the computation starts again. So the question of the
-cycles, which reads the calls of each group of methods, starts a few times, and not one time for each group
+cycles, which reads the calls of each group of methods, starts a few times, and not one time for each group. The local facts of a method ask in the
+same way for the closures of the method
 ([decision 119](../../design/architecture-decisions.md#119-a-computation-names-each-answer-that-it-needs-when-the-names-do-not-come-from-the-answers)).
 The names of such a list do not come from the answers, because a computation that continues after a missing answer can ask what the real
 computation never asks.
