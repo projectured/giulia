@@ -665,6 +665,8 @@ function check_function_once!(checker::FunctionChecker)
         constant = ask_tree(program, tree.name)
         if constant.kind == NODE_CONSTANT
             add_check_error!(checker, tree, combine_texts([name, " is also the name of a constant"]))
+        elseif constant.kind == NODE_NONE && !has_name_braces(tree) && !takes_methods(tree.name) && is_julia_name(name)
+            add_check_error!(checker, tree, describe_julia_name(name))
         end
     end
     if checker.has_unknown_types

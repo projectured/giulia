@@ -1810,6 +1810,7 @@ reach the method.
 | ``the field f of MethodError is not in the language yet, because …`` | a read of a field of an exception that the language does not have |
 | ``InexactError takes no values yet: …`` | `InexactError(…)` and `MethodError(…)` |
 | ``the operators are `+`, `-`, …`` | another operator |
+| ``a function can not have the name Regex, because Julia uses it`` | a function with the name of a type of Julia, or with the name `eval` or `include`, when the program has no struct with this name. A constant can never have such a name |
 | ``length is a function of the language; a method of it for a struct has the name `Base.length` `` | a definition with the name of a function, an operator or a type of the language, without `Base.` |
 | ``write a method of a function of the language as `function Base.length(argument::Type)`, …`` | another form after `function Base.`, such as `Base.:==`, which Julia does not read either, or a function without a method |
 | ``` `typeof` of Julia takes no method of a program here; a program can write methods of …``` | a method of another function of `Base`, such as `Base.sort` |

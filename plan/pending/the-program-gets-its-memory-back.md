@@ -1546,7 +1546,9 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **10,080 random series of edits, also in loops,** give the results of a model with the same order in stock Julia, with exact code and with general code. The model is written for the test, because the `Dict` of Julia has another order.
     - **A remove shifts the places behind it.** A mark for a removed key in the table is not necessary, so many removes make no search slower.
     - **The methods read the lists by number.** A `for` over the dictionary in a method with type parameters does not run in the general code ([above](#a-loop-over-a-value-about-which-the-text-says-nothing)).
-    - **The constructors stand in the structs.** The reader refuses an outer `function Set(…)`, because Julia uses the name. So a program can not add its own `Set(items::Basket)`.
+    - **A program can write its own `function Set(items::Basket)`.** The reader refused it, because Julia uses the name. The server saves each constructor without `new` as such a function, so the text of the saved library without its numbers was refused too. Now the program
+      decides: with a struct of this name, the function is a method of the struct, and without one, the edit is refused as before. The line `function Set end` stays refused.
+    - **A fault of part 3 that the save found:** the printer did not know the node of a pair, so a server could not take a text with `=>`. It is repaired, and the comparison of the printer with stock Julia reads pairs.
     - **A cycle in the print** has the text of Julia, `#= circular reference @-1 =#`. The number counts only the sets and the dictionaries of the cycle. When an array or a struct stands between them, Julia has a larger number.
     - **A pair as an argument of the constructor,** as in `Dict("a" => 1, "b" => 2)`, waits for the arguments of each count, part 5 of [step 3 of plan A](the-language-gets-the-values-of-julia.md#14-the-design-of-step-3).
     - **A dictionary in a request or an answer** shows its fields, and not its `show`.

@@ -410,6 +410,32 @@ end
     @test (result.outcome, result.text) == (Giulia.passed, "2001000 1000 false 2000")
 end
 
+# A struct of the library is a struct of the program, so a program can give it a constructor. Without such a struct, the name belongs to Julia.
+@testset "a constructor of the program for a set and for a dictionary" begin
+    constructors = """
+        struct Basket
+            items::Vector{Int}
+        end
+        function Set(basket::Basket)
+            return Set(basket.items)
+        end
+        function Dict(basket::Basket, value::V) where {V}
+            result = Dict{Int,V}()
+            for item in basket.items
+                result[item] = value
+            end
+            return result
+        end
+        """
+    run_text = "function run(text::String)\n basket = Basket([1, 2, 2])\n return string(length(Set(basket)), length(Set([5])), length(Dict(basket, text)), Dict([5 => 6]))\nend\n"
+    @test only(run_calls(compile_program(DICTIONARY_LIBRARY * constructors * run_text), ["run" => ""])).text == "212Dict(5 => 6)"
+    for (text, slot) in ("function Set(x::Int)\n return x\nend\n" => "Set(Int)", "function eval(x::Int)\n return x\nend\n" => "eval(Int)")
+        @test find_errors(ask_about(text)) == [(slot, 1, "a function can not have the name $(first(split(slot, '('))), because Julia uses it")]
+    end
+    own_struct = "struct Set\n x::Int\nend\nfunction Set(a::Int, b::Int)\n return Set(a + b)\nend\nfunction run(text::String)\n return string(Set(3, 4).x)\nend\n"
+    @test only(run_calls(compile_program(TEXT_FUNCTIONS * own_struct), ["run" => ""])).text == "7"
+end
+
 const WRONG_USE = """
     struct Loose
         x::Int

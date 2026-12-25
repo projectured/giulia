@@ -692,7 +692,7 @@ function describe_node(names, node)
         return join_parts("text", written...)
     end
     kind == Compiler.NODE_NAME && return name
-    kind == Compiler.NODE_CALL && return join_parts(name, parts...)
+    kind in (Compiler.NODE_CALL, Compiler.NODE_PAIR) && return join_parts(name, parts...)
     kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)
     kind == Compiler.NODE_ARRAY && return join_parts("array", parts...)

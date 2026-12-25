@@ -1,34 +1,34 @@
 # The sets `Set{T}` and `IdSet{T}`, and the index that they share with the dictionaries. A `Set` asks `isequal` whether two keys are one, and an `IdSet` asks `===`.
 # The order of the keys is the order in which the program put them in.
 
-abstract type AbstractSet{T} end
+abstract type AbstractSet₇₀₇₀{T} end
 
 # A set whose keys stand in a list with an index: a `Set`, an `IdSet`, and `keys(dictionary)`, which has the list of its dictionary.
-abstract type IndexedSet{T} <: AbstractSet{T} end
+abstract type IndexedSet₇₀₈₉{T} <: AbstractSet{T} end
 
 # A set that holds the list and the index itself, so it can change.
-abstract type StoredSet{T} <: IndexedSet{T} end
+abstract type StoredSet₇₀₉₀{T} <: IndexedSet{T} end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the index
-
+#
 # The hashes and the places of the keys of a set or of a dictionary. The keys stand beside it. So each search here has only exact types, also when only the run
 # knows the type of a key. A key that the program removes leaves a gap in the lists, so a loop can remove keys. A new key closes the gaps when the lists are full.
-mutable struct KeyIndex
+mutable struct KeyIndex₇₀₇₁
     # The hash of each key, in the order of the keys. 0 is a gap.
-    hashes::Vector{UInt32}
+    hashes₇₀₇₈::Vector{UInt32}
     # For a hash, the number of its key. 0 says that the place is empty. The count of the places is a power of two.
-    places::Vector{UInt32}
+    places₇₀₇₉::Vector{UInt32}
     # The count of the keys, without the gaps.
-    count::Int
+    count₇₁₂₉::Int
     # The count of all new keys since the start. A loop ends with an exception when it changes.
-    added::Int
+    added₇₁₃₀::Int
 
-    function KeyIndex()
+    function KeyIndex₇₀₇₁()
         return new(UInt32[], make_empty_places(8), 0, 0)
     end
 end
 
-function make_empty_places(count::Int)::Vector{UInt32}
+function make_empty_places₇₀₇₂(count::Int)::Vector{UInt32}
     places = Vector{UInt32}(undef, count)
     for place in 1:count
         places[place] = UInt32(0)
@@ -37,12 +37,12 @@ function make_empty_places(count::Int)::Vector{UInt32}
 end
 
 # The hash of a key in an index, from its `objectid` or its `hash`. It has 31 bits of the number, and its highest bit is always 1. So no key has the hash 0.
-function make_key_hash(number::UInt64)::UInt32
+function make_key_hash₇₀₇₃(number::UInt64)::UInt32
     return UInt32(xor(number, number >>> 31) & UInt64(2147483647)) | UInt32(2147483648)
 end
 
 # The next place behind `last` whose key has this hash, or 0. The search starts at the place of the hash when `last` is 0.
-function find_place(index::KeyIndex, key_hash::UInt32, last::Int)::Int
+function find_place₇₀₇₄(index::KeyIndex, key_hash::UInt32, last::Int)::Int
     places = index.places
     mask = length(places) - 1
     place = (last & mask) + 1
@@ -59,12 +59,12 @@ function find_place(index::KeyIndex, key_hash::UInt32, last::Int)::Int
 end
 
 # Whether the next key needs room. At most two thirds of the places have a key, so each search comes to an empty place.
-function is_full(index::KeyIndex)::Bool
+function is_full₇₀₉₁(index::KeyIndex)::Bool
     return 3 * (length(index.hashes) + 1) > 2 * length(index.places)
 end
 
 # Close the gaps of a list that stands beside the hashes.
-function close_gaps!(items::Vector{T}, hashes::Vector{UInt32}) where {T}
+function close_gaps!₇₀₉₂(items::Vector{T}, hashes::Vector{UInt32}) where {T}
     kept = 0
     for number in 1:length(hashes)
         if hashes[number] != UInt32(0)
@@ -81,7 +81,7 @@ function close_gaps!(items::Vector{T}, hashes::Vector{UInt32}) where {T}
 end
 
 # The items of a list that stands beside the hashes, without the gaps.
-function collect_items(items::Vector{T}, index::KeyIndex)::Vector{T} where {T}
+function collect_items₇₀₉₃(items::Vector{T}, index::KeyIndex)::Vector{T} where {T}
     collected = T[]
     for number in 1:length(items)
         if index.hashes[number] != UInt32(0)
@@ -92,7 +92,7 @@ function collect_items(items::Vector{T}, index::KeyIndex)::Vector{T} where {T}
 end
 
 # Make room for new keys, after `close_gaps!` for each other list. The places stay as many when a quarter of the list or more was gaps, and else they are two times as many.
-function make_room!(index::KeyIndex)
+function make_room!₇₀₉₄(index::KeyIndex)
     count = length(index.places)
     if 4 * (length(index.hashes) - index.count) < length(index.hashes)
         count = 2 * count
@@ -106,7 +106,7 @@ function make_room!(index::KeyIndex)
 end
 
 # Add the hash of the next key, for which the index has room.
-function add_key_hash!(index::KeyIndex, key_hash::UInt32)
+function add_key_hash!₇₀₇₅(index::KeyIndex, key_hash::UInt32)
     push!(index.hashes, key_hash)
     fill_place!(index.places, key_hash, length(index.hashes))
     index.count = index.count + 1
@@ -114,7 +114,7 @@ function add_key_hash!(index::KeyIndex, key_hash::UInt32)
     return nothing
 end
 
-function fill_place!(places::Vector{UInt32}, key_hash::UInt32, number::Int)
+function fill_place!₇₀₇₆(places::Vector{UInt32}, key_hash::UInt32, number::Int)
     mask = length(places) - 1
     place = (Int(key_hash) & mask) + 1
     while places[place] != UInt32(0)
@@ -125,7 +125,7 @@ function fill_place!(places::Vector{UInt32}, key_hash::UInt32, number::Int)
 end
 
 # Take a key out of the index. Its number becomes a gap. Each key behind its place moves back when its search would else end at the empty place.
-function remove_key_hash!(index::KeyIndex, number::Int)
+function remove_key_hash!₇₀₉₅(index::KeyIndex, number::Int)
     place = find_place(index, index.hashes[number], 0)
     while Int(index.places[place]) != number
         place = find_place(index, index.hashes[number], place)
@@ -149,23 +149,23 @@ function remove_key_hash!(index::KeyIndex, number::Int)
 end
 
 # Whether a number of the lists has a key.
-function has_key(index::KeyIndex, number::Int)::Bool
+function has_key₇₀₉₆(index::KeyIndex, number::Int)::Bool
     return number <= length(index.hashes) && index.hashes[number] != UInt32(0)
 end
 
 # Whether the last number of the lists is a gap, which can go without a move of a key.
-function ends_with_gap(index::KeyIndex)::Bool
+function ends_with_gap₇₀₉₇(index::KeyIndex)::Bool
     return length(index.hashes) > 0 && index.hashes[length(index.hashes)] == UInt32(0)
 end
 
-function empty_index!(index::KeyIndex)
+function empty_index!₇₀₉₈(index::KeyIndex)
     empty!(index.hashes)
     index.places = make_empty_places(8)
     index.count = 0
     return nothing
 end
 
-function copy_index(index::KeyIndex)::KeyIndex
+function copy_index₇₀₉₉(index::KeyIndex)::KeyIndex
     copied = KeyIndex()
     copied.hashes = copy(index.hashes)
     copied.places = copy(index.places)
@@ -174,7 +174,7 @@ function copy_index(index::KeyIndex)::KeyIndex
 end
 
 # The number of the next key behind `last` in a loop, or 0 behind the last key. `added` is the count of the new keys at the start of the loop.
-function find_next_key(index::KeyIndex, last::Int, added::Int)::Int
+function find_next_key₇₁₀₀(index::KeyIndex, last::Int, added::Int)::Int
     if index.added != added
         error("a loop can not go on after a new key in its set or its dictionary; collect the keys first, or put the new keys in after the loop")
     end
@@ -189,9 +189,9 @@ function find_next_key(index::KeyIndex, last::Int, added::Int)::Int
 end
 
 # ------------------------------------------------------------------------------------------------------------------------ the search for a key
-
+#
 # The number of the key that is the same object as `key`, or 0.
-function find_same_key(keys::Vector{K}, index::KeyIndex, key::S)::Int where {K, S}
+function find_same_key₇₁₀₁(keys::Vector{K}, index::KeyIndex, key::S)::Int where {K, S}
     key_hash = make_key_hash(objectid(key))
     place = find_place(index, key_hash, 0)
     while place != 0
@@ -205,7 +205,8 @@ function find_same_key(keys::Vector{K}, index::KeyIndex, key::S)::Int where {K, 
 end
 
 # The number of the key that is equal to `key`, or 0. An own `isequal` can change the set or the dictionary, so each step reads the index again.
-function find_equal_key(keys::Vector{K}, index::KeyIndex, key::S, key_hash::UInt32)::Int where {K, S}
+function find_equal_key₇₁₀₂(keys::Vector{K}, index::KeyIndex, key::S,
+                            key_hash::UInt32)::Int where {K, S}
     place = find_place(index, key_hash, 0)
     while place != 0
         number = Int(index.places[place])
@@ -219,12 +220,12 @@ function find_equal_key(keys::Vector{K}, index::KeyIndex, key::S, key_hash::UInt
 end
 
 # A value as an item of a list, which changes a number into the type of the items, as `push!` does.
-function make_item(items::Vector{T}, value::S)::T where {T, S}
+function make_item₇₁₀₃(items::Vector{T}, value::S)::T where {T, S}
     return value
 end
 
 # A key as a key of a list. The change of a number must keep it equal, so `2` is no key of a `Set{Bool}`, and `1` is one.
-function make_key(keys::Vector{K}, key::S)::K where {K, S}
+function make_key₇₁₀₄(keys::Vector{K}, key::S)::K where {K, S}
     if key isa K
         return key
     end
@@ -237,46 +238,51 @@ function make_key(keys::Vector{K}, key::S)::K where {K, S}
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the sets
+mutable struct IdSet₇₀₇₇{T} <: StoredSet{T}
+    keys₇₀₈₀::Vector{T}
+    index₇₀₈₁::KeyIndex
 
-mutable struct IdSet{T} <: StoredSet{T}
-    keys::Vector{T}
-    index::KeyIndex
-
-    function IdSet{T}() where {T}
+    function IdSet₇₀₇₇{T}() where {T}
         return new(T[], KeyIndex())
-    end
-    function IdSet()
-        return IdSet{Any}()
-    end
-    function IdSet{T}(items::I) where {T, I}
-        return union!(IdSet{T}(), items)
     end
 end
 
-mutable struct Set{T} <: StoredSet{T}
-    keys::Vector{T}
-    index::KeyIndex
+function IdSet₇₀₇₇()
+    return IdSet{Any}()
+end
 
-    function Set{T}() where {T}
+function IdSet₇₀₇₇{T}(items::I) where {T, I}
+    return union!(IdSet{T}(), items)
+end
+
+mutable struct Set₇₁₀₅{T} <: StoredSet{T}
+    keys₇₁₃₁::Vector{T}
+    index₇₁₃₂::KeyIndex
+
+    function Set₇₁₀₅{T}() where {T}
         return new(T[], KeyIndex())
     end
-    function Set()
-        return Set{Any}()
-    end
-    function Set{T}(items::I) where {T, I}
-        return union!(Set{T}(), items)
-    end
-    function Set(items::Vector{T}) where {T}
-        return Set{T}(items)
-    end
-    function Set(items::U) where {T, U<:IndexedSet{T}}
-        return Set(collect(items))
-    end
+end
+
+function Set₇₁₀₅()
+    return Set{Any}()
+end
+
+function Set₇₁₀₅{T}(items::I) where {T, I}
+    return union!(Set{T}(), items)
+end
+
+function Set₇₁₀₅(items::Vector{T}) where {T}
+    return Set{T}(items)
+end
+
+function Set₇₁₀₅(items::U) where {T, U<:IndexedSet{T}}
+    return Set(collect(items))
 end
 
 # The dictionary or the set has no such key.
-struct KeyError <: Exception
-    key::Any
+struct KeyError₇₁₀₆ <: Exception
+    key₇₁₃₃
 end
 
 function Base.showerror(io::IO, exception::KeyError)::Nothing
@@ -286,12 +292,16 @@ function Base.showerror(io::IO, exception::KeyError)::Nothing
     return nothing
 end
 
+function get_keys₇₁₀₇ end
+
 # The list of the keys, with the gaps, and the index. Each function below walks over these two lists, so it also works for a set whose type only the run knows.
-function get_keys(set::U)::Vector{T} where {T, U<:StoredSet{T}}
+function get_keys₇₁₀₇(set::U)::Vector{T} where {T, U<:StoredSet{T}}
     return set.keys
 end
 
-function get_index(set::U)::KeyIndex where {U<:StoredSet}
+function get_index₇₁₀₈ end
+
+function get_index₇₁₀₈(set::U)::KeyIndex where {U<:StoredSet}
     return set.index
 end
 
@@ -299,16 +309,18 @@ function Base.length(set::U)::Int where {U<:IndexedSet}
     return get_index(set).count
 end
 
-function isempty(set::U)::Bool where {U<:IndexedSet}
+function isempty₆(set::U)::Bool where {U<:IndexedSet}
     return get_index(set).count == 0
 end
 
+function find_key₇₁₀₉ end
+
 # The number of a key of the set, or 0.
-function find_key(set::IdSet{T}, key::S)::Int where {S, T}
+function find_key₇₁₀₉(set::IdSet{T}, key::S)::Int where {S, T}
     return find_same_key(set.keys, set.index, key)
 end
 
-function find_key(set::Set{T}, key::S)::Int where {S, T}
+function find_key₇₁₀₉(set::Set{T}, key::S)::Int where {S, T}
     return find_equal_key(set.keys, set.index, key, make_key_hash(hash(key)))
 end
 
@@ -317,7 +329,7 @@ function Base.in(key::S, set::U)::Bool where {S, U<:StoredSet}
 end
 
 # Put a key behind the others, which the set does not have.
-function add_key!(set::U, key::S, key_hash::UInt32) where {S, U<:StoredSet}
+function add_key!₇₁₁₀(set::U, key::S, key_hash::UInt32) where {S, U<:StoredSet}
     if is_full(set.index)
         close_gaps!(set.keys, set.index.hashes)
         make_room!(set.index)
@@ -350,7 +362,7 @@ function Base.push!(set::Set{T}, key::S)::Set{T} where {S, T}
 end
 
 # Take the key with a number out of a set.
-function remove_key!(set::U, number::Int) where {U<:StoredSet}
+function remove_key!₇₁₁₁(set::U, number::Int) where {U<:StoredSet}
     remove_key_hash!(set.index, number)
     while ends_with_gap(set.index)
         pop!(set.keys)
@@ -359,7 +371,9 @@ function remove_key!(set::U, number::Int) where {U<:StoredSet}
     return nothing
 end
 
-function delete!(set::U, key::S)::U where {S, U<:StoredSet}
+function delete!₇₁₁₂ end
+
+function delete!₇₁₁₂(set::U, key::S)::U where {S, U<:StoredSet}
     number = find_key(set, key)
     if number != 0
         remove_key!(set, number)
@@ -399,7 +413,7 @@ function Base.pop!(set::U)::T where {T, U<:StoredSet{T}}
     return found
 end
 
-function empty!(set::U)::U where {U<:StoredSet}
+function empty!₆₈₇₁(set::U)::U where {U<:StoredSet}
     empty!(set.keys)
     empty_index!(set.index)
     return set
@@ -420,7 +434,10 @@ function Base.copy(set::Set{T})::Set{T} where {T}
 end
 
 # The state of a loop has the number of the last key, and the count of the new keys at the start. The loop can remove keys. After a new key, its next step throws.
-function Base.iterate(set::U, state::Tuple{Int,Int} = (0, get_index(set).added))::Union{Nothing,Tuple{T,Tuple{Int,Int}}} where {T, U<:IndexedSet{T}}
+function Base.iterate(set::U,
+                      state::Tuple{Int,Int} = (0,
+                                               get_index(
+        set).added))::Union{Nothing,Tuple{T,Tuple{Int,Int}}} where {T, U<:IndexedSet{T}}
     number = find_next_key(get_index(set), state[1], state[2])
     if number == 0
         return nothing
@@ -429,57 +446,57 @@ function Base.iterate(set::U, state::Tuple{Int,Int} = (0, get_index(set).added))
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- two sets, and items
-
+#
 # Put each item into a set. The items can be a set, an array, a text or each other value that a loop takes.
-function union!(set::U, items::I)::U where {U<:StoredSet, I}
+function union!₇₁₁₃(set::U, items::I)::U where {U<:StoredSet, I}
     for item in items
         push!(set, item)
     end
     return set
 end
 
-function union!(set::U, other::W)::U where {U<:StoredSet, W<:IndexedSet}
+function union!₇₁₁₃(set::U, other::W)::U where {U<:StoredSet, W<:IndexedSet}
     return union!(set, collect(other))
 end
 
 # A set of the same keys that can change: an `IdSet` for an `IdSet`, and a `Set` for each other one.
-function copy_keys(set::U)::U where {U<:StoredSet}
+function copy_keys₇₁₁₄(set::U)::U where {U<:StoredSet}
     return copy(set)
 end
 
-function copy_keys(set::U)::Set{T} where {T, U<:IndexedSet{T}}
+function copy_keys₇₁₁₄(set::U)::Set{T} where {T, U<:IndexedSet{T}}
     return Set(collect(set))
 end
 
-function union(first::U, items::I) where {U<:IndexedSet, I}
+function union₇₁₁₅(first::U, items::I) where {U<:IndexedSet, I}
     return union!(copy_keys(first), items)
 end
 
-function setdiff!(set::U, items::I)::U where {U<:StoredSet, I}
+function setdiff!₇₁₁₆(set::U, items::I)::U where {U<:StoredSet, I}
     for item in items
         delete!(set, item)
     end
     return set
 end
 
-function setdiff!(set::U, other::W)::U where {U<:StoredSet, W<:IndexedSet}
+function setdiff!₇₁₁₆(set::U, other::W)::U where {U<:StoredSet, W<:IndexedSet}
     return setdiff!(set, collect(other))
 end
 
-function setdiff(first::U, items::I) where {U<:IndexedSet, I}
+function setdiff₇₁₁₇(first::U, items::I) where {U<:IndexedSet, I}
     return setdiff!(copy_keys(first), items)
 end
 
 # Keep the keys that the other set has too.
-function intersect!(set::U, other::W)::U where {U<:StoredSet, W<:IndexedSet}
+function intersect!₇₁₁₈(set::U, other::W)::U where {U<:StoredSet, W<:IndexedSet}
     return filter!(key -> key in other, set)
 end
 
-function intersect(first::U, other::W) where {U<:IndexedSet, W<:IndexedSet}
+function intersect₇₁₁₉(first::U, other::W) where {U<:IndexedSet, W<:IndexedSet}
     return intersect!(copy_keys(first), other)
 end
 
-function issubset(first::U, other::W)::Bool where {U<:IndexedSet, W<:IndexedSet}
+function issubset₇₁₂₀(first::U, other::W)::Bool where {U<:IndexedSet, W<:IndexedSet}
     index = get_index(first)
     added = index.added
     number = find_next_key(index, 0, added)
@@ -514,8 +531,10 @@ function Base.hash(set::U, seed::UInt64)::UInt64 where {U<:IndexedSet}
     return hash(joined, seed)
 end
 
+function filter!₇₁₂₁ end
+
 # Remove each key for which the test gives `false`. A key can be gone after its test.
-function filter!(test::F, set::U)::U where {F, U<:StoredSet}
+function filter!₇₁₂₁(test::F, set::U)::U where {F, U<:StoredSet}
     added = set.index.added
     number = find_next_key(set.index, 0, added)
     while number != 0
@@ -527,25 +546,29 @@ function filter!(test::F, set::U)::U where {F, U<:StoredSet}
     return set
 end
 
-function filter(test::F, set::U)::U where {F, U<:StoredSet}
+function filter₇₁₂₂ end
+
+function filter₇₁₂₂(test::F, set::U)::U where {F, U<:StoredSet}
     return filter!(test, copy(set))
 end
 
+function collect₇₁₂₃ end
+
 # The keys in an array.
-function collect(set::U)::Vector{T} where {T, U<:IndexedSet{T}}
+function collect₇₁₂₃(set::U)::Vector{T} where {T, U<:IndexedSet{T}}
     return collect_items(get_keys(set), get_index(set))
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the print
-
+#
 # The sets and the dictionaries in whose print a print is, from the inner one to the outer one.
-mutable struct ShownContainer
-    value::Any
-    outer::Union{Nothing,ShownContainer}
+mutable struct ShownContainer₇₁₂₄
+    value₇₁₃₄
+    outer₇₁₃₅::Union{Nothing,ShownContainer}
 end
 
 # The output for the parts of a set or a dictionary, or `nothing` when the print is in the same one already, whose mark it then writes.
-function enter_container(io::IO, value::S)::Union{Nothing,IOContext} where {S}
+function enter_container₇₁₂₅(io::IO, value::S)::Union{Nothing,IOContext} where {S}
     outer = Base.get(io, :shown_container, nothing)
     shown = outer
     depth = 1
@@ -564,7 +587,7 @@ function enter_container(io::IO, value::S)::Union{Nothing,IOContext} where {S}
 end
 
 # The output for a value whose type the reader of the text knows, or does not know.
-function add_known_type(io::IO, is_known::Bool, type::DataType)::IOContext
+function add_known_type₇₁₂₆(io::IO, is_known::Bool, type::DataType)::IOContext
     if is_known
         return IOContext(io, :typeinfo => type)
     end
@@ -572,7 +595,7 @@ function add_known_type(io::IO, is_known::Bool, type::DataType)::IOContext
 end
 
 # Whether the text of a value shows its type, so that the text around it does not say the type. The print of an array has this rule, and `[T[]]` needs no value.
-function is_shown_by_value(items::Vector{T})::Bool where {T}
+function is_shown_by_value₇₁₂₇(items::Vector{T})::Bool where {T}
     return codeunit(repr([T[]]), 1) == UInt8('[')
 end
 
@@ -602,7 +625,8 @@ function Base.show(io::IO, set::IdSet{T})::Nothing where {T}
 end
 
 # The keys of a set, or the values of a dictionary, as an array.
-function show_items(io::IO, container::S, items::Vector{T}, is_known::Bool)::Nothing where {S, T}
+function show_items₇₁₂₈(io::IO, container::S, items::Vector{T}, is_known::Bool)::Nothing where {S,
+        T}
     inner = enter_container(io, container)
     if inner isa IOContext
         show(add_known_type(inner, is_known, Vector{T}), items)

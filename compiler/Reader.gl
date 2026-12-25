@@ -98,9 +98,9 @@ function read_definitions(text::String, names::TextTable, is_stored::Bool)
             continue_after_fault!(parser, place)
             has_fault = true
         else
-            # A struct can have the name of a type of Julia, and then its methods have it too. The program keeps each of them as a definition of its own.
-            if !is_stored && (node.kind == NODE_FUNCTION || node.kind == NODE_FUNCTION_NAME)
-                check_function_name!(reading, node)
+            # The line of a function. A method can belong to a struct with the name of a type of Julia, which only the program knows.
+            if !is_stored && node.kind == NODE_FUNCTION_NAME && is_julia_name(get_text(names, node.name))
+                add_error!(reading, node.line, describe_julia_name(get_text(names, node.name)))
             end
             check_definition!(reading, node)
             push!(reading.definitions, Definition(0, node, start.line, start.first, parser.tokens[parser.place - 1].last, Note[]))
@@ -1081,14 +1081,6 @@ function check_address_target!(reading::Reading, node::Node)
        holds_tuples(names, type)
         add_code_error!(reading, node, ADDRESSES_ARE)
         node.name = NAME_NOTHING_TYPE
-    end
-end
-
-function check_function_name!(reading::Reading, node::Node)
-    name = get_text(reading.names, node.name)
-    # Only a type of the program can have braces behind its name, so the checker says when the program has no such type.
-    if is_julia_name(name) && !has_name_braces(node) && !(node.kind == NODE_FUNCTION && takes_methods(node.name))
-        add_error!(reading, node.line, combine_texts(["a function can not have the name ", name, ", because Julia uses it"]))
     end
 end
 

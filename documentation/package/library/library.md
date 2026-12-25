@@ -130,7 +130,8 @@ end
 - **Two sets are equal** when they have the same keys, in any order. The types of their keys can differ. `hash` gives two equal sets one number.
 - **The hash of an `IdSet` comes from `objectid`.** So a method that uses a set of objects can not declare `same_result`, because an object can have another number in each run.
 - **A set shows itself** as `Set([1, 2])` and `IdSet{Int64}([1, 2])`. Julia shows the fields of an `IdSet`.
-- **What is missing:** `Set(key for key in keys)`, because the language has no lists from a rule; an own constructor such as `Set(items::Basket)` outside of the library; `symdiff`; `union` of three sets; `first(set)`; and `map`, `any` and `foreach` over a set.
+- **A program can add a constructor,** such as `function Set(basket::Basket)`, and in the same way one for a dictionary.
+- **What is missing:** `Set(key for key in keys)`, because the language has no lists from a rule; `symdiff`; `union` of three sets; `first(set)`; and `map`, `any` and `foreach` over a set.
 
 ## The dictionaries
 

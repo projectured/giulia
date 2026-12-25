@@ -1,8 +1,8 @@
 # `Pair{A,B}`, the two values of `a => b`. The compiler knows the struct by its name and its form: `a, b = pair` and `for (a, b) in pairs` take its two fields.
 
-struct Pair{A,B}
-    first::A
-    second::B
+struct Pair₇₀₈₃{A, B}
+    first₇₀₈₇::A
+    second₇₀₈₈::B
 end
 
 function Base.:(=>)(first::A, second::B)::Pair{A,B} where {A, B}
@@ -48,7 +48,8 @@ function Base.show(io::IO, pair::Pair{A,B})::Nothing where {A, B}
 end
 
 # The output for one value of a pair, whose type `T` the reader of the text knows or does not know. A `Bool` and a `Float32` are short also as `Union{Nothing,Bool}`.
-function add_side_type(io::IO, is_known::Bool, value::S, items::Vector{T})::IOContext where {S, T}
+function add_side_type₇₀₈₄(io::IO, is_known::Bool, value::S, items::Vector{T})::IOContext where {S,
+        T}
     if is_known && isconcretetype(T)
         type = T
         return IOContext(io, :typeinfo => type)
@@ -60,17 +61,17 @@ function add_side_type(io::IO, is_known::Bool, value::S, items::Vector{T})::IOCo
     return IOContext(io, :typeinfo => Any)
 end
 
-function is_shown_with_arrow(io::IO, pair::Pair{A,B})::Bool where {A, B}
+function is_shown_with_arrow₇₀₈₅(io::IO, pair::Pair{A,B})::Bool where {A, B}
     return isconcretetype(A) && isconcretetype(B) || Base.get(io, :typeinfo, Any) == typeof(pair)
 end
 
 # One value of a pair. A pair with an arrow and an operator have parentheses.
-function show_side(io::IO, value::S)::Nothing where {S}
+function show_side₇₀₈₆(io::IO, value::S)::Nothing where {S}
     show(io, value)
     return nothing
 end
 
-function show_side(io::IO, pair::Pair{A,B})::Nothing where {A, B}
+function show_side₇₀₈₆(io::IO, pair::Pair{A,B})::Nothing where {A, B}
     if is_shown_with_arrow(io, pair)
         print(io, "(")
         show(io, pair)

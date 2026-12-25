@@ -5159,7 +5159,8 @@ entries, that a loop can remove entries and ends with an exception after a new k
 - **A search ends before the first change,** and it reads the lists again after each `isequal`, because an own `isequal` can throw or change the same dictionary.
 - **A comparison asks `===` first and then `isequal`,** as in Julia.
 - **The methods take `D<:StoredDict{K,V}`,** so a call has one method for both kinds. They read the lists by number and not with a `for` over the dictionary, so the general code can run them.
-- **The constructors stand in the structs,** because the language has no other place for a function with the name of a struct.
+- **A program can give the structs its own constructors,** such as `function Set(basket::Basket)`. A function can not have the name of a type of Julia, because in Julia such a function changes the type. But when the program has a struct with this name, as from the library, the
+  function is a method of the struct. The reader sees one text and not the program, so the binder and the checker decide this. The server also stores and saves each constructor without `new` as a definition behind the struct.
 - **Rejected:** a table that holds the entries, as in Julia. A remove in a loop then can show an entry two times, and the order changes at each growth.
 - **Limit: a removed key or value stays alive** until its gap closes, because an array has no way to empty one element. Julia has `Base._unsetindex!` for this.
 - **Cost for a program without a dictionary:** a program with exact types only keeps its code. One that calls `length`, `in`, `push!`, `==`, `hash`, `copy`, `pop!` or an index with a value of an open type, or prints one, takes the code of these methods, also when it never makes
