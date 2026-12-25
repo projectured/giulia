@@ -1,6 +1,7 @@
 # A program keeps the simple forms of Julia
 
-> **Status (2026-12-24):** approved by the owner, with the decisions 206 to 209. Nothing is built. Each step needs a word of the owner, and the session "Giulia coordinator" says when it can start.
+> **Status (2026-12-24):** approved by the owner, with the decisions 206 to 209. The owner started step 1 on 2026-12-25: "yes, start step 1 of the simple forms plan". Its details are in
+> section 4.6, which are proposals of the assistant, and its code waits until the fourth shared entry is on `main`. Each other step needs a word of the owner. The session "Giulia coordinator" says when a step can start.
 
 ## 1. The goal
 
@@ -176,6 +177,72 @@ while (line = read_line!(source)) !== nothing # an assignment gives its value
 | `f(items) = [item.size for item in items]` | at the list: `this is not in the language` | the same |
 | `function f(flag)` … `x = flag ? 1 : "a"` | at the `?`: the same as in the first row | at the `?`: `one path gives Int, the other one gives String` |
 | a use of a result that P5 leaves out | today's message: `f(Bool) gives no value` | the same, and why: `its last statement gives a Bool or a Vector{Int}` |
+
+### 4.6 The details of step 1
+
+These are proposals of the assistant, written on 2026-12-25 from the code of `main` at 60f6fe3d9.
+
+**The parser gives the tree no new mark.** It makes the tree of the long form, and each made node has the places of the text that it comes from. So the note reader ([Note.gl](../../compiler/Note.gl)) finds the written form from the
+tree and the text alone, as it finds `1_000` today. One new kind of note holds the written form of a node, and one holds a text above a definition.
+
+| Form | How the note reader knows it | The note |
+|---|---|---|
+| `area(box) = value` | The text of the method does not start with `function`, or it does not after `@noinline`. | `=` at the method |
+| `total += x` | The first value of the operation starts at the same place as the variable. | `+=` at the assignment |
+| `low <= x < high` | The two comparisons of a `&&` have one value at the same place, or the hidden variable of this section. | `<` at the `&&` |
+| `for i in 1:3, j in 1:2` | The inner loop starts behind the head of the outer one, and not in its block. | `,` at the inner loop |
+| `for i = 1:3` | The sign between the name and the values. | `=` at the loop |
+| `0x1f` | The text of a call `UInt8(31)` starts with a digit. | the digits, as for `1_000` |
+| `2x` | No sign stands between the two values of the product. | an empty sign at the product |
+| `a ≤ b` | The sign between the two values. | `≤` at the comparison |
+| `:+` | The text of the symbol starts with a `:`. Today only `Symbol("+")` is right. | `:` at the symbol |
+| `"""text"""` above a definition or a field | A text stands in the line before it. | the written text, in its own kind |
+| `@inline`, `@inbounds` and the other marks | A mark stands before the first place of the node. | the mark at the node; two marks are one note |
+
+**A value that runs one time.** `low <= read_size(file) < high` calls `read_size` one time in Julia, and the long form has the value two times. A count on 2026-12-25 says how often the value in the middle is what:
+
+| The value in the middle of `a < x < b` | The editor | Each fourth file of the packages |
+|---|---|---|
+| a name or a literal | 470 | 600 |
+| a field or an element | 50 | 184 |
+| an operation, such as `x + 1` | 0 | 49 |
+| a call | 6 | 687 |
+
+For `x += 1`, the place holds a call in 25 of 3,336 cases of the same files of the packages, and in none of the 731 of the editor. So a rule that refuses a call in the middle leaves out almost half of the chains that people write.
+
+- **A name or a literal stands two times in the tree.** The key is then that of the long form.
+- **Each other value goes into a hidden variable,** also a field, because a struct can have its own `getproperty`. The tree is `low <= (hidden = read_size(file)) && hidden < high`, and the name of the variable is one that no
+  text can have, as `argument 1` of a made method. The first use gives the variable its value, so the order of the steps is that of Julia.
+- **For `items[find(x)] += 1`,** the tree is `items[hidden] = items[(hidden = find(x))] + 1`, because the value of an assignment runs before its place.
+- **So the checker and the machine code learn one thing:** an assignment to a hidden variable gives its value. Step 3 needs the same for each written assignment. The reader still refuses a written assignment as a value.
+
+**A `break` in a loop with more heads** leaves all loops of the head. `NODE_BREAK` gets the count of the loops as its name, and 0 is one loop. The checker, `has_break` and the machine code must
+read it. A `continue` goes to the next value of the last head, as today. In each fourth file of the packages, 7 of the 366 loops with more heads have a `break`.
+
+**The head of a loop has one function,** which reads one part `x in items`, `x = items` or `(a, b) in pairs` and stops before a `,` or a second `for`. The lists from a rule in [the values of Julia](the-language-gets-the-values-of-julia.md)
+need the same function, so the branch that lands second takes the one of the other.
+
+**The marks.**
+
+- **Before a method, a statement or a value,** the mark is a note of that node. `@simd ivdep` keeps its word.
+- **`@nospecialize(x)` and `@nospecialize x::Type` at an argument** are a note of the argument. The packages have them there, and not before a method.
+- **`@inbounds begin` … `end`** waits for step 3, because its block can give a value. In each fourth file of the packages, 39 of the 1,124 places with `@inbounds` have this form.
+- **A `@nospecialize` alone in its line** has no node, so it stays refused with its own message.
+
+**What an edit costs.** The key of the code comes from the tree without its notes, so an edit of the form alone compiles nothing. The content of the definition has the form, so the history shows the edit and a merge keeps it.
+
+**The tests of step 1**
+
+| Test | What it shows |
+|---|---|
+| the table of the forms, in Giulia | Each form and its long form give the same tree, and the print gives the written form again. One row for each form, and one for each form in another one, such as `f(x)::Int where {T} = x += 1` with its message. |
+| the random texts of the comparisons `reader` and `printer` | They get the forms. The parser of Julia gives the same tree, after both trees are written in the long form. |
+| the comparison `language` | The random programs get the forms, and each value with a call in the middle writes into a log. So a value that runs two times gives another log than in stock Julia. |
+| the order of the steps | `items[log!(1)] += log!(2)`, `log!(1) < log!(2) < log!(3)` with a wrong first comparison, and a chain of four values |
+| the loops | `break` and `continue` in a loop with two heads, in a `try`, and in a loop inside of it |
+| the form alone | An edit from `f(x) = x` to the long form compiles no function and runs no test. |
+| the numbers | `0x1f`, `0x001f`, `0b1`, `0o17` and the largest number of each type; one digit more is an error as in Julia |
+| the messages of section 4.5 | the row "after step 1" |
 
 ## 5. The steps
 
