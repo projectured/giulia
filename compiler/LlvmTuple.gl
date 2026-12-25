@@ -43,12 +43,12 @@ function write_splat_tuple!(writer::LlvmWriter, node::Node)::String
         type = get_argument(node.children[index]).type
         parts = [type]
         if gives_elements(node.children[index])
-            parts = get_part_types(names, type)
+            parts = list_known_parts(names, type)
         end
         for part_index in 1:length(parts)
             value = values[index]
             if gives_elements(node.children[index])
-                value = write_part!(writer, value, type, part_index)
+                value = write_read_part!(writer, node, value, type, part_index, "")
             end
             place = place + 1
             tuple = write_with_part!(writer, get_value_type(writer, node), tuple, get_llvm_type!(writer.checker, parts[part_index]), value, place)

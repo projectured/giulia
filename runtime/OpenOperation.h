@@ -850,17 +850,21 @@ typedef struct {
     int64_t inline_type;                // the type of a tuple in the place of an element, whose part is a tuple of its own, or 0
 } SourceWalk;
 
-static void read_source_element(char **table, SourceWalk *walk, const Operand *array, int64_t index) {
-    const int64_t type = array->part->count;
+// The part is the value at a place of a type: an element of an array, or a field of a pair.
+static void read_source_place(char **table, SourceWalk *walk, int64_t type, const char *place) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    const char *place = ((const Array *)array->value)->elements + index * get_element_size(table, array);
-    if (find_undefined(table, type, place) == 1) stop(table, FAULT_UNDEFINED, 0, 0);
     walk->value = holds_address(part) ? *(const char *const *)place : place;
     walk->type = holds_address(part) ? get_type(walk->value) : type;
     if (is_inline_tuple_kind(part->kind)) {
         walk->type = part->seed;
         walk->inline_type = type;
     }
+}
+
+static void read_source_element(char **table, SourceWalk *walk, const Operand *array, int64_t index) {
+    const char *place = ((const Array *)array->value)->elements + index * get_element_size(table, array);
+    if (find_undefined(table, array->part->count, place) == 1) stop(table, FAULT_UNDEFINED, 0, 0);
+    read_source_place(table, walk, array->part->count, place);
 }
 
 static bool find_next_source_part(char **table, SourceWalk *walk) {
@@ -897,10 +901,15 @@ static bool find_next_source_part(char **table, SourceWalk *walk) {
             walk->value = source;
             walk->type = get_type(source);
             return true;
+        } else if (list.kind == VALUE_STRUCT && is_entry_type(table, list.type, list.part)) {
+            // A pair gives its two values.
+            if (passed == 2) continue;
+            read_source_place(table, walk, list.part->fields[2 * passed + 1], source + list.part->fields[2 * passed]);
+            return true;
         } else if (list.kind != VALUE_ARRAY) {
             char name[TYPE_NAME_ROOM];
             write_type_name(table, name, &list);
-            snprintf(fault_text, sizeof fault_text, "`...` in a tuple takes the elements of a tuple, an array, a text, a character or a number, and this value has the type %s", name);
+            snprintf(fault_text, sizeof fault_text, "`...` in a tuple takes the elements of a tuple, a pair, an array, a text, a character or a number, and this value has the type %s", name);
             stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
         }
         if (passed == ((const Array *)source)->count) continue;

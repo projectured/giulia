@@ -1,4 +1,4 @@
-# Pairs: `a => b` calls the method of the library, `a, b = pair` and `for (a, b) in pairs` take the two values, and the functions and the print of a pair give what those of
+# Pairs: `a => b` calls the method of the library, `a, b = pair`, `for (a, b) in pairs` and `(pair..., c)` take the two values, and the functions and the print of a pair give what those of
 # stock Julia give. The program for stock Julia does not have the group of the library, so it uses the `Pair` of Julia.
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
@@ -75,6 +75,23 @@ const PAIR_PROGRAM = """
     function run_union(text::String)
         return string(get_second(nothing), get_second(3 => text))
     end
+    function add_last(items::T, last) where {T}
+        return (items..., last)
+    end
+    # The two values of a pair are parts of the tuple, also when only the run knows the pair.
+    function run_splats(text::String)
+        pair = text => 3
+        place = Place(1, text) => (2, text)
+        holder = Holder(text => Place(4, text), 5 => 6, nothing => (size = 7, name = text))
+        parts = [string((pair..., 1)), string((0, pair..., pair...)), string((place..., 'c')[1].name, (place..., 'c')[2]), string((pair...,) === (text, 3), typeof((pair..., 1)) === Tuple{String,Int,Int})]
+        push!(parts, string((holder.pair..., 1)[2].name, (holder.open..., holder.other..., 2)))
+        values = Any[pair, 1 => 2.5, nothing => [1], (1, 2) => 3, :a => (1 => 2), 'b' => (size = 1,), Pair{Any,Any}((1, text), 2)]
+        for value in values
+            push!(parts, string((value..., 1), (0, value..., value...), add_last(value, 9)))
+        end
+        push!(parts, string(add_last(pair, 9), add_last(Pair{Any,Any}(1, text), 2), ([1 => 2, 3 => 4]..., 5)))
+        return join_texts(parts, "; ")
+    end
     function run_too_many(text::String)
         a, b, c = Any[1 => 2][1]
         return string(a, b, c)
@@ -117,7 +134,7 @@ const PAIR_PROGRAM = """
     end
     """
 
-const PAIR_CALLS = [name => text for name in ("run_values", "run_open_values", "run_union", "run_too_many", "run_comparisons", "run_prints", "run_questions") for text in ("", "héllo")]
+const PAIR_CALLS = [name => text for name in ("run_values", "run_open_values", "run_union", "run_splats", "run_too_many", "run_comparisons", "run_prints", "run_questions") for text in ("", "héllo")]
 
 "The program of the pairs for stock Julia, which has the type `ScopedValue` in a module."
 const JULIA_PAIR_PROGRAM = TEXT_FUNCTIONS * PAIR_PROGRAM
