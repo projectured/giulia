@@ -4991,6 +4991,8 @@ on 2026-12-24. The points below are proposals of the assistant. [language.md](..
 - **`Base.Condition` and `IOContext` are structs that can change only here,** and `ismutable` is `false` for both, as in Julia. The description of a type has a word for the start of `objectid`, which a struct that can change does not
   use. It is 1 for these two types.
 - **A tuple and a closure are walked by their values,** because Julia makes the type of a tuple and of a closure from the types of its values. The code tests each part whose type only the run knows.
+- **A struct counts with the types that the program wrote, and a closure in it by its values.** No program can write the type of a closure, so a field has it only from a type parameter, as `value::T` in `Box(() -> x)`. In Julia, this `T` names the
+  type of the value in `x`. Here it does not, so the walk goes on into the struct when a field has such a closure in it. **Rejected:** `false` for each struct with such a field. A cell of the editor that holds it then compares it in another way than in Julia.
 - **An open value makes the fact `exact_types` a no,** as in `objectid`, because the answer costs a call of the run process. No other fact changes: the functions read no field that can change, make no value and throw nothing.
 - **Rejected:** the answer from the form of the value in Giulia. Then `ismutable("a")` is `false`, and the same program takes another way in Julia.
 - **Shown by:** [ValueTypeTest.jl](../../test/ValueTypeTest.jl), which compares each kind of value with stock Julia: in the function that makes it, in a method with a type parameter, and in the place of an open type;

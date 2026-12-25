@@ -2644,11 +2644,12 @@ function find_index_types!(checker::FunctionChecker, node::Node)
     return types
 end
 
-# Whether a name is a type, which can stand before `[…]`.
+# Whether a name is a type, which can stand before `[…]`. The type of a function has no name in a program, so such a name comes from a type parameter.
 function stands_for_type(program::Program, name::Int)
     names = program.names
     return is_plain_or_address(names, name) || is_vector_type(names, name) || is_union_type(names, name) || is_tuple_type(names, name) ||
-           is_unknown_type(names, name) || describe_unchecked_type(names, name) != "" || has_layout(program, name) || is_abstract_type(program, name)
+           is_unknown_type(names, name) || is_function_type(names, name) || describe_unchecked_type(names, name) != "" || has_layout(program, name) ||
+           is_abstract_type(program, name)
 end
 
 # Whether an `end` in an expression belongs to the index that the expression is, and not to an index or to an array with a type in it.
@@ -3284,8 +3285,10 @@ end
 function needs_type_of_run(checker::FunctionChecker, name::Int, type::Int)::Bool
     if is_open_type(checker.program, type)
         return true
-    elseif name == NAME_ISMUTABLE || !has_value_types(checker.program.names, type)
+    elseif name == NAME_ISMUTABLE
         return false
+    elseif !has_value_types(checker.program.names, type)
+        return has_open_variable(checker, type)
     end
     for field_type in get_layout!(checker, type).field_types
         if needs_type_of_run(checker, name, field_type)

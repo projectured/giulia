@@ -107,25 +107,6 @@ static int64_t find_function_name(char **table, int64_t type) {
     return find_name_symbol(table, name + sizeof START - 1, (int64_t)(strlen(name) - sizeof START));
 }
 
-// Whether the type of a value in Julia names the type of a value in a part of an open type.
-static bool names_value_types(char **table, int64_t type) {
-    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE) return true;
-    for (int64_t index = 0; has_value_types(part) && index < part->count; index++)
-        if (names_value_types(table, part->fields[2 * index + 1])) return true;
-    return false;
-}
-
-// Whether a type is that of a closure with a variable of an open type, or has such a type in it, as `has_open_variable` of the compiler says.
-static bool has_open_variable(char **table, int64_t type) {
-    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    mark_type(table, type);
-    if (part->kind == VALUE_FUNCTION && names_value_types(table, type)) return true;
-    for (int64_t index = 0; has_inline_parts(part->kind) && index < part->count; index++)
-        if (has_open_variable(table, part->fields[2 * index + 1])) return true;
-    return false;
-}
-
 // `asked` and `other` are the addresses of two descriptions. `other` is the right side of `<:`, `Any` for `supertype`, `Type` for the type as a value, and NULL for each other question.
 static int64_t ask_type(char **table, int64_t question, const char *asked, const char *other) {
     const TypeDescription *description = (const TypeDescription *)asked;
