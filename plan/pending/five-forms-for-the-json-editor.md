@@ -1,8 +1,8 @@
 # Five forms for the JSON editor
 
-> **Status (2026-12-25):** the owner said yes to this work on a branch: "Yes to all repairs and lands". The land needs a second yes, after the report about all the
-> checks. The branch is `json-editor-forms`, and it starts from the fourth shared entry. The five parts are built, and also the test `value isa T` with a type of the run
-> (2.6), which the coordinator of the sessions asked for first, after the owner said to do the way to the JSON editor first. The checks of section 3 are left.
+> **Status (2026-12-25):** the owner said yes to the work on a branch ("Yes to all repairs and lands"), and then "Yes" to the land and the push when all checks at GitHub pass, with
+> 4.9 % more instructions for "the compiler as a file compiles its source". The branch is `json-editor-forms`. The five parts are built, and also the test `value isa T` with a type of the
+> run (2.6), which the coordinator of the sessions asked for first, after the owner said to do the way to the JSON editor first. The land is left. It comes behind the branch `open-property`.
 
 ## 1. The problem
 
