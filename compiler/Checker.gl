@@ -3763,6 +3763,18 @@ function find_select_obstacle(program::Program, call::Int, select::Int)::Int
             return method
         end
     end
+    # Each code has a result type, but the selection waited for the own check of a method with type parameters. The error of the circle is at this method.
+    for method in find_possible_codes(program, call)
+        definition = find_code_definition(program, method)
+        if definition != 0 && definition != method && ask_tree(program, definition).children[2].kind == NODE_NONE
+            text = ask(program, ASK_BODY, definition)
+            if program.needed != 0
+                return select
+            elseif text != "" && !is_function_valid(read_function_answer(program, text))
+                return definition
+            end
+        end
+    end
     return select
 end
 

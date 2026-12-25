@@ -764,6 +764,66 @@ end
     end
 end
 
+@testset "a circle through the general code of a method that stops is an error of the method" begin
+    # The general code of `draw(Kept)` stops at the text of `T`, so the check of this code does not see the call that closes the circle.
+    make_program(result) = """
+        struct Plain
+            value::Any
+        end
+        struct Kept{T}
+            value::Any
+        end
+        function draw(plain::Plain)::Nothing
+            draw(plain.value)
+            return nothing
+        end
+        function draw(kept::Kept{T})$result where {T}
+            print(T)
+            draw(kept.value)
+            return nothing
+        end
+        function draw(value::Int)::Nothing
+            print(value)
+            return nothing
+        end
+        function test_plain()
+            draw(Plain(Plain(1)))
+            return true
+        end
+        """
+    with_both_servers() do ask
+        answer = ask("set", "--all"; input = make_program(""))
+        @test contains(answer, "\"errors\": [{\"slot\": \"draw(Kept)\", \"line\": 3, \"message\": \"draw(Kept) calls itself and has no written result type\"}]")
+        @test contains(ask("show", "draw(Plain)"), "\"blocked_by\": \"draw(Kept)\"")
+        answer = ask("set"; input = "function draw(kept::Kept{T})::Nothing where {T}\n    print(T)\n    draw(kept.value)\n    return nothing\nend")
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1")
+    end
+    # Two methods that wait for each other name each other.
+    with_both_servers() do ask
+        answer = ask("set", "--all"; input = """
+            struct Left{T}
+                value::Any
+            end
+            struct Right{T}
+                value::Any
+            end
+            function draw(left::Left{T}) where {T}
+                print(T)
+                paint(left.value)
+                return nothing
+            end
+            function paint(right::Right{T}) where {T}
+                print(T)
+                draw(right.value)
+                return nothing
+            end
+            """)
+        for (method, other) in (("draw(Left)", "paint(Right)"), ("paint(Right)", "draw(Left)"))
+            @test contains(answer, "\"message\": \"$method calls itself through $other, and none of them has a written result type\"")
+        end
+    end
+end
+
 @testset "a definition with an error before its call is a caller too" begin
     calls = """
         function make_broken()
