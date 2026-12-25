@@ -128,7 +128,10 @@ end
 function list_inner_types(program::Program, type::Int)
     names = program.names
     inner = Int[]
-    if type == NAME_ANY || type == NAME_VECTOR || type == NAME_TUPLE || type == NAME_NAMED_TUPLE || is_plain_type(type) || is_language_supertype(type) || is_function_type(names, type)
+    if type == NAME_TYPE_TYPE
+        # The run process makes the box of a type that only the run knows, as in `fieldtype(typeof(value), name)`. The code then names only `Type`.
+        return [NAME_DATA_TYPE, NAME_UNION_ALL]
+    elseif type == NAME_ANY || type == NAME_VECTOR || type == NAME_TUPLE || type == NAME_NAMED_TUPLE || is_plain_type(type) || is_language_supertype(type) || is_function_type(names, type)
         return inner
     elseif is_union_type(names, type)
         return get_member_types(names, type)

@@ -317,6 +317,25 @@ const SOURCES = [
             return maker.make("a")
         end
         """, "makers = Any[Maker(text -> Other(text)), 2]\n    println(name_kind(make_other(makers[1])))", "other\n"),
+    ("the type of a field that only the run knows", """
+        struct Slip
+            size::Int
+            place::NamedTuple
+        end
+
+        function name_kind(value::DataType)::String
+            return "a type"
+        end
+
+        function name_kind(value::UnionAll)::String
+            return "a type that stands for others"
+        end
+
+        function get_kind(value, name::Symbol)::Type
+            return fieldtype(typeof(value), name)
+        end
+        """, "values = Any[Slip(1, (a = 1,)), 2]\n    println(name_kind(get_kind(values[1], :size)))\n    println(name_kind(get_kind(values[1], :place)))",
+     "a type\na type that stands for others\n"),
     ("the arguments of the command line", """
         function name_kind(value::String)::String
             return "text"

@@ -197,6 +197,10 @@ that is a value. A third one, a type that only the run knows, comes with a later
 - [x] A test that a file has no method of a type that the program does not make. It compares the counts of the functions with and without four methods for such a type.
 - [ ] After the merge of the second shared entry (f3c7450fa): the run process then makes a box for a type that only the run knows, such as `fieldtype(typeof(value), name)`, and the code names only `Type`. So a code that names `Type` must count `DataType` and
   `UnionAll` as made, with a program in [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
+  State on 2026-12-25 at 13:10: `main` (5d3e31b6d) is merged. The rule stands in `list_inner_types`, and the program "the type of a field that only the run knows" stands in the
+  test. Neither one ran yet, because `build/giulia` of the worktree is older than the merge: its run said "there is no type UnionAll". Next: build the worktree again, run
+  this program without the rule, where it must fail, and with the rule. Then run ExecutableSlotsTest, ExecutableTaskTest, BuildTest, DocumentationTest, SeedTest and
+  CloneErrorTest, and the comparisons `executables` and `executable-tasks` with a few rounds. Then read `types-that-select` (5c8006704) for a value that a rule must keep.
 - [ ] The comparison `executables` with new seeds: each executable gives the results of the code of the tests, and no run gives the text of section 4.3. GitHub runs it before the land, because one of its processes needs up to 7 GB.
 
 **What the build of this step decided:**
