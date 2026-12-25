@@ -2834,9 +2834,8 @@ function has_made_keywords(checker::FunctionChecker)
     return !checker.is_request && has_keyword_part(checker.program.names, checker.slot) && find_code_definition(checker.program, checker.slot) == 0
 end
 
-# Julia takes the type of an array from its values. So an array of values of an open type would have the type of the values that the program
-# has when it runs. Two functions have two types, and an array of them is a `Vector{Function}`. An array of more than one kind of number has the type to
-# which an operation changes them.
+# Julia takes the type of an array from its values. So only the run knows the type of an array with a value of an open type. Two functions have two types, and an
+# array of them is a `Vector{Function}`. An array of more than one kind of number has the type to which an operation changes them.
 function find_array_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
@@ -2859,12 +2858,11 @@ function find_array_type!(checker::FunctionChecker, node::Node)
             return 0
         end
         return get_vector_type(names, type)
-    elseif is_run_array(checker, types)
+    elseif is_run_array(program, types)
+        if has_number(types, 0)
+            return 0
+        end
         return find_run_array_type(program, types)
-    elseif type != 0 && !is_exact_type(program, type)
-        add_check_error!(checker, node, combine_texts(["an array takes the type of its values, ", describe_value(checker, node.children[1]), " gives the open type ",
-            get_text(names, type), "; write `", get_text(names, type), "[]` and `push!`"]))
-        type = 0
     end
     for index in 2:length(types)
         if type != 0 && is_real_type(type) && is_real_type(types[index])
