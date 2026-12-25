@@ -472,6 +472,31 @@ const SOURCES = [
         end
         """, "for value in Any[Plain(1, 1), Counted(2, 0)]\n        println(name_kind(value.part), name_kind(read_part(value, :part)), name_kind(read_part(value, :count)))\n    end",
      "anotheranotheranother\nsmallsmallother\n"),
+    ("the part of a tuple with names that a use by a name gives", """
+        struct Slot
+            part::Int
+        end
+
+        struct Slip
+            part::String
+        end
+
+        function read_part(value, name::Symbol)
+            return getfield(value, name)
+        end
+
+        function name_kind(value::Symbol)::String
+            return string("name ", value)
+        end
+        """, "for value in Any[Slot(1), (part = Small(1), count = 2)]\n        println(name_kind(value.part), name_kind(read_part(value, :part)), name_kind(propertynames(value)[1]), hasproperty(value, :count))\n    end",
+     "anotheranothername partfalse\nsmallsmallname parttrue\n"),
+    ("the part of a tuple with names where another value has an own property", """
+        $OWN_PROPERTIES
+        function read_part(value, name::Symbol)
+            return getproperty(value, name)
+        end
+        """, "for value in Any[Counted(2, 0), (part = Small(1), size = Other(\"a\"))]\n        println(name_kind(value.part), name_kind(read_part(value, :part)), name_kind(read_part(value, :size)))\n    end",
+     "smallsmallother\nsmallsmallother\n"),
     ("the new value of an own property", """
         $OWN_PROPERTIES
         function Base.setproperty!(value::Counted, name::Symbol, part)

@@ -1558,6 +1558,9 @@ function add_read_box!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     if type == NAME_NAMED_TUPLE
         add_make!(facts, checker, NAME_GETFIELD, node)
     elseif type != 0 && node.type != 0 && find_field_struct(program, type) == 0 && !is_exact_type(program, node.type)
+        if node.type == NAME_ANY && can_meet(program, type, NAME_NAMED_TUPLE)
+            add_make!(facts, checker, NAME_GETFIELD, node)
+        end
         for field_type in list_open_field_types(program, node.name, type)
             # A field with the type of an open type parameter, as `value::T` of `box::Box`, can have each type that needs a box.
             opened = open_filled_type(program.names, field_type)

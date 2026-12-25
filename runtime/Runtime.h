@@ -582,8 +582,9 @@ typedef struct {
     // name, and `value` is a value of an open type. `find_field` gives the address of the field in the value, and `read_field` gives the value of
     // the field as a value of an open type. `write_field` writes the value `new_value` of an open type, and changes it into the type of the field as
     // `convert` of Julia does, with the `types` of `convert_value`. It gives the value that the field then has. A value without the field throws a `FieldError`.
+    // With `takes_part`, `read_field` gives the part of a tuple with names, as `take_named_part` does.
     char *(*find_field)(char **table, int64_t slot, char *value);
-    char *(*read_field)(char **table, int64_t slot, char *value);
+    char *(*read_field)(char **table, int64_t slot, char *value, int64_t takes_part);
     char *(*write_field)(char **table, int64_t slot, char *value, char *new_value, const int64_t *types);
     // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
@@ -688,7 +689,7 @@ typedef struct {
     int64_t (*compute_open_hash)(char **table, char *value, int64_t seed, const int64_t *types);
     // A use such as `item.size` whose struct can have an own `getproperty` or `setproperty!` uses these three. `list` is the slot of its block
     // `properties getproperty(Item, Symbol) where {.size}`, and `name` the symbol of a name that is a value, as a value of an open type, or NULL. Without a `new_value`,
-    // `take_property` gives the field of a plain struct as a value of an open type. With one, it writes the field and gives the value that the field then has.
+    // `take_property` gives the field of a plain struct, or the part of a tuple with names, as a value of an open type. With one, it writes the field and gives the value that the field then has.
     // `property_method` is NULL then. Else it is the entry of the own method, and `property_name` the second value for it.
     char *(*take_property)(char **table, int64_t list, char *value, char *name, char *new_value, const int64_t *types);
     char *property_method;

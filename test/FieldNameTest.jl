@@ -566,8 +566,6 @@ const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
             return tell(change_maybe!(nothing, 1.5))
         elseif text == "tuple"
             return tell(getfield(get_open((1, 2)), name))
-        elseif text == "named"
-            return tell(getfield(get_open((size = 1, b = 2)), name))
         elseif text == "defined"
             return tell(isdefined(get_open((1, 2)), name))
         elseif text == "names"
@@ -597,7 +595,6 @@ const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
     ends = ["read" => "the language does not have the field size of Vector{Int64}", "write" => "Label is no `mutable struct`, so `setfield!` can not change its fields",
             "number" => "Int64 is no `mutable struct`, so `setfield!` can not change its fields",
             "nothing" => "Nothing is no `mutable struct`, so `setfield!` can not change its fields", "tuple" => "a value of Tuple{Int64, Int64} has no field size",
-            "named" => "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part size",
             "defined" => "`isdefined` takes no tuple in the place of an open type; test it with `isa` first", "names" => "the language does not have all fields of Vector{Int64}",
             "exception" => "the field msg of ArgumentError can have another type in Julia, so `fieldtype` does not give it",
             "type" => "the field type of Kind has the type `Type`, which is no value in the language", "task" => task_text, "result" => task_text]

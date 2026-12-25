@@ -143,8 +143,8 @@ end
 
 # Whether a type can be a struct with a definition: one of the program, or one of the language such as `BoundsError`.
 function can_have_layout(names::TextTable, type::Int)
-    return type != NAME_ANY && !is_plain_or_address(names, type) && !is_vector_type(names, type) && !is_tuple_type(names, type) &&
-        !is_function_type(names, type) && !is_union_type(names, type)
+    return type != NAME_ANY && type != NAME_TUPLE && type != NAME_NAMED_TUPLE && !is_plain_or_address(names, type) && !is_vector_type(names, type) &&
+        !is_tuple_type(names, type) && !is_function_type(names, type) && !is_union_type(names, type)
 end
 
 # The names of `make_run_names` and those of the blocks `methods f(T)` among some slots, as the program shows them now, for a run process that prints
