@@ -694,7 +694,7 @@ The tests of the holders and of the instances also set variables of the server, 
 ## Limits of today
 
 - The tests need Julia, because the helpers compare each result with stock Julia, and because the Julia package builds the server for them.
-  Steps 4 and 5 of [the plan](../../plan/pending/the-system-needs-no-julia.md) change this.
+  Step 5 of [the plan](../../plan/pending/the-system-needs-no-julia.md) changes this.
 - A test file can not run inside the store as a program of the language yet.
 - A machine where `bwrap` can not make a container skips the container test of `BuildTest`, and a machine without `libSDL2-2.0.so.0` skips `WindowTest`.
 - A machine that can not count instructions checks no limit of instructions.
