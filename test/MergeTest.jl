@@ -71,6 +71,20 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a merge without a conflict refuses a decision" begin
+        with_branches() do store
+            edit!(store, "a", :f => 2)
+            for (source, target, reason) in (("a", "main", "a has all edits of main"), ("main", "a", "a has all edits of main"))
+                for resolutions in (Resolutions(make_function("f", 5), []), Resolutions("", ["f()"]))
+                    number = get_program_number(store, target)
+                    exception = try merge_branch!(store, source, target; resolutions) catch exception exception end
+                    @test exception isa Giulia.RequestException && startswith(exception.message, "$reason already, so there is no conflict to decide; ")
+                    @test get_program_number(store, target) == number
+                end
+            end
+        end
+    end
+
     @testset "an edit that a branch undoes is no edit" begin
         with_branches() do store
             edit!(store, "a", :f => 2)
