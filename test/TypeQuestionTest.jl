@@ -378,7 +378,7 @@ const NEEDS_PLACE = "`list_argument_types` needs the place of an argument as a n
 
 const WRONG_BODIES = [
     "return nameof(label)" => ["`nameof` needs a type, label gives Label"],
-    "return nameof(value)" => ["`nameof` needs a type, value gives Any; test it with `isa DataType` first"],
+    "return nameof(value)" => ["`nameof` needs a type, value gives Any; test it with `isa Type` first"],
     "return nameof(typeof(width))" => ["`nameof` takes no type of a function; write `nameof(f)` for the name of the function"],
     "return nameof(x -> x)" => ["`nameof` has no name for a closure; it takes a type or a function with a definition"],
     "return supertype(label)" => ["`supertype` needs a type, label gives Label"],
@@ -388,7 +388,7 @@ const WRONG_BODIES = [
     "return nameof(Type)" => ["the type Type as a value" * Compiler.NOT_CHECKED_YET],
     "return supertype(DataType)" => ["`supertype` takes no DataType, because the type above it in Julia is `Type`, which is no value in the language"],
     "return label <: Item" => ["`<:` needs a type, label gives Label"],
-    "return type <: value" => ["`<:` needs a type, value gives Any; test it with `isa DataType` first"],
+    "return type <: value" => ["`<:` needs a type, value gives Any; test it with `isa Type` first"],
     "return type <: 5" => ["`<:` needs a type, the value gives Int"],
     "try\nwidth(label)\ncatch\nreturn nameof(typeof(catch_backtrace()))\nend\nreturn :a" => ["`nameof` takes no type of a `catch_backtrace()`, because it is another one in Julia"],
     "return isabstracttype(5)" => ["`isabstracttype` needs a type, the value gives Int"],
@@ -571,9 +571,7 @@ const TYPE_LIST_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
         return 1
     end
     function use_list(text::String)
-        if text == "family"
-            return length(subtypes(Shape))
-        elseif text == "union"
+        if text == "union"
             return length(list_argument_types(measure, 1))
         elseif text == "open type"
             return length(list_argument_types(measure, 2))
@@ -602,10 +600,10 @@ const TYPE_LIST_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
     """
 
 @testset "a list of types ends the run when it needs what the language does not have" begin
-    describe_family(name) = "$name is no value in the language, so no array can hold it"
-    ends = ["family" => describe_family("Holder"), "union" => describe_family("Union{Label, Sheet}"), "open type" => describe_family("Box"),
+    describe_family(name) = "$name has the type `UnionAll`, so an array of the type `Vector{DataType}` can not hold it"
+    ends = ["union" => "Union{Label, Sheet} is no value in the language, so no array can hold it", "open type" => describe_family("Box"),
             "type parameter" => "a method has a type with a type parameter at this place, which is no value in the language",
-            "names" => "NamedTuple has the type `UnionAll`, so an array of the type `Vector{DataType}` can not hold it",
+            "names" => describe_family("NamedTuple"),
             "struct" => "$(NEEDS_ABSTRACT_TYPE)Label is no abstract type; test it with `isabstracttype` first",
             "language" => "$(NEEDS_ABSTRACT_TYPE)Signed is a type of the language, and Julia has other types below it",
             "any" => "$(NEEDS_ABSTRACT_TYPE)AbstractString is a type of the language, and Julia has other types below it",

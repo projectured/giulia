@@ -166,9 +166,10 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **The value is a `DataType` in the method, or a `UnionAll` for `NamedTuple`,** and a value of the type `Type` for `Type{<:Item}` and for a `Type{T}` whose `T` only the run knows. The `T` of `f(value::T) where {T}` is `DataType`
   for `f(Label)`, as in Julia.
 - **`f(::DataType)` wins against `f(::Type{T}) where {T}`,** as in Julia, because the second one also takes a `UnionAll`.
-- **A `T` that only the run knows can stand for `NamedTuple`.** Its first use in the method then ends the run, and no `catch` takes this end.
+- **A `T` that only the run knows can stand for `NamedTuple`.** Its first use in the method then ends the run, and no `catch` takes this end. When it stands for a type such as `Box`, the use of `T` as a value ends the run, as in `return T` or
+  `f(T)`, and `T <: Item` and `nameof(T)` have their answers.
 - **`Type{…}` stands only as the type of an argument,** and as a member of a union there, as in `f(theme::Union{Theme,Type{<:Theme}})`. The checker refuses it as the type of a field, of an element, of a variable, of a keyword and of a
-  result, behind `isa`, and in a method of a function of the language, such as `Base.show`.
+  result, behind `isa`, in the limit of a type parameter, behind the `=` of a `const`, and in a method of a function of the language, such as `Base.show`.
 
 ## The types
 
@@ -243,11 +244,12 @@ function test_foreign_write()
 end
 ```
 
-- **`NamedTuple` is the only `UnionAll`,** and each other type that is a value of the language is a `DataType`. So `NamedTuple isa DataType` is `false`, and a call `pick(NamedTuple)` selects no method for a `DataType`.
-  A place of the type `Type` holds both. In Julia, `Type` also has the unions, and `Vector` and `Box` without braces are a `UnionAll` too ([decision 229](../../design/architecture-decisions.md#229-namedtuple-as-a-value-has-the-type-unionall)).
+- **A type that stands for others is a `UnionAll`:** a struct or an abstract type with type parameters without its braces, such as `Box`, and `Vector` and `NamedTuple`. Each other type that is a value of the language is a
+  `DataType`. So `Box isa DataType` is `false`, and a call `pick(Box)` selects no method for a `DataType`. A place of the type `Type` holds both. In Julia, `Type` also has the unions
+  ([decision 229](../../design/architecture-decisions.md#229-namedtuple-as-a-value-has-the-type-unionall)).
 - **A value of the type `Type` is a value of an open type:** the write into the place makes a box. A field with the type `DataType` or `UnionAll` needs none.
 - **What a program can do with it:** `===`, `==`, `isa`, the print, a call that selects its method, and [the functions that find the fields](#the-functions-that-find-a-field-by-its-name).
-- **`Type` itself is no value,** and neither is `Vector` or `Box` without braces.
+- **`Type` itself is no value,** and neither is a type with a limit or with too few types in its braces, such as `Box{<:Item}`, or `Pair{Int}` for a `Pair{T,S}`.
 - **Nothing of a program stands below `Type`,** and no own method of `show` takes it.
 
 ## The statements
@@ -1464,7 +1466,7 @@ end
 
 ## The questions about a type
 
-These functions take a type as a value, or give one ([decision 216](../../design/architecture-decisions.md#216-a-question-about-a-type-has-the-answer-of-julia-and-the-run-process-has-the-names-and-the-lists)). A type as a value has the type `DataType`, or `UnionAll` for `NamedTuple`: it is the name of a type in the text, `typeof(value)`, or a variable.
+These functions take a type as a value, or give one ([decision 216](../../design/architecture-decisions.md#216-a-question-about-a-type-has-the-answer-of-julia-and-the-run-process-has-the-names-and-the-lists)). A type as a value has the type `DataType`, or `UnionAll` for a type that stands for others, such as `Box` and `NamedTuple`: it is the name of a type in the text, `typeof(value)`, or a variable.
 
 ```julia
 function describe(type::DataType)::String
@@ -1487,7 +1489,7 @@ end
 | `list_argument_types(f, place)` | a new `Vector{DataType}` with the types that the methods of `f` have at a place, each one once, in the order of their names |
 
 - **Each answer is the one of Julia,** for a type in the text and for a type that only the run knows. Only `list_argument_types` is no function of Julia. It gives the methods that the program wrote.
-- **A side of `<:` in the text can be a type that is no value,** as after `isa`: `type <: Union{Label,Sheet}` and `type <: Box`, where `Box` stands for each `Box{T}`.
+- **A side of `<:` in the text can be a type that is no value,** as after `isa`: `type <: Union{Label,Sheet}` and `type <: Box{<:Item}`.
 - **In a method with type parameters,** `T` can also be the type of a function, and `T <: Number` has its answer in each exact code. The branch for the other types is no code there. In the general code, the run gives the answer.
 - **`nameof(T)` gives the name of now.** After a new name of `Label`, a test that asked for this name runs again, and no function compiles.
 - **`list_argument_types` finds the parts of a program that extend it.** A program can name its file formats in the methods of one function:
@@ -1507,11 +1509,13 @@ end
 - **The function must be known to the compiler,** and the place is a number in the text.
 - **What the language does not have is an error of the edit.** When only the run knows the type, it ends the run, and no `catch` takes the end:
   - `supertype` of an array, of an address, of `DataType`, of `UnionAll` and of an `IOContext`, because the type above it in Julia is no value in the language;
+  - `supertype(Box)` when the type above has type parameters without types too, as in `struct Box{T} <: AbstractBox{T}`. In Julia, this type has the type parameters of `Box`, and it is `AbstractBox` itself only when their names are
+    the same;
   - `isbitstype` of the type of a closure that uses a variable of an open type. In Julia, this type names the type of the value in the variable. `isbits(value)` gives the answer;
   - `nameof` and `supertype` of the type of a `catch_backtrace()`, and `nameof` of the type of a function;
   - `subtypes` of a type of the language, such as `Real`, because Julia has other types below it;
-  - `subtypes(T)` and `list_argument_types(f, place)` with a type in the list that is no value of the language: a struct with type parameters without its braces, such as `Box`, a union, `Type`, or a type parameter of a method;
-  - `list_argument_types(f, place)` with `NamedTuple` in the list, because it is no `DataType`.
+  - `subtypes(T)` and `list_argument_types(f, place)` with a type in the list that is no value of the language: a union, `Type`, a type with a limit in its braces, or a type parameter of a method;
+  - `list_argument_types(f, place)` with a `UnionAll` in the list, such as `NamedTuple` or `Box`, because it is no `DataType`.
 
 ## The functions that find a field by its name
 
@@ -1539,6 +1543,7 @@ end
 
 - **`T` is each value of the type `DataType`, `UnionAll` or `Type`:** the name of a type, `typeof(value)`, a variable, or a field such as `write.cell_type`.
 - **What the compiler knows is an error before the run,** and no exception: `getfield(label, :depth)`, `fieldtype(Label, :depth)`, and `fieldnames(Item)` with the abstract type `Item`.
+- **A struct without its type parameters gives no fields yet.** `fieldnames(Box)`, `fieldcount(Box)`, `hasfield(Box, name)` and `fieldtype(Box, name)` are refused, and `fieldnames(Box{Int})` has its answer.
 - **A symbol in the text beside its struct is a use of the field.** `getfield(label, :size)` with `label::Label` is `label.size`, and `hasfield(Label, :size)` is `true` already when the function compiles. A new name of the field is
   the new name in such a symbol, and `uses` finds it. When the struct loses the field, each such use has an error, also in `hasfield` and `isdefined`.
 - **A symbol without a known struct,** as in `getfield(item, :size)` with `item::Item`, keeps its name, and finds the field as [`item.size`](#a-field-of-a-value-of-an-open-type) does. `hasfield(Label, :depth)` is `false` when `Label`
@@ -1854,7 +1859,7 @@ reach the method.
 | ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps` `` | another construct at the top level |
 | ``write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
-| ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Val`, of `Type{T}` at another place than [an argument](#a-type-that-selects-a-method), and of `Type`, `Vector`, or a type of the program with type parameters as a value. The definition is right, and the checker does not know it yet. |
+| ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Val`, of `Type{T}` at another place than [an argument](#a-type-that-selects-a-method), and of `Type` or a type with too few types in its braces as a value. The definition is right, and the checker does not know it yet. |
 | ``the selection of f(Tuple{#1,#1}) for a value of the type Any is not in the language yet: a later part of …``, and the same for an `invoke` | a value of an open type in a call that can reach a constructor of a struct with type parameters or a method of a type in braces, or a method that needs the types of the parts of a tuple for its type parameters |
 | ``a `new` that leaves a field of Row{T} without a value, in a code whose types only the run knows, is not in the language yet: a later part of …`` | `new{T}(1)` with fewer values than fields for a `struct` that can not change, in a method that a call with a value of an open type reaches |
 | ``write a method of a type in braces as `function Box{T}(value) where {T}` `` | other braces behind the name of a method, such as `function Box{}(value)` |

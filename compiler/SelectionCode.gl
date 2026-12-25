@@ -287,7 +287,7 @@ function write_value_key!(writer::LlvmWriter, type::Int, argument::String, key::
     checker = writer.checker
     program = checker.program
     names = program.names
-    stored_type = get_stored_type(names, type)
+    stored_type = get_stored_type(program, type)
     is_open = is_open_type(program, stored_type)
     if takes_types && is_type_of_types(stored_type)
         value = add_value!(writer, ["load i64, ptr ", argument])
@@ -545,7 +545,7 @@ end
 function write_direct_call!(writer::LlvmWriter, method::Int, result::Int)
     checker = writer.checker
     program = checker.program
-    types = list_stored_types(program.names, get_method_types(program, method))
+    types = list_stored_types(program, get_method_types(program, method))
     method_result = find_known_result_type(program, method)
     if !can_have_call(checker, types, method_result)
         add_line!(writer, ["unreachable"])
@@ -580,7 +580,7 @@ end
 # The caller of a method of direct code, for a method that is too large for a copy, or "" for a method that no value can call.
 function write_direct_caller(checker::FunctionChecker, method::Int)
     method_result = find_known_result_type(checker.program, method)
-    types = list_stored_types(checker.program.names, get_method_types(checker.program, method))
+    types = list_stored_types(checker.program, get_method_types(checker.program, method))
     if !can_have_call(checker, types, method_result)
         return ""
     end
@@ -611,7 +611,7 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
     is_boxed = has_slot_start(names, slot, BOXED_SLOT_START)
     types = Int[]
     if result != 0
-        types = list_stored_types(names, get_method_types(program, method))
+        types = list_stored_types(program, get_method_types(program, method))
     end
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
@@ -658,12 +658,13 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
     return write_slot_module(program, slot, checker, writer, entry_result, pointers, callers, is_traced)
 end
 
-# The result of a call that gives no bytes, as a pointer: a null address for a function without a value, and else a value without data.
+# The result of a call that gives no bytes, as a pointer: a null address for a function without a value, and else the value of its type. A tuple without bytes, such as
+# `()` or `(nothing,)`, has its count and the types of its parts there.
 function write_missing_box!(writer::LlvmWriter, result::Int)
     if result == NAME_NOTHING
         return "null"
     end
-    return write_empty_value!(writer, result)
+    return write_box!(writer, "zeroinitializer", result)
 end
 
 # The code of `called f(Any)` or of `called Closure {1, f(Int)}(Any)`. A closure and the only method for this count of arguments get a test of the types of
@@ -1213,7 +1214,7 @@ function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeM
         push!(words, make_number_text(TYPE_FORM_LIMIT))
         add_form!(checker, words, match, get_unknown_limit(names, type), is_made)
         return
-    elseif !names_parameter(match, type) && !has_type_of_type(names, [type])
+    elseif !names_parameter(match, type) && !has_type_of_type_member(names, type)
         push!(words, make_number_text(TYPE_FORM_KNOWN))
         push!(words, add_type_word!(checker, type))
         return

@@ -227,7 +227,7 @@ end
 # The same for the type of an argument of the function `name`. `Type{Label}` is such a type, and it can be a member of a union there. The functions of the language have
 # methods of Julia with such types, so a method of them has none yet.
 function describe_unchecked_argument(names::TextTable, name::Int, type::Int)
-    if !has_program_methods(name) || !has_type_of_type(names, [type])
+    if !has_type_of_type_member(names, type) || !has_program_methods(name)
         return describe_unchecked_type(names, type)
     end
     for member in get_member_types(names, type)

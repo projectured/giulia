@@ -30,18 +30,27 @@ end
 
 # Whether the struct of a value of the type `type` has an own method for a use that reads or writes a property. `name` is `getproperty` or `setproperty!`.
 function has_own_property(checker::FunctionChecker, name::Int, type::Int)
+    # The checker keeps the layouts that it read, and most uses are of a type among them.
+    for index in 1:length(checker.layout_names)
+        if checker.layout_names[index] == type
+            return uses_own_method(checker, name, checker.layouts[index])
+        end
+    end
     program = checker.program
     names = program.names
     struct_type = find_field_struct(program, type)
     if struct_type == 0 || !is_own_type(names, struct_type) || is_function_type(names, struct_type) || !has_layout(program, struct_type)
         return false
     end
-    layout = get_layout!(checker, struct_type)
+    return uses_own_method(checker, name, get_layout!(checker, struct_type))
+end
+
+# Whether the layout of a struct says that it has an own method for a use. The methods of the language, such as `show` of a struct, read the fields themselves.
+function uses_own_method(checker::FunctionChecker, name::Int, layout::Layout)
     if name == NAME_GETPROPERTY && !layout.has_getproperty || name == NAME_SETPROPERTY && !layout.has_setproperty
         return false
     end
-    # The methods of the language, such as `show` of a struct, read the fields themselves.
-    return !has_slot_start(names, checker.slot, LANGUAGE_SLOT_START)
+    return !has_slot_start(checker.program.names, checker.slot, LANGUAGE_SLOT_START)
 end
 
 # Whether an own `setproperty!` takes a new value of a type. When none does, the language writes the field, as Julia does.

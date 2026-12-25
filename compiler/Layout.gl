@@ -487,7 +487,19 @@ function has_layout(program::Program, name::Int)
         return false
     end
     text = ask(program, ASK_LAYOUT, name)
-    return text != "" && !read_layout_start!(TextReader(text, 1), program).is_abstract
+    return text != "" && !is_abstract_layout(text)
+end
+
+# Whether the text of a layout is that of an abstract type. The checker asks this for each type, so it goes over the parts that stand before this one in `read_layout_part!`
+# and makes no value of them.
+function is_abstract_layout(text::String)
+    reader = TextReader(text, 1)
+    # Each error has two parts. Then come the obstacle, whether a value can change, the type for LLVM, and whether a value has a byte.
+    count = 2 * read_number_field!(reader) + 4
+    for index in 1:count
+        skip_field!(reader)
+    end
+    return read_number_field!(reader) == 1
 end
 
 # Whether `ask_layout` has an answer for the name of a type. It has none for a name that is no type of the program, and for the type `Vector` of the
@@ -533,17 +545,6 @@ end
 
 # Read a layout from the place of a reader on.
 function read_layout_part!(reader::TextReader, program::Program)
-    layout = read_layout_start!(reader, program)
-    count = read_number_field!(reader)
-    for index in 1:count
-        push!(layout.field_names, read_name_field!(reader, program))
-        push!(layout.field_types, read_name_field!(reader, program))
-    end
-    return layout
-end
-
-# Read the parts of a layout before its fields.
-function read_layout_start!(reader::TextReader, program::Program)
     layout = make_layout(false)
     read_errors!(reader, layout.error_nodes, layout.error_messages)
     layout.obstacle = read_name_field!(reader, program)
@@ -555,6 +556,11 @@ function read_layout_start!(reader::TextReader, program::Program)
     layout.has_getproperty = read_number_field!(reader) == 1
     layout.has_setproperty = read_number_field!(reader) == 1
     layout.filled_count = read_number_field!(reader)
+    count = read_number_field!(reader)
+    for index in 1:count
+        push!(layout.field_names, read_name_field!(reader, program))
+        push!(layout.field_types, read_name_field!(reader, program))
+    end
     return layout
 end
 

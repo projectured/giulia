@@ -405,7 +405,7 @@ function find_struct_call_type!(checker::FunctionChecker, node::Node)
     call = make_node(NODE_CALL, NAME_DECLARE, node.children)
     call.number = node.number
     slot = get_slot!(names, NAME_DECLARE, types)
-    is_open = has_open_type(program, types) || is_selected_by_type(program, slot)
+    is_open = has_open_type(program, types) || is_selected_by_type(program, slot, types)
     has_method = false
     if names_unknown_type(names, types[1])
         # Each exact code selects its method.

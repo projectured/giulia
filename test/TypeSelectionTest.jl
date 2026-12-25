@@ -334,3 +334,11 @@ end
     @test differences == []
     @test counts["a call"] - counts["no winner"] > 300
 end
+
+@testset "`Type{…}` is refused in the limit of a type parameter and behind the `=` of a `const`" begin
+    message = "the type Type{Label}" * Compiler.NOT_CHECKED_YET
+    # A selection reads the signature of a method only when its slot names `Type`, so no other name of such a type can hide in a slot.
+    for text in ("const LabelType = Type{Label}\nfunction take(::LabelType)\n    return 1\nend\n", "function take(value::S) where {S<:Type{Label}}\n    return 1\nend\n")
+        @test message in last.(find_errors(ask_about("struct Label\n    size::Int\nend\n" * text)))
+    end
+end

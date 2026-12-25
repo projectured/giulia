@@ -168,6 +168,46 @@ const COMPUTED_FUNCTIONS = ["show_pair", "show_nested", "show_document", "show_h
     @test find_call_differences(COMPUTED_TYPES, calls) == []
 end
 
+"A struct with `count` fields, whose constructor puts each value into a cell, as a document of an editor does, and two calls of it."
+function make_wide_program(count)
+    names = ["field$index" for index in 1:count]
+    definitions = """
+        abstract type AbstractCell end
+        mutable struct Cell{T} <: AbstractCell
+            value::T
+        end
+        struct Wide{$(join(("T$index<:AbstractCell" for index in 1:count), ","))}
+            $(join(("$name::T$index" for (index, name) in enumerate(names)), "\n"))
+            function Wide($(join((isodd(index) ? name : "$name::Any" for (index, name) in enumerate(names)), ", ")))
+                $(join(("cell_of_$name = wrap($name)" for name in names), "\n"))
+                return new{$(join(("typeof(cell_of_$name)" for name in names), ", "))}($(join(("cell_of_$name" for name in names), ", ")))
+            end
+        end
+        function wrap(value::AbstractCell)
+            return value
+        end
+        function wrap(value)
+            return Cell(value)
+        end
+        function hide(value::Any)::Any
+            return value
+        end
+        function show_wide(wide)
+            return string(typeof(wide), wide.field1.value, wide.field$count.value)
+        end
+        """
+    values = [("\"a$index\"", "$index", "Cell{Any}($index)")[mod1(index, 3)] for index in 1:count]
+    return definitions, ["show_wide(Wide($(join(values, ", "))))", "show_wide(Wide($(join(("hide($value)" for value in values), ", "))))"]
+end
+
+# The largest document of the editor has 33 fields.
+@testset "`new` computes the types of a struct with many fields" begin
+    definitions, calls = make_wide_program(40)
+    @test find_call_differences(definitions, calls) == []
+    text, runs = make_call_program(definitions, calls)
+    @test all(result -> startswith(result.text, "Wide{Cell{String}, Cell{Int64}, Cell{Any}, Cell{String}, "), run_calls(compile_program(text), runs))
+end
+
 @testset "a wrong type in the braces of `new` is an error" begin
     form = "write each type in the braces of `new` as a type or as `typeof` of a variable, as in `new{T, typeof(value)}(value)`"
     limited_box = "struct Box{T<:Item}\n value::T\n function Box(value)\n return new{typeof(value)}(value)\n end\nend"
