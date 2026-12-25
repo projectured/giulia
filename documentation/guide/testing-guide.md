@@ -247,6 +247,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `SmallMergeUse.jl` | what the answer of a small merge says, as a test expects it |
 | `EditCost.jl` | a program whose calls select their method, edits of it, and the names of the functions that each edit checks and compiles and of the tests that it runs, read from the store of the server in the language |
 | `CommandCount.jl` | the instructions, the processor time and the largest memory of a command, and the cost of a round of a program of the measure |
+| `CollectUse.jl` | a `collect`, or another action, between the reads of a request and its write |
 | `InstanceUse.jl` | the answers of the server in the language as values of JSON |
 | `CloneUse.jl` | a clone of this commit as a person makes it, with a seed, and the start of its server in rounds |
 | `JuliaComparison.jl`, `JuliaReader.jl`, `StockJulia.jl` | the same program in stock Julia; the same text with the parser of Julia; the functions of the language that stock Julia does not have |
