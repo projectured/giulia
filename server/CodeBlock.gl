@@ -5,6 +5,26 @@
 # The code file of a store has more for each function: before the block a number of 8 bytes, which is the size of the block, and behind it the table of its
 # calls, which `CallTable.gl` describes.
 
+# The end of each text for LLVM, which the text of the compiler does not have: it is the same for all functions, so only LLVM reads it. The number of a block
+# in a store comes from the text of the compiler and from the bytes of this file, so another end gives other blocks.
+#
+# Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches
+# each page of it, so that a full stack always reaches the pages without access at its end. The frame of a function has the alignment that each call
+# gives, also when LLVM keeps a register of 32 or 64 bytes in it. With another one, the function has a frame pointer, and `CallTable.gl` can
+# not count its frame.
+# The nodes after the attributes are the kinds of the memory: `!1` to `!4` name them, and `!5` to `!8` are what a read or a write gets.
+const LLVM_TEXT_END = "attributes #0 = { nounwind \"no-builtins\" \"no-realign-stack\" \"probe-stack\"=\"inline-asm\" }
+!0 = !{!\"memory\"}
+!1 = !{!\"header\", !0}
+!2 = !{!\"element\", !0}
+!3 = !{!\"field\", !0}
+!4 = !{!\"mark\", !0}
+!5 = !{!1, !1, i64 0}
+!6 = !{!2, !2, i64 0}
+!7 = !{!3, !3, i64 0}
+!8 = !{!4, !4, i64 0}
+"
+
 # A section of an object file in the 64-bit ELF format. `first` is the offset of its first byte in the file, and `place` is its offset in the block, or -1.
 mutable struct ObjectSection
     name::String

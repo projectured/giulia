@@ -183,26 +183,10 @@
 # which is the number of a slot, in the low 4 bytes. The highest bit of the high 4 bytes says that C saw the address of the value, and the
 # other 31 bits hold the number of `objectid`, or 0.
 
-# Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches
-# each page of it, so that a full stack always reaches the pages without access at its end. The frame of a function has the alignment that each call
-# gives, also when LLVM keeps a register of 32 or 64 bytes in it. With another one, the function has a frame pointer, and `server/CallTable.gl` can
-# not count its frame.
-# The nodes after the attributes are the kinds of the memory: `!1` to `!4` name them, and `!5` to `!8` are what a read or a write gets.
-const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"no-realign-stack\" \"probe-stack\"=\"inline-asm\" }
-!0 = !{!\"memory\"}
-!1 = !{!\"header\", !0}
-!2 = !{!\"element\", !0}
-!3 = !{!\"field\", !0}
-!4 = !{!\"mark\", !0}
-!5 = !{!1, !1, i64 0}
-!6 = !{!2, !2, i64 0}
-!7 = !{!3, !3, i64 0}
-!8 = !{!4, !4, i64 0}
-"
-
 # The kind of the memory that a read or a write touches, as the end of its line. Memory of one kind never lies in memory of another kind, so LLVM keeps the
 # length of an array in a register while a loop writes elements. A read or a write without a kind can touch each kind. So a place without a kind costs only speed,
 # and a wrong kind gives wrong results. A piece of memory changes its kind only behind a search for free memory, which is a call that LLVM does not know.
+# `LLVM_TEXT_END` of `server/CodeBlock.gl` has the nodes with these numbers.
 const HEADER_KIND = ", !tbaa !5"            # the three numbers of an array
 const ELEMENT_KIND = ", !tbaa !6"           # an element of an array
 const FIELD_KIND = ", !tbaa !7"             # a field of an object

@@ -309,7 +309,6 @@ function add_helpers!(writer::ModuleWriter)
             append_text!(writer.bytes, write_helper(helper))
         end
     end
-    append_text!(writer.bytes, LLVM_ATTRIBUTES)
 end
 
 function write_code(program::Program, slots::Vector{Int}, text::String)

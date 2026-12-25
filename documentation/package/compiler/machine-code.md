@@ -631,7 +631,8 @@ end
   compiler forgets costs speed, and a wrong kind gives wrong results.
 - **A piece of memory changes its kind only behind a call that LLVM does not know.** A function takes new memory with its own code, but only a search gives memory back, and the run process does the search. A way to give memory
   back in the code of a function needs an instruction that LLVM sees as a write of all of the memory.
-- **`LLVM_ATTRIBUTES`** in `compiler/LlvmHelper.gl` has the names of the kinds, and the constants `HEADER_KIND`, `ELEMENT_KIND`, `FIELD_KIND` and `MARK_KIND` are the ends of the lines
+- **`LLVM_TEXT_END`** in `server/CodeBlock.gl` has the names of the kinds and the attributes of the functions. It is the end of each text for LLVM. The server adds it when it gives a text to LLVM, so no answer
+  and no store has it. The constants `HEADER_KIND`, `ELEMENT_KIND`, `FIELD_KIND` and `MARK_KIND` in `compiler/LlvmHelper.gl` are the ends of the lines
   ([decision 207](../../design/architecture-decisions.md#207-a-read-and-a-write-say-their-kind-of-memory)).
 
 ## Fields without a value

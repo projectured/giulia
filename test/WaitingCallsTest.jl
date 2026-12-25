@@ -69,8 +69,9 @@ const CHAIN_PROGRAM = """
 
 @testset "a value with a large alignment gives no frame pointer" begin
     # LLVM keeps a wide register in the frame over a call, and its place has the alignment of the register. The memory of 64 bytes stands for it.
-    make_text(attributes) = """
-        define void @f(ptr %table) #0 {
+    # `LLVM_TEXT_END` gives the attributes with the number 0.
+    make_text(number, attributes) = """
+        define void @f(ptr %table) #$number {
           %place = alloca <8 x i64>, align 64
           store volatile <8 x i64> zeroinitializer, ptr %place, align 8
           %call = load ptr, ptr %table
@@ -78,9 +79,10 @@ const CHAIN_PROGRAM = """
           ret void
         }
         $attributes"""
-    knows_frame(attributes) = all(((place, words),) -> words > 0, read_call_table(make_stored_block(make_text(attributes))).frames)
-    @test knows_frame(Compiler.LLVM_ATTRIBUTES)
-    @test !knows_frame(replace(Compiler.LLVM_ATTRIBUTES, "\"no-realign-stack\" " => ""))
+    knows_frame(number, attributes) = all(((place, words),) -> words > 0, read_call_table(make_stored_block(make_text(number, attributes))).frames)
+    @test knows_frame(0, "")
+    line = first(split(CompilerInJulia.LLVM_TEXT_END, '\n'))
+    @test !knows_frame(1, replace(line, "#0" => "#1", "\"no-realign-stack\" " => "") * "\n")
 end
 
 @testset "the table of a block names the expression of each call" begin

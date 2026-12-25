@@ -3014,7 +3014,6 @@ function compute_caller(program::Program, signature::Int)
         append_text!(bytes, combine_texts(["  store ", result, " %x, ptr %result\n"]))
     end
     append_text!(bytes, "  ret void\n}\n")
-    append_text!(bytes, LLVM_ATTRIBUTES)
     return make_text(bytes)
 end
 

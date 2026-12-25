@@ -3,7 +3,7 @@
 
 load_helpers("LanguageRun", "LanguageText")
 
-const KIND_NODES = Dict(match[1] => match[2] for match in eachmatch(r"^!(\d) = !\{(.*)\}$"m, Compiler.LLVM_ATTRIBUTES))
+const KIND_NODES = Dict(match[1] => match[2] for match in eachmatch(r"^!(\d) = !\{(.*)\}$"m, CompilerInJulia.LLVM_TEXT_END))
 "The name of a kind, from the number at a read or a write."
 read_kind_name(number) = match(r"^!\"(\w+)\"", KIND_NODES[match(r"^!(\d), !\1, i64 0$", KIND_NODES[number])[1]])[1]
 
