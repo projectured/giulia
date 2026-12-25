@@ -1070,6 +1070,11 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - **The second list is the block `methods getproperty(Any, Symbol)`,** one for the program.
   - **One search in the run process looks into all three lists and keeps one row,** also for a plain field. So a plain field needs no second search, which measure 3 does not allow.
   - **A struct with type parameters comes to the second list,** also for its fields. Only 2 of the 613 documents have type parameters.
+  - **The two lists have a slot start of their own, `properties`,** because their entries always give the result in a box. The blocks `properties getproperty(Item, Symbol) where {.size}` and `properties getproperty(Item, Symbol)` have the type of the
+    object, so a test and an executable load only the methods that a value of this type can reach.
+  - **The result of such a use has the type `Any`,** and not the join of the types of its codes. The second list gives `Any` for nearly each program, Julia gives `Any` too, and a method that uses a property of another object could not have its type else.
+  - **The new entry `take_property` of the run process** gives the value of a plain field in a box, or no address. Then the code reads the entry of the method, and the symbol for a method of the second list, from the record of the machine, as it reads the selected types.
+  - **A write looks into the first list only when one method takes each new value of its type,** as for a known struct. When no method takes the value, the entry writes the field, as Julia does. This also ends the limit of part 2c for a known struct.
   - **The record of a test keeps the row `found size(JsonObject)`.** The answer of `ASK_FIELD` for an exact type, which is its key, also names the own methods that the type selects.
 - [ ] **Part 4: the lists.** `rename`, `set`, `merge` and `uses` with a name that a struct hands on, and own methods of `hasproperty` and `propertynames`.
 - [ ] **Part 5: the proof and the cost.** Random programs with own methods of the four forms, against stock Julia. Random edits that add, change and delete them, against an empty store. Faults put in on purpose must be found. Then
