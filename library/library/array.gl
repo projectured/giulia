@@ -32,7 +32,7 @@ function empty!₆₈₇₁(items::Vector{T}) where {T}
 end
 
 # Add the items of another collection at the end. The other array can be the same one, so its count comes before the first change.
-function append!₇₀₈₂(items::Vector{T}, others::A)::Vector{T} where {T, A<:AbstractVector}
+function append!₇₁₇₄(items::Vector{T}, others::A)::Vector{T} where {T, A<:AbstractVector}
     for place in 1:length(others)
         push!(items, others[place])
     end
@@ -40,7 +40,7 @@ function append!₇₀₈₂(items::Vector{T}, others::A)::Vector{T} where {T, A
 end
 
 # An item of another type than `T` throws before the array changes, as in Julia.
-function append!₇₀₈₂(items::Vector{T}, others::Tuple)::Vector{T} where {T}
+function append!₇₁₇₄(items::Vector{T}, others::Tuple)::Vector{T} where {T}
     converted = T[]
     for other in others
         push!(converted, other)
@@ -48,22 +48,22 @@ function append!₇₀₈₂(items::Vector{T}, others::Tuple)::Vector{T} where {
     return append!(items, converted)
 end
 
-function first₇₀₈₃(items::A)::T where {T, A<:AbstractVector{T}}
+function first₇₁₇₅(items::A)::T where {T, A<:AbstractVector{T}}
     return items[1]
 end
 
-function first₇₀₈₃(items::I) where {I<:Tuple}
+function first₇₁₇₅(items::I) where {I<:Tuple}
     if length(items) == 0
         throw(ArgumentError("tuple must be non-empty"))
     end
     return items[1]
 end
 
-function last₇₀₈₄(items::A)::T where {T, A<:AbstractVector{T}}
+function last₇₁₇₆(items::A)::T where {T, A<:AbstractVector{T}}
     return items[length(items)]
 end
 
-function last₇₀₈₄(items::I) where {I<:Tuple}
+function last₇₁₇₆(items::I) where {I<:Tuple}
     if length(items) == 0
         throw(BoundsError(items, 0))
     end
@@ -71,7 +71,7 @@ function last₇₀₈₄(items::I) where {I<:Tuple}
 end
 
 # A new array with the items from the last one to the first one.
-function reverse₇₀₈₅(items::A)::Vector{T} where {T, A<:AbstractVector{T}}
+function reverse₇₁₇₇(items::A)::Vector{T} where {T, A<:AbstractVector{T}}
     count = length(items)
     result = Vector{T}(undef, count)
     for place in 1:count
@@ -80,7 +80,7 @@ function reverse₇₀₈₅(items::A)::Vector{T} where {T, A<:AbstractVector{T}
     return result
 end
 
-function reverse₇₀₈₅(items::Tuple)::Tuple
+function reverse₇₁₇₇(items::Tuple)::Tuple
     result = Any[]
     count = length(items)
     for place in 1:count
@@ -90,7 +90,7 @@ function reverse₇₀₈₅(items::Tuple)::Tuple
 end
 
 # Put an item before the first one. Each other item moves by one place.
-function pushfirst!₇₀₈₆(items::Vector{T}, item::S)::Vector{T} where {T, S}
+function pushfirst!₇₁₇₈(items::Vector{T}, item::S)::Vector{T} where {T, S}
     push!(items, item)
     place = length(items)
     first = items[place]
@@ -103,7 +103,7 @@ function pushfirst!₇₀₈₆(items::Vector{T}, item::S)::Vector{T} where {T, 
 end
 
 # Whether the array has a value at a place. A new array of the size `count` starts with places without one.
-function isassigned₇₀₈₇(items::Vector{T}, place::Int)::Bool where {T}
+function isassigned₇₁₇₉(items::Vector{T}, place::Int)::Bool where {T}
     if place < 1 || place > length(items)
         return false
     end

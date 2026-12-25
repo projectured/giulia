@@ -61,7 +61,7 @@ end
     @test find_first_errors(make_loop("items")) == ["`eachindex` needs a value of an exact type, items gives Any; test it with `isa` first"]
     @test find_first_errors(make_loop("items::String")) == ["`eachindex` needs an array, items gives String"]
     @test find_first_errors(make_loop("items::Tuple{Int,Int}")) == ["`eachindex` needs an array, items gives Tuple{Int,Int}"]
-    @test find_first_errors(make_loop("items::Vector{Int}", "(index, other)")) == ["only a tuple or an array gives its parts, each pass of the loop gives Int"]
+    @test find_first_errors(make_loop("items::Vector{Int}", "(index, other)")) == ["only a tuple, a pair or an array gives its parts, each pass of the loop gives Int"]
     @test find_first_errors(make_loop("items::Vector{Int}")) == []
     # `eachindex` is no value either.
     @test only(find_first_errors("function f(items::Vector{Vector{Int}})\n return map(eachindex, items)\nend")) |> startswith("`eachindex(items)` with one array stands only behind")

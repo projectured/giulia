@@ -98,9 +98,9 @@ function read_definitions(text::String, names::TextTable, is_stored::Bool)
             continue_after_fault!(parser, place)
             has_fault = true
         else
-            # A struct can have the name of a type of Julia, and then its methods have it too. The program keeps each of them as a definition of its own.
-            if !is_stored && (node.kind == NODE_FUNCTION || node.kind == NODE_FUNCTION_NAME)
-                check_function_name!(reading, node)
+            # The line of a function. A method can belong to a struct with the name of a type of Julia, which only the program knows.
+            if !is_stored && node.kind == NODE_FUNCTION_NAME && is_julia_name(get_text(names, node.name))
+                add_error!(reading, node.line, describe_julia_name(get_text(names, node.name)))
             end
             check_definition!(reading, node)
             push!(reading.definitions, Definition(0, node, start.line, start.first, parser.tokens[parser.place - 1].last, Note[]))
@@ -526,7 +526,7 @@ end
 # A method of a function of the language accepts only structs and abstract types of the program, or functions, at one place or more. So no edit changes what a
 # call means whose values are all of types of the language, such as `1 + 2` or `values[1]`. Each function that is a value comes from a program, and the language has an operation
 # for none. An `AbstractVector{T}` counts too for the functions of `keeps_method_of_arrays`. A comparison with one value, such as `==(x)`, has no meaning in the
-# language, and `f ∘ g`, `x |> f`, `item in items`, `lastindex(items)` and `write(path, text)` have none either, so a method of them can accept each type.
+# language, and `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)` and `write(path, text)` have none either, so a method of them can accept each type.
 function check_language_method!(reading::Reading, node::Node)
     if node.name == NAME_DECLARE
         check_value_method!(reading, node)
@@ -683,9 +683,9 @@ function is_operator_count(name::Int, count::Int)
 end
 
 # Whether the language gives the call of an operator with `count` values no meaning, so that only a method of the program can take it: `==(x)`, `isequal(x)`,
-# `f ∘ g`, `x |> f`, `item in items` and `lastindex(items)`. An `end` in an index of an array, of a text or of a tuple needs no such call.
+# `f ∘ g`, `x |> f`, `item in items`, `a => b` and `lastindex(items)`. An `end` in an index of an array, of a text or of a tuple needs no such call.
 function needs_program_method(name::Int, count::Int)
-    return name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_LASTINDEX || count == 1 && compares_with_one(name)
+    return name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR || name == NAME_LASTINDEX || count == 1 && compares_with_one(name)
 end
 
 # Whether a method is one of `write` whose first argument is a `String`, the path of a file. The language writes only into an `IO`, so such a call has no meaning
@@ -1123,14 +1123,6 @@ function check_address_target!(reading::Reading, node::Node)
        holds_tuples(names, type)
         add_code_error!(reading, node, ADDRESSES_ARE)
         node.name = NAME_NOTHING_TYPE
-    end
-end
-
-function check_function_name!(reading::Reading, node::Node)
-    name = get_text(reading.names, node.name)
-    # Only a type of the program can have braces behind its name, so the checker says when the program has no such type.
-    if is_julia_name(name) && !has_name_braces(node) && !(node.kind == NODE_FUNCTION && takes_methods(node.name))
-        add_error!(reading, node.line, combine_texts(["a function can not have the name ", name, ", because Julia uses it"]))
     end
 end
 
@@ -2016,9 +2008,9 @@ function check_disable_sigint!(reader::PathReader, node::Node, assigned::Vector{
     end
 end
 
-# Whether a node is `a => b`.
+# Whether a node is a pair of a `with` or of an `IOContext`, which is a part of the call and no value.
 function is_pair(node::Node)
-    return node.kind == NODE_CALL && node.name == NAME_PAIR
+    return node.kind == NODE_PAIR
 end
 
 # `hasmethod(f, Tuple{T...})`: the name of a function or of a struct, and types or `typeof(x)` of a variable. The node keeps its two
@@ -2131,7 +2123,7 @@ function is_operator(name::Int)
            name == NAME_QUOTIENT_SIGN || name == NAME_REST_SIGN ||
            name >= NAME_LESS && name <= NAME_NOT_IDENTICAL ||
            name == NAME_ISA || name == NAME_SUBTYPE || name == NAME_AND || name == NAME_OR || name == NAME_AMPERSAND || name == NAME_BAR ||
-           name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT || name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN
+           name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT || name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR
 end
 
 const EACHINDEX_FORM = "`eachindex(items)` with one array stands only behind the `in` of a `for`, because a range is no value yet; the places of an array go from 1 to `length(items)`"

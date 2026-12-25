@@ -1,11 +1,11 @@
 # Functions for each list: an array, and a value of a type below `AbstractVector` that has the methods `size` and `getindex`. The names and the results are those of Julia.
 
-function size₇₁₀₀(items::Vector{T})::Tuple{Int} where {T}
+function size₇₁₇₂(items::Vector{T})::Tuple{Int} where {T}
     return (length(items),)
 end
 
 # A list has one dimension. Each dimension after it has the size 1.
-function size₇₁₀₀(items::A, dimension::Int)::Int where {A<:AbstractVector}
+function size₇₁₇₂(items::A, dimension::Int)::Int where {A<:AbstractVector}
     if dimension > 1
         return 1
     end
@@ -16,11 +16,11 @@ function Base.length(items::A)::Int where {A<:AbstractVector}
     return size(items)[1]
 end
 
-function firstindex₇₁₀₁(items::A)::Int where {A<:AbstractVector}
+function firstindex₇₁₇₃(items::A)::Int where {A<:AbstractVector}
     return 1
 end
 
-function firstindex₇₁₀₁(text::String)::Int
+function firstindex₇₁₇₃(text::String)::Int
     return 1
 end
 
@@ -61,7 +61,7 @@ function Base.iterate(items::A, state::S) where {A<:AbstractVector, S<:Tuple}
 end
 
 # A new array with the items of a list, in the order of a loop over the list.
-function collect₇₁₀₃(items::A)::Vector{T} where {T, A<:AbstractVector{T}}
+function collect₇₁₂₅(items::A)::Vector{T} where {T, A<:AbstractVector{T}}
     result = Vector{T}(undef, length(items))
     place = 0
     for item in items
@@ -71,7 +71,7 @@ function collect₇₁₀₃(items::A)::Vector{T} where {T, A<:AbstractVector{T}
     return result
 end
 
-function collect₇₁₀₃(text::String)::Vector{Char}
+function collect₇₁₂₅(text::String)::Vector{Char}
     result = Char[]
     for character in text
         push!(result, character)

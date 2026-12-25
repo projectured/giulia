@@ -1281,11 +1281,25 @@ function has_one_value(program::Program, type::Int)::Bool
     return true
 end
 
-# Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
+# Whether a type is a `Dict{K,V}` or an `IdDict{K,V}` of the library, by its name, as `is_pair_type` finds a pair.
+function is_dictionary_type(program::Program, type::Int)
+    names = program.names
+    if !has_braces(names, type) || length(get_type_arguments(names, type)) != 2 || ask_tree(program, get_type_family(names, type)).kind != NODE_MUTABLE_STRUCT
+        return false
+    end
+    name = ask_shown_name(program, get_type_family(names, type))
+    return name == "Dict" || name == "IdDict"
+end
+
+# Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says. A pair and a dictionary
+# show both their types when each of them is such a type.
 function is_implicit_type(program::Program, type::Int)::Bool
     names = program.names
     if is_vector_type(names, type)
         return is_implicit_type(program, get_element_type(names, type))
+    elseif is_pair_type(program, type) || is_dictionary_type(program, type)
+        parts = get_type_arguments(names, type)
+        return is_implicit_type(program, parts[1]) && is_implicit_type(program, parts[2])
     elseif is_tuple_type(names, type)
         for part_type in get_part_types(names, type)
             if !is_implicit_type(program, part_type)

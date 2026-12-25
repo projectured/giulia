@@ -664,6 +664,8 @@ function check_function_once!(checker::FunctionChecker)
         constant = ask_tree(program, tree.name)
         if constant.kind == NODE_CONSTANT
             add_check_error!(checker, tree, combine_texts([name, " is also the name of a constant"]))
+        elseif constant.kind == NODE_NONE && !has_name_braces(tree) && !takes_methods(tree.name) && is_julia_name(name)
+            add_check_error!(checker, tree, describe_julia_name(name))
         end
     end
     if checker.has_unknown_types
@@ -2947,7 +2949,7 @@ end
 
 # Find the method for a call of the function `name` of the language with values of the types `types`: one of the program, or one that the language has as a
 # tree. The node then calls it, and the result is the type of the call. When only the types of the language are in the call, no method of the
-# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f` and `item in items` are always calls of a method of the program.
+# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f`, `item in items` and `a => b` are always calls of a method of the program.
 function find_method_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
@@ -3310,6 +3312,8 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
         other = "; `item in items` needs a method of the program, such as `function Base.in(item, items::Vector{T}) where {T}`, which the library has"
     elseif node.name == NAME_LASTINDEX
         other = "; `lastindex(items)` needs a method of the program, such as `function Base.lastindex(items::Vector{T}) where {T}`, which the library has"
+    elseif node.name == NAME_PAIR
+        other = "; `a => b` needs a method of the program, such as `function Base.:(=>)(first::A, second::B) where {A, B}`, which the library has"
     end
     add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, node.name, types)), other]))
 end

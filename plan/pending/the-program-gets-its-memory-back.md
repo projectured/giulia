@@ -620,7 +620,7 @@ shows. Without a setting, a search starts as section 5 says.
 
     - A move copies the 8 bytes before a value, so the number stays. The machine keeps the counter, so each run of a traced run counts from 1, and
       the two runs give the same numbers. After 2^31 - 1 numbers the counter starts again at 1.
-    - The hash of a text is the hash of the text table of the compiler. The mix is the last step of SplitMix64.
+    - The hash of a text is the hash of the text table of the compiler, and since part 4.2 of step 4 one that mixes 16 bytes in a step. The mix is the last step of SplitMix64.
     - *Done when* a function of [LanguageProgram.gl](../../test/LanguageProgram.gl) gives the same answers as stock Julia to these questions: does
       a value keep its number while the searches move it, do two arrays with the same elements differ, do two texts with the same bytes agree, do
       `1` and `UInt64(1)` differ, do two structs that can not change with the same fields agree; and all test files pass with the three settings.
@@ -1352,8 +1352,88 @@ The times come from six runs at a load average of 10 to 16, and those of the ind
 **Limits:**
 
 - **A method that uses a set of objects can not declare `same_result`,** because `objectid` of an object can give another number each time. The result of the set does not depend on the number, but the compiler does not know this.
-- **A remove needs one more thing from the language.** An array has no way to empty one element. A removed key, and a removed value of a `Dict`, would stay alive until the index closes its gaps. This is a question for part 4.2.
+- **A remove needs one more thing from the language.** An array has no way to empty one element. A removed key, and a removed value of a `Dict`, stays alive until the index closes its gaps. Part 4.2 keeps this limit.
 - **The probe has no two keys with the same hash.** The numbers of objects count up from 1, so their hashes differ. The test of part 4.1 looks for such keys: among 200,000 whole numbers, it can expect about 9 pairs.
+
+### The size of a program that makes no dictionary
+
+**The answer: [the smaller executables](an-executable-has-only-the-methods-that-its-values-can-reach.md) solve this question.** Their builder leaves out each method that no value of the program can reach. Measured on 2026-12-25 on the branch `dictionaries` with this builder, against
+`main` (5d3e31b6d) without the dictionaries, with the library in both:
+
+| The program | `main` | With the dictionaries and the new builder | A repeated build |
+|---|---|---|---|
+| exact types only | 291,928 | 291,928 | the same |
+| a `print` of a value of an open type | 333,601 | 327,649 | 43 → 38 ms |
+| `push!`, `length` and `==` with values of an open type | 306,401 | 301,601 | 21 → 18 ms |
+| 40 random programs, the mean | 428,407 (324 functions) | 406,873 (281 functions) | 5 of them: 125 → 94 ms |
+| the compiler as a program | 2,986,401 | 2,974,305 | 561 → 487 ms |
+
+The outputs of the 480 runs of the random programs and of 37 other runs are equal. None of the 40 files is larger. Two of 5 other random programs are 0.3 % larger. Against a build without a library, the two programs with an open type have 3,520 bytes more, and the program with exact types has 0 more. The goal of the plan of the smaller executables is at most 4,096.
+The times show only a direction: the time of the compiler without a library, an equal build, was 533 ms in one run and 481 ms in the other.
+
+**The state before this builder,** measured on 2026-12-25 on the branch `dictionaries`. An executable took each method that one of its calls can reach. A call with a value of an open type reaches each method that takes such a value, also when the program never makes one. So the sets and the
+dictionaries come into programs that do not use them. The numbers are the bytes of the machine code of all functions that a small program reaches:
+
+| What the program does with a value of an open type | Without sets | With `IdSet` of part 4.1 | With all of part 4.2 |
+|---|---|---|---|
+| nothing: all types are exact | 2,291 | 2,291 | 2,291 |
+| a loop over it | 3,568 | 3,568 | 3,568 |
+| `string(value)` | 30,240 | 30,240 | 58,156 |
+| `length`, `isempty`, `in`, `push!` and `==` | 8,094 | 15,465 | 49,563 |
+| `value[index]` and `value[index] = item` | 4,624 | 4,624 | 45,959 |
+| `hash`, `copy` and `pop!` | 6,153 | 6,673 | 40,251 |
+
+The whole files of three programs, in bytes, as `giulia build` writes them. The number of the functions is in parentheses:
+
+| The program | Without a library | With the library before part 4.2 | With all of part 4.2 | Growth by part 4.2 |
+|---|---|---|---|---|
+| the towers of Hanoi, exact types only | 283,736 | 283,736 | 287,832 | 1 %, one page |
+| a `print` of a value of an open type | 319,777 (84) | 329,185 (123) | 370,145 (262) | 12 % |
+| `push!`, `length` and `==` with values of an open type | 293,985 (38) | 302,305 (69) | 412,001 (399) | 36 % |
+
+With `--small`, the three files have 250,968, 337,377 and 379,233 bytes with all of part 4.2, and 250,968, 296,417 and 269,537 bytes before it. So the growth is the same in bytes, 41 to 110 kB. The machine code of a program with exact types only does not change. Its file has one page of
+4,096 bytes more without `--small`, because the new hash of a text adds less than 100 bytes to the run process and passes the end of a page.
+
+**Which open calls reach which methods:**
+
+| The call | What it reaches |
+|---|---|
+| `print`, `string`, `repr`, `show` | `show` of `Pair`, `Dict`, `IdDict`, `Set`, `IdSet`, `KeySet` and `ValueIterator`, and with them the test for a cycle |
+| `length`, `isempty`, `in` | the methods of the sets, of the dictionaries, of `KeySet` and of `ValueIterator`; `in` also takes `hash` and `isequal` of each key |
+| `value[index]` | `getindex` of a dictionary, with the search and `KeyError` |
+| `value[index] = item`, `push!` | the change of a key and of a value to its type, the search, the growth and the gaps |
+| `==`, `isequal`, `hash` | those of a pair, of a set and of a dictionary, which call each other for the entries |
+| `copy`, `pop!` | those of the sets and the dictionaries |
+
+**The way out holds for all own methods, not only for these:** the builder of an executable leaves out a method when the program makes no value of a type that the method takes. The plan of the smaller executables has the exact rules. The builder can know that a program makes no
+value of a type `T`, because a value of a struct comes only from these places:
+
+- a `new`, or a call of the default constructor, in a method that the program reaches. For the sets and the dictionaries, these are the inner constructors;
+- a request to an executable whose argument is a text with a value, such as `Dict{String,Int}(…)`. The arguments of `main` have no such text;
+- a store or a file from which the program reads values of the language. An executable has none;
+- a library of C that gives an address, which the program loads as a `T`.
+
+So the search is a loop with two lists: the methods that the program reaches, and the structs that these methods make. A method with an argument of the type `T` counts when the call is reached **and** a type below `T` is in the second list. Each new struct can bring new methods, and
+the loop ends when both lists stay. The code of an open call must then have an answer for a method that the builder left out. No value can reach it, so the end of the run is right there. **The run in a server does not change,** because an edit can make a value of each type.
+
+### A loop over a value about which the text says nothing
+
+**An open design question, with no decision.** A `for` over a value with the type `Any`, or with a type parameter without a limit, takes an array, a range, a text, a tuple and a pair. For a value with an own `iterate`, the run ends:
+
+```julia
+function count_items(items)::Int
+    count = 0
+    for item in items                               # ends the run for a Dict: "not in the language yet"
+        count = count + 1
+    end
+    return count
+end
+```
+
+- **What works today:** `items::AbstractDict`, `items::D` with `D<:AbstractDict`, and a test such as `items isa AbstractDict` before the loop. The functions of the library take a set, a dictionary and an array with a method for each one, and they need no such loop.
+- **What the general form costs:** each loop over an open value then can call an own `iterate`. So the compiler can not know that the loop ends, and a method with `declares(ends)` that has such a loop is refused. Its type of the item stays `Any`. And each such loop reaches all own
+  methods of `iterate` in an executable, as the table above shows for the other functions.
+- **The proposal of the assistant:** leave it as it is until the port of the editor needs it, and decide it with the question of the size above.
 
 ### The parts of step 4
 
@@ -1466,7 +1546,12 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   - **The local test files need 159.2 % of the budget** at the commit `befe816a`, and 241.3 % with the files that run only on GitHub. The session that orders the lands reports that the owner agreed on 2026-12-24 to land this entry without a limit from this budget.
   - **The costs** are in the reasons of [record.tsv](../../measure/record.tsv). For a fixed source, the compiler needs 0.1 % more. The rows grow with the source of the compiler, and each executable has one or two pages more. The two rows of the memory of
     16 programs move by up to 50 kB from run to run, because they are the maximum of 16 processes. Three rounds show no increase from these two parts, so their records stay.
-  - [ ] **`Pair` and `a => b`.**
+  - [x] **`Pair` and `a => b`,** built on 2026-12-25 on the branch `dictionaries` as [decision 223](../../documentation/design/architecture-decisions.md#223-a-pair-is-a-struct-of-the-library-and-the-language-only-takes-it-apart) says. What the work decided and found, all
+    proposals of the assistant:
+    - **`=>` had a meaning in two places before,** in a `with` and in an `IOContext`. It was a call with a hidden rule. These pairs have a kind of node of their own now, and each other `a => b` is a call of a method.
+    - **A pair in a value of an open type** gives its two parts in `a, b = value` and in a loop, so the run process knows the form of a pair.
+    - **A question about a type parameter that is a union** stopped the exact code, and the general code answered `false`. Both answer `false` now. The print of a `Pair{Int,Union{Nothing,Int}}` needed it.
+    - **What a program with pairs still needs:** `isless` of two texts and of two tuples, and a pair in a place with another type of pairs, such as `Pair{String,Any}["a" => 1]`.
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** Two parts since 2026-12-24: part 4.1 is [`IdSet` alone](#idset-comes-first), and part 4.2 is the rest.
   - [x] **Part 4.1: `IdSet`.** *Done when* 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` give the result of the `IdSet` of stock Julia, with exact and with open keys, over at least three growths, and with a search of
     the memory at each place; two different keys with the same hash are both found, and one of them alone does not stand for the other; `_remove_repeated_dependencies!` of the editor gives the result of Julia for lists with more than 32 dependencies; a `push!` or an `in` needs at most the time of Julia with exact keys, and at most 2.5 times this time with keys of an open type; and a program without a set has the
@@ -1493,8 +1578,23 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **A limit of `===` reaches the set:** a key of an exact type that is a struct with a field of an open type stops the run when an equal key comes. A key of an open type passes, because the comparison of two open values compares such structs. The four
       places of the editor with an `IdSet` have open keys, so none of them meets it. An `IdDict` has the same limit. A search for faults found it on 2026-12-25. A repair belongs to `===` in the compiler, and no plan has it.
     - **The names of the helpers are names of the program,** such as `make_empty_places` and `KeyIndex`, as in each other group of the library. A program with an own struct `KeyIndex` gets an error at the edit.
-    - **Two different keys with one hash:** among the whole numbers from 1 to 200,000 there are 8 pairs, and the test has four of them.
+    - **Two different keys with one hash:** among the whole numbers from 1 to 200,000 there are 6 pairs, and the test has four of them.
     - **What the editor needs next:** outside of the cells, `IdSet{T}(items)` stands at 7 places of its sources, in three of them with a generator. A search of the session of the converter found this. It is a part of part 4.2.
+  - [ ] **Part 4.2: `Dict`, `IdDict`, `Set` and the rest of `IdSet`,** built on 2026-12-25 on the branch `dictionaries` as [decision 224](../../documentation/design/architecture-decisions.md#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key)
+    says. **Open before the land:** measure 8 on a quiet machine, and the land of the smaller executables, which answer the question about [the size of a program](#the-size-of-a-program-that-makes-no-dictionary). What the work decided and found, all proposals of the assistant:
+    - **10,080 random series of edits, also in loops,** give the results of a model with the same order in stock Julia, with exact code and with general code. The model is written for the test, because the `Dict` of Julia has another order.
+    - **Measure 8 holds in a first run** beside other work, with [dictionary.jl](../../probe/dictionary.jl): look up 13.8 ns against 12.2 ns of Julia, 1.13 times; delete and put 39.5 ns against 26.9 ns, 1.47 times; memory 289 kB against 273 kB, 1.06 times. The first form
+      needed 21 ns for a look up. Three changes brought it down: the hash of a text mixes 16 bytes in a step and not 1 (2 to 4 ns), a place holds a part of the hash, so a search does not read the list of the hashes (3 ns), and `dictionary[key]` calls the search directly (1.5 ns).
+      The hash is a part of the compiler and of the run process, so each program that uses the hash of a text gets it.
+    - **The first form of the new hash was wrong,** and a test found it: the length of a text and its first letter changed the same low bits, so `"10"` and `"101"` had one hash. The length is now a product. No two of about 600,000 texts have one hash.
+    - **A remove shifts the places behind it.** A mark for a removed key in the table is not necessary, so many removes make no search slower.
+    - **The methods read the lists by number.** A `for` over the dictionary in a method with type parameters does not run in the general code ([above](#a-loop-over-a-value-about-which-the-text-says-nothing)).
+    - **A program can write its own `function Set(items::Basket)`.** The reader refused it, because Julia uses the name. The server saves each constructor without `new` as such a function, so the text of the saved library without its numbers was refused too. Now the program
+      decides: with a struct of this name, the function is a method of the struct, and without one, the edit is refused as before. The line `function Set end` stays refused.
+    - **A fault of part 3 that the save found:** the printer did not know the node of a pair, so a server could not take a text with `=>`. It is repaired, and the comparison of the printer with stock Julia reads pairs.
+    - **A cycle in the print** has the text of Julia, `#= circular reference @-1 =#`. The number counts only the sets and the dictionaries of the cycle. When an array or a struct stands between them, Julia has a larger number.
+    - **One pair as the argument of the constructor,** as in `Dict{Symbol,Any}(:i => 2)`, has a method of its own, as in stock Julia. Two tests of the key press of the JSON editor use it. Two pairs or more, as in `Dict("a" => 1, "b" => 2)`, wait for the arguments of each count, part 5 of [step 3 of plan A](the-language-gets-the-values-of-julia.md#14-the-design-of-step-3).
+    - **A dictionary in a request or an answer** shows its fields, and not its `show`.
   - *Part 4.2, and the whole part, are done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;
   and all parts of this step in the random programs of the comparisons.
