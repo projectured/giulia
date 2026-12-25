@@ -325,5 +325,5 @@ end
 
 @testset "the run stops for the type of a field that is no value" begin
     text = "struct Slip\n    kind::Type\nend\nfunction hide(value)\n    return value\nend\nfunction find_kind(text::String)::String\n    return string(fieldtype(typeof(hide(Slip(Int))), :kind))\nend\n"
-    @test only(run_calls(compile_program(text), ["find_kind" => ""])).text == "the field kind of Slip has a union or `Type` as its type, which is no value in the language"
+    @test only(run_calls(compile_program(text), ["find_kind" => ""])).text == "the field kind of Slip has the type `Type`, which is no value in the language"
 end

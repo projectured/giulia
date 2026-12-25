@@ -94,12 +94,11 @@ const UNION_VALUES = """
         end
         return string(found, length(types))
     end
-    function get_type(is_open::Bool)
-        type = Int
+    function get_type(is_open::Bool)::Type
         if is_open
-            type = Union{Nothing,Int}
+            return Union{Nothing,Int}
         end
-        return type
+        return Int
     end
     """
 
@@ -133,7 +132,8 @@ end
                 "return DataType[Union{Int,String}]" => "this array needs DataType, Union{Int,String} gives Union"]
     found = [body => [last(error) for error in find_errors(ask_about("$(UNION_VALUES)function run(text::String)\n$body\nend\n"))] for (body, _) in refusals]
     @test found == [body => [message] for (body, message) in refusals]
-    @test [last(error) for error in find_errors(ask_about("function run(text::String)\nUnion = 3\nreturn 1\nend\n"))] == ["`Union` is a part of a type, so it can not be a variable"]
+    read_text = Compiler.read_definitions("function run(text::String)\n    Union = 3\n    return 1\nend\n", Compiler.make_program().names)
+    @test read_text.error_messages == ["`Union` is a part of a type, so it can not be a variable"]
 end
 
 @testset "the run ends where the language has no answer for a union" begin
