@@ -114,6 +114,7 @@ function test_names_have_their_texts()
         NamedText(NAME_POINTER, "Ptr{UInt8}"),
         NamedText(NAME_NOTHING_TYPE, "Nothing"),
         NamedText(NAME_DATA_TYPE, "DataType"),
+        NamedText(NAME_UNION_ALL, "UnionAll"),
         NamedText(NAME_ANY, "Any"),
         NamedText(NAME_VECTOR, "Vector"),
         NamedText(NAME_PTR, "Ptr"),

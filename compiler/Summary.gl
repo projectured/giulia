@@ -1582,6 +1582,9 @@ function add_field_call_steps!(facts::LocalFacts, checker::FunctionChecker, node
     if node.name == NAME_FIELDTYPE && (type == 0 || !has_symbol)
         add_throw!(facts, checker, NAME_FIELD_ERROR, node)
     end
+    if node.name == NAME_FIELDTYPE && node.type == NAME_TYPE_TYPE
+        add_make!(facts, checker, node.name, node)
+    end
     if can_hold_object(program, node.type)
         return add_new_value!(facts, 0, node)
     end

@@ -78,7 +78,7 @@ static bool is_tuple_instance(char **table, const TypeDescription *description, 
 // `ismutable` of Julia for a value of a type.
 static bool has_identity(const JuliaPart *part) {
     if (part->kind == VALUE_MUTABLE_STRUCT) return !part->seed;
-    return part->kind == VALUE_TEXT || part->kind == VALUE_ARRAY || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE;
+    return part->kind == VALUE_TEXT || part->kind == VALUE_ARRAY || part->kind == VALUE_SYMBOL || (part->kind == VALUE_DATA_TYPE && !part->count);
 }
 
 // Whether each value of a type is only bits, as `is_bits_type` of the compiler says.

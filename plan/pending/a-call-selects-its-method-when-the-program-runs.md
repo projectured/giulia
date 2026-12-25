@@ -2128,9 +2128,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   a struct with this constructor gives the same value and the same type as stock Julia, with exact values and with values of an open type.
   **`Type` without braces came before this part** (built on 2026-12-24, on the branch `a-type-in-a-field`, ordered by the owner), because the field `cell_type::Type` of an exception of the cells of the editor needs it. It is an abstract type above
   `DataType` ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-no-value)). `Type{T}` as the type of an argument, and `Type`, `Vector` and `Box` as values, stay in this part.
-  **`NamedTuple` as a value stays as it is on this branch,** although `NamedTuple isa DataType` is `true` in Giulia and `false` in Julia (fault 54). A tried change refused `NamedTuple` as a value, as `Type`: one condition in `find_name_type!` and in
-  `check_asked_name!`, and one in `get_called_type` of the run process. It is not taken, because it refuses a program that is right today, `fail_show_type` of [NamedTupleTest.jl](../../test/NamedTupleTest.jl), which prints `NamedTuple` as Julia does. The answer of `isa` is
-  a question about types, and the branch `type-questions` repairs it.
+  **`NamedTuple` as a value has the type `UnionAll`** (built on 2026-12-25 on the branch `union-all`, ordered by the owner), for fault 54
+  ([decision 229](../../documentation/design/architecture-decisions.md#229-namedtuple-as-a-value-has-the-type-unionall)). `Vector`, `Box` and `Type` as values get this type here, in the two functions that decision 229 names.
 - [ ] **Part 5: the servers.** The record of a test, a request, an instance with its update, the report of a fault, and an executable. *Done when* both servers give the same answers, and an update that changes the
   layout of a `Box{Old}` that a variable can hold is refused.
 - [ ] **Part 6: the proof and the measures.** After the JSON editor ([section 16](#what-goes-first-while-many-sessions-work)). Type parameters in the random programs, each test with exact codes and with only general

@@ -1169,7 +1169,7 @@ end
 # text, a symbol, a type, an array, a struct that can change and a value of an open type are an address. A number is 0 instead, as each other element.
 function can_be_undefined(checker::FunctionChecker, type::Int)::Bool
     names = checker.program.names
-    if type == NAME_STRING || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_vector_type(names, type) || is_open_type(checker.program, type)
+    if type == NAME_STRING || type == NAME_SYMBOL || is_type_of_types(type) || is_vector_type(names, type) || is_open_type(checker.program, type)
         return !holds_nothing_first(checker, type)
     elseif is_plain_or_address(names, type)
         return false
@@ -1225,7 +1225,7 @@ function has_no_address(checker::FunctionChecker, type::Int, outer_types::Vector
     types = Int[]
     if is_union_type(names, type)
         types = get_member_types(names, type)
-    elseif type == NAME_STRING || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_vector_type(names, type) || is_open_type(checker.program, type)
+    elseif type == NAME_STRING || type == NAME_SYMBOL || is_type_of_types(type) || is_vector_type(names, type) || is_open_type(checker.program, type)
         return false
     elseif is_plain_or_address(names, type)
         return true
@@ -1921,7 +1921,7 @@ end
 
 # Whether a value is the name of a type, and no variable. The check already found the type of the node.
 function is_named_type(node::Node)
-    return node.kind == NODE_NAME && node.target == 0 && node.type == NAME_DATA_TYPE
+    return node.kind == NODE_NAME && node.target == 0 && is_type_of_types(node.type)
 end
 
 # Whether a value can have the type that a test asks for, or for `is_true` false, another one.
@@ -2508,7 +2508,7 @@ function find_name_type!(checker::FunctionChecker, node::Node)
             add_check_error!(checker, node, combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET]))
             return 0
         end
-        return NAME_DATA_TYPE
+        return get_type_of_type(node.name)
     end
     if is_value_function(node.name)
         return find_function_value_type!(checker, node)
@@ -4073,7 +4073,7 @@ end
 
 # The part of a text for a plain value as `show` writes it, or a `NODE_NONE` for each other value.
 function make_shown_part(checker::FunctionChecker, value::Node, type::Int)
-    if type == NAME_DATA_TYPE
+    if is_type_of_types(type)
         return value
     elseif !is_basic_type(type) && type != NAME_NOTHING_TYPE
         return make_node(NODE_NONE, 0, Node[])
@@ -4263,7 +4263,7 @@ end
 
 # Whether the run process can put a value of a type into a text itself, so that no code of the program runs for it.
 function is_text_part(type::Int)
-    return is_basic_type(type) || type == NAME_NOTHING_TYPE || type == NAME_DATA_TYPE
+    return is_basic_type(type) || type == NAME_NOTHING_TYPE || is_type_of_types(type)
 end
 
 # The type of a value that a function needs to be a number.

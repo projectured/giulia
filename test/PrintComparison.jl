@@ -28,7 +28,7 @@ function draw_type(generator::PrintGenerator, depth::Int)
     kind = choose(generator, 1:(depth > 0 ? 14 : 8))
     kind <= 3 && return choose(generator, PRINTED_NUMBER_TYPES)
     kind == 4 && return choose(generator, ["String", "Symbol", "Char", "Nothing"])
-    kind == 5 && return choose(generator, ["Any", "DataType", "Type", "Shape", "Union{Nothing,Int}"])
+    kind == 5 && return choose(generator, ["Any", "DataType", "UnionAll", "Type", "Shape", "Union{Nothing,Int}"])
     kind <= 8 && return isempty(generator.structs) ? "Bool" : first(choose(generator, generator.structs))
     kind <= 11 && return "Vector{$(draw_type(generator, depth - 1))}"
     types = [draw_type(generator, depth - 1) for _ in 1:choose(generator, 1:3)]
@@ -73,6 +73,8 @@ function draw_value(generator::PrintGenerator, type::AbstractString, depth::Int)
     elseif type == "Shape"
         (isempty(generator.shapes) || depth <= 0) && return "Corner(1)"
         return draw_value(generator, choose(generator, generator.shapes), depth - 1)
+    elseif type == "UnionAll" || (type == "Type" && has_chance(generator, 0.2))
+        return "NamedTuple"
     elseif type in ("DataType", "Type")
         return choose(generator, ["Int", "Shape", "Any", "Vector{Any}", "Tuple{Int,Bool}", "String", "Corner"])
     elseif type == "Float64"
@@ -127,8 +129,8 @@ function add_type_questions!(generator::PrintGenerator, count::Int)
     push!(generator.lines, """
         function ask_open(type::DataType, other::DataType)::String
             shown = string(nameof(type), type <: other, other <: type, isabstracttype(type), isconcretetype(type), isstructtype(type), ismutabletype(type))
-            # The type above an array or above `DataType` is no value in the language.
-            while type !== Any && nameof(type) !== :Array && type !== DataType
+            # The type above an array, `DataType` or `UnionAll` is no value in the language.
+            while type !== Any && nameof(type) !== :Array && type !== DataType && type !== UnionAll
                 type = supertype(type)
                 shown = string(shown, ' ', nameof(type))
             end
@@ -149,7 +151,7 @@ function add_type_questions!(generator::PrintGenerator, count::Int)
         is_value(name) = !startswith(name, "Union{") && name != "Type"
         if is_value(type)
             append!(questions, ["nameof($type)", "isabstracttype($type)", "isconcretetype($type)", "isstructtype($type)", "ismutabletype($type)", "(hide($type)::DataType) <: $other"])
-            startswith(type, "Vector{") || type == "DataType" || push!(questions, "nameof(supertype($type))")
+            startswith(type, "Vector{") || type in ("DataType", "UnionAll") || push!(questions, "nameof(supertype($type))")
             is_value(other) && append!(questions, ["$other <: (hide($type)::DataType)", "ask_open($type, $other)", "ask_value($(draw_value(generator, type, 2)), $type)"])
         end
         push!(generator.lines, "    function type_$index(text::String)\n        return string($(join(questions, ", \" \", ")))\n    end\n")

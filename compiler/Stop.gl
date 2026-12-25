@@ -677,7 +677,7 @@ function has_no_method(checker::FunctionChecker, node::Node)
     elseif node.kind == NODE_VALUE_CALL
         # A call of a type makes a value of it, so a type is no value without a method.
         type = node.children[1].type
-        return type != NAME_DATA_TYPE && !is_open_type(program, type) && !can_be_function(names, type) &&
+        return !is_type_of_types(type) && !is_open_type(program, type) && !can_be_function(names, type) &&
                !has_possible_method(program, get_slot!(names, NAME_DECLARE, list_value_types(node.children)))
     elseif node.kind != NODE_CALL || has_keyword_argument(node)
         return false
@@ -728,7 +728,7 @@ function has_no_element_change(program::Program, types::Vector{Int})
             return false
         end
     end
-    return owner != NAME_DATA_TYPE && !is_open_type(program, owner) && !is_vector_type(names, owner) &&
+    return !is_type_of_types(owner) && !is_open_type(program, owner) && !is_vector_type(names, owner) &&
            !(is_own_type(names, owner) && !is_union_type(names, owner) && !is_function_type(names, owner) && has_methods_above(program, owner)) &&
            length(find_possible_methods(program, get_slot!(names, NAME_SETINDEX, types))) == 0
 end
