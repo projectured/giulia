@@ -30,7 +30,7 @@ end
 
 "The count of the pieces of the line of the program of each branch."
 count_pieces(folder) = Dict(Tuple(row) for row in run_store_query(folder, """
-    WITH RECURSIVE pieces (name, line) AS (SELECT name, line FROM branches JOIN programs ON number = program
+    WITH RECURSIVE pieces (name, line) AS (SELECT name, line FROM branches JOIN programs ON programs.number = program
         UNION ALL SELECT name, start_line FROM pieces JOIN lines USING (line) WHERE start != 0) SELECT name, COUNT(*) FROM pieces GROUP BY name"""))
 
 mktempdir() do folder

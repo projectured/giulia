@@ -11,7 +11,7 @@
 # removes one. A new table that names a program also gives it a row in `kept`, and it holds a text and not the number of one.
 #
 #   texts      each text
-#   programs   `parent` is the program that this one was made from first, or 0, and it has a smaller number
+#   programs   `parent` is the program that an edit or a merge changed to make it, or 0, and it has a smaller number
 #   lines      the program from which each line of programs goes on, and the line of this program, or two times 0. The first program of the line has the changes
 #              since this program.
 #   origins    each program that a program was made from: its parent, and for a merge also the other one; `definition` is the one thing for which an

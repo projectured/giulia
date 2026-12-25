@@ -83,7 +83,7 @@ or removes one.
 | Table | What a row is |
 | --- | --- |
 | `texts` | each text, with its number |
-| `programs` | a program; `parent` is the program that it was made from first, or 0, and it has a smaller number. `line` is its line ([below](#the-lines-of-programs)). |
+| `programs` | a program; `parent` is the program that an edit or a merge changed to make it, or 0, and it has a smaller number. `line` is its line ([below](#the-lines-of-programs)). |
 | `lines` | for each line of programs, the program from which it goes on, and the line of this program, or two times 0 |
 | `origins` | each program that a program was made from: its parent, and for a merge also the other one. `definition` is the one thing for which the entry counts, or 0 for all of them ([The graph of each definition](#the-graph-of-each-definition)). An origin can have a larger number than its program, because a copy from another store can say later what a program was made from. |
 | `branches` | the program of each branch. The number of a branch is never used for another one, also when it goes away. |

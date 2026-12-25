@@ -35,7 +35,7 @@ mktempdir() do folder
             println(round == 1 ? "the first edit of a branch" : "the next edit of it", ", ", length(functions), " functions: ", Base.round(get_median(times); digits = 1), " ms, at most ",
                     Base.round(maximum(times); digits = 1), " ms, ", (count_rows() - before) ÷ BRANCH_COUNT, " rows for each")
         end
-        println("the store: ", (read_number("PRAGMA page_count") * read_number("PRAGMA page_size")) ÷ 2^20, " MB, the lines: ", run_store_query(folder, "SELECT line, start FROM lines LIMIT 8"))
+        println("the store: ", (read_number("PRAGMA page_count") * read_number("PRAGMA page_size")) ÷ 2^20, " MB")
         println("`collect`: ", round(ask("collect")), " ms, then ", count_rows(), " rows of changes")
     end
 end
