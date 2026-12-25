@@ -1116,7 +1116,8 @@ end
 - **`a, b = pair` and `for (a, b) in pairs`** give the two values with their types. This also works when only the run knows that a value is a pair, or which types it has.
 - **As in Julia, the condition of an `if` or a `while` and the values of a `for` hold no pair without parentheses:** `for part in (1 => 2)`.
 - **`for part in pair` over one pair** works when only the run knows that the value is a pair. With a known type, the compiler refuses it.
-- **A struct of a program with the name `Pair` and two type parameters** has the same rules, because the language looks at the name and the form of the struct.
+- **A struct of a program with the name `Pair` and two type parameters** has the same rules, because the language looks at the name and the form of the struct. So a new name of the struct repeats the tests that took
+  such a value apart, also when only the run knew that it was a pair.
 - **An array of pairs needs one type for all.** `["a" => 1, "b" => 2]` is a `Vector{Pair{String,Int}}`. For pairs of different types, a program writes `Pair["a" => 1, "b" => 2.5]`. A pair does not change its type in a place with another one, so
   `Pair{String,Any}["a" => 1]` is refused, and Julia takes it.
 

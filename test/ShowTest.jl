@@ -316,6 +316,53 @@ const NEW_NAME_NOTE = "the two runs differ, and no changed function did it; a na
         end
     end
 
+    # The language finds a pair by its name: it gives its two values to `a, b = value`, to `(value..., 3)` and to a loop, and an array of pairs shows no type.
+    @testset "a new name of the struct Pair repeats the tests where only the run knows that a value is a pair, in both servers" begin
+        text = """
+            struct Pair{A,B}
+                first::A
+                second::B
+            end
+            function Base.show(io::IO, pair::Pair)
+                print(io, "p")
+            end
+            function make()::Any
+                return Pair{Int,Int}(1, 2)
+            end
+            function make_list()::Any
+                return [Pair{Int,Int}(1, 2)]
+            end
+            function test_take_apart()
+                first, second = make()
+                return first === 1 && second === 2
+            end
+            function test_splat()
+                return (make()..., 3)[1] === 1
+            end
+            function test_loop()
+                for part in make()
+                    return part === 1
+                end
+                return false
+            end
+            function test_text()
+                return string(make_list()) == "[p]"
+            end
+            function test_no_name()
+                return make() !== 3
+            end
+            """
+        with_both_servers() do ask
+            @test contains(ask("set"; input = text), "\"errors\": []")
+            @test contains(ask("test"), "\"passed\": 5")
+            ask("rename", "Pair", "Couple")
+            answer = ask("test")
+            @test contains(answer, "\"passed\": 1") && read_list(answer, "ran") == Set(["test_take_apart()", "test_splat()", "test_loop()", "test_text()"])
+            ask("rename", "Couple", "Pair")
+            @test contains(ask("test"), "\"passed\": 5")
+        end
+    end
+
     # An update asks for the print of `Vector{Item}` again before it checks the function that calls it, and then `Item` can have no definition. The struct `Late` has a field
     # without a value.
     @testset "an edit takes away a type whose values a program prints inside other values, in both servers" begin
