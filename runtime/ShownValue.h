@@ -101,14 +101,35 @@ static bool has_value_types(const JuliaPart *part) {
     return part->kind == VALUE_FUNCTION || part->kind == VALUE_TUPLE || (part->kind == VALUE_NAMED_TUPLE && has_parts_limit(part));
 }
 
-// `isbits` of the value in a place with a type. A part of a tuple and a variable of a closure have in Julia the type of their value, also in a place of an open type.
-static bool is_bits_part(char **table, int64_t type, const char *place) {
+// Whether the type of a value in Julia names the type of a value in a part of an open type.
+static bool names_value_types(char **table, int64_t type) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE) return is_bits_value(table, *(const char *const *)place);
-    if (!has_value_types(part)) return is_bits_type(table, type);
+    if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE) return true;
+    for (int64_t index = 0; has_value_types(part) && index < part->count; index++)
+        if (names_value_types(table, part->fields[2 * index + 1])) return true;
+    return false;
+}
+
+// Whether a type is that of a closure with a variable of an open type, or has such a type in it, as `has_open_variable` of the compiler says.
+static bool has_open_variable(char **table, int64_t type) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    mark_type(table, type);
+    if (part->kind == VALUE_FUNCTION && names_value_types(table, type)) return true;
+    for (int64_t index = 0; has_inline_parts(part->kind) && index < part->count; index++)
+        if (has_open_variable(table, part->fields[2 * index + 1])) return true;
+    return false;
+}
+
+// `isbits` of the value in a place with a type. A part of a tuple and a variable of a closure have in Julia the type of their value, also in a place of an open type.
+// The program wrote the type of each other field, and of a tuple in it, but not the type of a closure, which such a field has from a type parameter.
+static bool is_bits_part(char **table, int64_t type, const char *place, bool is_written) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE) return !is_written && is_bits_value(table, *(const char *const *)place);
+    bool counts_values = part->kind == VALUE_FUNCTION || (!is_written && has_value_types(part));
+    if (!counts_values && !has_open_variable(table, type)) return is_bits_type(table, type);
     mark_type(table, type);
     for (int64_t index = 0; index < part->count; index++)
-        if (!is_bits_part(table, part->fields[2 * index + 1], place + part->fields[2 * index])) return false;
+        if (!is_bits_part(table, part->fields[2 * index + 1], place + part->fields[2 * index], !counts_values)) return false;
     return true;
 }
 
@@ -116,13 +137,13 @@ static bool is_bits_part(char **table, int64_t type, const char *place) {
 static bool is_bits_value(char **table, const char *value) {
     check_stack();
     int64_t type = get_type(value);
-    if (!is_tuple(table, value)) return is_bits_part(table, type, value);
+    if (!is_tuple(table, value)) return is_bits_part(table, type, value, false);
     TuplePart part = {.tuple = (const Tuple *)value};
     bool has_names = has_part_names(find_julia_part((const TypeDescription *)table[type]));
     if (has_names) find_next_part(table, &part);
     // A part with names has an open type only when the program wrote this type.
     while (find_next_part(table, &part))
-        if (find_julia_part(part.description)->kind == VALUE_OPEN || !is_bits_part(table, part.type, part.value)) return false;
+        if (find_julia_part(part.description)->kind == VALUE_OPEN || !is_bits_part(table, part.type, part.value, false)) return false;
     return true;
 }
 

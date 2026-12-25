@@ -75,9 +75,9 @@ function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
     return check_type_value!(checker, node, side, find_value_type!(checker, side))
 end
 
-# Whether a type is no value of the language, so it can stand only in the text: a union, a type without all its braces, or `Type`.
+# Whether a type is no value of the language, so it can stand only in the text: a union, a type with a limit or with too few types in its braces, or `Type`.
 function stands_only_in_text(program::Program, type::Int)
-    return is_union_type(program.names, type) || type == NAME_TYPE_TYPE || leaves_part_open(program, type)
+    return is_union_type(program.names, type) || type == NAME_TYPE_TYPE || has_braces(program.names, type) && leaves_part_open(program, type)
 end
 
 # Why the language has no answer to a question about a type where Julia has one, or "". The type is 0 when only the run knows it.
@@ -90,8 +90,8 @@ function describe_question_fault(program::Program, name::Int, type::Int)
         return combine_texts([text, "type of a `catch_backtrace()`, because it is another one in Julia"])
     elseif name == NAME_NAMEOF && is_function_type(program.names, type)
         return combine_texts([text, "type of a function; write `nameof(f)` for the name of the function"])
-    elseif name == NAME_SUPERTYPE && find_other_supertype(program.names, type) != ""
-        return combine_texts([text, get_text(program.names, type), ", because the type above it in Julia is ", find_other_supertype(program.names, type),
+    elseif name == NAME_SUPERTYPE && find_other_supertype(program, type) != ""
+        return combine_texts([text, get_text(program.names, type), ", because the type above it in Julia is ", find_other_supertype(program, type),
             ", which is no value in the language"])
     end
     return ""
@@ -123,8 +123,9 @@ function has_open_variable(checker::FunctionChecker, type::Int)::Bool
 end
 
 # The type that Julia has right above a type, when it is no value of the language, or "".
-function find_other_supertype(names::TextTable, type::Int)
-    if is_vector_type(names, type)
+function find_other_supertype(program::Program, type::Int)
+    names = program.names
+    if get_type_name(names, type) == NAME_VECTOR
         return "a `DenseVector`"
     elseif is_address_type(names, type)
         return "a `Ref`"
@@ -132,6 +133,9 @@ function find_other_supertype(names::TextTable, type::Int)
         return "`Type`"
     elseif type == NAME_IO_CONTEXT
         return "`Base.AbstractPipe`"
+    elseif leaves_part_open(program, type) && leaves_part_open(program, get_direct_supertype(program, type))
+        # Two such types are the same in Julia only when their type parameters have the same names.
+        return combine_texts([get_text(names, get_direct_supertype(program, type)), " with the type parameters of ", get_text(names, type)])
     end
     return ""
 end
@@ -249,12 +253,27 @@ function find_type_answer(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_ISSTRUCTTYPE
         return make_type_answer(!has_abstract_definition(program, type) && !is_real_type(type) && type != NAME_CHAR && !is_address_type(program.names, type))
     end
+    if leaves_part_open(program, type)
+        return make_type_answer(get_definition_kind(program, type) == NODE_MUTABLE_STRUCT)
+    end
     return make_type_answer(!is_open_type(program, type) && !is_function_type(program.names, type) && has_own_identity(program, type))
 end
 
 # Whether Julia says that a type is abstract: `Any`, and one with the definition `abstract type`. `Tuple` and `NamedTuple` are none, and no value has them all the same.
 function has_abstract_definition(program::Program, type::Int)
+    if leaves_part_open(program, type)
+        return get_definition_kind(program, type) == NODE_ABSTRACT_TYPE
+    end
     return type == NAME_ANY || type != NAME_NAMED_TUPLE && !holds_tuples(program.names, type) && is_abstract_type(program, type)
+end
+
+# The kind of the definition of a type without its types in braces. Julia defines `Vector` as a struct that can change.
+function get_definition_kind(program::Program, type::Int)
+    name = get_type_name(program.names, type)
+    if name == NAME_VECTOR
+        return NODE_MUTABLE_STRUCT
+    end
+    return ask_tree_kind(program, name)
 end
 
 # Whether a value can have a type itself. A tuple type has such values when each part has.
@@ -277,6 +296,12 @@ end
 function get_direct_supertype(program::Program, type::Int)
     if holds_tuples(program.names, type)
         return NAME_ANY
+    elseif leaves_part_open(program, type)
+        supertypes = list_described_supertypes(program, type)
+        if length(supertypes) == 0
+            return NAME_ANY
+        end
+        return supertypes[1]
     end
     for supertype in find_supertypes(program, type)
         if !leaves_part_open(program, supertype)
@@ -291,7 +316,7 @@ function get_language_type_name(program::Program, type::Int)
     names = program.names
     if type == NAME_INT
         return "Int64"
-    elseif is_vector_type(names, type)
+    elseif get_type_name(names, type) == NAME_VECTOR
         return "Array"
     elseif is_address_type(names, type)
         return "Ptr"
@@ -324,6 +349,7 @@ const TYPE_QUESTION_STRUCT = 7
 const TYPE_QUESTION_MUTABLE = 8
 const TYPE_QUESTION_VALUE = 9                # the type as a value of the type `Type`, which is `other`
 const TYPE_QUESTION_BITS = 10
+const TYPE_QUESTION_DATA_TYPE = 11           # the address of the type, whose type as a value must be `DataType`
 
 function write_type_question_call!(writer::LlvmWriter, node::Node)::String
     requires(asks_type(node.name))
@@ -388,11 +414,23 @@ end
 # A type that a question asks about, as the address of its description. The type in the text can be a union, which is no value elsewhere. A value of an open type, such
 # as `Type`, holds this address in a box.
 function write_side!(writer::LlvmWriter, asked::Node)
+    if is_named_type(asked)
+        return write_type_value!(writer, asked.name)
+    end
     value = write_value!(writer, asked)
     if is_type_of_types(asked.type)
         return value
     end
     return write_converted!(writer, value, asked.type, NAME_DATA_TYPE)
+end
+
+# A type in the text as a value. In a general code, a type parameter has the type `DataType`, so the run ends when it stands for a type such as `Box`.
+function write_named_type!(writer::LlvmWriter, node::Node)
+    address = write_type_value!(writer, node.name)
+    if !is_unknown_type(writer.checker.program.names, node.name)
+        return address
+    end
+    return add_value!(writer, ["inttoptr i64 ", write_type_answer!(writer, node, TYPE_QUESTION_DATA_TYPE, address, "null"), " to ptr"])
 end
 
 # The address of a description that only the run knows, as a value of the type `Type`. The run process makes its box, because the type of the value is `DataType` or `UnionAll`.
@@ -443,7 +481,7 @@ function write_type_list!(writer::LlvmWriter, node::Node)::String
             write_unread_side!(writer, asked)
         end
         slot = make_selection_slot(names, BELOW_SLOT_START, type)
-        element = get_type_number!(writer, NAME_DATA_TYPE)
+        element = get_type_number!(writer, NAME_TYPE_TYPE)
     end
     note_node!(writer, node)
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_LIST_TYPES), "(ptr %table, i64 \$", make_number_text(add_slot!(writer.checker, slot)), ", ptr ", value,
@@ -467,7 +505,7 @@ function compute_type_list(program::Program, slot::Int)
             push!(words, "i64 0")
         else
             sign = ""
-            if stands_only_in_text(program, type) || get_type_of_type(type) != NAME_DATA_TYPE
+            if stands_only_in_text(program, type) || has_slot_start(names, slot, ARGUMENTS_SLOT_START) && get_type_of_type(program, type) != NAME_DATA_TYPE
                 sign = "-"
             end
             if has_slot_start(names, slot, BELOW_SLOT_START) && !has_braces(names, type) && is_own_abstract_type(program, type)
@@ -511,7 +549,8 @@ function find_subtypes(program::Program, type::Int)
     return found
 end
 
-# The types that the methods of a function have at a place, each one time, for the slot `f(1)`. It gives 0 for a type with a type parameter of a method.
+# The types that the methods of a function have at a place, each one time, for the slot `f(1)`. It gives 0 for a type that no value of the language is: one
+# with a type parameter of a method, and `Type{Label}`.
 function find_argument_types(program::Program, slot::Int)
     names = program.names
     text = get_text(names, slot)
@@ -523,7 +562,7 @@ function find_argument_types(program::Program, slot::Int)
     for method in ask_methods(program, find_function_name(program, slot))
         types = get_method_types(program, get_positional_slot(names, method))
         if place <= length(types)
-            if has_slot_mark(names, [types[place]])
+            if has_slot_mark(names, [types[place]]) || has_type_of_type_member(names, types[place])
                 add_number!(found, 0)
             elseif has_type(program, types[place])
                 add_number!(found, types[place])

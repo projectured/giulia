@@ -1705,6 +1705,15 @@ another number for it, or a new order after an update. Section 10 says that such
   - **Open until the general codes are on `main`:** the closure of a general code has no types in its name, `closure 1 of make_reader(Any) where {*}`. Its last field is the address of the list of the types. A trial
     with both branches showed the gap: the update passes when `Card` is gone, and then `reader()` prints the inner name of the type, `~iercpfqb38`. The instance does not crash. *Proposal:* the server
     marks each type that is gone in the kinds of the request, and the walk of the instance looks into the list of such a closure. A marked type there makes the closure old.
+  - **The instance can have an older description than its program (fault 90).** `kind = Small` is in the instance. An edit gives `Small` a method for its call that has an error, the next edit corrects the method, and the
+    instance takes both updates. Then `kind === Small` was false. The first update sent no description, because the call can not run. At the second one, the server compared the descriptions of the last two
+    programs, and they were equal. The same occurred for `typeof(plus)` when the new method of `plus` had the error. Now the answer to the request `types` also has the place of each entry in the code file,
+    and the server compares this place with the place of the description in the newer program. Found and corrected on 2026-12-25 on the branch `fault-90`, with nine cases in one test set.
+    - Rejected: a second look at the program of the instance, for the types whose call can not run there. The server would still guess what the instance has. This variant did not run.
+    - An update also got faster. The program has 200 structs with a method of their call, only another function changed, and the instance has values of 10, 50 or 200 of these structs. The least time from the
+      command to its answer, in two rounds of both versions in turn on the same cores: 29, 55 and 146 ms before, and 26, 41 and 85 ms now. The reason by reading, without a profile: the server does not read the
+      description of each type in the older program any more.
+    - Between the two updates, `kind <: Shape` gives the answer of the older description, and `kind === Small` is refused, because the call of `Small` has an error. This stays.
 - [ ] **Part 3: the documents, the measures and the search for missed faults.** The documents are done.
   - **38 faults in the C code of the check,** one after the other: the first round missed 14. One of these lines was superfluous, and it is gone. The other 13 showed places without a test: a constant
     in a `with`, a task that waits, an address that C keeps, the elements of an array without the array, and a tuple in a place of an open type. After the new tests, the second round found all 13.

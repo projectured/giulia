@@ -7,7 +7,7 @@
 // - TYPE_FORM_KNOWN: the number of a type without a type parameter
 // - TYPE_FORM_PARAMETER: the place of the type parameter, from 0 on
 // - TYPE_FORM_LIMIT: a form. It stands only in braces, as `<:T` in `Vector{<:T}`.
-// - TYPE_FORM_BRACES: the type number of the name before the braces, or 0 for `Vector`; the number of the forms in the braces; and these forms
+// - TYPE_FORM_BRACES: the type number of the name before the braces, 0 for `Vector`, or -1 for `Type`; the number of the forms in the braces; and these forms
 // - TYPE_FORM_UNION: the number of the members, and their forms
 // - TYPE_FORM_TUPLE: the number of the parts, and their forms
 // - TYPE_FORM_REPEATED: a form. It stands only as the last part of a tuple, as `Vararg{T}`, for each part from there on.
@@ -19,8 +19,11 @@ enum { TYPE_FORM_KNOWN, TYPE_FORM_PARAMETER, TYPE_FORM_LIMIT, TYPE_FORM_BRACES, 
 // A match keeps its data in one struct, so a copy of it is one assignment. A call that needs more ends the run.
 enum { PARAMETER_LIMIT = 8, MEMBER_LIMIT = 16, CHOICE_LIMIT = 16 };
 
+// The number before the braces of `Type{Label}`. Only a value that is a type has such a type.
+enum { TYPE_FAMILY = -1 };
+
 // The members of a union, or one type. A tuple in the place of an open type has its types in its value, and its type number is that of `Tuple` or of `NamedTuple`. Such a number is
-// negative here, because the same number in braces is the type `Tuple` itself.
+// negative here, because the same number in braces is the type `Tuple` itself. A value that is a type has the number of `DataType` or `UnionAll` and its own number (`is_type_value`).
 typedef struct {
     int64_t count;
     int64_t types[MEMBER_LIMIT];
@@ -50,7 +53,10 @@ _Noreturn static RARE void stop_match(char **table, const char *reason) {
     stop(table, FAULT_NOT_YET, 0, 0);
 }
 
-static const TypeDescription *read_member(TypeMatch *match, int64_t type) { return read_type(match->table, type < 0 ? -type : type, match->reads); }
+// The type of a value: `DataType` or `UnionAll` for a value that is a type.
+static int64_t get_stored_type(int64_t type) { return is_type_value(type) ? (type & ~TYPE_VALUE_MARK) >> 32 : type; }
+
+static const TypeDescription *read_member(TypeMatch *match, int64_t type) { return read_type(match->table, type < 0 ? -type : get_stored_type(type), match->reads); }
 
 _Noreturn static RARE void stop_tuple_match(TypeMatch *match) { stop_match(match->table, "a call that selects a method with type parameters by the types in a tuple"); }
 
@@ -85,6 +91,7 @@ static bool holds_parts(const TypeDescription *description) {
 
 // Whether a type is below another one. Only the value of a tuple in the place of an open type says whether it is below a tuple type.
 static bool is_member_below(TypeMatch *match, int64_t type, int64_t other) {
+    type = get_stored_type(type);
     if (type == other || type == -other) return type < 0 || other > 0;
     if (type > 0 && other > 0) return is_type_below(match->table, type, other, match->reads);
     const TypeDescription *description = read_member(match, other);
@@ -149,6 +156,12 @@ typedef struct {
 
 static bool find_type_parts(TypeMatch *match, int64_t type, int64_t family, bool takes_above, TypeParts *found) {
     const TypeDescription *description = read_member(match, type);
+    if (is_type_value(type) && family == TYPE_FAMILY) {
+        found->count = 1;
+        found->parts[0].is_limit = 0;
+        found->parts[0].type = (uint32_t)type;
+        return true;
+    }
     if (description->kind == DESCRIPTION_REPEATED) return false;
     if (description->kind == DESCRIPTION_ARRAY) {
         found->count = 1;
@@ -252,7 +265,9 @@ static bool fit_limit(TypeMatch *match, TypeChoices *choices, const TypeSet *typ
 static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form) {
     check_stack();
     if (*form == TYPE_FORM_PARAMETER) {
-        add_lower_type(match, form[1], type);
+        TypeSet held = *type;
+        if (held.count) held.types[0] = get_stored_type(held.types[0]);
+        add_lower_type(match, form[1], &held);
         match->value_counts[form[1]]++;
         return true;
     }
@@ -435,7 +450,7 @@ static bool fits_method(char **table, const int64_t *method, const int64_t *type
         const int64_t *form = method;
         bool fits = true;
         for (int64_t place = 0; place < count && fits; place++, form = skip_form(form)) {
-            bool is_tuple = read_type(table, types[place], reads)->kind == DESCRIPTION_TUPLE;
+            bool is_tuple = !is_type_value(types[place]) && read_type(table, types[place], reads)->kind == DESCRIPTION_TUPLE;
             TypeSet type = {.count = 1, .types = {is_tuple ? -types[place] : types[place]}};
             fits = fit_type(&match, &choices, &type, form);
         }

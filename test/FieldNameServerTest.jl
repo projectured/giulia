@@ -100,6 +100,44 @@ find_broken_tests(answer) = [String(name[1]) for name in eachmatch(r"\"test\": \
     end
 end
 
+const FIELD_NUMBER_STORE_PROGRAM = """
+    struct Box
+        size::Int
+        weight::Int
+    end
+    function get_first(box::Box)
+        return getfield(box, 1)
+    end
+    function read_at(value, number::Int)
+        return getfield(value, number)
+    end
+    function test_first()
+        box = Box(2, 3)
+        return get_first(box) == box.size && isdefined(box, 2) && !isdefined(box, 3)
+    end
+    function test_at()
+        box = Box(2, 3)
+        return read_at(box, 2) === box.weight
+    end
+    """
+
+@testset "a new name of a field changes no use with its number, and a new order of the fields does" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = FIELD_NUMBER_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 2,")
+        # The record of the second test has the names of all fields.
+        answer = ask("rename", "Box.size", "width")
+        @test contains(answer, "\"compiled_count\": 0, \"ran_count\": 1") && find_broken_tests(answer) == []
+        @test contains(ask("show", "get_first"), "return getfield(box, 1)")
+        # No field names a text, because a number in the text is no name.
+        @test !contains(answer, r"open_uses|texts")
+        answer = ask("set"; input = "struct Box\n    weight::Int\n    width::Int\nend\n")
+        @test sort(find_broken_tests(answer)) == ["test_at", "test_first"]
+        # A shorter struct has an error in each use of a number that it lost.
+        answer = ask("set"; input = "struct Box\n    width::Int\nend\nfunction get_first(box::Box)\n    return getfield(box, 2)\nend\n")
+        @test contains(answer, "Box has no field 2")
+    end
+end
+
 const OPEN_USE_PROGRAM = """
     abstract type Item end
     abstract type Tool end
@@ -387,6 +425,13 @@ const NAME_SEARCH = """
         ask("rename", "Label.width", "size"), ask("delete", "test_read"), ask("delete", "test_choice"), ask("delete", "read_value")
         ask("set"; input = NAME_SEARCH)
         @test find_texts(ask("rename", "Label.size", "height")) == ["test_search()" => 1, "make_name()" => 0, "choose_name(Bool)" => 0, "test_symbol()" => 0]
+        # Each function that gives names as values, or takes one, is enough for the list.
+        ask("rename", "Label.height", "size"), ask("delete", "test_search"), ask("delete", "has_name")
+        for use in ("getproperty(item, name)", "setproperty!(item, name, 5)", "hasproperty(item, name)", "propertynames(item)", "item")
+            @test contains(ask("set"; input = "function use_name(item, name::Symbol)\n    return $use\nend\n"), "\"errors\": []")
+            @test (use, contains(ask("rename", "Label.size", "height"), "\"texts\": ")) == (use, use != "item")
+            ask("rename", "Label.height", "size"), ask("delete", "use_name")
+        end
     end
 end
 
@@ -649,6 +694,144 @@ end
     end
 end
 
+const PROPERTY_STORE_PROGRAM = """
+    abstract type Item end
+    mutable struct Label <: Item
+        size::Int
+        text::String
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    function change_size!(label::Label, size::Int)
+        setproperty!(label, :size, getproperty(label, :size) + size)
+        return hasproperty(label, :size)
+    end
+    function get_open_size(item::Item)
+        return getproperty(item, :size)
+    end
+    function count_names(item::Item, name::Symbol)
+        count = 0
+        for other in propertynames(item)
+            if other === name
+                count = count + 1
+            end
+        end
+        return count
+    end
+    function has_name(item::Item, name::Symbol)
+        return hasproperty(item, name)
+    end
+    function test_change()
+        label = Label(1, "a")
+        return change_size!(label, 2) && label.size == 3
+    end
+    function test_open()
+        return get_open_size(Label(1, "a")) === 1
+    end
+    function test_count()
+        return count_names(Label(1, "a"), :size) == 1
+    end
+    function test_name()
+        return has_name(Label(1, "a"), Symbol("size"))
+    end
+    function test_icon()
+        return has_name(Icon(1), :size) && count_names(Icon(1), :size) == 1
+    end
+    """
+
+@testset "a new name of a field reaches the calls that find a property" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = PROPERTY_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 5,")
+        uses = ask("uses", "Label.size")
+        @test all(name -> contains(uses, name), ("setproperty!(label, :size, getproperty(label, :size) + size)", "return hasproperty(label, :size)", "\"open_uses\": "))
+        # A symbol beside its struct has the new name, and the answer lists the open use and the symbols that code compares with a name.
+        answer = ask("rename", "Label.size", "height")
+        @test contains(ask("show", "change_size!"), "setproperty!(label, :height, getproperty(label, :height) + size)\\n    return hasproperty(label, :height)")
+        @test contains(ask("show", "get_open_size"), "return getproperty(item, :size)")
+        lists = split(answer, "\"texts\": ")
+        @test first.(find_lost_uses(lists[1])) == ["get_open_size(Item)"]
+        @test issubset(["test_count()", "test_name()"], first.(find_lost_uses(lists[2])))
+        # The tests that looked for the name run again, and those of the other struct do not.
+        @test sort(find_broken_tests(answer)) == ["test_count", "test_name", "test_open"]
+        @test contains(ask("test"), "\"compiled\": []")
+        # A field that is gone is an error at each symbol that holds its number.
+        @test count("Label has no field height", ask("set"; input = "mutable struct Label <: Item\n    text::String\nend\n")) == 3
+    end
+end
+
+const OWN_PROPERTY_STORE_PROGRAM = """
+    mutable struct Cell
+        value::Any
+    end
+    struct Document
+        title::Cell
+        size::Cell
+    end
+    struct Label
+        size::Int
+    end
+    function Base.getindex(cell::Cell)
+        return cell.value
+    end
+    function Base.getproperty(document::Document, name::Symbol)
+        return getfield(document, name)[]
+    end
+    function Base.setproperty!(document::Document, name::Symbol, value)
+        getfield(document, name).value = value
+        return value
+    end
+    function get_title(document::Document)
+        return document.title
+    end
+    function change_size!(document::Document, size::Int)
+        document.size = size
+        return document.size
+    end
+    function test_title()
+        return get_title(Document(Cell("a"), Cell(1))) == "a"
+    end
+    function test_size()
+        return change_size!(Document(Cell("a"), Cell(1)), 5) === 5
+    end
+    function test_label()
+        return Label(3).size == 3
+    end
+    """
+
+@testset "a new name of a field reaches an own `getproperty` and compiles nothing" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = OWN_PROPERTY_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 3,")
+        @test contains(ask("uses", "Document.size"), "document.size = size")
+        answer = ask("rename", "Document.size", "height")
+        @test contains(answer, "\"compiled_count\": 0, \"ran_count\": 0")
+        @test contains(ask("show", "change_size!"), "document.height = size\\n    return document.height")
+        @test contains(ask("test"), "\"passed\": 3")
+        # A new `getproperty` compiles its readers, and a test that reads no such property does not run again.
+        answer = ask("set"; input = "function Base.getproperty(document::Document, name::Symbol)\n    if name === :title\n        return \"b\"\n    end\n    return getfield(document, name)[]\nend\n")
+        @test find_broken_tests(answer) == ["test_title"]
+        # Without the method, the field itself is the value again.
+        answer = ask("delete", "getproperty(Document, Symbol)")
+        @test sort(find_broken_tests(answer)) == ["test_size", "test_title"]
+        # The first own method of another struct reaches its users.
+        answer = ask("set"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return 4\nend\n")
+        @test "test_label" in find_broken_tests(answer)
+    end
+end
+
+@testset "an own `getproperty` repeats the tests that read the field where only the run knows the struct" begin
+    with_both_servers() do ask
+        program = OWN_PROPERTY_STORE_PROGRAM * "    function get_size(value)\n        return value.size\n    end\n    function test_open()\n        return get_size(Label(3)) === 3\n    end\n"
+        @test contains(ask("set"; input = program), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 4,")
+        answer = ask("set"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return getfield(label, name)\nend\n")
+        @test find_broken_tests(answer) == ["test_open"]
+        @test contains(answer, "Label has an own `getproperty`, which the language does not call yet for the use of size where only the run knows the struct; test the value with `isa Label` first")
+        @test find_broken_tests(ask("delete", "getproperty(Label, Symbol)")) == []
+        # An own `setproperty!` does not change what a read gives.
+        @test find_broken_tests(ask("set"; input = "function Base.setproperty!(label::Label, name::Symbol, value)\n    return value\nend\n")) == []
+    end
+end
+
 @testset "a run finds the names of now" begin
     program = replace(FOUND_FIELD_RUN, "return value.size" => "return getfield(value, Symbol(\"size\"))")
     @test program != FOUND_FIELD_RUN
@@ -681,9 +864,10 @@ end
             evaluate("box = Any[Box(2, 3)][1]", "counter = Any[Counter(4, 5)][1]")
             @test evaluate("getfield(box, :size)", "getfield(box, Symbol(\"weight\"))", "fieldnames(typeof(box))", "fieldcount(typeof(counter))", "isdefined(box, :depth)",
                            "setfield!(counter, :step, 6)", "counter", "getfield(counter, Symbol(\"pace\"))", "setfield!(Any[box][1], :size, 1)", "fieldtype(typeof(box), :weight)",
-                           "setfield!(counter, Symbol(\"step\"), 6.5)") ==
+                           "setfield!(counter, Symbol(\"step\"), 6.5)", "getfield(box, 2)", "getfield(counter, 3)", "isdefined(counter, 2)") ==
                   ["2", "3", "(:size, :weight)", "2", "false", "6", "Counter(4, 6)", "a value of Counter has no field pace",
-                   "Box is no `mutable struct`, so `setfield!` can not change its fields", "Int64", "TypeError(:setfield!, \"\", Int64, 6.5)"]
+                   "Box is no `mutable struct`, so `setfield!` can not change its fields", "Int64", "TypeError(:setfield!, \"\", Int64, 6.5)",
+                   "3", "a value of Counter has no field 3", "true"]
             send("rename", "main", "Box.size", "width")
             send("rename", "main", "Counter.step", "pace")
             @test evaluate("fieldnames(typeof(box))") == ["(:size, :weight)"]
@@ -714,6 +898,41 @@ end
             @test evaluate("getfield(box, Symbol(\"width\"))", "hasfield(typeof(box), Symbol(\"width\"))", "isdefined(box, Symbol(\"width\"))", "fieldnames(typeof(box))",
                            "hasfield(typeof(box), Symbol(\"weight\"))", "fieldcount(typeof(box))") == [fill("Box has more than one field width", 4); "false"; "2"]
             send("stop", "a")
+        end
+    end
+end
+
+@testset "an instance and an executable use an own `getproperty`" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            @test first(send("set", "main"; input = OWN_PROPERTY_STORE_PROGRAM)) == 0
+            ask_json(send, "start", "main", "a")
+            describe(answer) = get(answer, "value", get(answer, "errors", answer))
+            evaluate(codes...) = [describe(ask_json(send, "evaluate", "a", code)) for code in codes]
+            @test evaluate("document = Document(Cell(\"a\"), Cell(1))", "document.title", "document.size = 7", "document.size", "setproperty!(document, :size, 8)",
+                           "getproperty(document, Symbol(\"size\"))", "document") == ["Document(Cell(\"a\"), Cell(1))", "\"a\"", "7", "7", "8", "8", "Document(Cell(\"a\"), Cell(8))"]
+            @test only(only(evaluate("document.depth")))["message"] == "Document has no field depth, and its `getproperty` always throws for this name"
+            # A new method and a new name reach the instance.
+            send("set", "main"; input = "function Base.getproperty(document::Document, name::Symbol)\n    return string(getfield(document, name)[])\nend\n")
+            @test ask_json(send, "update", "a")["code"] == 0 && evaluate("document.title", "document.size") == ["\"a\"", "\"8\""]
+            send("rename", "main", "Document.size", "height")
+            @test ask_json(send, "update", "a")["code"] == 0 && evaluate("document.height") == ["\"8\""]
+            # An open use reads a plain field, until its struct gets an own method.
+            @test evaluate("label = Any[Label(4)][1]", "label.size") == ["Label(4)", "4"]
+            send("set", "main"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return 5\nend\n")
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test startswith(ask_json(send, "evaluate", "a", "label.size")["reason"], "Label has an own `getproperty`, which the language does not call yet for the use of size")
+            send("stop", "a")
+            @test first(send("set", "main"; input = """
+                function find_size(arguments::Vector{String})::Int
+                    document = Document(Cell("abc"), Cell(1))
+                    document.height = arguments[1]
+                    return ncodeunits(document.height::String) + ncodeunits(document.title::String)
+                end
+                """)) == 0
+            path = joinpath(folder, "find-size")
+            @test first(send("build", "main", "find_size(Vector{String})", path)) == 0
+            @test run(ignorestatus(`$path abcd`)).exitcode == 7
         end
     end
 end
