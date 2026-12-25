@@ -5,7 +5,7 @@
 > Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
 > Step 3, the names as values, is done since 2026-12-24. [Section 16](#16-the-design-of-step-3) has its design.
 > Step 5, the lists, came before step 4. It is done, and on `main` since 2026-12-25 with the commit f9a81ffd. [Section 17](#17-the-design-of-step-5) has its design, whose five main points the owner approved on 2026-12-24.
-> Step 4, the own `getproperty`, has a design since 2026-12-25, and no code. [Section 19](#19-the-design-of-step-4) has it, with four questions for the owner. Step 6, the proof, comes last.
+> Step 4, the own `getproperty`, has a design since 2026-12-25, and its code is in work. [Section 19](#19-the-design-of-step-4) has it. The owner approved it on the same day, with the start of part 1. Step 6, the proof, comes last.
 > The steps of this plan come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > Fields without a value, as `new()` leaves them, have a design since 2026-12-24. [Section 18](#18-the-design-of-the-fields-without-a-value) has it. The owner approved it on the same day. Its code starts when step 3 is on `main`.
 
@@ -250,7 +250,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   [the plan of the macros](the-macros-are-a-program-of-their-own.md), which starts after the JSON editor runs.
 - [ ] **Step 4: the own `getproperty`.** Section 7.
   *Done when* each rule of section 7 has a test that compares with stock Julia, and the machine code of `object.entries` has no call.
-  *Needs* the exact and the general codes of step 4 of plan B, which are on `main`. [Section 19](#19-the-design-of-step-4) has the design and its five parts. The code waits for the word of the owner.
+  *Needs* the exact and the general codes of step 4 of plan B, which are on `main`. [Section 19](#19-the-design-of-step-4) has the design and its five parts.
 - [x] **Step 5: the lists.** Done on 2026-12-25. Sections 8 and 17, for `rename`, `set`, `merge` and `uses`.
   *Done when* for 1,000 random new names, each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts.
   It came before step 4, which waits for the general code of plan B. The step landed in one commit with the fields without a value, and the comparison `field-renames` was green there. Its new measure, a new name of a field with 1,000 open uses,
@@ -870,8 +870,8 @@ when the type parameters are not on `main` yet.
 
 ## 19. The design of step 4
 
-Written on 2026-12-25 by the assistant, before the code. The owner asked for the design on this day, and gave no order for the code. Each point is a proposal of the assistant inside decisions 7 to 9 of
-[section 2](#2-what-is-decided). [The questions for the owner](#the-questions-for-the-owner) has the points where another choice is good too.
+Written on 2026-12-25 by the assistant, before the code. The owner approved the design on this day, with the four points of [the decisions of the owner](#the-decisions-of-the-owner-1), and gave the word to start part 1.
+The other points are proposals of the assistant inside decisions 7 to 9 of [section 2](#2-what-is-decided), which the owner approved with the design.
 
 ### The problem
 
@@ -1046,9 +1046,11 @@ Their number is fixed. Each part ends with its test files green in both servers,
 - `getproperty` with three arguments, and `getproperty` of a type, as in `Label.name`.
 - A `maintains` for a struct with an own `getproperty` or `setproperty!`. It is refused with a message. The editor has none.
 
-### The questions for the owner
+### The decisions of the owner
 
-| | Question | Recommendation of the assistant |
+The owner agreed to these four recommendations of the assistant on 2026-12-25:
+
+| | Question | Decision |
 |---|---|---|
 | 1 | Can the code for one name hold a copy in a copy, against decision 18? | Yes. Without it, each read of a small cell needs 1.1 ns more. |
 | 2 | Does an open use get the code for its name in this step, or later? | In this step. It is 8.5 ns in place of 26.4 ns, and Julia needs 9.6 ns. |
