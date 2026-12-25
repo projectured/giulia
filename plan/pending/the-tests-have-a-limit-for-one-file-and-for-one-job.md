@@ -183,5 +183,8 @@ branch with own `==` and `hash` (bead666e):
 - The owner approved a folder for each worktree on 2026-12-24, with a limit of at most 512 MB. The limit is 256 MB, and the file can have two times this size on the disk.
 - These three files need 25 MB. In the last column the limit was 8 MB, so a small file that is full costs no more than no kept code. The large cost of the shared file comes from its size,
   and not from a full cache.
+- **All 98 files on 2026-12-25,** two runs with 3 processes that started with an empty folder: 9,035 and then 8,732 G instructions, and 276 and then 334 MB on the disk. All files passed. The files nearest to their limits were
+  `CloneTest` with 94 %, `TestProgramTest` with 92 %, `KeptAnswerTest` with 85 % and `ProofTest` with 71 %. The two runs used at most 8.7 GB of memory.
+- **A run without `--processes` counts 2 GB for each process.** With 1 GB for each one, a job with 14 GB and 8 cores started 8 processes, and the system ended three of them. The owner approved this on 2026-12-25.
 - **Rejected:** no kept code, because `TypeParameterTest` then needs almost three times the instructions. A link in `build/depot` to a cache, because a copy of the project for a fault must use the folder of its project: the
   setting `JULIA_OBJCACHE_PATH` goes to each child process by itself.
