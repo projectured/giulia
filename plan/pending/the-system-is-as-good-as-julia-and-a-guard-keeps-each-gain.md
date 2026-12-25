@@ -1766,9 +1766,30 @@ The last value is from a run with two processors, and the first two with four. W
 - **Green on 45e9f445:** `MemoryKindTest`, `WaitingCallsTest`, `CodeTest`, `LanguageProgramTest`, `LanguageTest`, `ExplanationTest`, `ProfileTest`, `BuildTest`, `NewServerTest`, `InstanceCommandTest`, `ProgramRunTest`, `StoreTest`,
   `DocumentationTest`. The comparisons `memory`, `tasks` and `scopes` with 4 rounds each found no difference on the commit before it, which has the notes and the repair of the search.
 - **The branch has `main` 5d3e31b6 now** (e482a09d), and `MemoryKindTest`, `WaitingCallsTest`, `LanguageProgramTest`, `TaskTest`, `StructFunctionTest`, `DocumentationTest` and `NamesTest` are green on it.
+- **All test files are green at GitHub** on 8910133b, in a run without a land and without the random comparisons (2026-12-25). `main` changed only tests and documents between this state and d3aa50e6.
+
+**The exact run against `main` (2026-12-25).** The branch at 565f917e with a seed of its own, and `main` at d3aa50e6, one after the other on one machine. `main` kept each rule of the table. On the branch, 11 rows moved by more than their
+step: seven better and four worse, and none of the four is more than 2 % over its record.
+
+| Row | `main` | Branch | Against `main` | Against the record |
+|---|---|---|---|---|
+| `Fannkuch`, instructions of a round | 2,071,743 | 1,822,755 | -12.0 % | -12.0 % |
+| `show main wrap` after an edit of 100 functions of another branch | 17,163,355 | 16,366,310 | -4.6 % | -4.4 % |
+| `Bodies`, instructions of a round | 357,207 | 342,707 | -4.1 % | -4.1 % |
+| `Quicksort`, instructions of a round | 1,335,396 | 1,288,566 | -3.5 % | -3.5 % |
+| `MatrixProduct`, instructions of a round | 732,217 | 727,107 | -0.7 % | -0.7 % |
+| `GrownArray`, instructions of a round | 397,680 | 395,356 | -0.6 % | -0.6 % |
+| a build without an edit, instructions | 1,117,515,514 | 1,110,822,182 | -0.6 % | -0.6 % |
+| the first build of the compiler, instructions | 197,314,763,068 | 200,674,210,950 | +1.7 % | +1.6 % |
+| `CompilerRounds`, instructions of a round | 15,460,425,649 | 15,702,688,088 | +1.6 % | +1.4 % |
+| an edit of 100 definitions by code, instructions | 1,350,620,956 | 1,366,547,703 | +1.2 % | +1.5 % |
+| the machine code of the compiler as a file, bytes | 2,601,937 | 2,610,065 | +0.3 % | +1.3 % |
+
+The row `show main wrap` with 10,000 functions looked 9.7 % worse in this pair of runs. Two more runs on each side gave 1,830,492 and 1,835,995 on `main`, and 1,835,855 and 1,834,889 on the branch. So the branch does not change it, and the
+1,682,080 of the first run of `main` was an exception.
+
 - **The next steps, in this order:**
-  1. Merge `main` again when it moved. The land comes after the team entry (`third-shared-entry`), as an entry of its own.
-  2. Make a seed: three clones, each one started with the seed of the one before, until a seed stays equal.
-  3. Make the exact run, and compare it with the exact values of `main`: the rows that get better and the rows that get worse.
-  4. Read what the session "Giulia adversarial" found in 35abd24f, the change of the search.
-  5. Ask the owner for the land, with the numbers of both.
+  1. [x] Merge `main`, make a seed for the measure, and make the exact run. The first new seed stayed equal in the next two. It is not in a commit, because the entries before this one change the file.
+  2. Read what the session "Giulia adversarial" found in 35abd24f, the change of the search.
+  3. Ask the owner for the land, with the numbers above.
+  4. At its turn, after the team entry (`third-shared-entry`) and `processes`: merge `main`, make the seed again, make the exact run again, and write the records. Then land it as an entry of its own.
