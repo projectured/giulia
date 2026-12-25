@@ -1466,7 +1466,12 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   - **The local test files need 159.2 % of the budget** at the commit `befe816a`, and 241.3 % with the files that run only on GitHub. The session that orders the lands reports that the owner agreed on 2026-12-24 to land this entry without a limit from this budget.
   - **The costs** are in the reasons of [record.tsv](../../measure/record.tsv). For a fixed source, the compiler needs 0.1 % more. The rows grow with the source of the compiler, and each executable has one or two pages more. The two rows of the memory of
     16 programs move by up to 50 kB from run to run, because they are the maximum of 16 processes. Three rounds show no increase from these two parts, so their records stay.
-  - [ ] **`Pair` and `a => b`.**
+  - [x] **`Pair` and `a => b`,** built on 2026-12-25 on the branch `dictionaries` as [decision 223](../../documentation/design/architecture-decisions.md#223-a-pair-is-a-struct-of-the-library-and-the-language-only-takes-it-apart) says. What the work decided and found, all
+    proposals of the assistant:
+    - **`=>` had a meaning in two places before,** in a `with` and in an `IOContext`. It was a call with a hidden rule. These pairs have a kind of node of their own now, and each other `a => b` is a call of a method.
+    - **A pair in a value of an open type** gives its two parts in `a, b = value` and in a loop, so the run process knows the form of a pair.
+    - **A question about a type parameter that is a union** stopped the exact code, and the general code answered `false`. Both answer `false` now. The print of a `Pair{Int,Union{Nothing,Int}}` needed it.
+    - **What a program with pairs still needs:** `isless` of two texts and of two tuples, and a pair in a place with another type of pairs, such as `Pair{String,Any}["a" => 1]`.
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** Two parts since 2026-12-24: part 4.1 is [`IdSet` alone](#idset-comes-first), and part 4.2 is the rest.
   - [ ] **Part 4.1: `IdSet`.** *Done when* 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` give the result of the `IdSet` of stock Julia, with exact and with open keys, over at least three growths, and with a search of
     the memory at each place; two different keys with the same hash are both found, and one of them alone does not stand for the other; `_remove_repeated_dependencies!` of the editor gives the result of Julia for lists with more than 32 dependencies; a `push!` or an `in` needs at most the time of Julia with exact keys, and at most 2.5 times this time with keys of an open type; and a program without a set has the

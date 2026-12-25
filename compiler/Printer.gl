@@ -1336,7 +1336,7 @@ end
 
 # Whether a node has an operator between two values, or a `-` before one. A call of `div` or `rem` has its sign only between two values.
 function is_operation(node::Node)
-    if node.kind != NODE_CALL || get_rank(node.name) == 0 || is_test_call(node)
+    if node.kind != NODE_CALL && node.kind != NODE_PAIR || get_rank(node.name) == 0 || is_test_call(node)
         return false
     end
     return get_function_sign(node.name) == node.name || length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD

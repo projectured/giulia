@@ -254,7 +254,7 @@ end
 | a text with more than one line | `"""…"""`, as in Julia: a new line right after the first quotes is no part of the text, and the lines after the first one lose the spaces and the tabs that all of them start with. A `"` needs no `\` there. It holds no value yet, so a `$` needs its `\`. |
 | a character | `'a'`, `'é'`, `'\n'`. A character has one letter, or one of the signs of a text that start with `\`, such as `'\x41'` and `'\u00e9'`, or `\'`. `'''` is the quote too, as in Julia. |
 | a symbol | `:name`, where the name is no keyword, and `Symbol(text)`. `==`, `!=`, `===` and `!==` compare two symbols, and `objectid` of a symbol comes from its text. |
-| an operator | `+`, `-`, `-x`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>`; `f ∘ g`, `x \|> f` and `item in items`, which need a method of the program ([below](#the-signs-without-a-meaning)) |
+| an operator | `+`, `-`, `-x`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>`; `f ∘ g`, `x \|> f`, `a => b` and `item in items`, which need a method of the program or of the library ([below](#the-signs-without-a-meaning)) |
 | the order of two values | `isless(a, b)` of two numbers, where a `Bool` counts as a number, or of two characters. It puts `-0.0` before `0.0`, and `NaN` after each other float, as in Julia. |
 | a key | `isequal(a, b)` says whether two values are one key, and `hash(x)` and `hash(x, seed)` give a `UInt64` that two equal keys share ([below](#a-key-isequal-and-hash)) |
 | a function for numbers | `div` and `rem`, whose signs are `÷` and `%` ([below](#the-signs-of-div-and-rem)); `xor`; `sqrt(x)`, which gives a `Float64` for a whole number, and `round(x)`, which gives a whole number itself; `round(T, x)`, which gives a whole number of the type `T`; `reinterpret(T, x)` with a number of the same size |
@@ -648,7 +648,7 @@ end
 | an index | `getindex(object, parts...)` for `object[parts...]`, and `setindex!(object, value, parts...)` for `object[parts...] = value`. A program writes only the brackets. |
 | an operator | `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `!`, `&`, `\|`, `<<`, `>>>`, with as many arguments as the operator |
 | a comparison with one value | `==`, `!=`, `<`, `<=`, `>`, `>=`, `isequal` with one argument, for a call such as `==(x)` |
-| a sign without a meaning | `∘`, `\|>` and `in` with two arguments |
+| a sign without a meaning | `∘`, `\|>`, `=>` and `in` with two arguments |
 | a key | `isequal(a, b)`, and `hash(value, seed::UInt64)`, which `hash(value)` calls ([below](#a-key-isequal-and-hash)) |
 | a loop | `iterate(items)` and `iterate(items, state)`, which `for item in items` calls ([below](#a-loop-over-a-value-of-the-program-iterate)) |
 | a function | `length`, `push!`, `pop!`, `popfirst!`, `copy`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write` |
@@ -657,7 +657,7 @@ end
 - **A method needs a type of the program.** At one place or more, it takes only structs and abstract types of the program. So no edit changes what
   `1 + 2` or `values[1]` means. `Base.length(x::Any)`, `Base.length(x::Vector{Color})` and `Base.length(x::Union{Nothing, Color})` are refused.
 - **`Function` is such a type too,** because each function that is a value comes from a program. The language has only `==` and `!=` for functions.
-- **A comparison with one value** can take each type ([the functions that compare](#a-comparison-with-one-value-and-the-opposite-of-a-function)), and so can `∘`, `|>` and `in`
+- **A comparison with one value** can take each type ([the functions that compare](#a-comparison-with-one-value-and-the-opposite-of-a-function)), and so can `∘`, `|>`, `=>` and `in`
   ([the signs without a meaning](#the-signs-without-a-meaning)).
 - **A `write` with a `String` first** can take each type behind it, because the language writes only into an `IO`. The `String` is the path of a file, and the library has the methods for a
   text and for bytes.
@@ -813,9 +813,10 @@ end
 
 ### The signs without a meaning
 
-The language gives `f ∘ g`, `x |> f` and `item in items` no meaning. Each one is a call of a method of the program or of the library
+The language gives `f ∘ g`, `x |> f`, `a => b` and `item in items` no meaning. Each one is a call of a method of the program or of the library
 ([decision 189](../../design/architecture-decisions.md#189-two-signs-are-operators-without-a-meaning-in-the-language),
-[decision 204](../../design/architecture-decisions.md#204-the-functions-for-arrays-are-code-of-the-library-and-two-forms-of-the-language)):
+[decision 204](../../design/architecture-decisions.md#204-the-functions-for-arrays-are-code-of-the-library-and-two-forms-of-the-language),
+[decision 223](../../design/architecture-decisions.md#223-a-pair-is-a-struct-of-the-library-and-the-language-only-takes-it-apart)):
 
 ```julia
 function Base.:(∘)(first::Turn, second::Turn)    # a method for a struct of the program
@@ -833,11 +834,12 @@ function Base.in(number::Int, span::Span)
 end
 ```
 
-- **The ranks are those of Julia.** `∘` binds as `*`. `|>` binds less than `:` and more than `==`. Both join from the left. `in` has the rank of `==`, so `!(item in items)` needs its parentheses, and `a in b in c` is an error.
+- **The ranks are those of Julia.** `∘` binds as `*`. `|>` binds less than `:` and more than `==`. Both join from the left. `=>` binds less than each other sign, so `x < 1 => y + 1` is a pair of two values, and it joins from the right. `in` has the rank of `==`, so `!(item in items)` needs its parentheses, and `a in b in c` is an error.
 - **A method can take each type,** because no edit can change what the language means here. A method for fewer types wins, as in each other call.
 - **`f ∘ g` with exact types is a direct call** of its method, and the compiler knows the type of the result. `x |> f` with the method of the library has the type `Any`, because only the run finds the code of `f`. `f(x)` is
   faster, and the compiler knows its type.
-- **`x |> f` can be a statement,** also behind `&&` and `||`, because it calls `f`. `f ∘ g` alone is an error, as `a + b` is.
+- **`x |> f` can be a statement,** also behind `&&` and `||`, because it calls `f`. `f ∘ g` and `a => b` alone are errors, as `a + b` is.
+- **`=>` in the brackets of a `with` or an `IOContext`** is no call: `with(f, DEPTH => 1)` gives a scoped value its value, and needs no method.
 - **Each sign is a value too,** as in `reduce(∘, turns)`. `∘(f)`, `∘(f, g, h)` and `in(items)` are errors. Julia has them.
 - **`in(item, items)` is the same call** as `item in items`, and the printer writes the second form. The name in a definition is `Base.in`. The method of the library takes an array
   ([library.md](../library/library.md#the-functions-for-arrays)).
@@ -1000,7 +1002,7 @@ A tuple is a list of values that can not change, and each part has its own type.
 | --- | --- |
 | a tuple | `(a, b)`, `(a,)` with one part, `()` with none. After `return` and `=`, the parentheses can go: `return a, b` and `pair = a, b`. |
 | the type of a tuple | `Tuple{Int,String}`, `Tuple{}`, and `NTuple{4,Int}` with a written number from 0 to 100, which is `Tuple{Int,Int,Int,Int}` |
-| a value that is taken apart | `a, b = value`, `(a, b) = value`, `x[1], point.y = value`, and `a, = value` with the `=` in the line of the comma. A name of `_` only takes a part that nobody uses. |
+| a value that is taken apart | `a, b = value` with a tuple, an array or [a pair](#pairs), `(a, b) = value`, `x[1], point.y = value`, and `a, = value` with the `=` in the line of the comma. A name of `_` only takes a part that nobody uses. |
 | a loop that takes each element apart | `for (a, b) in pairs` |
 | an argument of a closure that is taken apart | `((a, b),) -> a + b`, `((a, _)::Tuple{Int,Any}, c) -> a + c`, `do (a, b), c` … `end` |
 | a part | `pair[2]`, `pair[place]`, `length(pair)`, and `for part in (1, "a")` |
@@ -1068,6 +1070,28 @@ end
 - **`==` of two such tuples** needs one exact type for all parts, as in `Tuple{Vararg{Int}}`. It is an operation with values of open types, so an own `==` that calls it needs a written result type. `===` takes each tuple.
 - **Not in the language yet:** a call that selects its method by the types in such a tuple, `typeof(steps)`, and a type parameter whose value is the type of such a tuple. `(name..., 1)` with a text or a number `name` is
   refused, and Julia takes the characters of the text, or the number as one element.
+
+### Pairs
+
+`a => b` is a `Pair` of the library, a struct with the fields `first` and `second` ([library.md](../library/library.md#pairs)). The language only knows how to take it apart:
+
+```julia
+function sum_values(prices::Vector{Pair{String,Int}})::Int
+    total = 0
+    for (name, price) in prices
+        total = total + price
+    end
+    name, price = "all" => total
+    return price
+end
+```
+
+- **`a, b = pair` and `for (a, b) in pairs`** give the two values with their types. This also works when only the run knows that a value is a pair, or which types it has.
+- **As in Julia, the condition of an `if` or a `while` and the values of a `for` hold no pair without parentheses:** `for part in (1 => 2)`.
+- **`for part in pair` over one pair** works when only the run knows that the value is a pair. With a known type, the compiler refuses it.
+- **A struct of a program with the name `Pair` and two type parameters** has the same rules, because the language looks at the name and the form of the struct.
+- **An array of pairs needs one type for all.** `["a" => 1, "b" => 2]` is a `Vector{Pair{String,Int}}`. For pairs of different types, a program writes `Pair["a" => 1, "b" => 2.5]`. A pair does not change its type in a place with another one, so
+  `Pair{String,Any}["a" => 1]` is refused, and Julia takes it.
 
 ## Tuples with names
 
@@ -1479,6 +1503,7 @@ end
 
   A new method compiles itself and no caller of `list_argument_types`. The tests that used the list run again. The same holds for a new type and `subtypes`.
 - **The function must be known to the compiler,** and the place is a number in the text.
+- **A type parameter that is a union** is neither abstract nor concrete, and no struct, as in Julia. So a method with `items::Vector{T}` can ask `isconcretetype(T)` for a `Vector{Union{Nothing,Int}}`.
 - **What the language does not have is an error of the edit.** When only the run knows the type, it ends the run, and no `catch` takes the end:
   - `supertype` of an array, of an address, of `DataType` and of an `IOContext`, because the type above it in Julia is no value in the language;
   - `nameof` and `supertype` of the type of a `catch_backtrace()`, and `nameof` of the type of a function;
@@ -1800,7 +1825,7 @@ reach the method.
 | ``` `for` needs `nothing` or a tuple with the element and the state from `iterate`, which gives Int``` | an own `iterate` that a loop calls and that can give another value, such as `1`, `(1,)`, or a value of the type `Any` |
 | ``` `iterate` needs an array, a text or a tuple, or a method of the program, …``` | `iterate(5)` |
 | ``the state of `iterate` needs Int, the value gives String`` | `iterate([1], "a")` |
-| ``there is no method ∘(Turn, Int); `f ∘ g` needs a method of the program, …``, and the same for `\|>` and `in` | one of the three signs without a method of the program for its values |
+| ``there is no method ∘(Turn, Int); `f ∘ g` needs a method of the program, …``, and the same for `\|>`, `=>` and `in` | one of the four signs without a method of the program for its values |
 | ``there is no method !(Function); the opposite of a function needs a method of the program, …`` | `!` of a function, without a method of the program for it |
 | ``a method of `Base.setindex!` has the object, the new value and then the parts of the index`` | an own method of `setindex!` with fewer than two arguments |
 | ``write `object[index]` for `getindex`, …`` | a call of `getindex` or `setindex!` by its name |
@@ -1876,7 +1901,7 @@ reach the method.
 | ``write the number of the parts as a number from 0 to 100, …`` | `NTuple{Int}`, `NTuple{101,Int}` |
 | ``get_pair() gives Tuple{Int,String}, which has no part 3`` | a written index outside of a tuple |
 | ``get_pair() gives Tuple{Int,String}, which has fewer than 3 parts`` | `a, b, c = get_pair()` |
-| ``only a tuple or an array gives its parts, value gives Int`` | `a, b = value` with another value, and `for (a, b) in values` with other elements |
+| ``only a tuple, a pair or an array gives its parts, value gives Int`` | `a, b = value` with another value, and `for (a, b) in values` with other elements |
 | ``a walk over the elements of a value of the type Nothing is not in the language yet`` | the reason of a run that ended at a loop over a value of an open type, or at `a, b = value`, when the value gives no elements |
 | ``only the run knows whether use(Any) fits use(Tuple{Int,Int}), …`` | a call that would select its method by the types in a tuple |
 | ``use has methods that differ only in the types of tuples, …`` | such a function as a value |
@@ -2002,7 +2027,7 @@ Each of them has a plan:
 - `print(a, b)` and `println(a, b)` without an output write all texts in one piece. So when an own `show` throws, nothing of the call goes out, and when it prints a line itself, this line comes before the
   whole text. Julia writes one value after the other. A `print(io, a, b)` does this too.
 - `IOBuffer` takes no value, no `read` and no `seek`.
-- `:key => value` stands only in the brackets of an `IOContext`. So `context = :limit => true` of `repr` and `sprint` is refused, and a program writes `context = IOContext(IOBuffer(), :limit => true)`.
+- `context = :limit => true` of `repr` and `sprint` is refused, because their `context` is an `IO`. A program writes `context = IOContext(IOBuffer(), :limit => true)`. In the same way, `IOContext(io, pair)` and `with(f, pair)` need the sign `=>` in their brackets.
 - `print` as a value takes an output and one value, so `f(io, 1, 2)` with `f = print` is refused. When only the run knows that `f` is `print`, such a call ends the run, and no `catch` takes this end. The same holds for `show` with one value.
   `println` is no value.
 - An own method of `showerror` has two arguments. Julia also takes one with a third argument for the calls that waited.

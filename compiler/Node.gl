@@ -75,6 +75,8 @@ const NODE_FIELD_NAME = 58                   # a symbol in the text that names a
                                              # `NODE_FIELD`
 const NODE_SPLAT_TUPLE = 59                  # a tuple with the elements of a list, such as `(steps..., step)`: its children are values and `NODE_SPLAT`
 const NODE_SPLAT = 60                        # `steps...`: its child is the list
+const NODE_PAIR = 61                         # `NAME => value` in a `with`, and `:key => value` in an `IOContext`: its two children, which are parts of the call.
+                                             # Each other `a => b` is a `NODE_CALL`.
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -405,11 +407,10 @@ function has_jump(node::Node)::Bool
 end
 
 # Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
-# or `a + b`, or the read of a scoped value. `target` is then the place of its slot in the called slots. A `hasmethod` and a pair of a `with` only
-# name a slot.
+# or `a + b`, or the read of a scoped value. `target` is then the place of its slot in the called slots. A `hasmethod` only names a slot.
 function calls_method(node::Node)
     return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY ||
-                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD && node.name != NAME_PAIR)
+                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD)
 end
 
 # Whether a node is a method of the call of a value, such as `function (limit::AtLeast)(value::Int)`. The value is its first argument.

@@ -5131,6 +5131,21 @@ on 2026-12-24, and ordered the build. The other points are proposals of the assi
   283,681 bytes in the measure. One with the four calls on open values takes the code of the set too, although it never makes a set: 303,841 bytes in place of 295,201. This holds for each own method of a function of the language, and not only for a set.
 - **Shown by:** [SetLibraryTest.jl](../../test/SetLibraryTest.jl), against the `IdSet` of stock Julia.
 
+## 223. A pair is a struct of the library, and the language only takes it apart
+
+**Built** on 2026-12-25, as the open rest of part 3 of step 4 of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#loops-pairs-and-hash) ([pair.gl](../../library/library/pair.gl)). **The owner** approved with the plan that
+`Pair{A,B}` is a struct and that `a => b` is a call of a function, and ordered the build on 2026-12-25. The points below are proposals of the assistant. [language.md](../package/compiler/language.md#pairs) has the rules for a program.
+
+- **`=>` is one more sign without a meaning,** as `∘`, `|>` and `in` are ([decision 189](#189-two-signs-are-operators-without-a-meaning-in-the-language)). So its method, `==`, `isequal`, `hash`, `isless` and the print of a pair are ordinary code of the library.
+- **The compiler and the run process know `Pair` for two things only:** `a, b = pair` with `for (a, b) in pairs`, and an array such as `[1 => 2]`, whose print does not show its type. Julia does both with `iterate` and `typeinfo_implicit`. An own `iterate` gives `Any` for both
+  parts, because its result has one type for each step. So the code reads the two fields.
+- **They know it by its name and its form:** a struct that can not change, with the name `Pair`, two type parameters, and two fields of these types. A program without the library can write this struct itself. A mutable `Dict` or `IdDict` with two type parameters has the
+  same rule for the print of an array.
+- **`DEPTH => 1` in a `with` and `:limit => true` in an `IOContext` are parts of the call,** with a kind of node of their own. So a scoped value and an output with keys need no library, and make no pair.
+- **Rejected:** a type of the language, as a tuple is. Each function of the compiler with a rule for each kind of type would need one more, and a program could write no method for a pair.
+- **Rejected:** a pair that is a tuple with two parts. `(1 => 2) == (1, 2)` is `false` in Julia, and the two print in different ways.
+- **Shown by:** [PairTest.jl](../../test/PairTest.jl), against the pairs of stock Julia.
+
 ## Open decisions
 
 | Question | Used now |

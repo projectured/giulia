@@ -20,6 +20,13 @@
 function find_type_question_type!(checker::FunctionChecker, node::Node)
     requires(asks_type(node.name))
     program = checker.program
+    if tests_kind_of_type(node.name) && node.children[1].kind == NODE_NAME && is_union_type(program.names, node.children[1].name)
+        # A union is no value, but a type parameter can be one, as in `isconcretetype(T)`.
+        if !check_subtype_side!(checker, node, node.children[1])
+            return 0
+        end
+        return NAME_BOOL
+    end
     type = find_value_type!(checker, node.children[1])
     if node.name == NAME_NAMEOF && type != 0 && is_subtype(program, type, NAME_FUNCTION_TYPE)
         if is_closure_type(program.names, type)
@@ -200,6 +207,8 @@ function find_type_answer(program::Program, node::Node)
         return make_type_answer(is_subtype(program, type, other))
     elseif type == 0
         return ANSWER_OF_RUN
+    elseif is_union_type(program.names, type)
+        return ANSWER_NO
     elseif node.name == NAME_ISABSTRACTTYPE
         return make_type_answer(has_abstract_definition(program, type))
     elseif node.name == NAME_ISCONCRETETYPE
