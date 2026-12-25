@@ -78,6 +78,9 @@ const NODE_SPLAT = 60                        # `steps...`: its child is the list
 const NODE_LIST_CALL = 62                    # a call with the elements of a list, such as `f(title, row...)`: a `NODE_SPLAT_TUPLE` with its values, and its keywords. When `name`
                                              # is 0, the first value is the one that the call calls. The parser puts the values into the call itself
 
+const NODE_LIST_ARRAY = 63                   # only in the checker: an array with the elements of a list, such as `Item[first, rest...]` or `[first, rest...]`. The children are
+                                             # those of a `NODE_SPLAT_TUPLE`, and `name` is the written type of the elements, or 0
+
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
 # assignment or of a `for`, the place of a field, or the called slot of a call.

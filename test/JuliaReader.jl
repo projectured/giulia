@@ -493,15 +493,15 @@ function describe_value(value)
     elseif head === :ref
         # Only the program says whether the name in `name[]` is a type or a variable.
         length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_condition_type(args[1]) || is_named_tuple_type(args[1])) && return join_parts("empty", describe_type(args[1]))
-        return join_parts("index", map(describe_value, args)...)
+        return join_parts("index", describe_value(args[1]), map(describe_call_value, args[2:end])...)
     elseif head === :vect
         check(!isempty(args))
-        return join_parts("array", map(describe_value, args)...)
+        return join_parts("array", map(describe_call_value, args)...)
     elseif head === :tuple && (length(args) == 1 && Meta.isexpr(args[1], :parameters) || any(part -> Meta.isexpr(part, (:(=), :kw)), args))
         return join_parts("named", describe_named_parts(args)...)
     elseif head === :tuple
         check(!any(part -> Meta.isexpr(part, (:parameters, :(=), :kw)), args))
-        return join_parts("tuple", map(part -> Meta.isexpr(part, :..., 1) ? join_parts("...", describe_value(only(part.args))) : describe_value(part), args)...)
+        return join_parts("tuple", map(describe_call_value, args)...)
     elseif head === :-> || head === :function
         check(length(args) == 2)
         signature = args[1]
@@ -574,7 +574,7 @@ function describe_random(args)
     return join_parts("rand", values...)
 end
 
-"A value of a call, or a list whose elements are values of the call."
+"A value of a call, of an array or of a tuple, or a list whose elements are such values."
 describe_call_value(value) = Meta.isexpr(value, :..., 1) ? join_parts("...", describe_value(only(value.args))) : describe_value(value)
 
 "`f(title, row...)`. The language has no such call of an operator."

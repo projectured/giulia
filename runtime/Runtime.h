@@ -677,8 +677,11 @@ typedef struct {
     // A call that no method takes uses this one. It gives the function that the code calls in place of a method, with the values of the call. This function
     // throws the `MethodError`. `kind` says what the number `first` is, and `count` is the count of the values, or -1 minus it when a value has a wrong type.
     char *(*refuse_call)(char **table, int64_t kind, int64_t first, int64_t count, int64_t called);
-    // The entries 181 to 189 are empty.
-    void *entries_without_use[9];
+    // An array such as `Item[first, rest...]` uses this one. It makes an array of a type with the parts that `collect_tuple` gives to a tuple, and changes each one into the
+    // type of the elements. The type is 0 for `[first, rest...]`, where the values give it, and `empty` is the type of the array when no list has an element.
+    Array *(*collect_list)(char **table, int64_t type, int64_t empty, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types);
+    // The entries 182 to 189 are empty.
+    void *entries_without_use[8];
     // The questions about a type that only the run knows, such as `supertype(T)`, use the next one. `runtime/TypeQuestion.h` describes it.
     int64_t (*ask_type)(char **table, int64_t question, const char *asked, const char *other);
     // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`.

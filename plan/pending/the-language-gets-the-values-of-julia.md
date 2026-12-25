@@ -1303,8 +1303,8 @@ The steps of part 5:
   A tree for a function that ends the call, such as `error(parts...)`, has the call as a statement, because the code has no value for it. An error message shows the call with the types of its values, and not the text of the made tree.
 - [x] **5, step 4:** a call with each other list, the entry of a function with `...` as a value for each other number of values, and the test of the memory with 10,000 lists. Done on 2026-12-25. 730 calls of random functions
   give what stock Julia gives. The entry has the name `called f(Vararg{Any})`. The run process gives it the address of the values, and it calls `spread f(Tuple)`.
-- [ ] **5, step 4b:** a list in an array, `[header, rows...]` and `T[a, xs...]`. The code stands on the branch `list-arguments-drafts` and did not run yet. It needs `collect_list` in `MEMORY_CALL` of `test/KeptObjects.jl` and in the pattern of
-  `test/OpenStep.jl`, tests, and documents. The scripts and the drafts for step 5 stand on the same branch in the folder `drafts/`.
+- [x] **5, step 4b:** a list in an array, `[header, rows...]` and `T[a, xs...]`. Done on 2026-12-25. The run process has one more function, `collect_list`, which uses the walk of `collect_tuple`. 107 arrays give what stock Julia gives, with one
+  limit: a `Vector{Float64}` in a `Vector{Int}[rows...]` ends the run, because an array does not convert yet. An array whose elements have two types that are no numbers ends the run too, because the language does not have the common type of Julia.
 - [ ] **5, step 5:** the random programs of the comparisons get both forms. The measure with 2, 10 and 50 methods, the documents, and decision 233.
 
 #### How part 6 is built

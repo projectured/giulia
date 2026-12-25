@@ -3661,6 +3661,7 @@ MAKE_ENTRY(compute_open_hash, "");
 MAKE_ENTRY(convert_value, "");
 MAKE_ENTRY(holds_value, "");
 MAKE_ENTRY(collect_tuple, "");
+MAKE_ENTRY(collect_list, "");
 MAKE_ENTRY(refuse_call, "");
 MAKE_ENTRY(throw_refused_call, "");
 MAKE_ENTRY(call_list_entry, "");
@@ -3730,6 +3731,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .parse_number = enter_parse_number,
                      .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers, .call_system = enter_call_system,
                      .holds_value = enter_holds_value, .collect_tuple = enter_collect_tuple, .refuse_call = enter_refuse_call,
+                     .collect_list = enter_collect_list,
                      .append_text = enter_append_text,
                      .read_part = enter_read_part, .describe_value = enter_describe_value, .get_part_type = enter_get_part_type,
                      .take_called_field = enter_take_called_field, .write_called_field = enter_write_called_field, .ask_fields = enter_ask_fields,

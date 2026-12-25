@@ -1053,21 +1053,21 @@ static int64_t find_value_type(char **table, const char *value) {
     return find_or_add_type(table, &tuple, &is_new);
 }
 
-// The type of the array `[a, b]` with some values: Julia changes numbers to one type, and each other array here has values of one type.
-static int64_t find_collected_type(char **table, char *const *values, int64_t count, const int64_t *types) {
-    int64_t type = 0, kind = 0;
-    for (int64_t index = 0; index < count; index++) {
-        Operand value = read_operand(table, values[index]);
-        int64_t value_type = find_value_type(table, values[index]);
-        if (index == 0) {
-            type = value_type;
-            kind = value.kind;
-        }
-        if (value_type == type) continue;
-        if (!is_number_kind(kind) || !is_number_kind(value.kind)) stop_match(table, "an array of values with different types, whose types only the run knows,");
-        kind = find_common_kind(kind, value.kind);
-        type = types[number_kinds[kind].type];
-    }
+// The type of the elements of the array `[a, b]`, which starts as 0: Julia changes numbers to one type, and each other array here has values of one type.
+typedef struct {
+    int64_t type, kind;
+} ElementType;
+
+static void add_element_value(char **table, ElementType *element, char *value, const int64_t *types) {
+    int64_t kind = read_operand(table, value).kind, type = find_value_type(table, value);
+    if (!element->type) *element = (ElementType){type, kind};
+    if (type == element->type) return;
+    if (!is_number_kind(element->kind) || !is_number_kind(kind)) stop_match(table, "an array of values with different types, whose types only the run knows,");
+    element->kind = find_common_kind(element->kind, kind);
+    element->type = types[number_kinds[element->kind].type];
+}
+
+static int64_t make_vector_type(char **table, int64_t type) {
     FormTypes parts = {0};
     add_form_type(&parts, false, type);
     int64_t vector = find_braces_type(table, 0, 0, &parts, false).type;
@@ -1077,7 +1077,11 @@ static int64_t find_collected_type(char **table, char *const *values, int64_t co
 
 // An array of a type with some values, which it converts as `Item[a, b]` of Julia does. The type is 0 for `[a, b]`, where the values give it.
 static Array *collect_values(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types) {
-    if (!type) type = find_collected_type(table, values, count, types);
+    if (!type) {
+        ElementType found = {0};
+        for (int64_t index = 0; index < count; index++) add_element_value(table, &found, values[index], types);
+        type = make_vector_type(table, found.type);
+    }
     const TypeDescription *description = (const TypeDescription *)table[type];
     int64_t element = find_julia_part(description)->count;
     char *converted[count + 1];
@@ -1085,5 +1089,38 @@ static Array *collect_values(char **table, int64_t type, char *const *values, in
     for (int64_t index = 0; index < count; index++) converted[index] = convert_value(table, element, values[index], types);
     Array *array = make_undefined_array(table, type, count, description->size, NULL);
     for (int64_t index = 0; index < count; index++) write_open_value(table, element, array->elements + index * description->size, converted[index]);
+    return array;
+}
+
+// The part of a walk as a value of an open type.
+static char *take_source_part(char **table, const SourceWalk *walk) {
+    if (walk->inline_type) return make_open_value(table, walk->inline_type, walk->value);
+    if (is_address_kind(find_julia_part((const TypeDescription *)table[walk->type])->kind)) return (char *)walk->value;
+    return make_open_value(table, walk->type, walk->value);
+}
+
+// An array of a type with the parts that the lists give, or with the type that these values give. The first walk reads each part, so a list without a value for an
+// element throws before a value changes its type, as in Julia.
+static Array *collect_list(char **table, int64_t type, int64_t empty, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types) {
+    const SourceWalk start = {.sources = values, .are_lists = are_lists, .types = types, .source_count = count};
+    ElementType found = {0};
+    int64_t part_count = 0, last_type = 0;
+    for (SourceWalk walk = start; find_next_source_part(table, &walk); part_count++) {
+        // Two tuples of an open type can have different types.
+        bool is_tuple_part = walk.inline_type || is_open_tuple_kind(find_julia_part((const TypeDescription *)table[walk.type])->kind);
+        if (!type && (is_tuple_part || walk.type != last_type)) add_element_value(table, &found, take_source_part(table, &walk), types);
+        last_type = walk.type;
+    }
+    if (!type) type = part_count ? make_vector_type(table, found.type) : empty;
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    int64_t element = find_julia_part(description)->count;
+    bool holds_objects = holds_address(find_julia_part((const TypeDescription *)table[element]));
+    mark_type(table, type);
+    Array *array = make_undefined_array(table, type, part_count, description->size, NULL);
+    char *place = array->elements;
+    for (SourceWalk walk = start; find_next_source_part(table, &walk); place += description->size) {
+        if (walk.type == element && !walk.inline_type && !holds_objects) memcpy(place, walk.value, description->size);
+        else write_open_value(table, element, place, convert_value(table, element, take_source_part(table, &walk), types));
+    }
     return array;
 }

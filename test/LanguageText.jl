@@ -299,7 +299,7 @@ const NAMED_TUPLE_PROGRAM = """
     end
     """
 
-# Each form of an argument that takes each other value of a call, and of a call with the elements of a list.
+# Each form of an argument that takes each other value of a call, and of a call and an array with the elements of a list.
 const LIST_CALL_PROGRAM = """
     struct Row
         cells::Vector{Int}
@@ -342,6 +342,7 @@ const LIST_CALL_PROGRAM = """
         box = Box{Int}(pair...)
         made = [Row(items...), Row(row.cells..., count)]
         texts = join_cells([1, 2]..., pair[1]...)
+        arrays = [[count, items...], Int[items..., total], Vector{Int}[[items...], made...], [row.cells..., (1, 2)...]]
         pick = value -> collect_cells(value, items...)
         row.cells(items...)
         callback(pair..., collect_cells(items...)...)

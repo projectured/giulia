@@ -1206,7 +1206,12 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
     is_list = true
     skip_new_lines!(parser)
     while is_list && !is_sign(get_token(parser), end_name)
-        push!(values, parse_expression!(parser, false))
+        start = get_token(parser)
+        value = parse_expression!(parser, false)
+        if end_name == NAME_RIGHT_BRACKET
+            value = finish_part!(parser, start, value)
+        end
+        push!(values, value)
         skip_new_lines!(parser)
         if is_sign(get_token(parser), NAME_COMMA)
             parser.is_in_brackets = false

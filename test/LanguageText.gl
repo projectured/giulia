@@ -341,6 +341,7 @@ function make_list_call_program()::String
         "    box = Box{Int}(pair...)",
         "    made = [Row(items...), Row(row.cells..., count)]",
         "    texts = join_cells([1, 2]..., pair[1]...)",
+        "    arrays = [[count, items...], Int[items..., total], Vector{Int}[[items...], made...], [row.cells..., (1, 2)...]]",
         "    pick = value -> collect_cells(value, items...)",
         "    row.cells(items...)",
         "    callback(pair..., collect_cells(items...)...)",

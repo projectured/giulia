@@ -50,7 +50,7 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     compare_statements(statements) = compare_readers("function f(x, a, b)\n $statement\n return x\nend" for statement in statements)
     @test compare_statements(same_line) == (; accepted = length(same_line), rejected = 0, stricter = 0, different = 0)
     @test compare_statements(later_line) == (; accepted = 0, rejected = length(later_line), stricter = 0, different = 0)
-    # A `...` stands behind a value of a call and behind the last argument of a definition.
+    # A `...` stands behind a value of a call, of an array and of a tuple, and behind the last argument of a definition.
     lists = ["f(@)", "f(a, @)", "f(@, a)", "f(@, b...)", "f(@,)", "f(\n@\n)", "f(@; b)", "f(@; b = 1)", "f(@, b = 1)", "f(b = 1, @)", "f(; @)", "f(b; @)", "x.f(@)", "f(a)(@)", "Box{Int}(@)", "(@)", "(@,)",
              "[@]", "x = @", "f(@) do y\n y\nend", "f(x -> @)", "f(b = @)", "f(@ + 1)", "f((@))", "f(@) + 1", "f(a[@])", "f(g(@)...)", "+(@)", "-(@)", "!(@)", "==(@)", "f(@ ...)", "f(@...)"]
     values = ["a...", "a.b...", "a[1]...", "g(a)...", "[a, b]...", "(a, b)...", "a ...", "a\n...", "(a + b)...", "a + b...", "a ? b : x...", "a == b...", "a && b...", "a::Int...", "-a...", "1:2...", "\"a\"...", "1...", "a => b..."]

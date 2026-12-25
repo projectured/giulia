@@ -2037,6 +2037,8 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return add_part_steps!(facts, checker, node)
     elseif kind == NODE_SPLAT_TUPLE
         return add_splat_tuple_steps!(facts, checker, node)
+    elseif kind == NODE_LIST_ARRAY
+        return add_list_array_steps!(facts, checker, node)
     elseif kind == NODE_C_CALL
         written = Int[]                      # the arrays and the `Ref`s, and the field of each `Ref`
         fields = String[]
@@ -2130,8 +2132,55 @@ end
 
 # A tuple such as `(steps..., step)` holds the values that its lists hold. When only the run knows the count of its parts, the run process reads the lists.
 function add_splat_tuple_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
-    names = checker.program.names
-    is_open = node.type != 0 && is_open_tuple_type(names, node.type)
+    is_open = node.type != 0 && is_open_tuple_type(checker.program.names, node.type)
+    values = add_list_values!(facts, checker, node, is_open)
+    if is_open
+        add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+        add_make!(facts, checker, node.type, node)
+        add_list_throws!(facts, checker, node)
+    end
+    if node.type == 0 || !can_hold_object(checker.program, node.type)
+        return 0
+    end
+    tuple = add_new_value!(facts, 1, node)
+    add_holds!(facts, tuple, values, node)
+    return tuple
+end
+
+# The same for an array such as `Item[first, rest...]`, whose elements the run process changes into their type.
+function add_list_array_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    values = add_list_values!(facts, checker, node, true)
+    add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+    add_make!(facts, checker, node.type, node)
+    add_list_throws!(facts, checker, node)
+    add_run_change!(facts, checker, node)
+    if node.type == 0 || !can_hold_object(checker.program, node.type)
+        return 0
+    end
+    array = add_new_value!(facts, 0, node)
+    add_holds!(facts, array, values, node)
+    return array
+end
+
+function add_holds!(facts::LocalFacts, holder::Int, values::Vector{Int}, node::Node)
+    for value in values
+        if value != 0
+            add_step!(facts, STEP_HOLD, holder, value, node)
+        end
+    end
+end
+
+# The read of a list whose element has no value throws.
+function add_list_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    for part in node.children
+        if gives_elements(part)
+            add_undefined_throws!(facts, checker, part.children[1].type, node)
+        end
+    end
+end
+
+# The objects that the parts of a tuple or of an array with lists can hold, with 0 for a part without one. `is_open` says that the run process reads the lists.
+function add_list_values!(facts::LocalFacts, checker::FunctionChecker, node::Node, is_open::Bool)
     values = Int[]
     for part in node.children
         value = add_value_steps!(facts, checker, get_argument(part))
@@ -2146,25 +2195,7 @@ function add_splat_tuple_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         end
         push!(values, value)
     end
-    if is_open
-        add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
-        add_make!(facts, checker, node.type, node)
-        for part in node.children
-            if gives_elements(part)
-                add_undefined_throws!(facts, checker, part.children[1].type, node)
-            end
-        end
-    end
-    if node.type == 0 || !can_hold_object(checker.program, node.type)
-        return 0
-    end
-    tuple = add_new_value!(facts, 1, node)
-    for value in values
-        if value != 0
-            add_step!(facts, STEP_HOLD, tuple, value, node)
-        end
-    end
-    return tuple
+    return values
 end
 
 # A new array or a tuple holds the values of its elements or parts. A tuple is a part of its place, as a struct that can not change.

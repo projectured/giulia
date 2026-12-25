@@ -2242,6 +2242,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_last_index!(writer, node)
     elseif node.kind == NODE_ARRAY || node.kind == NODE_TYPED_ARRAY
         return write_array!(writer, node)
+    elseif node.kind == NODE_LIST_ARRAY
+        return write_list_array!(writer, node)
     elseif node.kind == NODE_EMPTY_ARRAY
         return write_array!(writer, node)
     elseif node.kind == NODE_CLOSURE

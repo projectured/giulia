@@ -2497,7 +2497,7 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = find_tuple_type!(checker, node)
     elseif node.kind == NODE_SPLAT_TUPLE
         type = find_splat_tuple_type!(checker, node)
-    elseif node.kind == NODE_ARRAY
+    elseif node.kind == NODE_ARRAY || node.kind == NODE_LIST_ARRAY
         type = find_array_type!(checker, node)
     elseif node.kind == NODE_EMPTY_ARRAY
         type = find_empty_index_type!(checker, node)
@@ -2648,11 +2648,10 @@ function change_to_typed_array!(checker::FunctionChecker, node::Node)
     end
     node.kind = NODE_TYPED_ARRAY
     node.name = object.name
-    values = Node[]
-    for index in 2:length(node.children)
-        push!(values, node.children[index])
+    node.children = copy_nodes(node.children, 2, length(node.children))
+    if has_kind(node.children, NODE_SPLAT)
+        node.kind = NODE_LIST_ARRAY
     end
-    node.children = values
     return true
 end
 
@@ -2664,6 +2663,13 @@ function find_index_types!(checker::FunctionChecker, node::Node)
     object = node.children[1]
     types = [find_value_type!(checker, object)]
     node.name = 0
+    if has_kind(node.children, NODE_SPLAT)
+        add_check_error!(checker, node, "an index with the elements of a list, such as `items[places...]`, is not in the language yet")
+        for index in 2:length(node.children)
+            push!(types, 0)
+        end
+        return types
+    end
     has_end = false
     for index in 2:length(node.children)
         has_end = has_end || has_last_index(node.children[index])
@@ -2711,6 +2717,10 @@ function stands_for_type(program::Program, name::Int)
            is_unknown_type(names, name) || describe_unchecked_type(names, name) != "" || has_layout(program, name) || is_abstract_type(program, name)
 end
 
+function is_typed_array(node::Node)
+    return node.kind == NODE_TYPED_ARRAY || node.kind == NODE_LIST_ARRAY && node.name != 0
+end
+
 # Whether an `end` in an expression belongs to the index that the expression is, and not to an index or to an array with a type in it.
 function has_last_index(node::Node)
     return find_last_index(node).kind == NODE_LAST_INDEX
@@ -2718,7 +2728,7 @@ end
 
 # The first such `end`, or the expression itself when it has none.
 function find_last_index(node::Node)::Node
-    if node.kind == NODE_LAST_INDEX || node.kind == NODE_TYPED_ARRAY || node.kind == NODE_CLOSURE
+    if node.kind == NODE_LAST_INDEX || is_typed_array(node) || node.kind == NODE_CLOSURE
         return node
     end
     count = length(node.children)
@@ -2743,7 +2753,7 @@ function set_last_index!(node::Node, value::Node)
         node.children = [value]
     elseif node.kind == NODE_INDEX
         set_last_index!(node.children[1], value)
-    elseif node.kind != NODE_TYPED_ARRAY && node.kind != NODE_CLOSURE
+    elseif !is_typed_array(node) && node.kind != NODE_CLOSURE
         for child in node.children
             set_last_index!(child, value)
         end
@@ -2757,8 +2767,14 @@ function find_typed_array_type!(checker::FunctionChecker, node::Node)
     if type != 0 && !check_inner_union!(checker, type, node)
         type = 0
     end
+    if node.kind == NODE_LIST_ARRAY && find_splat_tuple_type!(checker, node) == 0
+        return 0
+    end
     for value in node.children
-        found = find_value_type!(checker, value)
+        found = value.type
+        if node.kind != NODE_LIST_ARRAY
+            found = find_value_type!(checker, value)
+        end
         if type != 0 && found != 0 && !is_run_type(checker, type) && !(is_address_type(names, found) && is_address_type(names, type))
             check_placed_value!(checker, value, found, type, "this array")
         end
@@ -2778,17 +2794,27 @@ end
 # has when it runs. Two functions have two types, and an array of them is a `Vector{Function}`. An array of more than one kind of number has the type to
 # which an operation changes them.
 function find_array_type!(checker::FunctionChecker, node::Node)
+    if node.kind == NODE_LIST_ARRAY && node.name != 0
+        return find_typed_array_type!(checker, node)
+    elseif node.kind == NODE_LIST_ARRAY || has_kind(node.children, NODE_SPLAT)
+        node.kind = NODE_LIST_ARRAY
+        return find_list_array_type!(checker, node)
+    end
+    return find_value_array_type!(checker, node, node.children, find_argument_types!(checker, node))
+end
+
+# The same for the array `node` with some values and their types.
+function find_value_array_type!(checker::FunctionChecker, node::Node, values::Vector{Node}, types::Vector{Int})
     program = checker.program
     names = program.names
-    types = find_argument_types!(checker, node)
     type = types[1]
     if type != 0 && is_function_type(names, type)
         for index in 2:length(types)
             other = types[index]
             if other == 0 || !is_function_type(names, other)
                 if other != 0
-                    add_check_error!(checker, node.children[index], combine_texts(["this array needs a function, ",
-                        describe_value(checker, node.children[index]), " gives ", get_text(names, other)]))
+                    add_check_error!(checker, values[index], combine_texts(["this array needs a function, ", describe_value(checker, values[index]), " gives ",
+                        get_text(names, other)]))
                 end
                 type = 0
             elseif type != 0
@@ -2802,7 +2828,7 @@ function find_array_type!(checker::FunctionChecker, node::Node)
     elseif is_run_array(checker, types)
         return find_run_array_type(program, types)
     elseif type != 0 && !is_exact_type(program, type)
-        add_check_error!(checker, node, combine_texts(["an array takes the type of its values, ", describe_value(checker, node.children[1]), " gives the open type ",
+        add_check_error!(checker, node, combine_texts(["an array takes the type of its values, ", describe_value(checker, values[1]), " gives the open type ",
             get_text(names, type), "; write `", get_text(names, type), "[]` and `push!`"]))
         type = 0
     end
@@ -2810,13 +2836,60 @@ function find_array_type!(checker::FunctionChecker, node::Node)
         if type != 0 && is_real_type(type) && is_real_type(types[index])
             type = find_common_number_type(type, types[index])
         elseif type != 0
-            check_found_type!(checker, node.children[index], types[index], type, "this array")
+            check_found_type!(checker, values[index], types[index], type, "this array")
         end
     end
     if type == 0
         return 0
     end
     return get_vector_type(names, type)
+end
+
+# The type of `[first, rest...]`. The values of the run give it when a list can be empty or can have values of another type than the other parts. As in Julia,
+# an array without a value is a `Vector{Any}`.
+function find_list_array_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    type = find_splat_tuple_type!(checker, node)
+    if type == 0
+        return 0
+    end
+    parts = read_tuple_parts(names, type)
+    types = copy(parts.types)
+    if parts.repeated != 0
+        push!(types, parts.repeated)
+    elseif length(types) == 0
+        return get_vector_type(names, NAME_ANY)
+    end
+    has_exact_types = true
+    has_one_type = true
+    for part_type in types
+        has_exact_types = has_exact_types && is_exact_type(program, part_type)
+        has_one_type = has_one_type && part_type == types[1]
+    end
+    has_value = has_fixed_part(names, node.children)
+    if has_exact_types && has_one_type && has_value
+        return get_vector_type(names, types[1])
+    elseif has_exact_types && parts.repeated == 0
+        values = Node[]
+        for part_type in types
+            push!(values, node)
+        end
+        return find_value_array_type!(checker, node, values, types)
+    elseif !has_value
+        push!(types, NAME_ANY)
+    end
+    return find_run_array_type(program, types)
+end
+
+# Whether some values and lists have a value in each run.
+function has_fixed_part(names::TextTable, parts::Vector{Node})
+    for part in parts
+        if !gives_elements(part) || length(read_list_parts(names, part.children[1].type).types) > 0
+            return true
+        end
+    end
+    return false
 end
 
 # ------------------------------------------------------------------------------------------------------ the calls of the functions of the language
