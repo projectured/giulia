@@ -632,6 +632,41 @@ function test_printer_keeps_the_short_form_of_an_update()
     return find_wrong_pair(pairs) == ""
 end
 
+function test_printer_keeps_the_head_of_a_loop()
+    pairs = FormPair[]
+    for sign in ["in", "="]
+        for variable in ["i", "(i, k)", "format"]
+            short = combine_texts(["for ", variable, " ", sign, " x\n        f(1)\n        break\n    end"])
+            long = combine_texts(["for ", variable, " in x\n        f(1)\n        break\n    end"])
+            push!(pairs, FormPair(wrap_statement(short), wrap_statement(long)))
+            short = combine_texts(["for a in y, ", variable, " ", sign, " x, b = 1:2\n        f(1)\n        continue\n    end"])
+            long = combine_texts(["for a in y\n for ", variable, " in x\n for b in 1:2\n f(1)\n continue\n end\n end\n end"])
+            push!(pairs, FormPair(wrap_statement(short), wrap_statement(long)))
+        end
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
+# A `break` leaves all loops of its head, and only them.
+function test_reader_counts_the_loops_that_a_break_leaves()
+    return describe_trees("function f(x)\n for i in x, j in i, k in j; i == 1 && break; end\nend") ==
+           describe_trees("function f(x)\n for i = x, j = i, k = j; i == 1 && break; end\nend") &&
+           has_text_part(describe_trees("function f(x)\n for i in x, j in i, k in j; try i == 1 && break; finally; end; end\nend"), "(break 3)") &&
+           has_text_part(describe_trees("function f(x)\n for i in x, j in i; for k in x; break; end; end\nend"), "(break)") &&
+           has_text_part(describe_trees("function f(x)\n for i in x; for k in x, l in k; end; break; end\nend"), "(break)") &&
+           has_text_part(describe_trees("function f(x)\n for i in x; for k in x, l in k; break; end; end\nend"), "(break 2)")
+end
+
+function test_printer_writes_the_head_of_a_loop_in_one_form()
+    name = fill_name("N", 50)
+    return print_text("function f(x)\n for(a , b)=x ,# one\n  # two\n  c in  a|# three\n b # four\n # five\n f(c) end\nend") ==
+           "function f(x)\n    # one\n    # two\n    # three\n    for (a, b) = x, c in a | b               # four\n        # five\n        f(c)\n    end\nend\n" &&
+           print_text(wrap_statement(combine_texts(["for a = ", name, ", b in ", name, ", c in x; end"]))) ==
+           combine_texts([wrap_statement(combine_texts(["for a = ", name, ",\n        b in ", name, ", c in x\n    end"])), "\n"]) &&
+           print_text(wrap_statement("for a in x\n # one\n for b in y; end; end")) ==
+           combine_texts([wrap_statement("for a in x\n        # one\n        for b in y\n        end\n    end"), "\n"])
+end
+
 function test_printer_keeps_a_chain_of_comparisons()
     pairs = FormPair[]
     for place in ["VALUE", "x || VALUE", "x && VALUE", "VALUE && x", "VALUE || x", "!(VALUE)", "(VALUE) == y", "[VALUE, x]", "z -> VALUE", "f(VALUE; z = VALUE)", "x + (VALUE)"]

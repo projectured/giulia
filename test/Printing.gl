@@ -239,6 +239,10 @@ function describe_tree(names::TextTable, node::Node)::String
     elseif kind == NODE_FOR
         return describe_parts(["for", name], parts)
     elseif kind == NODE_BREAK
+        # The count of the loops that it leaves, and 0 for one.
+        if node.name != 0
+            return describe_parts(["break", make_number_text(node.name)], parts)
+        end
         return "(break)"
     elseif kind == NODE_CONTINUE
         return "(continue)"

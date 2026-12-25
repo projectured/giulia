@@ -62,10 +62,24 @@ function write_long_chain(args)
     return foldr((first, rest) -> Expr(:&&, first, rest), [comparisons; compare(args[end-1], left, middle)])
 end
 
+"A loop with more than one variable as a loop in a loop, where each `break` has the count of the loops that it leaves."
+function write_long_loop(heads, block)
+    heads = map(write_long_form, heads)
+    inner_block = write_long_form(count_breaks(block, length(heads)))
+    return foldr((head, inner) -> Expr(:for, head, Meta.isexpr(inner, :for) ? Expr(:block, inner) : inner), heads; init = inner_block)
+end
+
+function count_breaks(node, count)
+    Meta.isexpr(node, :break) && return Expr(:break, count)
+    node isa Expr && !(node.head in (:for, :while, :->, :function, :do)) && !is_short_method(node) || return node
+    return Expr(node.head, map(part -> count_breaks(part, count), node.args)...)
+end
+
 function write_long_form(expression::Expr)
     (; head, args) = expression
     # In a call or a tuple, `x = 1` gives a name to a value, and `x += 1` does not.
     head === :comparison && return write_long_chain(args)
+    head === :for && Meta.isexpr(args[1], :block) && return write_long_loop(args[1].args, args[2])
     parts = head in (:call, :tuple, :parameters) ? map(part -> Meta.isexpr(part, keys(UPDATES)) ? part : write_long_form(part), args) : map(write_long_form, args)
     haskey(UPDATES, head) || return Expr(head, parts...)
     place, value = parts
@@ -471,7 +485,7 @@ function describe_statement(statement)
     elseif head === :return
         return args[1] === nothing ? "(return)" : join_parts("return", describe_value(args[1]))
     elseif head in (:break, :continue)
-        return join_parts(head)
+        return join_parts(head, args...)
     elseif head === :try
         # The parts are the block, the variable and the block of `catch`, and the block of `finally`. A part that is not written is `false`.
         check(length(args) in (3, 4))
@@ -725,7 +739,7 @@ end
 
 function describe_node(names, node; has_value = false)
     (; kind, children) = node
-    name = kind in (Compiler.NODE_INTEGER, Compiler.NODE_BOOL, Compiler.NODE_CHARACTER) || node.name == 0 ? "" : names.texts[node.name]
+    name = kind in (Compiler.NODE_INTEGER, Compiler.NODE_BOOL, Compiler.NODE_CHARACTER, Compiler.NODE_BREAK) || node.name == 0 ? "" : names.texts[node.name]
     parts = [describe_node(names, child) for child in children]
     join_parts = JuliaReader.join_parts
     if has_value && kind == Compiler.NODE_FUNCTION && length(children[3].children) == 1
@@ -769,7 +783,7 @@ function describe_node(names, node; has_value = false)
     kind == Compiler.NODE_INDEX && return join_parts(length(parts) == 1 && only(children).kind == Compiler.NODE_NAME ? "empty" : "index", parts...)
     kind == Compiler.NODE_WHILE && return join_parts("while", parts...)
     kind == Compiler.NODE_FOR && return join_parts("for", name, parts...)
-    kind == Compiler.NODE_BREAK && return "(break)"
+    kind == Compiler.NODE_BREAK && return node.name == 0 ? "(break)" : join_parts("break", node.name)
     kind == Compiler.NODE_CONTINUE && return "(continue)"
     kind == Compiler.NODE_TRY && return join_parts("try", name == "" ? "-" : name, parts...)
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)

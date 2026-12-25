@@ -203,6 +203,22 @@ function test_reader_takes_an_update_in_each_place_of_a_statement()
                      "function f(x)\n g(y) = (x += y)\n map(y -> (x += y), [1])\n map([1]) do y\n  x += y\n end\nend", "f(x) = (x.size += 1)", "f(x) = x.size += 1", "function f(x)\n (x) += 1\n (x.size) += 1\nend"])
 end
 
+function test_reader_takes_a_loop_with_more_than_one_variable()
+    return are_read(["function f(x)\n for i = 1:3; f(x); end\n for i in x, (a, b) = x,\n   j in 1:i; f(a, b, j); end\n for(a, b) in x, format in a f(format) end\nend",
+                     "function f(x)\n for i in x, j in i, k in j\n  j == 1 && continue\n  k == 2 && break\n  k = 3\n  for z in k, i in 1:2; i = 4; break; end\n end\nend",
+                     "function f(x)\n for i in x, j in i\n  map(i -> (i = 1), x)\n  f(i = 1)\n  x[i] = 1; x.i = 2\n  try f(j) catch i; i = 1; end\n end\nend"])
+end
+
+function test_reader_refuses_a_new_value_for_a_variable_of_an_outer_loop_in_one_head()
+    cases = RefusedText[]
+    for statement in ["i = 1", "i += 1", "(a, i) = (1, 2)", "j == 1 && (i = 1)", "j == 1 || b || (i = 1)", "f(() -> (i = 1))", "for k in 1:2; i = 1; end", "try i = 1; finally; end", "if b; else; i = 1; end"]
+        for head in ["i in 1:2, j in 1:2", "i = 1:2, k = 1:2, j = 1:2", "k in 1:2, i in 1:2, j in 1:2", "(k, i) in a, j in 1:2"]
+            push!(cases, make_refused_body(combine_texts(["for ", head, "\n", statement, "\nend\nreturn 1"]), 3, "gives `i` its value again in each pass; write a loop in a loop"))
+        end
+    end
+    return are_refused(cases)
+end
+
 function test_reader_takes_a_chain_of_comparisons_in_each_place_of_a_value()
     return are_read(["function f(x, y)\n 1 < x < 3 && return y == x == 1\n if x in y != 1; end\n while 1 <=\n x <= y; end\n return [1 < x < 2, f(x < y > 1; z = 1 < 2 < 3)]\nend",
                      "f(x) = 1 < x < 3 || !(x === 1 !== 2) || (x < 1 < 2) == (1 > x >= -1)", "f(x) = \"a\" < x < 'b' < :c < 1.5 < true != nothing", "f(x::Type) = Int <: x <: Any"])
@@ -521,8 +537,10 @@ function test_reader_refuses_a_bad_statement()
         make_refused_body("if b\nbreak\nend\nreturn 1", 3, "no loop is around"),
         make_refused_body("if b\ncontinue\nend\nreturn 1", 3, "no loop is around"),
         make_refused_body("if b\nreturn\nend\nreturn 1", 3, "`return` needs a value"),
-        make_refused_body("for i = 1:3\nend\nreturn 1", 2, "write a loop as"),
-        make_refused_body("for i in 1:3, j in 1:2\nend\nreturn 1", 2, "write a loop as")])
+        make_refused_body("for i in 1:3, in 1:2\nend\nreturn 1", 2, "write a loop as"), make_refused_body("for i += 1:3\nend\nreturn 1", 2, "write a loop as"),
+        make_refused_body("for i = 1:3,\n  a.b in 1:2\nend\nreturn 1", 2, "write a loop as"), make_refused_body("for i in 1:3, j\nend\nreturn 1", 2, "write a loop as"),
+        make_refused_body("while b\ntry break catch; end\nend\nreturn 1", 3, "a new line or `;` is missing after `break`"),
+        make_refused_body("while b\ntry continue finally end\nend\nreturn 1", 3, "a new line or `;` is missing after `continue`")])
 end
 
 # `:<` and `:>` are other signs in Julia.

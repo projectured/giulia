@@ -279,19 +279,61 @@ function print_statement!(printer::Printer, node::Node)
         print_try!(printer, node)
     elseif node.kind == NODE_FOR
         print!(printer, "for ")
-        if node.name == 0
-            print_type_list!(printer, node.children[3].children, 4)
-        else
-            print_name!(printer, node.name)
-        end
-        print!(printer, " in ")
-        values = node.children[1]
-        print_value!(printer, values, is_operation(values) && get_rank(values.name) < RANK_PIPE, 0)
-        print_body!(printer, node, node.children[2])
+        block = print_loop_heads!(printer, node)
+        print_body!(printer, node, block)
     else
         print_simple_statement!(printer, node, 0)
         end_node_line!(printer, node)
     end
+end
+
+# Print the variables and the values of a loop, and those of each loop in its head. The block of the last one is the block of the text.
+function print_loop_heads!(printer::Printer, node::Node)
+    column = get_next_column(printer)
+    print_loop_head!(printer, node, 0)
+    block = node.children[2]
+    while length(block.children) == 1 && block.children[1].kind == NODE_FOR && is_loop_of_head(printer, block.children[1])
+        print!(printer, ",")
+        print_next_loop_head!(printer, block.children[1], column)
+        block = block.children[1].children[2]
+    end
+    return block
+end
+
+function is_loop_of_head(printer::Printer, loop::Node)
+    form = find_note(printer, loop, NOTE_FORM)
+    return form != "" && get_byte(form, 1) == 44
+end
+
+# Print a loop after a `,`. When it does not fit into this line, it starts a new one at `column`.
+function print_next_loop_head!(printer::Printer, loop::Node, column::Int)
+    count = length(printer.bytes)
+    line_start = printer.line_start
+    print!(printer, " ")
+    print_loop_head!(printer, loop, 1)
+    if printer.line_start != line_start || is_line_too_long(printer, line_start)
+        remove_bytes!(printer, count)
+        printer.line_start = line_start
+        end_line!(printer)
+        print_spaces!(printer, column)
+        print_loop_head!(printer, loop, 1)
+    end
+end
+
+function print_loop_head!(printer::Printer, loop::Node, rest::Int)
+    form = find_note(printer, loop, NOTE_FORM)
+    if loop.name == 0
+        print_type_list!(printer, loop.children[3].children, 4)
+    else
+        print_name!(printer, loop.name)
+    end
+    if form == "=" || form == ",="
+        print!(printer, " = ")
+    else
+        print!(printer, " in ")
+    end
+    values = loop.children[1]
+    print_value!(printer, values, is_operation(values) && get_rank(values.name) < RANK_PIPE, rest)
 end
 
 # Print the name of a type that a definition makes, its type parameters, and its supertype.

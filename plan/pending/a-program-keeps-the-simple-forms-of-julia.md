@@ -219,8 +219,20 @@ For `x += 1`, the place holds a call in 25 of 3,336 cases of the same files of t
 **A `break` in a loop with more heads** leaves all loops of the head. `NODE_BREAK` gets the count of the loops as its name, and 0 is one loop. The checker, `has_break` and the machine code must
 read it. A `continue` goes to the next value of the last head, as today. In each fourth file of the packages, 7 of the 366 loops with more heads have a `break`.
 
+**A new value for the variable of an outer loop in the same head is refused.** Found on 2026-12-25: a loop with two variables is no loop in a loop when its block changes the first one. Julia gives `i` its
+value again in each pass:
+
+```julia
+for i in 1:2, j in 3:4                        # the pairs (1, 3), (1, 4), (2, 3), (2, 4)
+    println((i, j))
+    i = 0
+end
+```
+
+The loop in a loop gives (1, 3), (0, 4), (2, 3), (0, 4). So the reader refuses `i = 0` there with its own message, also in a closure of the block. The variable of the last loop can get a new value.
+
 **The head of a loop has one function,** which reads one part `x in items`, `x = items` or `(a, b) in pairs` and stops before a `,` or a second `for`. The lists from a rule in [the values of Julia](the-language-gets-the-values-of-julia.md)
-need the same function, so the branch that lands second takes the one of the other.
+need the same function, so the branch that lands second takes the one of the other. It is `parse_loop_head!` in [Parser.gl](../../compiler/Parser.gl).
 
 **The marks.**
 

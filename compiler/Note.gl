@@ -8,7 +8,8 @@ const NOTE_DIGITS = 4                        # an integer that is not written in
 const NOTE_TEXT = 5                          # a text in `"""…"""`, or a text or a character with a letter by its number, such as `"\x41"`, with its
                                              # quotes (`get_written_text`)
 const NOTE_FORM = 6                          # the short form of a construct, by its sign: `=` for a method without `function` and `end`, and for an update such as `x += 1`;
-                                             # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`
+                                             # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`; at a loop, `=` for `for i = 1:3`, and a `,` before
+                                             # it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`
 
 struct Note
     node::Int
@@ -63,10 +64,49 @@ function read_spellings!(reader::NoteReader, node::Node)
         push!(reader.notes, Note(node.number, NOTE_FORM, "="))
     elseif is_chain(node)
         push!(reader.notes, Note(node.number, NOTE_FORM, "<"))
+    elseif node.kind == NODE_FOR && get_loop_form(reader.text, node) != ""
+        push!(reader.notes, Note(node.number, NOTE_FORM, get_loop_form(reader.text, node)))
     end
     for child in node.children
         read_spellings!(reader, child)
     end
+end
+
+# The form of the head of a loop: the `,` before it when it starts with no `for`, and its `=`.
+function get_loop_form(text::String, loop::Node)
+    form = ""
+    if !has_loop_word(text, loop)
+        form = ","
+    end
+    place = loop.first
+    while place < loop.children[1].first
+        byte = get_byte(text, place)
+        if byte == 61
+            return combine_texts([form, "="])
+        end
+        # A comment has no sign.
+        while byte == 35 && get_byte(text, place) != 10
+            place = place + 1
+        end
+        place = place + 1
+    end
+    return form
+end
+
+# Whether the text of a loop starts with `for`. The second loop of `for i in 1:3, j in 1:3` starts with its variable, which can be a name such as `format`.
+function has_loop_word(text::String, loop::Node)
+    return get_text_part(text, loop.first, loop.first + 2) == "for" && is_byte_in(get_byte(text, loop.first + 3), " (#\t\r\n")
+end
+
+# The loops of one head, from the outer one to the inner one.
+function get_loops_of_head(text::String, loop::Node)
+    loops = [loop]
+    block = loop.children[2]
+    while length(block.children) == 1 && block.children[1].kind == NODE_FOR && !has_loop_word(text, block.children[1])
+        push!(loops, block.children[1])
+        block = block.children[1].children[2]
+    end
+    return loops
 end
 
 # Whether an assignment has the short form `total += value`. The place that it writes and the one that it reads then have the same letters of the text.
@@ -173,9 +213,23 @@ function read_construct_notes!(reader::NoteReader, node::Node, stop::Int)
         read_head_notes!(reader, node, node.children[1], get_signature_last(node), get_start(node.children[3], stop))
         read_block_notes!(reader, node.children[3], stop)
     else
-        read_head_notes!(reader, node, node.children[1], node.children[1].last, get_start(node.children[2], stop))
-        read_block_notes!(reader, node.children[2], stop)
+        read_loop_notes!(reader, node, stop)
     end
+end
+
+# A comment in the head of a loop belongs to the loop, also when the head has more loops.
+function read_loop_notes!(reader::NoteReader, node::Node, stop::Int)
+    values = [node.children[1]]
+    block = node.children[2]
+    if node.kind == NODE_FOR
+        for loop in get_loops_of_head(reader.text, node)
+            block = loop.children[2]
+            push!(values, loop.children[1])
+        end
+    end
+    head = make_node(NODE_NONE, 0, values)
+    read_head_notes!(reader, node, head, values[length(values)].last, get_start(block, stop))
+    read_block_notes!(reader, block, stop)
 end
 
 # The place where the signature of a function ends.

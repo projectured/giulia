@@ -606,7 +606,7 @@ end
 function parse_jump!(parser::Parser, kind::Int)::Node
     start = take_token!(parser)
     next = get_token(parser)
-    if is_keyword(next, NAME_ELSE) || is_keyword(next, NAME_ELSEIF)
+    if next.kind == TOKEN_KEYWORD && is_block_end(next) && next.name != NAME_END
         return fail!(parser, combine_texts(["a new line or `;` is missing after `", get_text(parser.names, start.name), "`"]))
     end
     return finish_node(parser, start, kind, 0, Node[])
@@ -729,39 +729,127 @@ function has_only_names(node::Node)
     return true
 end
 
+# A loop. With more than one variable, as in `for row in rows, item in row`, its tree is a loop in a loop, and a `break` leaves both.
 function parse_for!(parser::Parser)::Node
     start = take_token!(parser)
     place = parser.place
     skip_new_lines!(parser)
-    name = 0
-    parts = Node[]
-    if is_sign(get_token(parser), NAME_LEFT_PARENTHESIS)
-        push!(parts, parse_parentheses!(parser))
-    else
-        token = take_token!(parser)
-        if token.kind == TOKEN_NAME
-            name = token.name
-        end
-    end
-    if (name != 0 || length(parts) == 1 && has_only_names(parts[1])) && is_sign(get_token(parser), NAME_IN)
+    loops = [parse_loop_head!(parser)]
+    while is_sign(get_token(parser), NAME_COMMA) && loops[length(loops)].kind != NODE_NONE
         take_token!(parser)
         skip_new_lines!(parser)
-        values = parse_operation!(parser, RANK_PIPE)
-        if !is_sign(get_token(parser), NAME_COMMA)
-            block = parse_body!(parser)
-            take_end!(parser, start)
-            children = [values, block]
-            if name == 0
-                push!(children, parts[1])
-            end
-            return finish_node(parser, start, NODE_FOR, name, children)
+        push!(loops, parse_loop_head!(parser))
+    end
+    if loops[length(loops)].kind == NODE_NONE
+        if !parser.has_fault
+            parser.place = place - 1
+            skip_block!(parser)
+        end
+        return finish_other(parser, start, LOOP_FORM)
+    end
+    block = parse_body!(parser)
+    take_end!(parser, start)
+    if length(loops) > 1
+        set_break_count!(block, length(loops))
+        refuse_changed_variables!(parser, loops, block)
+    end
+    for index in length(loops):-1:1
+        loop = loops[index]
+        loop.children[2] = block
+        loop.last = parser.tokens[parser.place - 1].last
+        block = Node(NODE_BLOCK, 0, [loop], loop.first, loop.last, loop.line, 0, 0, 0)
+    end
+    loops[1].first = start.first
+    loops[1].line = start.line
+    return loops[1]
+end
+
+# The variable or the variables of a loop and its values, up to a `,` or the block: a loop without its block, or a `NODE_NONE` when the text has another form.
+function parse_loop_head!(parser::Parser)::Node
+    start = get_token(parser)
+    name = 0
+    parts = Node[]
+    if is_sign(start, NAME_LEFT_PARENTHESIS)
+        push!(parts, parse_parentheses!(parser))
+    elseif take_token!(parser).kind == TOKEN_NAME
+        name = start.name
+    end
+    no_block = make_node(NODE_NONE, 0, Node[])
+    sign = get_token(parser)
+    if name == 0 && (length(parts) == 0 || !has_only_names(parts[1])) || !is_sign(sign, NAME_IN) && !is_sign(sign, NAME_ASSIGN)
+        return no_block
+    end
+    take_token!(parser)
+    skip_new_lines!(parser)
+    values = parse_operation!(parser, RANK_PIPE)
+    return finish_node(parser, start, NODE_FOR, name, join_nodes([values, no_block], parts))
+end
+
+# Give each `break` of a loop with more than one variable the count of the loops that it leaves.
+function set_break_count!(node::Node, count::Int)
+    for child in node.children
+        if child.kind == NODE_BREAK
+            child.name = count
+        elseif child.kind != NODE_FOR && child.kind != NODE_WHILE && child.kind != NODE_CLOSURE
+            set_break_count!(child, count)
         end
     end
-    if !parser.has_fault
-        parser.place = place - 1
-        skip_block!(parser)
+end
+
+# Refuse each statement that gives a value to the variable of a loop that has another one behind it. In `for i in 1:2, j in 1:2`, Julia gives `i` its value again for each `j`, and a loop
+# in a loop does not.
+function refuse_changed_variables!(parser::Parser, loops::Vector{Node}, block::Node)
+    for index in 1:(length(loops) - 1)
+        if loops[index].name != 0
+            refuse_assignments!(parser, loops[index].name, block)
+        else
+            for variable in loops[index].children[3].children
+                refuse_assignments!(parser, variable.name, block)
+            end
+        end
     end
-    return finish_other(parser, start, LOOP_FORM)
+end
+
+function refuse_assignments!(parser::Parser, variable::Int, node::Node)
+    if makes_variable(node, variable)
+        return
+    end
+    for child in node.children
+        # In a call, `name = value` gives a name to a value.
+        if node.kind == NODE_BLOCK && child.kind == NODE_ASSIGNMENT && changes_variable(child, variable)
+            name = get_text(parser.names, variable)
+            child.kind = NODE_OTHER
+            child.name = get_number!(parser.names, combine_texts(["a loop with more than one variable gives `", name, "` its value again in each pass; write a loop in a loop to change it"]))
+            child.children = Node[]
+        else
+            refuse_assignments!(parser, variable, child)
+        end
+    end
+end
+
+# Whether an assignment gives a value to a variable, also as one of two or more.
+function changes_variable(assignment::Node, variable::Int)
+    place = assignment.children[1]
+    return place.kind == NODE_NAME && place.name == variable || has_only_names(place) && has_name(place.children, variable)
+end
+
+# Whether a loop, a `catch` or a closure has a variable of its own with a name.
+function makes_variable(node::Node, name::Int)
+    if node.kind == NODE_FOR && node.name == 0
+        return has_name(node.children[3].children, name)
+    elseif node.kind == NODE_FOR || node.kind == NODE_TRY
+        return node.name == name
+    end
+    return node.kind == NODE_CLOSURE && has_name(node.children[1].children, name)
+end
+
+function has_name(nodes::Vector{Node}, name::Int)
+    for node in nodes
+        if node.name == name
+            return true
+        end
+    end
+    return false
 end
 
 # A part of a tuple, with the `...` that can stand behind it.
