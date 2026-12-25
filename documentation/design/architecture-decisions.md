@@ -5180,3 +5180,31 @@ of `giulia merge … --only` names what a merged definition uses and the target 
 - **The functions that find fields take a value of the type `Type`,** because each such value is a `DataType` in the language.
 - **Rejected:** a place of the type `Type` that holds the address of the description without a box. Each function of the run process that reads an open value would need a second form for this one type.
 - **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl), which compares each place and each use with stock Julia, and the comparison `prints`, whose random structs and arrays have places of this type.
+
+## 230. A request keeps its state of the store, and writes code and results beside it
+
+**Built** in [Store.gl](../../server/Store.gl), [Code.gl](../../server/Code.gl), [TestRun.gl](../../server/TestRun.gl) and [Explanation.gl](../../server/Explanation.gl). **The owner** chose it on 2026-12-25 for the
+repair of a fault that the adversarial tests found. **The form is a proposal.**
+
+A request loads a program in parts, when the compiler asks for them. `collect` gives the programs that stay other lines, so the memory of a program can read only the states of the store before the `collect`. A request
+that wrote its machine code in the middle of its work got the newest state with it. When a `collect` ended before, a field that the run finds by its name was gone, and a type had its long number as its name.
+A `build` wrote such an executable and said that all is good. A test failed for this reason, and the store kept the result.
+
+- **One open transaction holds the state.** SQLite gives each reader in its mode WAL the state of its first read, and others write meanwhile. `collect` waits for no request, and no request waits for `collect`.
+- **A second connection writes what belongs to no program:** texts, slots, machine code and results. Their rows name texts and not programs, so they are right in each state. A connection of SQLite can not write in an
+  older state, so one connection is not enough.
+- **A number in the memory never names another row.** `collect` deletes no text and no slot. Only the start of a server with other computed tables deletes texts, no request runs then, and the number of a deleted text
+  is never used again. So the rows of the second connection name what the request means.
+- **After its first write, the second connection also reads these tables.** The request must see what it wrote, and the places of the blocks must fit the newest code file, because `collect` can write a new one.
+- **A long request keeps its state as long as before.** The log of SQLite can not become smaller than the oldest state that a request reads. A test, `explain` and `evaluate` have a limit for their time, and a request whose
+  program runs with `giulia run` ends its state before it waits.
+- **A test reads the sources of the server.** A query of these tables on the first connection gives no error and does not see what the request wrote. So the test refuses it, and also a transaction that another file than
+  `Store.gl` begins or ends.
+- **A write of a program takes the newest state,** because it moves a branch. It asks in its transaction whether the memory can still read the store, as before.
+- **Kept results go away one time.** The comment at the table `results` is a part of the number of the computed tables, so a store of an older version makes these tables again.
+- **Rejected:** the request asks after each write of machine code whether a `collect` ended, and begins again. Each command needs the check at the right places, and one that is not there gives a wrong answer
+  without a sign. A request that ran code with an effect can not begin again.
+- **Rejected:** `collect` waits until no request runs. A program that runs and a test without an end hold it for ever.
+- **Not here:** a `collect` that changes no row of a program that stays. Then the memory of a program can read each later state, and the checks of a write and of a copy can go. It is a change of `collect` and of the lines.
+- **What it costs:** 0.19 ms for a request that makes or finds machine code, to open the second connection and prepare its statements, with a store of 112 MB. It was measured with the C library alone, on 2026-12-25.
+- **Shown by:** [CollectBesideRunTest.jl](../../test/CollectBesideRunTest.jl), which stops a request before its write until a `collect` ended.

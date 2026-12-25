@@ -113,9 +113,15 @@ this program, and reads from the store only what the holder does not have.
 - **An edit** writes its program, the check of the program and the move of the branch in one transaction
   ([StoreWrite.gl](../../../server/StoreWrite.gl)). When another agent moved the branch first, the request merges its edit into the new program and
   writes again.
-- **A `collect` can end between two transactions of a request.** It changes the lines of the programs that stay, and it deletes records. So a thing that the memory did not read before
-  would then look as if the program did not have it, and a new check could name a deleted record. Each request that writes a program or a check asks in its transaction whether this
-  occurred, and begins again then. The process of the tests and the print for a commit in git open the program again ([OpenProgram.gl](../../../server/OpenProgram.gl)).
+- **A request reads its programs in one state of the store.** A `collect` can end at each moment of a request. It changes the lines of the programs that stay, and it deletes records. The memory
+  of a program can not read a state after it: a thing that the memory did not read before would look as if the program did not have it. So a request holds one transaction open for its reads, from
+  its first read on ([decision 230](../../design/architecture-decisions.md#230-a-request-keeps-its-state-of-the-store-and-writes-code-and-results-beside-it)).
+- **A request writes machine code and results beside its state.** The tables `texts`, `slots`, `code`, `code_file`, `runs`, `results` and `libraries` belong to no program. A second connection of the
+  process writes them, and from then on it reads them too (`start_shared_writing!` and `prepare_shared_query!` in [Store.gl](../../../server/Store.gl)). So the request sees the code that it made, and
+  the places of the blocks come from the newest code file.
+- **Three things give a request a newer state:** a write of a program or of a check, `take_newest_state!`, and a copy of the process, which opens a connection of its own. Then the request asks
+  whether the memory of its program can read this state (`is_program_current` in [OpenProgram.gl](../../../server/OpenProgram.gl)). A write asks in its transaction, and begins again. The process of the tests, the
+  print for a commit in git and `explain` open the program again.
 - **The answer of an edit** is made in two parts ([EditAnswer.gl](../../../server/EditAnswer.gl)). `start_change_answer` says what changed and what is wrong now,
   before the end of the transaction. So a fault in it changes nothing. `end_change_answer` runs the tests after the transaction, because a process of its own
   reads the program from the store. This process also counts the tests of each open use that the change leaves behind. `merge` works in the same way. `merge` and `load` make the answer before their transaction when the branch only moves
@@ -376,6 +382,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
+| [CollectBesideRunTest.jl](../../../test/CollectBesideRunTest.jl) | `build`, `test`, `profile` and `explain` give the right answer when a `collect` ends in the middle of them, and the store keeps no wrong result |
 | [BranchRuleTest.jl](../../../test/BranchRuleTest.jl) | the setting `tests`: each command that moves a branch with an edit that passes and one that is refused, what the program before decides, and other requests, a `collect` and the end of the server during the tests |
 | [BuildTest.jl](../../../test/BuildTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the seed; the start of a clone; a clone whose server has an error |
 
@@ -389,8 +396,9 @@ The random comparison `kills` ends the processes of a holder at each place. The 
   functions, `show main` takes 193 ms without a holder.
 - The reads of one branch wait for each other. An edit waits for the reads before it, and then runs beside them.
 - `list main <text>` with 10,000 functions takes 8 to 21 ms, and its goal is 10 ms.
-- A request that writes no program, such as `test` or `build`, does not begin again when a `collect` ends while it runs. Its answer can then be a fault of the server or a wrong
-  error, and the same request after it gives the right answer. The store keeps nothing of it.
+- A `collect` can delete the program of a request while the request has no state that holds it, for example before the process of its tests opens the store, when another agent moved the branch
+  meanwhile. The answer then says so, and the same request after it gives the right answer.
+- The code of a request in an instance can not read the program after its own edit when a `collect` ended since this edit. The question of the code gets a refusal that says so.
 - The server does not start a new keeper when the keeper ends.
 - The line of an error in the source of a clone is the line in the text of all files of the server together, and not the line of its file.
 - The server holds some limits of the measures only in part. Section 8.6 of

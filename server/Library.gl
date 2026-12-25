@@ -1,5 +1,6 @@
 # The libraries of C that a program calls. The version of a library is the hash of its file. The table `libraries` keeps it with the size and the time of the
-# file, so a request reads a file again only when it changed. A request that computes a version notes it, and its next `end_writing!` writes it.
+# file, so a request reads a file again only when it changed. A request that computes a version notes it, and its next `end_writing!` or
+# `end_shared_writing!` writes it.
 
 const LIBRARY_LAZY = 1                       # `RTLD_LAZY`
 const LINK_MAP = 2                           # `RTLD_DI_LINKMAP`
@@ -38,7 +39,7 @@ function find_library_version!(store::Store, name::String)
     if length(state) == 0
         return LibraryVersion("", "", Int[])
     end
-    statement = prepare_query!(store, QUERY_LIBRARY, "SELECT size, seconds, nanoseconds, version FROM libraries WHERE path = ?")
+    statement = prepare_shared_query!(store, QUERY_LIBRARY, "SELECT size, seconds, nanoseconds, version FROM libraries WHERE path = ?")
     bind_text!(statement, 1, path)
     if next_row!(statement)
         if read_number_column(statement, 1) == state[1] && read_number_column(statement, 2) == state[2] && read_number_column(statement, 3) == state[3]
@@ -61,7 +62,7 @@ end
 # Write the versions of `new_libraries` into the table `libraries`, in the transaction that writes.
 function write_new_libraries!(store::Store)
     for library in store.new_libraries
-        statement = prepare_query!(store, QUERY_ADD_LIBRARY, "INSERT OR REPLACE INTO libraries VALUES (?, ?, ?, ?, ?)")
+        statement = prepare_shared_query!(store, QUERY_ADD_LIBRARY, "INSERT OR REPLACE INTO libraries VALUES (?, ?, ?, ?, ?)")
         bind_text!(statement, 1, library.path)
         bind_number!(statement, 2, library.state[1])
         bind_number!(statement, 3, library.state[2])
