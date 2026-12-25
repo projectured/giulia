@@ -1,7 +1,8 @@
 # Five forms for the JSON editor
 
 > **Status (2026-12-25):** the owner said yes to this work on a branch: "Yes to all repairs and lands". The land needs a second yes, after the report about all the
-> checks. The branch is `json-editor-forms`, and it starts from the fourth shared entry. No part is done yet.
+> checks. The branch is `json-editor-forms`, and it starts from the fourth shared entry. The five parts are built, and also the test `value isa T` with a type of the run
+> (2.6), which the coordinator of the sessions asked for first, after the owner said to do the way to the JSON editor first. The checks of section 3 are left.
 
 ## 1. The problem
 
@@ -39,7 +40,8 @@ of its argument, and then the same block. So no new kind of slot comes, and each
 
 ### 2.2 The length of a text
 
-`length(text)` counts the characters, as in Julia. The design waits for the answer of the session that works on the operations of texts.
+`length(text)` counts the characters, as in Julia: one for each step of a loop over the text, also when it has wrong bytes. The call of a value of an open type, such as
+`document::AbstractString`, selects this method in the run.
 
 ### 2.3 A name or a type that only the run knows
 
@@ -53,10 +55,26 @@ and each other value throws, as in Julia. The branch `open-property` of another 
 `[value]` with `value::Any` makes a list whose element type is the type of the value, as in Julia. The code of a method with type parameters already makes such a list in the
 run. The two limits of this way stay: values of two types that are not both numbers end the run, and so does a type that no text of a program names, when the program can change.
 
+A list is a `Vector` for the compiler, also with a value of a union. Only the run knows its element type.
+
 ### 2.5 The message about a value with an error
 
 `b[o + 1]` with `b::Any`, where `o + 1` has an error, gave two errors: the one of `o + 1`, and "an index needs a value of an exact type, b gives Any". The second one is wrong,
 because the call of an open value selects its method in the run. A call with an open value and a value with an error gives no error of its own.
+
+### 2.6 `value isa T` with a type that only the run knows
+
+Each constructor of a document of the editor calls `_check_constructed_value`, which asks `value isa declared_type` with an argument `declared_type::Type`. 14 of the 63 waiting
+tests of the key press stop there. The right side of `isa` can be a variable, a field, an index or a call: then it is an expression with a value, and each other form
+stays a type of the text. The run process has the test already, because the general code of a method uses it: whether a type can hold a value. A right side that is no type throws
+the `TypeError` of Julia. Such a test tells the checker nothing about the variable on the left side.
+
+### 2.7 What the work showed
+
+- The order of the work was: 2.5, 2.1, 2.2, 2.4, `<:`, `getfield`, `isa`. All seven share the test copy of one branch, and each has a commit of its own.
+- `S <: T` with an open side needs a test of each open side before the question, and Julia tests the left side first.
+- `length` of a text needs a helper of its own, because a text can have wrong bytes. Its count is the one of a loop over the characters.
+- `(a, b = b) -> b` and a closure in a default value are refused. No method of the editor has one.
 
 ## 3. The checks
 
@@ -65,10 +83,10 @@ compiler that compiles itself, the measures of the record, and one round of rand
 
 ## 4. The steps
 
-1. [ ] The message about a value with an error (2.5).
-2. [ ] A closure with a default value (2.1).
-3. [ ] The length of a text (2.2).
-4. [ ] A list with an open value (2.4).
-5. [ ] `type <: T` with an open value (2.3).
-6. [ ] `getfield` with an open name (2.3), after the fourth shared entry is on `main`.
+1. [x] The message about a value with an error (2.5).
+2. [x] A closure with a default value (2.1).
+3. [x] The length of a text (2.2).
+4. [x] A list with an open value (2.4).
+5. [x] `type <: T` with an open value (2.3), and `value isa T` with a type of the run (2.6).
+6. [x] `getfield` with an open name (2.3).
 7. [ ] The checks of section 3, the documents of the language, and the report to the owner.

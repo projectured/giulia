@@ -5326,3 +5326,37 @@ A `build` wrote such an executable and said that all is good. A test failed for 
 - **Not here:** a `collect` that changes no row of a program that stays. Then the memory of a program can read each later state, and the checks of a write and of a copy can go. It is a change of `collect` and of the lines.
 - **What it costs:** 0.19 ms for a request that makes or finds machine code, to open the second connection and prepare its statements, with a store of 112 MB. It was measured with the C library alone, on 2026-12-25.
 - **Shown by:** [CollectBesideRunTest.jl](../../test/CollectBesideRunTest.jl), which stops a request before its write until a `collect` ended.
+
+## 250. A closure has one code for each count of values that a call can give
+
+**Built** in [Closure.gl](../../compiler/Closure.gl) and [ClosureCheck.gl](../../compiler/ClosureCheck.gl) by [five forms for the JSON editor](../../plan/pending/five-forms-for-the-json-editor.md). **The owner** ordered
+the work on 2026-12-25. **The form is a proposal.** The numbers from 231 to 249 belong to other branches.
+
+`(a, b = 1) -> a + b` has two methods in Julia: one for two values, and one for one value, which computes `b` and calls the first one. A function with a name has a slot of its own for the second method.
+
+- **The slot of a closure has the count of its values:** `Closure {1, f(Int)}(Any, Any)` and `Closure {1, f(Int)}(Any)`. So each part of the compiler that finds the line of a method for the code of a closure stays as it is.
+- **The tree of the shorter code has the whole block.** An assignment of the default value to its argument stands before it, and the variable has the written type of the argument. So both codes have the same types and one type of
+  the result.
+- **The check of the method checks each default value one time,** with the arguments before it, and a default value must fit the type of its argument, as for a function with a name. So a shorter code has no error of its own.
+- **The run finds the code by the count of the values.** The description of the type of the closure has an entry for each count, as that of a function with a name. An instance that holds the closure gets the default value of now.
+- **Two forms are refused.** `(a, b = b) -> b` means the variable `b` around the closure in Julia, and a reader takes it for the argument. A closure in a default value would stand in more than one code, and no method of
+  the JSON editor has one.
+- **Rejected:** a slot such as `default Closure {1, f(Int)}(Any)`, as for a function with a name. Each use of the slot of a closure then has two cases.
+- **Cost:** a block with `n` default values is compiled up to `n + 1` times, once for each count that the program calls or that a value of an open type can get.
+- **Shown by:** [DefaultClosureTest.jl](../../test/DefaultClosureTest.jl) beside stock Julia, and [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl) for the updates.
+
+## 251. The run tests a name, a type and an element of an open type
+
+**Built** in [FieldName.gl](../../compiler/FieldName.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl) and [MadeType.gl](../../compiler/MadeType.gl) by [five forms for the JSON editor](../../plan/pending/five-forms-for-the-json-editor.md).
+**The owner** ordered the work on 2026-12-25. **The form is a proposal.**
+
+- **`getfield(value, name)` with an open `name`** finds the field by its name for a symbol and by its number for an `Int`, and `S <: T` tests that each open side is a type. Each other value throws the `TypeError` of Julia,
+  which a `catch` can take. The checker refuses only a type of which no value can fit, such as `Union{Nothing,Label}` for a name.
+- **`value isa T` with a variable, a field, an index or a call as `T`** asks the run whether the type holds the value, with the test that the general code of a method has. Each other form of `T` is a type of the text. The test tells the
+  checker nothing about the type of the variable on the left side.
+- **`[value]` with an open `value`** makes an array in the run whose type comes from its values, in the way that the general code of a method already had. For the compiler, the array is a `Vector`.
+- **The limits of a general code hold here too:** values of two types that are not both numbers end the run, and an instance makes no type that no text of its program names
+  ([decision 188](#188-a-method-with-type-parameters-has-one-general-code-for-the-types-that-only-the-run-knows)). No `catch` takes such an end, because Julia gives a value there.
+- **`getproperty`, `setfield!`, `isdefined` and the other functions of a field keep the error,** because no program needs an open name there yet. The message says to test the name with `isa`.
+- **Cost:** nothing for a program without these forms. Each form was an error of the checker.
+- **Shown by:** [FieldNumberTest.jl](../../test/FieldNumberTest.jl), [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl) and [OpenArrayTest.jl](../../test/OpenArrayTest.jl) beside stock Julia.
