@@ -446,10 +446,14 @@ function read_val_text(words::Vector{Int}, place::Int)
     if !is_symbol_word(words[place])
         return print_val_word(words[place])
     end
+    return combine_texts([":", read_packed_text(words, place + 1, get_val_word(words[place]))])
+end
+
+# The text whose bytes stand in the words of a row, 8 in each word.
+function read_packed_text(words::Vector{Int}, place::Int, count::Int)
     bytes = UInt8[]
-    push!(bytes, UInt8(58))
-    for index in 0:get_val_word(words[place])-1
-        push!(bytes, UInt8((words[place + 1 + div(index, 8)] >> (8 * rem(index, 8))) & 255))
+    for index in 0:(count - 1)
+        append_byte!(bytes, (words[place + div(index, 8)] >>> (8 * rem(index, 8))) & 255)
     end
     return make_text(bytes)
 end
@@ -471,12 +475,7 @@ function read_row_name(words::Vector{Int}, row::Int)
     if words[row + 1] == 1
         return ""
     end
-    count = words[row + 3]
-    bytes = UInt8[]
-    for index in 0:(count - 1)
-        append_byte!(bytes, (words[row + 4 + div(index, 8)] >>> (8 * rem(index, 8))) & 255)
-    end
-    return make_text(bytes)
+    return read_packed_text(words, row + 4, words[row + 3])
 end
 
 # The 64-bit numbers whose bytes a text has.
