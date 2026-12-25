@@ -601,16 +601,52 @@ static bool is_text(const Text *text, const char *other) {
     return text->count == (int64_t)strlen(other) && memcmp(text->bytes, other, text->count) == 0;
 }
 
+// The classes of a character in the tables of `SymbolText.h`.
+enum CharacterClass {
+    STARTS_NAME = 1,
+    IS_IN_NAME = 2,
+    FOLLOWS_OPERATOR = 4,
+    IS_OPERATOR = 8,
+    TAKES_SUFFIX = 16,
+};
+
+// A number of a table, whose digits have 90 values: the signs from `#` to `~` without `$` and `\`.
+static int64_t read_digits(const char *digits, int count) {
+    int64_t number = 0;
+    for (int index = 0; index < count; index++) number = 90 * number + digits[index] - '#' - (digits[index] > '$') - (digits[index] > '\\');
+    return number;
+}
+
+// The classes of a code point: those of the last border that is not behind it.
+static int find_classes(uint32_t code_point) {
+    enum { START_SIZE = 6, LAST_DIGITS = 74 };
+    const int64_t mask_count = sizeof class_masks - 1;
+    int64_t low = 0, high = (int64_t)(sizeof class_starts - 1) / START_SIZE - 1;
+    while (low < high) {
+        int64_t middle = (low + high + 1) / 2;
+        if (read_digits(class_starts + START_SIZE * middle, 4) / mask_count <= code_point) low = middle;
+        else high = middle - 1;
+    }
+    int64_t start = read_digits(class_starts + START_SIZE * low, 4), border = start / mask_count, mask = start % mask_count;
+    for (const char *step = class_steps + read_digits(class_starts + START_SIZE * low + 4, 2) - 1; *step; step++) {
+        int64_t number = 0;
+        for (; read_digits(step, 1) >= LAST_DIGITS; step++) number = 16 * number + read_digits(step, 1) - LAST_DIGITS;
+        number = LAST_DIGITS * number + read_digits(step, 1);
+        border += number / mask_count + 1;
+        if (border > code_point) break;
+        mask = number % mask_count;
+    }
+    return class_masks[mask] - '0';
+}
+
 // `isidentifier` of Julia: a character that can start a name, then characters that can be in a name, but not `true` and `false`.
 static bool is_identifier(const Text *text) {
     if (text->count == 0 || is_text(text, "true") || is_text(text, "false")) return false;
     int64_t place = 0;
     while (place < text->count) {
-        bool is_first = place == 0;
+        int class = place == 0 ? STARTS_NAME : IS_IN_NAME;
         uint32_t u = read_character((const unsigned char *)text->bytes, text->count, &place);
-        if (!is_valid_character(u)) return false;
-        uint32_t code_point = get_code_point(u);
-        if (is_first ? !IS_IN_RANGES(identifier_start_ranges, code_point) : !IS_IN_RANGES(identifier_ranges, code_point)) return false;
+        if (!is_valid_character(u) || !(find_classes(get_code_point(u)) & class)) return false;
     }
     return true;
 }
@@ -626,24 +662,24 @@ static uint32_t read_lisp_character(const unsigned char *bytes, int64_t *place) 
     return code_point - offsets[size - 1];
 }
 
-// The order of a row of bytes and a text, as the order of their bytes.
-static int compare_bytes(const char *bytes, int64_t count, const char *text) {
-    int64_t size = (int64_t)strlen(text);
-    int order = memcmp(bytes, text, count < size ? count : size);
-    return order != 0 ? order : count < size ? -1 : count > size;
+// Whether a table has a line with the bytes and then the end.
+static bool has_line(const char *lines, const char *bytes, int64_t count, const char *end) {
+    int64_t end_size = (int64_t)strlen(end);
+    for (const char *line = lines + 1, *after; *line; line = after + 1) {
+        after = strchr(line, '\n');
+        if (after - line == count + end_size && memcmp(line, bytes, count) == 0 && memcmp(line + count, end, end_size) == 0) return true;
+    }
+    return false;
 }
 
-// The operator in the table that has the bytes, or NULL.
-static const Operator *find_operator(const char *bytes, int64_t count) {
-    int64_t low = 0, high = sizeof operators / sizeof operators[0] - 1;
-    while (low <= high) {
-        int64_t middle = (low + high) / 2;
-        int order = compare_bytes(bytes, count, operators[middle].text);
-        if (order < 0) high = middle - 1;
-        else if (order > 0) low = middle + 1;
-        else return &operators[middle];
-    }
-    return NULL;
+// Whether the bytes are an operator without a suffix, or one that takes a suffix.
+static bool is_known_operator(const char *bytes, int64_t count, bool takes_suffix) {
+    if (count == 0) return false;
+    if (has_line(sign_operators, bytes, count, "+") || (!takes_suffix && has_line(sign_operators, bytes, count, "-"))) return true;
+    if (bytes[0] == '.' && count > 1) return bytes[1] != '.' && !has_line(dotless_operators, bytes + 1, count - 1, "") && is_known_operator(bytes + 1, count - 1, takes_suffix);
+    int64_t place = 0;
+    uint32_t u = read_character((const unsigned char *)bytes, count, &place);
+    return place == count && is_valid_character(u) && find_classes(get_code_point(u)) & (takes_suffix ? TAKES_SUFFIX : IS_OPERATOR);
 }
 
 // `operator?` of the parser of Julia: the text is an operator, or an operator that takes a suffix comes before its first character of a
@@ -654,13 +690,12 @@ static bool is_operator(const Text *text) {
     while (bytes[place] != 0) {
         int64_t next = place;
         uint32_t code_point = read_lisp_character(bytes, &next);
-        if (code_point >= 0xa1 && code_point <= 0x10ffff && IS_IN_RANGES(operator_suffix_ranges, code_point)) break;
+        if (code_point >= 0xa1 && code_point <= 0x10ffff && find_classes(code_point) & FOLLOWS_OPERATOR) break;
         place = next;
     }
-    if (bytes[place] == 0 || place == 0) return find_operator(text->bytes, text->count) != NULL;
-    // No operator in the table has a character of a suffix, so the text is an operator only through the operator before it.
-    const Operator *operator = find_operator(text->bytes, place);
-    return operator && operator->takes_suffix;
+    if (bytes[place] == 0 || place == 0) return is_known_operator(text->bytes, text->count, false);
+    // No operator in the tables has a character of a suffix, so the text is an operator only through the operator before it.
+    return is_known_operator(text->bytes, place, true);
 }
 
 // `show` of a `Symbol` in Julia: `:(==)` for the operators that need parentheses, `:name` for a name and for each other operator but `'`,
