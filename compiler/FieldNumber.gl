@@ -5,6 +5,8 @@
 # A field at a place that is a value is found by the run process, which throws the `BoundsError` of Julia for a wrong number.
 #
 # For a tuple, `getfield(pair, i)` is `pair[i]`.
+#
+# In `getfield(x, name)` with a `name` of an open type, only the run knows whether it is a number or a name. The checker gives the call the type that it has for a number.
 
 # The symbol that names the field of a call such as `getfield(x, :size)`: the one in the text, or the one that the checker gave to a number in the text. For another name or number,
 # it is the second value itself.

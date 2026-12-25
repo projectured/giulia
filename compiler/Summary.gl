@@ -1638,11 +1638,16 @@ function add_named_read_steps!(facts::LocalFacts, checker::FunctionChecker, node
     program = checker.program
     type = node.children[1].type
     struct_type = find_field_struct(program, type)
-    if finds_by_number(node)
+    has_open_name = has_open_field_name(program, node)
+    if finds_by_number(node) || has_open_name
         struct_type = find_struct_at(program, type)
         add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
-    else
+    end
+    if !finds_by_number(node)
         add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+    end
+    if has_open_name
+        add_throw!(facts, checker, NAME_TYPE_ERROR, node)
     end
     if type != NAME_NAMED_TUPLE && !is_tuple_type(program.names, type) && (struct_type == 0 || has_empty_field(checker, struct_type))
         # The name is a value, so a field of each struct can be the one that the run finds.
