@@ -1,6 +1,6 @@
 # The compiler names all, and never picks one
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 6 (section 2). Step 1 is in work on the local branch `names-all-probe`: the three examples and the two stores of the editor are done, and the 500 random programs are not. Next: run them, write the count and each new place into section 3.1, and mark the step as done. Step 2 waits until the branch `open-types-proof` is on `main`, because that branch changes the same code.
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 6 (section 2). Step 1 waits since 2026-12-25, because the owner wants the work on the JSON editor first. The part that is done is on the local branch `names-all-probe` (the list of the steps says what is missing). Step 2 waits until the branch `open-types-proof` is on `main`, because that branch changes the same code.
 
 ## 1. The goal
 
@@ -347,6 +347,17 @@ the names in the compiler are the long numbers.
 
 - **Decided (F):** the cause is the first call in the text. Where the text gives no order, the server takes the first name in the alphabet when it shows the way, as in proposal 6 of section 2.
 
+The same decision fits a third place, which the random programs found. A read of a field of a value with an open type puts the value of the field into a box when the types of the field differ.
+`giulia explain main read_width --facts` names one of these types as the cause of `made_bytes`. Three structs with the field `width` of the types `Int`, `Float64` and `Bool` gave these counts:
+
+| Stores | The cause of `made_bytes` for `read_width(Any)` |
+|---|---|
+| 9 of 20 | puts a value of the type `Bool` into a box |
+| 9 of 20 | puts a value of the type `Int` into a box |
+| 2 of 20 | puts a value of the type `Float64` into a box |
+
+The text of the function gives no order here, so the cause is the one of the struct with the first name. The small program is "the facts of a read of a field that three structs have".
+
 **6. The text of the method's union decides.** This is a second place of fault 89. The session "Giulia type parameters" found it. Here the random numbers decide nothing: each store gives the same answer, but `main` gives another value than stock Julia, without an error:
 
 | The type of `x` in the method | The call | `T` in Giulia | `T` in stock Julia |
@@ -377,6 +388,14 @@ the owner.
   the three examples of section 1, 500 random programs, and random programs in which methods with open types call each other without a written type.
   *Done when* the table of section 3.1 has each place that makes a difference, each with a small program that shows it, and the reason for the 4,409 and 4,428 errors of the
   converter is known. When a reason does not fit the rule of section 2, the step stops the plan.
+
+  **Done:** the small programs in 20 stores each, two stores of the editor with the reason for the numbers of the converter, 80 of the 500 random programs (seeds 1 to 80), and 125 random programs with
+  circles (seeds 1 to 125), in 3 stores each. The content of an answer differed in 33 of the 80 programs and in 17 of the 125. By their form, all these differences belong to places of section 3.1 or 3.4;
+  nobody made a small program of each one. Two of the 80
+  programs, those with the seeds 18 and 33, stopped a request in each store. This was a fault of its own (fault 91), and its repair goes to `main` with an entry of the session "Giulia team".
+
+  **Missing:** the other 420 programs, `julia --project probe/same-answers.jl language 40 --seed 81 --stores 3 --by-program yes` and so on, about 7 minutes and 3 GB for each 40 programs; and the
+  other 375 programs with circles, `circles 125 --seed 126`, one minute for each 125 programs. The step is then done.
 - [ ] **Step 2: each place names all.** Section 3, with the decisions C to F for the places of section 3.4. *Needs* step 1. `open-types-proof` is on `main`. The part for
   decision C also needs `types-that-select` on `main`, because this branch changes the same code.
   *Done when* the 20 stores of step 1 give equal answers for each text, each place of section 3.1 has a test that fails without its change, and the report of the converter has

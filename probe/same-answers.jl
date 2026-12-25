@@ -615,6 +615,20 @@ const EXAMPLES = [
             return measure_left(shape) + measure_right(shape)
         end
         """,
+    "the facts of a read of a field that three structs have" => """
+        struct Narrow
+            width::Int
+        end
+        struct Wide
+            width::Float64
+        end
+        struct Open
+            width::Bool
+        end
+        function read_width(part)::Any
+            return part.width
+        end
+        """,
     "a run with a call that no method fits" => """
         function area(shape::Box)
             return 1
