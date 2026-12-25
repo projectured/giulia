@@ -1499,6 +1499,100 @@ const TYPED_STEPS = [
     @test find_differences(TYPED_TEXT, ["run_step" => name for (name, _) in TYPED_STEPS]; is_interpreted = true, safety_level = 1) == []
 end
 
+# A method that changes a value with a condition and calls a closure of its own. While the body of the method is checked, only the checker knows the variables of the
+# closure, and the check before the call needs them: a call gets the value when the closure holds it.
+const OWN_CLOSURE_HEAD = TEXT_FUNCTIONS * """
+    mutable struct List
+        items::Vector{Int}
+        count::Int
+    end
+    maintains(List, list -> list.count <= length(list.items))
+    struct Holder{T}
+        value::T
+    end
+    @noinline function run_open(action)
+        return action()
+    end
+    @noinline function run_first(actions::Vector{F})::Int where {F}
+        return actions[1]()
+    end
+    @noinline function run_held(holder::Holder{F})::Int where {F}
+        return holder.value()
+    end
+    @noinline function run_pair(pair::Tuple{F,Int})::Int where {F}
+        return pair[1]()
+    end
+    @noinline function take_two(list::List, action)
+        return list.count
+    end
+    @noinline function change_count!(list::List, action::F)::Int where {F}
+        list.count = action()
+        return list.count
+    end
+    mutable struct Free
+        size::Int
+    end
+    """
+
+"The bodies of methods with a closure of their own: a name, the statements, and the text of the run that ends at a broken condition, or an empty text."
+const OWN_CLOSURE_STEPS = [
+    ("call_before", "next = () -> count + 1\nresult = next()\nlist.count = 1", ""),
+    ("call_after", "next = () -> count + 1\nlist.count = 1\nresult = next()", ""),
+    ("array", "next = () -> count + 1\npush!(list.items, next())\nresult = next()", ""),
+    ("holds", "read = () -> list.count\nlist.count = 1\nresult = read()", ""),
+    ("argument", "read = (other::List) -> other.count\nlist.count = 1\nresult = read(list)", ""),
+    ("shared", "total = 0\nadd = () -> begin\n    total = total + 1\n    return total\nend\nlist.count = 1\nadd()\nresult = add()", ""),
+    ("changes", "drop = () -> begin\n    list.count = 0\n    return pop!(list.items)\nend\nlist.count = 1\nresult = drop()", ""),
+    ("two", "next = () -> count + 1\nafter = () -> next() + 1\nlist.count = 1\nresult = after()", ""),
+    ("local", "function count_down(size::Int)::Int\n    if size == 0\n        return 0\n    end\n    return count_down(size - 1) + 1\nend\nlist.count = 1\nresult = count_down(3)", ""),
+    ("try", "next = () -> count + 1\ntry\n    list.count = 1\n    result = next()\n    error(\"a\")\ncatch\n    result = result + next()\nend", ""),
+    ("loop", "for index in 0:2\n    add = () -> index + count\n    list.count = index\n    result = result + add()\nend", ""),
+    ("struct", "holder = Holder(() -> list.count)\nlist.count = 1\nresult = holder.value() + run_held(holder)", ""),
+    ("tuple", "pair = (() -> count, 2)\nlist.count = 1\nresult = pair[1]() + run_pair(pair)", ""),
+    ("vector", "actions = [() -> list.count]\nlist.count = 1\nresult = actions[1]() + run_first(actions)", ""),
+    ("open", "next = () -> count + 1\nlist.count = 1\nresult = run_open(next)::Int", ""),
+    ("beside", "next = () -> count + 1\nlist.count = 1\nresult = take_two(list, next) + next()", ""),
+    ("both_change", "next = () -> count + 1\nlist.count = 1\nresult = change_count!(list, next)", ""),
+    ("given", "next = () -> count + 1\nlist.count = 1\nresult = run_open(Holder(next).value)::Int", ""),
+    ("any", "actions = Any[() -> count + 1]\nlist.count = 1\nresult = actions[1]()::Int", ""),
+    ("named", "pair = (next = () -> list.count, size = 2)\nlist.count = 1\nresult = pair.next()", ""),
+    ("task", "next = () -> count + 1\nlist.count = 1\ntask = @async next()\nresult = fetch(task)::Int", ""),
+    ("compared", "next = () -> count + 1\nlist.count = 1\nif next === next\n    result = next()\nend", ""),
+    ("free", "next = () -> count + 1\nfree = Free(1)\nfree.size = next()\nresult = free.size", ""),
+    # The condition is false at the call, and the closure does not hold the list, so the call can stand there.
+    ("other", "next = () -> count + 1\nlist.count = 9\nresult = next()\nlist.count = 1", ""),
+    ("other_struct", "holder = Holder(() -> count)\nlist.count = 9\nresult = run_held(holder)\nlist.count = 1", ""),
+    ("broken", "read = () -> list.count\nlist.count = 9\nresult = read()\nlist.count = 1", "holds"),
+    ("broken_shared", "other = list\nread = () -> other.count\nother = list\nlist.count = 9\nresult = read()\nlist.count = 1", "holds"),
+    ("broken_struct", "holder = Holder(() -> list.count)\nlist.count = 9\nresult = run_held(holder)\nlist.count = 1", "holds"),
+    ("broken_tuple", "pair = (() -> list.count, 2)\nlist.count = 9\nresult = run_pair(pair)\nlist.count = 1", "holds"),
+    ("broken_vector", "actions = [() -> list.count]\nlist.count = 9\nresult = run_first(actions)\nlist.count = 1", "holds"),
+    ("broken_end", "next = () -> count + 1\nlist.count = 9\nresult = next()", "holds")]
+
+@testset "a method that changes a value with a condition calls a closure of its own" begin
+    program_text = OWN_CLOSURE_HEAD * join(("""
+        function use_$name(list::List, count::Int)
+            result = 0
+            $statements
+            return result
+        end
+        function run_$name(text::String)
+            list = List([4, 5, 6], 2)
+            result = use_$name(list, ncodeunits(text))
+            return string(result, " ", list.count, " ", length(list.items))
+        end
+        """ for (name, statements, _) in OWN_CLOSURE_STEPS))
+    program = compile_program(program_text)
+    good = ["run_$name" => text for (name, _, broken) in OWN_CLOSURE_STEPS if broken == "" for text in ("", "ab")]
+    @test find_differences(program, program_text, good) == []
+    withenv(() -> (@test find_differences(program, program_text, good) == []), "GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1")
+    for (name, _, broken) in OWN_CLOSURE_STEPS
+        broken == "" && continue
+        @test only(run_calls(program, ["run_$name" => ""])).text ==
+              "`use_$name(List, Int)` broke `list.count <= length(list.items)` of `List`, with list = List([4, 5, 6], 9)"
+    end
+end
+
 # A small round. The comparison `structs` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random programs name the broken value that a model names" begin
     counts = compare_struct_programs(MersenneTwister(8), 10)

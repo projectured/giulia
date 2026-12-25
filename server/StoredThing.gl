@@ -167,7 +167,7 @@ end
 # versions of the `requires`, the `provides`, the `declares` and the `keeps`.
 function read_links!(bound::BoundProgram, thing::Thing, content::Int, side_versions::Vector{Int})
     program = bound.program
-    statement = prepare_query!(program.store.store, QUERY_CONTENT, "SELECT kind, slot, owner, has_open_field, uses, members, open_names FROM contents
+    statement = prepare_query!(program.store.store, QUERY_CONTENT, "SELECT kind, slot, owner, uses, members, open_names, open_fields FROM contents
                                WHERE content = ? AND requires = ? AND provides = ? AND declares = ? AND keeps = ?")
     bind_number!(statement, 1, content)
     for place in 1:length(side_versions)
@@ -179,10 +179,10 @@ function read_links!(bound::BoundProgram, thing::Thing, content::Int, side_versi
     thing.kind = read_number_column(statement, 1)
     slot = read_number_column(statement, 2)
     owner = read_number_column(statement, 3)
-    thing.has_open_field = read_number_column(statement, 4) != 0
-    uses = read_numbers_column(statement, 5)
-    members = read_numbers_column(statement, 6)
-    open_names = read_numbers_column(statement, 7)
+    uses = read_numbers_column(statement, 4)
+    members = read_numbers_column(statement, 5)
+    open_names = read_numbers_column(statement, 6)
+    open_fields = read_numbers_column(statement, 7)
     end_rows!(statement)
     if slot != 0
         thing.slot = load_name!(program, slot)
@@ -197,6 +197,7 @@ function read_links!(bound::BoundProgram, thing::Thing, content::Int, side_versi
         push!(thing.members, get_thing!(bound, name))
     end
     thing.open_names = load_names!(program, open_names)
+    thing.open_fields = load_names!(program, open_fields)
 end
 
 # The things that used a thing or a name in any program.
@@ -365,18 +366,51 @@ function load_listed_things!(bound::BoundProgram, list::Int)
     return things
 end
 
-function load_open_field_users!(bound::BoundProgram)
-    link = bound.program.store
-    if !link.has_open_field_users
-        link.has_open_field_users = true
-        for index in load_listed_things!(bound, LIST_OPEN_FIELDS)
-            thing = load_thing!(bound, index)
-            if thing.has_open_field && !has_number(bound.open_field_users, index)
-                push!(bound.open_field_users, index)
+function load_field_users!(bound::BoundProgram, name::Int)
+    program = bound.program
+    link = program.store
+    entry = get_named_things!(bound, name)
+    if !has_number(link.open_field_names, name)
+        push!(link.open_field_names, name)
+        number = 0
+        if link.program != 0
+            number = find_name_number!(program, name)
+        end
+        if number != 0
+            known = copy(entry.field_users)
+            statement = prepare_query!(link.store, QUERY_FIELD_USERS, "SELECT user FROM field_users WHERE name = ?")
+            bind_number!(statement, 1, number)
+            for user in load_names!(program, take_numbers!(statement))
+                index = get_thing!(bound, user)
+                if has_number(load_thing!(bound, index).open_fields, name) && !has_number(known, index)
+                    push!(entry.field_users, index)
+                end
             end
         end
     end
-    return bound.open_field_users
+    return entry.field_users
+end
+
+# The things of the program whose definition has `"name"` or `:name` somewhere in its text.
+function load_text_users!(bound::BoundProgram, name::Int)
+    program = bound.program
+    text = get_text(program.names, name)
+    # The query starts from the versions of the definitions, because `texts` also has each answer of the compiler.
+    statement = prepare_query!(program.store.store, QUERY_NAME_TEXTS, "SELECT DISTINCT changes.thing FROM changes JOIN texts ON texts.number = changes.version
+                               WHERE (changes.part = ? OR changes.part BETWEEN ? AND ?) AND (instr(texts.text, ?) > 0 OR instr(texts.text, ?) > 0)")
+    bind_number!(statement, 1, PART_CONTENT)
+    bind_number!(statement, 2, PART_REQUIRES)
+    bind_number!(statement, 3, PART_DECLARES)
+    bind_text!(statement, 4, combine_texts(["\"", text, "\""]))
+    bind_text!(statement, 5, combine_texts([":", text]))
+    things = Int[]
+    for number in load_names!(program, take_numbers!(statement))
+        index = get_thing!(bound, number)
+        if is_live(load_thing!(bound, index))
+            push!(things, index)
+        end
+    end
+    return things
 end
 
 function load_groups!(bound::BoundProgram)

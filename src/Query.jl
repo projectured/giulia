@@ -68,21 +68,34 @@ end
 describe_found_texts!(entries::AnswerEntries, bound::Compiler.BoundProgram, texts) =
     take_entries!(text -> isempty(text.lines) ? nothing : (; slot = Compiler.show_slot(bound, text.thing), lines = collect(text.lines)), entries, texts)
 
-"Say where some things are used. `unbound` has the definitions with the same name where it has no thing yet."
+"""
+Say where some things are used. `open_uses` has the definitions where only the run finds the field, in an object that can have it, and `unbound` those with the same
+name where it has no thing yet.
+"""
 find_uses(entries::AnswerEntries, checked::CheckedProgram, query::QueryParameters) = use_things(checked) do bound
     groups = find_groups(bound, query)
-    uses, unbound = NamedTuple[], NamedTuple[]
+    uses, open_uses, unbound = NamedTuple[], NamedTuple[], NamedTuple[]
     for reference in query.references
-        things, open_uses = find_sorted_things(bound, reference), Compiler.find_open_uses(bound, reference, groups, query.limit)
-        isempty(things) && isempty(open_uses) && throw(EditException("the program has no $reference"))
+        things = find_sorted_things(bound, reference)
+        fields = sort!(collect(Compiler.find_field_references(bound, reference)); by = field -> Compiler.show_field_reference(bound, field))
+        field_uses = [Compiler.find_open_field_uses(bound, field, groups, query.limit) for field in fields]
+        unbound_uses = Compiler.find_unbound_uses(bound, reference, groups, query.limit)
+        isempty(things) && isempty(unbound_uses) && all(found -> isempty(found.open) && isempty(found.unbound), field_uses) &&
+            throw(EditException("the program has no $reference"))
         for thing in things
             bound.things[thing].kind == Compiler.KIND_GROUP && throw(EditException("$reference is a group, and no definition uses a group"))
             found = Compiler.find_uses(bound, thing, groups, query.limit)
             push!(uses, (; thing = Compiler.show_slot(bound, thing), definitions = describe_found_texts!(entries, bound, found)))
         end
-        isempty(open_uses) || push!(unbound, (; name = reference, definitions = describe_found_texts!(entries, bound, open_uses)))
+        isempty(unbound_uses) || push!(unbound, (; name = reference, definitions = describe_found_texts!(entries, bound, unbound_uses)))
+        for (field, found) in zip(fields, field_uses)
+            name = Compiler.show_field_reference(bound, field)
+            isempty(found.open) || push!(open_uses, (; field = name, definitions = describe_found_texts!(entries, bound, found.open)))
+            isempty(found.unbound) || push!(unbound, (; name, definitions = describe_found_texts!(entries, bound, found.unbound)))
+        end
     end
-    return isempty(unbound) ? (; uses) : (; uses, unbound)
+    lists = (; open_uses, unbound)
+    return (; uses, (name => list for (name, list) in pairs(lists) if !isempty(list))...)
 end
 
 "Give the groups of a program, the definitions of some groups, or the definitions that contain a text."

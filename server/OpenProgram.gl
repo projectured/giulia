@@ -260,7 +260,7 @@ function give_all_inputs!(bound::BoundProgram, count::Int)
         end
     end
     set_all_methods!(program, slots)
-    for index in copy(load_open_field_users!(bound))
+    for index in 1:count
         give_open_field_structs!(bound, index)
     end
 end

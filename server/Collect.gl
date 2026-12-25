@@ -1,5 +1,5 @@
 # The command `collect`: delete what no branch and no instance needs: old programs and their checks, contents, machine code, and results of tests. The tables `users`,
-# `places` and `readers` get only the rows of what stays. What stays gives the same answers as before. Only an edit that brings back an old content compiles
+# `field_users`, `places` and `readers` get only the rows of what stays. What stays gives the same answers as before. Only an edit that brings back an old content compiles
 # and tests again.
 
 # What stays: the programs of the instances, the answers whose blocks stay, and the results by their runs and the numbers of their code.
@@ -47,6 +47,7 @@ function answer_collect(store::Store)
     bind_number!(statement, 5, PART_KEEPS)
     run_statement!(statement)
     collect_users!(store)
+    collect_field_users!(store)
     collect_places!(store)
     collect_readers!(store)
     collect_code!(store, work)
@@ -261,6 +262,25 @@ function collect_users!(store::Store)
     run_commands!(store.database, "DELETE FROM users")
     for index in 1:length(users)
         write_user!(store, useds[index], users[index])
+    end
+end
+
+# Make the table `field_users` again from the same contents: a thing uses a field with each name that its content has without a number.
+function collect_field_users!(store::Store)
+    statement = prepare_query!(store, QUERY_CHANGED_FIELDS, "SELECT changes.thing, contents.open_fields FROM changes JOIN contents ON contents.content = changes.version
+        WHERE changes.part = ?")
+    bind_number!(statement, 1, PART_CONTENT)
+    names = Int[]
+    users = Int[]
+    while next_row!(statement)
+        for name in read_numbers_column(statement, 2)
+            push!(names, name)
+            push!(users, read_number_column(statement, 1))
+        end
+    end
+    run_commands!(store.database, "DELETE FROM field_users")
+    for index in 1:length(users)
+        write_field_user!(store, names[index], users[index])
     end
 end
 

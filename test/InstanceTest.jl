@@ -44,6 +44,19 @@ const INSTANCE_PROGRAM = """
     mutable struct Tree
         children::Vector{Tree}
     end
+    mutable struct Slot
+        text::String
+        size::Int
+        label::Any
+        function Slot(text::String)
+            return new(text, 5)
+        end
+        function Slot()
+            slot = new()
+            slot.size = 5
+            return slot
+        end
+    end
     abstract type Shape end
     struct Box <: Shape
         side::Int
@@ -1042,7 +1055,7 @@ const INSTANCE_TASKS = """
                  "make_table(25).rows", "make_table(21).rows", "make_table(20).rows", "[make_table(2), make_table(1)]", "make_tree()",
                  "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "\"\$(1 + 1)a\$(nothing)\"", "x = 1.5f0\n\"\$x\$(x)a\"", "string('a', :b, true)", "make_code_points(0, 127)", "make_nul_before_digit()",
                  "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]", "Box(2)", "make_shapes()", "make_shapes()[2]",
-                 "make_values()", "make_labels()", "[nothing, nothing]", "Nothing[]", "x = nothing\nx", "Row(Box(1), true, nothing)",
+                 "make_values()", "make_labels()", "Slot()", "[Slot(), Slot(\"a\")]", "slot = Slot(\"a\")\nslot.label = slot\nslot", "isdefined(Slot(), :text)", "[nothing, nothing]", "Nothing[]", "x = nothing\nx", "Row(Box(1), true, nothing)",
                  "Row(Round(1), 2, Label(\"x\"))", "[Row(Box(1), [1], nothing)]", "typeof(Box(1))", "typeof([Box(1)])", "[typeof(Box(1))]",
                  "Vector{Shape}[]", "make_holder()", "[make_holder()]",
                  "1.5", "-0.0", "0.1 + 0.2", "1.0e16", "1.0e15", "123456.0", "1234567.0",

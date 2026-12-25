@@ -2105,6 +2105,11 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 3: the general code,** with the types that only the run makes. *Done when* each test of part 2 gives the same result with only general codes, or stops with the message of an operation that
   Giulia does not have yet, and the layouts of 10,000 random types are equal in the compiler and in the run process.
 - [ ] **Part 4: types and symbols that select a method.** *Done when* each rule of that section has a test that compares with stock Julia.
+  **`Type` without braces came before this part** (built on 2026-12-24, on the branch `a-type-in-a-field`, ordered by the owner), because the field `cell_type::Type` of an exception of the cells of the editor needs it. It is an abstract type above
+  `DataType` ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-no-value)). `Type{T}` as the type of an argument, and `Type`, `Vector` and `Box` as values, stay in this part.
+  **`NamedTuple` as a value stays as it is on this branch,** although `NamedTuple isa DataType` is `true` in Giulia and `false` in Julia (fault 54). A tried change refused `NamedTuple` as a value, as `Type`: one condition in `find_name_type!` and in
+  `check_asked_name!`, and one in `get_called_type` of the run process. It is not taken, because it refuses a program that is right today, `fail_show_type` of [NamedTupleTest.jl](../../test/NamedTupleTest.jl), which prints `NamedTuple` as Julia does. The answer of `isa` is
+  a question about types, and the branch `type-questions` repairs it.
 - [ ] **Part 5: the servers.** The record of a test, a request, an instance with its update, the report of a fault, and an executable. *Done when* both servers give the same answers, and an update that changes the
   layout of a `Box{Old}` that a variable can hold is refused.
 - [ ] **Part 6: the proof and the measures.** After the JSON editor ([section 16](#what-goes-first-while-many-sessions-work)). Type parameters in the random programs, each test with exact codes and with only general
@@ -2525,6 +2530,16 @@ blocks its exact codes. So the exact code named `f(Any)`, and nobody had an erro
 call `f(x)`, and `s(Int)` is blocked by the exact code. After the repair of this call, the circle through `s` has its error. *Checked:* 5,100 random programs with up to four functions in
 circles. Each blocked function leads to a message, and each order of the edits gives the same checks. The package also got a check for an exact code that only an obstacle names, because the walk
 to the error stopped with a fault there.
+
+**The circle through a call that selects its method when the program runs,** on 2026-12-24 (fault 50), on the branch `obstacle-of-a-selection`. `g(x::Any)` returns `h(1)`, and `h(x::T)` calls `g(y)`
+with a value `y` of the type `Any` and returns `h(Box(x))`. The compiler closes the circle with an answer for each function of it. In that answer, the obstacle of the call `g(y)` was the slot
+`select g(Any)`, as while a method waits for an answer. But no later check replaced it. This slot has no definition and no answer about a function, so `set` in the new server ended with a fault.
+The obstacle is a method now, first one of the circle (`find_select_obstacle`).
+
+**An exact code with deep types after an edit,** on 2026-12-24, on the same branch. `h(x::T)` returns `h(Box(x))`, so the check stops at a type above the limit of the depth. When an edit takes the
+type parameter away, the question about the result type of this exact code has no reader, but the server computes its answer again. The text of the error named the type parameter, and `set` ended
+with a fault. The slot has no function then (`compute_deep_result_type`), as each other exact code of a method that changed so. The fault is on `main` since part 2. *Checked:* 3,714 random
+programs with circles, one after the other in one server, without a fault and without a blocked function that has no message.
 
 **The checks before the land,** on 2026-12-24. The short number of each kind passes with the seeds from 1000, which GitHub runs, and the kinds also passed with seeds from 8500 or 8600. All 75 test files pass, with 44,029
 checks. The local files cost 145 % of the budget on the busy machine of that night. Six of the largest files, measured one after the other on a quieter machine, cost less than on `main`, but `SelfCompileTest` costs 5.4 %
