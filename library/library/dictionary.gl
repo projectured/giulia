@@ -118,7 +118,7 @@ function Base.getindex(dictionary::D, key::S)::V where {S, K, V, D<:StoredDict{K
     return dictionary.values[number]
 end
 
-function get₅₇₉₃(dictionary::D, key::S, default) where {S, D<:StoredDict}
+function get₅₇₉₃(dictionary::D, key::S, default::W) where {S, W, D<:StoredDict}
     number = find_key(dictionary, key)
     if number == 0
         return default

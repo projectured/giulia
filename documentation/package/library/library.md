@@ -278,6 +278,8 @@ end
 - **The order is that of the first `dictionary[key] = value` of each key.** A new value keeps the place of its key. The rules for a loop, for the keys and for a key of another type are those of [the sets](#the-sets): a `Dict` follows a `Set`, and an `IdDict` an `IdSet`.
 - **`dictionary[key]` without the key** throws a `KeyError`, as in Julia. `get(dictionary, key, default)` and `get(make, dictionary, key)` give a value for this case, and `get!` also puts it in.
   `get!(make, dictionary, key)` looks for the key again after the call of `make`, because `make` can change the dictionary.
+- **`get(dictionary, key, default)` has the type of the values with that of the default.** So `tile = get(tiles, key, nothing)` has the type `Union{Nothing,Tile}`, and `tile` is a `Tile` after `if tile === nothing` … `tile = Tile(7)` … `end`.
+  Two types that do not join, such as `Int` and `String`, give `Any`. A variable with such a value takes no value of a third type, as each other variable. The default can not be a `Val`.
 - **An exception in an own `hash` or `isequal`** leaves the dictionary as it was.
 - **`keys(dictionary)` and `values(dictionary)`** are looks at the dictionary and no copies. `keys` is a set, so `union(keys(a), keys(b))` works. `collect` gives an array.
 - **A dictionary with entries:** `Dict(1 => 2)` has one entry. `Dict(pairs)` takes an array of pairs or of tuples with two parts, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.

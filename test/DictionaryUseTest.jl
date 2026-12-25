@@ -412,6 +412,18 @@ const USES = [
         merge!(d, other)
         return string(a, d[("a", 14)], length(d))
         """,
+    "get with a default of another type, of an open type, and without a test for nothing" => """
+        d = Dict([1 => Place(5)])
+        place = get(d, 1, nothing)
+        other = get(d, 2, nothing)
+        if other === nothing
+            other = Place(7)
+        end
+        lists = Dict([1 => [8, 9]])
+        a = get(lists, 1, nothing)[2] + length(get(lists, 1, nothing)) + get(Dict([1 => 4]), 1, nothing)
+        b = string(get(d, 2, "none"), get(d, 2, Int), get(d, 2, hide(1)), get(d, 2, (hide(1), 2)), get(hide(d), 1, nothing).x)
+        return string(place.x, get(d, 1, nothing).x, other.x, a, b)
+        """,
     "set of tuples of an open type" => """
         set = Set{Tuple{String,Int}}()
         push!(set, hide(("a", 14)))
@@ -563,6 +575,34 @@ end
     @test only(run_calls(compile_program(TEXT_FUNCTIONS * own_struct), ["run" => ""])).text == "7"
 end
 
+@testset "get with a default gives the type of the values with that of the default" begin
+    program = ask_about("""
+        $DICTIONARY_LIBRARY
+        struct Tile
+            number::Int
+        end
+        function find_tile(tiles::Dict{Int,Tile})
+            return get(tiles, 1, nothing)
+        end
+        function make_tile(tiles::Dict{Int,Tile})
+            tile = get(tiles, 1, nothing)
+            if tile === nothing
+                tile = Tile(7)
+            end
+            return tile
+        end
+        function read_count(counts::Dict{String,Int})
+            return get(counts, "a", 0)
+        end
+        function read_other(counts::Dict{String,Int})
+            return get(counts, "a", "none")
+        end
+        """)
+    @test find_errors(program) == []
+    types = ["find_tile(Dict{Int,Tile})" => "Union{Nothing,Tile}", "make_tile(Dict{Int,Tile})" => "Tile", "read_count(Dict{String,Int})" => "Int", "read_other(Dict{String,Int})" => "Any"]
+    @test [slot => string(get_answer(program, Compiler.ASK_RESULT_TYPE, slot)) for (slot, _) in types] == types
+end
+
 const WRONG_USE = """
     struct Loose
         x::Int
@@ -576,6 +616,8 @@ const WRONG_USE = """
     make_wrong_program(body) = "$DICTIONARY_LIBRARY\n$USE_TYPES\n$WRONG_USE\nfunction run(text::String)\n $body\nend\n"
     for (body, message) in ("return length(Dict(1 => 2, 3 => 4))" => "there is no Dict(Pair{Int,Int}, Pair{Int,Int}); Dict exists as Dict(), Dict(AbstractDict), Dict(Pair), Dict(Vector{Pair{#1,#2}}), Dict(Vector{Tuple{#1,#2}})",
                             "return length(Set(1))" => "there is no Set(Int); Set exists as Set(), Set(IndexedSet), Set(Vector)",
+                            "return get(Dict([1 => 2]), 1, Val(:a))" => "a type parameter that is the type of a `Val`, as `T` of `f(x::T)`, is not in the language yet; write `x::Val` or `x` in the method",
+                            "count = get(Dict([1 => 2]), 1, 0)\n count = text\n return count" => "count is Int, text gives String",
                             "return Dict([1 => 2]) + 1" => "`+` needs two numbers, it gets Dict{Int,Int} and Int")
         @test unique(last.(find_errors(ask_about(make_wrong_program(body))))) == [message]
     end
