@@ -65,6 +65,60 @@ const ARRAY_TYPES = ["AbstractVector", "AbstractVector{Int}", "AbstractVector{An
     @test find_differences(program, ["run_$index" => "" for index in eachindex(ARRAY_TYPES)]) == []
 end
 
+# The type of the test is a value that only the run knows, also a type above an array.
+@testset "a test with `isa` against a type that only the run knows, for each value and each type" begin
+    types = ["AbstractArray", "AbstractVector{Int}", "AbstractVector{Any}", "AbstractVector{Item}", "AbstractArray{Int,2}", "AbstractArray{Int,3}", "Vector", "Vector{Int}",
+             "Track", "Track{Int}", "Series", "Series{Int}", "Steps", "Union{Nothing,AbstractVector{Int}}", "Union{AbstractMatrix{Int},String}", "Any", "Int"]
+    program = ARRAY_TYPE_PROGRAM * """
+        struct Declared
+            type::Any
+        end
+        function list_values()::Vector{Any}
+            return Any[$(join(ARRAY_VALUES, ", "))]
+        end
+        function list_types()::Vector{Any}
+            return Any[$(join(types, ", "))]
+        end
+        @noinline function check_part(value, declared::Declared)
+            if value isa declared.type && value isa AbstractVector
+                return string("a list of ", length(value))
+            end
+            return string(value isa declared.type)
+        end
+        function run_values(text::String)
+            shown = text
+            for type in list_types()
+                for value in list_values()
+                    shown = string(shown, value isa type, " ")
+                end
+                shown = string(shown, [1] isa type, Track{Int}([4]) isa type, Steps(2) isa type, Grid{Int}([1], 1) isa type, "; ")
+            end
+            return shown
+        end
+        function run_parts(text::String)
+            shown = text
+            for type in list_types()
+                for value in Any[[1, 2], Item[Label(3)], Track{Int}([4, 5]), Any[1], 3, "text", nothing]
+                    if !(value isa AbstractVector) || value isa Vector
+                        shown = string(shown, check_part(value, Declared(type)), "; ")
+                    end
+                end
+            end
+            return shown
+        end
+        function run_order(text::String)
+            shown = text
+            for one in list_types()
+                for other in list_types()
+                    shown = string(shown, one <: other, " ")
+                end
+            end
+            return shown
+        end
+        """
+    @test find_differences(program, ["run_values" => "", "run_parts" => "", "run_order" => ""]) == []
+end
+
 @testset "a method with a type parameter takes the type of the elements" begin
     # A general code has no `T` as a value yet, and `typeof(T[])` names it.
     program = ARRAY_TYPE_PROGRAM * """
@@ -170,6 +224,69 @@ end
         end
         """
     @test find_differences(program, ["run_names" => "", "run_supertypes" => "", "run_below" => "", "run_made" => "a"]) == []
+end
+
+@testset "a type as an argument selects a method that names an abstract type of the arrays" begin
+    types = ["AbstractArray{Int,1}", "AbstractArray{Int,2}", "AbstractArray{Int,3}", "AbstractVector{Any}", "AbstractVector{Label}", "AbstractMatrix{String}", "Track{Int}", "Track{Label}", "Steps", "Series{Int}",
+             "Grid{Int}", "Grid{String}", "Block{Any}", "Block{Int}", "Vector{Int}", "Vector{Any}", "Vector{AbstractVector{Int}}", "Int", "Label", "Track", "Series", "Vector"]
+    program = ARRAY_TYPE_PROGRAM * """
+        function show_type(type::DataType)::String
+            return string(type)
+        end
+        function name_family(::Type{<:AbstractVector})
+            return "vector"
+        end
+        function name_family(::Type{<:AbstractMatrix{Int}})
+            return "matrix of Int"
+        end
+        function name_family(::Type{<:AbstractArray{T,3}}) where {T}
+            return string("three dimensions of ", typeof(T[]))
+        end
+        function name_family(::Type{AbstractVector{Int}})
+            return "the type itself"
+        end
+        function name_family(::Type{T}) where {T}
+            return string("another type ", show_type(T))
+        end
+        function find_element(::Type{<:AbstractVector{T}}) where {T}
+            return typeof(T[])
+        end
+        function find_element(::Type{T}) where {T<:AbstractMatrix}
+            return T
+        end
+        function find_element(type)
+            return "none"
+        end
+        # A type and an array in one call: the word of the 1 in `AbstractArray{T,1}` stands beside the types.
+        function fits(::Type{T}, items::AbstractVector{T}) where {T}
+            return string("elements of ", show_type(T))
+        end
+        function fits(::Type{A}, items::A) where {A<:AbstractVector}
+            return string("an array of ", show_type(A))
+        end
+        function fits(type, items)
+            return "no"
+        end
+        function run_types(text::String)
+            shown = text
+            for type in Any[$(join(types, ", "))]
+                shown = string(shown, name_family(type), ", ", find_element(type), "; ")
+            end
+            return string(shown, $(join(("name_family($type), find_element($type)" for type in types), ", ")))
+        end
+        function run_pairs(text::String)
+            shown = text
+            for type in Any[Int, String, Any, Label, Vector{Int}, Track{Int}, Steps, AbstractVector{Int}]
+                for items in Any[[1], ["a"], Any[1], Track{Int}([4]), Steps(2), [[1]], Grid{Int}([1], 1), 3]
+                    shown = string(shown, fits(type, items), "; ")
+                end
+            end
+            return string(shown, fits(Int, [1]), fits(Vector{Int}, [1]), fits(Int, Steps(2)), fits(Steps, Steps(2)), fits(String, Steps(2)))
+        end
+        """
+    for is_direct in (false, true)
+        @test find_differences(compile_program(program; is_direct), program, ["run_types" => "", "run_pairs" => ""]) == []
+    end
 end
 
 const LIST_METHODS = """
@@ -312,10 +429,10 @@ end
 
 "The last index of a list, which the library gives. Stock Julia has these methods."
 const LAST_INDEX_METHODS = """
-    function lastindex(items::A)::Int where {A<:AbstractVector}
+    function Base.lastindex(items::A)::Int where {A<:AbstractVector}
         return length(items)
     end
-    function lastindex(text::String)::Int
+    function Base.lastindex(text::String)::Int
         place = ncodeunits(text)
         while place > 1 && div(Int(codeunit(text, place)), 64) == 2
             place = place - 1
@@ -352,13 +469,13 @@ const LAST_INDEX_METHODS = """
         function Base.setindex!(items::Track{T}, item::T, place::Int) where {T}
             items.values[place] = item
         end
-        function lastindex(shelf::Shelf)::Int
+        function Base.lastindex(shelf::Shelf)::Int
             return length(shelf.labels)
         end
         function Base.getindex(names::Names, name::Symbol)::String
             return string(names.text, name)
         end
-        function lastindex(names::Names)::Symbol
+        function Base.lastindex(names::Names)::Symbol
             if names.text == ""
                 error("no name")
             end
@@ -367,7 +484,7 @@ const LAST_INDEX_METHODS = """
         function Base.getindex(grid::Grid{T}, row::Int, column::Int)::T where {T}
             return grid.values[(row - 1) * grid.width + column]
         end
-        function lastindex(grid::Grid{T}, place::Int)::Int where {T}
+        function Base.lastindex(grid::Grid{T}, place::Int)::Int where {T}
             if place == 2
                 return grid.width
             end
@@ -471,7 +588,7 @@ const LAST_INDEX_METHODS = """
         end
         """
     program = compile_program(program_text * LIBRARY_METHODS * replace(LAST_INDEX_METHODS, "return text[end]" => "place = ncodeunits(text)\n while place > 1 && div(Int(codeunit(text, place)), 64) == 2\n place = place - 1\n end\n return place"))
-    for_julia = replace(write_for_julia(program_text), "function lastindex(" => "function Base.lastindex(")
+    for_julia = write_for_julia(program_text)
     calls = ["run_variable" => "b", "run_value" => "é", "run_open" => "bé", "run_changes" => "", "run_inner" => "", "run_grid" => "", "run_other_index" => "a", "run_other_index" => "", "run_missing" => "",
              "run_plain" => "aé", "run_plain" => "", "run_caught" => ""]
     @test find_differences(program, for_julia, calls) == []
@@ -523,16 +640,16 @@ find_first_errors(text) = unique(last.(find_errors(ask_about(ARRAY_TYPE_PROGRAM 
 end
 
 @testset "an `end` in an index without a fitting method of `lastindex`" begin
-    needs_method = "an `end` in an index needs an array, a text or a value with a method of `lastindex`, items gives Track{Int}"
+    needs_method = "an `end` in an index needs an array, a text or a value with a method of `Base.lastindex`, items gives Track{Int}"
     reads = "function Base.getindex(items::Track{T}, place) where {T}\n return 1\nend\nfunction f(items::Track{Int})\n return items[end]\nend\n"
     @test find_first_errors(reads) == [needs_method]
-    @test only(find_first_errors(reads * "function lastindex(label::Label)\n return 1\nend")) == needs_method
-    @test find_first_errors(reads * "function lastindex(items::Track{T}) where {T}\n return 1\nend") == []
-    @test only(find_first_errors(reads * "function lastindex(items::Track{T}) where {T}\n return items.missing\nend")) |> contains("missing")
+    @test only(find_first_errors(reads * "function Base.lastindex(label::Label)\n return 1\nend")) == needs_method
+    @test find_first_errors(reads * "function Base.lastindex(items::Track{T}) where {T}\n return 1\nend") == []
+    @test only(find_first_errors(reads * "function Base.lastindex(items::Track{T}) where {T}\n return items.missing\nend")) |> contains("missing")
     # One of two or more indexes needs a method with the place of the index.
     grid = "function Base.getindex(grid::Grid{T}, row, column) where {T}\n return 1\nend\nfunction f(grid::Grid{Int})\n return grid[1, end]\nend\n"
-    @test only(find_first_errors(grid * "function lastindex(grid::Grid{T}) where {T}\n return 1\nend")) |> contains("with a method of `lastindex`, grid gives Grid{Int}")
-    @test find_first_errors(grid * "function lastindex(grid::Grid{T}, place::Int) where {T}\n return 1\nend") == []
+    @test only(find_first_errors(grid * "function Base.lastindex(grid::Grid{T}) where {T}\n return 1\nend")) |> contains("with a method of `Base.lastindex`, grid gives Grid{Int}")
+    @test find_first_errors(grid * "function Base.lastindex(grid::Grid{T}, place::Int) where {T}\n return 1\nend") == []
 end
 
 @testset "a wrong abstract type of the arrays" begin

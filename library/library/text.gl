@@ -332,12 +332,12 @@ function copy_bytes₆₇₆₁(text::String, first::Int, last::Int)::String
     return String(copy(bytes))
 end
 
-function first₇₀₈₃(text::String)::Char
+function first₇₁₇₅(text::String)::Char
     return text[1]
 end
 
 # The first characters of a text, or the whole text when it has fewer of them.
-function first₇₀₈₃(text::String, count::Int)::String
+function first₇₁₇₅(text::String, count::Int)::String
     place = nextind(text, 0, count)
     if place == 0
         return ""
@@ -347,12 +347,12 @@ function first₇₀₈₃(text::String, count::Int)::String
     return copy_bytes(text, 1, nextind(text, place) - 1)
 end
 
-function last₇₀₈₄(text::String)::Char
+function last₇₁₇₆(text::String)::Char
     return text[thisind(text, ncodeunits(text))]
 end
 
 # The last characters of a text, or the whole text when it has fewer of them.
-function last₇₀₈₄(text::String, count::Int)::String
+function last₇₁₇₆(text::String, count::Int)::String
     if count < 0
         throw(ArgumentError("a count of characters can not be negative"))
     end

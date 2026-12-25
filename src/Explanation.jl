@@ -142,7 +142,7 @@ end
 # The kinds of types in `runtime/TracedRun.h`.
 const TYPE_KINDS = Dict("nothing" => 1, "Nothing" => 1, "Int" => 2, "UInt8" => 3, "Int32" => 4, "UInt32" => 5, "UInt64" => 6, "Int8" => 7, "Int16" => 8,
                         "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15,
-                        "DataType" => 21, "UnionAll" => 21)
+                        "DataType" => 21, "UnionAll" => 21, "Union" => 21)
 const KIND_ADDRESS = 16
 const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION, KIND_TUPLE, KIND_OPEN_TUPLE, KIND_NAMED_TUPLE, KIND_OPEN_NAMED_TUPLE =
     17, 18, 19, 20, 22, 23, 24, 25, 26
@@ -226,13 +226,17 @@ end
 
 is_select_slot(slot::String) = startswith(slot, Compiler.SELECT_SLOT_START)
 
-"Whether a slot is data that code reads: the description of a type, a block `methods f(T)`, `has f(T)` or `forms Box`, the name of a field, or the names of calls."
-is_data_slot(slot::String) = is_type_slot(slot) || startswith(slot, Compiler.METHODS_SLOT_START) || startswith(slot, Compiler.HAS_SLOT_START) ||
+"Whether a slot is data that code reads: the description of a type, a block `methods f(T)`, `has f(T)`, `properties f(T)` or `forms Box`, the name of a field, or the names of calls."
+is_data_slot(slot::String) = is_type_slot(slot) || is_block_slot(slot) ||
                               startswith(slot, Compiler.FIELD_SLOT_START) || startswith(slot, Compiler.FORMS_SLOT_START) || startswith(slot, Compiler.ENDED_SLOT_START) ||
                               is_type_list_slot(slot) || slot == Compiler.CALL_NAMES_SLOT
 
-"The slot `methods f(T)` of the block that the slot `select f(T)` reads."
-get_methods_slot(slot::String) = Compiler.METHODS_SLOT_START * chopprefix(slot, Compiler.SELECT_SLOT_START)
+"Whether a slot is a block with methods, which only the run process reads: `methods f(T)`, `has f(T)` or `properties f(T)`."
+is_block_slot(slot::String) = any(start -> startswith(slot, start), (Compiler.METHODS_SLOT_START, Compiler.HAS_SLOT_START, Compiler.PROPERTIES_SLOT_START))
+
+"The slots of the data that the code of a slot `select f(T)` reads, such as its block `methods f(T)`. The caller holds the lock of the compiler."
+list_selection_data(program::Compiler.Program, slot::String) =
+    String[program.names.texts[data] for data in Compiler.list_selection_data(program, Compiler.get_number!(program.names, slot))]
 
 "The result type of a call with values of open types, which the compiler gives for its slot `select f(T)`, and the number of its places."
 find_select_signature(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
@@ -306,7 +310,7 @@ list_supertype_slots(program::TracedProgram, slots) = @lock COMPILER_LOCK begin
 end
 
 """
-The slots `type X` of `find_moved_supertypes`, the slots `methods f(T)` and `has f(T)` whose block is another one in one of the programs or names such a type,
+The slots `type X` of `find_moved_supertypes`, the slots `methods f(T)`, `has f(T)` and `properties f(T)` whose block is another one in one of the programs or names such a type,
 and the slots `field X` whose use finds another field there in one of the types that all runs can have. `data_slots` has the data that the code of each program
 can read.
 """
@@ -314,7 +318,7 @@ function find_changed_data(programs, data_slots)
     slots = union(data_slots...)
     types = filter(is_type_slot, intersect(data_slots...))
     moved = find_moved_supertypes(programs, types)
-    blocks = filter(slot -> startswith(slot, Compiler.METHODS_SLOT_START) || startswith(slot, Compiler.HAS_SLOT_START) || is_type_list_slot(slot), slots)
+    blocks = filter(slot -> is_block_slot(slot) || is_type_list_slot(slot), slots)
     changed = union(moved, setdiff(blocks, filter_same_work(programs, blocks, Compiler.ASK_CODE, moved)))
     # Code that asks for the types below a type of the run names only this list, which leads to each other one.
     any(startswith(Compiler.BELOW_SLOT_START), changed) && union!(changed, [Compiler.BELOW_SLOT_START * "Any"])
@@ -329,8 +333,8 @@ function find_changed_data(programs, data_slots)
 end
 
 """
-The slots that do the same work in each program: the code of a kind is the same, and it reads nothing of `changed_data`. A slot `select f(T)` reads its block
-`methods f(T)`, and code that reads the supertypes of a value names the abstract type that it looks for. The normal code of a function also names the data of
+The slots that do the same work in each program: the code of a kind is the same, and it reads nothing of `changed_data`. A slot `select f(T)` reads the data
+of `list_selection_data`, and code that reads the supertypes of a value names the abstract type that it looks for. The normal code of a function also names the data of
 the functions whose copies it holds. Without changed data no code is read, and else only that of the last program, because the others have the same.
 """
 function filter_same_work(programs, slots, kind::Int, changed_data)
@@ -339,7 +343,7 @@ function filter_same_work(programs, slots, kind::Int, changed_data)
     isempty(changed_data) && return same_slots
     return @lock COMPILER_LOCK begin
         questions = use_questions!(last(programs).checked)
-        list_read_data(slot) = is_select_slot(slot) ? [get_methods_slot(slot)] : last(get_llvm_text(questions, slot, kind))
+        list_read_data(slot) = is_select_slot(slot) ? list_selection_data(questions.program, slot) : last(get_llvm_text(questions, slot, kind))
         filter(slot -> isdisjoint(list_read_data(slot), changed_data), same_slots)
     end
 end

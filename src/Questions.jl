@@ -79,7 +79,8 @@ function set_program!(questions::Questions, new::Program)
         return set_known!(questions, new, Set{String}())
     end
     things = questions.before === new ? questions.changed_things : find_changed_things(known, new)
-    foreach(thing -> set_thing!(bound, new, thing), things)
+    # The long number of a method can be that of a field in the other program. So the things without a definition lose the old one first.
+    foreach(is_empty -> foreach(thing -> set_thing!(bound, new, thing), filter(thing -> haskey(new.contents, thing) != is_empty, things)), (true, false))
     return set_known!(questions, new, things)
 end
 
@@ -201,7 +202,7 @@ function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
 end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
-                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.FORMS_SLOT_START, Compiler.ENDED_SLOT_START)) ||
+                                          Compiler.HAS_SLOT_START, Compiler.PROPERTIES_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.FORMS_SLOT_START, Compiler.ENDED_SLOT_START)) ||
     is_type_list_slot(slot) || slot == Compiler.CALL_NAMES_SLOT
 
 "Whether the entry of a slot is a list of types that only the run process reads, such as `below Item`."

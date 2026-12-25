@@ -198,7 +198,11 @@ function describe_local_function(signature, block)
 end
 
 function describe_closure(name, arguments, result_type, block)
-    check(all(argument -> argument isa Symbol || Meta.isexpr(argument, (:(::), :tuple)), arguments))
+    # The parser of Julia gives `(b = 1) -> b` an assignment and `f(b = 1) = b` a keyword.
+    arguments = [Meta.isexpr(argument, :(=), 2) ? Expr(:kw, argument.args...) : argument for argument in arguments]
+    check(all(argument -> argument isa Symbol || Meta.isexpr(argument, (:(::), :tuple, :kw)), arguments))
+    first_default = findfirst(argument -> Meta.isexpr(argument, :kw), arguments)
+    first_default === nothing || check(all(argument -> Meta.isexpr(argument, :kw), arguments[first_default:end]))
     return join_parts("closure", name, join_parts(map(describe_closure_argument, arguments)...), result_type === nothing ? "-" : describe_type(result_type), describe_closure_block(block))
 end
 
@@ -241,7 +245,7 @@ describe_part_name(name) = all(==('_'), string(name)) ? string(name) : describe_
 
 "A place that an assignment gives a value."
 function describe_place(place)
-    check(place isa Symbol && !(place in (:Vector, :Type, :Val) || place in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, place)) || Meta.isexpr(place, :., 2) || Meta.isexpr(place, :ref))
+    check(place isa Symbol && !(place in (:Vector, :Type, :Val, :Union) || place in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, place)) || Meta.isexpr(place, :., 2) || Meta.isexpr(place, :ref))
     return describe_value(place)
 end
 
@@ -305,7 +309,7 @@ end
 
 function describe_type(type)
     is_condition_type(type) && return "Base.Condition"
-    type isa Symbol && return (check(!(type in (:Ptr, :Union, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
+    type isa Symbol && return (check(!(type in (:Ptr, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
     is_named_tuple_type(type) && return describe_named_tuple_type(type)
     check(Meta.isexpr(type, :curly) && type.args[1] !== :NamedTuple)
     type.args[1] === :Tuple && return describe_tuple_type(type.args[2:end])
@@ -435,7 +439,7 @@ is_async(value) = Meta.isexpr(value, :macrocall) && value.args[1] === Symbol("@a
 "The type `Base.Condition`, whose name in the language has the `Base.`."
 is_condition_type(value) = value == :(Base.Condition)
 
-const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>, :∘, :|>, :in, :(:)]
+const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>, :>>>, :∘, :|>, :in, :(=>), :(:)]
 
 "The operators that are a value of the language, as in `reduce(+, items)`."
 const VALUE_OPERATORS = filter(!in((:(===), :!==, :isa, :(:))), OPERATORS)
@@ -463,7 +467,7 @@ function describe_value(value)
     is_symbol(value) && return repr(value.value)
     # In the tree of Julia, `end` stands only in an index.
     value === :end && return "(end)"
-    value in (:Vector, :Tuple, :Type, :Val) && return describe_name(value)
+    value in (:Vector, :Tuple, :Type, :Val, :Union) && return describe_name(value)
     (value in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, value)) && return string(get_sign_function(value))
     value isa Symbol && return get(C_TYPES, value, describe_variable(value))
     check(value isa Expr)
@@ -535,6 +539,8 @@ function describe_value(value)
         end
         check(!(family in (:Union, :Tuple, :NTuple, :NamedTuple, :Type)) && (family !== :Ptr || length(args) == 2) && (family !== :Val || length(args) == 1))
         check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
+        # `new{typeof(a), T}(a, b)`.
+        any(part -> Meta.isexpr(part, :call), args[1].args) && return join_parts("call", describe_computed_type(args[1]), map(describe_value, args[2:end])...)
         return describe_call(describe_type(args[1]), args[2:end]; has_keywords = !(family in (:Ptr, :new)))
     elseif !(args[1] isa Symbol) || args[1] === :end                     # `end` is a value in an index
         check(!is_named_tuple_type(args[1]) && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
@@ -546,7 +552,12 @@ function describe_value(value)
     args[1] === :disable_sigint && check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     args[1] === :invoke && return describe_invoke(args)
     args[1] === :rand && return describe_random(args)
-    args[1] === :isa && return (check(length(args) == 3); join_parts("isa", describe_value(args[2]), describe_type(args[3])))
+    if args[1] === :isa
+        check(length(args) == 3)
+        # A type that only the run knows is a value, as in `x isa typeof(y)`.
+        is_written = args[3] isa Symbol || Meta.isexpr(args[3], :curly) || is_condition_type(args[3]) || is_named_tuple_type(args[3])
+        return join_parts("isa", describe_value(args[2]), is_written ? describe_type(args[3]) : describe_value(args[3]))
+    end
     any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args) && return describe_call(get(C_TYPES, args[1], args[1]), args[2:end]; has_keywords = !(args[1] in OPERATORS))
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
@@ -655,12 +666,20 @@ end
 
 function describe_question_types(args)
     check(args[2] isa Symbol && Meta.isexpr(args[3], :curly) && args[3].args[1] === :Tuple)
-    members = map(args[3].args[2:end]) do member
-        Meta.isexpr(member, :call) && member.args[1] === :typeof || return describe_type(member)
-        check(length(member.args) == 2 && member.args[2] isa Symbol)
-        return join_parts("typeof", describe_variable(member.args[2]))
-    end
-    return join_parts("curly", "Tuple", members...)
+    return join_parts("curly", "Tuple", map(describe_type_or_typeof, args[3].args[2:end])...)
+end
+
+"The braces of `new{typeof(a), T}(a, b)`. Only `new` takes `typeof` of a variable there, and no value such as `1`."
+function describe_computed_type(type)
+    check(type.args[1] === :new && !any(part -> part isa Union{Int,Bool} || is_symbol(part), type.args))
+    return join_parts("curly", "new", map(describe_type_or_typeof, type.args[2:end])...)
+end
+
+"A written type, or `typeof(x)` of a variable."
+function describe_type_or_typeof(type)
+    Meta.isexpr(type, :call) && type.args[1] === :typeof || return describe_type(type)
+    check(length(type.args) == 2 && type.args[2] isa Symbol)
+    return join_parts("typeof", describe_variable(type.args[2]))
 end
 
 function describe_c_call(args)
@@ -714,7 +733,7 @@ function describe_node(names, node)
         return join_parts("text", written...)
     end
     kind == Compiler.NODE_NAME && return name
-    kind == Compiler.NODE_CALL && return join_parts(name, parts...)
+    kind in (Compiler.NODE_CALL, Compiler.NODE_PAIR) && return join_parts(name, parts...)
     kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)
     kind == Compiler.NODE_ARRAY && return join_parts("array", parts...)

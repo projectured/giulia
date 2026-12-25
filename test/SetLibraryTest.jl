@@ -209,7 +209,7 @@ end
 end
 
 "Pairs of two different whole numbers with the same hash in an index. When the hash of a number changes, the test prints the new pairs up to 200,000."
-const EQUAL_HASHES = [(50768, 61582), (6839, 76628), (129135, 138239), (22062, 145071)]
+const EQUAL_HASHES = [(36496, 67071), (4447, 58049), (36589, 73762), (42394, 90324)]
 
 "Keys with the same hash, and an index with one hash for each key. Only the first function is a program for stock Julia too."
 const PAIR_PROGRAM = """
@@ -246,25 +246,32 @@ const HASH_PROGRAM = """
         end
         return join_texts(parts, " ")
     end
-    # Each search goes on behind the last place, so it finds each key with the hash one time, in their order, over each growth.
-    function run_one_hash(text::String)
-        count = read_numbers(text)[1]
-        index = KeyIndex()
-        wrong = 0
-        for number in 1:count
-            add_key_hash!(index, UInt32(2147483655))
-            add_key_hash!(index, UInt32(2147483656))
+    function add_hash!(index::KeyIndex, key_hash::UInt32)
+        if is_full(index)
+            make_room!(index)
         end
-        expected = 1
-        place = find_place(index, UInt32(2147483655), 0)
-        while place != 0
-            if Int(index.places[place]) != expected
+        add_key_hash!(index, key_hash)
+        return nothing
+    end
+    # The search for a key starts at the place of its hash and ends at an empty place. So the tag of each key must come before one, also with many keys for one hash.
+    function run_one_hash(text::String)
+        index = KeyIndex()
+        for number in 1:read_numbers(text)[1]
+            add_hash!(index, UInt32(2147483655))
+            add_hash!(index, UInt32(2147483656))
+        end
+        mask = length(index.places) - 1
+        wrong = 0
+        for number in 1:length(index.hashes)
+            place = (Int(index.hashes[number]) & mask) + 1
+            while index.places[place] != UInt32(0) && index.places[place] != make_tag(index.hashes[number], number, mask)
+                place = (place & mask) + 1
+            end
+            if index.places[place] == UInt32(0) || !fits_hash(index.places[place], index.hashes[number], mask)
                 wrong = wrong + 1
             end
-            expected = expected + 2
-            place = find_place(index, UInt32(2147483655), place)
         end
-        return string((expected - 1) ÷ 2, " ", wrong, " ", find_place(index, UInt32(2147483657), 0), " ", length(index.places))
+        return string(length(index.hashes), " ", wrong, " ", length(index.places))
     end
     """
 
@@ -280,7 +287,7 @@ const HASH_PROGRAM = """
     end
     @test has_equal_hashes
     @test find_wrong_calls(program, SERIES_PROGRAM * PAIR_PROGRAM, ["run_pairs" => pair for pair in [pairs; "3 4"]]) == []
-    @test [result.text for result in run_calls(program, ["run_one_hash" => "1", "run_one_hash" => "300"])] == ["1 0 0 8", "300 0 0 1024"]
+    @test [result.text for result in run_calls(program, ["run_one_hash" => "1", "run_one_hash" => "300"])] == ["2 0 8", "600 0 1024"]
 end
 
 """
@@ -456,15 +463,6 @@ const USE_PROGRAM = """
     calls = ["run_uses" => "1 2 1", "run_uses" => "5", "run_wrong_keys" => "", "run_wrong_key" => ""]
     for is_direct in (false, true)
         @test find_wrong_calls(compile_program(KNOWN_TEXT * SERIES_PROGRAM * USE_PROGRAM; is_direct), SERIES_PROGRAM * USE_PROGRAM, calls) == []
-    end
-end
-
-@testset "a form that the set does not have yet is an error at the edit" begin
-    find_first_error(body) = first(last.(find_errors(ask_about("$KNOWN_TEXT\nfunction f(set::IdSet{Int})\n $body\nend\n"))))
-    for (body, message) in ("for key in set\n end" => "there is no method iterate(IdSet{Int})", "empty!(set)" => "there is no empty!(IdSet{Int})", "delete!(set, 1)" => "there is no function or struct delete!", "pop!(set)" => "pop! needs an array",
-                            "return copy(set)" => "copy needs an array", "return hash(set)" => "there is no method hash(IdSet{Int}, UInt64)", "return IdSet()" => "there is no IdSet()", "return IdSet{Int}([1])" => "there is no IdSet{Int}(Vector{Int})",
-                            "return Set{Int}()" => "there is no type Set", "return union!(set, set)" => "there is no function or struct union!")
-        @test startswith(find_first_error(body), message)
     end
 end
 

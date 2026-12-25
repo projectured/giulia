@@ -70,7 +70,8 @@
 //              `enum WayStart` with its number; the slot of the type of the value at the start, or 0; the count of all parts, and the count of the parts that
 //              follow, because a long way has only its first and its last ones here. A part is the slot of the type that has it, its number from 1 on, and a text:
 //              the names of the parts of a tuple with names, or nothing
-//   types:     the count of the slots with a name, and each one: the types that the code of its requests reached, and the fields that a run finds by a name
+//   types:     the count of the slots with a name, and for each its number and the place of its entry in the code file, or -1 without one: the types that the
+//              code of its requests reached, and the fields that a run finds by a name
 //   copy:      0 and the process of the copy, which the copy sends when it takes requests, or -1 and the process of the instance; a text: why the instance
 //              can not make a copy, or nothing. The instance closes the connection, so a copy that ends before gives no answer
 // During the code of an evaluate, the instance can send a question: -2 in the place of the outcome, and a text. Its answer is 1 when the command was
@@ -509,6 +510,21 @@ static const char *find_entries_refusal(const char *entries, int64_t entry_count
     return NULL;
 }
 
+// The size of a block, which stands in the 8 bytes before it.
+static int64_t get_block_size(const char *block) {
+    int64_t size;
+    memcpy(&size, block - sizeof size, sizeof size);
+    return size;
+}
+
+// The address of the block of an entry. A value of `DataType` is the address of the description of its type, so a type keeps its description when the new block
+// has the same bytes. The store makes such a block again when a `collect` deleted its row, because no program needs a type that only an instance has.
+static const char *choose_block(int64_t slot, int64_t offset) {
+    const char *block = get_code(&program, offset), *old = program.table[slot];
+    bool is_same = program.names[slot] && old && get_block_size(old) == get_block_size(block) && memcmp(old, block, get_block_size(block)) == 0;
+    return is_same ? old : block;
+}
+
 // Read the new slots, entries and names of a request into the table, and the types that a variable can keep. Return why they do not fit the code file, or NULL.
 static const char *take_entries(Reader *reader) {
     int64_t slot_count = take_number(reader);
@@ -528,7 +544,7 @@ static const char *take_entries(Reader *reader) {
         for (int64_t index = 0; index < entry_count; index++) {
             int64_t entry[2];
             memcpy(entry, entries + index * sizeof entry, sizeof entry);
-            program.table[entry[0]] = (char *)get_code(&program, entry[1]);
+            program.table[entry[0]] = (char *)choose_block(entry[0], entry[1]);
         }
         set_names(&names);
         forget_known_types();
@@ -995,13 +1011,18 @@ static bool update(int connection, Reader *reader) {
 }
 
 // The slots with names: the types that the code of the requests reached, of which each value of the instance has one, and the fields that a run finds by a name.
+// The place of the entry of a type says which description of the type the instance has.
 static void answer_types(int connection) {
     Writer answer = make_answer();
     int64_t count = 0;
     for (int64_t slot = 1; slot <= program.slot_count; slot++) count += program.names[slot] != NULL;
     add_number(&answer, count);
     for (int64_t slot = 1; slot <= program.slot_count; slot++)
-        if (program.names[slot]) add_number(&answer, slot);
+        if (program.names[slot]) {
+            const char *entry = program.table[slot];
+            add_number(&answer, slot);
+            add_number(&answer, is_program_code(&program, entry) ? entry - program.code : -1);
+        }
     send_answer(connection, &answer, 0);
 }
 

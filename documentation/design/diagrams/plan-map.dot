@@ -15,20 +15,20 @@ digraph plan_map {
   D [label="D · fields by name\n5 of 7 steps\n(in work)"];
   E [label="E · tasks and files\n3 of 7 steps\n(in work)"];
   Y [label="Tests of a land run on GitHub\n4 of 5 steps\n(in work)"];
-  P [label="The port of the editor\n0 of 6 steps\n(in work)"];
+  P [label="The port of the editor\n1 of 6 steps\n(in work)"];
   A [label="A · values, library\n1 of 6 steps\n(in work)"];
   J [label="Operations\n6 of 7 steps\n(the proof comes later)"];
   S10 [label="Stage 10 · the test results\ngo with a version\n3 of 5 steps"];
   S5 [label="Stage 5 · the copy\nof a live program\n3 of 6 steps"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
-  C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
-  F [label="Facts of a method\n10 of 11 steps\n(the proof is on a branch)"];
+  C [label="C · memory, exceptions\n3 of 6 steps\n(in work)"];
+  F [label="Facts of a method\n10 of 11 steps\n(the proof is in work)"];
   G [label="Measures\n4 of 7 steps\n(in work)"];
   S2 [label="Stage 2 · the compiler\nin its own cycle\n(in work)"];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  LO [label="A loop over an array\n0 of 4 steps\n(step 1 can start now)"];
+  LO [label="A loop over an array\n0 of 4 steps\n(step 1 is done on a branch)"];
   CP [label="The check on all processors\n1 of 5 steps\n(step 4 can start now)"];
   PF [label="Profile of a program\n2 of 6 steps\n(step 3 can start now)"];
 
@@ -36,7 +36,7 @@ digraph plan_map {
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   I [label="New version of a store\n1 of 3 steps\n(step 2 comes later)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n5 of 6 steps"];
-  JT [label="The tests of Julia\nmeasure the language\n1 of 4 steps"];
+  JT [label="The tests of Julia\nmeasure the language\n2 of 4 steps"];
   GA [label="The compiler makes\nless garbage\n1 of 3 steps"];
   HO [label="A holder starts again\nfrom the store\n0 of 2 steps"];
   SF [label="The simple forms of Julia\n0 of 4 steps"];

@@ -190,7 +190,7 @@ function check_made_type!(reader::PathReader, type::Node)
         return
     elseif type.name == NAME_NAMED_TUPLE
         add_code_error!(reading, type, NAMED_TUPLES_ARE)
-    elseif type.name == NAME_NEW || type.name > NAME_PTR && type.name <= NAME_TYPE_TYPE
+    elseif type.name == NAME_NEW || type.name == NAME_UNION || type.name > NAME_PTR && type.name <= NAME_TYPE_TYPE
         add_code_error!(reading, type, NOT_IN_LANGUAGE)
     end
     check_inner_type!(reader, type)
@@ -241,6 +241,25 @@ function describe_unchecked_type(names::TextTable, type::Int)::String
         return ""
     end
     return combine_texts(["the type ", get_text(names, type), NOT_CHECKED_YET])
+end
+
+# The same for the type of an argument of the function `name`. `Type{Label}` is such a type, and it can be a member of a union there. The functions of the language have
+# methods of Julia with such types, so a method of them has none yet.
+function describe_unchecked_argument(names::TextTable, name::Int, type::Int)
+    if !has_type_of_type_member(names, type) || !has_program_methods(name)
+        return describe_unchecked_type(names, type)
+    end
+    for member in get_member_types(names, type)
+        part = member
+        if is_type_of_type(names, member)
+            part = get_part_type(names, get_type_of_value(names, member))
+        end
+        message = describe_unchecked_type(names, part)
+        if message != ""
+            return message
+        end
+    end
+    return ""
 end
 
 # The type in braces, or the type of a limit or of a part that repeats in braces.

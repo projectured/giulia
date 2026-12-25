@@ -568,6 +568,46 @@ const CLOSURE_CALLS = ["describe(Held(value::Int -> value < 3)(2))", "describe(H
                        "string(count_calls(Counter(value::Int -> value < 3, 4), 2).count)", "string(count_calls(count_calls(Counter(value::Int -> value < 3, 4), 2), 1).count)",
                        "read_pair(3, text)", "read_array(3, text)"]
 
+# A type parameter can be the type of a function, and then `T` is a value and stands in the braces as for each other type.
+const FUNCTION_TYPE_FORMS = """
+    struct Kept{T}
+        value::T
+    end
+    function double(value::Int)
+        return 2 * value
+    end
+    function make_adder(limit::Int)
+        return value -> value::Int + limit
+    end
+    function make_counter()
+        count = 0
+        return () -> (count = count + 1)
+    end
+    @noinline function open_value(value)::Any
+        return value
+    end
+    @noinline function is_data_type(type)::Bool
+        return type isa DataType
+    end
+    function name_type(value::T)::String where {T}
+        return string(T, " ", supertype(T))
+    end
+    function ask_type(value::T)::String where {T}
+        return string(isconcretetype(T), isstructtype(T), ismutabletype(T), isabstracttype(T), isbitstype(T), T <: Function, T <: Int)
+    end
+    function compare_type(value::T)::String where {T}
+        type = T
+        return string(T === typeof(value), T == Int, value isa T, typeof(T) === DataType, is_data_type(T), hash(T) == hash(typeof(value)), (T, 1)[1] === type, Any[T][1] === T, (() -> T)() === T)
+    end
+    function use_type(value::T)::String where {T}
+        return string(length(T[value, value]), typeof(T[]) === Vector{T}, Kept{T}(value).value === value, typeof(Kept(value)) === Kept{T})
+    end
+    """
+const FUNCTION_TYPE_VALUES = ["double", "length", "+", "value::Int -> value", "value::Int -> ncodeunits(text) + value", "make_adder(2)", "make_counter()", "Kept(double)", "(1, double)", "[double]", "2"]
+const FUNCTION_TYPE_CALLS = [["$name($value)" for name in ("ask_type", "compare_type", "use_type") for value in FUNCTION_TYPE_VALUES];
+                             ["$name(open_value($value))" for name in ("ask_type", "use_type") for value in ("double", "make_adder(2)")];
+                             ["name_type($value)" for value in ("double", "length", "+", "Kept(double)")]]
+
 "The program with one function for each call, and the name and the argument of each function."
 function make_form_program(definitions, calls)
     text, runs = FORM_PROGRAM * definitions, Pair{String,String}[]
@@ -698,6 +738,7 @@ const LIMIT_CALLS = [["test_value($number)" for number in 1:8]; ["select_value(m
                                                     ("operations with values of open types in an exact code", OPERATION_FORMS, OPERATION_CALLS),
                                                     ("the comparison with one value, the opposite of a function and the parts of a text in an exact code", TEST_FORMS, TEST_CALLS),
                                                     ("structs whose type parameter is the type of a closure", CLOSURE_FORMS, CLOSURE_CALLS),
+                                                    ("the type of a function as a value", FUNCTION_TYPE_FORMS, FUNCTION_TYPE_CALLS),
                                                     ("the default constructor of a type in braces with a value of an open type", CONSTRUCTOR_FORMS, CONSTRUCTOR_CALLS),
                                                     ("values of open types and a type with a limit in its braces", LIMIT_FORMS, LIMIT_CALLS))
     text, runs = make_form_program(definitions, calls)
@@ -1012,6 +1053,7 @@ const STOP_BODIES = [
     "count = with(() -> with(() -> DEPTH[], DEPTH => V), DEPTH => N)", "count = disable_sigint(() -> V)", "count = disable_sigint(values[1])",
     # The name of a field in the text is no value.
     "label = Label(1)\n count = getfield(V, :size)", "slot = Slot(1, Int[])\n setfield!(slot, :value, V)", "setfield!(Slot(N, Int[]), :value, V)", "test = isdefined(Label(V), :size)",
+    "count = getproperty(V, :size)", "slot = Slot(1, Int[])\n setproperty!(slot, :value, V)", "setproperty!(Slot(N, Int[]), :value, V)", "test = hasproperty(V, :size)", "names = propertynames(V)",
     "count = getfield((N, 2), V)", "test = hasfield(typeof(V), :size)", "type = fieldtype(typeof(V), :size)", "names = fieldnames(typeof(V))", "count = fieldcount(typeof(V))",
     "name = nameof(typeof(V))", "name = nameof([Label][V])", "type = supertype(typeof(V))", "type = supertype([Label][V])", "test = typeof(N) <: typeof(V)", "test = [Int][N] <: [Label][V]",
     "test = isabstracttype(typeof(V))", "test = isconcretetype([Label][V])", "test = isstructtype(typeof(V))", "test = ismutabletype([Label][V])", "test = isbitstype([Label][V])", "types = subtypes([Exception][V])",
@@ -1030,7 +1072,9 @@ const STOP_BODIES = [
     "next = iterate([N, V])", "next = iterate([1, 2], V)", "next = iterate((N, 2), V)", "for item in Walk(V)\n  count = item\n end", "for item in Walk(N)\n  count = V\n end",
     "for item in Walk(N)\n  count = N\n  if item == 3\n   count = V\n  end\n end",
     "items = [x + V for x in [N, 2]]", "items = [x for x in [N, V]]", "items = [x for x in [N, 2] if x == V]", "items = [x + y for x in [N, 2] for y in [N, V]]", "items = Int[V for x in [N, 2]]",
-    "items = Any[N, [x for x in [V]], N]", "count = length([x for x in N:V])"]
+    "items = Any[N, [x for x in [V]], N]", "count = length([x for x in N:V])",
+    "for (place, item) in enumerate([N, V])\n  count = item\n end", "for (place, item) in enumerate([N, 2])\n  count = place + V\n end", "for (one, two) in zip([N, 2], [V])\n  count = two\n end",
+    "for (one, two) in zip([V], [N, 2])\n  count = two\n end", "count = lastindex(Walk(V))"]
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
@@ -1061,6 +1105,9 @@ end
         end
         struct Walk
             first::Int
+        end
+        function Base.lastindex(items::Walk)::Int
+            return 3
         end
         function Base.iterate(items::Walk, state::Int = items.first)
             if state == 4

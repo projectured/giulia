@@ -41,16 +41,12 @@ function has_misread_method(text)
     end
 end
 
-# In the same way, a pair such as `DEPTH => 2` is no value of a variable with the name `with`.
-const HIDDEN_WITH = r"\bwith\b(?!\()"
-
 # Julia reads the call of a symbol such as `:for(x)` or `:+(x)`. Behind the `:`, the language has only a name.
 const CALLED_SYMBOL = r"^`:[^\w\s(]+\(|^`:(baremodule|begin|break|const|continue|do|else|elseif|export|finally|catch|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\("
 
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages) ||
                               any(message -> occursin(CALLED_SYMBOL, message) && endswith(message, "this is not in the language"), messages) ||
                               occursin(CONDITION_IN_VALUE, text) && any(contains("is missing between two statements"), messages) ||
-                              occursin(HIDDEN_WITH, text) && any(contains("=> "), messages) && any(contains("the operators are"), messages) ||
                               occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
 
@@ -118,7 +114,7 @@ end
 read_text(text) = Compiler.read_definitions(text, Compiler.make_names())
 
 # A new line is possible after these tokens.
-const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>", "÷", "%", "∘", "|>"]
+const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>", ">>>", "÷", "%", "∘", "|>"]
 
 "The tokens of a text, each with its kind as a text, such as `Comment`, `String`, `(` or `\"`."
 split_kinds(text) = [(String(codeunits(text)[token.range]), string(JuliaSyntax.kind(token))) for token in JuliaSyntax.tokenize(text)]
@@ -218,7 +214,7 @@ const CHECKED_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS; change = expression 
 
 """
 Run `count` random programs of the whole language, each one with or without direct code, and compare each call with stock Julia. Also compare the
-selections of the methods of the families of each program with stock Julia. A call that stops because the language does not have an operation of Julia counts as `limited`. Each run also proves two facts of the methods: a method that makes no value declares it, and one whose bytes the compiler knows declares them, its machine code takes no memory, and stock Julia
+selections of the methods of the families of each program with stock Julia. `divide_differences` says which calls count as `no_winner` and `limited`. Each run also proves two facts of the methods: a method that makes no value declares it, and one whose bytes the compiler knows declares them, its machine code takes no memory, and stock Julia
 checks what the result and the objects of the arguments hold after each call. The calls that wait in stock Julia are never more than the depth that the compiler finds. After them, `count` programs of objects get the check of the
 objects too, and a quarter as many programs with cycles of calls that of the depth.
 """
@@ -246,11 +242,10 @@ function compare_language_programs(random, count)
         isempty(depths.faults) || println("The calls go deeper than the compiler says: ", join(depths.faults, '\n'), "\nin the program:\n$text\n")
         calls += length(program_calls)
         program_module = define_in_julia(text; known = TEXT_MODULE, is_interpreted = true)
-        limits = filter(((_, _, result),) -> is_no_winner(result), differences)
-        no_winner += length(limits)
-        missing_operations = filter(((_, _, result),) -> is_missing_operation(program_module, result), differences)
-        limited += length(missing_operations)
-        differences = setdiff(differences, limits, missing_operations)
+        divided = divide_differences(text, differences, program_module; known_text = TEXT_FUNCTIONS, known = TEXT_MODULE)
+        no_winner += divided.no_winner
+        limited += divided.limited
+        differences = divided.differences
         different += length(differences)
         isempty(differences) || println("These calls differ: ", join(differences, '\n'), "\nin the program:\n$text\n")
         counts = compare_selections(random, program, text, program_module)
@@ -264,6 +259,25 @@ function compare_language_programs(random, count)
             kept = kept + objects.kept, results = results + objects.results, fresh = fresh + objects.fresh, objects.caught, objects.references, objects.scoped, objects.tasks,
             exact_depths = exact_depths + cycles.exact, refused_calls = cycles.refused)
 end
+
+"""
+Divide the calls that differ from stock Julia: `differences` has those that show a fault, `no_winner` counts the stops for two methods without a winner, and `limited` those for
+something that the language does not have yet. An instance makes no type that the code of its run does not name, and an executable makes it. So each call that stops for such a type
+runs again in an executable, and its difference there counts too. `program_module` has the program in stock Julia, and `known` the functions of `known_text`.
+"""
+function divide_differences(text, differences, program_module; known_text = "", known = nothing)
+    refused = filter(((_, _, result),) -> is_type_refusal(result), differences)
+    limited = filter(((_, _, result),) -> is_missing_operation(program_module, result), differences)
+    no_winner = filter(((_, _, result),) -> is_no_winner(result), differences)
+    counts = (; differences = setdiff(differences, refused, limited, no_winner), no_winner = length(no_winner), limited = length(refused) + length(limited))
+    isempty(refused) && return counts
+    again = find_differences(text, first.(refused); known_text, known, is_interpreted = true, time_limit = 0.02, is_direct = true)
+    others = divide_differences(text, again, program_module; known_text, known)
+    return (; differences = [counts.differences; others.differences], no_winner = counts.no_winner + others.no_winner, limited = counts.limited + others.limited)
+end
+
+"Whether an instance stops a call because the call needs a type that the code of its run does not name, and the program of the instance can change."
+is_type_refusal(result::CallResult) = result.outcome == Giulia.stopped && endswith(result.text, " in a run whose program can change, is not in the language yet")
 
 """
 Whether a call stops for two methods without a winner where the run process is not sure that stock Julia has none too. Julia can then continue its run, so its outcome tells
@@ -286,6 +300,8 @@ function is_missing_operation(program_module, reason::AbstractString)
     found === nothing || return has_method(convert, Type{get_type(found[2])}, get_type(found[1]))
     found = match(r"^Giulia has no call of typeof\((.+)\) with (\d+) values? yet, and Julia has one$", reason)
     found === nothing || return has_method(getglobal(Base, Symbol(found[1])), fill(Any, parse(Int, found[2]))...)
+    # A type parameter stands for a tuple whose type no code of the program names. Julia makes this type in the run.
+    reason == "a type parameter as a type, when its value is a tuple in the place of an open type, is not in the language yet" && return true
     found = match(r"^the call of a value of the type (.+) would select its method by the types in a tuple, which is not in the language yet$", reason)
     if found !== nothing
         # The struct has two methods or more, and one of them has a tuple.

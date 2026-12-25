@@ -255,7 +255,10 @@ end
 # A call as an agent reads it. `arguments` are the printed values in their parentheses: `wrap(5)`, and `AtLeast(3)(5)` for the call of a value, which is the first one.
 function show_call(program::Program, slot::Int, arguments::String)
     name = get_called_name(program, slot)
-    if name != "::"
+    property = find_called_property(program.names, slot)
+    if property != 0
+        return combine_texts([name, put_property_name(arguments, ask_shown_name(program, property))])
+    elseif name != "::"
         return combine_texts([name, arguments])
     end
     last = find_first_value_end(arguments)
@@ -264,6 +267,27 @@ function show_call(program::Program, slot::Int, arguments::String)
         rest = rest + 2
     end
     return combine_texts([get_text_part(arguments, 2, last), "(", get_text_part(arguments, rest, ncodeunits(arguments))])
+end
+
+# The name of a property for which a slot has the code: that of an own method for this name, or that of a use whose method the run selects. It is 0 for each other slot.
+function find_called_property(names::TextTable, slot::Int)
+    if has_slot_start(names, slot, SELECT_SLOT_START)
+        return find_property_name(names, get_inner_slot(names, slot))
+    end
+    return find_slot_name(names, slot)
+end
+
+# Put the name of a property at the place of the second value in a printed list. The code for one name gets no value there. A list that ends before this value stays as it is.
+function put_property_name(arguments::String, name::String)
+    last = find_first_value_end(arguments)
+    if get_byte(arguments, last + 1) != 44
+        return arguments
+    end
+    rest = last + 2
+    while rest < ncodeunits(arguments) && get_byte(arguments, rest) != 44
+        rest = rest + 1
+    end
+    return combine_texts([get_text_part(arguments, 1, last), ", :", name, get_text_part(arguments, rest, ncodeunits(arguments))])
 end
 
 # The last byte of the first value in a printed list such as `(AtLeast(3), 5)`. A parenthesis and a comma in a text or in a character end no value.

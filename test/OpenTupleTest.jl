@@ -446,8 +446,8 @@ end
     results = run_calls(compile_program(OPEN_TUPLE_LIMITS), ["run_limit" => text for text in ("change", "names", "symbol", "nothing")])
     @test [(result.outcome == Giulia.stopped, result.text) for result in results] == [
         (true, "Giulia does not change a value of `Tuple{Int64, Float64}` into `Tuple{Vararg{Int64}}` yet, and Julia does"), (false, "caught"),
-        (true, "`...` in a tuple takes the elements of a tuple, an array, a text, a character or a number, and this value has the type Symbol"),
-        (true, "`...` in a tuple takes the elements of a tuple, an array, a text, a character or a number, and this value has the type Nothing")]
+        (true, "`...` in a tuple takes the elements of a tuple, a pair, an array, a text, a character or a number, and this value has the type Symbol"),
+        (true, "`...` in a tuple takes the elements of a tuple, a pair, an array, a text, a character or a number, and this value has the type Nothing")]
 end
 
 # -------------------------------------------------------------------------------------------------------------- `Tuple` beside each other type
@@ -596,7 +596,7 @@ const FOUND_TYPES = [
 const FOUND_ERRORS = [
     "return [(1,), (1, 2)]" => "this array needs Tuple{Int}, the value gives Tuple{Int,Int}",
     "return get_steps()[0]" => "get_steps() gives Tuple{Vararg{Int}}, which has no part 0",
-    "return (nothing..., 1)" => "`...` in a tuple needs a tuple, an array, a text, a character or a number, nothing gives Nothing",
+    "return (nothing..., 1)" => "`...` in a tuple needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing",
     "return typeof(get_steps())" => "typeof needs a tuple whose parts have exact types, get_steps() gives Tuple{Vararg{Int}}; the type of such a tuple is not in the language yet",
     "steps = get_steps()\nsteps[1] = 5\nreturn steps" => "the parts of a tuple can not change; make a new tuple",
     "return take((1, \"a\"))" => "there is no take(Tuple{Int,String}); take exists as take(Tuple{Vararg{Int}})",

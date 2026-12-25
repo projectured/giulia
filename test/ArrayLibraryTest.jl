@@ -4,7 +4,7 @@
 load_helpers("GitUse", "LanguageComparison", "LanguageRun", "LanguageText", "NewServerUse")
 
 "The groups of the library with the functions for arrays."
-const ARRAY_LIBRARY = join(map(read_library_group, ["array.gl", "function.gl", "order.gl"]), "\n")
+const ARRAY_LIBRARY = join(map(read_library_group, ["array.gl", "function.gl", "order.gl", "number.gl"]), "\n")
 
 "The text of the store for a text of definitions."
 print_text(text) = Compiler.print_definitions(read_text(text))
@@ -61,7 +61,7 @@ end
     @test find_first_errors(make_loop("items")) == ["`eachindex` needs a value of an exact type, items gives Any; test it with `isa` first"]
     @test find_first_errors(make_loop("items::String")) == ["`eachindex` needs an array, items gives String"]
     @test find_first_errors(make_loop("items::Tuple{Int,Int}")) == ["`eachindex` needs an array, items gives Tuple{Int,Int}"]
-    @test find_first_errors(make_loop("items::Vector{Int}", "(index, other)")) == ["only a tuple or an array gives its parts, each pass of the loop gives Int"]
+    @test find_first_errors(make_loop("items::Vector{Int}", "(index, other)")) == ["only a tuple, a pair or an array gives its parts, each pass of the loop gives Int"]
     @test find_first_errors(make_loop("items::Vector{Int}")) == []
 end
 
@@ -69,7 +69,7 @@ end
     find_first_errors(text) = unique(last.(find_errors(ask_about(text))))
     hint = "`item in items` needs a method of the program, such as `function Base.in(item, items::Vector{T}) where {T}`, which the library has"
     @test find_first_errors("function f(items::Vector{Int}, item::Int)\n return item in items\nend") == ["there is no method in(Int, Vector{Int}); $hint"]
-    @test find_first_errors("$ARRAY_LIBRARY\nfunction f(item::Int)\n return item in (1, 2)\nend") == ["there is no method in(Int, Tuple{Int,Int}); $hint"]
+    @test find_first_errors("$ARRAY_LIBRARY\nfunction f(item::Int)\n return item in \"ab\"\nend") == ["there is no method in(Int, String); $hint"]
     # The run selects the method when only it knows the type of the item or of the array.
     for head in ("item, items::Vector{Int}", "item::Int, items")
         @test find_first_errors("$ARRAY_LIBRARY\nfunction f($head)\n return item in items\nend") == []
@@ -544,7 +544,7 @@ const CHANGE_PROGRAM = """
     """
 
 "The groups that the functions for arrays need, and the functions of the programs of the tests that stock Julia needs too."
-const KNOWN_TEXT = string(ARRAY_LIBRARY, read_library_group("text.gl"), read_library_group("number.gl"), read_library_group("character.gl"), TEXT_FUNCTIONS)
+const KNOWN_TEXT = string(ARRAY_LIBRARY, read_library_group("text.gl"), read_library_group("character.gl"), TEXT_FUNCTIONS)
 
 "Random numbers as a text, with a space behind each one. Most of them are small, so that some are equal."
 draw_numbers(random) = join(string(rand(random, rand(random) < 0.8 ? (-9:20) : (-1000:1000)), " ") for _ in 1:rand(random, 0:rand(random, (3, 8, 60))))

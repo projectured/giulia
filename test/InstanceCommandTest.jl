@@ -1483,6 +1483,49 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "a type as a value stays the type of now after each edit of its description, also when an edit before had an error" begin
+        text = """
+            abstract type Item end
+            abstract type Shape <: Item end
+            struct Small <: Item
+                size::Int
+            end
+            struct Pair{T} <: Item
+                value::T
+            end
+            function plus(a::Int, b::Int)
+                return a + b
+            end
+            """
+        small(type) = "struct Small <: $type\n    size::Int\nend\n"
+        make_call(body) = "function (small::Small)(factor::Int)\n    return $body\nend\n"
+        make_method(body) = "function plus(a::Int, b::Int, c::Int)\n    return $body\nend\n"
+        # The edits of a case, and whether each one but the last has an error.
+        cases = [([small("Shape")], false), ([small("Shape"), small("Item")], false), (["struct Pair{T} <: Shape\n    value::T\nend\n"], false),
+                 (["abstract type Top end\nabstract type Item <: Top end\n"], false), ([make_call("small.size * factor")], false), ([make_method("a + b + c")], false),
+                 ([make_call("small.size * missing_name"), make_call("small.size * factor")], true),
+                 ([make_method("a + missing_name"), make_method("a + b + c")], true),
+                 ([small("Shape") * make_call("missing_name"), make_call("other_name"), make_call("factor")], true)]
+        question = "(small_type === Small, typeof(small) === small_type, types[1] === Small, pair_type === Pair{Int}, plus_type === typeof(plus), item_type === Item)"
+        with_instance_server(; program = text) do send, server, folder
+            for (number, (edits, has_errors)) in enumerate(cases)
+                name = "case-$number"
+                @test ask_json(send, "branch", name, "main")["code"] == 0
+                ask_json(send, "start", name, name)
+                ask_json(send, "evaluate", name, "small = Small(1)\nsmall_type = Small\ntypes = [Small, Int]\npair_type = Pair{Int}\nplus_type = typeof(plus)\nitem_type = Item\nnothing")
+                before = ask_json(send, "evaluate", name, question)["value"]
+                @test !contains(before, "false")
+                for (index, edit) in enumerate(edits)
+                    answer = ask_json(send, "set", name; input = edit)
+                    @test isempty(answer["errors"]) == (!has_errors || index == length(edits))
+                    @test ask_json(send, "update", name)["code"] == 0
+                end
+                @test ask_json(send, "evaluate", name, question)["value"] == before
+                ask_json(send, "stop", name)
+            end
+        end
+    end
+
     @testset "an update finds what a variable alone can say: a type that is gone, and a function whose code has an error" begin
         text = """
             abstract type Shape end
@@ -1555,6 +1598,42 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             set_program!(send, make_program("amount::Int", "value + other", "Float64"))
             @test list_old_values(ask_json(send, "update", "a")) == [("Row", 1, ["row"])]
             @test ask_json(send, "evaluate", "a", "adder.amount")["value"] == "12345"
+        end
+    end
+
+    @testset "an instance keeps a closure with a default value, and an update gives it the default value of now" begin
+        text = """
+            const STEP = 2
+            struct Cell
+                compute::Function
+            end
+            function make_cell(limit::Int)
+                return Cell((value::Int, step::Int = limit * STEP) -> value + step)
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            ask_json(send, "evaluate", "a", "cell = make_cell(10)")
+            ask_values() = [get(ask_json(send, "evaluate", "a", code), "value", "") for code in ("cell.compute(1)", "cell.compute(1, 2)")]
+            function update_program(text)
+                newest = set_program!(send, text)
+                answer = ask_json(send, "update", "a")
+                return answer["code"] == 0 && answer["program"] == newest ? "" : list_old_values(answer)
+            end
+            @test ask_values() == ["21", "3"]
+            # The default value is a part of the code of the closure, and not of its value.
+            text = replace(text, "limit * STEP" => "limit * STEP + 1")
+            @test update_program(text) == "" && ask_values() == ["22", "3"]
+            @test update_program(replace(text, "STEP = 2" => "STEP = 3")) == "" && ask_values() == ["32", "3"]
+            @test ask_json(send, "rename", "main", "STEP", "WIDTH")["code"] == 0
+            @test contains(last(send("show", "main", "make_cell")), "step::Int = limit * WIDTH + 1) -> value + step")
+            @test ask_json(send, "update", "a")["code"] == 0 && ask_values() == ["32", "3"]
+            text = replace(text, "STEP = 2" => "WIDTH = 3", "* STEP" => "* WIDTH")
+            # A default value more, and a closure without one, which takes no call with one value.
+            @test update_program(replace(text, "+ 1) -> value + step" => "+ 1, last::Int = 100) -> value + step + last")) == ""
+            @test ask_values() == ["132", "103"]
+            @test update_program(replace(text, "step::Int = limit * WIDTH + 1) -> value + step" => "step::Int) -> value + step * limit")) == ""
+            @test ask_values() == ["", "21"]
         end
     end
 

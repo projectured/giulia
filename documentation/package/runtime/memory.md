@@ -220,4 +220,4 @@ A run that takes more memory than its region has ends with the outcome `stopped`
   address in such a page, the search goes through the values of the page from its start.
 - Step 3 of the plan has its parts 1 to 3: `try` and `throw`, the exceptions of the faults, and a full stack as an exception. Step 4 has its part 1:
   weak references and `@noinline`, and its part 2: scoped values. Step 5 is done: [the check before an update](instance.md#an-update). The rest is open: the list of the calls, the report of a fault with
-  exceptions, dictionaries, and the proof with its measures.
+  exceptions, a dictionary with weak keys, and the proof with its measures.

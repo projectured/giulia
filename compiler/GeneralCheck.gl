@@ -345,14 +345,12 @@ function has_hidden_value(checker::FunctionChecker, node::Node)
     return false
 end
 
-# Whether a value of a call has an open type, in the own check of a method. When the type of another value names an unknown type, only the exact code knows which methods
-# the run can select, and what the language computes.
+# Whether a value of a call has an open type, where another value has an error or a type that only an exact code knows. The run then selects the method, so the open value
+# has no error of its own.
 function has_open_value(checker::FunctionChecker, types::Vector{Int})
-    if checker.has_unknown_types
-        for type in types
-            if type != 0 && is_open_type(checker.program, type)
-                return true
-            end
+    for type in types
+        if type != 0 && is_open_type(checker.program, type)
+            return true
         end
     end
     return false
@@ -529,7 +527,11 @@ function find_unknown_space(text::String, start::Int)
     return ncodeunits(text)
 end
 
-# A text with the names of the type parameters in the place of the unknown types: `Box{T}` for `Box{#T {Item}}`. The hidden type is `Any` there.
+# The start of the name of the unknown type for `typeof(a)` in the braces of `new`, before the name of the variable.
+const COMPUTED_TYPE_START = "typeof:"
+
+# A text with the names of the type parameters in the place of the unknown types: `Box{T}` for `Box{#T {Item}}`, and `Box{typeof(a)}` for `Box{#typeof:a {Any}}`. The hidden
+# type is `Any` there.
 function show_unknown_types(text::String)
     bytes = UInt8[]
     place = 1
@@ -539,6 +541,8 @@ function show_unknown_types(text::String)
         space = find_unknown_space(text, next)
         if space == next + 1
             append_text!(bytes, "Any")
+        elseif has_text_at(text, next + 1, COMPUTED_TYPE_START)
+            append_text!(bytes, combine_texts(["typeof(", get_text_part(text, next + 1 + ncodeunits(COMPUTED_TYPE_START), space - 1), ")"]))
         else
             append_text!(bytes, get_text_part(text, next + 1, space - 1))
         end

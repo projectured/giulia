@@ -16,11 +16,13 @@ mutable struct Layout
     is_abstract::Bool                        # the layout of an abstract type, of a set of restrictions, of a name for a type or of a scoped value,
                                              # which only holds the errors
     has_condition::Bool                      # the program has a `maintains` for the struct
+    has_getproperty::Bool                    # the program has a method of `getproperty` that takes the struct
+    has_setproperty::Bool                    # the same for `setproperty!`
     filled_count::Int                        # how many of the first fields always have a value: the least number of values that a `new` of the struct gives
 end
 
 function make_layout(is_mutable::Bool)
-    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", is_mutable, false, false, 0)
+    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", is_mutable, false, false, false, false, 0)
 end
 
 function is_layout_valid(layout::Layout)
@@ -58,6 +60,8 @@ function compute_layout(program::Program, name::Int)
     layout = make_layout(tree.kind == NODE_MUTABLE_STRUCT)
     layout.is_abstract = !is_struct(tree)
     layout.has_condition = is_struct(tree) && find_condition_method(program, name) != 0
+    layout.has_getproperty = is_struct(tree) && has_property_method(program, NAME_GETPROPERTY, name)
+    layout.has_setproperty = is_struct(tree) && has_property_method(program, NAME_SETPROPERTY, name)
     if is_type_name(tree)
         meaning = find_type_meaning(program, name, ask_type_names(program), Int[])
         if meaning == 0
@@ -429,6 +433,8 @@ function write_layout(program::Program, layout::Layout)
     append_flag!(bytes, layout.has_data)
     append_flag!(bytes, layout.is_abstract)
     append_flag!(bytes, layout.has_condition)
+    append_flag!(bytes, layout.has_getproperty)
+    append_flag!(bytes, layout.has_setproperty)
     append_number_field!(bytes, layout.filled_count)
     append_number_field!(bytes, length(layout.field_names))
     for index in 1:length(layout.field_names)
@@ -481,7 +487,19 @@ function has_layout(program::Program, name::Int)
         return false
     end
     text = ask(program, ASK_LAYOUT, name)
-    return text != "" && !read_layout_start!(TextReader(text, 1), program).is_abstract
+    return text != "" && !is_abstract_layout(text)
+end
+
+# Whether the text of a layout is that of an abstract type. The checker asks this for each type, so it goes over the parts that stand before this one in `read_layout_part!`
+# and makes no value of them.
+function is_abstract_layout(text::String)
+    reader = TextReader(text, 1)
+    # Each error has two parts. Then come the obstacle, whether a value can change, the type for LLVM, and whether a value has a byte.
+    count = 2 * read_number_field!(reader) + 4
+    for index in 1:count
+        skip_field!(reader)
+    end
+    return read_number_field!(reader) == 1
 end
 
 # Whether `ask_layout` has an answer for the name of a type. It has none for a name that is no type of the program, and for the type `Vector` of the
@@ -527,17 +545,6 @@ end
 
 # Read a layout from the place of a reader on.
 function read_layout_part!(reader::TextReader, program::Program)
-    layout = read_layout_start!(reader, program)
-    count = read_number_field!(reader)
-    for index in 1:count
-        push!(layout.field_names, read_name_field!(reader, program))
-        push!(layout.field_types, read_name_field!(reader, program))
-    end
-    return layout
-end
-
-# Read the parts of a layout before its fields.
-function read_layout_start!(reader::TextReader, program::Program)
     layout = make_layout(false)
     read_errors!(reader, layout.error_nodes, layout.error_messages)
     layout.obstacle = read_name_field!(reader, program)
@@ -546,7 +553,14 @@ function read_layout_start!(reader::TextReader, program::Program)
     layout.has_data = read_number_field!(reader) == 1
     layout.is_abstract = read_number_field!(reader) == 1
     layout.has_condition = read_number_field!(reader) == 1
+    layout.has_getproperty = read_number_field!(reader) == 1
+    layout.has_setproperty = read_number_field!(reader) == 1
     layout.filled_count = read_number_field!(reader)
+    count = read_number_field!(reader)
+    for index in 1:count
+        push!(layout.field_names, read_name_field!(reader, program))
+        push!(layout.field_types, read_name_field!(reader, program))
+    end
     return layout
 end
 

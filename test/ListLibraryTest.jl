@@ -154,7 +154,7 @@ const LIST_PROGRAM = LIST_TYPES * """
     end
     function compare_lists(items::A, others::B, item::T)::String where {A, B, T}
         parts = String[string(items == others, others == items, items != others, isequal(items, others), items == collect(others)), string(item in items, item in others, in(item, collect(items)))]
-        append!(parts, [string(any(==(item), items), findfirst(==(item), items), any(other -> other === item, others)), string(findfirst(other -> other != item, others))])
+        append!(parts, [string(any(==(item), items), all(==(item), items), all(other -> other == other, items), findfirst(==(item), items), any(other -> other === item, others)), string(findfirst(other -> other != item, others))])
         push!(parts, string(append!(append!(Any[], items), others)))
         return join_texts(parts, "; ")
     end
@@ -239,7 +239,8 @@ const LIST_PROGRAM = LIST_TYPES * """
     end
     function run_sizes(text::String)
         numbers = read_numbers(text)
-        return string(size(numbers), size(numbers, 1), size(numbers, 2), size(Track(numbers)), size(Track(numbers), 1), size(Steps(4), 3), lastindex((1, text)), lastindex(()), lastindex(numbers, 1), lastindex(Steps(4), 1), lastindex(Track(numbers), 2))
+        sizes = string(size(numbers), size(numbers, 1), size(numbers, 2), size(Track(numbers)), size(Track(numbers), 1), size(Steps(4), 3), lastindex((1, text)), lastindex(()), lastindex(numbers, 1), lastindex(Steps(4), 1), lastindex(Track(numbers), 2))
+        return join_texts([sizes, try_call(() -> size(numbers, 0)), try_call(() -> size(Steps(4), -1))], "; ")
     end
     """
 

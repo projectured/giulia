@@ -237,12 +237,12 @@ function print_statement!(printer::Printer, node::Node)
         print_end!(printer)
     elseif node.kind == NODE_WHILE
         print!(printer, "while ")
-        print_value!(printer, node.children[1], false, 0)
+        print_tested_value!(printer, node.children[1])
         print_body!(printer, node, node.children[2])
     elseif node.kind == NODE_TRY
         print_try!(printer, node)
     elseif node.kind == NODE_FOR
-        print_loop_head!(printer, node)
+        print_loop_head!(printer, node, 0)
         print_body!(printer, node, node.children[2])
     else
         print_simple_statement!(printer, node, 0)
@@ -608,9 +608,14 @@ function print_try!(printer::Printer, node::Node)
     print_end!(printer)
 end
 
+# Print the value behind `if`, `elseif` and `while`. A pair is in parentheses there, because Julia reads none without them.
+function print_tested_value!(printer::Printer, value::Node)
+    print_value!(printer, value, is_operation(value) && get_rank(value.name) == RANK_PAIR, 0)
+end
+
 function print_branch!(printer::Printer, node::Node, keyword::String)
     print!(printer, keyword)
-    print_value!(printer, node.children[1], false, 0)
+    print_tested_value!(printer, node.children[1])
     end_node_line!(printer, node)
     print_block!(printer, node.children[2])
     else_block = node.children[3]
@@ -763,8 +768,8 @@ function get_next_column(printer::Printer)
     return column
 end
 
-# Print `for name in values`.
-function print_loop_head!(printer::Printer, node::Node)
+# Print `for name in values`. `rest` letters come after the values in their line.
+function print_loop_head!(printer::Printer, node::Node, rest::Int)
     print!(printer, "for ")
     if node.name == 0
         print_type_list!(printer, node.children[3].children, 4)
@@ -773,7 +778,7 @@ function print_loop_head!(printer::Printer, node::Node)
     end
     print!(printer, " in ")
     values = node.children[1]
-    print_value!(printer, values, is_operation(values) && get_rank(values.name) < RANK_PIPE, 0)
+    print_value!(printer, values, is_operation(values) && get_rank(values.name) < RANK_PIPE, rest)
 end
 
 # Print a list from a rule: the type before the `[`, the element, and each `for` and each `if`, which can start a new line.
@@ -906,7 +911,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_LIST_RULE
         print_list_rule!(printer, node, rest)
     elseif node.kind == NODE_FOR
-        print_loop_head!(printer, node)      # in a list from a rule
+        print_loop_head!(printer, node, rest)                # in a list from a rule
     elseif node.kind == NODE_IF && !is_guard(node)
         print!(printer, "if ")
         print_value!(printer, node.children[1], false, rest)
@@ -924,7 +929,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, "}")
     elseif node.kind == NODE_C_CALL
         print_c_call!(printer, node, rest)
-    elseif node.kind == NODE_CALL
+    elseif node.kind == NODE_CALL || node.kind == NODE_PAIR
         print_call!(printer, node, rest)
     elseif node.kind == NODE_INVOKE
         parts = [make_node(NODE_NAME, node.children[1].name, Node[]), node.children[2]]
@@ -1064,9 +1069,9 @@ function print_call_values!(printer::Printer, values::Vector{Node}, first::Int, 
     print_closure_block!(printer, closure, indent)
 end
 
-# Whether the closure that a call gets first is a `do` block.
+# Whether the closure that a call gets first is a `do` block. The line of a `do` takes no default value.
 function is_do_block(printer::Printer, node::Node)
-    return node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
+    return node.kind == NODE_CLOSURE && !is_short_closure(printer, node) && count_required_arguments(node) == length(node.children[1].children)
 end
 
 # Print a closure as `x -> value`, or as `function (x) … end` with its block in lines of its own.
@@ -1078,7 +1083,7 @@ function print_closure!(printer::Printer, node::Node, rest::Int)
         return
     end
     arguments = node.children[1].children
-    if length(arguments) == 1 && arguments[1].name != 0 && arguments[1].children[1].name == NAME_ANY
+    if length(arguments) == 1 && arguments[1].name != 0 && arguments[1].children[1].name == NAME_ANY && !has_default_value(arguments[1])
         print_name!(printer, arguments[1].name)
     else
         print!(printer, "(")
@@ -1374,7 +1379,7 @@ end
 
 # Whether a node has an operator between two values, or a `-` before one. A call of `div` or `rem` has its sign only between two values.
 function is_operation(node::Node)
-    if node.kind != NODE_CALL || get_rank(node.name) == 0 || is_test_call(node)
+    if node.kind != NODE_CALL && node.kind != NODE_PAIR || get_rank(node.name) == 0 || is_test_call(node)
         return false
     end
     return get_function_sign(node.name) == node.name || length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD
@@ -1407,7 +1412,7 @@ end
 # Whether a field, an index, a call or a type can follow a value without parentheses.
 function can_have_suffix(node::Node)
     return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE || node.kind == NODE_LIST_RULE ||
-           node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE ||
+           node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_PARAMETERS ||
            node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && !takes_rest(node) && node.name != NAME_NOT
 end
 
@@ -1444,5 +1449,5 @@ function needs_left_parentheses(printer::Printer, node::Node, value::Node)
 end
 
 function is_bit_operator(name::Int)
-    return name == NAME_AMPERSAND || name == NAME_BAR || name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT
+    return name == NAME_AMPERSAND || name == NAME_BAR || name >= NAME_SHIFT_LEFT && name <= NAME_SHIFT_RIGHT
 end

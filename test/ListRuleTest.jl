@@ -236,7 +236,11 @@ print_value(value) = Compiler.print_definitions(read_text("function f(items::Vec
 @testset "a long list from a rule has a line for each loop and each test" begin
     long = "[combine_two_values(first_value, second_value) for first_value in list_the_first_values(items) if is_wanted_value(first_value) for second_value in list_the_second_values(first_value)]"
     printed = print_value(long)
-    println(printed)
     @test print_value(match(r"return ((?s:.*))\nend", printed)[1]) == printed
     @test all(line -> length(line) <= Compiler.LINE_LIMIT, split(printed, '\n'))
+    # The signs behind the list count for its last loop. The names get longer, so some count of letters has its place at the end of the line.
+    @test all(1:40) do size
+        printed = print_value("combine(first(last([x for x in [make_value(items), $(repeat('a', size))(items), make_other_value(items)]])))")
+        all(line -> length(line) <= Compiler.LINE_LIMIT, split(printed, '\n'))
+    end
 end

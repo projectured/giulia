@@ -320,6 +320,58 @@ end
         end
     end
 
+    # No code of the program names these types as values, so a `collect` deletes the rows of their descriptions, and the next request makes the blocks again.
+    @testset "a type that an instance holds as a value stays the same type after a collect" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                set_program(change; small = "struct Small") = ask_json(send, "set", "main"; input = """
+                    abstract type Item end
+                    $small
+                        size::Int
+                    end
+                    struct Box{T}
+                        value::T
+                    end
+                    mutable struct Cell
+                        cell_type::Type
+                    end
+                    function open_it(value)::Any
+                        return value
+                    end
+                    function has_type(cell::Cell, value)::Bool
+                        return typeof(value) === cell.cell_type
+                    end
+                    function get_change()
+                        return $change
+                    end""")
+                set_program(1)
+                @test ask_json(send, "start", "main", "a")["code"] == 0
+                @test ask_json(send, "evaluate", "a", "kind = open_it(Small); kinds = Any[Small, Box{Int}, Tuple{Int,Int}]; value = open_it(Small(1)); cell = Cell(Box{Int})")["outcome"] == "passed"
+                questions = ["kind === Small", "kind == Small", "kinds[2] === Box{Int}", "kinds[3] === Tuple{Int,Int}", "typeof(value) === Small", "typeof(value) === kind",
+                             "value isa Small", "cell.cell_type === Box{Int}", "has_type(cell, open_it(Box(3)))", "kinds == Any[Small, Box{Int}, Tuple{Int,Int}]"]
+                find_wrong(name) = [question for question in questions if get(ask_json(send, "evaluate", name, question), "value", "none") != "true"]
+                collect_unused() = ask_json(send, "collect")["unused_code"]["bytes"]
+                @test find_wrong("a") == []
+                for _ in 1:2
+                    @test collect_unused() > 0 && find_wrong("a") == []
+                end
+                # A copy has the values and the descriptions of its instance, and an update brings other code beside them.
+                @test ask_json(send, "copy-instance", "a", "b")["code"] == 0 && collect_unused() > 0
+                set_program(2)
+                @test ask_json(send, "update", "a")["code"] == 0 && collect_unused() > 0
+                @test find_wrong("a") == [] && find_wrong("b") == []
+                # An update that is refused changes no description. Another supertype gives a new one, and then the old supertype gives the first one again.
+                set_program(2; small = "struct Small\n    weight::Int")
+                @test ask_json(send, "update", "a")["update"] == "refused" && collect_unused() > 0 && find_wrong("a") == []
+                for small in ("struct Small <: Item", "struct Small")
+                    set_program(2; small)
+                    @test ask_json(send, "update", "a")["code"] == 0 && find_wrong("a") == [] && collect_unused() > 0 && find_wrong("a") == []
+                end
+                @test find_wrong("b") == [] && isempty(find_block_faults(folder))
+            end
+        end
+    end
+
     # `collect` asked the instance, and then a request starts in it. The rows of the code of this request go away, and other new code must not go to its places.
     @testset "a request that runs in an instance beside a collect keeps its code" begin
         mktempdir() do folder

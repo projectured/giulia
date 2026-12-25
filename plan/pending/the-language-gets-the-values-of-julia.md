@@ -1913,7 +1913,7 @@ these parts: 10 "a range as a value", 8 "a list from a rule", 8 `AbstractArray`,
 
 **The form of a number in braces,** agreed with the session "Giulia type parameters" on 2026-12-25. In the text, it is a name whose text is the literal, as for `Val{3}` on `main`. In the list of the parts of a description, it is
 one word: bit 62 is set, bits 60 and 61 hold the kind, and bits 0 to 58 hold the value. `PART_VALUE_NUMBER_START` is `6 << 60` and takes an `Int` from -2^58 to 2^58 - 1, whose sign a read gives back from bit 58.
-`PART_VALUE_BOOL_START` is `7 << 60`, `PART_VALUE_SYMBOL_START` is `5 << 60`, `PART_VALUE_NUMBER_LIMIT` is 2^58, and `is_part_value(word)` tests bit 62. They stand in `compiler/Type.gl` and in `runtime/Runtime.h`,
+`PART_VALUE_BOOL_START` is `7 << 60`, `PART_VALUE_SYMBOL_START` is `5 << 60`, `PART_VALUE_NUMBER_LIMIT` is 2^58, and `is_part_value(word)` tests that the word is not below `PART_VALUE_SYMBOL_START`. A type as a value has `TYPE_VALUE_MARK`, which is bit 62 alone. They stand in `compiler/Type.gl` and in `runtime/Runtime.h`,
 and the session that lands first defines them. A type number is smaller than 2^32, so the hash and the comparison of a type take the word as they take a type number. `AbstractArray{Int,0x01}` is refused,
 because Julia makes another type with a `UInt8`.
 
@@ -1954,8 +1954,9 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
     type before the `[` follows the rules of Julia: `Track(Int32[1])` prints `Int32[1]`, and a list in an `AbstractVector{Int32}[…]` omits it. `AbstractArrayTest` compares 28 values, each one with its exact type and as an `Any`, with stock
     Julia. The answer to an agent (`Print.c`) still shows the struct, because it runs no code of the program.
   - *`end` in an index* is a call of `lastindex` for a value of the program and for each open value that a method of `lastindex` can take. `grid[end, 1]` calls `lastindex(grid, 1)`. The language keeps the last index of
-    an array, a text and a tuple itself, also when only the run knows the type. `lastindex` is a function of the library and no fixed name of the language, so a program without the library can write it. This is a decision
-    of the assistant, and `in` of a `for` is built in the same way.
+    an array, a text and a tuple itself, also when only the run knows the type. `lastindex` is a fixed name whose methods come only from a program or the library, as `in`, so a program without the library can write `Base.lastindex`.
+    The first form was a function of the library that the compiler found by its text. `giulia load` gives each function of the library a number in its name, such as `lastindex₇₁₀₂`, so `items[end]` of an own list
+    was refused there. The session "Giulia adversarial" found this, and `LibraryFunctionTest` tests it now. This is a decision of the assistant.
   - *The library group [list.gl](../../library/library/list.gl)* has `size`, `length`, `firstindex`, `lastindex`, `iterate`, `collect`, `copy`, `==`, `isequal` and `hash` for each list. `isempty`, `in`, `first`, `last`,
     `reverse`, `any`, `foreach`, `findfirst`, `argmax` and the second list of `append!` took a `Vector{T}`, and they take each list now. Each method has the form `items::A` with `A<:AbstractVector`, because
     `items::AbstractVector{T}` gives no exact code. A `hash` of an own list is the hash of the array with its elements, so two equal lists have one hash.
@@ -1970,8 +1971,14 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
     with a text that says so. `1:nothing` and `"a":"b"` throw the `MethodError` of Julia.
   - *Two texts of Julia:* `items[3:-2:1]` of an array names the first place outside and not the range, and the text of a `BoundsError` writes the places of a list as `1:3`.
   - *A difference that stays:* the type of `eachindex(items)` has the name `OneTo{Int64}` in a print, and `Base.OneTo{Int64}` in Julia, which does not export the name.
-- [ ] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. A function of the library for texts takes an `AbstractString` where the one of Julia does.
-  - *The session "Giulia text and number" builds the struct `SubString{String}` and `split`* (2026-12-25), because the key press of the JSON editor needs them first. `strip`, `lstrip`, `rstrip` and `chop` stay here.
+  - *The entry on `main` is one for 4.2.1 to 4.2.3* and for the library group 2 of the session "Giulia text and number", with one seed and one measurement. The merge gave the numbers of the ranges in the library new values, because both
+    branches took the same ones. `zip` and `enumerate` take each range since then, with `iterate` of the library.
+  - *Fault 129, found by the comparison of the executables with the seed 1001 and older than this work:* an executable that ends with a thrown tuple wrote `Tuple{Int64, Float64}(1, 2.5)` in place of `(1, 2.5)`. The run process puts the
+    name of the type in front of the text of a tuple, because all tuples have one number of their type. The server took this name off, and the executable did not. [BuildTest.jl](../../test/BuildTest.jl) has the case.
+  - *Fault 134, found by the session "Giulia adversarial":* `value[range]` with two open values threw a `MethodError` for a tuple, and for a text and a range with a step. Julia gives the parts. The library has both methods now. For an
+    array or an own list as such an index, and for the index of a pair, the run ends with "Giulia has no `getindex` of … yet, and Julia has one", which no `catch` takes. `RangeLibraryTest.jl` has these values.
+- [ ] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. The struct and `split` with a character are built ([group 4](#what-the-functions-for-the-json-window-found)). A function of the library for texts takes an `AbstractString` where the one of Julia does.
+  - `strip`, `lstrip`, `rstrip` and `chop` stay open here.
 - [ ] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other.
 - [ ] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`.
 - [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**
@@ -2227,17 +2234,40 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
 
 ### What the functions for the JSON window found
 
-564 methods of the editor run from a key press in a JSON document to the new picture, and Giulia refuses 212 of them. The report of the converter for the thin chain names them. This part has two groups, in this order:
+564 methods of the editor run from a key press in a JSON document to the new picture, and Giulia refuses 212 of them. The report of the converter for the thin chain names them. This part has four groups, in this order:
 
-- [ ] **Group 1, only code of the library:** `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)`, `something` with `Some`, `prevpow` and `codepoint`. It opens about 15 of the 212 methods.
-- [ ] **Group 2, a change of the compiler for each one:** `String(value)` as a call of methods, `enumerate(items)` and `zip(a, b)` behind the `in` of a `for`, `>>`, `string(number; base = 16)` and `round(x; digits = 6)`.
+- [x] **Group 1, only code of the library:** `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)`, `something` with `Some`, `prevpow` and `codepoint`. It opens about 15 of the 212 methods.
+- [x] **Group 2, a change of the compiler for each one:**
+  - [x] `String(value)` as a call of methods ([decision 231](../../documentation/design/architecture-decisions.md#231-stringvalue-calls-a-method-for-each-value-that-is-no-text-and-no-bytes)). `String(text)` is a part of the
+    language, because the run already gave the text for a value of an open type.
+  - [x] `enumerate(items)` and `zip(a, b)` behind the `in` of a `for` ([decision 232](../../documentation/design/architecture-decisions.md#232-enumerateitems-and-zipitems-others-are-forms-of-the-for-loop)).
+    `enumerate` takes each value that a `for` takes. `zip` takes arrays and tuples behind its first list.
+  - [x] `>>`, `string(number; base = 16)` and `round(x; digits = 6)`. The two calls with keywords become calls of functions that the language has
+    as text, so a value of an open type works too ([decision 240](../../documentation/design/architecture-decisions.md#240-stringx-base-pad-and-roundx-digits-call-functions-that-the-language-has-as-text)).
+- [x] **Group 3, only code of the library:** `item in items` and `any(test, items)` for a tuple with or without names, and `all(test, items)` for a list or such a tuple. About 240 lines in the folder `source` of the editor have a form such as `name in (:left, :right)`.
+- [x] **Group 4, only code of the library:** `split` with `SubString{String}` (a part of [part 4.2.4](#the-parts-of-steps-4-and-5)), `eltype`, `zero`, `typemax`, `typemin`, `ceil(Int, x)`, `floor(Int, x)`, `minimum`, and `map` of a tuple. The key press uses each one
+  but `typemin` and `floor(Int, x)`, which stand beside the others.
 
 **What the first drafts found,** with stock Julia beside them:
 
 - **`enumerate` and `zip` as code of the library are too slow, and too weak.** A pass of the loop costs 325 ns, and about 3 ns in stock Julia. A loop over a list with an open type is refused, because `iterate` gives `Any` for it. As forms
   of the loop, as `eachindex(items)` is one, they need no tuple for each pass.
+- **As a form of the loop, `enumerate` costs nothing:** a pass over 10,000 numbers takes 0.04 ns, as with a count in the text. A pass of `zip` takes 0.4 ns, because LLVM does not join the passes of a loop with two ends.
+- **`>>` costs nothing, and the calls with keywords cost some nanoseconds more than in Julia:** `string(x; base = 16)` needs 36 ns and 10 ns in Julia, `round(x; digits = 2)` 12 ns and 7 ns, and `round(x; digits = 6)` 23 ns and 8 ns.
+  The editor uses them for short labels.
+- **Names inside each other,** as in `for (i, (a, b)) in enumerate(pairs)`, are not in the language. About 35 of the 422 loops of the editor use them. They are no part of this group.
 - **A method for `Tuple{}` beside one for each tuple** makes a call with an open type an error. So `first`, `last` and `argmax` of a tuple have one method, which asks for the length.
 - **`something` has no written type of the result.** With `::T`, a tuple at a place with an open type stopped the run. So the result of a call with an open type is `Any`, and the call needs 30 to 60 ns.
 - **A struct for `==(x)` alone is faster** than one struct that holds the operator, because a call of a function in a field is a call that the run selects. So the library has `EqualTo` and no `Fix2`. The other comparisons with one value
   can come in the same form when a method of the editor needs them.
+- **`in` with type parameters is the fastest form for a tuple.** `name in (:left, :right, :top)` needs 16 ns with `items::I` and `I<:Union{NamedTuple,Tuple}`, and 78 ns with `items::Tuple`, because the
+  tuple then needs memory. 15 of the 16 ns are the search of the three symbols in the table of the process. `name === :left || …` needs the same time, and stock Julia needs 2 to 5 ns.
+- **`map` of a tuple with names is not built.** The language has no form for a tuple whose names only the run knows, so it needs a change of the compiler. `get_stored_value` of the editor has the only
+  such call in the methods of the key press. A count in stock Julia, made by the session of the converter on 2026-12-25, showed 6,031 calls of `get_stored_value` for one key press, and none with a named tuple.
+- **A function that takes a type has one method for each type.** `zero(::Type{T}) where {T<:Number}` with the body `T(0)` is right when the compiler knows `T`. When only the run knows it, `T(0)` is not in the language yet
+  ([step 4 of the calls](a-call-selects-its-method-when-the-program-runs.md)). With `zero(::Type{Int})` and `zero(::Type{Float64})`, the run selects the method.
+- **`eltype(value)` does not call `eltype(typeof(value))`** as in Julia, because a call with an open type then calls itself and has no known result. Each kind of value has a method of its own.
+- **`eltype` of a pair is an error,** because Julia gives a union for it, and a union is no value yet. A set, a dictionary, its `keys` and `values`, and a `Ref` give the type of Julia.
+- **Two uses of the key press need more than the library:** `map` of a tuple with names, and `eltype(colors) <: ThemeColor` with a type that a call gives.
+- **`all` asks with `test(item) || return false`.** With `!test(item)`, a test that gives no `Bool` threw the `MethodError` of `!`, and Julia throws a `TypeError`.
 - **`findfirst` counts with `1:length(items)`,** because `eachindex(items)` needs an array of an exact type, also in the code that runs for each type.

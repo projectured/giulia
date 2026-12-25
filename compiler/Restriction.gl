@@ -747,7 +747,7 @@ function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
             joint = ""
         end
         if index == count && is_selection
-            call = get_text(names, get_inner_slot(names, last.method))
+            call = get_text(names, get_general_slot(names, get_inner_slot(names, last.method)))
             return combine_texts([way, joint, " has the call ", call, ", which selects its method when the program runs"])
         elseif index == count && count > WAY_LIMIT + 1
             way = combine_texts([way, joint, " calls more methods down to ", describe_method(names, last.method)])

@@ -222,6 +222,8 @@ end
     # Each comparison with stock Julia by commands has a job of its own, and no random comparison has its name.
     command_kinds = [found[1] for found in eachmatch(r"^    ([a-z]+) = \(; file"m, read(joinpath(folder, "comparison", "compare.jl"), String))]
     @test length(command_kinds) >= 8 && isdisjoint(command_kinds, kinds)
+    # With rounds until a time, each run tests other seeds, and an entry can fail for a fault that it did not make.
+    @test contains(read(joinpath(folder, ".github", "workflows", "tests.yml"), String), "comparison/\$WORK --land ")
     @test share(["queues"; command_kinds; "numbers"]) == ["compare.jl " .* command_kinds; "run-comparisons.jl numbers queues"]
     @test share(command_kinds) == "compare.jl " .* command_kinds
     jobs = share(kinds)

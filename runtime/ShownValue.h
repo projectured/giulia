@@ -46,26 +46,6 @@ static enum ValueForm get_named_tuple_form(char **table, const Tuple *tuple) {
     return FORM_NAMED_TUPLE;
 }
 
-// The types in the braces of the `AbstractArray` that is the type or that stands above it, or NULL for a type that is not below it. No description of an array lists this type.
-static const BracesPart *find_array_braces(char **table, const TypeDescription *description) {
-    const BracesPart *braces = find_braces_part(description);
-    if (description->kind == DESCRIPTION_ARRAY || description->kind == DESCRIPTION_UNION || description->kind == DESCRIPTION_REPEATED) return NULL;
-    const int64_t *above = description->places + description->place_count;
-    for (int64_t index = 1; index <= above[0] && !(braces && braces->family == FAMILY_ABSTRACT_ARRAY); index++) {
-        mark_type(table, above[index]);
-        braces = find_braces_part((const TypeDescription *)table[above[index]]);
-    }
-    return braces && braces->family == FAMILY_ABSTRACT_ARRAY ? braces : NULL;
-}
-
-// The type of the items of an array, of `Vector{<:Item}` or of a type below `AbstractArray`, or 0 for another type.
-static int64_t find_item_type(char **table, const TypeDescription *description) {
-    if (description->kind == DESCRIPTION_ARRAY) return find_julia_part(description)->count;
-    const BracesPart *braces = find_braces_part(description);
-    if (!braces || braces->family != FAMILY_VECTOR) braces = find_array_braces(table, description);
-    return braces ? braces->parts[0].type : 0;
-}
-
 // Whether a struct is a list: it is below `AbstractArray{T,1}`.
 static bool is_own_list(char **table, const TypeDescription *description) {
     const BracesPart *braces = find_array_braces(table, description);
@@ -138,14 +118,35 @@ static bool has_value_types(const JuliaPart *part) {
     return part->kind == VALUE_FUNCTION || part->kind == VALUE_TUPLE || (part->kind == VALUE_NAMED_TUPLE && has_parts_limit(part));
 }
 
-// `isbits` of the value in a place with a type. A part of a tuple and a variable of a closure have in Julia the type of their value, also in a place of an open type.
-static bool is_bits_part(char **table, int64_t type, const char *place) {
+// Whether the type of a value in Julia names the type of a value in a part of an open type.
+static bool names_value_types(char **table, int64_t type) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE) return is_bits_value(table, *(const char *const *)place);
-    if (!has_value_types(part)) return is_bits_type(table, type);
+    if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE) return true;
+    for (int64_t index = 0; has_value_types(part) && index < part->count; index++)
+        if (names_value_types(table, part->fields[2 * index + 1])) return true;
+    return false;
+}
+
+// Whether a type is that of a closure with a variable of an open type, or has such a type in it, as `has_open_variable` of the compiler says.
+static bool has_open_variable(char **table, int64_t type) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    mark_type(table, type);
+    if (part->kind == VALUE_FUNCTION && names_value_types(table, type)) return true;
+    for (int64_t index = 0; has_inline_parts(part->kind) && index < part->count; index++)
+        if (has_open_variable(table, part->fields[2 * index + 1])) return true;
+    return false;
+}
+
+// `isbits` of the value in a place with a type. A part of a tuple and a variable of a closure have in Julia the type of their value, also in a place of an open type.
+// The program wrote the type of each other field, and of a tuple in it, but not the type of a closure, which such a field has from a type parameter.
+static bool is_bits_part(char **table, int64_t type, const char *place, bool is_written) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    if (part->kind == VALUE_OPEN || part->kind == VALUE_OPEN_TUPLE) return !is_written && is_bits_value(table, *(const char *const *)place);
+    bool counts_values = part->kind == VALUE_FUNCTION || (!is_written && has_value_types(part));
+    if (!counts_values && !has_open_variable(table, type)) return is_bits_type(table, type);
     mark_type(table, type);
     for (int64_t index = 0; index < part->count; index++)
-        if (!is_bits_part(table, part->fields[2 * index + 1], place + part->fields[2 * index])) return false;
+        if (!is_bits_part(table, part->fields[2 * index + 1], place + part->fields[2 * index], !counts_values)) return false;
     return true;
 }
 
@@ -153,13 +154,13 @@ static bool is_bits_part(char **table, int64_t type, const char *place) {
 static bool is_bits_value(char **table, const char *value) {
     check_stack();
     int64_t type = get_type(value);
-    if (!is_tuple(table, value)) return is_bits_part(table, type, value);
+    if (!is_tuple(table, value)) return is_bits_part(table, type, value, false);
     TuplePart part = {.tuple = (const Tuple *)value};
     bool has_names = has_part_names(find_julia_part((const TypeDescription *)table[type]));
     if (has_names) find_next_part(table, &part);
     // A part with names has an open type only when the program wrote this type.
     while (find_next_part(table, &part))
-        if (find_julia_part(part.description)->kind == VALUE_OPEN || !is_bits_part(table, part.type, part.value)) return false;
+        if (find_julia_part(part.description)->kind == VALUE_OPEN || !is_bits_part(table, part.type, part.value, false)) return false;
     return true;
 }
 
@@ -175,7 +176,7 @@ static int64_t describe_value(char **table, int64_t question, const char *value,
     case ASK_IS_ASSIGNED:
         if (part->kind != VALUE_ARRAY) return is_assigned(table, part->fields[2 * index - 1], value + part->fields[2 * index - 2]);
         return is_assigned(table, part->count, ((const Array *)value)->elements + (index - 1) * description->size);
-    case ASK_IS_IMPLICIT: return is_implicit_type(table, find_item_type(table, description));
+    case ASK_IS_IMPLICIT: return is_implicit_type(table, find_item_type(table, description), record_type_name);
     case ASK_IS_INSTANCE: return is_tuple_instance(table, (const TypeDescription *)index, value);
     case ASK_HAS_IDENTITY: return has_identity(part);
     case ASK_IS_BITS: return is_bits_value(table, value);

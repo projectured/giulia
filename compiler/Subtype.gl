@@ -8,6 +8,8 @@ function is_abstract_type(program::Program, type::Int)
         return true
     elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_tuple_type(names, type)
         return false
+    elseif is_type_of_type(names, type)
+        return get_stored_type(program, type) == NAME_TYPE_TYPE
     elseif is_array_type(names, type) || get_type_name(names, type) == NAME_ABSTRACT_ARRAY || is_open_tuple_type(names, type) || is_unknown_type(names, type)
         return true
     end

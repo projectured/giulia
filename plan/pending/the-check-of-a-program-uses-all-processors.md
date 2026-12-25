@@ -1,7 +1,9 @@
 # The check of a program uses all processors
 
-> **Status (2026-12-23):** approved by the owner on 2026-12-23, with the proposals of section 2. Step 1 is done, and the owner approved its land on 2026-12-24. Section 2 says which decisions are the owner's, and which
-> are proposals of the assistant that the owner approved with the plan.
+> **Status (2026-12-23):** approved by the owner on 2026-12-23, with the proposals of section 2. Step 1 is done, and the owner approved its land on 2026-12-24. The owner approved the start of step 2
+> on 2026-12-24, and on 2026-12-25 also while the queue of the lands has entries. **Step 2 ended at its first point on 2026-12-25: a check that is 4 times faster is not possible with copies.** Section 5.6
+> has the result, and the plan waits for a decision of the owner, as P8 says. Section 2 says which decisions are the owner's, and
+> which are proposals of the assistant that the owner approved with the plan.
 
 ## 1. The goal
 
@@ -165,6 +167,147 @@ Two things exist already and carry this way. The compiler takes a known answer w
 
 The probe measures all three, and step 3 builds the best one.
 
+### 5.5 The design of the probe
+
+Written on 2026-12-24 from the code of 73fa2588, and compared with 5d3e31b6 on 2026-12-25, before any code of the probe. No measure stands behind it yet. All choices here are proposals of the assistant for the probe, and the numbers with "calculated" come from section 3.
+
+**Three facts of the code change the way of section 5.1.**
+
+1. **A copy can not answer all of its share alone.** The cycles of calls (`ASK_CYCLES`) read the calls of all methods of the program. The answer about a method with a condition, a `keeps` or a `declares`, and that about a test, read facts that
+   need the cycles. So does the code of a function that gives an array of a struct with a condition to a method. When the share of a copy has one of these, the copy checks the bodies of the whole program.
+2. **The late search and measure 5 do not fit together.** The check of 9,200 functions takes about 18 GB, so that of 18,400 takes about 36 GB, and each of 16 copies takes more than 2 GB (calculated). With a search after 1 GB, 16 copies can hold
+   16 GB, and measure 5 allows 8 GB. So the sentence "with section 4 most copies need no search" in section 5.3 is wrong for this size.
+3. **A copy needs a connection of its own to the store,** because a process must not use the connection of another one (`connect_again!`). This connection can see texts that another request stored later. So a copy gives back the text of each answer whose number
+   is above the last text that the process of the request saw, and not the number. When a `collect` ended between the two states of the store (`is_program_current`), the copy gives nothing back, and the process of the request checks its share itself, as in P6.
+
+**What a copy has.** The `fork` gives it all of the memory: the names, the inputs, the questions, the known answers and the marks of the compiler. It opens its connection and a file in memory, and nothing else changes. The search for free memory writes its marks into a table of
+its own, so it does not copy the pages that the processes share.
+
+**What a copy gives back:** the new names, the new questions as kind and name, the texts of the new answers, and one record for each question that it computed: the question, its answer and its reads. An answer from a circle is not in it. The process of the request
+gives each of them its own number. It puts each record into `question.records` with the number 0. `load_records!` keeps such a record, so `update_program!` compares it as each other known answer, and the compiler needs no other change.
+
+**Where the copies start.** In `finish_edit!`, before `update_program!`: only there are the groups of the functions known. The probe does this only for `set`.
+
+**The questions that need the cycles.** Two forms are possible, and the first measure selects one:
+
+| | Form | When |
+|---|---|---|
+| E1 | One round. A copy leaves each question that needs the cycles, and the process of the request answers these questions after the join. | They take at most 5 % of the time of one process. |
+| E2 | Two rounds. The first one gives `ASK_BODY` and `ASK_CALLS`. After the join, the process of the request finds the cycles. New copies, which have all joined answers from the `fork`, then answer `ASK_FUNCTION` and `ASK_CODE`. | Otherwise. |
+
+**How the shares are made,** for the three ways of section 5.4:
+
+- *A, in turns:* function `n` goes to copy `n` modulo the number of copies.
+- *B, by group:* the group with the longest text goes first, and each group goes to the copy with the shortest text until then. In the compiler, the longest of the 74 files has 9 % of the text, so with 16 copies the program needs several parts for equal shares.
+- *C, in two rounds:* first the functions that at least 8 others use, in turns, then a join, then the rest in turns.
+
+**The memory of a copy.** A copy searches when it took `8 GB / copies`, less its part of what the process of the request holds: about 400 MB for 16 copies. Each search costs up to 0.2 s with the live values of 9,200 functions (calculated: 3.0 s for 17 searches). The best way also runs one time
+with a search after 1 GB, so the plan has the price of the limit.
+
+**The settings.** The changed server reads the number of copies and the way from its environment. With one copy, it is the server of today. It writes the time of each part into its error output.
+
+**The order of the work, with the points where the probe ends:**
+
+1. *The parts of the check in one process,* for 18,400 functions: the read and the bind, the bodies and the calls, the cycles, what needs the cycles, and the store. Everything that must stay on one processor, together with a sixteenth of the rest, must be at most a quarter of the whole time.
+   **If it is more, the goal of P8 is not possible, and the probe ends here** with a report. This needs only a clock in the server, and no copies.
+2. *One way, A, with 2 copies,* for 2,300 functions, until the store is right: `texts`, `states`, `records` and `readers` have the same rows as after a check in one process. A measure of a wrong check says nothing.
+3. *The two other ways,* with the same comparison of the stores.
+4. *The first block of measures:* 18,400 functions with the three ways and 2, 4, 8 and 16 copies. Before and after them runs one process, which shows how much the machine changed meanwhile. The best way runs three times.
+5. *The second block:* the best way with fewer and fewer functions until copies save no time, the memory of all processes together, and two large checks at the same time.
+
+If the join takes more than a tenth of the whole time, one change of it is allowed: a copy also gives the hash of each text, because the process of the request now computes it three times for each new answer. After that, the numbers count as they are.
+
+**The measures of each run:** the whole time; the time of the read and the bind, of the `fork`, of the shortest and the longest copy, of the join, of the cycles, of the questions that the process answered itself, and of the store; for each kind of question, how many answers more than one copy computed;
+the bytes that the copies gave back; the largest memory of all processes together. A page that they share counts one time.
+
+**The program of the measures.** `large-check-times.jl` gets the second form of section 6: the files of the compiler from `Text.gl` to `Type.gl` exist one time, and the other files exist in each part and call them. Both forms run, because the first one shows the best case.
+
+**What the machine gives:** the code needs small jobs with 2 processors and 4 GB. The two blocks need 16 processors and 12 GB for about 30 minutes each, with no other large job.
+
+### 5.6 The result of the probe
+
+Measured on 2026-12-25 at 5d3e31b6 with a changed compiler, which does not land: it has a clock for each part of the `set`, and for each question. One run for each size, on 2 processors of a machine with other work. The search for free memory was
+always late (`GIULIA_SEARCH_RESERVE=0`). The program is the second form of section 6 with 6 parts: 18,153 functions. No copy was made. A script of the probe, which is not on `main`, calculates the work of each copy from the time of each question and from what it read.
+
+**The parts of the `set` in one process:**
+
+| Part | Time | Share | With copies |
+|---|---|---|---|
+| read the text and bind the names | 2.5 s | 8 % | no |
+| the first check | 11.1 s | 33 % | yes |
+| bind the fields | 2.0 s | 6 % | no |
+| the second check | 9.7 s | 29 % | yes |
+| write the store | 7.9 s | 24 % | no |
+| all | 33.2 s | | |
+
+**The goal is not possible.** The parts without copies need 12.5 s, which is 37.5 %. For a `set` that is 4 times faster, all parts together can have 8.3 s. With any number of copies, the `set` gets at most 2.7 times faster. The program with 3,198 functions
+has the same share: 2.05 of 5.46 s.
+
+**The three ways,** each with the better one of its two forms. The numbers are calculated and a lower limit for the time: the `fork`, the bytes that the copies give back, and the join are not in them.
+
+| Copies | A, in turns | B, by group | C, in two rounds |
+|---|---|---|---|
+| 2 | 1.24 times faster | 1.29 | 1.20 |
+| 4 | 1.44 | 1.57 | 1.46 |
+| 8 | 1.63 | 1.80 | 1.75 |
+| 16 | 1.82 | 1.94 | 1.92 |
+| 32 | 1.97 | 2.10 | 1.99 |
+
+- **B is the best way.** With 16 copies, all copies together do 9.6 s of work two times, and A does 21.9 s, for 20.5 s of work in one process.
+- **The copies give back much:** about 0.9 GB of answers with 16 copies in way B. So the join would cost more time than the plan thought.
+- **The cycles of calls cost little.** The search for them takes 0.08 s, and the answers that need them 0.2 s. So the form E1 with one round is enough.
+
+**A `set` checks a new text two times.** This was not known in section 3. The first check finds which field each `x.name` means. Then the binder writes the numbers of these fields into the definitions. This changes the text of 13,148 of the 18,153 functions, so the compiler checks them again.
+
+**What could make the `set` faster instead.** These are calculated limits, and nobody studied yet if they are possible:
+
+| | Change | The whole `set` | Times faster |
+|---|---|---|---|
+| 1 | no second check, in one process | 23.6 s | 1.4 |
+| 2 | 1, and 16 copies for the first check | 14.8 s | 2.2 |
+| 3 | 2, and the write of the store in half of its time | 10.8 s | 3.1 |
+
+The first change needs no copies and no more processors, and it also helps each edit of a function that uses a field. [Section 5.7](#57-one-check-in-place-of-two) says what it needs.
+
+**Not measured,** because the probe ended before: the time of the `fork` and of the join, the memory of all copies together, and the smallest number of functions for which copies save time.
+
+### 5.7 One check in place of two
+
+A proposal of the assistant from 2026-12-25. It comes from the code of 5d3e31b6, and nothing of it is built or measured. The times are calculated from section 5.6.
+
+**The way of today,** in `finish_edit!` of [Binder.gl](../../compiler/Binder.gl):
+
+```
+text with x.name ─> update_program!: body, facts, code ─> bind_open_fields!: writes the numbers of the fields ─> update_program!: body, facts, code
+```
+
+The binder needs only one thing from the first check: the field that each use means. This stands in the answer about the body (`ASK_BODY`). The facts, the answer about the function and its text for LLVM do not help the binder, and the second check computes
+them again, because the answer about the body changed: it does not list the open uses any more.
+
+| | Part | Files | Gain | Risk |
+|---|---|---|---|---|
+| R1 | **The binder runs before the facts and the code.** The first check answers only the first layer of the questions, which has the bodies. The questions of the later layers wait, as `answer_layer!` lets them wait today. After the last bind, one complete `update_program!` answers the rest. | `Question.gl`, and in `Binder.gl` the functions `finish_edit!`, `list_changed_field_users` and `read_method_answer`, which then read `ASK_BODY`. `Merge.gl` calls `update_program!` too. | about 3 of 33.2 s | low |
+| R2 | **The body is not checked again.** After the bind, the compiler gives the question about the body a known answer: the one of the first check without the open uses, with a record that names the new tree. | `Question.gl`, `Checker.gl`, `Binder.gl` | at most 5 to 6 more seconds | medium |
+
+**The risk of R1.** The last check is the same one as today, so its answers can not differ. An error in the use of a field must come with the same message, and a merge must find the same open uses. The tests of the binder and of the merge guard both, and the comparisons `servers` and `store` find a difference in the answers or in the rows.
+
+**The risk of R2.** Today each answer comes from a computation for its own text. With R2, an answer of one text counts for another text. This is right only if the checker does the same for `x.name` and for `x` with the number of this field, in each case.
+A use of a name also reads the names of the other fields of the struct, and a use of a number does not. So the record has more reads than one from a new check. Such a record is safe, but the rows of the store differ from those of a new check, and
+[GAR-KEPT-EQUALS-NEW](../../documentation/rule/architecture-invariants.md#gar-kept-equals-new) needs a new comparison that checks both forms of each body.
+
+**What stays after R1 and R2:** about 25 s. Then the write of the store is the largest part on one processor, with 7.9 s.
+
+**Three ways to go on:**
+
+| | Way | What the first `set` of 18,153 functions gets |
+|---|---|---|
+| 1 | R1, then a measure, and then a decision about R2 | about 1.1 times faster with R1, about 1.3 times with both |
+| 2 | step 3 with a smaller goal | at most 1.9 times with 16 copies and 2.1 times with 32, without the cost of the copies |
+| 3 | the plan ends here, and step 4 moves to another plan | nothing |
+
+**The assistant recommends way 1, and first only R1.** R1 is small, needs no more processors and no more memory, and also makes an edit of one function shorter when its text uses a field without a number. Way 2 gives more for a first `set` on a free machine, but it needs 16 processors, about 0.9 GB of
+answers between the processes, and the same work on the store afterwards. R1 and R2 also make the check smaller that the copies would divide, so way 2 stays possible later.
+
 ## 6. The steps
 
 Each step lands alone, after its own word of the owner.
@@ -172,7 +315,7 @@ Each step lands alone, after its own word of the owner.
 - [x] **Step 1: the later search.** *Built on 2026-12-23. Measures 1 to 3 hold. The owner approved the land on 2026-12-24.* A script in `probe/` makes the artificial program of section 3 and measures `set`, so that each later step uses the same one. Then P1 and P2. The script also measures the memory of the
   check with 36,800 functions, which is more than the simulation IDE has without the library. *Done when* measures 1 to 3 hold, and the plan has the number of the memory. When the check needs more than 4 GB, the plan
   stops for a decision of the owner about the region.
-- [ ] **Step 2: the probe of the divided check.** A changed server in a worktree, which does not land. Its program is another form of the artificial one: the files from `Text.gl` to `Type.gl` exist one time, and each
+- [ ] **Step 2: the probe of the divided check.** *Its design is in [section 5.5](#55-the-design-of-the-probe). It ended on 2026-12-25 with the result of [section 5.6](#56-the-result-of-the-probe): the goal is not possible, and the owner decides how the plan goes on.* A changed server in a worktree, which does not land. Its program is another form of the artificial one: the files from `Text.gl` to `Type.gl` exist one time, and each
   part calls them. The probe measures the three ways of section 5.4 with 2, 4, 8 and 16 copies: the whole time, the time of the join, how many bodies more than one copy checked, and the memory of all copies together. It also finds the smallest
   number of functions for which copies save time. *Done when* the plan has these numbers, and measure 4 holds or the owner decided.
 - [ ] **Step 3: the divided check.** Section 5 in the compiler and in the server, with the best way of step 2, for each request that checks many functions. *Done when* measures 4 to 6 hold, and the comparison of section 7 passes 1,000 rounds.

@@ -36,6 +36,7 @@ typedef struct {
     int64_t kind;                       // an `enum ValueKind`
     int64_t seed;                       // the first number of `objectid`: of a tuple the type number of `Tuple` or of `NamedTuple`
     int64_t family;                     // the type number of the name before the braces, `FAMILY_VECTOR` or `FAMILY_ABSTRACT_ARRAY`
+    int64_t open_struct;                // an `enum OpenStruct` for a struct or an array that leaves a type parameter open, or 0
     int64_t forms_slot;                 // the slot of the block `forms Box`, or 0
     const int64_t *calls;               // the list of the calls of a value in this block, or NULL
     const int64_t *limits;              // the forms of the limits of the type parameters in this block, or NULL
@@ -285,11 +286,62 @@ static bool add_form_part(char **table, FormTypes *parts, const int64_t **form, 
     return part.is_open;
 }
 
-// Whether a type as a value has the type `UnionAll`, because it stands for others, as `get_type_of_type` of `compiler/Type.gl` says: `NamedTuple`.
+// Whether a type stands for others: `NamedTuple`, and a type that leaves a type parameter open, such as `Box`.
 static bool is_type_of_many(char **table, int64_t type) {
-    if (is_made_type(type)) return false;
-    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    return part->kind == VALUE_OPEN_TUPLE && has_part_names(part);
+    if (is_made_type(type)) {
+        const FormTypes *parts = &get_made_type(type)->parts;
+        for (int64_t index = 0; index < parts->count; index++)
+            if (parts->items[index].is_open) return true;
+        return false;
+    }
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    const JuliaPart *part = find_julia_part(description);
+    if (part->kind == VALUE_OPEN_TUPLE) return has_part_names(part);
+    const BracesPart *braces = find_braces_part(description);
+    for (int64_t index = 0; braces && index < braces->count; index++)
+        if (braces->parts[index].is_limit) return true;
+    return false;
+}
+
+// The place of the type of a type as a value in each list of `DataType`, `UnionAll` and `Union`, as `get_type_of_type` of `compiler/BracesType.gl` says: a union has the
+// type `Union`, and a type that stands for others has the type `UnionAll`.
+static int64_t get_type_place(char **table, int64_t type) {
+    return has_members((const TypeDescription *)table[type]) ? 2 : is_type_of_many(table, type);
+}
+
+// Why a type needs another text in a program.
+static const char SHORTENED_UNION_END[] = ", where Julia leaves out a type that is below another one,";
+
+// The first union with a member below another one in a type that stands in braces, or 0. A tuple type has its parts there, as `describe_inner_union` of
+// `compiler/BracesType.gl` says.
+static int64_t find_shortened_union(char **table, int64_t type) {
+    check_stack();
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    if (has_members(description)) {
+        const int64_t *members = description->places + description->place_count + 1;
+        for (int64_t index = 0; index < members[-1]; index++)
+            for (int64_t other = 0; other < members[-1]; other++)
+                if (index != other && is_type_below(table, members[index], members[other], NULL)) return type;
+        return 0;
+    }
+    const JuliaPart *part = find_julia_part(description);
+    TupleTypes parts;
+    int64_t found = 0;
+    if (part->kind == VALUE_NAMED_TUPLE) {
+        for (int64_t index = 0; !found && index < part->count; index++) found = find_shortened_union(table, part->fields[2 * index + 1]);
+    } else if (read_tuple_types(description, &parts)) {
+        for (int64_t place = 0; !found && place < parts.count + (parts.repeated != 0); place++) found = find_shortened_union(table, get_tuple_type(&parts, place));
+    }
+    return found;
+}
+
+// Ends the run when a type that becomes a value is a union with a member below another one. The value in Julia is another type. A type that only says which values
+// fit, as behind `isa` and in the type of a field, needs no such check, because the member changes nothing there.
+static void check_type_value(char **table, int64_t type) {
+    if (!has_members((const TypeDescription *)table[type]) || !find_shortened_union(table, type)) return;
+    char reason[300];
+    snprintf(reason, sizeof reason, "the type %.200s%s", name_type(table, type), SHORTENED_UNION_END);
+    stop_match(table, reason);
 }
 
 static bool is_any_type(char **table, int64_t type) {
@@ -338,7 +390,7 @@ static FormType find_braces_type(char **table, int64_t family, int64_t forms_slo
         return (FormType){is_open, find_or_add_type(table, &type, &is_new)};
     }
     if (family == FAMILY_VECTOR) {
-        MadeType type = {.kind = leaves_open ? VALUE_OPEN : VALUE_ARRAY};
+        MadeType type = {.kind = leaves_open ? VALUE_OPEN : VALUE_ARRAY, .open_struct = leaves_open ? OPEN_MUTABLE_STRUCT : 0};
         *(leaves_open ? &type.parts : &type.fields) = *parts;
         return (FormType){is_open, find_or_add_type(table, &type, &is_new)};
     }
@@ -349,6 +401,7 @@ static FormType find_braces_type(char **table, int64_t family, int64_t forms_slo
     word += 1 + 2 * calls[0];
     // The limits stand behind the number of the type parameters.
     MadeType made = {.kind = leaves_open ? VALUE_OPEN : kind, .family = family, .forms_slot = forms_slot, .calls = calls, .limits = word + 1, .parts = *parts};
+    if (leaves_open && kind != VALUE_OPEN) made.open_struct = kind == VALUE_STRUCT ? OPEN_STRUCT : OPEN_MUTABLE_STRUCT;
     int64_t type = find_or_add_type(table, &made, &is_new);
     if (!is_new) return (FormType){is_open, type};
     // The list of the made types can move while the parts get their numbers, so they go to the type at the end.
@@ -780,7 +833,7 @@ static void write_description_words(char **table, int64_t number, const MadeType
     if (type->kind == VALUE_ARRAY) {
         add_word(words, type->fields.items[0].type);
     } else if (type->kind == VALUE_OPEN) {
-        add_word(words, 0);
+        add_word(words, type->open_struct);
     } else {
         add_word(words, count);
         for (int64_t index = 0; index < count; index++) {
@@ -890,6 +943,18 @@ static int64_t find_refused_part(char **table, const MadeType *type) {
     return 0;
 }
 
+// The first union in the braces of a new type that has a member below another one, or 0. Julia leaves out such a member, so its type is another one.
+static int64_t find_shortened_braces(char **table, const MadeType *type) {
+    const FormTypes *parts = type->kind == VALUE_ARRAY ? &type->fields : &type->parts;
+    int64_t found = 0;
+    for (int64_t index = 0; !found && index < parts->count; index++) {
+        int64_t part = parts->items[index].type;
+        // The number of dimensions of an `AbstractArray` is no type.
+        if (!is_part_value(part)) found = find_shortened_union(table, part);
+    }
+    return found;
+}
+
 // Takes away the new types, because the program can not have one of them.
 static void forget_new_types(char **table) {
     Machine *run = get_machine(table);
@@ -922,22 +987,27 @@ static void complete_new_types(char **table) {
         int64_t refused = SLOT_LIMIT + 1 + place;
         if (fits_limits(table, &made_types[place])) {
             refused = find_refused_part(table, &made_types[place]);
-            if (!refused) continue;
-            start = "a part with the type ";
-            end = " in the type of a tuple with names";
+            if (refused) {
+                start = "a part with the type ";
+                end = " in the type of a tuple with names";
+            } else if ((refused = find_shortened_braces(table, &made_types[place]))) {
+                end = SHORTENED_UNION_END;
+            } else {
+                continue;
+            }
         }
         char reason[300];
-        snprintf(reason, sizeof reason, "%s%.200s%s", start, run->names[refused]->bytes, end);
+        snprintf(reason, sizeof reason, "%s%.200s%s", start, name_type(table, refused), end);
         forget_new_types(table);
         stop_match(table, reason);
     }
     ready_count = made_count;
 }
 
-// The number of the type of a form in which the type parameters have some types.
-static int64_t read_made_type(char **table, const int64_t *form, const int64_t *types) {
-    FormType filled[PARAMETER_LIMIT];
-    for (int64_t index = 0; index < PARAMETER_LIMIT; index++) {
+// The number of the type of a form in which `count` type parameters have some types.
+static int64_t read_made_type(char **table, const int64_t *form, const int64_t *types, int64_t count) {
+    FormType filled[count];
+    for (int64_t index = 0; index < count; index++) {
         bool is_tuple = types[index] && ((const TypeDescription *)table[types[index]])->kind == DESCRIPTION_TUPLE;
         filled[index] = (FormType){false, is_tuple ? TUPLE_IN_RUN : types[index]};
     }

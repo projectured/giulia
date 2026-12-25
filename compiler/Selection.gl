@@ -7,6 +7,9 @@
 # method fits. Two or more lines are methods that fit, where none accepts fewer types than the others. When the language has instructions for the
 # types, its method is one of them, as in `push!(colors, color)`.
 #
+# A value of the type `DataType` is a type, and a method with a `Type{Label}` can take it, although `DataType` is not below `Type{Label}`. The answer for `f(DataType)` then has one more line at
+# its end: the slot `select f(DataType)`, which selects the method in the run.
+#
 # For the slot of a call with values of open types, such as `select f(T)`, it is the slot of the first list of types without a winner, or "". So a new method of `f` runs the
 # check of a caller again only when it changes this answer or the result type of the call.
 function compute_selection(program::Program, slot::Int)
@@ -32,13 +35,53 @@ function compute_selection(program::Program, slot::Int)
     if length(texts) == 0
         constructor = find_changing_constructor(program, slot, types)
         if constructor != 0
-            return get_text(names, constructor)
+            push!(texts, get_text(names, constructor))
+            is_in_place = false
         end
     end
     if is_in_place
         push!(texts, get_text(names, make_selection_slot(names, LANGUAGE_SLOT_START, slot)))
     end
+    if has_type_of_types(types) && selects_by_types(program, find_possible_methods(program, slot))
+        push!(texts, get_text(names, make_selection_slot(names, SELECT_SLOT_START, slot)))
+    end
     return join_texts(texts, "\n")
+end
+
+# The methods that the selection gives for the slot of a call, without the line that says that only the run knows the method. A print selects a slot that starts with `select` as its method.
+function ask_selected_methods(program::Program, slot::Int)
+    names = program.names
+    lines = read_lines(program, ask(program, ASK_SELECTION, slot))
+    if ends_with_select_slot(names, lines) && !has_keyword_part(names, slot) && is_selected_by_type(program, slot, get_slot_types(names, slot))
+        pop!(lines)
+    end
+    return lines
+end
+
+# Whether only the run knows the method of a call with values of the type `DataType` and without values of open types. `types` are those of the values before the `;`.
+function is_selected_by_type(program::Program, slot::Int, types::Vector{Int})
+    if !has_type_of_types(types)
+        return false
+    end
+    call = get_positional_slot(program.names, slot)
+    return !is_shown_name(find_function_name(program, call)) && ends_with_select_slot(program.names, read_lines(program, ask(program, ASK_SELECTION, call)))
+end
+
+# Whether the last one of some slots is a slot such as `select f(DataType)`.
+function ends_with_select_slot(names::TextTable, slots::Vector{Int})
+    return length(slots) > 0 && has_slot_start(names, slots[length(slots)], SELECT_SLOT_START)
+end
+
+# Whether one of some methods has a type such as `Type{Label}`, so the types that are the values of a call select its method.
+function selects_by_types(program::Program, methods::Vector{Int})
+    names = program.names
+    for method in methods
+        # The slot of a method with a `Type{T}` has the text `Type` too, so the method of any other slot needs no look at its signature.
+        if find_part(get_text(names, method), "Type", 1) != 0 && has_type_of_type(names, ask_signature(program, get_positional_slot(names, method)).types)
+            return true
+        end
+    end
+    return false
 end
 
 # The methods that fit a slot of a call, where none accepts fewer types than another one. A method with a type that the checker refuses, such as
@@ -107,10 +150,12 @@ function find_refused_method(program::Program, call::Int, fitting::Vector{Int})
     return 0
 end
 
-# Whether the checker refuses a type in the slot of a method.
+# Whether the checker refuses a type in the slot of a method. The types of a default constructor are those of the fields.
 function has_unchecked_type(program::Program, method::Int)
+    names = program.names
     for type in get_method_types(program, method)
-        if describe_unchecked_type(program.names, type) != ""
+        if describe_unchecked_type(names, type) != "" &&
+           (has_slot_start(names, method, NEW_SLOT_START) || describe_unchecked_argument(names, find_function_name(program, method), type) != "")
             return true
         end
     end
@@ -173,8 +218,8 @@ function has_inner_method(program::Program, name::Int)
     return false
 end
 
-# Whether the text of a tree has a call of `new`, or of `new{T}`. The checker asks this for each call of a struct, so it makes no tree. After the kind of
-# a node comes its name with a zero byte.
+# Whether the text of a tree has a call of `new`, of `new{T}`, or of `new{typeof(a)}`. The checker asks this for each call of a struct, so it makes no tree. After the
+# kind of a node comes its name with a zero byte.
 function has_call_of_new(text::String)
     place = 1
     while place <= ncodeunits(text)
@@ -185,7 +230,7 @@ function has_call_of_new(text::String)
             while get_byte(text, place) != 0
                 place = place + 1
             end
-            if kind == NODE_CALL && place >= first + 3 && get_byte(text, first) == 110 && get_byte(text, first + 1) == 101 && get_byte(text, first + 2) == 119 &&
+            if (kind == NODE_CALL || kind == NODE_PARAMETERS) && place >= first + 3 && get_byte(text, first) == 110 && get_byte(text, first + 1) == 101 && get_byte(text, first + 2) == 119 &&
                (place == first + 3 || get_byte(text, first + 3) == 123)
                 return true
             end
@@ -237,9 +282,9 @@ function get_shown_method(names::TextTable, method::Int)
     return method
 end
 
-# Whether a tree calls `new`, or `new{T}`.
+# Whether a tree calls `new`, `new{T}` or `new{typeof(a)}`.
 function calls_new(names::TextTable, node::Node)::Bool
-    if node.kind == NODE_CALL && is_name_of_new(names, node.name)
+    if (node.kind == NODE_CALL || node.kind == NODE_PARAMETERS) && is_name_of_new(names, node.name)
         return true
     end
     for child in node.children
@@ -250,10 +295,17 @@ function calls_new(names::TextTable, node::Node)::Bool
     return false
 end
 
+# Whether a node is a call such as `new{typeof(a), T}(a, b)`.
+function calls_computed_new(node::Node)
+    return node.kind == NODE_VALUE_CALL && node.children[1].kind == NODE_PARAMETERS
+end
+
 # The least number of values that a call of `new` in a tree gives, or `count` when none gives fewer.
 function count_new_values(names::TextTable, node::Node, count::Int)::Int
     if node.kind == NODE_CALL && is_name_of_new(names, node.name) && length(node.children) < count
         count = length(node.children)
+    elseif calls_computed_new(node) && length(node.children) - 1 < count
+        count = length(node.children) - 1
     end
     for child in node.children
         count = count_new_values(names, child, count)
@@ -347,14 +399,14 @@ function list_call_methods(program::Program, name::Int, count::Int)
     return methods
 end
 
-# The arguments of a method that a call must give: those before the first default value. A keyword is no such argument.
+# The arguments of a method or of a closure that a call must give: those before the first default value. A keyword is no such argument.
 function count_required_arguments(tree::Node)
     count = 0
-    if tree.kind != NODE_FUNCTION
+    if tree.kind != NODE_FUNCTION && tree.kind != NODE_CLOSURE
         return count
     end
     for argument in tree.children[1].children
-        if argument.kind != NODE_KEYWORD && length(argument.children) == 1
+        if argument.kind != NODE_KEYWORD && !has_default_value(argument)
             count = count + 1
         end
     end
@@ -453,6 +505,9 @@ const BOXED_SLOT_START = "boxed "
 const HAS_SLOT_START = "has "
 const CALLED_SLOT_START = "called "
 
+# The block of the codes that the use of a property such as `item.size` can run, beside the block `methods getproperty(Item, Symbol)` (`OpenProperty.gl`).
+const PROPERTIES_SLOT_START = "properties "
+
 # The slots of the lists of types that only the run process reads: `below Item` for `subtypes(Item)`, and `arguments get_extensions(1)` for
 # `list_argument_types(get_extensions, 1)`. `below Any` leads to the list of each abstract type of the program.
 const BELOW_SLOT_START = "below "
@@ -501,7 +556,8 @@ end
 # Each other row is a selection of a method or a field that the run found. A call of a value, whose slot is `called f(Any)`, selects a method too.
 function is_shown_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
-    return !starts_with(text, SELECT_SLOT_START) && !starts_with(text, HAS_SLOT_START) && !starts_with(text, FIELD_SLOT_START) && !starts_with(text, CALLED_SLOT_START)
+    return !starts_with(text, SELECT_SLOT_START) && !starts_with(text, HAS_SLOT_START) && !starts_with(text, FIELD_SLOT_START) && !starts_with(text, CALLED_SLOT_START) &&
+           !starts_with(text, PROPERTIES_SLOT_START)
 end
 
 # Whether a slot stands behind a call with values of open types, behind the use of a field that the run process finds by its name, behind a type that the run makes, behind the
@@ -510,7 +566,7 @@ function is_selection_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
         starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) ||
-        starts_with(text, FIELD_SLOT_START) || starts_with(text, FORMS_SLOT_START) || starts_with(text, ENDED_SLOT_START) || is_type_list_slot(names, slot) || text == CALL_NAMES_SLOT
+        starts_with(text, PROPERTIES_SLOT_START) || starts_with(text, FIELD_SLOT_START) || starts_with(text, FORMS_SLOT_START) || starts_with(text, ENDED_SLOT_START) || is_type_list_slot(names, slot) || text == CALL_NAMES_SLOT
 end
 
 # Whether the entry of a slot is a list of types, such as `below Item`. The record of a test has a row for each list that its run read, as for a description.
@@ -520,14 +576,14 @@ end
 
 # Whether the entry of a slot is a block with methods, which only the run process reads.
 function is_block_slot(names::TextTable, slot::Int)
-    return has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START)
+    return has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START) || has_slot_start(names, slot, PROPERTIES_SLOT_START)
 end
 
 function has_slot_start(names::TextTable, slot::Int, start::String)
     return starts_with(get_text(names, slot), start)
 end
 
-# The slot of a call or of a method behind one of the six, such as `width(Item)` behind `select width(Item)`.
+# The slot of a call or of a method behind such a start, such as `width(Item)` behind `select width(Item)`.
 function get_inner_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return get_number!(names, get_text_part(text, find_byte(text, 32) + 1, ncodeunits(text)))
@@ -644,7 +700,8 @@ function has_open_type(program::Program, types::Vector{Int})
 end
 
 # Whether a value can have a type that is below both types. A type has one chain of supertypes, so two types meet only when one is below the other. Two tuple
-# types meet when their parts do, and two types with braces when they share a value, as `Box` and `AbstractBox{Int}` share each `Box{Int}`.
+# types meet when their parts do, and two types with braces when they share a value, as `Box` and `AbstractBox{Int}` share each `Box{Int}`. `DataType` shares the types below `Item` with
+# `Type{<:Item}`.
 function can_meet(program::Program, type::Int, other::Int)::Bool
     names = program.names
     if is_subtype(program, type, other) || is_subtype(program, other, type)
@@ -713,9 +770,13 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
     return kept
 end
 
-# The slots whose code a call with values of open types can run: for each method that can fit it, the method itself or its general code.
+# The slots whose code a call with values of open types can run: for each method that can fit it, the method itself or its general code. The use of a property can also run the
+# codes of the methods for its name.
 function find_possible_codes(program::Program, call::Int)
     codes = Int[]
+    if is_property_call(program, call)
+        codes = list_property_codes(program, call)
+    end
     for method in find_possible_methods(program, call)
         push!(codes, find_call_code(program, method, call))
     end
@@ -800,8 +861,11 @@ function list_written_places(names::TextTable, call::Int)
     return places
 end
 
-# The slot of a call as a person sees it, without the sign of a written type.
+# The slot of a call as a person sees it, without the sign of a written type and without the name of a property.
 function get_shown_call(names::TextTable, call::Int)
+    if find_property_name(names, call) != 0
+        return get_general_slot(names, call)
+    end
     if length(list_written_places(names, call)) == 0
         return call
     end
@@ -841,7 +905,7 @@ function find_slot_without_winner(program::Program, call::Int)
                             return 0
                         end
                         push!(asked, slot)
-                        if length(read_lines(program, ask(program, ASK_SELECTION, slot))) > 1
+                        if length(ask_selected_methods(program, slot)) > 1
                             return slot
                         end
                     end
@@ -853,12 +917,16 @@ function find_slot_without_winner(program::Program, call::Int)
 end
 
 # The lists of types that a value can have where it has the types of a call and of two methods: at each place the meet of the three types, and
-# a union gives the meets of its members. At most `MEET_LIST_LIMIT` lists, in the order of the places and of the members.
+# a union gives the meets of its members. At most `MEET_LIST_LIMIT` lists, in the order of the places and of the members. Most pairs of the methods of a function
+# have no list, because their types do not meet at the first or the second place, so the search ends at the first place without a meet.
 function list_meet_lists(program::Program, types::Vector{Int}, method_types::Vector{Int}, other_types::Vector{Int})
     lists = Vector{Int}[]
     push!(lists, Int[])
     for index in 1:length(types)
         meets = list_meets(program, types[index], method_types[index], other_types[index])
+        if length(meets) == 0
+            return Vector{Int}[]
+        end
         grown = Vector{Int}[]
         for list in lists
             for meet in meets
@@ -917,10 +985,15 @@ end
 # The result type of `select f(T)`: the join of the result types of the methods that can fit, and of what the language gives. Two exact types give `Any`. When
 # a method can come back without a value, the call gives none, so the checker refuses each use of its result. An error in the tree of a comparison is an error of
 # the call. A method that never comes back adds nothing, and
-# so does one that always throws for the keywords of the call. When each method throws for them, the call has the errors of all.
+# so does one that always throws for the keywords of the call. When each method throws for them, the call has the errors of all. The use of a property (`OpenProperty.gl`)
+# and `propertynames` always give `Any`.
 function compute_select_result_type(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
+    if is_property_call(program, call) || find_function_name(program, call) == NAME_PROPERTYNAMES
+        # The method of the language for each other value gives `Any`. So an own `propertynames` can ask a value inside for its names without a written result type.
+        return get_text(names, NAME_ANY)
+    end
     methods = find_possible_methods(program, call)
     joined = find_open_result(program, call)
     tree = find_open_tree(program, call)
