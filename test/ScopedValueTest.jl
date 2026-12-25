@@ -767,6 +767,19 @@ const COUNTED_SHAPES = """
     end
     # A `with` around the call gives it another object.
     @test find_all(with_object * write_own(replace(two_calls, call => "with(() -> $call, CURRENT => nothing)"))) == []
+    # The exception of a `catch` can be each object that the method reaches.
+    read_given(body) = Compiler.read_summary(get_answer(ask_about(COUNTED_SHAPES * with_object * """
+        function f(box::Box)
+            try
+                $body
+                describe(box) > 1 && error("no")
+            catch exception
+                return exception
+            end
+            return nothing
+        end
+        """), Compiler.ASK_SUMMARY, "f(Box)")).given & Compiler.get_scoped_bits()
+    @test (read_given("count = 1"), read_given("current = CURRENT[]")) == (0, Compiler.get_scoped_bits())
     # A declared field can be in each object that the method reaches.
     read_changes(start) = Compiler.read_summary(get_answer(ask_about(COUNTED_SHAPES * start), Compiler.ASK_SUMMARY, "add_shape!(Shape, Counter)")).changed
     @test all(start -> read_changes(start) & Compiler.get_scoped_bits() == 0, without_object)

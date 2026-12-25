@@ -2845,7 +2845,7 @@ function add_declared_writes_to_summary!(program::Program, summary::Summary, fac
         summary.is_known = true
         summary.is_kept_known = false
         summary.scoped = list_scoped_values(program, false)
-        summary.given = get_reached_arguments(summary, arguments)
+        summary.given = get_reached_arguments(summary.scoped, arguments)
         summary.held = summary.given
     end
     summary.values[FACT_READS_ONLY] = FACT_DECLARED_YES
@@ -2855,14 +2855,14 @@ function add_declared_writes_to_summary!(program::Program, summary::Summary, fac
     if declared == FACT_NO
         summary.values[FACT_READS_ONLY] = FACT_DECLARED_NO
         if length(fields) > 0
-            summary.changed = get_reached_arguments(summary, arguments) & (facts.changing | get_scoped_bits())
+            summary.changed = get_reached_arguments(summary.scoped, arguments) & (facts.changing | get_scoped_bits())
         end
     end
 end
 
-# The objects of the arguments of a method, with those of the scoped values only when the method can reach one.
-function get_reached_arguments(summary::Summary, arguments::Int)
-    if length(summary.scoped) == 0
+# The objects of the arguments of a method, with those of the scoped values only when the method can reach one of them, which `scoped` has.
+function get_reached_arguments(scoped::Vector{String}, arguments::Int)
+    if length(scoped) == 0
         return arguments - (arguments & get_scoped_bits())
     end
     return arguments
@@ -3657,7 +3657,7 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         # The steps do not follow a thrown value. A method can throw only what it reaches, so the exception is each object of the method or a new
         # one, which can hold each of them.
         exception = make_step_object!(solution, facts, step)
-        reached = solution.arguments
+        reached = get_reached_arguments(solution.scoped, solution.arguments)
         for other in 1:length(solution.made)
             reached = reached | solution.made[other] | solution.parts[other] | solution.others[other]
         end
