@@ -737,6 +737,39 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "each command names a method of `:`" begin
+        with_both_servers() do ask
+            answer = ask("set"; input = """
+                struct Mark
+                    place::Int
+                end
+                function Base.:(:)(first::Mark, last::Mark)
+                    return last.place - first.place
+                end
+                function test_distance()
+                    return Mark(1):Mark(4) == 3
+                end
+                function test_loop()
+                    count = 0
+                    for place in 1:3
+                        count = count + place
+                    end
+                    return count == 6
+                end
+                """)
+            @test contains(answer, "\"passed\": 2")
+            for reference in (":", "Base.:(:)", ":(Mark, Mark)", "Base.:(:)(Mark, Mark)")
+                @test contains(ask("show", reference), "function Base.:(:)(first::Mark, last::Mark)")
+            end
+            uses = ask("uses", "Base.:(:)(Mark, Mark)")
+            @test contains(uses, "test_distance()") && !contains(uses, "test_loop()")
+            answer = ask("set"; input = "function Base.:(:)(first::Mark, last::Mark)\n    return last.place + first.place\nend")
+            @test find_edit_counts(answer)[2] == 1 && contains(answer, "\"test\": \"test_distance()\", \"outcome\": \"failed\"")
+            ask("delete", "Base.:(:)(Mark, Mark)")
+            @test contains(ask("show", "test_distance"), "there is no method :(Mark, Mark)")
+        end
+    end
+
     @testset "a method of the call of a struct" begin
         with_both_servers() do ask
             set(input) = ask("set"; input)

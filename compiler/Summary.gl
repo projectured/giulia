@@ -1879,7 +1879,7 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     end
     loop = 0
     is_repeated = facts.is_repeated
-    if is_range(values)
+    if is_counted(values)
         for value in values.children
             add_value_steps!(facts, checker, value)
         end
@@ -1949,7 +1949,7 @@ end
 # The type of the value that each pass of a loop over some values gets, or 0 when an error hides it.
 function get_pass_type(checker::FunctionChecker, values::Node)
     names = checker.program.names
-    if is_range(values)
+    if is_counted(values)
         return NAME_INT
     elseif values.type == NAME_STRING
         return NAME_CHAR

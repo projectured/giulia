@@ -51,6 +51,8 @@ const OPERATION_LAST_INDEX = 42               # `end` in an index, which is no c
 const OPERATION_IN = 43                       # `item in items` needs a method of the program, as `f ∘ g`
 const OPERATION_PAIR = 44                     # so does `a => b`
 const OPERATION_ITERATE = 45                  # `iterate(items)` and `iterate(items, state)`
+const OPERATION_RANGE = 46                    # `first:last` and `eachindex(items)` as values need a method of the program, as `f ∘ g`
+const OPERATION_PLACES = 47
 # The code adds this to the number of an operation when no method of the program takes the values.
 const OPERATION_WITHOUT_METHOD = 256
 
@@ -174,9 +176,8 @@ function can_have_methods(program::Program, types::Vector{Int})
     return false
 end
 
-# Whether a method of the program can take the values of a call of a function of the language. The language gives `==(x)`, `isequal(x)`, `f ∘ g`,
-# `x |> f`, `item in items`, `a => b`, `lastindex(items)` and `String(name)` of a symbol no meaning, so there a method can take a value of a type of the
-# language too.
+# Whether a method of the program can take the values of a call of a function of the language. The language gives the calls of `needs_program_method` no meaning, so there a
+# method can take a value of each type.
 function can_select_method(program::Program, call::Int)
     types = get_selecting_types(program.names, call)
     return can_have_methods(program, types) || needs_method_for(program.names, find_function_name(program, call), types)
@@ -996,6 +997,10 @@ function find_usual_operation(name::Int)
         return OPERATION_LAST_INDEX
     elseif name == NAME_PAIR
         return OPERATION_PAIR
+    elseif name == NAME_COLON
+        return OPERATION_RANGE
+    elseif name == NAME_EACHINDEX
+        return OPERATION_PLACES
     end
     return find_open_operation(name, 2)
 end

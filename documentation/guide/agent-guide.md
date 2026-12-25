@@ -116,7 +116,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - A struct and a method can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. A call of such a method needs a
   value of an exact type for now. With a value of the type `Any`, the compiler refuses the call, so write the type: `get_first(values::Vector{Int})`.
 - There are no comprehensions, broadcasts, macros, modules and `using`.
-- Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`, and no `values[2:end]`. A loop is `for value in values`,
+- Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`. `values[2:end]` makes a new array with the library. A loop is `for value in values`,
   `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` or `while`. There is no `sum`, `map` and `sort`.
 - Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. `ncodeunits(text)` is the count of its bytes, and `length(text)` is the count of its characters.
   `String(name)` of a symbol comes from the library.
