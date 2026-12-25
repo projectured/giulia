@@ -1898,7 +1898,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     kind = node.kind
     if kind == NODE_STOP
         for part in node.children
-            if part.kind != NODE_NONE        # the object of an index, for its `end`
+            if part.kind == NODE_ASSIGNMENT  # the variables before the missing part of a tuple
+                add_assignment_steps!(facts, checker, part)
+            elseif part.kind != NODE_NONE    # the object of an index, for its `end`
                 add_value_steps!(facts, checker, part)
             end
         end
@@ -1908,6 +1910,8 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)
         elseif node.target == STOP_FIELD
             add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+        elseif node.target == STOP_INDEX
+            add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
         end
         return 0
     end
