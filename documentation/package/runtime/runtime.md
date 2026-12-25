@@ -129,7 +129,10 @@ A row has 24 bytes: the address of the block, the value, and the place and the l
 
 `value isa Vector{<:Item}`, a method for `shapes::Vector{<:Shape}` and a field of the type `Box` accept types that no list names. `is_subtype` in [Machine.c](../../../runtime/Machine.c) says whether the type of a
 value is below such a type. It reads the types in the braces of both descriptions and has the rules of [Subtype.gl](../../../compiler/Subtype.gl): `Box{Int}` is not below `Box{Any}`, and it is below `Box{<:Any}`. For
-a type that leaves no part open, the list of the supertypes in the description gives the whole answer.
+a type that leaves no part open, the list of the supertypes in the description gives the whole answer. Only the abstract types of the arrays are another case: the description of `Vector{Int}` does not list `AbstractVector{Int}`,
+because each array type of each program would then need this type too. `is_type_below` finds it from the type of the elements.
+
+The `1` of `AbstractArray{Int,1}` stands in the list of the types in braces as one word that is larger than each type number (`PART_VALUE_NUMBER_START` in [Runtime.h](../../../runtime/Runtime.h)).
 
 Such an answer can change while the types at the places of the call stay the same: `Vector{Box}` is below `Vector{<:Shape}` until `Box` gets another supertype. So a row of the table also keeps each type that its
 selection read, with the address of its description. The row counts only while each of these addresses is still in the table of the program. A selection without such a type reads no other type, so its row has no list.

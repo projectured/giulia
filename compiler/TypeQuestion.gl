@@ -217,7 +217,7 @@ function find_type_list_type!(checker::FunctionChecker, node::Node)
     type = get_question_type(program, asked)
     if type != 0 && !is_own_abstract_type(program, type)
         reason = " is no abstract type; test it with `isabstracttype` first"
-        if type == NAME_ANY || is_language_supertype(type)
+        if type == NAME_ANY || is_language_supertype(type) || is_abstract_array_type(program.names, type)
             reason = " is a type of the language, and Julia has other types below it"
         end
         add_check_error!(checker, node, combine_texts(["`subtypes` needs an abstract type of the program, and ", get_text(program.names, type), reason]))
@@ -329,6 +329,8 @@ function get_definition_kind(program::Program, type::Int)
     name = get_type_name(program.names, type)
     if name == NAME_VECTOR
         return NODE_MUTABLE_STRUCT
+    elseif name == NAME_ABSTRACT_ARRAY
+        return NODE_ABSTRACT_TYPE
     end
     return ask_tree_kind(program, name)
 end

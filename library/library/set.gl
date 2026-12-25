@@ -442,9 +442,9 @@ end
 
 # The state of a loop has the number of the last key, and the count of the new keys at the start. The loop can remove keys. After a new key, its next step throws.
 function Base.iterate(set::U,
-                      state::Tuple{Int,Int} = (0,
-                                               get_index(
-        set).added))::Union{Nothing,Tuple{T,Tuple{Int,Int}}} where {T, U<:IndexedSet{T}}
+                      state::S = (0,
+                                  get_index(set).added))::Union{Nothing,Tuple{T,Tuple{Int,Int}}} where {T,
+        U<:IndexedSet{T}, S<:Tuple}
     number = find_next_key(get_index(set), state[1], state[2])
     if number == 0
         return nothing

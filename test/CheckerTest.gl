@@ -4758,8 +4758,8 @@ function test_checker_finds_the_errors_of_operators_on_structs_and_texts()
         StatementCase("y = isless(\"a\", \"b\")", order),
         StatementCase("y = s + s", "`+` needs two numbers, it gets State and State"),
         StatementCase("y = s[1]", index), StatementCase("s[1] = 2", index),
-        StatementCase("y = s[end]", "an `end` in an index needs an array or a text, s gives State"),
-        StatementCase("s[1, end - 1] = 2", "an `end` in an index needs an array or a text, s gives State"),
+        StatementCase("y = s[end]", "an `end` in an index needs an array, a text or a value with a method of `Base.lastindex`, s gives State"),
+        StatementCase("s[1, end - 1] = 2", "an `end` in an index needs an array, a text or a value with a method of `Base.lastindex`, s gives State"),
         StatementCase("y = \"a\"[1, end]", "an `end` with two or more indexes needs an array, the value gives String"),
         StatementCase("y = (1, 2)[end, 1]", "an `end` with two or more indexes needs an array, the value gives Tuple{Int,Int}"),
         StatementCase("y = x[end]", "an index needs an array or a text, x gives Int"),
@@ -4771,7 +4771,7 @@ end
 function test_checker_finds_the_errors_of_conversions_and_calls()
     return find_first_wrong_statement([
         StatementCase("y = Int(\"1\")", "Int needs a number or a character, the value gives String"),
-        StatementCase("y = String(copy(v))", "String needs Vector{UInt8}, copy gives Vector{Int}"),
+        StatementCase("y = String(copy(v))", "there is no method String(Vector{Int}); `String(value)` needs a method of the program, such as `function Base.String(name::Symbol)::String`, which the library has, and `string(value)` gives the text of each value"),
         StatementCase("error(1)", "error needs String, the value gives Int"), StatementCase("y = codeunit(v, 1)", "codeunit needs String, v gives Vector{Int}"),
         StatementCase("\"ab\"[1] = 'c'", "the characters of a text can not change; make a new text"),
         StatementCase("y = Char(\"a\")", "Char needs a number or a character, the value gives String"),

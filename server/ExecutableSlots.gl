@@ -31,7 +31,7 @@ struct SelectableMethod
     taken_types::Vector{Int}                 # at each place, the type that the method takes
     slot::Int                                # the slot of the code that the call then needs
     result::Int                              # the type that the code of the call names for an open result, or 0
-    next_made::Vector{Int}                   # for each place, the first made type that it was not compared with yet, or 0 when a value can be there
+    next_made::Vector{Int}                   # for each place, the first made type that it was not compared with yet, or 0 when a value can be there; behind the places, one more for `needs_own_value`
 end
 
 # `kept` has the slots whose code the program can run. `named` has the types and the lists of methods whose number a code needs, also when the program never makes such a value.
@@ -216,12 +216,20 @@ function add_called_entries!(program::Program, lists::ExecutableLists, type::Int
     return
 end
 
-function make_waiting_method(program::Program, call_types::Vector{Int}, taken_types::Vector{Int}, slot::Int, result::Int)
+function make_waiting_method(program::Program, call::Int, taken_types::Vector{Int}, slot::Int, result::Int)
+    call_types = get_selecting_types(program.names, call)
     next_made = Int[]
     for type in call_types
         push!(next_made, Int(is_open_type(program, type)))
     end
+    push!(next_made, Int(needs_own_value(program, call, call_types)))
     return SelectableMethod(call_types, taken_types, slot, result, next_made)
+end
+
+# Whether a method can take a call only when one of the values has a type of the program. The language computes `length`, `==` and the other functions of `keeps_method_of_arrays` itself for
+# each array, so no array reaches their methods for an `AbstractVector`.
+function needs_own_value(program::Program, call::Int, call_types::Vector{Int})
+    return keeps_method_of_arrays(find_function_name(program, call)) && !has_own_type(program.names, call_types)
 end
 
 # The methods that the direct code of an open call can select.
@@ -255,7 +263,7 @@ function add_direct_methods!(program::Program, needs::SlotNeeds, call::Int, resu
                 taken[place] = compared[place]
             end
         end
-        push!(needs.methods, make_waiting_method(program, types, taken, methods[index], named_result))
+        push!(needs.methods, make_waiting_method(program, call, taken, methods[index], named_result))
     end
     return
 end
@@ -274,7 +282,7 @@ function add_block_methods!(program::Program, needs::SlotNeeds, block::Int, dire
         taken = copy_first_types(widest, length(types))
         for entry in direct
             if (has_slot_start(names, entry, OPEN_SLOT_START) || has_slot_start(names, entry, BOXED_SLOT_START)) && get_inner_slot(names, entry) == code
-                push!(needs.methods, make_waiting_method(program, types, taken, entry, 0))
+                push!(needs.methods, make_waiting_method(program, call, taken, entry, 0))
             end
         end
     end
@@ -283,11 +291,10 @@ end
 
 # Whether the program can make a value for each open place of a call that the method takes.
 function can_select(program::Program, lists::ExecutableLists, method::SelectableMethod)
-    for place in 1:length(method.call_types)
+    for place in 1:length(method.next_made)
         index = method.next_made[place]
         while index != 0 && index <= length(lists.made)
-            made = lists.made[index]
-            if can_meet(program, made, method.call_types[place]) && can_meet(program, made, method.taken_types[place])
+            if can_take_type(program, method, place, lists.made[index])
                 index = 0
             else
                 index = index + 1
@@ -302,6 +309,26 @@ function can_select(program::Program, lists::ExecutableLists, method::Selectable
         end
     end
     return true
+end
+
+# Whether a value of a made type can be at a place of a call that a method takes.
+function fits_place(program::Program, method::SelectableMethod, place::Int, made::Int)
+    return can_meet(program, made, method.call_types[place]) && can_meet(program, made, method.taken_types[place])
+end
+
+# The same for each place in `next_made`. Behind the last place of the call, the made type is a type of the program that fits one of the places.
+function can_take_type(program::Program, method::SelectableMethod, place::Int, made::Int)
+    if place <= length(method.call_types)
+        return fits_place(program, method, place, made)
+    elseif !is_own_type(program.names, made)
+        return false
+    end
+    for other in 1:length(method.call_types)
+        if fits_place(program, method, other, made)
+            return true
+        end
+    end
+    return false
 end
 
 # Move each waiting method that the program can select into the lists. A method can give a struct in its plain fields, so the type of an open result counts as made here.
@@ -352,14 +379,15 @@ end
 # a code when it can make a value of the struct. The block `methods getproperty(Item, Symbol)` has the methods that get the name as a value.
 function read_property_call!(program::Program, needs::SlotNeeds, slot::Int, direct::Vector{Int})
     names = program.names
-    types = get_slot_types(names, get_inner_slot(names, slot))
+    call = get_inner_slot(names, slot)
+    types = get_selecting_types(names, call)
     for named in direct
         if is_type_slot(names, named)
             push!(needs.named, named)
         elseif has_slot_start(names, named, BOXED_SLOT_START)
             taken = copy(types)
             taken[1] = get_slot_struct(names, get_inner_slot(names, named))
-            push!(needs.methods, make_waiting_method(program, types, taken, named, 0))
+            push!(needs.methods, make_waiting_method(program, call, taken, named, 0))
         else
             push!(needs.kept, named)
         end

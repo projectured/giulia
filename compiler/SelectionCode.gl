@@ -1215,6 +1215,10 @@ function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeM
         push!(words, make_number_text(TYPE_FORM_LIMIT))
         add_form!(checker, words, match, get_unknown_limit(names, type), is_made)
         return
+    elseif is_type_value(names, type)
+        push!(words, make_number_text(TYPE_FORM_KNOWN))
+        push!(words, make_value_word(names, type))
+        return
     elseif !names_parameter(match, type) && !has_type_of_type_member(names, type)
         push!(words, make_number_text(TYPE_FORM_KNOWN))
         push!(words, add_type_word!(checker, type))
@@ -1237,8 +1241,10 @@ function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeM
         push!(words, make_number_text(TYPE_FORM_TUPLE))
     else
         family = get_type_family(names, type)
-        words_of_family = ["0", "0"]
-        if family == NAME_TYPE_TYPE
+        words_of_family = [make_number_text(FAMILY_VECTOR), "0"]
+        if family == NAME_ABSTRACT_ARRAY
+            words_of_family[1] = make_number_text(FAMILY_ABSTRACT_ARRAY)
+        elseif family == NAME_TYPE_TYPE
             words_of_family[1] = "-1"
         elseif family != NAME_VECTOR
             words_of_family[1] = add_type_word!(checker, family)
@@ -1246,6 +1252,8 @@ function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeM
         if is_made && family != NAME_VECTOR
             # A type can leave its last type parameters open, and the run process needs each part.
             parts = get_type_arguments(names, fill_open_parts(checker.program, type))
+        end
+        if is_made && !is_family_name(family)
             words_of_family[2] = combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, FORMS_SLOT_START, family)))])
         end
         if is_made

@@ -83,6 +83,7 @@ rule adds a slot or a type:
 
 - **The builder keeps a method when it is not sure.** A test such as `x isa Circle` names the type, so `Circle` counts as made.
 - **A build refuses the same programs as a run.** An error in a method that the file does not have still stops the build. Without this, an edit in another place could bring an old error.
+- **A list method of the library needs an own list.** The language computes `length`, `==`, `iterate` and four other functions itself for each array ([the own methods](../compiler/language.md#the-own-methods-of-an-operation)). So a method of them for `AbstractVector` is in the file only when the program also makes a value of its own types that the method takes.
 - **`hasmethod` and the texts of the errors do not change.** The list of the methods of a call stays whole, and only the code of the methods is not there.
 - **An empty place of the table has code that ends the run.** `fill_empty_places` of [Executable.c](../../../runtime/Executable.c) puts it there. No program comes there when the lists are right. When a run does, a value has a source that the builder does not know, and the run ends
   with ``internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program.``

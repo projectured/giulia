@@ -114,7 +114,10 @@ static struct {
     const char **values;
     char **table;                       // that of the code which gives the values to `throw_refused_call`
     bool has_called;                    // whether the first value that the code gives is the called one
+    const int64_t *range_types;         // the types of the language when the call is `first:last`, where the values say what Julia does, or NULL
 } refused_call;
+
+static void refuse_range(char **table, int64_t count, const char *const *values, const int64_t *types);
 
 static void note_refused_call(int64_t type, int64_t count) {
     if (count > refused_call.room) {
@@ -123,6 +126,7 @@ static void note_refused_call(int64_t type, int64_t count) {
     }
     refused_call.type = type;
     refused_call.count = count;
+    refused_call.range_types = NULL;
 }
 
 // Whether the frame of a call is below the stack pointer of a handler, so that an exception which the handler takes leaves the call. Without a
@@ -472,9 +476,10 @@ static RARE void start_method_text(const char *start) {
 static RARE void add_name_mark(int64_t slot, enum NameForm form) { add_method_text(&method_text, "\1%d%" PRId64 "\2", form, slot); }
 
 // The bit in the type of a value of a call, when this value is a type and a method can have a type such as `Type{Label}`. The other bits are those of its address in the code of
-// the call, and the numbers of its type, such as `DataType`, and of the type itself in the comparisons, as `read_type_values` gives them.
+// the call, and the numbers of its type, such as `DataType`, and of the type itself in the comparisons, as `read_type_values` gives them. The word of a value in braces, such as the
+// 1 of `AbstractArray{Int,1}`, has this bit and one more of the bits 60 and 61 (`is_part_value`).
 static const int64_t TYPE_VALUE_MARK = (int64_t)1 << 62;
-static bool is_type_value(int64_t type) { return type > 0 && type & TYPE_VALUE_MARK; }
+static bool is_type_value(int64_t type) { return type >= TYPE_VALUE_MARK && !is_part_value(type); }
 
 static RARE void add_argument_type(int64_t type) {
     add_method_text(&method_text, method_text.bytes[method_text.size - 1] == '(' ? "::" : ", ::");
@@ -2243,6 +2248,13 @@ static bool fits_braces(char **table, const BracesPart *braces, const BracesPart
     return true;
 }
 
+// The same for all types in the braces of an array type with elements of a type, or of a type below it. `Vector{Int}` is `Vector` and below `AbstractArray{Int,1}`.
+static bool fits_array_braces(char **table, bool is_limit, int64_t element, const BracesPart *other, TypeReads *reads) {
+    if (other->family != FAMILY_VECTOR && other->family != FAMILY_ABSTRACT_ARRAY) return false;
+    if (!fits_part(table, is_limit, element, other->parts[0].is_limit, other->parts[0].type, reads)) return false;
+    return other->count == 1 || fits_part(table, false, PART_VALUE_NUMBER_START + 1, other->parts[1].is_limit, other->parts[1].type, reads);
+}
+
 // Whether a type is a union with members. `Any` and `Type` have the description of a union too. The list of `Any` has a 0, and the one of `Type` has `DataType`,
 // `UnionAll` and `Union`. Each value of `Type` is of one of these types, but `Type` itself is not below their union, so its part for the print has a mark.
 static bool has_members(const TypeDescription *description) {
@@ -2250,13 +2262,15 @@ static bool has_members(const TypeDescription *description) {
 }
 
 // Whether each value of the type `type` is also a value of the type `other`, as `is_subtype` of `compiler/Subtype.gl` says. Each type in braces has a
-// description, so the types can be unions and types that leave a part open.
+// description, so the types can be unions and types that leave a part open. A value in braces has none, and only the limit `Any` takes it.
 static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *reads) {
     if (type == other) return true;
+    if (is_part_value(other)) return false;
     check_stack();
     const TypeDescription *other_description = read_type(table, other, reads);
     const int64_t *other_above = other_description->places + other_description->place_count;
     if (other_description->kind == DESCRIPTION_UNION && other_above[1] == 0) return true;
+    if (is_part_value(type)) return false;
     const TypeDescription *description = read_type(table, type, reads);
     const int64_t *above = description->places + description->place_count;
     if (has_members(description)) {
@@ -2280,9 +2294,9 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
     if (part->kind == VALUE_NAMED_TUPLE && other_part->kind == VALUE_NAMED_TUPLE) return is_named_tuple_below(table, part, other_part, reads);
     const BracesPart *other_braces = find_braces_part(other_description);
     if (!other_braces) return false;
-    if (description->kind == DESCRIPTION_ARRAY)
-        return other_braces->family == 0 && fits_part(table, false, part->count, other_braces->parts[0].is_limit, other_braces->parts[0].type, reads);
+    if (description->kind == DESCRIPTION_ARRAY) return fits_array_braces(table, false, part->count, other_braces, reads);
     const BracesPart *braces = find_braces_part(description);
+    if (braces && braces->family == FAMILY_VECTOR) return fits_array_braces(table, braces->parts[0].is_limit, braces->parts[0].type, other_braces, reads);
     if (braces && braces->family == other_braces->family) return fits_braces(table, braces, other_braces, reads);
     for (int64_t index = 1; index <= above[0]; index++) {
         // The name alone, such as `AbstractBox`, stands behind the type with its braces.
@@ -2294,12 +2308,19 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
 
 static bool is_subtype(char **table, int64_t type, int64_t other) { return is_type_below(table, type, other, NULL); }
 
-// Whether a type leaves a part in its braces open. Only then can a type be below it that does not have it in the list of its supertypes.
+// Whether a type leaves a part in its braces open.
 static bool has_open_part(const TypeDescription *description) {
     const BracesPart *braces = find_braces_part(description);
     for (int64_t index = 0; braces && index < braces->count; index++)
         if (braces->parts[index].is_limit) return true;
     return false;
+}
+
+// Whether a type can be below another one that is not in the list of its supertypes: the other one leaves a part open, or it is an abstract type of the arrays, which the
+// description of an array does not list.
+static bool needs_braces(const TypeDescription *description) {
+    const BracesPart *braces = find_braces_part(description);
+    return braces && (braces->family == FAMILY_ABSTRACT_ARRAY || has_open_part(description));
 }
 
 // Whether a value of the type `type` is of a type that a method accepts: the type itself or one above it. The supertypes follow the places
@@ -2312,7 +2333,7 @@ static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int
         for (int64_t place = 1; place <= supertypes[0]; place++) {
             if (supertypes[place] == accepted[index]) return true;
         }
-        if (has_open_part((const TypeDescription *)table[accepted[index]]) && is_type_below(table, type, accepted[index], reads)) return true;
+        if (needs_braces((const TypeDescription *)table[accepted[index]]) && is_type_below(table, type, accepted[index], reads)) return true;
     }
     return false;
 }
@@ -2409,6 +2430,7 @@ static char *throw_refused_call(char **first, ...) {
     for (int64_t index = 0; index < refused_call.count; index++) refused_call.values[index] = va_arg(rest, const char *);
     va_end(rest);
     if (refused_call.type) write_conversion_text(table, refused_call.values[0], refused_call.type);
+    if (refused_call.range_types) refuse_range(table, refused_call.count, refused_call.values, refused_call.range_types);
     finish_method_text(table);
     stop(table, FAULT_METHOD, 0, 0);
 }

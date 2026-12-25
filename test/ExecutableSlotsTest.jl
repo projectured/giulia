@@ -529,8 +529,8 @@ const SOURCES = [
         end
         """, "values = Any[arguments, 2]\n    println(name_kind(values[1]), length(arguments))", "texts0\n")]
 
-# The library has the pairs, the sets and the dictionaries. An open call selects their methods too. The methods of `name_kind` say which value came out.
-const LIBRARY = string(join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]), "\n"), """
+# The library has the functions for each list, the pairs, the sets and the dictionaries. An open call selects their methods too. The methods of `name_kind` say which value came out.
+const LIBRARY = string(join(map(read_library_group, ["list.gl", "pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]), "\n"), """
     @noinline function name_kind(value::Pair)::String
         return "pair"
     end
@@ -542,8 +542,21 @@ const LIBRARY = string(join(map(read_library_group, ["pair.gl", "set.gl", "dicti
     @noinline function name_kind(value::Dict)::String
         return "dictionary"
     end
+
+    struct Steps <: AbstractVector{Int}
+        last::Int
+    end
+
+    function size(steps::Steps)
+        return (steps.last,)
+    end
+
+    @noinline function Base.getindex(steps::Steps, place::Int)::Int
+        return 2 * place
+    end
     """)
 const LIBRARY_SOURCES = [
+    ("an own list", "values = Any[Steps(3), 2]\n    for item in values[1]\n        print(item, \" \")\n    end\n    println(values[1][end], length(values[1]), values[1] == [2, 4, 6], values[1])", "2 4 6 63true[2, 4, 6]\n"),
     ("a pair of two open values", "values = Any[\"a\", 2]\n    pair = Any[values[1] => values[2], 2][1]\n    println(name_kind(pair), pair)", "pair\"a\" => 2\n"),
     ("an entry of a dictionary", "counts = Dict{Any,Any}()\n    counts[Any[\"a\", 2][1]] = Small(1)\n    values = Any[counts, 2]\n    for entry in counts\n" *
         "        push!(values, entry)\n        push!(values, entry.second)\n    end\n    println(name_kind(values[1]), name_kind(values[3]), name_kind(values[4]), length(values[1]), values[1][\"a\"])", "dictionarypairsmall1<1>\n"),

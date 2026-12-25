@@ -10,7 +10,7 @@ function is_abstract_type(program::Program, type::Int)
         return false
     elseif is_type_of_type(names, type)
         return get_stored_type(program, type) == NAME_TYPE_TYPE
-    elseif get_type_name(names, type) == NAME_VECTOR || is_open_tuple_type(names, type) || is_unknown_type(names, type)
+    elseif is_array_type(names, type) || get_type_name(names, type) == NAME_ABSTRACT_ARRAY || is_open_tuple_type(names, type) || is_unknown_type(names, type)
         return true
     end
     return ask_tree_kind(program, type) == NODE_ABSTRACT_TYPE || !has_braces(names, type) && takes_type_parts(program, type)
@@ -28,7 +28,8 @@ end
 
 # The abstract types above a type, from the next one up to `Any`, which is not in the list. The list ends before a name that is no abstract
 # type, and before a type that it already holds. After a type with braces comes its name, which is above it: `Box`, `AbstractBox{Int}` and `AbstractBox` for `Box{Int}`.
-# A type that leaves a part open has an empty list, because no value has this type itself.
+# A type that leaves a part open has an empty list, because no value has this type itself. An array has an empty list too, and `find_type_above` gives the `AbstractVector`
+# above it: the run process finds this type from the type of the elements, so no description needs it.
 function find_supertypes(program::Program, type::Int)
     names = program.names
     found = Int[]

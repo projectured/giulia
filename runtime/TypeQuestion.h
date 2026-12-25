@@ -23,7 +23,7 @@ static bool is_type_family(char **table, int64_t type) {
     return braces && braces->family == type;
 }
 
-// The name of a type with braces, such as `Box` for `Box{Int}`, or 0.
+// The name of a type with braces, such as `Box` for `Box{Int}`, or 0. It is `FAMILY_ABSTRACT_ARRAY` for each abstract type of the arrays.
 static int64_t find_type_family(char **table, int64_t type) {
     const BracesPart *braces = find_braces_part((const TypeDescription *)table[type]);
     return braces && braces->family != type ? braces->family : 0;
@@ -104,7 +104,7 @@ static int64_t find_type_name(char **table, int64_t type) {
                        part->kind == VALUE_TUPLE || part->kind == VALUE_OPEN_TUPLE || description->kind == DESCRIPTION_REPEATED ? "Tuple" : NULL;
     if (!name) {
         int64_t family = find_type_family(table, type);
-        name = read_type_name(table, family ? family : type);
+        name = family == FAMILY_ABSTRACT_ARRAY ? "AbstractArray" : read_type_name(table, family ? family : type);
         for (size_t index = 0; index < sizeof other_names / sizeof other_names[0]; index++)
             if (part->kind == VALUE_MUTABLE_STRUCT && strcmp(name, other_names[index][0]) == 0) name = other_names[index][1];
     }

@@ -348,6 +348,46 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an edit of `lastindex` runs the tests with an `end` in an index of its values" begin
+        program = """
+            struct Steps <: AbstractVector{Int}
+                last::Int
+            end
+            function Base.getindex(steps::Steps, place::Int)
+                return place * 10
+            end
+            function Base.lastindex(steps::Steps)
+                return steps.last
+            end
+            function open_value(value)::Any
+                return value
+            end
+            function test_known()
+                return Steps(3)[end] == 30
+            end
+            function test_before()
+                return Steps(3)[end - 1] == 20
+            end
+            function test_open()
+                return open_value(Steps(3))[end] == 30
+            end
+            function test_array()
+                return [1, 2, 3][end] == 3
+            end
+            """
+        with_both_servers() do ask
+            set(input) = ask("set"; input)
+            find_failed(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"outcome\": \"\w+\"", answer))
+            @test contains(set(program), "\"passed\": 4")
+            answer = set("function Base.lastindex(steps::Steps)\n    return steps.last + 1\nend")
+            @test find_failed(answer) == Set(["known", "before", "open"]) && last(find_edit_counts(answer)) == 3
+            for test in ("test_known", "test_before")
+                @test contains(ask("uses", "lastindex(Steps)"), test)
+            end
+            @test contains(ask("delete", "lastindex(Steps)"), "an `end` in an index needs an array, a text or a value with a method of `Base.lastindex`, Steps gives Steps")
+        end
+    end
+
     @testset "an edit of a method of `∘` or `|>` runs only the tests that call it" begin
         make_compose(body, type = "") = "function Base.:∘(first$type, second$type)\n    return $body\nend\n"
         make_pipe(body, type = "") = "function Base.:|>(value$type, f)\n    return $body\nend\n"
@@ -694,6 +734,39 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             # An operation of the language has no definition that an edit can change.
             ask("delete", "+")
             ask("rename", "length", "size")
+        end
+    end
+
+    @testset "each command names a method of `:`" begin
+        with_both_servers() do ask
+            answer = ask("set"; input = """
+                struct Mark
+                    place::Int
+                end
+                function Base.:(:)(first::Mark, last::Mark)
+                    return last.place - first.place
+                end
+                function test_distance()
+                    return Mark(1):Mark(4) == 3
+                end
+                function test_loop()
+                    count = 0
+                    for place in 1:3
+                        count = count + place
+                    end
+                    return count == 6
+                end
+                """)
+            @test contains(answer, "\"passed\": 2")
+            for reference in (":", "Base.:(:)", ":(Mark, Mark)", "Base.:(:)(Mark, Mark)")
+                @test contains(ask("show", reference), "function Base.:(:)(first::Mark, last::Mark)")
+            end
+            uses = ask("uses", "Base.:(:)(Mark, Mark)")
+            @test contains(uses, "test_distance()") && !contains(uses, "test_loop()")
+            answer = ask("set"; input = "function Base.:(:)(first::Mark, last::Mark)\n    return last.place + first.place\nend")
+            @test find_edit_counts(answer)[2] == 1 && contains(answer, "\"test\": \"test_distance()\", \"outcome\": \"failed\"")
+            ask("delete", "Base.:(:)(Mark, Mark)")
+            @test contains(ask("show", "test_distance"), "there is no method :(Mark, Mark)")
         end
     end
 
