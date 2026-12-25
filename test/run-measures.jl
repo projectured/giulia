@@ -13,7 +13,7 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
+# `closures`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, and stops when the job has fewer. Run `times` in a job with 8
 # cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
@@ -482,6 +482,38 @@ function measure_quiet_edits()
             measure_run!(() -> send_edit(server.folder, "set"; input = body(index)), samples, server, index, warm_count)
         end
         return make_request_results("an edit that no test reaches, $FUNCTION_COUNT functions", samples)
+    end
+end
+
+"The groups of closures in the function of `measure_closures`, and the closures in each group."
+const CLOSURE_GROUP_COUNT, CLOSURE_COUNT = 10, 10
+
+"""
+A test as the converter makes it from a Julia test with test sets: a closure for each group, and in it a closure for each step. Each step reads a variable of
+its group and changes one of the test. The limit is only in the code of the test itself.
+"""
+function make_closure_test(limit)
+    step(index) = "        run_step(() -> begin\n            count = count + read_value(base) + $index\n            return base\n        end)\n"
+    group(index) = "    run_step(() -> begin\n        base = $index\n$(join(step(place) for place in 1:CLOSURE_COUNT))        return base\n    end)\n"
+    return "function test_steps()\n    count = 0\n$(join(group(index) for index in 1:CLOSURE_GROUP_COUNT))    return count < $limit\nend\n"
+end
+
+"""
+Edit a test with many closures, whose code stays the same. The check of the test checks each closure in place, so the work must grow with the count of the
+closures and not with its square.
+"""
+function measure_closures()
+    helpers = "function run_step(step::Function)::Int\n    return step()\nend\nfunction read_value(value::Int)\n    return value + 1\nend\n"
+    with_counted_server(; program = helpers * make_closure_test(100_000)) do server
+        samples, answer = RequestSamples(), ""
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            answer = measure_run!(() -> send_edit(server.folder, "set"; input = make_closure_test(100_000 + index)), samples, server, index, warm_count)
+        end
+        compiled_count = find_count(answer, "compiled_count")
+        compiled_count == 1 || push!(CHECK_FAILURES, "the edit of a test with many closures compiles $compiled_count functions, and not 1")
+        find_count(answer, "passed") == 1 || push!(CHECK_FAILURES, "the test with many closures did not pass")
+        return make_request_results("an edit of a test with $(CLOSURE_GROUP_COUNT * (CLOSURE_COUNT + 1)) closures", samples)
     end
 end
 
@@ -998,7 +1030,8 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "whole-texts" => [measure_whole_texts], "renames" => [measure_renames, measure_field_renames],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "whole-texts" => [measure_whole_texts],
+                "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],
                 "long-chain" => [measure_long_chain], "work" => [measure_work]]

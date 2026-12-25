@@ -463,6 +463,16 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         facts.is_known = false
         return facts
     end
+    # The steps ask for the layout and the slot of each closure. Named together here, the closures without an answer cost one new start, and not one each.
+    closure_types = Int[]
+    for closure in checker.closures
+        push!(closure_types, closure.type)
+    end
+    ask_each(program, ASK_CLOSURE, closure_types)
+    if program.needed != 0
+        facts.is_known = false
+        return facts
+    end
     # A method with an effect outside of the program can give another result each time. So `outside_effect` says a no about both facts, and `same_result`
     # says a yes about both. A test declares that it has no effect outside of the program, unless a statement says another thing.
     facts.declared[FACT_SAME_RESULT] = find_declared_value(program.names, tree.children[3], FACT_SAME_RESULT)
