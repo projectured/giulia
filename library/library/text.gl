@@ -322,3 +322,14 @@ function append_character!₅₇(bytes::Vector{UInt8}, character::Char)
     push!(bytes, UInt8(128 + code % 64))
     return nothing
 end
+
+# The text without the `\n` or the `\r\n` at its end.
+function chomp₇₁₁₂(text::String)::String
+    size = ncodeunits(text)
+    if size == 0 || codeunit(text, size) != UInt8(10)
+        return text
+    elseif size == 1 || codeunit(text, size - 1) != UInt8(13)
+        return copy_bytes(text, 1, size - 1)
+    end
+    return copy_bytes(text, 1, size - 2)
+end

@@ -5,8 +5,7 @@ load_helpers("FileComparison", "InstanceUse", "LanguageRun", "LanguageText", "Ne
 
 # Each group has its name, because the first comment of a text for a server belongs to a group.
 const PROCESS_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "task.gl", "file.gl", "stream.gl", "output.gl", "standard.gl", "environment.gl", "command.gl", "process.gl")
-read_draft(name) = (path = joinpath(@__DIR__, "..", "build", "draft", name); isfile(path) ? read(path, String) : read_library_file(name))  # DRAFT
-const PROCESS_LIBRARY = join(("# group library/$name\n" * read_draft(name) for name in PROCESS_GROUPS), "\n")
+const PROCESS_LIBRARY = join(("# group library/$name\n" * read_library_file(name) for name in PROCESS_GROUPS), "\n")
 
 const DESCRIBE_TEXT = """
     # The result of an action, or its exception as Julia shows it.

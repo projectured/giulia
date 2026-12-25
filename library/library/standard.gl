@@ -13,6 +13,10 @@ end
 struct DevNull₇₀₇₁ <: InputStream
 end
 
+function Base.show(io::IO, stream::DevNull)
+    print(io, "Base.DevNull()")
+end
+
 const stdin₇₀₇₂ = StandardInput()
 const stdout₇₀₇₃ = StandardOutput(1)
 const stderr₇₀₇₄ = StandardOutput(2)
@@ -130,6 +134,8 @@ function read_up_to!₇₀₅₀(stream::StandardInput, last::UInt8)::Vector{UIn
     end
 end
 
+function readavailable₇₀₈₀ end
+
 # The bytes that are there now. Without one, it waits for the next ones.
 function readavailable₇₀₈₀(stream::StandardInput)::Vector{UInt8}
     part = Vector{UInt8}(undef, STREAM_PART_SIZE)
@@ -137,6 +143,8 @@ function readavailable₇₀₈₀(stream::StandardInput)::Vector{UInt8}
     call_system(:skipinput, length(part))
     return part
 end
+
+function bytesavailable₇₀₈₁ end
 
 # How many bytes a read gets without a wait.
 function bytesavailable₇₀₈₁(stream::StandardInput)::Int
@@ -163,28 +171,30 @@ function readlines₆₈₃₉(; keep::Bool = false)::Vector{String}
     return readlines(stdin; keep)
 end
 
-function eachline₆₈₄₀(; keep::Bool = false)::EachLine
-    return EachLine(stdin, keep)
+function eachline₆₈₄₀(; keep::Bool = false)
+    return eachline(stdin; keep)
 end
 
-function eachline₆₈₄₀(stream::StandardInput; keep::Bool = false)::EachLine
-    return EachLine(stream, keep)
+function eachline₆₈₄₀(stream::StandardInput; keep::Bool = false)
+    return EachLine(stream, () -> nothing, keep)
 end
 
-# The lines of a stream, each one when a loop asks for it. So a loop can work on a line before the next one is there.
-struct EachLine₇₀₈₂
-    stream₇₀₉₆::StandardInput
+# The lines of a stream, each one when a loop asks for it. So a loop can work on a line before the next one is there. `ondone` runs after the last one.
+struct EachLine₇₀₈₂{T<:InputStream}
+    stream₇₀₉₆::T
+    ondone₇₁₁₇::Function
     keep₇₀₉₇::Bool
 end
 
-function Base.iterate(lines::EachLine)
+function Base.iterate(lines::EachLine{T}) where {T<:InputStream}
     if eof(lines.stream)
+        lines.ondone()
         return nothing
     end
     return (readline(lines.stream; keep = lines.keep), nothing)
 end
 
-function Base.iterate(lines::EachLine, state::Nothing)
+function Base.iterate(lines::EachLine{T}, state::Nothing) where {T<:InputStream}
     return iterate(lines)
 end
 

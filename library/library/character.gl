@@ -118,3 +118,12 @@ end
 function isdigit₁₆(character::Char)
     return character >= '0' && character <= '9'
 end
+
+# Whether a character is a space: those of ASCII from the tab to the carriage return, and each space and separator of Unicode.
+function isspace₇₁₁₃(character::Char)
+    return character == ' ' || character >= '\t' && character <= '\r' || character == '\u0085' ||
+           character == '\u00a0' || character == '\u1680' ||
+           character >= '\u2000' && character <= '\u200a' || character == '\u2028' ||
+           character == '\u2029' || character == '\u202f' || character == '\u205f' ||
+           character == '\u3000'
+end

@@ -7,8 +7,9 @@ load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "RandomLanguag
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
 # These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryOutsideTest` has the standard streams and the environment, `LibraryFunctionTest` has `Ref`,
-# `SignTest` has `|>`, `ArrayLibraryTest` has the functions for arrays, `SetLibraryTest` has the sets, and `ShowErrorTest` has the output.
-const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/order.gl", "library/set.gl", "library/output.gl")
+# `SignTest` has `|>`, `ArrayLibraryTest` has the functions for arrays, `SetLibraryTest` has the sets, `ShowErrorTest` has the output, and `ProcessTest` has the commands and the programs.
+const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/order.gl", "library/set.gl", "library/output.gl",
+                      "library/command.gl", "library/process.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
@@ -104,7 +105,9 @@ const LIBRARY_CALLS = [
     LibraryCall("endswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : last(text)))),
     LibraryCall("occursin", ["String", "String"], "Bool", with_text((random, text) -> (draw_part(random, text), text))),
     LibraryCall("occursin", ["Char", "String"], "Bool", with_text((random, text) -> (draw_character_of(random, text), text))),
-    LibraryCall("isletter", ["Char"], "Bool", random -> (draw_any_character(random),)),
+    (LibraryCall(name, ["Char"], "Bool", random -> (draw_any_character(random),)) for name in ("isletter", "isspace"))...,
+    # In Julia the result is a `SubString`, so no random program makes this call.
+    LibraryCall("chomp", ["String"], "String", random -> (draw_text(random) * rand(random, ("", "\n", "\r\n", "\n\n", "\r")),); is_short = false),
     (LibraryCall("textwidth", [type], "Int", random -> (draw(random),)) for (type, draw) in (("Char", draw_any_character), ("String", draw_text)))...,
     (LibraryCall(name, [type], type, random -> (draw(random),)) for name in ("lowercase", "uppercase") for (type, draw) in (("Char", draw_any_character), ("String", draw_cased_text)))...,
     (LibraryCall(name, ["String", "Int"], "String", random -> (draw_text(random), rand(random, -2:30)); is_short = false) for name in ("lpad", "rpad"))...,
@@ -275,6 +278,7 @@ end
 function describe_characters(text::String)::String
     bytes = UInt8[]
     is_letter = false
+    is_space = false
     width = -1
     lower = 0
     upper = 0
@@ -282,13 +286,15 @@ function describe_characters(text::String)::String
         character = Char(code)
         new_lower = Int(lowercase(character)) - code
         new_upper = Int(uppercase(character)) - code
-        if isletter(character) != is_letter || textwidth(character) != width || new_lower != lower || new_upper != upper
+        if isletter(character) != is_letter || isspace(character) != is_space || textwidth(character) != width || new_lower != lower || new_upper != upper
             is_letter = isletter(character)
+            is_space = isspace(character)
             width = textwidth(character)
             lower = new_lower
             upper = new_upper
             write_bits!(bytes, UInt64(code))
             write_result!(bytes, is_letter)
+            write_result!(bytes, is_space)
             write_result!(bytes, width)
             write_result!(bytes, lower)
             write_result!(bytes, upper)
@@ -325,7 +331,7 @@ const DRIVER_TEXT = DRIVER_FUNCTIONS * join((make_driver(number, call) for (numb
 const get_library_program = OncePerProcess{CompiledProgram}(() -> compile_program(LIBRARY_TEXT * "\n" * DRIVER_TEXT))
 "The drivers in stock Julia, with the code of the library or with the functions of Julia."
 const get_own_module = OncePerProcess{Module}(() -> define_in_julia(LIBRARY_TEXT * "\n" * DRIVER_TEXT))
-const get_base_module = OncePerProcess{Module}(() -> define_in_julia(DRIVER_TEXT))
+const get_base_module = OncePerProcess{Module}(() -> define_in_julia("chomp(text::String) = String(Base.chomp(text))\n" * DRIVER_TEXT))
 
 write_argument(io, value::Int) = write(io, hton(value))
 write_argument(io, value::Float64) = write(io, hton(reinterpret(UInt64, value)))
@@ -403,7 +409,7 @@ function compare_characters()
     answer.outcome == Giulia.passed || error("the look at each character ends with $(answer.text)")
     base_module = get_base_module()
     expected = Base.invokelatest(() -> base_module.describe_characters(""))
-    return (; changes = div(ncodeunits(expected), 37), is_different = answer.text != expected)
+    return (; changes = div(ncodeunits(expected), 39), is_different = answer.text != expected)
 end
 
 const LIBRARY_FUNCTIONS = [LanguageFunction(call.name, call.argument_types, 0, [], call.result_type) for call in LIBRARY_CALLS if call.is_short]
