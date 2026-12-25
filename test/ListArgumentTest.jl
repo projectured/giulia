@@ -462,8 +462,8 @@ const SHARED_LISTS = """
     """
 const NO_WINNER = ", and none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one"
 const SHARED_CALLS = [
-    "pass_marks()" => "the call mark() fits mark(String...) and mark(Int...)", "mark(Int[]...)" => "the call mark() fits mark(String...) and mark(Int...)",
-    "pass_rates(1, 2, 3)" => "a list fits rate(Any, Int...) and rate(Int, Any...)", "rate(1, [2, 3]...)" => "a list fits rate(Any, Int...) and rate(Int, Any...)"]
+    "pass_marks()" => "the call mark() fits mark(Vararg{Int}) and mark(Vararg{String})", "mark(Int[]...)" => "the call mark() fits mark(Vararg{Int}) and mark(Vararg{String})",
+    "pass_rates(1, 2, 3)" => "a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any})", "rate(1, [2, 3]...)" => "a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any})"]
 
 @testset "a list that fits two methods where none wins" begin
     calls = ["pass_marks(1, 2)", "pass_marks(\"a\")", "pass_marks(1, \"a\")", "mark([1]...)", "mark([\"a\", \"b\"]...)", "mark(Any[1, 2.5]...)", "pass_rates(1, 'a', 2)", "pass_rates('a', 1, 2)",
