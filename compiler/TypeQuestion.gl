@@ -454,7 +454,8 @@ function find_subtypes(program::Program, type::Int)
     return found
 end
 
-# The types that the methods of a function have at a place, each one time, for the slot `f(1)`. It gives 0 for a type with a type parameter of a method.
+# The types that the methods of a function have at a place, each one time, for the slot `f(1)`. It gives 0 for a type that no value of the language is: one
+# with a type parameter of a method, and `Type{Label}`.
 function find_argument_types(program::Program, slot::Int)
     names = program.names
     text = get_text(names, slot)
@@ -466,7 +467,7 @@ function find_argument_types(program::Program, slot::Int)
     for method in ask_methods(program, find_function_name(program, slot))
         types = get_method_types(program, get_positional_slot(names, method))
         if place <= length(types)
-            if has_slot_mark(names, [types[place]])
+            if has_slot_mark(names, [types[place]]) || has_type_of_type(names, [types[place]])
                 add_number!(found, 0)
             elseif has_type(program, types[place])
                 add_number!(found, types[place])

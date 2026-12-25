@@ -2904,10 +2904,10 @@ function write_caller(checker::FunctionChecker, body::Node, index::Int)
     return write_caller_function(result, number, types, entry, make_text(call))
 end
 
-# The types of the arguments of a called slot. The slot `select f(T)` gets each argument as one pointer, and the code of a closure gets the closure first.
+# The types of the arguments that the code of a called slot gets. The slot `select f(T)` gets each argument as one pointer, and the code of a closure gets the closure first.
 function get_called_types(checker::FunctionChecker, slot::Int)
     names = checker.program.names
-    types = get_method_types(checker.program, slot)
+    types = list_stored_types(names, get_method_types(checker.program, slot))
     if has_slot_start(names, slot, SELECT_SLOT_START)
         for index in 1:length(types)
             types[index] = NAME_ANY

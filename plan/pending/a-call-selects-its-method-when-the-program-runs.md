@@ -3038,7 +3038,7 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
 | 4.4 | `Vector`, `Box` and `Type` as values, `K{Int}` with a variable `K`, `get_type_family` | 51, 7 and 21 | the copy of a document, the types of the cells |
 | 4.5 | a type as a function: `T(value)`, `type(value)`, `map(Label, texts)` | 33, 12 and about 10 | the change of a value into the type of a field, the insertion of a document |
 
-- [ ] **Step 4.1: `new` with types that the run computes.** *Done when* a struct with the constructor `Pair2(a, b) = new{typeof(a), typeof(b)}(a, b)` gives the same value and the same type as stock Julia, with exact values and
+- [x] **Step 4.1: `new` with types that the run computes.** *Done when* a struct with the constructor `Pair2(a, b) = new{typeof(a), typeof(b)}(a, b)` gives the same value and the same type as stock Julia, with exact values and
   with values of an open type, and each place of the text (the printer, the uses, a new name, a merge) knows the form.
   - *What stands in the braces:* a written type, the name of a type parameter, or `typeof` of a variable. Each other computed type stays an error, as the design says, and only `new` takes `typeof` there.
   - *No new kind of node:* the parser makes a `NODE_VALUE_CALL` of a `NODE_PARAMETERS` for `new{typeof(a), T}(a, b)`, and the tree keeps it. So a variable in the braces is a name in the tree, and a new name of the variable
@@ -3051,16 +3051,22 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
 - [ ] **Step 4.2: a type that selects.** *Done when* random methods with `Type{…}` at their arguments select the same method as stock Julia, with a type in the text and with a type that only the run knows.
   - *The type of a type in the text is `Type{Label}` in the slot of a call,* and each place that holds the value has the type `DataType`, as now. So `f(Label)` asks for the selection of `f(Type{Label})`, and a method `f(type::DataType)` keeps
     its one code. The functions of the language get `DataType`, as now.
-  - *A variable of the type `DataType` leaves the selection to the run only when it must:* the selection of `f(DataType)` says that the call is open, when a method with a `Type{…}` can take the value. The call is then `select f(Type)`. The
-    answer is part of the question for the selection, so a new method of `f` checks a caller again only when this answer changes.
+  - *A variable of the type `DataType` leaves the selection to the run only when it must:* the selection of `f(DataType)` gets one more last line, `select f(DataType)`, when a method with a `Type{…}` can take the value. The call is then
+    `select f(DataType)`. The line is part of the answer of the question for the selection, so a new method of `f` checks a caller again only when this answer changes. `hasmethod` and `invoke` with the type `DataType` do not read the line.
   - *A type parameter gets the type itself:* `f(::Type{T}) where {T}` has the exact code `f(Type) where {Label}` for `f(Label)`. A type parameter that is the type of the argument gets `DataType`, as in Julia: `f(x::T) where {T}` for `f(Label)`.
   - *In the body,* an argument with the type `Type{Label}` has the type `DataType`, and one with the type `Type{<:Item}` the open type `Type`, because its value can also be a type without its braces.
-  - *In the run,* the key of a selection has the number of the type itself with a mark, but only when a method of the function has a `Type{…}`. So a function without such a method makes no row for each type. The match reads such a number as a
-    type with the name `Type` and one type in its braces, below `DataType` and `Type`. *Rejected:* a type `Type{Label}` with a number and a description of its own, because a run whose program can change makes no type.
-  - *`Type{…}` is the type of an argument, and also a part of a union there,* and the type behind `isa`. As the type of a field, of an element, of a variable and of a result it stays refused, because the editor has none.
+  - *In the run,* the key of a value that is a type is the address of its description with a mark, but only when a method of the function has a `Type{…}`. The code reads the address from the value itself, so this key needs no entry of the
+    run process and no branch. A function without such a method makes no row for each type. The match and the record have the own number of the type with the same mark, and read it as `Type{…}` with this type in the braces, below
+    `DataType` and `Type`. *Rejected:* a type `Type{Label}` with a number and a description of its own, because a run whose program can change makes no type.
+  - *`Type{…}` is the type of an argument, and also a part of a union there.* As the type of a field, of an element, of a variable, of a keyword and of a result, and behind `isa`, it stays refused, because the editor has none.
 - [ ] **Step 4.3: `Val`.** *Done when* each form in the table gives the result of stock Julia, with a symbol in the text and with a symbol that only the run knows.
-  - `Val` is a struct of the language without fields: `struct Val{x} end`, and `Val(x)` makes a `Val{x}()`. Its parameter is a symbol, a whole number or a `Bool`.
-  - *A type parameter with such a value* is this value in the body: `get_color(::Val{K}) where {K} = K` gives the symbol.
+  - *All values of `Val` have one type with one layout,* 8 bytes that hold the symbol, the whole number or the `Bool`. `Val{:dark}` is the type of such a value only in the slot of a call and at an argument of a method, as `Type{Label}`
+    is in step 4.2, and each place that holds the value has the type `Val`. So `Val(name)` with a symbol that only the run knows makes no type, and a run whose program can change needs no exception. *Rejected:* a type with a number and a
+    description for each `Val{:dark}`, because about 60 of the 70 calls of `Val` in the editor have a symbol that only the run knows, and the methods with `::Val` exist for the symbols without a method of their own.
+  - *The 8 bytes are the key of the selection:* the mark of step 4.2, two bits for the kind, and the address of the symbol, the number or the `Bool`. A number that does not fit in the 60 bits that stay stops with a message.
+  - *A type parameter with such a value* is this value in the body: `get_color(::Val{K}) where {K} = K` gives the symbol. An exact code has it as a literal. A general code gets the 8 bytes from the selection and gives a value of the type `Any`.
+  - *`hasmethod(f, Tuple{Val{name}})` with a variable* asks for the value `Val(name)` in the run. The editor has 5 of them.
+  - *Refused:* `Val{…}` as the type of a field, of an element, of a variable and of a result, `Val{:dark}` and `typeof` of a `Val` as a value, and `Val` of a value of another type. The editor has none of these.
 - [ ] **Step 4.4: a type without its braces as a value.** `Vector`, `Box`, `Type` and `NamedTuple` as values have the type `UnionAll`, as in Julia (fault 54). `K{Int}` gives the type `Box{Int}` when the variable `K` is `Box`, and
   `get_type_family(Box{Int})` gives `Box`. *Done when* the questions about a type, `isa`, `===` and the print give the results of stock Julia for these values.
 - [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a

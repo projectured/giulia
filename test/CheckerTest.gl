@@ -366,16 +366,18 @@ function make_refused_type_case(text::String, slot::String, line::Int, type::Str
 end
 
 # A type that is refused in an argument, a keyword, a result, a field and each expression that names a type. `slot` is the slot of the method with
-# the type as its argument. The bare type is no value here when `is_bare_value` is false.
+# the type as its argument, or "" for a type that an argument can have. The bare type is no value here when `is_bare_value` is false.
 function find_wrong_refused_type(type::String, refused::String, slot::String, is_bare_value::Bool)::String
-    cases = [make_refused_type_case(combine_texts(["function f(x::", type, ")\n return 1\nend"]), slot, 1, refused),
-             make_refused_type_case(combine_texts(["function f(x::Int; y::", type, " = x)\n return 1\nend"]), "f(Int)", 1, refused),
+    cases = [make_refused_type_case(combine_texts(["function f(x::Int; y::", type, " = x)\n return 1\nend"]), "f(Int)", 1, refused),
              make_refused_type_case(combine_texts(["function f()::", type, "\n return 1\nend"]), "f()", 1, refused),
              make_refused_type_case(combine_texts(["struct Bag\n x::", type, "\nend"]), "Bag", 2, refused)]
     values = [combine_texts(["x isa ", type]), combine_texts(["x::", type]), combine_texts(["(y::", type, ") -> 1"]), combine_texts([type, "[]"]),
               combine_texts(["hasmethod(f, Tuple{", type, "})"]), combine_texts(["invoke(f, Tuple{", type, "}, x)"]), combine_texts(["(1, x::", type, ")"])]
     if is_bare_value
         push!(values, type)
+    end
+    if slot != ""
+        push!(cases, make_refused_type_case(combine_texts(["function f(x::", type, ")\n return 1\nend"]), slot, 1, refused))
     end
     for value in values
         push!(cases, make_refused_type_case(combine_texts(["function f(x)\n return ", value, "\nend"]), "f(Any)", 2, refused))
@@ -384,9 +386,15 @@ function find_wrong_refused_type(type::String, refused::String, slot::String, is
 end
 
 function test_checker_refuses_the_type_of_a_type_and_of_a_value()
-    return combine_texts([find_wrong_refused_type("Type{Box}", "Type{Box}", "f(Type{Box})", true),
+    return combine_texts([find_wrong_refused_type("Type{Box}", "Type{Box}", "", true),
                           find_wrong_refused_type("Val{:a}", "Val{:a}", "f(Val{:a})", true),
-                          find_wrong_refused_type("Union{Nothing,Type{Box}}", "Type{Box}", "f(Union{Nothing,Type{Box}})", false)]) == ""
+                          find_wrong_refused_type("Union{Nothing,Type{Box}}", "Type{Box}", "", false)]) == ""
+end
+
+function test_checker_takes_an_argument_that_is_a_type()
+    text = combine_texts([make_box_text(), "function f(::Type{Box})\n return 1\nend\nfunction f(::Type{T}, x) where {T}\n return T(x)\nend\n",
+                          "function f(x::Union{Nothing,Type{Box}}, y::Int, z::Int)\n return x\nend\nfunction g()\n return f(Box, 3)\nend"])
+    return is_each_slot_valid(text)
 end
 
 function test_checker_refuses_a_refused_type_in_an_array_and_in_a_tuple()
@@ -402,10 +410,10 @@ end
 
 # The error stands at the method, and each caller waits for the method.
 function test_checker_blocks_each_caller_of_a_method_with_a_refused_type()
-    text = combine_texts([make_box_text(), "function f(::Type{T}, x) where {T}\n return T(x)\nend\nfunction g()\n return f(Box, 3)\nend"])
-    slot = "f(Type, Any)"
+    text = combine_texts([make_box_text(), "function f(::Vector{Type{T}}, x) where {T}\n return T(x)\nend\nfunction g()\n return f([Box], 3)\nend"])
+    slot = "f(Vector{Type{#1}}, Any)"
     return find_wrong_check_errors(text, [SlotError(slot, 1, combine_texts(["the type Type{T}", make_not_yet_text()])),
-                                          make_blocked_slot("f(Type, Any) where {_}", slot), make_blocked_slot("g()", slot)]) == ""
+                                          make_blocked_slot("f(Vector{Type{#1}}, Any) where {_}", slot), make_blocked_slot("g()", slot)]) == ""
 end
 
 function test_checker_refuses_a_value_of_a_refused_type()
@@ -721,9 +729,9 @@ function find_block_of_call(methods::String, call::String)::String
 end
 
 function test_checker_blocks_a_call_by_the_method_with_a_type_that_is_not_in_the_language()
-    return find_block_of_call("function h(x::Type{Int}) where {P} while P > 0 end; return x end", "h(5)") == "h(Type{Int})" &&
-           find_block_of_call("function h(x::Type{Int}; size::Int = 1) where {P} return P end", "h(5; size = 2)") == "h(Type{Int})" &&
-           find_block_of_call("function Bag{T}(x::Type{Int}) where {T} return Bag{T}(3) end", "Bag{Int}(\"a\")") == "Bag{#1}(Type{Int})" &&
+    return find_block_of_call("function h(x::Vector{Type{Int}}) where {P} while P > 0 end; return x end", "h(5)") == "h(Vector{Type{Int}})" &&
+           find_block_of_call("function h(x::Vector{Type{Int}}; size::Int = 1) where {P} return P end", "h(5; size = 2)") == "h(Vector{Type{Int}})" &&
+           find_block_of_call("function Bag{T}(x::Vector{Type{Int}}) where {T} return Bag{T}(3) end", "Bag{Int}(\"a\")") == "Bag{#1}(Vector{Type{Int}})" &&
            find_block_of_call("", "Kind(5, 6)") == "Kind" && find_block_of_call("", "Kind{String}(5, 6)") == "Kind"
 end
 

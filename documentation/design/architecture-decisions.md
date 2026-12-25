@@ -5161,3 +5161,20 @@ of `giulia merge … --only` names what a merged definition uses and the target 
 - **The functions that find fields take a value of the type `Type`,** because each such value is a `DataType` in the language.
 - **Rejected:** a place of the type `Type` that holds the address of the description without a box. Each function of the run process that reads an open value would need a second form for this one type.
 - **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl), which compares each place and each use with stock Julia, and the comparison `prints`, whose random structs and arrays have places of this type.
+
+## 227. A type in the text of a call has the type `Type{Label}`, and only a function with such a method selects by a type in the run
+
+**Built** on 2026-12-25 in part 4 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-steps-of-part-4) ([Selection.gl](../../compiler/Selection.gl),
+[SelectionCode.gl](../../compiler/SelectionCode.gl), [TypeMatch.h](../../runtime/TypeMatch.h)). The points are proposals of the assistant. [language.md](../package/compiler/language.md#a-type-that-selects-a-method) has the rules
+for a program.
+
+- **Two types for one value.** `Label` in the call `f(Label)` has the type `Type{Label}` for the selection, and the type `DataType` in each place that holds it. So `Type{Label}` needs no layout and no description, and a method
+  `f(kind::DataType)` keeps its one code for all types.
+- **A value of the type `DataType` leaves the selection to the run only when it must.** `DataType` is above `Type{Label}`, so the compiler can not select for `f(kind)` when `f` has a method with a `Type{…}`. The answer of
+  `ASK_SELECTION` for `f(DataType)` says so with one more line. So the first such method of `f` checks its callers again and runs their tests again, and each later one does not.
+- **The key of a value that is a type is the address of its description.** The code reads it from the value without a call and without a branch. Only the block of a function with a `Type{…}` asks for this key. Without this rule,
+  each function that takes a `DataType` would make a row for each type.
+- **Rejected:** a type `Type{Label}` with a number and a description, as `Box{Int}` has. The run would make one for each type that reaches such a call, and a run whose program can change makes no type.
+- **Rejected:** `Type{Label}` as the type of a variable, a field or an element. The editor has none, and each place would need the change from `Type{Label}` to `DataType`.
+- **Shown by:** [TypeSelectionTest.jl](../../test/TypeSelectionTest.jl), which compares calls with a type in the text, with a `DataType` and with a value of the type `Any` with stock Julia, and random methods with `Type{…}` in the
+  comparison `type-parameters`.

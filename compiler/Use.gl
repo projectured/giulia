@@ -274,6 +274,11 @@ function is_language_name(name::Int)
     return name >= FIRST_SIGN && name <= LAST_SIGN || name >= FIRST_TYPE && name <= LAST_FUNCTION
 end
 
+# Whether the methods of a function are all of the program, so an argument of them can have a type such as `Type{Label}`. The call of a struct is one.
+function has_program_methods(name::Int)
+    return !is_language_name(name) || name == NAME_DECLARE
+end
+
 # The name of a use. In a type such as `Vector{State}`, it is that of the thing.
 function get_used_name(names::TextTable, use::Use)
     if use.role == USE_TYPE

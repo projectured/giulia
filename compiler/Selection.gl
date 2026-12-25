@@ -7,6 +7,9 @@
 # method fits. Two or more lines are methods that fit, where none accepts fewer types than the others. When the language has instructions for the
 # types, its method is one of them, as in `push!(colors, color)`.
 #
+# A value of the type `DataType` is a type, and a method with a `Type{Label}` can take it, although `DataType` is not below `Type{Label}`. The answer for `f(DataType)` then has one more line at
+# its end: the slot `select f(DataType)`, which selects the method in the run.
+#
 # For the slot of a call with values of open types, such as `select f(T)`, it is the slot of the first list of types without a winner, or "". So a new method of `f` runs the
 # check of a caller again only when it changes this answer or the result type of the call.
 function compute_selection(program::Program, slot::Int)
@@ -32,13 +35,46 @@ function compute_selection(program::Program, slot::Int)
     if length(texts) == 0
         constructor = find_changing_constructor(program, slot, types)
         if constructor != 0
-            return get_text(names, constructor)
+            push!(texts, get_text(names, constructor))
+            is_in_place = false
         end
     end
     if is_in_place
         push!(texts, get_text(names, make_selection_slot(names, LANGUAGE_SLOT_START, slot)))
     end
+    if has_number(types, NAME_DATA_TYPE) && selects_by_types(program, find_possible_methods(program, slot))
+        push!(texts, get_text(names, make_selection_slot(names, SELECT_SLOT_START, slot)))
+    end
     return join_texts(texts, "\n")
+end
+
+# The methods that the selection gives for the slot of a call, without the line that says that only the run knows the method. A print selects a slot that starts with `select` as its method.
+function ask_selected_methods(program::Program, slot::Int)
+    lines = read_lines(program, ask(program, ASK_SELECTION, slot))
+    if length(lines) > 0 && !has_keyword_part(program.names, slot) && is_selected_by_type(program, slot)
+        pop!(lines)
+    end
+    return lines
+end
+
+# Whether only the run knows the method of a call with values of the type `DataType` and without values of open types.
+function is_selected_by_type(program::Program, slot::Int)
+    call = get_positional_slot(program.names, slot)
+    if !has_number(get_slot_types(program.names, call), NAME_DATA_TYPE) || is_shown_name(find_function_name(program, call))
+        return false
+    end
+    lines = read_lines(program, ask(program, ASK_SELECTION, call))
+    return length(lines) > 0 && has_slot_start(program.names, lines[length(lines)], SELECT_SLOT_START)
+end
+
+# Whether one of some methods has a type such as `Type{Label}`, so the types that are the values of a call select its method.
+function selects_by_types(program::Program, methods::Vector{Int})
+    for method in methods
+        if has_type_of_type(program.names, ask_signature(program, get_positional_slot(program.names, method)).types)
+            return true
+        end
+    end
+    return false
 end
 
 # The methods that fit a slot of a call, where none accepts fewer types than another one. A method with a type that the checker refuses, such as
@@ -107,10 +143,14 @@ function find_refused_method(program::Program, call::Int, fitting::Vector{Int})
     return 0
 end
 
-# Whether the checker refuses a type in the slot of a method.
+# Whether the checker refuses a type in the slot of a method. The types of a default constructor are those of the fields.
 function has_unchecked_type(program::Program, method::Int)
+    name = find_function_name(program, method)
+    if has_slot_start(program.names, method, NEW_SLOT_START)
+        name = NAME_NEW
+    end
     for type in get_method_types(program, method)
-        if describe_unchecked_type(program.names, type) != ""
+        if describe_unchecked_argument(program.names, name, type) != ""
             return true
         end
     end
@@ -651,7 +691,8 @@ function has_open_type(program::Program, types::Vector{Int})
 end
 
 # Whether a value can have a type that is below both types. A type has one chain of supertypes, so two types meet only when one is below the other. Two tuple
-# types meet when their parts do, and two types with braces when they share a value, as `Box` and `AbstractBox{Int}` share each `Box{Int}`.
+# types meet when their parts do, and two types with braces when they share a value, as `Box` and `AbstractBox{Int}` share each `Box{Int}`. `DataType` shares the types below `Item` with
+# `Type{<:Item}`.
 function can_meet(program::Program, type::Int, other::Int)::Bool
     names = program.names
     if is_subtype(program, type, other) || is_subtype(program, other, type)
@@ -848,7 +889,7 @@ function find_slot_without_winner(program::Program, call::Int)
                             return 0
                         end
                         push!(asked, slot)
-                        if length(read_lines(program, ask(program, ASK_SELECTION, slot))) > 1
+                        if length(ask_selected_methods(program, slot)) > 1
                             return slot
                         end
                     end

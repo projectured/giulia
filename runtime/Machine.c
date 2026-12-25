@@ -471,9 +471,16 @@ static RARE void start_method_text(const char *start) {
 
 static RARE void add_name_mark(int64_t slot, enum NameForm form) { add_method_text(&method_text, "\1%d%" PRId64 "\2", form, slot); }
 
+// The bit in the type of a value of a call, when this value is a type and a method can have a type such as `Type{Label}`. The other bits are those of its address in the code of
+// the call, and the numbers of `DataType` and of the type itself in the comparisons, as `read_type_values` gives them.
+static const int64_t TYPE_VALUE_MARK = (int64_t)1 << 62;
+static bool is_type_value(int64_t type) { return type > 0 && type & TYPE_VALUE_MARK; }
+
 static RARE void add_argument_type(int64_t type) {
     add_method_text(&method_text, method_text.bytes[method_text.size - 1] == '(' ? "::" : ", ::");
-    add_name_mark(type, NAME_WHOLE);
+    if (is_type_value(type)) add_method_text(&method_text, "Type{");
+    add_name_mark((uint32_t)type, NAME_WHOLE);
+    if (is_type_value(type)) add_method_text(&method_text, "}");
 }
 
 // The same for the type of a value. The mark of a tuple has the types of its parts.
@@ -2043,6 +2050,10 @@ static const int64_t HIDDEN_WINNER_MARK = (int64_t)1 << 36;
 // The bit for the call of a type in braces, such as `Held{Int}(value)`. The last type of the call is then `Vector{Held{Int}}`, which stands for this type and for no value.
 static const int64_t MADE_MARK = (int64_t)1 << 35;
 
+// The bit there when a method has a type such as `Type{Label}`. The number of `DataType` stands before the methods then, and the key of a value that is a type is the address of
+// this value, a description, with `TYPE_VALUE_MARK`.
+static const int64_t TYPES_MARK = (int64_t)1 << 37;
+
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
     int64_t entry;                      // the slot of the entry, or 0 when no method fits; for the use of a field what `find_field_entry` gives
@@ -2434,7 +2445,7 @@ static void append_record_row(char **table, int64_t select_slot, const int64_t *
 // The names of a selection with a type that the run made have no place in the record, whose test then runs at each request.
 static void add_to_record(char **table, int64_t select_slot, const int64_t *types, int64_t count) {
     for (int64_t index = 0; index < count; index++)
-        if (types[index] > SLOT_LIMIT) return;
+        if ((uint32_t)types[index] > SLOT_LIMIT) return;
     append_record_row(table, select_slot, types, count);
 }
 
@@ -2467,7 +2478,7 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
     bool fits[method_count > 0 ? method_count : 1];
     int64_t entries[method_count > 0 ? method_count : 1];
     const int64_t *words[method_count > 0 ? method_count : 1];
-    const int64_t *word = methods + 3;
+    const int64_t *word = methods + 3 + ((methods[0] & TYPES_MARK) != 0);
     for (int64_t method = 0; method < method_count; method++) {
         entries[method] = *word++;
         words[method] = word;
@@ -2704,23 +2715,35 @@ static const int64_t *keep_selected_types(char **table, const int64_t *method, c
 // The entry of a row for types that two methods fit and where none wins.
 enum { NO_WINNER = -1 };
 
+// The types of a call for the comparisons and for the texts. A value that is a type has the numbers of `DataType` and of itself there, and not its address.
+static void read_type_values(const int64_t *methods, const int64_t *types, int64_t count, int64_t *found) {
+    for (int64_t index = 0; index < count; index++) {
+        found[index] = types[index];
+        if (!is_type_value(types[index])) continue;
+        const TypeDescription *value = (const TypeDescription *)(types[index] & ~TYPE_VALUE_MARK);
+        found[index] = TYPE_VALUE_MARK | methods[3] << 32 | find_julia_part(value)->type;
+    }
+}
+
 // The row of a call, whose entry is that of the method that wins for the types, 0 when no method fits, or `NO_WINNER`. A new row goes into the table and into the record of
 // a test, also without a winner: a `catch` can take the exception, and the result of the test then depends on the methods. `select` is the slot of `select f(T)` or of
 // `has f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a method is its place in the block, and nobody asks for its types.
 static const Selection *select_row(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count, bool keeps_types) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t *key = make_key_room(count);
-    for (int64_t index = 0; index < count; index++) key[index] = (int64_t)table[types[index]];
+    for (int64_t index = 0; index < count; index++) key[index] = is_type_value(types[index]) ? types[index] : (int64_t)table[types[index]];
     const Selection *known = selection_room ? find_selection_row(table, methods, key, count) : NULL;
     if (known && !known->methods) known = NULL;
     if (known && known->entry != NO_WINNER) return known;
     int64_t entry = 0;
     const int64_t *winner = NULL, *selected = NULL;
+    int64_t found[count + 1];
+    read_type_values(methods, types, count, found);
     selection_reads.count = 0;
-    if (find_winner(table, methods_slot, types, count, &entry, &winner) == -2) entry = NO_WINNER;       // each such call needs the text of its reason
+    if (find_winner(table, methods_slot, found, count, &entry, &winner) == -2) entry = NO_WINNER;       // each such call needs the text of its reason
     if (known) return known;
-    if (selection_record) add_to_record(table, select_slot, types, count);
-    if (keeps_types && winner && methods[0] & FORMS_MARK && winner[0] > 0) selected = keep_selected_types(table, winner, types, count);
+    if (selection_record) add_to_record(table, select_slot, found, count);
+    if (keeps_types && winner && methods[0] & FORMS_MARK && winner[0] > 0) selected = keep_selected_types(table, winner, found, count);
     return add_selection_row(methods, count, entry, selected, &selection_reads);
 }
 
@@ -2732,9 +2755,11 @@ static char *select_method(char **table, int64_t select_slot, int64_t methods_sl
         get_machine(table)->selected_types = row->selected;
         return table[row->entry];
     }
-    int64_t marks = ((const int64_t *)table[methods_slot])[0];
+    const int64_t *methods = (const int64_t *)table[methods_slot];
+    int64_t marks = methods[0], found[count + 1];
     if (row->entry == 0 && marks & LANGUAGE_MARK) return NULL;
-    if (row->entry == 0) write_selection_reason(table, methods_slot, types, count, -1, -1);
+    read_type_values(methods, types, count, found);
+    if (row->entry == 0) write_selection_reason(table, methods_slot, found, count, -1, -1);
     return take_refused_selection(table, methods_slot, marks & MADE_MARK ? count - 1 : count);
 }
 

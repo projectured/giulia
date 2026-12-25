@@ -705,7 +705,8 @@ function fit_type!(match::TypeMatch, type::Int, other::Int)::Bool
     names = program.names
     index = find_parameter(match, other)
     if index != 0
-        add_lower_type!(match, index, open_filled_type(names, type))
+        # The `T` of `f(x::T)` is `DataType` for the call `f(Label)`.
+        add_lower_type!(match, index, open_filled_type(names, get_stored_type(names, type)))
         match.value_counts[index] = match.value_counts[index] + 1
         return true
     elseif !names_parameter(match, other)
@@ -1058,6 +1059,9 @@ function close_value_type(program::Program, type::Int, place::Int)::Int
     names = program.names
     if type == NAME_TUPLE || is_repeated_part(names, type)
         return type                          # its parts can have more than one type in one value
+    elseif type == NAME_TYPE_TYPE
+        # A value of the type `Type` is one type, so it fits the `Type{T}` of a method.
+        return make_braces_type(names, type, [make_unknown_type(names, combine_texts(["+", make_number_text(place), ".1"]), NAME_ANY)])
     elseif grows_with_parts(names, type)
         parts = Int[]
         for part in get_type_arguments(names, type)

@@ -176,12 +176,12 @@ end
 
 const NOT_A_VALUE_YET = " is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
 
-# In Julia, `Type` is no `DataType`, so the language has no value for it, as for `Vector`. `Type{Int}` selects a method by the type, which is a later step.
+# In Julia, `Type` is no `DataType`, so the language has no value for it, as for `Vector`. `Type{Int}` selects a method by the type, and it is the type of no field and of no element.
 const WRONG_TYPE_USES = [
     "function f()\n    return hide(Type)\nend" => "the type Type as a value$NOT_A_VALUE_YET",
     "function f()\n    return Slip(Type)\nend" => "the type Type as a value$NOT_A_VALUE_YET",
     "function f()\n    return fieldtype(Slip, :kind)\nend" => "the field kind of Slip has the type Type, and the type Type as a value$NOT_A_VALUE_YET",
-    "function f(kind::Type{Int})\n    return 1\nend" => "the type Type{Int}$NOT_A_VALUE_YET",
+    "function f()::Type{Int}\n    return Int\nend" => "the type Type{Int}$NOT_A_VALUE_YET",
     "struct Other\n    kinds::Vector{Type{Int}}\nend" => "the type Type{Int}$NOT_A_VALUE_YET",
     "function f()\n    return Slip(3)\nend" => "field kind needs Type, the value gives Int",
     "struct Other <: Type\nend" => "Type is no abstract type, so it can not be a supertype",

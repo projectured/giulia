@@ -385,13 +385,22 @@ function read_selections(program::Program, slots::NumberMap, words::Vector{Int},
         else
             types = Int[]
             for offset in 1:words[place + 1]
-                push!(types, find_value(slots, words[place + 1 + offset]))
+                push!(types, read_type_slot(program.names, slots, words[place + 1 + offset]))
             end
             push!(selections, make_selected_name(program.names, slot, types))
         end
         place = place + 2 + words[place + 1]
     end
     return selections
+end
+
+# The slot of the type of a value in a row. A value that is a type has its own number there with a mark, and its type is `Type{Label}`.
+function read_type_slot(names::TextTable, slots::NumberMap, number::Int)
+    if number & TYPE_VALUE_MARK == 0
+        return find_value(slots, number)
+    end
+    type = get_slot_type(names, find_value(slots, number & 4294967295))
+    return get_type_slot(names, make_braces_type(names, NAME_TYPE_TYPE, [type]))
 end
 
 # Read the questions of a test about files of the machine, each one with its key, from two texts with a zero byte after each one.

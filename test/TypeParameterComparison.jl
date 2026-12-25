@@ -92,6 +92,17 @@ function read_julia_type(program_module, text)
     end
 end
 
+"Whether Julia reads the definition of a method, or refuses it. For some definitions it ends with a `StackOverflowError`, which says nothing about them."
+function has_julia_answer(program_module, text)
+    try
+        read_julia_type(program_module, text)
+    catch exception
+        exception isa StackOverflowError || rethrow()
+        return false
+    end
+    return true
+end
+
 "The pairs of random types whose subtype rule differs from stock Julia, or whose shared values the compiler does not know."
 function compare_random_types(random, count)
     program = ask_about(TYPE_DEFINITIONS)
@@ -152,6 +163,7 @@ function make_fitting_value(text)
     name == "Union" && return make_fitting_value(last(parts))
     # A part that repeats gives two parts.
     startswith(last(parts), "Vararg{") && (parts = [parts[1:(end - 1)]; fill(last(parts)[8:(end - 1)], 2)])
+    name == "Type" && return text[6:(end - 1)]
     name == "Tuple" && return string("(", (string(make_fitting_value(part), ", ") for part in parts)..., ")")
     name == "Vector" && return string(parts[1], "[]")
     name == "Holder" && return make_fitting_value("Box{$(parts[1])}")
@@ -228,10 +240,16 @@ const OPEN_ARGUMENT_TYPES = ["T", "T", "T", "Vector{T}", "Vector{T}", "Vector{<:
                              "Vector{@NamedTuple{a::T}}", "@NamedTuple{a::Vector{T}}", "Tuple{Vararg{T}}", "Tuple{Int,Vararg{T}}", "Vector{Tuple{Int,Vararg{T}}}",
                              "Box{Tuple{T,Vararg{T}}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T}}", "Box{<:Tuple{T,Vector{<:T}}}",
                              "Vector{<:Vector{<:Tuple{T,T}}}", "Box{<:Union{Nothing,Tuple{T,T}}}", "Vector{<:Tuple{Vararg{T}}}", "Tuple{T,Vector{<:Tuple{T,T}}}"]
+"Types of an argument that takes a type as its value. The first ones have no type parameter."
+const TYPE_ARGUMENT_TYPES = ["Type", "DataType", "Type{Int}", "Type{Int}", "Type{Label}", "Type{Item}", "Type{Any}", "Type{Vector{Int}}", "Type{Box{Int}}", "Type{<:Item}", "Type{<:Item}",
+                             "Type{<:Integer}", "Type{<:Vector}", "Type{<:Holder}", "Type{<:Union{Item,String}}", "Union{Int,Type{Int}}", "Union{Nothing,Type{<:Item}}",
+                             "Union{Type{Label},Type{Int}}"]
+const OPEN_TYPE_ARGUMENT_TYPES = ["Type{T}", "Type{T}", "Type{T}", "Type{T}", "Type{<:T}", "Type{Vector{T}}", "Type{Box{T}}", "Type{Slot{T,T}}", "Type{<:Holder{T}}", "Type{<:Vector{T}}",
+                                  "Type{<:Vector{<:T}}", "Union{Nothing,Type{T}}", "Union{T,Type{T}}", "Type{<:Box{T}}"]
 const TWO_NAME_TYPES = ["Slot{T,S}", "Slot{S,T}", "NamedHolder{T,S}", "Tuple{T,S}", "Vector{Slot{T,S}}", "Union{T,Vector{S}}", "@NamedTuple{a::T,b::S}", "@NamedTuple{b::S,a::T}"]
 
-"The text of the head of a random method, such as `f(::T, ::Vector{S}) where {T<:Item,S}`."
-function make_random_method(random, name, count)
+"The text of the head of a random method, such as `f(::T, ::Vector{S}) where {T<:Item,S}`. With `takes_types`, many arguments take a type as their value, such as `::Type{T}`."
+function make_random_method(random, name, count; takes_types = false)
     choice = rand(random, 1:6)
     if choice == 1
         parameters = String[]
@@ -244,7 +262,15 @@ function make_random_method(random, name, count)
         types = [(open = rand(random, OPEN_ARGUMENT_TYPES); part = rand(random, 1:4);
                   part == 1 ? rand(random, TWO_NAME_TYPES) : part == 2 ? replace(open, "T}" => "S}", r"^T$" => "S") : open) for _ in 1:count]
     end
-    parameters = filter(parameter -> any(type -> occursin(parameter[1:1] * (length(parameter) == 1 ? "" : ""), replace(type, "Tuple" => "", "String" => "", "Slot" => "")), types), parameters)
+    if takes_types
+        for index in 1:count
+            rand(random, 1:3) == 1 && continue
+            is_open = !isempty(parameters) && rand(random, 1:4) > 1
+            type = rand(random, is_open ? OPEN_TYPE_ARGUMENT_TYPES : TYPE_ARGUMENT_TYPES)
+            types[index] = is_open && length(parameters) == 2 && rand(random, Bool) ? replace(type, "T}" => "S}", "{T," => "{S,") : type
+        end
+    end
+    parameters = filter(parameter -> any(type -> occursin(Regex("\\b$(parameter[1])\\b"), type), types), parameters)
     any(startswith("S<:T"), parameters) && !any(startswith("T"), parameters) && pushfirst!(parameters, "T")
     any(parameter -> occursin("T}", parameter), parameters) && !any(startswith("T"), parameters) && pushfirst!(parameters, "T")
     head = string(name, "(", join(("::" * type for type in types), ", "), ")")
@@ -264,6 +290,12 @@ function make_random_value_type(random, depth)
     return rand(random, ["ItemBox{Label}", "ItemBox{Item}", "Cell"])
 end
 
+"The text of the type of a random value of a call, which can also be a type: `Type{Label}` for the value `Label`."
+function make_random_call_type(random, depth, takes_types)
+    type = make_random_value_type(random, depth)
+    return takes_types && rand(random, 1:3) == 1 ? "Type{$type}" : type
+end
+
 "The text of the type of a value that can fit an argument with the type `text`. `names` are types for `T` and `S`."
 function make_fitting_type(random, text, names)
     # Two parts of one tuple have two types at some times.
@@ -272,6 +304,11 @@ function make_fitting_type(random, text, names)
     if startswith(text, "Union{")
         text = String(rand(random, split_parts(text[7:(end - 1)])))
     end
+    text == "Type" && return "Type{Label}"
+    text == "DataType" && return "Type{Image}"
+    # A type in the braces is the value itself, and a limit there takes the types below it.
+    startswith(text, "Type{<:") && return string("Type{", make_fitting_type(random, text[8:(end - 1)], names), "}")
+    startswith(text, "Type{") && return text
     # A value of the type `Vector{<:Tuple{Vararg{Int}}}` can be a `Vector{Tuple{Int,Int}}`, and each tuple has a count of parts.
     startswith(text, "Vector{<:Tuple{") && rand(random, Bool) && return string("Vector{", repeat_last_part(random, text[10:(end - 1)]), "}")
     text = replace(text, "<:" => "")
@@ -328,13 +365,37 @@ function find_julia_method(program_module, name, types)
         return any(match -> signature <: match.method.sig, found) ? -1 : 0, Any[]
     end
     parameters = ccall(:jl_type_intersection_with_env, Any, (Any, Any), signature, match.sig)[2]
-    return Int(match.line), Any[type isa Type && type !== Union{} ? type : nothing for type in parameters]
+    return Int(match.line), map(get_parameter_type, collect(Any, parameters))
 end
 
-"The random calls for which the compiler selects another method than stock Julia, or finds other types for its type parameters."
-function compare_random_selections(random, count)
+"""
+The type that a method sees for a type parameter, `nothing` without one, or `missing` when the lookup of Julia does not know the type that the call finds. Julia gives the type, or for
+the `T` of `f(::Type{T})` a pair with a variable that has this type as its two limits.
+"""
+function get_parameter_type(type)
+    if type isa Core.SimpleVector
+        type[1].lb == type[1].ub || return missing
+        type = type[1].lb
+    end
+    return type isa Type && type !== Union{} ? get_stored_type(type) : nothing
+end
+
+"Whether the compiler finds the types of Julia for the type parameters."
+has_same_types(found_types, julia_types) = length(found_types) == length(julia_types) && all(((found, type),) -> type === missing || found == type, zip(found_types, julia_types))
+
+"The type that a method sees for the `T` of `f(x::T)`: `DataType` for the call `f(Label)`, whose value has the type `Type{Label}` for the selection."
+get_stored_type(type) = type
+get_stored_type(::Type{Type{T}}) where {T} = typeof(T)
+
+"""
+The random calls for which the compiler selects another method than stock Julia, or finds other types for its type parameters. With `takes_types`, many values are types, such as
+`Label` for `::Type{<:Item}`.
+"""
+function compare_random_selections(random, count; takes_types = false)
     program_module = define_in_julia(TYPE_DEFINITIONS)
-    heads = [[make_random_method(random, "f$index", argument_count) for _ in 1:rand(random, 1:3)] for index in 1:count for argument_count in rand(random, 1:3)]
+    heads = [[make_random_method(random, "f$index", argument_count; takes_types) for _ in 1:rand(random, 1:3)] for index in 1:count for argument_count in rand(random, 1:3)]
+    # Julia does not have `Type{Int}` below `DataType`, although `f(::DataType)` takes the call `f(Int)`. So its lookup by types is no test of such a method.
+    heads = [replace.(functions, "::DataType" => "::Type") for functions in heads]
     program = ask_about(TYPE_DEFINITIONS)
     differences = String[]
     counts = Dict("a method" => 0, "types" => 0, "no method" => 0, "no winner" => 0, "a winner only in Julia" => 0)
@@ -356,7 +417,7 @@ function compare_random_selections(random, count)
         Compiler.update_program!(program)
         argument_count = count_arguments(functions[1])
         for _ in 1:12
-            texts = [make_random_value_type(random, 3) for _ in 1:argument_count]
+            texts = [make_random_call_type(random, 3, takes_types) for _ in 1:argument_count]
             rand(random, Bool) && argument_count > 1 && (texts[end] = texts[1])
             if rand(random, 1:4) > 1
                 names = Dict("T" => make_random_value_type(random, 2), "S" => make_random_value_type(random, 2))
@@ -384,14 +445,14 @@ function compare_random_selections(random, count)
             end
             found_types = Any[type == 0 ? nothing : read_julia_type(program_module, program.names.texts[type]) for type in Compiler.get_exact_types(program.names, exact_slot)]
             counts["types"] += length(found_types)
-            found_types == julia_types || push!(differences, "$call: the types are $julia_types, and not $found_types")
+            has_same_types(found_types, julia_types) || push!(differences, "$call: the types are $julia_types, and not $found_types")
         end
     end
     return differences, counts
 end
 
 "The families of random methods for a selection in the run: no method has the type of a tuple as the type of an argument, and stock Julia and the compiler have the same methods."
-function make_run_families(random, count)
+function make_run_families(random, count, takes_types)
     program_module = define_in_julia(TYPE_DEFINITIONS)
     program = ask_about(TYPE_DEFINITIONS)
     families = Dict{String,Vector{String}}()
@@ -399,7 +460,7 @@ function make_run_families(random, count)
         length(families) == count && return families
         name = "f$number"
         argument_count = rand(random, 1:3)
-        heads = [make_random_method(random, name, argument_count) for _ in 1:rand(random, 1:4)]
+        heads = [make_random_method(random, name, argument_count; takes_types) for _ in 1:rand(random, 1:4)]
         # Two texts of one method are no test of the selection. Some types of Julia have two slots.
         slots = String[]
         for head in heads
@@ -419,35 +480,47 @@ end
 
 """
 The random calls with values of the type `Any` for which the run process selects another method than stock Julia. A method gives its number. The run stops where no method
-accepts fewer types than the others and Julia can prefer one of them, and where only the parts of a tuple say which method fits.
+accepts fewer types than the others and Julia can prefer one of them, and where only the parts of a tuple say which method fits. With `takes_types`, many values are types, and some of
+them stand in the text of the call or have the type `DataType` there.
 """
-function compare_run_selections(random, count)
-    families = make_run_families(random, count)
-    text = string(TYPE_DEFINITIONS, "function hide(value::Any)::Any\n return value\nend\n")
-    exact_text, calls = text, String[]
+function compare_run_selections(random, count; takes_types = false)
+    families = make_run_families(random, count, takes_types)
+    text = string(TYPE_DEFINITIONS, "function hide(value::Any)::Any\n return value\nend\nfunction keep(type::DataType)::DataType\n return type\nend\n")
+    exact_text, calls, run_texts = text, String[], String[]
     for (name, heads) in sort!(collect(families))
         definitions = join(string("function ", name_arguments(head), "\n return \"", place, "\"\nend\n") for (place, head) in enumerate(heads))
         text *= definitions
         exact_text *= definitions
         for _ in 1:8
             names = Dict("T" => make_random_value_type(random, 2), "S" => make_random_value_type(random, 2))
-            types = [rand(random, 1:5) == 1 ? make_random_value_type(random, 3) : make_fitting_type(random, type, names) for type in list_argument_types(rand(random, heads))]
+            types = [rand(random, 1:5) == 1 ? make_random_call_type(random, 3, takes_types) : make_fitting_type(random, type, names) for type in list_argument_types(rand(random, heads))]
             length(types) > 1 && rand(random, 1:4) == 1 && (types[end] = types[1])
             values = make_fitting_value.(types)
             # `ItemBox{Any}` is no type. The language changes no part of a tuple for a field, as from `@NamedTuple{a::Int}` to `@NamedTuple{a::Any}`, and Julia does.
             any(value -> occursin("ItemBox{Any}", value) || occursin(r"\{Tuple\{.*@NamedTuple", value), values) && continue
             push!(calls, "$name($(join(values, ", ")))")
-            text *= "function run_$(length(calls))(text::String)\n try\n  return $name($(join(("hide($value)" for value in values), ", ")))\n catch exception\n" *
-                    "  if exception isa MethodError\n   return \"no method\"\n  end\n  return \"another\"\n end\nend\n"
+            # A call with only exact values is another one, which the compiler selects.
+            forms = [startswith(type, "Type{") ? rand(random, ["hide(", "keep(", "("]) : "hide(" for type in types]
+            "hide(" in forms || (forms[rand(random, eachindex(forms))] = "hide(")
+            push!(run_texts, "function run_$(length(calls))(text::String)\n try\n  return $name($(join(("$form$value)" for (form, value) in zip(forms, values)), ", ")))\n catch exception\n" *
+                             "  if exception isa MethodError\n   return \"no method\"\n  end\n  return \"another\"\n end\nend\n")
             exact_text *= "function exact_$(length(calls))()\n return $(last(calls))\nend\n"
         end
     end
-    errors = find_errors(ask_about(text))
-    isempty(errors) || error(string(first(errors, 5)))
     refused = Dict(slot => message for (slot, _, message) in find_errors(ask_about(exact_text)))
     differences = String[]
-    counts = Dict("a call" => length(calls), "no winner" => 0, "a tuple" => 0)
-    for ((name, _), (_, expected, _), result) in find_differences(text, ["run_$index" => "" for index in eachindex(calls)])
+    # With a type in the text, the compiler knows for some calls that no method takes them.
+    refused_calls = Dict(slot => message for (slot, _, message) in find_errors(ask_about(string(text, run_texts...))))
+    all(contains("there is no "), values(refused_calls)) || error(string(first(refused_calls, 5)))
+    known = [index for index in eachindex(calls) if haskey(refused_calls, "run_$index(String)")]
+    counts = Dict("a call" => length(calls), "no winner" => 0, "a tuple" => 0, "no method in the text" => length(known))
+    program_module = define_in_julia(string(text, run_texts[known]...))
+    for index in known
+        expected = Core.eval(program_module, :($(Symbol("run_$index"))("")))
+        expected == "no method" || push!(differences, "$(calls[index]): Julia gives $expected, and the compiler $(refused_calls["run_$index(String)"])")
+    end
+    runs = [index for index in eachindex(calls) if !(index in known)]
+    for ((name, _), (_, expected, _), result) in find_differences(string(text, run_texts[runs]...), ["run_$index" => "" for index in runs])
         index = parse(Int, chopprefix(name, "run_"))
         if endswith(result.text, "Julia can prefer one of them, and the language does not know which one") && contains(get(refused, "exact_$index()", ""), "none of them accepts fewer types")
             counts["no winner"] += 1
@@ -703,7 +776,7 @@ function compare_random_constructors(random, count)
     program_module = define_in_julia(TYPE_DEFINITIONS)
     program = ask_about(TYPE_DEFINITIONS)
     differences = String[]
-    counts = Dict("a method" => 0, "the default constructor" => 0, "no method" => 0, "no winner" => 0, "a winner only in Julia" => 0)
+    counts = Dict("a method" => 0, "the default constructor" => 0, "no method" => 0, "no winner" => 0, "a winner only in Julia" => 0, "no answer of Julia" => 0)
     for index in 1:count
         name = "Made$index"
         struct_head, fields = rand(random, STRUCT_HEADS)
@@ -715,8 +788,9 @@ function compare_random_constructors(random, count)
         get_method_count() = length(Base._methods_by_ftype(Tuple{Type{<:type},Vararg}, -1, Base.get_world_counter()))
         method_count = get_method_count()
         slots = String[]
-        for (line, head) in enumerate(functions)
-            read_julia_type(program_module, string('\n'^(line - 1), head, " = ", line))
+        if !all(((line, head),) -> has_julia_answer(program_module, string('\n'^(line - 1), head, " = ", line)), collect(enumerate(functions)))
+            counts["no answer of Julia"] += 1
+            continue
         end
         get_method_count() == method_count + length(functions) || continue
         texts = [string("function ", name_arguments(head), "\nend\n") for head in functions]
@@ -761,7 +835,7 @@ function compare_random_constructors(random, count)
             found_types = Any[type == 0 ? nothing : read_julia_type(program_module, program.names.texts[type]) for type in Compiler.get_exact_types(program.names, exact_slot)]
             if found_place != place
                 push!(differences, "$call: Julia selects $place, and the compiler $found_place")
-            elseif found_types != julia_types
+            elseif !has_same_types(found_types, julia_types)
                 push!(differences, "$call: the types are $julia_types, and not $found_types")
             end
         end
@@ -915,14 +989,16 @@ function compare_type_parameters(random, count)
     made_differences, made = compare_random_constructors(random, count)
     test_differences = compare_random_tests(random, count, count)
     run_differences, run_selections = compare_run_selections(random, count ÷ 5)
+    value_differences, _ = compare_random_selections(random, count; takes_types = true)
+    run_value_differences, run_values = compare_run_selections(random, count ÷ 5; takes_types = true)
     run_type_differences, run_types = compare_made_types(random, count ÷ 3)
     empty_differences, empty_count = compare_empty_values(random, count ÷ 15)
     sure_differences, sure_count, _ = compare_sure_losses(random, count)
-    differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; run_type_differences; empty_differences;
-                          sure_differences])
+    differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; value_differences; run_value_differences;
+                          run_type_differences; empty_differences; sure_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
-            made_by_default = made["the default constructor"], selected_in_run = run_selections["a call"],
-            made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count)
+            made_by_default = made["the default constructor"], without_julia = made["no answer of Julia"], selected_in_run = run_selections["a call"],
+            types_selected_in_run = run_values["a call"], made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count)
 end
