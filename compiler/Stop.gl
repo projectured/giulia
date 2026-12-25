@@ -9,7 +9,7 @@ const STOP_TYPE = 2                          # a value has a wrong type: a `Type
 const STOP_NOT_YET = 3                       # Julia does something here that the language does not have yet. No `catch` takes this stop.
 const STOP_CALL = 4                          # the last child is a call that never comes back, so nothing is left to do after it. `name` is that of an index whose
                                              # object is the first child, when an `end` in another child asks for it (`write_indexed!`).
-const STOP_FIELD = 5                         # the value of the only child has no field with the name `type`: a `FieldError`
+const STOP_FIELD = 5                         # the value of the first child has no field with the name `type`: a `FieldError`
 const STOP_SWAPPED_METHOD = 6                # as `STOP_METHOD`, but the call has the second value first: Julia calls `isless(b, a)` for `a > b`, and `setindex!(a, b, 1)` for `a[1] = b`
 const STOP_CONVERSION = 7                    # Julia can not change the value of the first child into `type`, the type of its place: a `MethodError` of `convert`. The
                                              # number after it means the value of the second child, and so on.
@@ -474,9 +474,10 @@ function make_error_stop(checker::FunctionChecker, stopped::Node, message::Strin
             return stop                      # the part has an error of its own, or it is a call without a value
         end
     end
-    if node.kind == NODE_FIELD && node.name != 0 && lacks_field(program, parts[1].type, node.name)
+    field = find_named_field(node)
+    if field != 0 && lacks_field(program, parts[1].type, field)
         stop.target = STOP_FIELD
-        stop.type = node.name
+        stop.type = field
         stop.children = parts
         return stop
     end
@@ -506,6 +507,16 @@ function make_error_stop(checker::FunctionChecker, stopped::Node, message::Strin
         return make_call_stop(node, join_nodes(called, [stop]))
     end
     return stop
+end
+
+# The field that a read or a `setproperty!` names in the text, or 0.
+function find_named_field(node::Node)
+    if node.kind == NODE_FIELD
+        return node.name
+    elseif node.kind == NODE_CALL && node.name == NAME_SETPROPERTY && node.children[2].kind == NODE_FIELD_NAME
+        return node.children[2].name
+    end
+    return 0
 end
 
 # Let a stop throw the `TypeError` of a value at a place that needs another type.
@@ -541,6 +552,11 @@ function find_method_stop(checker::FunctionChecker, node::Node)::Int
                 return STOP_CONVERSION + 1
             end
             return STOP_CONVERSION
+        end
+        return 0
+    elseif node.kind == NODE_CALL && node.name == NAME_SETPROPERTY && node.children[2].kind == NODE_FIELD_NAME
+        if node.children[2].type > 0 && has_no_conversion(program, node.children[3].type, node.children[2].type)
+            return STOP_CONVERSION + 1
         end
         return 0
     elseif node.kind == NODE_TYPED_ARRAY && node.type != 0
@@ -628,6 +644,8 @@ function find_refused_type(checker::FunctionChecker, node::Node, target::Int)
         type = node.children[target - STOP_CONVERSION + 1].type
     elseif node.kind == NODE_CALL && node.name == NAME_PUSH
         type = get_element_type(names, node.children[1].type)
+    elseif node.kind == NODE_CALL && node.name == NAME_SETPROPERTY
+        type = node.children[2].type
     elseif node.kind == NODE_CALL
         type = get_layout!(checker, node.name).field_types[target - STOP_CONVERSION + 1]
     end
@@ -1030,7 +1048,7 @@ function write_stop!(writer::LlvmWriter, node::Node)
     if node.target == STOP_FIELD
         field = make_node(NODE_FIELD, node.type, Node[])
         field.number = node.number
-        write_field_search!(writer, HELPER_FIND_FIELD, field, write_converted!(writer, value, type, NAME_ANY))
+        write_field_search!(writer, HELPER_FIND_FIELD, field, write_converted!(writer, values[1], node.children[1].type, NAME_ANY))
         add_line!(writer, ["unreachable"])
         return
     end

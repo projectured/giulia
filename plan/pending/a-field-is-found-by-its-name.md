@@ -870,7 +870,7 @@ when the type parameters are not on `main` yet.
 
 ## 19. The design of step 4
 
-Written on 2026-12-25 by the assistant, before the code. The owner approved the design on this day, with the four points of [the decisions of the owner](#the-decisions-of-the-owner-1), and gave the word to start part 1.
+Written on 2026-12-25 by the assistant, before the code. The owner approved the design on this day, with the four points of [the decisions of the owner](#the-decisions-of-the-owner-about-step-4), and gave the word to start part 1.
 The other points are proposals of the assistant inside decisions 7 to 9 of [section 2](#2-what-is-decided), which the owner approved with the design.
 
 ### The problem
@@ -1022,8 +1022,15 @@ The limits are proposals. The run is alone on the machine, with the rule of meas
 
 Their number is fixed. Each part ends with its test files green in both servers, and one commit.
 
-- [ ] **Part 1: the text and the four functions.** The new names, the rules for a definition, and the meaning without own methods. Until part 2, an own method is still refused.
-- [ ] **Part 2: a known struct.** The flag of the struct, the code for one name, the branches that go away, the copy in a copy, reads and writes, unions, and the error for a missing name.
+- [x] **Part 1: the four functions.** Done on 2026-12-25. The new names, and their meaning without own methods. Until part 2, an own method is still refused.
+  - `getproperty(x, :size)` with a symbol is the use `x.size` in each part of the compiler, so it also reads the field of a task. `setproperty!(x, :size, v)` is the assignment, and gives the value that the field then has.
+  - For a name that is a value, `setproperty!` changes the value in the run process, as an assignment to an open field does. The entry `write_called_field` gets the list of types for this change, so no new entry is necessary.
+  - The check of a definition moved to part 2, because no test can reach it before.
+  - `hasproperty` and `propertynames` find no property of an array, as Julia. For a tuple in the place of an open type, for a task and for a field that only Julia has, the run ends with a message, and no `catch` takes it.
+  - `getproperty(x, 1)` is refused. A number is the place of a part, and Julia finds it only in a tuple.
+  - A write to a field that the struct does not have computes the object and the value first, and then throws the `FieldError`, as in Julia. This holds in an exact code and in a general code.
+  - A symbol beside its struct follows a `rename`. The lists `open_uses` and `texts` have the uses of the four functions, and the tests that looked for the name run again.
+- [ ] **Part 2: a known struct.** The rules for a definition, the flag of the struct, the code for one name, the branches that go away, the copy in a copy, reads and writes, unions, and the error for a missing name.
   *Done when* the machine code of `object.entries` has no call, and `document.title` with a test of `:selection` has the code of a method without this test.
 - [ ] **Part 3: an open use.** The three lists, the ordinary code for a name that is a value, the record of a test, the report, an instance, an executable and a traced run. Measures 2 and 3 are done here.
 - [ ] **Part 4: the lists.** `rename`, `set`, `merge` and `uses` with a name that a struct hands on, and own methods of `hasproperty` and `propertynames`.
@@ -1035,8 +1042,8 @@ Their number is fixed. Each part ends with its test files green in both servers,
 - **It can start now.** It needs only the exact and the general codes of step 4 of plan B, and they are on `main` since 351dcde57. It does not need the types and symbols that select a method.
 - **It changes the same files as the branch `types-that-select`:** the checker, the layout and the code of a method. So the two do not run at the same time without a merge after each part.
 - **The land needs a new seed,** because the four names change the numbers of the names.
-- **The first test of the editor that waits,** "a struct of untracked cells" in `UntrackedCellTest.jl`, needs two things: this step, and a type without its parameters as a value, which plan B has. Neither half needs the other one, so
-  each can come first. The test passes only with both.
+- **The first test of the editor that waits,** "a struct of untracked cells" in `UntrackedCellTest.jl`, needs four things: this step; a type without its parameters as a value, and a method for `Type{<:UntrackedCell}`, which plan B has; and
+  `getfield(x, 1)` with the number of a field, which no plan has yet (see the proposal below). No one of them needs another one, so they can come in each order. The test passes only with all four.
 - **The converter** can then keep the names of the fields. Today it gives such a field another name.
 - **The documents of the editor** also need `new{typeof(a)}(...)`, which plan B has.
 
@@ -1046,7 +1053,24 @@ Their number is fixed. Each part ends with its test files green in both servers,
 - `getproperty` with three arguments, and `getproperty` of a type, as in `Label.name`.
 - A `maintains` for a struct with an own `getproperty` or `setproperty!`. It is refused with a message. The editor has none.
 
-### The decisions of the owner
+### A proposal: a field by its number
+
+The owner did not decide this yet. It is not one of the five parts. The session that coordinates the lands asked on 2026-12-25 to join it to this step, after part 2.
+
+In Julia, `getfield(x, 1)` reads the first field, and `isdefined(x, 1)` asks about it. The editor needs two forms:
+
+- **A number in the text:** one place, `getfield(x, 1)` in `CellStruct.jl`. The first test of the editor that waits needs it.
+- **A number that is a value:** `getfield(a, i)` for each `i` in `1:fieldcount(T)`, in six files. `ReferenceRules.jl` compares two steps of a reference this way, and the JSON editor needs the references. `DocumentDefaults.jl` and
+  `DocumentReflection.jl` also ask `isdefined(value, i)`.
+
+The proposal of the assistant:
+
+- `getfield(x, 1)` of a known struct holds the number of the field that stands at this place, so it costs the same as `x.size`. An edit that changes the order of the fields compiles this function again.
+- For a number that is a value, the run process reads the field at this place. A wrong number throws the `BoundsError` of Julia, and a `catch` can take it.
+- `rename` changes nothing in such a use, because it has no name. The record of a test holds the order of the fields in place of a name.
+- `setfield!(x, 1, value)` and `fieldtype(T, i)` are not in the proposal. `SdlBackend.jl` has the only use of the second one, and the JSON editor does not need it.
+
+### The decisions of the owner about step 4
 
 The owner agreed to these four recommendations of the assistant on 2026-12-25:
 

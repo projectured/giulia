@@ -2119,10 +2119,10 @@ end
 function get_argument_count(name::Int)
     if is_number_type(name) || name == NAME_VAL || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_STRING || name == NAME_LENGTH || name == NAME_POP ||
        name == NAME_POPFIRST || name == NAME_COPY || name == NAME_NCODEUNITS ||
-       name == NAME_TYPEOF || name == NAME_FIELDNAMES || name == NAME_FIELDCOUNT || name == NAME_ERROR || name == NAME_THROW || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID || tests_type(name) || asks_type(name) || name == NAME_SUBTYPES || name == NAME_SQRT ||
+       name == NAME_TYPEOF || name == NAME_FIELDNAMES || name == NAME_FIELDCOUNT || name == NAME_PROPERTYNAMES || name == NAME_ERROR || name == NAME_THROW || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_OBJECTID || tests_type(name) || asks_type(name) || name == NAME_SUBTYPES || name == NAME_SQRT ||
        name == NAME_REPR
         return 1
-    elseif name == NAME_SETFIELD
+    elseif name == NAME_SETFIELD || name == NAME_SETPROPERTY
         return 3
     elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ROUND && name != NAME_HASH && name != NAME_ITERATE || is_parse_name(name)
         return 2

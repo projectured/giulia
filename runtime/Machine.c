@@ -3001,12 +3001,10 @@ static void write_open_value(char **table, int64_t type, char *place, char *valu
 
 static char *convert_value(char **table, int64_t type, char *value, const int64_t *types);
 
-// As Julia, converts the new value to the type of the field.
-static void write_field(char **table, int64_t slot, char *value, char *new_value, const int64_t *types) {
-    const int64_t *field = find_field_part(table, slot, value);
+// As Julia, converts the new value to the type of the field. Gives the value that the field then has.
+static char *write_found_field(char **table, const int64_t *field, const char *field_name, char *value, char *new_value, const int64_t *types) {
     int64_t type = get_type(value);
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    const char *field_name = get_machine(table)->names[slot]->bytes;
     mark_type(table, type);
     if (((const TypeDescription *)table[type])->kind == DESCRIPTION_TASK)
         stop_field(table, "a program can only read the field %s of a Task; `schedule(task, exception; error = true)` ends its wait with an exception", field_name);
@@ -3016,6 +3014,11 @@ static void write_field(char **table, int64_t slot, char *value, char *new_value
     write_open_value(table, field[1], value + field[0], new_value);
     void (*note_write)(char **, char *, int64_t, int64_t) = get_machine(table)->note_write;
     if (note_write) note_write(table, value, (field - part->fields) / 2 + 1, type);
+    return new_value;
+}
+
+static char *write_field(char **table, int64_t slot, char *value, char *new_value, const int64_t *types) {
+    return write_found_field(table, find_field_part(table, slot, value), get_machine(table)->names[slot]->bytes, value, new_value, types);
 }
 
 // The functions of the language that find a field by a name, such as `getfield(x, name)`. A name that is a value has no slot of its own, so the record of a test
@@ -3024,7 +3027,7 @@ static void write_field(char **table, int64_t slot, char *value, char *new_value
 enum { LONGEST_FIELD_NAME = 1 << 12 };
 
 // The numbers of `compiler/FieldName.gl`.
-enum FieldQuestion { FIELD_QUESTION_HAS = 1, FIELD_QUESTION_DEFINED, FIELD_QUESTION_TYPE, FIELD_QUESTION_COUNT };
+enum FieldQuestion { FIELD_QUESTION_HAS = 1, FIELD_QUESTION_DEFINED, FIELD_QUESTION_TYPE, FIELD_QUESTION_COUNT, FIELD_QUESTION_PROPERTY };
 
 static const Text *get_field_names(char **table, int64_t type) {
     Text *const *names = get_machine(table)->field_names;
@@ -3078,8 +3081,9 @@ static char *take_called_field(char **table, int64_t slot, char *value, const Te
     return gives_address ? value + field[0] : make_open_value(table, field[1], value + field[0]);
 }
 
-// Julia asks first whether the value can change, and then for the field. It converts nothing.
-static const char *write_called_field(char **table, int64_t slot, char *value, const Text *symbol, char *new_value) {
+// `setfield!` of Julia asks first whether the value can change, and then for the field. It converts nothing. With `types`, this is the write of `setproperty!`.
+static const char *write_called_field(char **table, int64_t slot, char *value, const Text *symbol, char *new_value, const int64_t *types) {
+    if (types) return write_found_field(table, find_called_part(table, slot, value, symbol), symbol->bytes, value, new_value, types);
     int64_t type = get_type(value);
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (part->kind != VALUE_MUTABLE_STRUCT) {
@@ -3139,9 +3143,12 @@ static int64_t get_called_type(char **table, int64_t type, int64_t entry, const 
 static int64_t ask_fields(char **table, int64_t slot, int64_t question, const char *asked, const Text *symbol) {
     const TypeDescription *description = (const TypeDescription *)asked;
     int64_t type;
-    if (question == FIELD_QUESTION_DEFINED) {
-        if (is_tuple(table, asked)) stop_field(table, "`isdefined` takes no tuple in the place of an open type; test it with `isa` first");
+    if (question == FIELD_QUESTION_DEFINED || question == FIELD_QUESTION_PROPERTY) {
+        const char *user = question == FIELD_QUESTION_DEFINED ? "isdefined" : "hasproperty";
+        if (is_tuple(table, asked)) stop_field(table, "`%s` takes no tuple in the place of an open type; test it with `isa` first", user);
         type = get_type(asked);
+        // Julia hides the fields of an array.
+        if (question == FIELD_QUESTION_PROPERTY && ((const TypeDescription *)table[type])->kind == DESCRIPTION_ARRAY) return false;
     } else {
         type = find_julia_part(description)->type;
         if (is_open_description(description)) {
@@ -3160,8 +3167,10 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
     return entry != NO_FIELD;
 }
 
-static char *list_field_names(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type) {
-    const TypeDescription *description = (const TypeDescription *)asked;
+static char *list_field_names(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value) {
+    if (takes_value && is_tuple(table, asked)) stop_field(table, "`propertynames` takes no tuple in the place of an open type; test it with `isa` first");
+    const TypeDescription *description = (const TypeDescription *)(takes_value ? table[get_type(asked)] : asked);
+    if (takes_value && description->kind == DESCRIPTION_ARRAY) return make_typed_tuple(table, tuple_type, 0, NULL, NULL);
     const JuliaPart *part = find_julia_part(description);
     if (is_open_description(description)) stop(table, FAULT_ARGUMENT, ARGUMENT_FIELDS, 0);
     if (part->kind == VALUE_TUPLE) stop_field(table, "the parts of %s have numbers and no names", name_type(table, part->type));

@@ -91,7 +91,7 @@
 # The use of a field that the run process finds by its name uses the next three. `slot` is the slot `field X` of the name:
 #   113    find_field(table, slot, value)                gives the address of the field in a value of an open type, or throws a `FieldError`
 #   114    read_field(table, slot, value)                gives the value of the field, in a box when its type needs one
-#   115    write_field(table, slot, value, new_value, types)   writes a value of an open type into the field, as a value of the type of the field
+#   115    write_field(table, slot, value, new_value, types)   writes a value of an open type into the field, as a value of the type of the field, and gives this value
 # The read of a part by its name uses the next one, where only the run knows the names or the name:
 #   116    take_named_part(table, tuple, name)           gives the part of an open tuple with the symbol `name`, as a value of an open type, or ends the run
 # The code of a method that declares that it makes no value uses the next one:
@@ -156,10 +156,12 @@
 # The functions that find a field by its name, such as `getfield`, use the next four. `name` is the symbol of a name that is a value, or null: then
 # `slot` is the slot `field X` of the name. `asked` is a type as a value:
 #   159    take_called_field(table, slot, value, name, gives_address)   gives the field of a value of an open type, as a value of an open type, or its address
-#   160    write_called_field(table, slot, value, name, new_value)   writes a value of an open type into the field, and gives null. For a value that has
-#                                                        not the type of the field, it writes nothing and gives this type
+#   160    write_called_field(table, slot, value, name, new_value, types)   writes a value of an open type into the field, and gives null. For a value that
+#                                                        has not the type of the field, it writes nothing and gives this type. With `types`, it does what
+#                                                        `write_field` does
 #   161    ask_fields(table, slot, question, asked, name)   gives the answer of a `FIELD_QUESTION_` of `FieldName.gl`
-#   162    list_field_names(table, slot, asked, tuple_type, symbol_type)   gives an open tuple with the names of all fields of a type
+#   162    list_field_names(table, slot, asked, tuple_type, symbol_type, takes_value)   gives an open tuple with the names of all fields of a type, or
+#                                                        with the names of the properties of the value `asked`
 # The code of a method with type parameters that compiles one time for each type uses the next five and the entry 170. The entries 163 and 171 to 178 are empty.
 #   164    make_type(table, form, types)                 gives the number of the type of a form, in which the type parameters have the types at `types`
 #   165    make_struct(table, type, values, count, types)   gives a struct of a type from the `count` values of its first fields, which are values of open types; when a
@@ -632,20 +634,20 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_READ_FIELD
         return write_field_helper("@read_field", 114)
     elseif helper == HELPER_WRITE_FIELD
-        return combine_texts(["define internal void @write_field(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types) alwaysinline #0 {\n", read_machine(115),
-            "  call void %f(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types)\n  ret void\n}\n"])
+        return combine_texts(["define internal ptr @write_field(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types) alwaysinline #0 {\n", read_machine(115),
+            "  %written = call ptr %f(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types)\n  ret ptr %written\n}\n"])
     elseif helper == HELPER_TAKE_CALLED_FIELD
         return combine_texts(["define internal ptr @take_called_field(ptr %table, i64 %slot, ptr %value, i64 %name, i64 %gives_address) alwaysinline #0 {\n",
             read_machine(CALLED_FIELD_PLACE), "  %field = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %name, i64 %gives_address)\n  ret ptr %field\n}\n"])
     elseif helper == HELPER_WRITE_CALLED_FIELD
-        return combine_texts(["define internal ptr @write_called_field(ptr %table, i64 %slot, ptr %value, i64 %name, ptr %new_value) alwaysinline #0 {\n",
-            read_machine(CALLED_FIELD_PLACE + 1), "  %expected = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %name, ptr %new_value)\n  ret ptr %expected\n}\n"])
+        return combine_texts(["define internal ptr @write_called_field(ptr %table, i64 %slot, ptr %value, i64 %name, ptr %new_value, ptr %types) alwaysinline #0 {\n",
+            read_machine(CALLED_FIELD_PLACE + 1), "  %answer = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %name, ptr %new_value, ptr %types)\n  ret ptr %answer\n}\n"])
     elseif helper == HELPER_ASK_FIELDS
         return combine_texts(["define internal i64 @ask_fields(ptr %table, i64 %slot, i64 %question, ptr %asked, i64 %name) alwaysinline #0 {\n",
             read_machine(CALLED_FIELD_PLACE + 2), "  %answer = call i64 %f(ptr %table, i64 %slot, i64 %question, ptr %asked, i64 %name)\n  ret i64 %answer\n}\n"])
     elseif helper == HELPER_LIST_FIELD_NAMES
-        return combine_texts(["define internal ptr @list_field_names(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type) alwaysinline #0 {\n",
-            read_machine(CALLED_FIELD_PLACE + 3), "  %names = call ptr %f(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type)\n  ret ptr %names\n}\n"])
+        return combine_texts(["define internal ptr @list_field_names(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type, i64 %takes_value) alwaysinline #0 {\n",
+            read_machine(CALLED_FIELD_PLACE + 3), "  %names = call ptr %f(ptr %table, i64 %slot, ptr %asked, i64 %tuple_type, i64 %symbol_type, i64 %takes_value)\n  ret ptr %names\n}\n"])
     elseif helper == HELPER_TAKE_NAMED_PART
         return combine_texts(["define internal ptr @take_named_part(ptr %table, ptr %tuple, i64 %name) alwaysinline #0 {\n", read_machine(116),
             "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %name)\n  ret ptr %part\n}\n"])

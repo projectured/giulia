@@ -567,10 +567,10 @@ typedef struct {
     // The use of a field whose struct the compiler does not know, such as `item.size`, uses the next three. `slot` is the slot `field size` of the
     // name, and `value` is a value of an open type. `find_field` gives the address of the field in the value, and `read_field` gives the value of
     // the field as a value of an open type. `write_field` writes the value `new_value` of an open type, and changes it into the type of the field as
-    // `convert` of Julia does, with the `types` of `convert_value`. A value without the field throws a `FieldError`.
+    // `convert` of Julia does, with the `types` of `convert_value`. It gives the value that the field then has. A value without the field throws a `FieldError`.
     char *(*find_field)(char **table, int64_t slot, char *value);
     char *(*read_field)(char **table, int64_t slot, char *value);
-    void (*write_field)(char **table, int64_t slot, char *value, char *new_value, const int64_t *types);
+    char *(*write_field)(char **table, int64_t slot, char *value, char *new_value, const int64_t *types);
     // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
     // The code of a method that declares `makes_nothing` or `makes` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that
@@ -644,12 +644,13 @@ typedef struct {
     void *last_empty_entry;
     // The functions that find a field by its name, such as `getfield(x, name)`, use the next four. `name` is the symbol of a name that is a value, or NULL: then
     // `slot` is the slot `field size` of the name. `take_called_field` gives the field as a value of an open type, or its address. `write_called_field` writes a value of an
-    // open type and gives NULL. For a value that has not the type of the field, it writes nothing and gives this type. `ask_fields` answers an `enum FieldQuestion` about
-    // the type `asked`, or about a value. `list_field_names` gives an open tuple with the names of all fields of a type, as symbols.
+    // open type and gives NULL. For a value that has not the type of the field, it writes nothing and gives this type. With `types`, it does what `write_field` does.
+    // `ask_fields` answers an `enum FieldQuestion` about the type `asked`, or about a value. `list_field_names` gives an open tuple with the names of all fields of a type, as
+    // symbols, or with the names of the properties of the value `asked`.
     char *(*take_called_field)(char **table, int64_t slot, char *value, const Text *name, int64_t gives_address);
-    const char *(*write_called_field)(char **table, int64_t slot, char *value, const Text *name, char *new_value);
+    const char *(*write_called_field)(char **table, int64_t slot, char *value, const Text *name, char *new_value, const int64_t *types);
     int64_t (*ask_fields)(char **table, int64_t slot, int64_t question, const char *asked, const Text *name);
-    char *(*list_field_names)(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type);
+    char *(*list_field_names)(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value);
     // The entry 163 is empty.
     void *next_empty_entry;
     // The code of a method with type parameters that compiles one time for each type uses the next six. `make_type` gives the number of the type of a form of

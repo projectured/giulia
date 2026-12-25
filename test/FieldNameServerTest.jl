@@ -387,6 +387,13 @@ const NAME_SEARCH = """
         ask("rename", "Label.width", "size"), ask("delete", "test_read"), ask("delete", "test_choice"), ask("delete", "read_value")
         ask("set"; input = NAME_SEARCH)
         @test find_texts(ask("rename", "Label.size", "height")) == ["test_search()" => 1, "make_name()" => 0, "choose_name(Bool)" => 0, "test_symbol()" => 0]
+        # Each function that gives names as values, or takes one, is enough for the list.
+        ask("rename", "Label.height", "size"), ask("delete", "test_search"), ask("delete", "has_name")
+        for use in ("getproperty(item, name)", "setproperty!(item, name, 5)", "hasproperty(item, name)", "propertynames(item)", "item")
+            @test contains(ask("set"; input = "function use_name(item, name::Symbol)\n    return $use\nend\n"), "\"errors\": []")
+            @test (use, contains(ask("rename", "Label.size", "height"), "\"texts\": ")) == (use, use != "item")
+            ask("rename", "Label.height", "size"), ask("delete", "use_name")
+        end
     end
 end
 
@@ -646,6 +653,72 @@ end
         @test !("test_depth" in find_broken_tests(ask("test")))
         ask("rename", "Ring.depth", "height")
         @test contains(ask("show", "has_depth"), "hasfield(typeof(ring), :height)")
+    end
+end
+
+const PROPERTY_STORE_PROGRAM = """
+    abstract type Item end
+    mutable struct Label <: Item
+        size::Int
+        text::String
+    end
+    struct Icon <: Item
+        size::Int
+    end
+    function change_size!(label::Label, size::Int)
+        setproperty!(label, :size, getproperty(label, :size) + size)
+        return hasproperty(label, :size)
+    end
+    function get_open_size(item::Item)
+        return getproperty(item, :size)
+    end
+    function count_names(item::Item, name::Symbol)
+        count = 0
+        for other in propertynames(item)
+            if other === name
+                count = count + 1
+            end
+        end
+        return count
+    end
+    function has_name(item::Item, name::Symbol)
+        return hasproperty(item, name)
+    end
+    function test_change()
+        label = Label(1, "a")
+        return change_size!(label, 2) && label.size == 3
+    end
+    function test_open()
+        return get_open_size(Label(1, "a")) === 1
+    end
+    function test_count()
+        return count_names(Label(1, "a"), :size) == 1
+    end
+    function test_name()
+        return has_name(Label(1, "a"), Symbol("size"))
+    end
+    function test_icon()
+        return has_name(Icon(1), :size) && count_names(Icon(1), :size) == 1
+    end
+    """
+
+@testset "a new name of a field reaches the calls that find a property" begin
+    with_both_servers() do ask
+        @test contains(ask("set"; input = PROPERTY_STORE_PROGRAM), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 5,")
+        uses = ask("uses", "Label.size")
+        @test all(name -> contains(uses, name), ("setproperty!(label, :size, getproperty(label, :size) + size)", "return hasproperty(label, :size)", "\"open_uses\": "))
+        # A symbol beside its struct has the new name, and the answer lists the open use and the symbols that code compares with a name.
+        answer = ask("rename", "Label.size", "height")
+        @test contains(ask("show", "change_size!"), "setproperty!(label, :height, getproperty(label, :height) + size)\\n    return hasproperty(label, :height)")
+        @test contains(ask("show", "get_open_size"), "return getproperty(item, :size)")
+        lists = split(answer, "\"texts\": ")
+        @test first.(find_lost_uses(lists[1])) == ["get_open_size(Item)"]
+        @test issubset(["test_count()", "test_name()"], first.(find_lost_uses(lists[2])))
+        # The tests that looked for the name run again, and those of the other struct do not.
+        @test sort(find_broken_tests(answer)) == ["test_count", "test_name", "test_open"]
+        @test contains(ask("test"), "\"compiled\": []")
+        # A field that is gone is an error at each symbol that holds its number.
+        @test count("Label has no field height", ask("set"; input = "mutable struct Label <: Item\n    text::String\nend\n")) == 3
     end
 end
 

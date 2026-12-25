@@ -381,8 +381,8 @@ function describe_break(program::Program, slot::Int, facts::LocalFacts, step::In
         return combine_texts(["an assignment changes a value of the type ", type])
     elseif node.kind == NODE_C_CALL
         return combine_texts(["a C function can change an array of ", type])
-    elseif node.kind == NODE_CALL && node.name == NAME_SETFIELD
-        return combine_texts(["`setfield!` changes a value of the type ", type])
+    elseif node.kind == NODE_CALL && (node.name == NAME_SETFIELD || node.name == NAME_SETPROPERTY)
+        return combine_texts(["`", get_text(names, node.name), "` changes a value of the type ", type])
     elseif node.kind == NODE_CALL && is_language_function(node.name) && node.name != NAME_NEW
         return combine_texts(["`", get_text(names, node.name), "` changes an array of ", type])
     end

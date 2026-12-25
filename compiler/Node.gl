@@ -330,9 +330,14 @@ function tests_type(name::Int)
     return name == NAME_ISMUTABLE || name == NAME_ISBITS
 end
 
-# Whether a name is a function of the language that finds the fields of a struct by their names, such as `getfield` and `fieldnames`.
+# Whether a name is a function of the language that finds the fields of a struct by their names, such as `getfield` and `propertynames`.
 function finds_fields(name::Int)
-    return name >= NAME_GETFIELD && name <= NAME_FIELDCOUNT
+    return name >= NAME_GETFIELD && name <= NAME_PROPERTYNAMES
+end
+
+# Whether such a function takes a value, and answers a question about the fields of its type.
+function asks_value_fields(name::Int)
+    return name == NAME_ISDEFINED || name == NAME_HASPROPERTY || name == NAME_PROPERTYNAMES
 end
 
 # Whether a name is a function of the language that asks a question about a type, such as `supertype`. `S <: T` is an operator.
@@ -352,7 +357,7 @@ end
 
 # Whether the second value of such a function names a field, as in `hasfield(Label, :size)`.
 function takes_field_name(name::Int)
-    return name >= NAME_GETFIELD && name <= NAME_FIELDTYPE
+    return name >= NAME_GETFIELD && name <= NAME_FIELDTYPE || name >= NAME_GETPROPERTY && name <= NAME_HASPROPERTY
 end
 
 # Whether a name is `print` or `println`.

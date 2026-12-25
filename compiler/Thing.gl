@@ -613,7 +613,7 @@ function add_open_field!(bound::BoundProgram, index::Int, name::Int)
 end
 
 function has_field_name_value(node::Node)::Bool
-    if node.kind == NODE_CALL && (node.name == NAME_FIELDNAMES || takes_field_name(node.name) && node.children[2].kind != NODE_FIELD_NAME)
+    if node.kind == NODE_CALL && (node.name == NAME_FIELDNAMES || node.name == NAME_PROPERTYNAMES || takes_field_name(node.name) && node.children[2].kind != NODE_FIELD_NAME)
         return true
     end
     for child in node.children
