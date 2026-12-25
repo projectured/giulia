@@ -148,7 +148,6 @@ end
 
 # The type of a `Val` in the text, as it selects a method: `Val{:dark}` for `Val(:dark)` and for `Val{:dark}()`. It is `Val` when only the run knows the value.
 function get_selecting_val(names::TextTable, node::Node)
-    requires(is_val_call(names, node))
     if has_braces(names, node.name)
         if is_type_value(names, get_type_arguments(names, node.name)[1])
             return node.name
