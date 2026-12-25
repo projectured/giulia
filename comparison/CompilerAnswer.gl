@@ -212,7 +212,24 @@ function find_comparison_space(text::String)::Int
     return place
 end
 
-# A question about the program whose text is a slot, a type or an answer of the compiler. Return whether it was one.
+# The type of the value of a request, or "" without one, and then the name and the type of each variable that the request gives back.
+function answer_comparison_request(program::Program, answer::RequestAnswer)
+    if length(answer.error_messages) > 0
+        error(join_texts(answer.error_messages, "\n"))
+    end
+    names = program.names
+    value = ""
+    if answer.value_type != 0
+        value = get_text(names, answer.value_type)
+    end
+    print_comparison_answer(value)
+    for index in 1:length(answer.result_names)
+        print_comparison_answer(combine_texts([get_text(names, answer.result_names[index]), " ", get_text(names, answer.result_types[index])]))
+    end
+    return nothing
+end
+
+# A question about the program whose text is a slot, a type, a request or an answer of the compiler. Return whether it was one.
 function answer_comparison_name(program::Program, question::String, text::String)::Bool
     names = program.names
     if question == "results"
@@ -235,6 +252,8 @@ function answer_comparison_name(program::Program, question::String, text::String
     elseif question == "bytes"
         # The most bytes that a call of the method makes, or `UNKNOWN_BYTES`.
         print_comparison_answer(make_number_text(find_call_bytes!(program, [get_number!(names, text)]).bytes[1]))
+    elseif question == "requests"
+        answer_comparison_request(program, read_request_answer(program, ask_comparison(program, ASK_REQUEST, text)))
     elseif question == "local bytes"
         # The bytes that the steps of the method make, and the first step whose bytes the compiler does not know, or 0.
         facts = read_local_facts(program, text)

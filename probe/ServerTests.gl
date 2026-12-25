@@ -1,0 +1,99 @@
+# Two tests of the server in Giulia, and the time of each command: one calls the function that answers a request, in a store of its own, and one starts a server.
+# `server-tests.sh` puts this file into a branch with the program of the server, and says where the folder of the probe is.
+
+function get_probe_path(name::String)
+    return combine_texts([get_environment("GIULIA_PROBE_FOLDER"), "/", name])
+end
+
+function make_probe_folder()
+    path = UInt8[]
+    append_text!(path, get_probe_path("stores/XXXXXX"))
+    append_byte!(path, 0)
+    if ccall((:mkdtemp, LIBC), Int, (Ptr{UInt8},), path) == 0
+        error("no folder")
+    end
+    folder = read_c_text(get_address(path))
+    if ccall((:chdir, LIBC), Int32, (Ptr{UInt8},), folder) != Int32(0)
+        error("no working folder")
+    end
+    return folder
+end
+
+function make_probe_store()
+    open_llvm()
+    database = open_database(STORE_FILE)
+    run_commands!(database, "PRAGMA journal_mode = WAL")
+    store = connect_to_store()
+    start_reading!(store)
+    start_writing!(store)
+    run_commands!(store.database, MADE_TABLES)
+    make_computed_tables!(store, compute_tables_number())
+    store.compiler = store_compiler_hash!(store, "probe")
+    store.machine = store_text!(store, describe_machine(find_processor(), "probe"))
+    store.general_machine = store_text!(store, describe_machine(make_general_processor(), "probe"))
+    store.maker = store_text!(store, describe_maker("probe"))
+    number = add_program!(store, ProgramLine(Int[], Int[]), Int[])
+    add_check!(store, ProgramLine(Int[], Int[]), number, 0)
+    add_branch!(store, "main", number)
+    give_waited_programs!(store)
+    close_file(check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_WRITE | OPEN_CREATE), "make the code file"))
+    end_writing!(store)
+    store.agent_folder = get_working_folder()
+    return store
+end
+
+function ask_probe(store::Store, arguments::Vector{String}, input::String)
+    disconnect_store!(store)
+    connect_again!(store)
+    start_reading!(store)
+    return answer_request(store, make_holder(), arguments, input)
+end
+
+function note_time(name::String, first::Int)
+    file = check_call(open_file(get_probe_path("times"), OPEN_WRITE | OPEN_CREATE | 1024), "note a time")
+    write_text(file, combine_texts([name, " ", make_number_text(read_clock(CLOCK_OF_MACHINE) - first), " ms\n"]))
+    close_file(file)
+end
+
+function test_probe_direct_edit()
+    declares(outside_effect)
+    first = read_clock(CLOCK_OF_MACHINE)
+    make_probe_folder()
+    store = make_probe_store()
+    note_time("direct: a store is ready", first)
+    first = read_clock(CLOCK_OF_MACHINE)
+    answer = ask_probe(store, ["set", "main", "--from", make_number_text(find_branch(store, "main"))], "function add_one(value::Int)\n    return value + 1\nend\n")
+    note_time("direct: an edit without a test", first)
+    first = read_clock(CLOCK_OF_MACHINE)
+    shown = ask_probe(store, ["show", "main"], "")
+    note_time("direct: show", first)
+    first = read_clock(CLOCK_OF_MACHINE)
+    tested = ask_probe(store, ["set", "main", "--from", make_number_text(find_branch(store, "main"))], "function test_add_one()\n    return add_one(1) == 2\nend\n")
+    note_time("direct: an edit with a test", first)
+    return answer.is_good && shown.is_good && tested.is_good
+end
+
+function test_probe_own_server()
+    declares(outside_effect)
+    first = read_clock(CLOCK_OF_MACHINE)
+    folder = make_probe_folder()
+    server = start_program([get_probe_path("own/giulia"), "start", folder])
+    line = make_bytes(200)
+    read_bytes!(server.output, line, 1, 20)
+    note_time("own server: ready", first)
+    first = read_clock(CLOCK_OF_MACHINE)
+    command = combine_texts([folder, "/giulia"])
+    answer = run_program([command, "set", "main", "--from", "1"], make_input_bytes("function test_add_one()\n    return 1 + 1 == 2\nend\n"))
+    note_time("own server: an edit with a test", first)
+    first = read_clock(CLOCK_OF_MACHINE)
+    shown = run_program([command, "show", "main"], UInt8[])
+    note_time("own server: show", first)
+    ccall((:kill, LIBC), Int32, (Int32, Int32), Int32(server.process), Int32(9))
+    return answer.code == 0 && shown.code == 0
+end
+
+function make_input_bytes(text::String)
+    bytes = UInt8[]
+    append_text!(bytes, text)
+    return bytes
+end

@@ -18,8 +18,7 @@ function find_tools_program(store::Store)
     if !has_file(combine_texts([folder, TOOLS_GROUPS_FILE]))
         refuse_request(store, combine_texts(["the server has no tools of an agent: the folder ", folder, " has no file ", TOOLS_GROUPS_FILE]))
     end
-    set_branch_from_files!(store, TOOLS_BRANCH, folder, TOOLS_GROUPS_FILE)
-    return get_branch_program(store, TOOLS_BRANCH)
+    return set_branch_from_files!(store, TOOLS_BRANCH, folder, TOOLS_GROUPS_FILE)
 end
 
 # The program of an instance of a branch: the merge of the program of the branch with the program of the tools. The first instance of each pair stores it, and
@@ -91,7 +90,8 @@ function find_tool(store::Store, tools::Int, name::String)
     bound = open_program(store, tools)
     found = find_things(bound, name)
     if length(found) != 1
-        refuse_request(store, combine_texts(["the branch ", TOOLS_BRANCH, " has not exactly one ", name]))
+        refuse_request(store, combine_texts(["the branch ", TOOLS_BRANCH, " has not exactly one ", name, "; `giulia delete-branch ", TOOLS_BRANCH,
+                                             "` deletes the branch, and the next start of an instance gives it the files of this server"]))
     end
     return get_text(bound.program.names, load_thing!(bound, found[1]).number)
 end

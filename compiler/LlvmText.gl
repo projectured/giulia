@@ -1914,7 +1914,7 @@ function write_exception_types!(writer::LlvmWriter, name::String, others::Vector
     for type in (NAME_EXCEPTION + 1):LAST_EXCEPTION_TYPE
         push!(numbers, get_type_number!(writer, type))
     end
-    types = [NAME_STRING, NAME_NOTHING_TYPE, NAME_DATA_TYPE, NAME_TUPLE]
+    types = [NAME_STRING, NAME_NOTHING_TYPE, NAME_DATA_TYPE, NAME_UNION_ALL, NAME_TUPLE]
     for type in FIRST_TYPE:LAST_NUMBER_TYPE
         push!(types, type)
     end
@@ -2272,7 +2272,7 @@ end
 # A variable has its whole type in memory, and the type of now as a value. `nothing` and a type are values too.
 function write_name!(writer::LlvmWriter, node::Node)::String
     checker = writer.checker
-    if node.target == 0 && node.type == NAME_DATA_TYPE
+    if node.target == 0 && is_type_of_types(node.type)
         return write_type_value!(writer, node.name)
     elseif node.target == 0 && (node.name == NAME_INF || node.name == NAME_INF32)
         return make_float_constant_text(9218868437227405312)
@@ -2696,11 +2696,12 @@ function write_type_error_test!(writer::LlvmWriter, word::String, value::String,
     is_good = write_known_type_test!(writer, value, found, type)
     add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %fits_not", number])
     add_label!(writer, "fits_not", number)
-    write_type_error!(writer, word, write_type_value!(writer, type), write_converted!(writer, value, found, NAME_ANY))
+    expected = write_box!(writer, write_type_value!(writer, type), get_type_of_type(type))
+    write_type_error!(writer, word, expected, write_converted!(writer, value, found, NAME_ANY))
     add_label!(writer, "fits", number)
 end
 
-# Throw the `TypeError` of Julia with the needed type `expected` and the value `got` of an open type.
+# Throw the `TypeError` of Julia with the needed type `expected`, a value of the type `Type`, and the value `got` of an open type.
 function write_type_error!(writer::LlvmWriter, word::String, expected::String, got::String)
     func = write_value!(writer, make_node(NODE_SYMBOL, get_number!(writer.checker.program.names, word), Node[]))
     context = write_constant_text!(writer, "")

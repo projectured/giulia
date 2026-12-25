@@ -980,6 +980,26 @@ What could occur in such a program:
 - *The tests are red without the repair:* the new tests of `MergeTest`, `BinderTest`, `SmallMergeTest` and `NewServerTest`, 6 of 30 rounds of `merges` (seeds 1 to 30), and 3 of 26 rounds of
   `program-merges` (seeds 41000 to 41025). With the repair, 32 rounds of `program-merges` (seeds 41000 to 41031) have no fault.
 
+**52. A merge refused the text of its own conflict,** in both servers. This fault is older than the repair above: `f0e3f6fa` has it too. The comparison `merges` found it with the seed 1019 of e59b37ce.
+
+| Step | What occurs |
+|---|---|
+| `main` has `struct Box` with the field `size`, and `struct Bag`. | |
+| Alice deletes `Box` and writes `struct Bag` with the field `size₅`. | `Bag` has the field of `Box`. |
+| `main` also changes `Bag`. | |
+| `giulia merge alice main` | The answer has a conflict about `Bag`, with the text `size₅::Int` of Alice. |
+| `giulia merge alice main -` with this text | Before the repair, the answer was the error "size₅ is no field of this struct". |
+
+The merge stored nothing, so nothing was lost. But an agent could take the version of Alice only with a new field, and then `bag.size₅` in a function of Alice had an error.
+
+- [x] **The repair,** on 2026-12-24, with the word of the owner to build it: while the merge reads the text, the binder knows the structs that go away, and the text can give their fields to another struct.
+- *A struct goes away only after the text,* because the text can keep it. The first design took the fields from it before the text. That was wrong: a field without a struct is in no list of fields, so the compiler kept
+  its old name, and a `Box` in the text lost its own field.
+- *When the text has both structs, each one has a field of its own.* The struct that comes first in the text keeps the old field, and the uses of the other field have an error that names them.
+- *The other forms of such a conflict have no fault.* When `Box` stays, for a new method or for a conflict of its own, the conflict shows `size::Int` without a number, and this text makes a new field.
+- *The checks at `25f30e41`:* the new test of `MergeTest` is red without the repair. The seed 1019 of e59b37ce is red without it and green with it; the random edits changed since then, so this seed has no such merge at
+  bd51ffb6. No difference in 32 rounds of `merges` and of `program-merges` (seeds 1000 to 1031), 16 of `small-merges`, 8 of `git-merges` and 4 of `servers`. Ten test files pass. The cost has no exact run yet.
+
 **The cost of the check,** from two exact runs on 2026-12-24, one after the other: `f0e3f6fa` without the repair, and `c75ec337`, which is the same program with it.
 
 | Measure | Without | With | Difference |

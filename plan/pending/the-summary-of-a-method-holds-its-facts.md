@@ -2,8 +2,8 @@
 
 > **Status (2026-12-20):** written on the owner's direction of 2026-12-19, after step 4 of
 > [a method says what it requires and provides](../done/a-method-says-what-it-requires-and-provides.md). Approved by the owner on 2026-12-20
-> ("approve the facts plan"). Steps 1 to 6 are on `main` since 2026-12-22 (25f4db7b), and steps 7 to 9 since
-> 2026-12-23, with the word of the owner for the land and for each worse record of more than 2 %. The plan adds no fact to the list of the owner. The decisions that section 2 marks as proposals are the
+> ("approve the facts plan"). Steps 1 to 6 are on `main` since 2026-12-22 (25f4db7b), steps 7 to 9 since
+> 2026-12-23, and step 10 since 2026-12-24 (333bbd99), with the word of the owner for the land and for each worse record of more than 2 %. Step 11 moved to another plan, so only step 12 is open. The plan adds no fact to the list of the owner. The decisions that section 2 marks as proposals are the
 > assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -261,7 +261,7 @@ plan comes last.
   many methods are `unknown` because their made values are one object.
 - [x] **Step 9: fact 9, an invariant of a struct.** *Done 2026-12-23, on `main`, in [section 23](#23-step-9-the-design-in-the-work).* Value: the first step toward dependent types. Cost: a new part of a struct, and its checks.
   *Done when* level 2 ends the first method that breaks an invariant, and the compiler names each method that can break it.
-- [ ] **Step 10: fact 7, bounds.** The design is in [section 24](#24-step-10-the-design), and the owner approved it on 2026-12-24. Value: limits for a request and for an executable. Cost: bounds of loops are mostly unknown.
+- [x] **Step 10: fact 7, bounds.** *Done 2026-12-24, on `main`, in [section 24](#24-step-10-the-design).* Value: limits for a request and for an executable. Cost: bounds of loops are mostly unknown.
   *Done when* the depth of the calls is exact for each method without a cycle, and level 2 ends a call that passes a declared bound.
 - **Step 11: fact 8, no shared state: moved on 2026-12-24** into step 5 of [a program has tasks, files and processes](a-program-has-tasks-files-and-processes.md), with the word of the owner. All tasks run on one thread until
   that step, and `@spawn` and the atomic values come there. So the fact has little use before, and its rules need the atomic values.
@@ -2315,3 +2315,131 @@ and 311 a cycle of calls. So the first count of part 1 says how much the compile
   small. So the check that compares the fact with the steps of the machine code compares the bytes of the steps with a known size too. Part 3 needs this repair, so the branch has the merge of d838276b, which holds it.
 
 **Not in this step:** a bound of time, the bytes of the stack, the bytes that stay after a call, a limit for a request and for an executable, and `depth` and `bytes` as words of a `keeps`.
+
+## 25. Step 12: the proof and the measures, the design
+
+*Written on 2026-12-24, before the work. It is a proposal of the assistant, inside section 10.* Most of the proof exists, because each step added its checks to the random comparisons. So this step closes the
+gaps, runs the comparisons on the final `main`, and writes the report.
+
+**What exists.** GitHub runs all comparisons each night. The scheduled run of 2026-12-24 was on aa2bcbf3, which has the steps 1 to 9. `questions` and `again` had no difference there. `language` had 1 red seed, `memory` 1,
+`conditions` 7, `structs` 2 and `tasks` 2. The commit d2abe1e2 says that three of the seeds of `conditions` were a fault of the test. Nobody checked yet which of the others are a fault of a fact.
+
+**The gap.** A random comparison says nothing about a form that its programs do not have. This is how the fault of `Box(counter)` stayed hidden in step 9. The programs whose facts stock Julia checks
+(`RandomLanguageProgram.jl` and the objects of `KeptObjects.jl`) have no `catch`, no `Ref`, no scoped value and no task. The comparisons `scopes` and `tasks` have such programs, but they compare only the results.
+
+- [x] **Part 1: the four forms.** The random programs of objects get `catch`, `Ref`, scoped values and tasks, and stock Julia checks the facts of their methods. For each form, a fault on purpose shows that the check finds it.
+- [ ] **Part 2: the rounds.** The night run on GitHub makes them on a commit with part 1: `questions`, `language`, `conditions`, `again`, `memory`, `structs` and `tasks`. Each red seed gets a cause. A fault of a fact is repaired here, and
+  another one goes to the session of its part. *The 13 red seeds of the night run before part 1 have their causes, below. The night run on `main` makes the rounds with part 1 after the land.*
+- [ ] **Part 3: the measures 1 to 3** on the final `main`, with the probes `fact-costs.jl` and `declaration-costs.jl` and the test of measure 2.
+- [ ] **Part 4: the report** in this section. Then the plan moves to `plan/done/`.
+
+**Measure 4 can not run again against the code before this plan,** because other plans changed the machine code since then. Each step from 7 to 10 compared the code with that of its own base. The report names these results.
+
+**The change after the call (fact 11).** Section 10 wants a test that changes each fresh result. Step 8 replaced it: stock Julia counts the references to the result after each call, which also shows a second
+reference that the program never reads. So this step adds no such test.
+
+### Part 1: two faults of the facts, and one rule for the scoped values
+
+The first programs with the four forms found two faults, which `main` has too (333bbd99):
+
+1. **A task that a `with` makes keeps the values of the `with`,** and the facts said that nothing keeps them. In this method, `keeps_nothing` was a wrong yes:
+
+   ```julia
+   function make_task(item::Item)::Task
+       return with(() -> Task(() -> nothing), CURRENT => item)
+   end
+   ```
+
+2. **A method with a true `declares(reads_only)` can give the object of a scoped value.** A caller that changed this object got the fact "reads only", so a `requires` could call it. The condition then changed the
+   object at the safety level 2, and not at the level 0, so the program had two results:
+
+   ```julia
+   function get_current()::Item
+       declares(reads_only)
+       item = CURRENT[]
+       if item isa Item
+           return item
+       end
+       return Item("new")
+   end
+   function rename_result!(item::Item)
+       found = with(get_current, CURRENT => item)
+       found.name = "other"
+   end
+   ```
+
+**The cause of both:** a read of a scoped value gave an unknown object, and nothing in a summary said that a method can reach the values of a `with` of its callers.
+
+**The rule, a proposal of the assistant:** the scoped values that are active at a call count as one more argument of each method. [Decision 159](../../documentation/design/architecture-decisions.md) has it with the
+rejected alternative. A summary now knows 30 arguments in place of 31, and the 31st place belongs to the scoped values. Two results get more exact: a method that only reads the object of a scoped value has `reads_only`,
+and one that changes it has a `no` in place of an unknown, with the text `an object of a scoped value` in `changes`.
+
+A summary also names the scoped values that the method can reach. Without the names, a method that gives its own new array with a `with`, and whose callee changes this array, has a
+`no`: the compiler can not say that the `with` hides the value of the caller. This `no` would refuse a true `declares(reads_only)`. With the names, the fact of this method is `yes`.
+
+**The random programs.** Each program has each of the four forms with the chance 0.4: its methods, its types, and random statements with it, such as a `try` around random statements or a `with` whose block is random.
+The check in stock Julia now also reads the arguments after a call that throws, the parts of a `Memory`, and what a task holds: its function, its result and its scoped values. A `fetch` or a `wait` makes the objects of a
+method unknown, so only `run_objects` calls the methods with them. For each form, a summary that says too little about its methods gives a difference. The programs
+have two scoped values with objects. A wrong rule in the compiler, where each `with` hides all scoped values and not only its own, gave a difference in 2 of 12 programs. 400 programs with the right rule had none.
+
+**The checks of the merged code** (59dd4a76, with main a5975da4 and equal-and-hash bead666e): the test files of the change pass, but `CloneTest`, which needs a new seed. `questions` with 3 rounds and `conditions` with 3
+rounds have no difference, and `comparison/compare.jl language` has none. Before the merge, `language` with 4 rounds, `scopes` with 6, `tasks` with 4, `memory` with 2 and `structs` with 4 had none. The check of each
+definition of the compiler takes 1.05 s, the local facts 0.33 s and the summaries 1.84 s, the median of 3 rounds on a machine with other work. This is 2.06 times the time of the check, and the limit is 3 times. After step 10
+it was 2.0 times.
+
+**The rule refused true declarations, and `NewServerTest` found it** in the shared trial of 2026-12-25. `count_shape!(shape::Shape, counter::Counter)` declares `writes, counter` and calls a method that only the run selects. Its caller
+was refused with a true `declares(writes, counter)`, and so was a method with its own new counter and `declares(reads_only)`:
+
+```julia
+function count_all(box::Box)::Int
+    declares(reads_only)                     # true, and the compiler said: can change an object of a scoped value
+    counter = Counter(0)
+    return count_box!(box, counter)          # calls count_shape!(box, counter)
+end
+```
+
+The compiler does not know what `count_shape!` puts into the counter, so after the call the counter can hold the object of a scoped value. The solution then counted this object as one that the same call changes. Three repairs,
+proposals of the assistant, with their reasons in [decision 159](../../documentation/design/architecture-decisions.md):
+
+- What a call itself puts into an object does not count for its own changes, but in a loop. This also makes the facts about arguments more exact: a method that gives a `mutable` argument and its own counter one time to `count_shape!`
+  is known to keep `reads_only`.
+- A second call, or a loop, can find the object there, so the first repair does not help it. The new input `ASK_SCOPED_VALUES` lists the scoped values of the program, and a method whose calls the compiler does not know reaches
+  only those with an object that a write can change. So a program without such a scoped value has no refused declaration.
+- **Fault 86, which `main` has too:** the steps in a loop that calls `iterate` had no mark that they repeat. So the compiler said that a call makes 16 bytes when the loop makes a value of 16 bytes in each pass. Now it says
+  that no number is known.
+
+**The cost,** for the source of the compiler with 2,992 methods, counted in instructions before and after the repair: the summaries need 41.59 G in place of 41.02 G (1.4 % more) and 395 MB in place of 384 MB. The check of the
+definitions (10.20 G) and the local facts (3.54 G) stay the same.
+
+**The checks:** the callers above are tests now, with one call, with two calls and in each kind of loop, in a program with and without such a scoped value. 150 new random object programs have no difference.
+
+**What stays:** in a program with such a scoped value, a second call of `count_box!` with the own counter is refused with `declares(reads_only)`. The method can really change the object of the scoped value there.
+A direct second call of `count_shape!` is accepted as a promise, by the rule of [decision 123](../../documentation/design/architecture-decisions.md) for a call of a method that declares.
+
+**A limit that this part found.** At the safety level 2, the run compares the content of the arguments at the start and at the end of a method that declares `reads_only` or `writes`. It does not look at the scoped values.
+So the run ends for the call `run_action(Action(() -> rename!(item)))` below, whose value changes an object of the argument, and not for `run_action(Action(rename_current!))`, whose value changes the object of `CURRENT`:
+
+```julia
+function run_action(action::Action)::Bool
+    declares(reads_only)
+    action.run()
+    return true
+end
+```
+
+A condition can not reach such a call, because the compiler can not say that a call of a value ends. **Proposal of the assistant, not built:** the check also takes the content of the scoped values with an object that are active
+at the start of the method. This is a new check of the run, so it needs the word of the owner.
+
+### Part 2: the red seeds of the night run on aa2bcbf3
+
+The run 51536382228 had 13 red seeds in the seven kinds of this part. Each of them has a cause, and none is a fault of a fact. Each seed ran again with the comparison files of its night and the named repair, and then had
+no difference. All repairs are on `main`.
+
+| Kind | Seeds, after 202612240 | The cause | The repair |
+| --- | --- | --- | --- |
+| `language` | 041 | the test: the rule for two methods of which only Julia finds a winner did not know an exact named tuple | 31f1cc28 |
+| `memory` | 011 | the test: the own `show` of an exception is newer than the function that calls it | 3eaae906 |
+| `conditions` | 027, 039, 085, 091, 099, 100, 135 | the test: one of its two texts left out the set of a function, and a `requires` with a call that selects its method is valid only with this set | d2abe1e2 |
+| `structs` | 284 | the run: a `catch` must end the error about a value with a broken condition | 2bbf4ee4 |
+| `structs` | 720 | the test: the model counted the elements at the throw, and the run counts them at its end | d92a712d |
+| `tasks` | 206, 395 | `explain`: a run that ends in a task without a call gave a fault in the server | 3870fc05 |

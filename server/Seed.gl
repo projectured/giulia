@@ -355,10 +355,16 @@ function make_server_of_clone(compiler::Int, answer::Int)
         if !has_file(combine_texts([clone, SERVER_GROUPS_FILE]))
             return 0
         end
-        if find_branch(store, SERVER_BRANCH) == 0
-            set_branch_from_files!(store, SERVER_BRANCH, clone, SERVER_GROUPS_FILE)
+        number = find_branch(store, SERVER_BRANCH)
+        # The server does not start with an empty branch, so no command can delete it.
+        is_empty = number != 0 && !has_contents(open_program(store, number))
+        if number == 0 || is_empty
+            number = set_branch_from_files!(store, SERVER_BRANCH, clone, SERVER_GROUPS_FILE)
         end
-        write_server_seed(make_seed(open_program(store, get_branch_program(store, SERVER_BRANCH))), folder)
+        if is_empty
+            write_text(2, combine_texts(["The branch ", SERVER_BRANCH, " was empty. It has the files of ", get_text_part(clone, 1, ncodeunits(clone) - 1), " now.\n"]))
+        end
+        write_server_seed(make_seed(open_program(store, number)), folder)
         return START_AGAIN
     end
     if find_branch(store, SERVER_BRANCH) == 0
@@ -400,9 +406,10 @@ function get_program_folder()
     return get_text_part(path, 1, last)
 end
 
-# Give a new branch the files that a list in a folder names, such as `server/groups` in a clone. Each file is a group, with its path as its name. Return the
-# answer of the edit.
-function set_branch_from_files!(store::Store, branch::String, folder::String, groups_file::String)
+# Give a new branch, or one with an empty program, the files that a list in a folder names, such as `server/groups` in a clone. Each file is a group, with its
+# path as its name. One write stores the whole program and gives it to the branch, so a request that ends early leaves no part of it. Return the number of the
+# program that the branch has then, which another request can have made.
+function set_branch_from_files!(store::Store, branch::String, folder::String, groups_file::String)::Int
     texts = String[]
     for name in split_lines(read_file(combine_texts([folder, groups_file])))
         if name != ""
@@ -413,12 +420,39 @@ function set_branch_from_files!(store::Store, branch::String, folder::String, gr
             push!(texts, combine_texts([GROUP_LINE, name, "\n\n", read_file(path), "\n"]))
         end
     end
-    start_writing!(store)
-    number = add_program!(store, ProgramLine(Int[], Int[]), Int[])
-    add_check!(store, ProgramLine(Int[], Int[]), number, 0)
-    add_branch!(store, branch, number)
-    end_writing!(store)
-    return answer_edit(store, make_holder(), branch, make_number_text(number), EditCommand("set --whole", String[], combine_texts(texts)), ANSWER_LIMIT)
+    command = EditCommand("set --whole", String[], combine_texts(texts))
+    known = find_branch(store, branch)
+    while true
+        origins = Int[]
+        if known != 0
+            origins = [known]
+        end
+        last_number = find_last_short_number(store)
+        bound = open_loaded_program(store, known)
+        start_edit!(bound, draw_edit_seed(store), last_number)
+        make_edit!(bound, command)
+        finish_edit!(bound)
+        check_edit(bound)
+        changes = list_changes(bound)
+        start_writing!(store)
+        state = find_branch_state(store, branch)
+        if state.program == known && is_program_current(bound)
+            move_short_numbers!(bound, last_number)
+            number = store_program!(bound, origins, changes)
+            if known == 0
+                add_branch!(store, branch, number)
+            else
+                move_branch!(store, state, number)
+            end
+            end_writing!(store)
+            return number
+        end
+        cancel_writing!(store)
+        if state.program != known
+            return state.program
+        end
+        # A `collect` ended after this request opened the program.
+    end
 end
 
 # Start this program again with the code of the store. The round of the start goes up by one.

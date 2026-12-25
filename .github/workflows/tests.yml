@@ -39,15 +39,20 @@ jobs:
           # A job works for 75 to 150 s before its tests, ends after 20 minutes, and GitHub runs 20 jobs at a time. So the jobs share the comparisons: each one,
           # with the longest first, goes to the job with the least time. A job gets about 300 s, as the parts of the test files, while eight jobs are
           # enough. Else there are more jobs, with at most 450 s for each one, because a runner can be two times slower than another one. A kind that needs more
-          # than 450 s alone has parts of at most 300 s, such as `builds:2/2`, and together they make all its rounds. All kinds need 21 jobs.
+          # than 450 s alone has parts of at most 300 s, such as `builds:2/2`, and together they make all its rounds. A kind of `comparison/compare.jl` has a job
+          # of its own, because it has three processes with a server each. They make the same rounds in each land, for about 250 s, and start no round after 600 s. All kinds need 26 jobs.
           # `times` has the seconds on GitHub with the number of processes that `run-comparisons.jl` chooses there, and a kind without a number counts 100 s.
-          times=' builds 735 language 525 questions 495 proof 420 memory 370 instances 355 printer 330 executables 320 prints 260 reports 240 harmless 230
-            conditions 225 library 220 again 215 merges 215 kills 185 collect 180 binder 165 programs 165 exchange 140 git-merges 140 servers 140 reader 135
+          times=' builds 735 questions 495 proof 420 memory 370 instances 355 executables 320 prints 260 reports 240 harmless 230
+            conditions 225 again 215 merges 215 kills 185 collect 180 binder 165 programs 165 exchange 140 git-merges 140 servers 140
             agents 130 forms 130 histories 130 queries 130 small-merges 130 tasks 130 store 120 operations 115 texts 115 type-parameters 115 field-renames 110 loads 110
             git-moves 95 scopes 95 program-merges 65 structs 60 repeats 50 numbers 40 queues 25 files 20 '
           times=$(tr -s '\n ' ' ' <<< "$times")
           share_kinds() {
+            random_kinds=
             for kind in $kinds; do
+              if grep -q "^    $kind = (; file" comparison/compare.jl; then echo "compare.jl $kind"; else random_kinds+=" $kind"; fi
+            done
+            for kind in $random_kinds; do
               seconds=100
               if [[ "$times" =~ \ $kind\ ([0-9]+) ]]; then seconds=${BASH_REMATCH[1]}; fi
               if [ $seconds -le 450 ]; then echo "$seconds $kind"; continue; fi
@@ -118,12 +123,15 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends libsqlite3-0 libllvm22 bubblewrap libsdl2-2.0-0
+      # The comparison with stock Julia by commands uses no package.
       - name: The build
+        if: ${{ !startsWith(matrix.work, 'compare.jl') }}
         run: julia --project -e 'include("test/Workers.jl"); build_package()'
       # One runner can be two times slower than another one, so a file has more time than on the machine of an agent.
       - name: The tests
         shell: bash
         run: |
+          if [[ "$WORK" == compare.jl* ]]; then julia --project=comparison comparison/$WORK --land --time 600 --processes 3 2>&1 | tee tests.txt; exit; fi
           if [[ "$WORK" != run-comparisons.jl* ]]; then julia --project test/$WORK --limit 360 2>&1 | tee tests.txt; exit; fi
           is_equal=true
           for work in ${WORK#run-comparisons.jl}; do

@@ -401,4 +401,6 @@ function main(folder, names)
     end
 end
 
-main(ARGS[1], ARGS[2:end])
+if abspath(PROGRAM_FILE) == (@__FILE__)
+    main(ARGS[1], ARGS[2:end])
+end

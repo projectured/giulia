@@ -52,6 +52,7 @@ const ASK_TYPE_NAMES = 44                    # an input: the constants that are 
                                              # `NAME_MODULE`
 const ASK_SIGNATURE = 45                     # the types of the arguments of a method and its type parameters, or "" for a method without type parameters
 const ASK_CHANGED_READS = 46                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
+const ASK_SCOPED_VALUES = 47                 # an input: the scoped values, one in each line; its name is `NAME_MODULE`
 const ASK_SHARED_FIELDS = 49                 # an input: the fields of a struct that another struct has too, which is an error: for each one a line with the field and
                                              # one with the other struct
 const ASK_SUBTYPES = 50                      # an input: the types whose definition names a type as the one above it, one in each line; for `Any`, only the abstract
@@ -145,7 +146,7 @@ function is_in_chain(kind::Int)
 end
 
 function is_input(kind::Int)
-    return kind <= ASK_CONSTANTS || kind == ASK_METHOD_GROUPS || kind == ASK_GROUP_METHODS || kind == ASK_FIELD_STRUCTS || kind == ASK_TYPE_NAMES ||
+    return kind <= ASK_CONSTANTS || kind == ASK_METHOD_GROUPS || kind == ASK_GROUP_METHODS || kind == ASK_FIELD_STRUCTS || kind == ASK_TYPE_NAMES || kind == ASK_SCOPED_VALUES ||
            kind == ASK_SHARED_FIELDS || kind == ASK_SUBTYPES
 end
 
@@ -587,7 +588,9 @@ function set_definition!(program::Program, slot::Int, text::String)
         sort_texts!(texts)
         set_input!(program, ASK_METHODS, name, join_texts(texts, "\n"))
     elseif name == 0
-        set_listed_slot!(program, ASK_TYPE_NAMES, NAME_MODULE, slot, is_type_name_text(program, text))
+        constant = read_constant(program, text)
+        set_listed_slot!(program, ASK_TYPE_NAMES, NAME_MODULE, slot, is_type_name(constant))
+        set_listed_slot!(program, ASK_SCOPED_VALUES, NAME_MODULE, slot, is_scoped_value(constant))
         old_supertype = find_listing_supertype(program, old_text)
         supertype = find_listing_supertype(program, text)
         if old_supertype != 0 && old_supertype != supertype
@@ -599,14 +602,14 @@ function set_definition!(program::Program, slot::Int, text::String)
     end
 end
 
-# Whether the text of a definition is a constant that is a name for a type.
-function is_type_name_text(program::Program, text::String)
+# The tree of the text of a definition that is a constant, and a `NODE_NONE` for each other text.
+function read_constant(program::Program, text::String)::Node
     for index in 1:ncodeunits(text)
         if has_text_at(text, index, "const ")
-            return is_type_name(read_source(program, text))
+            return read_source(program, text)
         end
     end
-    return false
+    return make_node(NODE_NONE, 0, Node[])
 end
 
 # The type whose input `ASK_SUBTYPES` has the type with a definition: the written name of the type above it, or 0 for a definition that no such input has.

@@ -124,6 +124,7 @@ server/Keeper.gl
 server/Server.gl
 server/Holder.gl
 server/Instance.gl
+server/InstanceUpdate.gl
 server/Tools.gl
 server/Usage.gl
 server/Command.gl

@@ -1,9 +1,10 @@
-# The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
+# The command that lands a branch, `.github/land.sh`, the jobs of an entry in the workflow, the start of the night run, `.github/start-night.sh`, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
 # program `gh` gives the results. An entry has no result while the file `held` names a file of its branch. An entry with a file `red` did not pass, and each
 # other one is green. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `first` in the
 # first of two runs, and of the file `answer` in the second one.
 
 const LAND_COMMAND, CHECK_COMMAND = joinpath(dirname(@__DIR__), ".github", "land.sh"), joinpath(@__DIR__, "check-test-files.sh")
+const NIGHT_COMMAND = joinpath(dirname(@__DIR__), ".github", "start-night.sh")
 const PROGRAM_OF_RESULTS = raw"""
     #!/bin/bash
     # Without a list, the command asks for the page or the log of a run.
@@ -217,7 +218,14 @@ end
     # The jobs come from the text of the workflow, with one more kind that needs 1,000 s.
     share_command = match(r"^ +times='.*?^ +share_kinds\(\) \{.*?^          \}$"ms, read(joinpath(folder, ".github", "workflows", "tests.yml"), String)).match
     kinds = ["slow"; [found[1] for found in eachmatch(r"^    \"([a-z-]+)\" => \(; helper"m, read(joinpath(folder, "test", "run-comparisons.jl"), String))]]
-    share(kinds) = readlines(`bash -euo pipefail -c $(replace(share_command, "times='" => "times=' slow 1000"; count = 1) * "\nkinds='$(join(kinds, ' '))'\nshare_kinds")`)
+    share(kinds) = readlines(Cmd(`bash -euo pipefail -c $(replace(share_command, "times='" => "times=' slow 1000"; count = 1) * "\nkinds='$(join(kinds, ' '))'\nshare_kinds")`; dir = folder))
+    # Each comparison with stock Julia by commands has a job of its own, and no random comparison has its name.
+    command_kinds = [found[1] for found in eachmatch(r"^    ([a-z]+) = \(; file"m, read(joinpath(folder, "comparison", "compare.jl"), String))]
+    @test length(command_kinds) >= 8 && isdisjoint(command_kinds, kinds)
+    # With rounds until a time, each run tests other seeds, and an entry can fail for a fault that it did not make.
+    @test contains(read(joinpath(folder, ".github", "workflows", "tests.yml"), String), "comparison/\$WORK --land ")
+    @test share(["queues"; command_kinds; "numbers"]) == ["compare.jl " .* command_kinds; "run-comparisons.jl numbers queues"]
+    @test share(command_kinds) == "compare.jl " .* command_kinds
     jobs = share(kinds)
     works = sort!(reduce(vcat, [split(chopprefix(job, "run-comparisons.jl ")) for job in jobs]))
     @test length(kinds) > 30 && all(startswith("run-comparisons.jl "), jobs)
@@ -233,6 +241,26 @@ end
     @test sort(share(["slow"])) == ["run-comparisons.jl slow:$part/4" for part in 1:4] && share(["numbers", "queues"]) == ["run-comparisons.jl numbers queues"]
     # Together the parts have the seeds of the whole comparison.
     @test all(sort!(reduce(vcat, [select_part(1000:999+count, "$part/$parts") for part in 1:parts])) == 1000:999+count for parts in 1:4, count in (4, 8, 24, 200))
+end
+
+@testset "a day has one night run" begin
+    make_run(; number = 5, title = "night", day = "today", conclusion = "failure") =
+        """{"databaseId": $number, "displayTitle": "$title", "createdAt": "$(readchomp(`date -u -d $day +%FT%TZ`))", "conclusion": "$conclusion"}"""
+    # What the command prints for the runs that GitHub has. The program `gh` prints its command when it does not ask for the runs.
+    start_night(runs, arguments...) = mktempdir() do folder
+        write(joinpath(folder, "runs"), "[$(join(runs, ", "))]")
+        write(joinpath(folder, "gh"), "#!/bin/bash\n[ \"\$1 \$2\" = 'run list' ] && cat $folder/runs || echo \"\$*\"\n")
+        chmod(joinpath(folder, "gh"), 0o755)
+        readchomp(addenv(`$NIGHT_COMMAND $(collect(arguments))`, "PATH" => "$folder:$(ENV["PATH"])", "GITHUB_RUN_ID" => "7"))
+    end
+    start = "workflow run night.yml --ref main"
+    @test start_night([make_run()]) == "the run 5 is the night run of $(readchomp(`date -u +%F`))"
+    @test start_night([make_run(; conclusion = "")], "--find") == "5"
+    @testset "a day with $name has no night run" for (name, runs) in ("no run" => [], "a run of the day before" => [make_run(; day = "yesterday")],
+            "a run by hand" => [make_run(; title = "by hand proof 20 1000")], "a cancelled run" => [make_run(; conclusion = "cancelled")], "the run that asks" => [make_run(; number = 7)])
+        @test start_night(runs) == start
+        @test isempty(start_night(runs, "--find"))
+    end
 end
 
 @testset "the check of each day" begin
