@@ -3142,6 +3142,11 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     Only 2 of the 556 methods of the key press wait for `Val`.
   - *One method of the editor* reads the parts `T.a` and `T.b` of a union and makes a union of two types that only the run knows (`_get_cell_layout_value_type(T::Union)` in `DocumentMacro.jl`). `Base.uniontypes(T)` and `x isa Union` stand
     in the help tree, in the list of the domains and in the memory graph, which no key press needs.
+  - *State on 2026-12-25, 13:10:* the code, [decision 245](../../documentation/design/architecture-decisions.md#245-a-union-as-a-value-has-the-type-union), the language document and `test/UnionValueTest.jl` are written on the local branch
+    `union-as-a-value`, on top of `fourth-shared-entry`. Nothing is compiled yet. *Next:* run UnionValueTest, OpenStructTest, TypeSelectionTest, TypeQuestionTest, TypeFieldTest, FieldNameTest, NamesTest and then the other near files, count the
+    instructions of the compiler, and ask the owner for the land.
+  - *`Union` is a plain type now,* right behind `UnionAll` in the list of the fixed names, so `Any`, `Vector` and `Ptr` have the next numbers. A block that selects by a type has three numbers before its methods.
+  - *`Union{Nothing,T}` in a general code has the type `Type`,* because it is `Nothing` when `T` is.
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
