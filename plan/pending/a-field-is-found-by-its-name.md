@@ -4,7 +4,7 @@
 > hold. Measure 4 needs 0.1 ns more than its limit, and the owner accepted this. It is the fourth of five language plans for the port of the projectured editor. The other steps start after the steps of other plans that section 10 names.
 > Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
 > Step 3, the names as values, is done since 2026-12-24. [Section 16](#16-the-design-of-step-3) has its design.
-> Step 5, the lists, comes before step 4. The owner approved its five main points on 2026-12-24, and the start of its code on the same day. [Section 17](#17-the-design-of-step-5) has its design.
+> Step 5, the lists, came before step 4. It is done, and on `main` since 2026-12-25 with the commit f9a81ffd. [Section 17](#17-the-design-of-step-5) has its design, whose five main points the owner approved on 2026-12-24.
 > They come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > Fields without a value, as `new()` leaves them, have a design since 2026-12-24. [Section 18](#18-the-design-of-the-fields-without-a-value) has it. The owner approved it on the same day. Its code starts when step 3 is on `main`.
 
@@ -250,9 +250,10 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 4: the own `getproperty`.** Section 7.
   *Done when* each rule of section 7 has a test that compares with stock Julia, and the machine code of `object.entries` has no call.
   *Needs* step 4 of plan B.
-- [ ] **Step 5: the lists.** Section 8, for `rename`, `set`, `merge` and `uses`.
+- [x] **Step 5: the lists.** Done on 2026-12-25. Sections 8 and 17, for `rename`, `set`, `merge` and `uses`.
   *Done when* for 1,000 random new names, each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts.
-  It comes before step 4, which waits for the general code of plan B. [Section 17](#17-the-design-of-step-5) has the design, also for the tests of a `rename`.
+  It came before step 4, which waits for the general code of plan B. The step landed in one commit with the fields without a value, and the comparison `field-renames` was green there. Its new measure, a new name of a field with 1,000 open uses,
+  has the record 72,866,087 instructions.
 - [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan.
 - [x] **Step 7: the fields without a value.** [Section 18](#18-the-design-of-the-fields-without-a-value) has the design, which the owner approved on 2026-12-24, and its five parts.
 
@@ -821,6 +822,8 @@ Written on 2026-12-24, with parts 1 to 3.
   `Holder{…}`, whose machine type needs the variables of the closure. "Giulia adversarial" found it on `main` in the commit `73fa2588`. These questions need only the names and the types of the fields and whether the struct can change. `is_pointer_type`
   reads the stored layout now, `isbits` asks the checker, and the questions about the names of fields call `ask_fields`. Before the repair, 102 of 286 forms with a struct, a tuple or an array around a closure gave a wrong error or no code. After it, each form that
   the language allows gives the result of stock Julia, 450 of 533 in a larger set. `ClosureTest` has 44 of them.
+  The same repair covers fault 66: a method without a type for its argument, such as `read_value(held) = held.value`, reads a closure of its caller from a struct. There the description of the struct had no field, and the run ended with
+  "a type has more names of fields than fields". `ClosureTest` has 13 forms of it, also with a cell such as `MutableCell(read)`.
 - **Measure 1:** both compilers got one source, that of the compiler in the commit `b22aff8c`, from which the branch starts. The hash of the LLVM text of each method and of each description of a type is the same, 3,017 of 3,017. A control
   program shows that the hash changes when a struct gets a `new()`.
 - **Measure 2** reads `cell.value.total` and `cell.state` of 1,000 cells in a loop, with `Cell{Counter}`. Stock Julia needs 12.034 instructions against 10.034 for the same text, so both systems pay 2 instructions.

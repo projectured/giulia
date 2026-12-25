@@ -138,6 +138,8 @@ the largest size that the system gives. The other half is for the stack, the C l
 | an exception or another value that the program throws | 1, `label: there is no label b`, which is the text of [`showerror`](../compiler/language.md#the-text-of-an-exception), also of an own method. When `showerror` itself throws, the line is `label: NoLabel, and its text failed with DomainError`. |
 | a broken condition | 1, ``share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)` ``, with the names of the program of the build, and for a `provides` with a value, ``share: `get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500``. The value has the text of `show`, also of an own method. |
 | a broken declaration, at the safety level 2 | 1, ``sum: `sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid` ``, with the names of the program of the build. A method that declares `same_result` gives ``… declares `same_result`, and its run called the function `objectid` ``, or `` `getproperty(WeakRef, :value)` `` for a read of the value of a `WeakRef`. A method that declares what it changes gives ``… declares `reads_only`, and its run changed the argument `sources` ``, or ``… changed the memory of the run with `GC.gc` ``. A method that declares `makes_nothing` gives ``… declares `makes_nothing`, and its run made a value``. A method with a measure gives ``… declares `ends`, and its measure is less than 0``, or ``… is not smaller than the measure of the call of `count_down(Int, Int)` that it runs in``. A method with a depth gives ``… declares `ends`, and more calls of it than its depth `50` wait inside each other``. A `while` with a measure gives ``… declares `ends` for a `while`, and its measure `high - low` is less than 0``, or ``… is not smaller than at the pass before``. A method that declares its exceptions gives ``… declares `throws, DivideError`, and its run threw `Refused` `` |
+| a wait for a task that failed, when no `catch` takes the exception | 1, `modes: no file`, which is the text of the exception inside of the task |
+| no task can ever run again | 1, `modes: each task waits for another one` ([tasks.md](tasks.md#the-line)) |
 | a full stack that no `catch` takes, or the end of the region | 1, `count-words: the stack is full`, or `count-words: the run used 268435456 bytes of memory` |
 | Ctrl-C, when no `catch` takes the exception | 1, `count-words: InterruptException()` ([language.md](../compiler/language.md#the-stop-by-a-person)) |
 | a second Ctrl-C before the first one arrived | the signal `SIGINT` |
@@ -150,6 +152,10 @@ With the variable `GIULIA_SEARCH_REPORT`, each end but a crash also adds a line 
 
 Each end with the exit code 1 has a second line that names the program, such as `count-words: made from program 12 of main`. So the output that a person
 sends names the source. An agent can write a test that calls the start function with the same arguments, and then use `giulia explain`.
+
+An executable has the clock and the random numbers of the system, and a test has those of a test ([tasks.md](tasks.md#the-line)). The run ends when the start
+function ends, also while other tasks sleep or wait. A task that fails says nothing when no task waits for it, as in Julia.
+[ExecutableTaskTest.jl](../../../test/ExecutableTaskTest.jl) shows both.
 
 ## The text of a value that ends the run
 
@@ -216,4 +222,4 @@ loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite. The f
 - An executable needs the GNU C library 2.34 or newer and its loader. It does not start on a system with musl, such as Alpine.
 - The start function takes `Vector{String}` or nothing. It reads no input and no file by itself: the program does that through C functions.
 - The region of memory, the stack of 8 MB with its reserve and the search for free memory are those of each run ([memory.md](memory.md)).
-- Step 5 of the plan is open: the editor as an executable. It waits for the parts of the language that the editor needs.
+- Step 5 of the plan is open: the editor as an executable. Tasks on one thread and files work. Processes, sockets and threads wait for the parts of the language.

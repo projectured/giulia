@@ -122,7 +122,7 @@ function list_language_types(program::Program, type::Int)
         if is_array_type(names, member)
             push!(types, member)
         elseif is_open_type(program, member)
-            for language_type in FIRST_TYPE:NAME_DATA_TYPE
+            for language_type in FIRST_TYPE:NAME_UNION_ALL
                 if is_subtype(program, language_type, member) && !has_number(types, language_type)
                     push!(types, language_type)
                 end

@@ -1,15 +1,15 @@
 # Measures the simple forms of Julia that Giulia does not have, such as `f(x) = x + 1`, for the plan a-program-keeps-the-simple-forms-of-julia.md.
 #
 #   julia --startup-file=no probe/simple-forms-of-julia.jl count <folder>...
-#   julia --startup-file=no probe/simple-forms-of-julia.jl gain <folder of the results of tests-of-julia.jl> [<every>]
+#   julia --startup-file=no probe/simple-forms-of-julia.jl gain <record.tsv of the comparison julia-tests> [<every>]
 #
 # `count` reads each Julia file of a folder, and says how many functions at the top level need each step of the plan. It runs no code of the folder.
-# `gain` takes the texts that tests-of-julia.jl gave to Giulia, writes the forms of each step as forms that Giulia has, and asks Giulia again. So it says how many
-# checks pass after each step. Stock Julia runs each text that Giulia accepts, so a wrong rewrite does not count. A check also needs the imports of its file there,
-# and `gain` does not have them: it gives such a check the result `a wrong rewrite`. The folder of the results gets the rows in `steps.tsv`.
+# `gain` takes the programs that the comparison `julia-tests` gave to Giulia, writes the forms of each step as forms that Giulia has, and asks Giulia again. So it says
+# how many checks pass after each step. Stock Julia runs each text that Giulia accepts, so a wrong rewrite does not count. A check also needs the imports of its file there,
+# and `gain` does not have them: it gives such a check the result `a wrong rewrite`. The folder of the record gets the rows in `steps.tsv`.
 
-const TOOL = joinpath(@__DIR__, "tests-of-julia.jl")
-include_string(Main, replace(read(TOOL, String), r"\nmain\(ARGS\)\s*$" => "\n"), TOOL)        # its functions, without a run
+foreach(name -> include("../comparison/julia-tests/$name.jl"), ("TestFile", "TestRow", "TestLists", "TestReason", "TestReport"))
+include("../test/InstanceUse.jl")        # read_json_answer
 
 "Marks that change no result, so that a program can keep them."
 const MARKS = ("inline", "inbounds", "simd", "nospecialize", "propagate_inbounds", "constprop", "noinline")
@@ -351,6 +351,51 @@ end
 
 const STEPS = ["step 1" => [:short, :spelling], "step 2" => [:short, :spelling, :last], "step 3" => [:short, :spelling, :last, :value]]
 
+"""
+Start a server, and call `action` with a function that sends a command. The store stays in the folder of the results: the first start compiles the
+server from the seed, and each later start needs only a moment. A store of another version of Giulia must be deleted by hand.
+"""
+function with_server(action, folder)
+    root = dirname(@__DIR__); program = joinpath(root, "giulia"); store = joinpath(folder, "store"); is_new = !isdir(store)
+    server = open(Cmd(`$program start $store`; dir = root))
+    try
+        startswith(readline(server), "The server is ready.") || error("the server did not start")
+        function send(arguments...; input = "")
+            output = IOBuffer()
+            process = run(pipeline(ignorestatus(`$(joinpath(store, "giulia")) $(collect(String, arguments))`); stdin = IOBuffer(input), stdout = output))
+            text = String(take!(output))
+            return try
+                read_json_answer((process.exitcode, text))
+            catch
+                Dict{String,Any}("code" => process.exitcode, "text" => text)
+            end
+        end
+        if is_new
+            answer = send("load", joinpath(root, "library"), "library")
+            haskey(answer, "program") || error("the library does not load: $answer")
+        end
+        return action(send)
+    finally
+        kill(server); wait(server)
+    end
+end
+
+"What Giulia says about the text of a check: `passes`, `refused` or `differs`, with all messages."
+function ask_giulia(send, text::String, number::Int)
+    branch = "check-$number"
+    program = send("branch", branch, "library")["program"]
+    answer = send("set", branch, "--from", string(program), "--all"; input = text)
+    send("delete-branch", branch)
+    errors = get(answer, "errors", nothing)
+    errors === nothing && return "refused", first(string(answer), 300)
+    isempty(errors) || return "refused", join(unique(String[entry["message"] for entry in errors]), MESSAGE_END)
+    tests = answer["tests"]
+    tests["passed"] == 1 && return "passes", ""
+    isempty(tests["problems"]) && return "refused", string("blocked: ", first(string(tests), 300))
+    problem = tests["problems"][1]
+    return "differs", string(problem["outcome"], ": ", get(problem, "exception", ""), " ", get(problem, "reason", ""))
+end
+
 "Whether a text gives `true` in stock Julia."
 function passes_in_julia(text)
     julia_module = Module(:Check)
@@ -358,31 +403,32 @@ function passes_in_julia(text)
     return try
         redirect_stdio(stdout = devnull, stderr = devnull) do
             foreach(part -> Core.eval(julia_module, part), JS.parseall(Expr, text; version = v"1.14").args)
-            Base.invokelatest(Base.invokelatest(getglobal, julia_module, Symbol(FUNCTION_NAME))) === true
+            Base.invokelatest(Base.invokelatest(getglobal, julia_module, Symbol("test_check"))) === true
         end
     catch
         false
     end
 end
 
-function measure_gain(folder, every)
-    rows = filter(row -> row[4] == "counts", [split(line, '\t') for line in readlines(joinpath(folder, "checks.tsv"))[2:end]])[1:every:end]
-    texts = [read(joinpath(folder, "texts", "$(row[1])-$(row[2]).gl"), String) for row in rows]
-    answers = Dict(text => (String(row[8]), String(row[9])) for (text, row) in zip(texts, rows))
-    println("today: ", join(("$count $result" for (result, count) in count_values(row[8] for row in rows)), ", "))
+function measure_gain(record, every)
+    folder = dirname(abspath(record))
+    rows = filter(row -> row.class == "counts", read_rows(record))[1:every:end]
+    texts = [row.program for row in rows]
+    answers = Dict(row.program => (row.result, row.message) for row in rows)
+    println("today: ", join(("$count $result" for (result, count) in count_values(row.result for row in rows)), ", "))
     number = 100_000
     open(joinpath(folder, "steps.tsv"), "w") do output
-        with_server(abspath(folder)) do send
+        with_server(folder) do send
             for (step, forms) in STEPS
                 new_texts = map(text -> write_forms(text, forms), texts)
                 asyncmap(unique(filter(text -> !haskey(answers, text), new_texts)); ntasks = 2) do text
                     number += 1
-                    answers[text] = ask_giulia(send, text, number)[1:2]
+                    answers[text] = ask_giulia(send, text, number)
                 end
                 results = map(zip(rows, new_texts)) do (row, text)
                     result, message = answers[text]
                     result == "refused" || passes_in_julia(text) || (result = "a wrong rewrite")
-                    println(output, join((step, row[1], row[2], result, replace(message, r"\s+" => " ")), '\t'))
+                    println(output, join((step, row.file, row.line, result, replace(message, r"\s+" => " ")), '\t'))
                     return result
                 end
                 println(step, ": ", join(("$count $result" for (result, count) in count_values(results)), ", ")); flush(stdout)

@@ -213,6 +213,95 @@ end
         end
     end
 
+    # The tests run in a copy of the request, whose memory goes away. The store shows what the request itself keeps: the next edit writes these answers into it.
+    @testset "an edit writes nothing about the tests of other branches" begin
+        with_holders() do send, server, folder
+            # The list of the possible tests belongs to the store, so it has the tests of each branch, also of one that is gone.
+            count_states() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM states")))
+            edit(branch, input, count) = @test contains(last(send("set", branch; input)), "\"passed\": $count, \"problems\": []")
+            # The search for the tests of the first edit stays in the memory of the holder, so the second edit writes its answers.
+            function count_written_states(branch)
+                edit(branch, "function test_own()\n    return true\nend", 1)
+                before = count_states()
+                edit(branch, "const LIMIT = 2", 1)
+                return count_states() - before
+            end
+            send("set", "main"; input = "const LIMIT = 1")
+            foreach(branch -> send("branch", branch, "main"), ("first", "second", "third", "others"))
+            expected = count_written_states("first")
+            edit("others", join("function test_other_$index()\n    return $index > 0\nend\n" for index in 1:20), 20)
+            @test count_written_states("second") == expected
+            @test first(send("delete-branch", "others")) == 0
+            @test count_written_states("third") == expected
+        end
+    end
+
+    @testset "what the tests of an edit need stays in the memory of the next holder" begin
+        with_holders() do send, server, folder
+            # The answers about the code that selects a method for a call. Only the search for what the tests reach asks for this code.
+            count_selections() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM states JOIN texts ON number = question / 64 WHERE question % 64 = ? AND text LIKE 'select %'",
+                                                           Giulia.CompilerInJulia.ASK_CODE)))
+            input = """
+                abstract type Shape end
+                struct Square <: Shape
+                    side::Int
+                end
+                struct Line <: Shape
+                    length::Int
+                end
+                function measure(shape::Square)::Int
+                    return shape.side * shape.side
+                end
+                function measure(shape::Line)::Int
+                    return shape.length
+                end
+                function add_sizes(shapes::Vector{Shape})::Int
+                    sum = 0
+                    for shape in shapes
+                        sum = sum + measure(shape)
+                    end
+                    return sum
+                end
+                function test_sizes()
+                    return add_sizes(Shape[Square(3), Line(4)]) == 13
+                end
+                """
+            @test contains(last(send("set", "main"; input)), "\"passed\": 1, \"problems\": []")
+            @test count_selections() == 0
+            @test contains(last(send("set", "main"; input = "const LIMIT = 3")), "\"passed\": 1, \"problems\": []")
+            @test count_selections() == 1
+        end
+    end
+
+    # The stored code of `count_down` starts with the number of the names in its head. Here this number is too large, so each reader of the head has a fault. An edit
+    # elsewhere does not read it, but the search for what the new tests reach does.
+    @testset "a fault in the search for the tests of an edit loses no edit, and the next request reads the program again" begin
+        make_test(name, count) = "function test_$name()\n    return count_down($count) == 0\nend"
+        mktempdir() do folder
+            change_count!(before, after) = run_store_query(folder, "UPDATE texts SET text = ? || substr(text, 4) WHERE substr(text, 1, 3) = ? AND number IN (SELECT answer FROM states WHERE question % 64 = ?)",
+                                                           after, before, Giulia.CompilerInJulia.ASK_CODE)
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = "function count_down(n::Int)::Int\n    if n < 1\n        return 0\n    end\n    return count_down(n - 1)\nend")) == 0
+            end
+            change_count!("1:1", "1:9")
+            with_new_server(folder) do send
+                for (name, count) in (("three", 3), ("four", 4))
+                    code, answer = send("set", "main"; input = make_test(name, count))
+                    @test code == 0 && contains(answer, "\"tests\": {\"error\": \"a fault in the server: ")
+                    @test contains(last(send("show", "main", "test_$name")), "count_down($count)")
+                end
+                # A branch with the setting `tests` takes no edit whose tests have no result.
+                @test first(send("branch-settings", "main", "tests=all-pass")) == 0
+                code, answer = send("set", "main"; input = make_test("five", 5))
+                @test code == 1 && contains(answer, "\"refused\": {\"setting\": \"tests=all-pass\"") && contains(answer, "a fault in the server: ")
+                @test first(send("show", "main", "test_five")) == 1
+                change_count!("1:9", "1:1")
+                code, answer = send("set", "main"; input = make_test("six", 6))
+                @test code == 0 && contains(answer, "\"passed\": 3, \"problems\": []")
+            end
+        end
+    end
+
     @testset "an agent that does not read its answer, or that leaves, stops no other request" begin
         with_holders() do send, server, folder
             # The answer is longer than what a connection holds.

@@ -218,7 +218,14 @@ end
     # The jobs come from the text of the workflow, with one more kind that needs 1,000 s.
     share_command = match(r"^ +times='.*?^ +share_kinds\(\) \{.*?^          \}$"ms, read(joinpath(folder, ".github", "workflows", "tests.yml"), String)).match
     kinds = ["slow"; [found[1] for found in eachmatch(r"^    \"([a-z-]+)\" => \(; helper"m, read(joinpath(folder, "test", "run-comparisons.jl"), String))]]
-    share(kinds) = readlines(`bash -euo pipefail -c $(replace(share_command, "times='" => "times=' slow 1000"; count = 1) * "\nkinds='$(join(kinds, ' '))'\nshare_kinds")`)
+    share(kinds) = readlines(Cmd(`bash -euo pipefail -c $(replace(share_command, "times='" => "times=' slow 1000"; count = 1) * "\nkinds='$(join(kinds, ' '))'\nshare_kinds")`; dir = folder))
+    # Each comparison with stock Julia by commands has a job of its own, and no random comparison has its name.
+    command_kinds = [found[1] for found in eachmatch(r"^    ([a-z]+) = \(; file"m, read(joinpath(folder, "comparison", "compare.jl"), String))]
+    @test length(command_kinds) >= 8 && isdisjoint(command_kinds, kinds)
+    # With rounds until a time, each run tests other seeds, and an entry can fail for a fault that it did not make.
+    @test contains(read(joinpath(folder, ".github", "workflows", "tests.yml"), String), "comparison/\$WORK --land ")
+    @test share(["queues"; command_kinds; "numbers"]) == ["compare.jl " .* command_kinds; "run-comparisons.jl numbers queues"]
+    @test share(command_kinds) == "compare.jl " .* command_kinds
     jobs = share(kinds)
     works = sort!(reduce(vcat, [split(chopprefix(job, "run-comparisons.jl ")) for job in jobs]))
     @test length(kinds) > 30 && all(startswith("run-comparisons.jl "), jobs)

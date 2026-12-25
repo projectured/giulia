@@ -41,8 +41,11 @@
 //   forget:    2; the count of the names, and the names
 //   state:     3
 //   stop:      4
-//   update:    5; the number of the newer program, and its branch, which is the branch of the instance from then on; the count of the slots, the
-//              entries of the types whose description is another one in this program, and the names of these types, as at the start of an evaluate
+//   update:    5; the number of the newer program, and its branch, which is the branch of the instance from then on; the slots, the entries and the names of
+//              the types of the variables in the program of now, as at the start of an evaluate; the count of the types whose values can not stay, and for each its
+//              slot and its `enum OldKind`; the count of the pairs of a place and a value that do not fit any more, and the two slots of each; the
+//              sum of the flags of `enum UpdateFlag`; the count of the variables, and for each its name and the slot of its type, or 0 when no
+//              entry describes it; then the slots, the entries and the names of the types whose description is another one in the newer program
 //   types:     7
 //   copy:      6; the name of the copy. After the request comes one number, with the control socket and the listening socket of the copy as files
 // A message on the control socket is five numbers and a text. The first number is the kind:
@@ -62,7 +65,11 @@
 //              this one is a copy of, or nothing; the count of the variables, and the name and the type of each; the count of the types of
 //              functions that the code of its requests reached, and the slot of each
 //   stop:      the process
-//   update:    0, or -1 when the instance refuses the update; the process; a text: why the instance refuses, or nothing
+//   update:    0, or -1 when the instance refuses the update, or 1 when a value can not stay; the process; a text: why the instance refuses, or nothing; the count
+//              of the types with such values, and for each its slot, how many values it has, and the count of the ways to the first ones. A way is an
+//              `enum WayStart` with its number; the slot of the type of the value at the start, or 0; the count of all parts, and the count of the parts that
+//              follow, because a long way has only its first and its last ones here. A part is the slot of the type that has it, its number from 1 on, and a text:
+//              the names of the parts of a tuple with names, or nothing
 //   types:     the count of the slots with a name, and each one: the types that the code of its requests reached, and the fields that a run finds by a name
 //   copy:      0 and the process of the copy, which the copy sends when it takes requests, or -1 and the process of the instance; a text: why the instance
 //              can not make a copy, or nothing. The instance closes the connection, so a copy that ends before gives no answer
@@ -87,6 +94,11 @@
 
 enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP = 4, REQUEST_UPDATE = 5, REQUEST_COPY = 6, REQUEST_TYPES = 7 };
 enum { REFUSED = -1 };                  // the outcome of a request that does not fit the instance
+enum { HAS_OLD_VALUES = 1 };            // the outcome of an update when a value of the instance can not stay in the newer program
+enum UpdateFlag {
+    HAS_NEW_TYPES = 1,                  // the entry of a type changes, and a value of `DataType` can name it
+    ONLY_CHECKS = 2                     // the server knows a value that can not stay, so the instance gives the others and does not take the program
+};
 enum { MESSAGE_BRANCH = 8, MESSAGE_PLACE = 11 };        // the messages of `server/Holder.gl` that an instance sends and takes; each other one ends it
 #define REQUEST_LIMIT ((int64_t)1 << 30)        // bytes
 
@@ -262,6 +274,36 @@ static int64_t answer_size = -1;
 static bool is_good_answer;
 static bool has_edit;                   // the request that runs now has an edit, so its end waits for the word of the copy of the holder
 
+// The parts of a long way that an answer has: so many from its start, and so many from its end.
+enum { WAY_END_PARTS = 20 };
+
+static void add_way(Writer *answer, const Way *way) {
+    bool is_cut = way->part_count > 2 * WAY_END_PARTS;
+    add_number(answer, way->start);
+    add_number(answer, way->start == START_VARIABLE || way->start == START_WORD ? way->number + 1 : way->number);
+    add_number(answer, way->first_type);
+    add_number(answer, way->part_count);
+    add_number(answer, is_cut ? 2 * WAY_END_PARTS : way->part_count);
+    for (int64_t index = way->part_count - 1; index >= 0; index--) {
+        if (is_cut && index >= WAY_END_PARTS && index < way->part_count - WAY_END_PARTS) continue;
+        const WayPart *part = &way->parts[index];
+        add_number(answer, part->type);
+        add_number(answer, part->index);
+        add_text(answer, part->names ? part->names->bytes : "", part->names ? part->names->count : 0);
+    }
+}
+
+static void add_old_values(Writer *answer, const OldReport *report) {
+    add_number(answer, report->count);
+    for (int64_t index = 0; index < report->count; index++) {
+        const OldValues *values = &report->types[index];
+        add_number(answer, values->type);
+        add_number(answer, values->count);
+        add_number(answer, values->way_count);
+        for (int64_t way = 0; way < values->way_count; way++) add_way(answer, &values->ways[way]);
+    }
+}
+
 // Send a question, and keep its answer for `giulia_read_answer`. Return the number of bytes of the answer, or -1 when none came. The limit of a request
 // counts processor time, so the wait for the answer does not count. Its signal waits until the end of the exchange, so no message stays half written.
 int64_t giulia_send_question(const char *bytes, int64_t size) {
@@ -294,6 +336,25 @@ int64_t giulia_send_question(const char *bytes, int64_t size) {
     sigprocmask(SIG_SETMASK, &old, NULL);
     return answer_size;
 }
+
+#ifdef TEST_POINTS
+// A build for the tests can make the check before an update in the middle of a run, where the stacks of the tasks hold values. The code of a request calls this
+// function, which sends the old values as a question. The setting `GIULIA_OLD_TYPES` has the slot of each old type, with a space between two of them.
+int64_t giulia_send_old_values(void) {
+    OldTypes types = {.slot_count = program.slot_count, .kinds = allocate(program.slot_count + 1, 1)};
+    const char *slots = getenv("GIULIA_OLD_TYPES");
+    for (char *end; slots && *slots; slots = end) types.kinds[strtoll(slots, &end, 10)] = OLD_TYPE;
+    OldReport report;
+    find_old_values(program.table, &types, &report);
+    Writer question = make_answer();
+    add_old_values(&question, &report);
+    int64_t size = giulia_send_question(question.bytes + 8, question.size - 8);
+    free(question.bytes);
+    free_old_report(&report);
+    free(types.kinds);
+    return size;
+}
+#endif
 
 // Copy the answer of the last question into the bytes of the code. Return 1 when the command was good, 0 when it was not, and -1 without an answer.
 int64_t giulia_read_answer(char *bytes, int64_t size) {
@@ -448,6 +509,21 @@ static const char *find_entries_refusal(const char *entries, int64_t entry_count
     return NULL;
 }
 
+// The size of a block, which stands in the 8 bytes before it.
+static int64_t get_block_size(const char *block) {
+    int64_t size;
+    memcpy(&size, block - sizeof size, sizeof size);
+    return size;
+}
+
+// The address of the block of an entry. A value of `DataType` is the address of the description of its type, so a type keeps its description when the new block
+// has the same bytes. The store makes such a block again when a `collect` deleted its row, because no program needs a type that only an instance has.
+static const char *choose_block(int64_t slot, int64_t offset) {
+    const char *block = get_code(&program, offset), *old = program.table[slot];
+    bool is_same = program.names[slot] && old && get_block_size(old) == get_block_size(block) && memcmp(old, block, get_block_size(block)) == 0;
+    return is_same ? old : block;
+}
+
 // Read the new slots, entries and names of a request into the table, and the types that a variable can keep. Return why they do not fit the code file, or NULL.
 static const char *take_entries(Reader *reader) {
     int64_t slot_count = take_number(reader);
@@ -467,7 +543,7 @@ static const char *take_entries(Reader *reader) {
         for (int64_t index = 0; index < entry_count; index++) {
             int64_t entry[2];
             memcpy(entry, entries + index * sizeof entry, sizeof entry);
-            program.table[entry[0]] = (char *)get_code(&program, entry[1]);
+            program.table[entry[0]] = (char *)choose_block(entry[0], entry[1]);
         }
         set_names(&names);
         forget_known_types();
@@ -848,29 +924,71 @@ static void tell_branch(void) {
     free(message.bytes);
 }
 
-// Take the number of another program, its branch, and the entries of the types that changed. The copy of the holder checked the types of the variables, and the
-// code of each later request comes from this program. A value whose address C keeps lives without a variable, and nobody checked its type, so the instance then refuses the update.
+static bool is_type(int64_t slot) { return slot >= 1 && slot <= program.slot_count && program.names[slot] && program.table[slot]; }
+
+// Read which values can not stay in the newer program. Return why the lists do not fit the table, or NULL.
+static const char *take_old_types(Reader *reader, OldTypes *types, int64_t *flags) {
+    types->slot_count = program.slot_count;
+    types->kinds = allocate(program.slot_count + 1, sizeof *types->kinds);
+    const char *refusal = NULL;
+    for (int64_t index = 0, count = take_count(reader, 2 * 8); index < count; index++) {
+        int64_t slot = take_number(reader), kind = take_number(reader);
+        if (!is_type(slot) || (kind != OLD_TYPE && kind != OLD_HOLDER)) refusal = "an old type of the request is outside the table";
+        else types->kinds[slot] = (uint8_t)kind;
+    }
+    types->pair_count = take_count(reader, 2 * 8);
+    types->pairs = allocate(types->pair_count, 2 * sizeof *types->pairs);
+    for (int64_t index = 0; index < 2 * types->pair_count; index++) {
+        types->pairs[index] = take_number(reader);
+        if (!is_type(types->pairs[index])) refusal = "a pair of types of the request is outside the table";
+    }
+    *flags = take_number(reader);
+    types->variable_count = take_count(reader, 2 * 8);
+    types->variables = allocate(types->variable_count, sizeof *types->variables);
+    for (int64_t index = 0; index < types->variable_count; index++) {
+        Text *name = take_text(reader);
+        const Variable *variable = find_variable(name);
+        free(name);
+        int64_t slot = take_number(reader);
+        if (!variable || (slot != 0 && !is_type(slot))) refusal = "the request names a variable that the instance does not have";
+        else types->variables[index] = (HeldVariable){.type = slot, .bytes = variable->bytes, .size = variable->size};
+    }
+    return refusal;
+}
+
+static void free_old_types(OldTypes *types) {
+    free(types->kinds);
+    free(types->pairs);
+    free(types->variables);
+}
+
+static bool has_old_types(const OldTypes *types) {
+    for (int64_t slot = 1; slot <= types->slot_count; slot++)
+        if (types->kinds[slot] != KEPT_TYPE) return true;
+    return types->pair_count > 0;
+}
+
+// Take the number of another program, its branch, and the entries of the types that changed, when each value of the instance can stay. Else change nothing, and
+// name the values that can not. Without a type whose values can not stay, no search is necessary. A search also comes before a change of the values of `DataType`.
 // Return false when the connection closed.
 static bool update(int connection, Reader *reader) {
     int64_t number = take_number(reader);
     Text *new_branch = take_text(reader);
-    if (reader->is_short) {
-        free(new_branch);
-        return false;
+    OldTypes types = {0};
+    OldReport report = {0};
+    int64_t flags = 0;
+    const char *refusal = take_entries(reader);
+    if (!refusal) refusal = take_old_types(reader, &types, &flags);
+    if (!refusal && !reader->is_short && (flags & HAS_NEW_TYPES || has_old_types(&types))) {
+        hold_variables(NULL, 0);
+        forget_last_run(&program);
+        find_old_values(program.table, &types, &report);
     }
-    Writer answer = make_answer();
-    int64_t fixed = get_fixed_count();
-    char reason[160] = "";
-    const char *refusal = NULL;
-    if (fixed > 0)
-        snprintf(reason, sizeof reason, "the update waits until `free_address!` frees each value whose address C keeps, and C keeps %lld now", (long long)fixed);
-    else if ((refusal = take_entries(reader)))
-        snprintf(reason, sizeof reason, "%s", refusal);
-    else if (reader->is_short) {
-        free((char *)answer.bytes);
-        free(new_branch);
-        return false;
-    } else {
+    bool has_old_values = report.count > 0 || flags & ONLY_CHECKS;
+    if (!refusal && !reader->is_short && !has_old_values) refusal = take_entries(reader);
+    bool is_whole = !reader->is_short || refusal;
+    if (is_whole && !refusal && !has_old_values) {
+        if (flags & HAS_NEW_TYPES) correct_type_values(program.table, &types);
         program_number = number;
         Text *old_branch = branch;
         branch = new_branch;
@@ -878,11 +996,17 @@ static bool update(int connection, Reader *reader) {
         tell_branch();
     }
     free(new_branch);
-    add_number(&answer, reason[0] ? REFUSED : 0);
-    add_number(&answer, getpid());
-    add_text(&answer, reason, (int64_t)strlen(reason));
-    send_answer(connection, &answer, 0);
-    return true;
+    if (is_whole) {
+        Writer answer = make_answer();
+        add_number(&answer, refusal ? REFUSED : has_old_values ? HAS_OLD_VALUES : 0);
+        add_number(&answer, getpid());
+        add_text(&answer, refusal ? refusal : "", refusal ? (int64_t)strlen(refusal) : 0);
+        add_old_values(&answer, &report);
+        send_answer(connection, &answer, 0);
+    }
+    free_old_report(&report);
+    free_old_types(&types);
+    return is_whole;
 }
 
 // The slots with names: the types that the code of the requests reached, of which each value of the instance has one, and the fields that a run finds by a name.
