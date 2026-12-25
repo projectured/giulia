@@ -152,3 +152,69 @@ end
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)
 end
+
+# Julia leaves out a member of a union that is below another member. This changes no answer of `isa` and no type of a field, and it changes a value and the braces of a type.
+const SHORTENED_UNIONS = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    struct Box{T}
+        value::T
+    end
+    struct Holder{T}
+        item::Union{Item,T}
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function is_item_or(value, ::Type{T}) where {T}
+        return value isa Union{Item,T}
+    end
+    function is_one_or_many(value, first::T) where {T}
+        return value isa Union{Tuple{Vararg{T}},Union{Nothing,Tuple{T}}}
+    end
+    function is_below(::Type{S}, ::Type{T}) where {S,T}
+        return S <: Union{Item,T}
+    end
+    function hold(item, ::Type{T}) where {T}
+        return Holder{T}(item)
+    end
+    function choose(::Type{Item})
+        return "an item"
+    end
+    function choose(::Type)
+        return "a type"
+    end
+    function choose_item_or(::Type{T}) where {T}
+        return choose(Union{Item,T})
+    end
+    function compare_item_or(::Type{T}) where {T}
+        return Union{Item,T} === Item
+    end
+    function put_into_box(item, ::Type{T}) where {T}
+        return Box{Union{Item,T}}(item)
+    end
+    function put_into_tuple_box(item, ::Type{T}) where {T}
+        return Box{Tuple{Union{Item,T},Int}}((item, 1))
+    end
+    function list_items(::Type{T}) where {T}
+        return Union{Item,T}[]
+    end
+    """
+
+@testset "a union with a type below another one" begin
+    calls = ["$question(hide($value), hide($type))" for question in ("is_item_or", "hold") for value in ("Label(1)",) for type in ("Label", "Item", "Int", "Nothing")]
+    append!(calls, ["is_item_or(hide($value), hide($type))" for value in ("1", "nothing", "\"a\"") for type in ("Label", "Int")])
+    append!(calls, ["is_one_or_many(hide($value), hide($first))" for value in ("nothing", "()", "(1,)", "(1, 2)", "(1, \"a\")", "([1],)", "1") for first in ("1", "[1]", "\"a\"")])
+    append!(calls, ["is_below(hide($type), hide($other))" for type in ("Label", "Item", "Int") for other in ("Label", "Int")])
+    append!(calls, ["$question(hide(Int))" for question in ("choose_item_or", "compare_item_or", "list_items")])
+    append!(calls, ["$question(hide(Label(1)), hide(Int))" for question in ("put_into_box", "put_into_tuple_box")])
+    @test find_call_differences(SHORTENED_UNIONS, ["string($call)" for call in calls]) == []
+    ends = ["choose_item_or(hide(Label))", "compare_item_or(hide(Label))", "list_items(hide(Label))", "put_into_box(hide(Label(1)), hide(Label))", "put_into_tuple_box(hide(Label(1)), hide(Label))"]
+    text, runs = make_call_program(SHORTENED_UNIONS, ["string($call)" for call in ends])
+    results = run_calls(compile_program(text), runs)
+    @test [call => result.text for (call, result) in zip(ends, results)] ==
+          [call => "the type Union{Item, Label}, where Julia leaves out a type that is below another one, is not in the language yet" for call in ends]
+    @test all(result -> result.outcome == Giulia.stopped, results)
+end
