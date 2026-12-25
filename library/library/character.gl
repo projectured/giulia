@@ -118,3 +118,8 @@ end
 function isdigit₁₆(character::Char)
     return character >= '0' && character <= '9'
 end
+
+# The code point of a character. A character whose bytes give none is an error.
+function codepoint₇₀₈₈(character::Char)::UInt32
+    return UInt32(character)
+end

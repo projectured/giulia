@@ -1396,6 +1396,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 5.2: arrays, functions that take a function, and the order.** *Done when* the functions of these groups that the cells and the thin chain call have both comparisons. *Needs* parts 4.2 and 4.3 for the second comparison, and
   nothing for the first one. The first comparison is done on 2026-12-22 ([what it found](#what-the-first-half-of-part-52-found)). The functions of the cells for arrays came into the library on 2026-12-24, with the second comparison: `isempty`, `in`, `any`, `foreach`, `findfirst`,
   `resize!`, `empty!`, `sort!`, and `eachindex` as the list of a `for` ([decision 204](../../documentation/design/architecture-decisions.md#204-the-functions-for-arrays-are-code-of-the-library-and-two-forms-of-the-language)). The other functions wait for the ranges and `AbstractVector{T}`.
+  On 2026-12-25 the functions that the JSON window calls came next: `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)`, `something` with `Some`, `prevpow` and `codepoint`
+  ([what they need](#what-the-functions-for-the-json-window-found)).
 - [ ] **Part 5.3: the list is complete.** *Done when* the converter finds no missing function in the methods of the cells and of the thin chain. *Needs* part 2 of the converter, and the parts above.
 
 **What the cells need** of their 15 functions: nine come with parts 5.1 and 5.2, `get` and `get!` with the dictionaries, and `print`, `show`, `repr` and `showerror` with part 4.4. The 47 checks of the cells with a print
@@ -2115,3 +2117,20 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
 
 - **The lists that grow** by one `push!` for each item get faster with `Vector{T}(undef, count)` of part 4.1.
 - **One sort does all kinds.** [The probe of step 1](../../probe/library-in-own-code.jl) has a faster one for numbers, at 0.9 to 1.2 times the time of Julia, and a faster `sum` of floats with tuples. Step 6 decides whether they come in.
+
+### What the functions for the JSON window found
+
+564 methods of the editor run from a key press in a JSON document to the new picture, and Giulia refuses 212 of them. The report of the converter for the thin chain names them. This part has two groups, in this order:
+
+- [ ] **Group 1, only code of the library:** `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)`, `something` with `Some`, `prevpow` and `codepoint`. It opens about 15 of the 212 methods.
+- [ ] **Group 2, a change of the compiler for each one:** `String(value)` as a call of methods, `enumerate(items)` and `zip(a, b)` behind the `in` of a `for`, `>>`, `string(number; base = 16)` and `round(x; digits = 6)`.
+
+**What the first drafts found,** with stock Julia beside them:
+
+- **`enumerate` and `zip` as code of the library are too slow, and too weak.** A pass of the loop costs 325 ns, and about 3 ns in stock Julia. A loop over a list with an open type is refused, because `iterate` gives `Any` for it. As forms
+  of the loop, as `eachindex(items)` is one, they need no tuple for each pass.
+- **A method for `Tuple{}` beside one for each tuple** makes a call with an open type an error. So `first`, `last` and `argmax` of a tuple have one method, which asks for the length.
+- **`something` has no written type of the result.** With `::T`, a tuple at a place with an open type stopped the run. So the result of a call with an open type is `Any`, and the call needs 30 to 60 ns.
+- **A struct for `==(x)` alone is faster** than one struct that holds the operator, because a call of a function in a field is a call that the run selects. So the library has `EqualTo` and no `Fix2`. The other comparisons with one value
+  can come in the same form when a method of the editor needs them.
+- **`findfirst` counts with `1:length(items)`,** because `eachindex(items)` needs an array of an exact type, also in the code that runs for each type.

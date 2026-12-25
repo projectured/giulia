@@ -30,3 +30,90 @@ end
 function empty!₆₈₇₁(items::Vector{T}) where {T}
     return resize!(items, 0)
 end
+
+# Add the items of another collection at the end. The other array can be the same one, so its count comes before the first change.
+function append!₇₀₈₂(items::Vector{T}, others::Vector{S})::Vector{T} where {T, S}
+    for place in 1:length(others)
+        push!(items, others[place])
+    end
+    return items
+end
+
+# An item of another type than `T` throws before the array changes, as in Julia.
+function append!₇₀₈₂(items::Vector{T}, others::Tuple)::Vector{T} where {T}
+    converted = T[]
+    for other in others
+        push!(converted, other)
+    end
+    return append!(items, converted)
+end
+
+function first₇₀₈₃(items::Vector{T})::T where {T}
+    return items[1]
+end
+
+function first₇₀₈₃(items::I) where {I<:Tuple}
+    if length(items) == 0
+        throw(ArgumentError("tuple must be non-empty"))
+    end
+    return items[1]
+end
+
+function last₇₀₈₄(items::Vector{T})::T where {T}
+    return items[length(items)]
+end
+
+function last₇₀₈₄(items::I) where {I<:Tuple}
+    if length(items) == 0
+        throw(BoundsError(items, 0))
+    end
+    return items[end]
+end
+
+# A new array with the items from the last one to the first one.
+function reverse₇₀₈₅(items::Vector{T})::Vector{T} where {T}
+    count = length(items)
+    result = Vector{T}(undef, count)
+    for place in 1:count
+        result[place] = items[count - place + 1]
+    end
+    return result
+end
+
+function reverse₇₀₈₅(items::Tuple)::Tuple
+    result = Any[]
+    count = length(items)
+    for place in 1:count
+        push!(result, items[count - place + 1])
+    end
+    return (result...,)
+end
+
+# Put an item before the first one. Each other item moves by one place.
+function pushfirst!₇₀₈₆(items::Vector{T}, item::S)::Vector{T} where {T, S}
+    push!(items, item)
+    place = length(items)
+    first = items[place]
+    while place > 1
+        items[place] = items[place - 1]
+        place = place - 1
+    end
+    items[1] = first
+    return items
+end
+
+# Whether the array has a value at a place. A new array of the size `count` starts with places without one.
+function isassigned₇₀₈₇(items::Vector{T}, place::Int)::Bool where {T}
+    if place < 1 || place > length(items)
+        return false
+    end
+    try
+        item = items[place]
+        return true
+    catch exception
+        if exception isa UndefRefError
+            return false
+        end
+        rethrow()
+    end
+end

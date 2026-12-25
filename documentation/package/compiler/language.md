@@ -693,8 +693,8 @@ end
 
 ### A comparison with one value, and the opposite of a function
 
-In Julia, `==(x)` is a function that compares each value with `x`, and `!test` is the opposite of the function `test`. The language has no method for them, so a program writes one. The struct of the
-result is [a struct that is a function](#a-struct-that-is-a-function):
+In Julia, `==(x)` is a function that compares each value with `x`, and `!test` is the opposite of the function `test`. The language has no method for them. [The library](../library/library.md) has the one of
+`==(x)`, and a program writes the others. The struct of the result is [a struct that is a function](#a-struct-that-is-a-function):
 
 ```julia
 struct EqualTo <: Function

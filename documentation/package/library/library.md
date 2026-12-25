@@ -15,19 +15,26 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `join` | a `Vector{String}` with no separator, with a `String` or a `Char`, or with two `String`s, of which the second one stands before the last text |
 | | `repeat` | a `String` or a `Char` with an `Int` |
 | | `lowercase`, `uppercase`, `textwidth` | a `String` |
+| | `first`, `last` | a `String`, with no count for one character, or with the count of the characters |
 | | `lpad`, `rpad` | a `String` and the number of columns, with no pad, with a `String` or with a `Char` |
-| [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isletter`, `lowercase`, `uppercase`, `textwidth` | a `Char` |
+| [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isletter`, `lowercase`, `uppercase`, `textwidth`, `codepoint` | a `Char` |
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two or three values of the type `Int`, or of the type `Float64` |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64` |
 | | `floor`, `ceil` | `Float64` |
-| | `fld`, `cld`, `mod1`, `isodd`, `iseven` | `Int` |
+| | `fld`, `cld`, `mod1`, `isodd`, `iseven`, `prevpow` | `Int` |
 | [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
 | | `get` | an output, a key and the value for an output without the key |
 | | `sprint` | a function that takes an output and no, one or two values more, with the keywords `context` and `sizehint`. `context` is an output with keys, or `nothing`. |
-| [library/array.gl](../../../library/library/array.gl) | `isempty`, `item in items`, `resize!`, `empty!` | a `Vector` |
+| [library/array.gl](../../../library/library/array.gl) | `isempty`, `item in items`, `resize!`, `empty!`, `pushfirst!`, `isassigned` | a `Vector` |
+| | `append!` | a `Vector`, with the items of another one or of a tuple |
+| | `first`, `last`, `reverse` | a `Vector` or a tuple |
 | [library/function.gl](../../../library/library/function.gl) | `x \|> f` | a value and a function that takes it |
-| | `any`, `foreach`, `findfirst` | a function and a `Vector` |
+| | `any`, `foreach`, `findfirst`, `filter!` | a function and a `Vector` |
+| | `argmax` | a function and a `Vector` or a tuple |
+| | `==(x)` | a value, with which the function that it gives compares each other value |
 | | `identity` | each value |
+| [library/some.gl](../../../library/library/some.gl) | `something` | one to four values, of which it gives the first one that is not `nothing` |
+| | `Some(value)` | a value that is there also when it is `nothing` |
 | [library/order.gl](../../../library/library/order.gl) | `sort!` | a `Vector`, with the keywords `lt`, `by` and `rev` |
 | [library/set.gl](../../../library/library/set.gl) | `IdSet{T}()`, `push!(set, key)`, `key in set`, `length`, `isempty`, `==` | a set that asks "is it the same object?" with `===` |
 | [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
@@ -81,12 +88,41 @@ function drop_reader!(readers::Vector{WeakRef}, reader)
 end
 ```
 
-- **The compiler must know the type of the array,** because each function has a type parameter for the items. The type of the items can be open: `isempty(items::Vector{Any})` works, and `isempty(value)` with a `value::Any` is an error.
+- **The type of the array can be open.** Each function has a type parameter for the items, so the run selects the method for `isempty(value)` with a `value::Any`. An array of an exact type makes the call faster.
 - **`item in items` compares with `other == item`,** as Julia does. So it calls the `==` of the program for its structs, two values without such a method are equal when `===` says it, `1 in [1.0]` is `true`, and a `NaN` is
-  in no array. The language has no `missing`, so the answer is always a `Bool`. The compiler must know the type of `item` too. When it does not, `any(other -> other === item, items)` works.
+  in no array. The language has no `missing`, so the answer is always a `Bool`. The type of `item` can be open too.
 - **`sort!` keeps the places of two items that are equal in the order,** also with `rev = true`, as in Julia. How often it calls `lt` and `by` differs from Julia.
 - **An argument with a type makes a closure faster:** `any((entry::Entry) -> entry.place > 3, entries)` takes no measurable time beside the loop. Without the type, each item gets a box.
-- **What is missing:** `resize!` to a longer array, which is an `ErrorException`; the order of two texts, which [the language](../compiler/language.md#limits-of-today) does not have; `any(items)` without a function; `in(items)`; and all these functions for a tuple, a range, a set or a dictionary.
+- **What is missing:** `resize!` to a longer array, which is an `ErrorException`; the order of two texts, which [the language](../compiler/language.md#limits-of-today) does not have; `any(items)` without a function; `in(items)`; and these functions for a tuple, a range, a set or a dictionary.
+
+## The functions for collections, and `something`
+
+The JSON window of the editor calls more functions for arrays and tuples. They stand in `library/array.gl` and `library/function.gl`, and `something` stands in `library/some.gl`:
+
+```julia
+function find_name(names::Vector{Symbol}, name::Symbol)
+    return something(findfirst(==(name), names), length(names) + 1)
+end
+function add_steps!(path::Vector{Any}, steps::Vector{Any})
+    append!(path, steps)
+    path[1] === nothing && return reverse(path)
+    return path
+end
+```
+
+- **A tuple works too** for `first`, `last`, `reverse`, `argmax` and the items that `append!` adds. The type of the array and of the tuple can be open: the run then selects the method.
+- **`append!` changes nothing when an item of a tuple does not fit** the type of the array. When an item of an array does not fit, the items before it stay in the array. Both are as in Julia.
+- **`filter!`, `append!` and `pushfirst!` change the array while they read it** in the order of Julia, so a test that throws, `append!(items, items)` and a loop that reads the array give what Julia gives.
+- **`==(x)` gives a struct** with the field `x`, and `test isa Function` is `true` for it. It takes no measurable time beside the closure `item -> item == x`. The other comparisons with one value have no method in the library.
+- **`something(value, other)` gives a value of the type `Any`** when the type of `value` is a union or open, because the run selects the method. Write the type where the code after it needs it:
+  `something(role.weight, 400)::Int`.
+
+What differs from Julia, and what is missing:
+
+- **`pushfirst!` moves each item by one place,** so its time grows with the length of the array. Julia keeps free places before the first item. For many items, use `push!` and `reverse`.
+- **`append!` of an array that has a place without a value** throws an `UndefRefError`. Julia copies the place.
+- **Missing:** `first` and `last` of an array with a count, `append!` with more than one collection, `pushfirst!` with more than one item, `something` with more than four values, and all these functions for a
+  range, a set or a dictionary.
 
 ## The sets
 
@@ -313,6 +349,9 @@ again and compares the files, and merges the library into a program that has a `
 [ArrayLibraryTest.jl](../../../test/ArrayLibraryTest.jl) runs the functions for arrays with random arrays of numbers, texts, symbols, tuples, structs, arrays and open values, in Giulia and in stock Julia with its own functions. It has the
 calls that the cells of the editor make, and functions that change the array while the library reads it.
 
+[CollectionLibraryTest.jl](../../../test/CollectionLibraryTest.jl) does the same for `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)` and `something`. It calls them with known and with open types,
+and in a loop that reads the array.
+
 [SetLibraryTest.jl](../../../test/SetLibraryTest.jl) makes 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` with ten kinds of keys, and compares them with the `IdSet` of stock Julia. It has different keys with one hash, the use of the
 cells, and searches of the memory at each new value. It also compares the machine code of a program without a set, with and without the group in the program.
 
@@ -324,7 +363,7 @@ runs too early changes each action after it. The three ways of the table above m
 
 ## Limits of today
 
-- **Only the functions for arrays that the cells call.** The text of the others is in [probe/library-of-arrays/](../../../probe/library-of-arrays/), and stock Julia gives the right results with it. They wait for the
+- **Only the functions for arrays that the cells and the JSON window call.** The text of the others is in [probe/library-of-arrays/](../../../probe/library-of-arrays/), and stock Julia gives the right results with it. They wait for the
   ranges, `AbstractVector{T}` and the lists from a rule ([the plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found)).
 - **Functions that wait for the language:** `strip`, `rstrip` and `split` give a part of a text, `replace` takes `a => b`, and `divrem` gives a tuple. The language has none of these three.
 - **Kinds of values that are missing:** other numbers than `Int` and `Float64`, an `Int` together with a `Float64`, more than three values for `max` and `min`, `floor(Int, number)` and `ceil(Int, number)`,
