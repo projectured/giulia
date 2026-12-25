@@ -2290,7 +2290,7 @@ end
 function write_name!(writer::LlvmWriter, node::Node)::String
     checker = writer.checker
     if node.target == 0 && is_type_of_types(node.type)
-        return write_type_value!(writer, node.name)
+        return write_named_type!(writer, node)
     elseif node.target == 0 && (node.name == NAME_INF || node.name == NAME_INF32)
         return make_float_constant_text(9218868437227405312)
     elseif node.target == 0 && (node.name == NAME_NAN || node.name == NAME_NAN32)
@@ -2716,7 +2716,7 @@ function write_type_error_test!(writer::LlvmWriter, word::String, value::String,
     is_good = write_known_type_test!(writer, value, found, type)
     add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %fits_not", number])
     add_label!(writer, "fits_not", number)
-    expected = write_box!(writer, write_type_value!(writer, type), get_type_of_type(type))
+    expected = write_box!(writer, write_type_value!(writer, type), get_type_of_type(writer.checker.program, type))
     write_type_error!(writer, word, expected, write_converted!(writer, value, found, NAME_ANY))
     add_label!(writer, "fits", number)
 end
@@ -2928,7 +2928,7 @@ end
 # The types of the arguments that the code of a called slot gets. The slot `select f(T)` gets each argument as one pointer, and the code of a closure gets the closure first.
 function get_called_types(checker::FunctionChecker, slot::Int)
     names = checker.program.names
-    types = list_stored_types(names, get_method_types(checker.program, slot))
+    types = list_stored_types(checker.program, get_method_types(checker.program, slot))
     if has_slot_start(names, slot, SELECT_SLOT_START)
         for index in 1:length(types)
             types[index] = NAME_ANY

@@ -850,7 +850,7 @@ function fit_type!(match::TypeMatch, type::Int, other::Int)::Bool
     index = find_parameter(match, other)
     if index != 0
         # The `T` of `f(x::T)` is `DataType` for the call `f(Label)`.
-        add_lower_type!(match, index, open_filled_type(names, get_stored_type(names, type)))
+        add_lower_type!(match, index, open_filled_type(names, get_stored_type(program, type)))
         match.value_counts[index] = match.value_counts[index] + 1
         return true
     elseif !names_parameter(match, other)

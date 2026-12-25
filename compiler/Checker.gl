@@ -998,7 +998,7 @@ function find_argument_type!(checker::FunctionChecker, type::Int, argument::Node
             return 0
         end
     end
-    return get_stored_type(names, type)
+    return get_stored_type(checker.program, type)
 end
 
 # The type with a name, or 0 when no value of it can exist.
@@ -2617,11 +2617,11 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     elseif stands_for_type(program, node.name)
         if find_type!(checker, node.name, node) == 0
             return 0
-        elseif leaves_part_open(program, node.name) || node.name == NAME_TYPE_TYPE && !has_made_keywords(checker)
+        elseif has_braces(program.names, node.name) && leaves_part_open(program, node.name) || node.name == NAME_TYPE_TYPE && !has_made_keywords(checker)
             add_check_error!(checker, node, combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET]))
             return 0
         end
-        return get_type_of_type(node.name)
+        return get_type_of_type(program, node.name)
     end
     if is_value_function(node.name)
         return find_function_value_type!(checker, node)

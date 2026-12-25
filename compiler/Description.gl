@@ -380,6 +380,10 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_t
         end
     elseif type == NAME_UNION_ALL || type == NAME_TYPE_TYPE
         push!(part, "1")
+    elseif leaves_part_open(program, type) && get_definition_kind(program, type) == NODE_STRUCT
+        push!(part, "2")
+    elseif leaves_part_open(program, type) && get_definition_kind(program, type) == NODE_MUTABLE_STRUCT
+        push!(part, "3")
     else
         push!(part, "0")
     end

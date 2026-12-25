@@ -3174,9 +3174,18 @@ static const char *write_called_field(char **table, int64_t slot, char *value, c
     return NULL;
 }
 
+// Whether the type of a description stands for the structs with each type in its braces, such as `Box`, or for each array.
+static bool is_open_struct(const JuliaPart *part) { return part->kind == VALUE_OPEN && part->count >= OPEN_STRUCT; }
+
 // Whether a description is that of a type without values of its own: an abstract type, `Any`, `Tuple`, `NamedTuple` or `Tuple{Int,Vararg{String}}`.
 static bool is_open_description(const TypeDescription *description) {
     return description->kind == DESCRIPTION_ABSTRACT || description->kind == DESCRIPTION_UNION || description->kind == DESCRIPTION_TUPLE || description->kind == DESCRIPTION_REPEATED;
+}
+
+// Julia has the fields of `Box` too, but the type of a field can be a type parameter there.
+static void check_type_parameters(char **table, const JuliaPart *part) {
+    if (is_open_struct(part))
+        stop_field(table, "the language does not find the fields of %s, which leaves a type parameter open", name_type(table, part->type));
 }
 
 // Puts a row for all names of a type into the record of a test, one time.
@@ -3289,6 +3298,7 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
         if (question == FIELD_QUESTION_PROPERTY && ((const TypeDescription *)table[type])->kind == DESCRIPTION_ARRAY) return false;
     } else {
         type = find_julia_part(description)->type;
+        check_type_parameters(table, find_julia_part(description));
         if (is_open_description(description)) {
             if (question == FIELD_QUESTION_HAS) return false;
             if (question == FIELD_QUESTION_COUNT) stop(table, FAULT_ARGUMENT, ARGUMENT_FIELDS, 0);
@@ -3310,6 +3320,7 @@ static char *list_field_names(char **table, int64_t slot, const char *asked, int
     const TypeDescription *description = (const TypeDescription *)(takes_value ? table[get_type(asked)] : asked);
     if (takes_value && description->kind == DESCRIPTION_ARRAY) return make_typed_tuple(table, tuple_type, 0, NULL, NULL);
     const JuliaPart *part = find_julia_part(description);
+    check_type_parameters(table, part);
     if (is_open_description(description)) stop(table, FAULT_ARGUMENT, ARGUMENT_FIELDS, 0);
     if (part->kind == VALUE_TUPLE) stop_field(table, "the parts of %s have numbers and no names", name_type(table, part->type));
     const Text *fields = read_field_names(table, slot, part->type);

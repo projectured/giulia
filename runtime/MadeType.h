@@ -285,11 +285,17 @@ static bool add_form_part(char **table, FormTypes *parts, const int64_t **form, 
     return part.is_open;
 }
 
-// Whether a type as a value has the type `UnionAll`, because it stands for others, as `get_type_of_type` of `compiler/Type.gl` says: `NamedTuple`.
+// Whether a type as a value has the type `UnionAll`, because it stands for others, as `get_type_of_type` of `compiler/BracesType.gl` says: `NamedTuple`, and a type
+// that leaves a type parameter open, such as `Box`.
 static bool is_type_of_many(char **table, int64_t type) {
     if (is_made_type(type)) return false;
-    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    return part->kind == VALUE_OPEN_TUPLE && has_part_names(part);
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    const JuliaPart *part = find_julia_part(description);
+    if (part->kind == VALUE_OPEN_TUPLE) return has_part_names(part);
+    const BracesPart *braces = find_braces_part(description);
+    for (int64_t index = 0; braces && index < braces->count; index++)
+        if (braces->parts[index].is_limit) return true;
+    return false;
 }
 
 static bool is_any_type(char **table, int64_t type) {
