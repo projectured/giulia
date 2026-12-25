@@ -22,7 +22,7 @@ end
 # Add a row to `programs` or to `checks`. It goes on with the line of its parent when the parent is the last one there.
 function add_to_line!(store::Store, line::ProgramLine, add_statement::Int, line_statement::Int, last_statement::Int)
     run_statement!(add_statement)
-    number = get_last_row(store)
+    number = get_last_row(add_statement)
     new_line = number
     if length(line.lines) > 0
         bind_number!(last_statement, 1, line.lines[1])
@@ -440,7 +440,7 @@ function store_record!(program::Program, place::Int, number::Int, answer::Int)
     bind_number!(statement, 4, answer)
     bind_numbers!(statement, 5, reads)
     run_statement!(statement)
-    record = get_last_row(link.store)
+    record = get_last_row(statement)
     if question.is_in_circle
         return 0 - record
     end

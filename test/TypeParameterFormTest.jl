@@ -1014,7 +1014,7 @@ const STOP_BODIES = [
     "label = Label(1)\n count = getfield(V, :size)", "slot = Slot(1, Int[])\n setfield!(slot, :value, V)", "setfield!(Slot(N, Int[]), :value, V)", "test = isdefined(Label(V), :size)",
     "count = getfield((N, 2), V)", "test = hasfield(typeof(V), :size)", "type = fieldtype(typeof(V), :size)", "names = fieldnames(typeof(V))", "count = fieldcount(typeof(V))",
     "name = nameof(typeof(V))", "name = nameof([Label][V])", "type = supertype(typeof(V))", "type = supertype([Label][V])", "test = typeof(N) <: typeof(V)", "test = [Int][N] <: [Label][V]",
-    "test = isabstracttype(typeof(V))", "test = isconcretetype([Label][V])", "test = isstructtype(typeof(V))", "test = ismutabletype([Label][V])", "types = subtypes([Exception][V])",
+    "test = isabstracttype(typeof(V))", "test = isconcretetype([Label][V])", "test = isstructtype(typeof(V))", "test = ismutabletype([Label][V])", "test = isbitstype([Label][V])", "types = subtypes([Exception][V])",
     "context = IOContext(IOBuffer(), :compact => V == 1)", "context = IOContext(IOBuffer(), :compact => N == 1, :limit => V == 1)", "context = IOContext(V, :compact => true)",
     "output = IOBuffer()\n write(output, string(V))", "output = IOBuffer()\n show(output, V)", "output = IOBuffer()\n showerror(output, ArgumentError(string(V)))", "text = repr(V)",
     "output = IOBuffer()\n test = Base.get(output, :limit, V == 1)", "bytes = Base.take!(IOContext(IOBuffer(), :limit => V == 1))",
@@ -1215,6 +1215,31 @@ end
             "function use(shape::Shape{T}) where {T}\n return shape(shape.size, 1, 2)\nend" =>
                 "there is no ::(Shape{T}, T, Int, Int); the methods for this value are ::(Shape, Any, Any), ::(Shape, Int), ::(Shape{#1}, #1, #1), ::(Shape{Int}, String)")
         @test find_messages(definitions) == [message]
+    end
+end
+
+# A method that takes a closure of its caller waits for the variables of the closure, which come from the check of the whole caller. So only a written result type of this method
+# ends the circle, and the caller needs none. A circle that comes from calls alone keeps its own message, also beside a closure.
+@testset "a circle through a closure names the method that needs a written result type" begin
+    find_messages(definitions) = [message for (_, _, message) in find_errors(ask_about(FORM_PROGRAM * definitions))]
+    gives(taker) = ["use() gives a closure of its own to $taker, which needs a written result type"]
+    waits(name, other) = "$name calls itself through $other, and none of them has a written result type"
+    apply = "function apply(action::T) where {T}\n return action()\nend\n"
+    pass = "function pass(action::T) where {T}\n return apply(action)\nend\n"
+    keep = "function keep(box::Box{T}) where {T}\n return 1\nend\n"
+    use(body) = "function use()\n $body\nend\n"
+    for (definitions, messages) in (
+            apply * use("return apply(() -> 1)") => gives("apply(Any)"),
+            replace(apply, "action()" => "1") * use("return apply(() -> 1)") => gives("apply(Any)"),
+            replace(apply, "action()" => "action") * use("action = () -> 1\n return apply(action) === action") => gives("apply(Any)"),
+            keep * use("return keep(Box(() -> 1))") => gives("keep(Box)"),
+            keep * use("return keep(Box(Box(() -> 1)))") => gives("keep(Box)"),
+            apply * pass * use("return pass(() -> 1)") => gives("pass(Any)"),
+            apply * replace(pass, " where" => "::Int where") * use("return pass(() -> 1)") => [],
+            replace(apply, " where" => "::Int where") * use("return apply(() -> 1)") => [],
+            "function f(count::Int)\n action = () -> count\n return g(action())\nend\nfunction g(count::Int)\n return f(count)\nend" =>
+                [waits("f(Int)", "g(Int)"), waits("g(Int)", "f(Int)")])
+        @test (definitions, find_messages(definitions)) == (definitions, messages)
     end
 end
 

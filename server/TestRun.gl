@@ -500,7 +500,7 @@ function find_kept_result(program::Program, test::Int)
         return make_no_result(test)
     end
     for run in find_runs(store, key)
-        statement = prepare_query!(store, QUERY_RESULT, "SELECT outcome FROM results WHERE run = ? AND codes = ?")
+        statement = prepare_shared_query!(store, QUERY_RESULT, "SELECT outcome FROM results WHERE run = ? AND codes = ?")
         bind_number!(statement, 1, run.number)
         bind_numbers!(statement, 2, find_run_codes!(program, run))
         if next_row!(statement)
@@ -537,7 +537,7 @@ end
 
 # The runs of the tests with the code `key`.
 function find_runs(store::Store, key::Int)
-    statement = prepare_query!(store, QUERY_RUNS, "SELECT number, slots FROM runs WHERE test = ?")
+    statement = prepare_shared_query!(store, QUERY_RUNS, "SELECT number, slots FROM runs WHERE test = ?")
     bind_number!(statement, 1, key)
     runs = TestedRun[]
     while next_row!(statement)
@@ -588,7 +588,7 @@ function delete_kept_results!(program::Program, test::Int)
     key = find_question_answer!(program, ASK_CODE, test)
     if key != 0
         for run in find_runs(store, key)
-            statement = prepare_query!(store, QUERY_DELETE_RESULT, "DELETE FROM results WHERE run = ? AND codes = ?")
+            statement = prepare_shared_query!(store, QUERY_DELETE_RESULT, "DELETE FROM results WHERE run = ? AND codes = ?")
             bind_number!(statement, 1, run.number)
             bind_numbers!(statement, 2, find_run_codes!(program, run))
             run_statement!(statement)
@@ -599,7 +599,7 @@ end
 # Keep the results that only the code decides. With `is_again`, the old result of each test goes away, also when the new one is not kept.
 function keep_results!(program::Program, results::Vector{TestResult}, is_again::Bool)
     store = program.store.store
-    start_writing!(store)
+    start_shared_writing!(store)
     for result in results
         if is_again
             delete_kept_results!(program, result.test)
@@ -618,11 +618,11 @@ function keep_results!(program::Program, results::Vector{TestResult}, is_again::
             sort_numbers!(numbers)
             input_places = make_number_map()     # how many inputs with this name have their key in `codes`
             test = store_question_answer!(program, ASK_CODE, result.test)
-            statement = prepare_query!(store, QUERY_ADD_RUN, "INSERT OR IGNORE INTO runs (test, slots) VALUES (?, ?)")
+            statement = prepare_shared_query!(store, QUERY_ADD_RUN, "INSERT OR IGNORE INTO runs (test, slots) VALUES (?, ?)")
             bind_number!(statement, 1, test)
             bind_numbers!(statement, 2, numbers)
             run_statement!(statement)
-            statement = prepare_query!(store, QUERY_RUN, "SELECT number FROM runs WHERE test = ? AND slots = ?")
+            statement = prepare_shared_query!(store, QUERY_RUN, "SELECT number FROM runs WHERE test = ? AND slots = ?")
             bind_number!(statement, 1, test)
             bind_numbers!(statement, 2, numbers)
             run = take_number!(statement)
@@ -637,14 +637,14 @@ function keep_results!(program::Program, results::Vector{TestResult}, is_again::
                     push!(codes, store_question_answer!(program, get_key_kind(program.names, name), get_key_name(program.names, name)))
                 end
             end
-            statement = prepare_query!(store, QUERY_ADD_RESULT, "INSERT OR REPLACE INTO results VALUES (?, ?, ?)")
+            statement = prepare_shared_query!(store, QUERY_ADD_RESULT, "INSERT OR REPLACE INTO results VALUES (?, ?, ?)")
             bind_number!(statement, 1, run)
             bind_numbers!(statement, 2, codes)
             bind_number!(statement, 3, result.outcome)
             run_statement!(statement)
         end
     end
-    end_writing!(store)
+    end_shared_writing!(store)
 end
 
 # The first place from `first` on where a list has a number, which it must have. A file that changed during a test is two times in the list of its inputs.
@@ -738,11 +738,12 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
         connect_again!(store)
         start_reading!(store)
         if length(plans) == 0 || !is_program_current(bound)
-            # A `collect` can also end between the plan and this process.
-            if length(request.tests) == 0
-                # The slots of the named tests belong to the memory of the request.
-                bound = renew_program(bound, request.program)
+            # A `collect` can end between the state of the request, or its plan, and that of this copy. The slots of the named tests belong to the memory of the request.
+            newest = renew_program(bound, request.program)
+            for index in 1:length(request.tests)
+                request.tests[index] = move_name(bound, newest, request.tests[index])
             end
+            bound = newest
             use_safety_level!(bound, request.level)
             plans = [plan_tests(bound, request)]
         end
