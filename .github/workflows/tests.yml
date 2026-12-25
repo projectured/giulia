@@ -40,7 +40,7 @@ jobs:
           # with the longest first, goes to the job with the least time. A job gets about 300 s, as the parts of the test files, while eight jobs are
           # enough. Else there are more jobs, with at most 450 s for each one, because a runner can be two times slower than another one. A kind that needs more
           # than 450 s alone has parts of at most 300 s, such as `builds:2/2`, and together they make all its rounds. A kind of `comparison/compare.jl` has a job
-          # of its own, because it has three processes with a server each, and they make as many rounds as end in 300 s. All kinds need 26 jobs.
+          # of its own, because it has three processes with a server each. They make the same rounds in each land, for about 250 s, and start no round after 600 s. All kinds need 26 jobs.
           # `times` has the seconds on GitHub with the number of processes that `run-comparisons.jl` chooses there, and a kind without a number counts 100 s.
           times=' builds 735 questions 495 proof 420 memory 370 instances 355 executables 320 prints 260 reports 240 harmless 230
             conditions 225 again 215 merges 215 kills 185 collect 180 binder 165 programs 165 exchange 140 git-merges 140 servers 140
@@ -131,7 +131,7 @@ jobs:
       - name: The tests
         shell: bash
         run: |
-          if [[ "$WORK" == compare.jl* ]]; then julia --project=comparison comparison/$WORK --time 300 --processes 3 2>&1 | tee tests.txt; exit; fi
+          if [[ "$WORK" == compare.jl* ]]; then julia --project=comparison comparison/$WORK --land --time 600 --processes 3 2>&1 | tee tests.txt; exit; fi
           if [[ "$WORK" != run-comparisons.jl* ]]; then julia --project test/$WORK --limit 360 2>&1 | tee tests.txt; exit; fi
           is_equal=true
           for work in ${WORK#run-comparisons.jl}; do
