@@ -940,7 +940,7 @@ with `where {T}` needs the type parameters.
 
 - **A tuple leaves no row in the table of selections.** This is decision 11. The row of a call holds the methods that are left, and the run process compares the parts with the forms of these methods at each call.
   So 10,000 lists of types leave nothing.
-- **The form of a tuple type comes from part 3,** with a known count: `FORM_TUPLE` for the selection and `FORM_MADE_TUPLE` for a type that the run makes. This part adds one thing to them: a last part that repeats.
+- **The form of a tuple type comes from part 3,** with a known count: `TYPE_FORM_TUPLE` for the selection and `TYPE_FORM_MADE_TUPLE` for a type that the run makes. This part adds one thing to them: a last part that repeats.
 - **Two methods without a winner,** as `g(::Tuple{Int,Any})` and `g(::Tuple{Any,Int})` for `(1, 2)`, throw the `MethodError` of Julia.
 - **`typeof(steps)`** gives a type that the run process makes and keeps until the process ends, as each other type that only the run makes. With it, a name that no part of a `NamedTuple` has throws a `FieldError`.
 - **A type parameter whose value is such a tuple** gets the same type when the code uses it as a type, such as `T[]` for `value::T`. Part 3 stops the run there with "not in the language yet". A call that only passes the

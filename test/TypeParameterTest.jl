@@ -8,6 +8,10 @@ using Random: Xoshiro
     @test compare_random_types(Xoshiro(1), 4000) == []
 end
 
+@testset "the test of the run process for a type that leaves a type parameter open" begin
+    @test compare_random_tests(Xoshiro(1), 60, 60) == []
+end
+
 # ----------------------------------------------------------------------------------------------------------------------------------- the values
 
 const VALUE_PROGRAM = TEXT_FUNCTIONS * TYPE_DEFINITIONS * """
@@ -522,6 +526,8 @@ end
 
 @testset "methods with type parameters" begin
     @test compare_random_selections(Xoshiro(1), 300)[1] == []
+    @test compare_run_selections(Xoshiro(1), 60)[1] == []
+    @test compare_made_types(Xoshiro(1), 60)[1] == []
     differences, equal_count = compare_equal_methods(Xoshiro(1), 300)
     @test differences == []
     @test equal_count > 10
@@ -537,6 +543,36 @@ end
     @test find_differences(MADE_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []
 end
 
+# Two methods accept the same values and still have an order, because the limit of a struct is a part of `Amount`, and not of `Amount{<:Number}`.
+@testset "the limit of a struct is a part of a type in the order of two methods" begin
+    differences, order_count = compare_method_orders(LIMIT_HEADS)
+    @test differences == []
+    @test order_count > 200
+end
+
+# The value for `T` in `f(::T, ::Int) where {T<:Vector}` has one exact type, so it fits `Vector{S}`.
+@testset "the limit of a type parameter leaves a part open in the order of two methods" begin
+    differences, order_count = compare_method_orders(OPEN_LIMIT_HEADS)
+    @test differences == []
+    @test order_count > 60
+end
+
+# Without a winner here, an open call throws a `MethodError` only when each of the two methods surely does not win in stock Julia.
+@testset "a method that surely does not win against another one does not win in Julia" begin
+    differences, sure_count, winner_count = compare_sure_losses(Xoshiro(1), 100)
+    @test differences == []
+    @test sure_count > 1000 && winner_count > 100
+end
+
+# A type parameter with two places takes a type such as `Box{S}` only when its limit accepts more types than `Box`.
+@testset "the method that wins in the compiler wins in Julia" begin
+    for (seed, count, make_head, least_count) in ((1, 100, make_repeated_head, 500), (2, 50, make_random_method, 10))
+        differences, order_count = compare_winners(Xoshiro(seed), count, make_head)
+        @test differences == []
+        @test order_count > least_count
+    end
+end
+
 # A call of `new` with types in braces names one type for each type parameter of the struct, and each type fits its limit.
 @testset "the types in the braces of new fit the struct" begin
     has_no_parameters = "Box has no type parameters, so nothing stands in braces behind it"
@@ -545,6 +581,12 @@ end
                                         ("{S<:Item}", "new{Int}(value)", "S of Box takes only a type below Item, and not Int"))
         text = "abstract type Item end\nstruct Box$parameters\n value::Int\n function Box(value::T) where {T}\n return $call\n end\nend"
         @test (call, find_errors(ask_about(text))) == (call, [("Box(Any)", 2, message)])
+    end
+    # The head of a method has the types for `new` without braces, and it has the error.
+    for (parameters, head, name, message) in (("", "Box{Int}(value)", "Box{Int}(Any)", has_no_parameters), ("", "Box{T}(value) where {T}", "Box{#1}(Any)", has_no_parameters),
+                                              ("{S<:Item}", "Box{Int}(value)", "Box{Int}(Any)", "S of Box takes only a type below Item, and not Int"))
+        text = "abstract type Item end\nstruct Box$parameters\n value::Int\n function $head\n return new(1)\n end\nend"
+        @test (head, find_errors(ask_about(text))) == (head, [(name, 1, message)])
     end
 end
 

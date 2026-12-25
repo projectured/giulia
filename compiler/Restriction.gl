@@ -609,6 +609,7 @@ end
 # Check that an expression of a side statement keeps some facts, each as a bit. `user` names the expression in an error. `variables` has the names of the
 # variables that it can read: the arguments of the method, the name of the result of a `provides`, and for the measure of a loop each variable of the
 # method. `types` has their types. One step gets one error, and a word that the step breaks for sure comes before one about which the compiler can not say it.
+# A general code runs the expression without the check where only the run knows the types. Each exact code has the check.
 function check_expression_facts!(checker::FunctionChecker, statement::Node, expression::Node, user::String, kept::Int, variables::Vector{Int}, types::Vector{Int})
     program = checker.program
     argument_count = length(variables)
@@ -627,13 +628,15 @@ function check_expression_facts!(checker::FunctionChecker, statement::Node, expr
         summary.values[FACT_READS_ONLY] = FACT_NO
         summary.causes[FACT_READS_ONLY] = solution.causes[FACT_READS_ONLY]
     end
+    is_general = is_general_code(program.names, checker.closure_method)
     broken = Int[]                           # the steps that have an error
     for is_unknown in [false, true]
         for fact in list_facts(kept)
             value = summary.values[fact]
             step = summary.causes[fact]
-            # A method with an error blocks the method of the expression, and what this method does is then not known.
-            if !is_accepted_value(value) && (value == FACT_UNKNOWN) == is_unknown && !has_number(broken, step) && !(is_unknown && checker.obstacle != 0)
+            # A method with an error blocks the method of the expression, and what this method does is then not known. A general code has no error where only the run finds the method.
+            is_open = is_unknown && (checker.obstacle != 0 || is_general && is_found_by_run(program.names, facts, step))
+            if !is_accepted_value(value) && (value == FACT_UNKNOWN) == is_unknown && !has_number(broken, step) && !is_open
                 push!(broken, step)
                 changed = ""
                 if fact == FACT_READS_ONLY && !is_unknown
@@ -648,6 +651,14 @@ function check_expression_facts!(checker::FunctionChecker, statement::Node, expr
             end
         end
     end
+end
+
+# Whether only the run finds what a step does: a call that selects its method when the program runs, or the call of a value whose function has no type.
+function is_found_by_run(names::TextTable, facts::LocalFacts, step::Int)
+    if step == 0 || facts.kinds[step] != STEP_CALL
+        return false
+    end
+    return has_slot_start(names, facts.slots[step], SELECT_SLOT_START) || get_text(names, facts.slots[step]) == OPEN_CALL_SLOT
 end
 
 # Check that a test keeps `no_outside_effect`, the word of the set `test`, unless a `declares` or a `keeps` of its own says something about it. Only a

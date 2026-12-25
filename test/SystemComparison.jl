@@ -27,8 +27,8 @@ const MAXIMUM_CALL_COUNT, MAXIMUM_STACK_SIZE = 1_000_000, 4_000_000
 """
 The outcome of some tests in stock Julia, each with the slots of the functions that ran. A test that calls too deep or
 too often has the outcome "no end". A test has the outcome "stopped" when no method or constructor fits a call, or two without a winner, when a value does not have the
-field that a use finds by its name, when a write finds a field of a struct that can not change, when a value does not fit into the type of a field, when a condition gets a
-value that is no `Bool`, when a value does not have the type behind it, as in `f(x)::Int`, or when an index is outside of a text or an array.
+field that a use finds by its name, when this field has no value, when a write finds a field of a struct that can not change, when a value does not fit into the type of a
+field, when a condition gets a value that is no `Bool`, when a value does not have the type behind it, as in `f(x)::Int`, or when an index is outside of a text or an array.
 """
 function run_tests_in_julia(program, tests; get_shown_name = identity)
     used_slots, call_count, stack_address = Set{String}(), Ref(0), get_stack_address()
@@ -47,7 +47,7 @@ function run_tests_in_julia(program, tests; get_shown_name = identity)
                         Base.invokelatest(run_test) ? "passed" : "failed"
                     catch exception
                         # These stop the run, as in the language.
-                        is_stop = exception isa Union{MethodError,FieldError,InexactError,BoundsError} ||
+                        is_stop = exception isa Union{MethodError,FieldError,InexactError,BoundsError,UndefRefError} ||
                                   exception isa ErrorException && startswith(exception.msg, "setfield!: immutable struct") ||
                                   exception isa TypeError && exception.func in (:setfield!, :if, :typeassert)
                         is_stop ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
@@ -204,6 +204,68 @@ const FIELD_NAME_PROGRAM = """
     end
     """
 
+# A `new` that leaves fields without a value. A read of such a field throws, and `isdefined` asks the object. A symbol keeps the number of its field, and it is an error when an
+# edit takes the field away. A store that reads only the text does not know the number, so each function with such a symbol also reads the field itself.
+const EMPTY_FIELD_PROGRAM = """
+    mutable struct W4
+        x1::Int
+        x2::Any
+        x3::W2
+        function W4(x1::Int)
+            return new(x1)
+        end
+        function W4(x1::Int, x2::Any)
+            return new(x1, x2)
+        end
+        function W4(x1::Int, x2::Any, x3::W2)
+            return new(x1, x2, x3)
+        end
+    end
+    function read_second(holder)
+        return holder.x2
+    end
+    function fill_second!(holder::W4, value::Int)
+        if !isdefined(holder, :x2)
+            holder.x2 = value
+        end
+        return holder.x2 === value
+    end
+    function test_empty_1()
+        holder = W4(1)
+        if isdefined(holder, :x2)
+            return holder.x2 === 5
+        end
+        return true
+    end
+    function test_empty_2()
+        holder = W4(1)
+        is_filled = fill_second!(holder, 5)
+        if isdefined(holder, :x3)
+            return is_filled && holder.x3.x2 == 7
+        end
+        return is_filled
+    end
+    function test_empty_3()
+        return read_second(W4(1)) === 5
+    end
+    function test_empty_4()
+        return W4(1, 4).x3.x2 == 2
+    end
+    function test_empty_5()
+        return isdefined(W4(1, 2, W2(3, 4)), Symbol("x3")) && !isdefined(W4(1, 2), Symbol("x3"))
+    end
+    function test_empty_6()
+        return take_named(W4(1, 4), :x2) === 4 && take_named(W4(1, 4), :x3) === 5
+    end
+    """
+
+# Other texts for the methods of `W4`. With them, the smallest number of values that a `new` gives gets larger and smaller, so a read of a field gets its check or loses it.
+const EMPTY_FIELD_EDITS = [
+    "function W4(x1::Int)\n    return new(x1)\nend\n", "function W4(x1::Int)\n    return new(x1, 5)\nend\n", "function W4(x1::Int)\n    return new(x1, 5, W2(6, 7))\nend\n",
+    "function W4(x1::Int)\n    holder = new()\n    holder.x1 = x1\n    return holder\nend\n",
+    "function W4(x1::Int, x2::Any)\n    return new(x1, x2)\nend\n", "function W4(x1::Int, x2::Any)\n    return new(x1, x2, W2(x2, 2))\nend\n",
+    "function W4(x1::Int, x2::Any)\n    holder = new(x1)\n    holder.x3 = W2(x2, 3)\n    return holder\nend\n"]
+
 # A test that calls too deep. Few tests reach a random function that calls itself. The branch goes back after such an edit.
 const CIRCLE_PROGRAM = """
     function count_up(number::Int)::Int
@@ -347,7 +409,7 @@ function compare_three_systems(random, edit_count; known_store = nothing)
     get_checked(branch) = get_branch_state!(server, branch).checked
     get_definitions(branch) = make_named_program(get_checked(branch)).definitions
     branches = ["main", "agent-a", "agent-b"]
-    ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE, print_chance = PRINT_CHANCE) * "\n" * OPEN_WRITE_PROGRAM * FIELD_NAME_PROGRAM)
+    ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE, print_chance = PRINT_CHANCE) * "\n" * OPEN_WRITE_PROGRAM * FIELD_NAME_PROGRAM * EMPTY_FIELD_PROGRAM)
     foreach(branch -> ask("branch", branch, "main"), branches[2:end])
     old_texts, old_outcomes = String[], Dict(branch => Dict() for branch in branches)
     while counts[:edits] < edit_count
@@ -386,6 +448,7 @@ function compare_three_systems(random, edit_count; known_store = nothing)
             read_checks = from == number ? checks : check_program(read_program)
             input = choice < 0.47 ? make_edit(random, read_program.definitions[get_random_key(random, read_program.definitions)]) :
                     choice < 0.51 ? "# a comment\n" * read_program.definitions[get_random_key(random, read_program.definitions)].text :
+                    choice < 0.54 && haskey(read_program.definitions, "W4") ? rand(random, EMPTY_FIELD_EDITS) :
                     choice < 0.60 && !isempty(old_texts) ? rand(random, old_texts) :
                     choice < 0.69 ? make_struct_edit(random, read_program) : make_function_edit(random, read_program, read_checks)
             input === nothing && continue

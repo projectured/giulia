@@ -72,12 +72,12 @@ end
 """
 Put an edited program of a branch into the store, and return its state and the answer that describes the edit. The program was made from the programs
 `origins`, and `known` is the state with the first one. Return `nothing` when the branch has another program now. The answer is made before the store
-changes, so a fault in it changes nothing. Its entries have at most `room` characters together.
+changes, so a fault in it changes nothing. Its entries have at most `room` characters together. `source` is the program from which a merge took its parts.
 """
-function put_branch_state!(server::Server, branch::String, known::BranchState, origins::Vector{Int}, edited::EditedProgram, room::Int)
+function put_branch_state!(server::Server, branch::String, known::BranchState, origins::Vector{Int}, edited::EditedProgram, room::Int; source::Union{Program,Nothing} = nothing)
     (; store) = server
     checked = make_checked_program(edited.program, known.checked)
-    answer = describe_edit(known.checked, checked, edited, room)
+    answer = describe_edit(known.checked, checked, edited, room; source)
     @lock store.lock begin
         number = put_program!(store, branch, origins, edited)
         number === nothing && return nothing
@@ -86,7 +86,7 @@ function put_branch_state!(server::Server, branch::String, known::BranchState, o
             foreach(run -> run.branch == branch && notify(run.news), server.runs)
             state = keep_branch_state!(server, branch, known, number, checked)
         end
-        return (; state, answer = (; program = number, answer...))
+        return (; state, answer)
     end
 end
 

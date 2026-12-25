@@ -123,7 +123,7 @@ function append_block!(file, llvm_text, get_block = make_stored_block)
 end
 
 """
-A slot without code is a method with type parameters, which has only exact codes, or a function that calls an exact code with an error. This error is not among those of
+A slot without code is a method with type parameters, which has only the codes for its types, or a function that calls such a code with an error. This error is not among those of
 the definitions. Stop with the error of an exact code or with the name of the obstacle, or give the exact codes that the slot calls.
 """
 function find_hidden_error(program, slot)
@@ -134,8 +134,10 @@ function find_hidden_error(program, slot)
     isempty(answer.error_messages) || error("$slot: ", join(answer.error_messages, '\n'))
     exact_slots = filter(name -> Compiler.is_exact_slot(program.names, Compiler.get_number!(program.names, name)), program.names.texts[answer.called_slots])
     # An obstacle needs a reason: an error of an exact code that the slot calls.
+    obstacle_text = answer.obstacle == 0 ? "" : program.names.texts[answer.obstacle]
+    endswith(obstacle_text, "*}") && find_hidden_error(program, obstacle_text)
     answer.obstacle == 0 || any(name -> get_answer(program, Compiler.ASK_CODE, name) == "", exact_slots) ||
-        error("$slot has no code, and $(program.names.texts[answer.obstacle]) is the obstacle without an error")
+        error("$slot has no code, and $obstacle_text is the obstacle without an error")
     return exact_slots
 end
 
@@ -321,7 +323,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "type does not have a definite") && return "the type has no definite number of fields"
     exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
     exception isa ArgumentError && startswith(exception.msg, "invalid index: ") && return describe_wrong_index(replace(exception.msg, "$program_module." => ""))
-    exception isa UndefRefError && return "the program reads an element "
+    exception isa UndefRefError && return "the program reads "
     exception isa ArgumentError && startswith(exception.msg, "cannot convert NULL") && return "`unsafe_string` of the null address"
     # The message of `parse` is the reason.
     exception isa Union{ArgumentError,OverflowError} && any(start -> startswith(exception.msg, start), NUMBER_MESSAGES) && return exception.msg

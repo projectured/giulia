@@ -176,8 +176,9 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
-    # A call with a value of an open type can not select a method with a type parameter yet. This is an error at the three calls, and the other tests run.
-    @testset "a new equality with a type parameter is an error of the functions that compare or hash a value of an open type" begin
+    # The run selects a method with a type parameter for a value of an open type. A `Box` can lie in a `Box`, so an own `==` that compares the values can call itself, and it
+    # needs a written result type. Each `isequal` gives a `Bool` and each `hash` a `UInt64`.
+    @testset "a new equality with a type parameter counts for the functions that compare or hash a value of an open type" begin
         box = "struct Box{T}\n    value::T\nend\n"
         questions = """
             function is_equal(a, b)
@@ -202,21 +203,26 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
                 return 1 + 1 == 2
             end
             """
-        wait_for(method) = "the selection of $method for a value of the type Any"
-        for (name, method, text, blocked) in (
-                ("==", "==(Box{#1}, Box{#1})", "function Base.:(==)(a::Box{T}, b::Box{T}) where {T}\n    return a.value == b.value\nend\n", ["is_equal", "is_same", "get_hash"]),
-                ("isequal", "isequal(Box{#1}, Box{#1})", "function Base.isequal(a::Box{T}, b::Box{T}) where {T}\n    return isequal(a.value, b.value)\nend\n", ["is_same", "get_hash"]),
-                ("hash", "hash(Box, UInt64)", "function Base.hash(a::Box{T}, seed::UInt64) where {T}\n    return hash(a.value, seed)\nend\n", ["get_hash"]))
+        circle = "==(Box{#1}, Box{#1}) calls itself and has no written result type"
+        for (method, head, body, result, blocked_count, question) in (
+                ("==(Box{#1}, Box{#1})", "Base.:(==)(a::Box{T}, b::Box{T})", "a.value == b.value", "::Bool", 2, "is_equal(Box([1]), Box([1]))"),
+                ("isequal(Box{#1}, Box{#1})", "Base.isequal(a::Box{T}, b::Box{T})", "isequal(a.value, b.value)", "::Bool", 0, "is_same(Box([1]), Box([1]))"),
+                ("hash(Box, UInt64)", "Base.hash(a::Box{T}, seed::UInt64)", "hash(a.value, seed)", "::UInt64", 0, "get_hash(Box([1])) == get_hash(Box([1]))"))
+            make_method(result) = "function $head$result where {T}\n    return $body\nend\n"
             with_both_servers() do ask
-                check(answer) = @test count(wait_for(method), answer) == length(blocked) && all(name -> contains(answer, name), blocked) && !contains(answer, "a fault in the server")
+                check(answer) = @test count(circle, answer) == (blocked_count > 0) && !contains(answer, "a fault in the server")
                 # The method comes with a second edit, after the program ran, and then in one edit with the program.
                 @test contains(ask("set"; input = box * questions), "\"passed\": 4")
-                check(ask("set"; input = text))
-                @test contains(ask("test", "--all"), "\"passed\": $(4 - length(blocked))")
+                check(ask("set"; input = make_method("")))
+                @test contains(ask("test", "--all"), "\"passed\": $(4 - blocked_count)")
                 @test contains(ask("delete", method), "\"errors\": []") && contains(ask("test", "--all"), "\"passed\": 4")
                 foreach(name -> ask("delete", name), ["is_equal(Any, Any)", "is_same(Any, Any)", "get_hash(Any)"])
-                check(ask("set"; input = text * questions))
-                @test contains(ask("test", "--all"), "\"passed\": $(4 - length(blocked))")
+                check(ask("set"; input = make_method("") * questions))
+                @test contains(ask("test", "--all"), "\"passed\": $(4 - blocked_count)")
+                # Two different arrays with equal numbers are equal only with the own method.
+                answer = ask("set"; input = make_method(result) * "function test_box()\n    return $question\nend\n")
+                @test contains(answer, "\"errors\": []") && contains(ask("test", "--all"), "\"passed\": 5")
+                @test contains(ask("delete", method), "\"errors\": []") && contains(ask("test", "--all"), "\"passed\": 4")
             end
         end
     end
@@ -461,7 +467,7 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         circle = "struct Circle\n    size::Int\nend\n"
         program = """
             function has_area(value)
-                return hasmethod(area, Tuple{typeof(value)})
+                return hasmethod(area, Tuple{typeof(value)}) || hasmethod(area, Tuple{typeof(value),Int})
             end
             function test_question()
                 return !has_area("a text")
@@ -483,6 +489,14 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
                 answer = ask("test", "--all")
                 @test contains(answer, "\"passed\": $(type in blocking ? 1 : 2), \"problems\": []")
                 ask("delete", "area($type)")
+            end
+            # The block of a method with type parameters also needs the number of each limit, here behind a value that always fits.
+            for (head, slot, is_blocking) in (("shape::T) where {T<:Circle}", "area(Circle)", true), ("shape::Box{T}) where {T<:Circle}", "area(Box{<:Circle})", true),
+                                              ("shape::Vector{T}) where {T}", "area(Vector)", false), ("shape::Int, count::T) where {T<:Union{Int,Circle}}", "area(Int, Union{Circle,Int})", true),
+                                              ("shape::Vector{T}, count::S) where {T,S<:Union{Int,Vector{T}}}", "area(Vector{#1}, Union{Int,Vector{#1}})", false))
+                @test list_blocked(ask("set"; input = "function area($head\n    return 1\nend\n")) == (is_blocking ? ["test_question" => slot] : [])
+                @test contains(ask("test", "--all"), "\"passed\": $(is_blocking ? 1 : 2), \"problems\": []")
+                @test contains(ask("delete", slot), "\"blocked_count\": 0")
             end
             answer = ask("set"; input = "function area(shape::Square)\n    return missing_name\nend\n")
             @test contains(answer, "there is no variable or constant missing_name") && isempty(list_blocked(answer))
@@ -562,13 +576,7 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             end
             function test_question()
                 value = open_value(1)
-                has_winner = false
-                try
-                    has_winner = hasmethod(add_part, Tuple{typeof(value),typeof(value)})
-                catch
-                    has_winner = false
-                end
-                return !has_winner
+                return !hasmethod(add_part, Tuple{typeof(value),typeof(value)})
             end
             """
         first_methods = "function add_part(first::Int, second)\n    return 1\nend\nfunction add_part(first, second::Int)\n    return 2\nend\n"

@@ -53,13 +53,15 @@ function get_language_supertype(type::Int)
         return NAME_ABSTRACT_STRING
     elseif type == NAME_CHAR
         return NAME_ABSTRACT_CHAR
+    elseif type == NAME_DATA_TYPE
+        return NAME_TYPE_TYPE
     end
     return NAME_ANY
 end
 
-# Whether a type is one of the abstract types above the types of the language, such as `Integer`.
+# Whether a type is one of the abstract types above the types of the language, such as `Integer`, and `Type` above `DataType`.
 function is_language_supertype(type::Int)
-    return type >= NAME_NUMBER && type <= NAME_ABSTRACT_CHAR
+    return type >= NAME_NUMBER && type <= NAME_ABSTRACT_CHAR || type == NAME_TYPE_TYPE
 end
 
 # The type of a function as a value, which is below `Function`. A closure has the type `Closure {1, f(Int)}`: its number in the text of its method,
@@ -562,6 +564,23 @@ end
 function is_vector_type(names::TextTable, type::Int)
     text = get_text(names, type)
     return starts_with(text, "Vector{") && get_byte(text, 8) != 60
+end
+
+# Whether each value of a type is an array: `Vector{Int}`, and also `Vector` and `Vector{<:Item}`, which leave the type of the elements open.
+function is_array_type(names::TextTable, type::Int)
+    return type == NAME_VECTOR || starts_with(get_text(names, type), "Vector{")
+end
+
+# The type that each element of an array has: `Int` for `Vector{Int}`, `Item` for `Vector{<:Item}`, and `Any` for `Vector`.
+function find_item_type(names::TextTable, type::Int)
+    requires(is_array_type(names, type))
+    if type == NAME_VECTOR
+        return NAME_ANY
+    elseif is_vector_type(names, type)
+        return get_element_type(names, type)
+    end
+    text = get_text(names, type)
+    return get_number!(names, get_text_part(text, 10, ncodeunits(text) - 1))
 end
 
 function is_union_type(names::TextTable, type::Int)

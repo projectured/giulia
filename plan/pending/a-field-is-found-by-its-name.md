@@ -4,6 +4,7 @@
 > hold. Measure 4 needs 0.1 ns more than its limit, and the owner accepted this. It is the fourth of five language plans for the port of the projectured editor. The other steps start after the steps of other plans that section 10 names.
 > Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
 > Step 3, the names as values, is done since 2026-12-24. [Section 16](#16-the-design-of-step-3) has its design.
+> Step 5, the lists, comes before step 4. The owner approved its five main points on 2026-12-24, and the start of its code on the same day. [Section 17](#17-the-design-of-step-5) has its design.
 > They come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > Fields without a value, as `new()` leaves them, have a design since 2026-12-24. [Section 18](#18-the-design-of-the-fields-without-a-value) has it. The owner approved it on the same day. Its code starts when step 3 is on `main`.
 
@@ -180,18 +181,21 @@ get_entries_cell(object::JsonObject) = getfield(object, :entries)  # the cell
 
 ## 8. A new name, a deleted field and a merge
 
-```json
-{"renamed": "Label.size", "to": "width", "program": 812,
- "open_uses": [
-   {"function": "get_size(Item)", "expression": "item.size", "tests": 3},
-   {"function": "print_row(Row)", "expression": "row.cell.size", "tests": 0}],
- "texts": [{"function": "make_size_path()", "expression": "\"size\""}]}
+The answer to `giulia rename main --from 811 Label.size width`:
+
+```
+{"program": 812, "changes": [{"slot": "Label.width", "change": "renamed", "old_name": "size"}], "errors": [], "blocked_count": 0,
+ "open_uses": [{"field": "Label.size", "definitions": [
+   {"slot": "get_size(Item)", "lines": ["return item.size"], "tests": 3},
+   {"slot": "print_row(Row)", "lines": ["print(row.cell.size)"], "tests": 0}]}],
+ "texts": [{"field": "Label.size", "definitions": [{"slot": "make_size_path()", "lines": ["return [\"size\"]"]}]}],
+ "tests": {"passed": 41, "problems": [{"test": "test_label()", …}], …}}
 ```
 
 - **An open use is in the list when the type of its object permits the struct.** Those that a test ran with this struct come first, with the number of these tests.
-- **The answer lists at most 50 places of each kind,** and says how many there are. `giulia uses <branch> Label.size --by-name` gives all of them.
+- **The lists have the limit of each answer,** and the answer says how many entries it left out. `--all` gives all of them, and so does `giulia uses <branch> Label.size`.
 - **The agent decides for each place.** It changes the use, or it writes the type of the object. Then the use is bound.
-- **`delete` of a field and a struct that loses a field** give the same lists.
+- **A `set` after which a struct has no field with this name any more** gives the same lists. `delete` takes no field.
 - **A merge** can bring both sides of the problem: one branch gives `Label.size` another name, and the other one has a new open use `item.size`. This is no
   conflict, because the two changed different things. The answer to the merge has the lists for each field whose name differs from the one in the other branch.
 
@@ -246,11 +250,11 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 4: the own `getproperty`.** Section 7.
   *Done when* each rule of section 7 has a test that compares with stock Julia, and the machine code of `object.entries` has no call.
   *Needs* step 4 of plan B.
-- [ ] **Step 5: the lists.** Section 8, for `rename`, `delete`, `set`, `merge` and `uses`.
+- [ ] **Step 5: the lists.** Section 8, for `rename`, `set`, `merge` and `uses`.
   *Done when* for 1,000 random new names, each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts.
-  *Decide first* if the answer to `rename` also runs the tests that found the field by its name. The owner agreed on 2026-12-23 to decide this here.
+  It comes before step 4, which waits for the general code of plan B. [Section 17](#17-the-design-of-step-5) has the design, also for the tests of a `rename`.
 - [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan.
-- [ ] **Step 7: the fields without a value.** [Section 18](#18-the-design-of-the-fields-without-a-value) has the design, which the owner approved on 2026-12-24, and its five parts. It starts after step 3 is on `main`.
+- [x] **Step 7: the fields without a value.** [Section 18](#18-the-design-of-the-fields-without-a-value) has the design, which the owner approved on 2026-12-24, and its five parts.
 
 ## 11. The proof and the measures
 
@@ -272,7 +276,7 @@ One difference stops the plan until its cause is known.
 | 2 | the same, when 20 structs occur | half the time of Julia: 32 / 22 ns | without cells 1.6 / 3.2 ns, with cells 2.9 / 10 ns |
 | 3 | a read by a name that is a value, when the struct is known, without cells / with cells | the time of Julia: 13.5 / 2.4 ns | without cells 1.8 / 4.9 ns, with cells 1.8 / 2.0 ns |
 | 4 | `object.entries` with a known struct that has its own `getproperty` | the time of the same two reads without the method | 0.1 ns more, for the mark of the method. The owner accepted it on 2026-12-17 |
-| 5 | `rename` of a field in a program with 10,000 functions, 1,000 of them with an open use of this name, with its lists | 50 ms | |
+| 5 | `rename` of a field in a program with 10,000 functions, 1,000 of them with an open use of this name, with its lists | 50 ms | measured in step 5: 43 ms |
 | 6 | the compile of the compiler by itself, which uses no new part | 2 % slower than before this plan | |
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
@@ -284,7 +288,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **The run process** gets the rows for names in its table of selections, and the names of now of the fields beside its program table.
 - **The record of a test** holds the rows for names.
 - **The database** keeps an open use as a name, and a symbol beside its struct as a number.
-- **The commands** `rename`, `delete`, `set` and `merge` give the lists, and `uses` gets `--by-name`.
+- **The commands** `rename`, `set` and `merge` give the lists, and `uses` of a field gives them too.
 - **The documents** get the new parts in the anatomy. Decisions 53 to 55 become "built".
 
 ## 13. Not in this plan
@@ -508,13 +512,134 @@ Their number is fixed. Each part ends with its test files green and one commit. 
 - For a value of the type `T` alone, the own check says nothing. Each exact code finds the field. When its type has no such field, `getfield(x, :size)` throws a `FieldError`, as in Julia.
 - The four helpers of this step have the numbers 93 to 96, and those of the random numbers have 97 to 99. The entries of the machine stay: 143 to 145 and 159 to 162.
 
-## 18. The design of the fields without a value
+## 17. The design of step 5
 
-Section 17 is the design of step 5, the lists, which is on a branch of its own.
+Written on 2026-12-24 by the assistant, before the code. [Section 8](#8-a-new-name-a-deleted-field-and-a-merge) says what the lists are. Decision 184 is for this step.
+
+### The decisions of the owner
+
+The owner agreed to these five points on 2026-12-24:
+
+| | Decision | Why |
+|---|---|---|
+| 1 | `rename` of a field also runs the tests, but only when the program finds fields by their names. | The tests that the new name breaks are in the same answer, and each one has the expression that failed. Before, only the next `giulia test` showed them. |
+| 2 | The answer lists texts and symbols only when the program has code that gets a field by a name that is a value, such as `getfield(x, name)`. | Without such code, no text of the program can mean a field. |
+| 3 | A merge that brings a new name of a field into the branch lists all uses of the old name. When the branch had the new name already, the merge lists only the definitions that it brought. The same holds for an edit with `--from` an older program. | The agent of the branch saw the other uses when the branch got the name. |
+| 4 | `uses` gets no option `--by-name`. `uses main Label.size` gives only the open uses that can mean `Label`, and the texts. | It gives the open uses today, but also those that can not mean `Label`. |
+| 5 | This step comes before step 4. | Step 4 waits, and it changes nothing in the lists. |
+
+The points below are decisions of the assistant.
+
+### When a field loses a name
+
+- **A struct loses a name** when a program from before the command has a field with this name in the struct, and the new program has the struct without one. This one rule holds for `rename`, `set`, `set --whole` and `merge`.
+- **One command can take more than one name.** The entries of `open_uses` and `texts` come in the order of the texts, such as `Icon.size` before `Label.size`. They do not follow the order of the fields in the store,
+  because an edit and a new start of the store can give two orders there.
+- **In a `set`, a field with another name is another field.** The text of a struct without `size` and with `width` deletes the field `size` and adds the field `width`. A use with the number of `size` then has an
+  error, and the open uses are in the list.
+- **`delete` and `bind` give no lists.** `delete` refuses a field: "write its struct without it". After the `delete` of a struct, no value has it, so no open use can find its fields.
+- **`load` gives no lists,** because its answer says nothing about the changes in the program.
+- **The new name is in no list.** An open use `item.width` can find the field from now on. The tests of the answer show what changes there.
+
+### How the server finds the open uses
+
+- **The store keeps the names of the open uses.** The table `field_users` has a row for each name of a field that a content uses without a number, and `contents` has these names for each content. The names come from the text of the
+  definition, so no answer of the compiler is necessary, and code that never runs is there too.
+- **A check gives the type of each object.** The query checks each definition with the name again, and reads the type of the object of each use after the check. The use can mean `Label.size` when a value of this type can be a `Label`.
+  A method with type parameters has one check for each exact code that a call reaches. When there is none, the limit of the type parameter counts.
+- **`hasfield(T, :size)`, `fieldtype(T, :size)`, `getfield`, `setfield!` and `isdefined` with a symbol** are found in the same way. When only the run knows the type in `hasfield(T, :size)`, the use can mean each struct.
+- **A use without a type of its object** has an error, or its code never runs. `uses` gives it under `unbound`, as it gives a name without a thing.
+- **A use that has an error after the command is only in `errors`,** and not in the lists of `rename`, `set` and `merge`. This occurs when no struct that the object can be has a field with the name any more. In a method with type
+  parameters, a type without the field is no error: it is in `warnings`, because the run of this exact code stops there.
+- **The first design is not built:** the readers of the questions `size(Item)`. Part 1 showed three gaps. An exact code whose type has the field asks no such question. `hasfield` with a type that only the run knows asks none. Code that
+  never runs asks none. More questions in the check would make each edit slower. The table `users` is no place for the names either: an edit of a function with `.size` would then read all other definitions with `.size`.
+- **The cost** is one check for each definition with the name, only in the request that asks. Part 6 measures it.
+- **Possible later: the rows of `field_users` in `users`,** with the negative number of the name in the place of the number of the used thing. Both tables have the same two columns, and an edit of a function asks only for the numbers of
+  things, so it reads no row of a name. `show` reads neither of the two, but SQLite reads the text of each table at the start of a request. The gain is small: in a trial on 2026-12-24, all branches of this land together gave
+  1.1 % more instructions for `show main wrap` and 0.5 % more for `show main wrap State work_1`, against the run of the group before them. Nobody measured the share of the table.
+- **A store of an older version** gets the new tables at the first start of the new server, without a command. The server throws the computed tables away and makes them again, as after each change of these tables. Measured on 2026-12-24 with
+  2 cores, for a store with the program of the compiler (6,900 contents) and 200 edits: the start takes 0.4 to 0.6 s in place of 0.03 s, and the first `list` of a group 2.6 s in place of 0.3 s. The first `build` compiles all 2,467 functions
+  again, in 14 s in place of 0.2 s. The programs, the branches and the history stay. The results of the tests go, so the first `test` runs each one again.
+
+### The texts
+
+- **A definition gets a mark in the store** when its code finds a field by a name that is a value, or goes through `fieldnames`. The first such definition is enough for the list of the texts. The mark is a row of `field_users` with the
+  name `getfield`, so the store needs no new column. A field with the name `getfield` shares the mark. This can only run the tests one time too often.
+- **An entry is a definition with a text or a symbol that is equal to the old name:** `"size"` and `:size`. A symbol that holds the number of the field is none, because it has the new name already. A symbol beside a type
+  that only the run knows is an open use.
+- **An entry has the number of its tests too,** as an open use has: the tests that used the definition with the text, and that looked for the old name in the struct.
+- **The search reads the stored contents with one query,** and then the trees of those that contain the name. A name that the code makes from parts is in no list, as [section 14](#14-risks) says.
+
+### The tests of an answer
+
+- **`rename` of a field answers with `tests`, as `set` does,** when the program has a definition with an open use of the old or the new name, or with the mark of the texts. Each other `rename` stays as it is and runs nothing.
+  The new name counts too: a test that found no `width` in the struct before can find it now.
+- **The entries of each `rename` have half of the room,** also when it runs no test. The room is shared before the program is in the store, and only the stored program says whether the tests run.
+- **`tests` of an entry** is the number of the tests that this command ran, that used the function, and that looked for the old name in the struct. Entries with such tests come first. A test ends at the first
+  `FieldError`, so a use behind this place counts no test. The process that runs the tests counts them, because it has the record of each test in memory. It sends one number for each entry.
+- **The lists stand before `tests` in the answer.** The server finds their entries before it ends the transaction, so a fault there changes nothing. It writes them after the tests, with the counts.
+
+### A merge
+
+- **The programs from before the command** are the one of the branch, and the source of the merge. For an edit with `--from`, the source is the older program with the edit.
+- **When the program of the branch had the name,** the merge brings the loss, and the lists have all uses.
+- **When only the source had the name,** the lists have the definitions whose content the merge changed. The server looks for such names only when one of these definitions has an open use or a text to list.
+- **A merge of single definitions** follows the same rule.
+- **When the branch takes the whole program of the source,** because the source was made from it, the branch had the name or nobody lost it. So there is no second program to look at.
+- **Two repairs of the merge of names** came with `exact-types`: a deleted struct stays when the other side put a method into it, and an edit of an older program brings a struct back with the names of its
+  fields. The third case, the seed 1069 of the comparison `servers`, was an entry too many in the report of a merge: one side deleted a function, and the other side changed only its name. 27d2fa24 corrected it.
+  The tests of part 3 have the first two cases with an open use, and the third one with a field, so that the lists do not bring the faults back.
+
+### The parts
+
+Their number is fixed. Each part ends with its test files green in both servers, and one commit. The owner agreed on 2026-12-24 that the code starts on the prepared entry with `names-as-values`, before this entry is on `main`.
+So all parts have what they need.
+
+- [x] **Part 1: the uses.** Done on 2026-12-24. The compiler finds the open uses that can mean a field of a struct, and `uses` gives them as `open_uses`. The comparison `queries` finds them a second time in the questions that the
+  compiler asked about the field. `Label.size` also finds its places when the field has another name now, and `Item.size` with an abstract type asks for each struct below it.
+- [x] **Part 2: `rename` and `set`.** Done on 2026-12-24. The names that a struct loses, the list `open_uses` in the answer, the tests of a `rename`, and the counts. A `merge` has the list too, for the names that its branch had.
+  Both servers find the uses with one function of the compiler, and the comparison `servers` compares the lists and counts them.
+- [x] **Part 3: `merge` and `--from`.** Done on 2026-12-24. The names that only the source of a merge had. The two repairs of the merge of names have a test with an open use, and so has a struct that one side deleted while the other
+  side gave its field a new name.
+- [x] **Part 4: the names as values.** Done on 2026-12-24. The mark of a definition, and the list `texts`. Part 1 has the symbols beside a type that only the run knows. A `rename` of a field in a program with the mark runs the tests,
+  so the next `giulia test` runs only those that stopped with a `FieldError`: the store keeps no result of a test that stopped.
+- [x] **Part 5: the proof of the step.** Done on 2026-12-24. 1,000 random new names in random programs: each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts. The proof must find a fault that
+  is put in on purpose, such as a list without `hasfield`. The documents are up to date.
+  - The random edits of `servers`, `store` and `forms` are no proof: 13 rounds with 3,900 commands had only 18 entries in `open_uses`, because few random programs have an open use and lose the name of a field. So a comparison of its
+    own does it, `field-renames`: each field of a random program gets a new name in both servers, and then the old one again. A round has 8 to 10 new names.
+  - Each test that does not pass after a new name used a definition of the lists whose entry counts a test. When the run stopped at the missing field, the place where it stopped is in such an entry.
+  - **It found two wrong counts, both repaired.** A test that goes through `fieldnames` compares a text with each name, and its entry had `tests` 0. And in an exact code of a method with type parameters the compiler answers
+    `hasfield(T, :size)` itself, so the record of the test has no name, and the entry had `tests` 0 too.
+  - **It found a use that no part of an answer named, repaired.** After the first call of a function with an error, the check asks for no more types. The answer counts such a function only in `blocked_count`, and the list left out each
+    use without a type. The list has these uses now. The comparison asks `uses` before each new name, and each definition of this answer must be in `open_uses`, `errors` or `warnings` after it. So it proves part 1 too: the comparison
+    `queries` can not see a use that `uses` leaves out when the compiler asks no question about it, as for `hasfield` with a type that only the run knows.
+  - **The result:** 135 rounds with 1,319 new names and 3,249 broken tests have no difference. Five faults put in on purpose are each found in the first 12 rounds: no `hasfield` in the lists, a type that only the run knows as no
+    struct, no mark for names as values, no count for the exact codes, and no use whose object an error hides. The second one was not found at first, so the programs got `hasfield(type, :x2)` with a type from the caller.
+  - A second new name of the same field finds the kept results of the first one, so the entries have `tests` 0 although `problems` has the tests. This follows the rule that only the tests of this command count. The command reference says so.
+- [x] **Part 6: the cost.** Done on 2026-12-24 with the commit e38a8c0c; the merge before the land needs the exact run again. A new row in the group `renames`: a new name of a field in a program with 10,000 functions, 1,000 of them with
+  an open use of the name. Measure 5 of section 11 gives its limit of 50 ms, without the tests. An edit that takes no name from a struct must need the same instructions as before.
+  - **The new name needs 43 ms,** at a load of 15 on the machine, and 71 million instructions, so 71,000 for each use. That is the check of one definition.
+  - **An edit needs 0.0 to 0.2 % more instructions** than `own-show` 83ff6dfb, and the `set` of one function of the compiler 0.4 %. This is not the same count, as the plan asked. No count of instructions is more than 1 % worse.
+- [x] **Part 7: the repair of three faults.** Done on 2026-12-24. The session "Giulia adversarial" searched for faults in e38a8c0c, and found these three in the lists. Both servers had each of them, so no comparison of the two servers could show them.
+  - **A lost field with a use that the compiler knows (fault 32).** The answer to `set` and `merge` had no list at all. The lists took the lost fields from the parts of the fields that changed. But a field that its struct does not have
+    any more keeps its name while a use has its number, so no part of it changes. Now the text of each changed struct before and after the command gives the lost fields too. The lists do not depend on the number of the known uses:
+    a test has no such use, one and two, each with `set` without the field, `set` with another name, `rename`, `set --whole` and `merge`. `delete` of a field is refused, and `delete` of a struct loses no field.
+    When one merge takes a field away and gives it another name, the lost name is the one that the struct of the branch had. The comparison `servers` found this case, because only the server in the language had it wrong at first.
+  - **A merge that brings only a text (fault 33).** The names that a merge looks for came only from the open uses of the definitions that it brings. Now they come from their texts and symbols too, when the program gets a field by a
+    name that is a value.
+  - **A use in a default value (fault 34)** had `tests` 0. The small code that computes the default value had no definition in the count. The same held for a constant such as `const NAME = :size`, whose value is in the code of its users.
+  - **The comparison `field-renames` could find none of them,** because it gave each new name with `rename`, its merges brought only an open use, and its programs had no default value. It has all of this now.
+
+**Open point: fault 36.** `main` has it too, and the coordinator of the lands decided on 2026-12-24 that this entry does not repair it. A closure of a request to an instance, such as `read = y -> y.size`, can not be called in a later
+request, when the program itself has no open use of the name: "the request calls closure 1 of a request, which can not run". The cause: `bind_request_code!` gives the compiler the structs with a field for each name in the code of the
+request, but not for the names in the closures of older requests, whose texts are in the types of the variables. The test is `test/adversarial/ClosureOfRequestWithField.jl` in the commit 447588c0 of the branch `adversarial-faults-tuples`.
+
+## 18. The design of the fields without a value
 
 Written on 2026-12-24 by the assistant, before any code. **The owner chose the way on this day:** the language allows a field without a value, as Julia does. The other way was a mark in the cell of the editor.
 The words of the owner to it: "Cells are read a lot. Also, this would break many Julia code, no?" Then the owner ordered this design. **The owner approved it on 2026-12-24,** with its differences from Julia: a number is 0, an empty field of `Union{Int,Float64}` throws, and a `struct` that can not change
-must fill each field that holds an address. The points below are proposals of the assistant, approved with the design. The land of the code needs a new word of the owner.
+must fill each field that holds an address. The points below are proposals of the assistant, approved with the design. **The owner approved the land and the push of the code on 2026-12-24,** when all checks pass after the last merge, the read is not slower than in Julia,
+and the coordinator of the lands gives the sign.
 The rules of Julia come from a run of stock Julia 1.12.7 on the same day.
 
 ### The problem
@@ -614,12 +739,12 @@ description of the type, for the print, the report and the elements of an array.
 The two instructions are the comparison with 0 and a jump that the program never takes. **Julia has the same check in the read of `cell.value` today,** because its `new{T}()` leaves the field empty. So the cell loses nothing against Julia.
 The `new{T}()` leaves all fields empty, so the reads of `computation`, `dependencies` and `dependents` get the check too, as in Julia. A mark in the cell, as `value::Union{Nothing,Some{T}}`, needs a test and one more object for each value.
 
-| | Measure | Limit |
-|---|---|---|
-| 1 | the machine code of each function of the compiler that this step does not change | the same bytes |
-| 2 | a read of a field that can be empty | 2 instructions more than the read of a full field |
-| 3 | the same read in Julia, in a quiet time | not slower than Julia |
-| 4 | the compile of the compiler by itself | at most 2 % more instructions |
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 1 | the machine code of each function of the compiler that this step does not change | the same bytes | the same: 2,884 methods |
+| 2 | a read of a field that can be empty | 2 instructions more than the read of a full field | 2.000 more: 15.057 against 13.057 |
+| 3 | the same read in Julia, in a quiet time | not slower than Julia | **does not hold:** 0.452 ns against 0.422 ns, 7 % slower. The loop is the reason, and it is on `main` too |
+| 4 | the compile of the compiler by itself | at most 2 % more instructions | 0.22 % more: 3,898,393,446 against 3,889,650,209 |
 
 ### Rejected
 
@@ -647,7 +772,7 @@ Written on 2026-12-24 from the text of the branch `own-show`, the newest commit 
 | 2 | `add_field_steps!` in `Summary.gl` | the `UndefRefError` in the facts |
 | 3 | `add_struct_steps!` in `StructStep.gl` | a `new` with an empty field is a change and not a finished value |
 | 3 | the print of a struct in `LanguagePrint.gl` | the question that the print of an array asks before `#undef` |
-| 3 | `add_value` in `Comparison.c` | no change: it writes `#undef` for each address 0, also in a field, so the report of a failed test needs only a test |
+| 3 | `is_undefined` in `Comparison.c` | the address 0 in a struct or a tuple that lies in the field, so the report of a failed test writes `#undef` for the whole field |
 | 3 | `has_same_fields` in `Instance.gl` | a number that got larger counts as a changed struct |
 | 4 | `RandomProgram.jl` and the comparison `proof` | a `new` with fewer values |
 
@@ -656,14 +781,85 @@ The rule for a `struct` that can not change keeps `find_undefined_field` correct
 ### The parts
 
 Their number is fixed. They are step 7 of this plan, and they start on a branch of their own after step 3 is on `main`. Each part ends with its test files green and one commit.
+Parts 1 to 3 are one commit, because their tests ran together.
 
-- [ ] **Part 1: `new` with fewer values.** The check, the number in the layout, the 0 in the empty fields, and the error for a `struct` that can not change.
-- [ ] **Part 2: the read and `isdefined`.** The check at a known field, in an open use and in `getfield`, the reason of the run, and the facts. The tests have each row of the table of types, and also a field of the type `Task`, `WeakRef`
+- [x] **Part 1: `new` with fewer values.** The check, the number in the layout, the 0 in the empty fields, and the error for a `struct` that can not change.
+- [x] **Part 2: the read and `isdefined`.** The check at a known field, in an open use and in `getfield`, the reason of the run, and the facts. The tests have each row of the table of types, and also a field of the type `Task`, `WeakRef`
   and `Function`.
-- [ ] **Part 3: the other places.** The condition of a struct, the print, the report of a failed test, and the update of an instance.
-- [ ] **Part 4: the proof.** Each rule has a test that compares with stock Julia, also with a search for free memory at each new value. The random programs of `language` and `proof` get a `new` with fewer values. They write a number before they
+- [x] **Part 3: the other places.** The condition of a struct, the print, the report of a failed test, and the update of an instance.
+- [x] **Part 4: the proof.** Each rule has a test that compares with stock Julia, also with a search for free memory at each new value. The random programs of `language` and `proof` get a `new` with fewer values. They write a number before they
   read it, because Julia gives any bits there.
-- [ ] **Part 5: the cost.** Measures 1 to 4, and the documents.
+- [x] **Part 5: the cost.** Measures 1 to 4, and the documents with decision 206. Measure 3 does not hold: the read is 7 % slower than in Julia. The owner accepted this on 2026-12-24.
+
+### What the code showed
+
+Written on 2026-12-24, with parts 1 to 3.
+
+- **The fault carries the name of the field.** A check in the machine code gives the run the number of the type and the slot `field value`, so the reason names the field and the struct. A read of an element has no name there, and its reason
+  stays as it was. A program that throws an `UndefRefError` itself gets a third reason, which names no place.
+- **An open use always has the comparison,** as the design says. The answer of `ASK_FIELD` for an open type has one more part: whether a struct of the program can have an empty field of this name. Only the facts of the method use it, so a
+  program without such a struct keeps its facts.
+- **The type `DataType` was absent in `find_undefined`.** An open read of an element of `Vector{DataType}(undef, 1)` gave a broken value and no `UndefRefError`. This fault is older than this step, and it is repaired here with a test.
+- **`isdefined` with an object of a condition** counts as a read of the field, only with a name that stands in the text as a symbol. Each other form is an error of the condition.
+- **A `new` with an empty field makes the condition of the struct open,** as a write to a field does. The run checks it at the end of the inner method, or before the method gives the object to another one.
+- **The `result` of a task is no empty field.** A task whose code gives no value holds the address 0 there, and a program can pass this result on. So an open read tests only the fields of a struct of the program.
+- **The report of a failed test needed a change.** `is_undefined` in `Comparison.c` saw an address 0 only in the field itself, so an empty field that holds a struct gave `point.x: 0`. It now looks into a struct and a tuple, as the print does.
+- **The random programs** give a `mutable struct` two methods: one fills each field, and the short one gives values to the first fields and then writes each field that would have any bits in Julia. The programs read the empty fields,
+  ask `isdefined` in three forms and describe an empty field as `#undef`. In 8 rounds of `language` with such a struct in most programs (119 of 160), 4 rounds of `memory` and 5 of `proof`, no result differs from Julia. A struct with type
+  parameters has no short `new` in the random programs; `EmptyFieldTest` has it.
+- **A test of the proof has no symbol of a field alone.** `isdefined(holder, :x2)` is an error when an edit deletes the field, because the symbol keeps its number, and a store that reads only the text gives `false`. This rule is older than
+  this step.
+- **Not run in part 4:** `instances` and `executables` need more than 4 GB and more than 2 cores, with this step and without it. They run together with `questions` and `builds` after the merge.
+- **A `mutable struct` that holds itself stays an error.** `mutable struct Node; next::Node; Node() = (node = new(); node.next = node); end` is possible in Julia, because `new()` leaves `next` empty. The language still gives the error
+  `Node holds itself`. The design did not speak of it. The owner approved on 2026-12-24 that it stays an error in this step: `Union{Nothing,Node}` works, and the editor has no such struct with an empty field that this step must accept.
+
+- **A closure without code was an older fault.** Before each call, a method with a change that needs a condition asks whether an argument can hold the changed object. For a closure of its own, this question asked the program for the
+  variables of the closure, and the answer about them comes from the check of the same method, which runs at that moment. The engine saw a circle, so the closure got no code. The edit gave no error, and each test of the program stopped with
+  `the machine code has no function …`. The fault is also on `main` in the commit `cd7c4db4`, for each method that changes a value with a condition and calls a closure of its own. This step only made it more frequent, because a `new` with an
+  empty field is such a change. `can_hold_touched` now asks the checker, which knows the variables. `StructCheckTest` has 31 forms of such a method, and `EmptyFieldTest` has the forms with `new`.
+- **A struct that holds a closure of the method had the same fault,** also without a condition: `held = Any[Holder(read)]`, `holder === holder`, `isbits(holder)` and `fieldnames(typeof(holder))` asked the program for the whole layout of
+  `Holder{…}`, whose machine type needs the variables of the closure. "Giulia adversarial" found it on `main` in the commit `73fa2588`. These questions need only the names and the types of the fields and whether the struct can change. `is_pointer_type`
+  reads the stored layout now, `isbits` asks the checker, and the questions about the names of fields call `ask_fields`. Before the repair, 102 of 286 forms with a struct, a tuple or an array around a closure gave a wrong error or no code. After it, each form that
+  the language allows gives the result of stock Julia, 450 of 533 in a larger set. `ClosureTest` has 44 of them.
+- **Measure 1:** both compilers got one source, that of the compiler in the commit `b22aff8c`, from which the branch starts. The hash of the LLVM text of each method and of each description of a type is the same, 3,017 of 3,017. A control
+  program shows that the hash changes when a struct gets a `new()`.
+- **Measure 2** reads `cell.value.total` and `cell.state` of 1,000 cells in a loop, with `Cell{Counter}`. Stock Julia needs 12.034 instructions against 10.034 for the same text, so both systems pay 2 instructions.
+- **Measure 3** ran on 2026-12-24 at 19:22, with no other job on the machine: 24 turns on one processor, and each turn ran each program with 3 and with 6 million passes over the 1,000 cells. The rule, written before the run: Giulia is
+  not slower when its median is not over that of Julia by more than the error, which is the difference of two measures of the same Julia program. The error was 1.0 %.
+
+  | One read of `cell.value` | This branch | `main` 6cfc33d2 | Stock Julia | This branch against Julia |
+  |---|---|---|---|---|
+  | a field that can be empty | 0.452 ns | not in the language | 0.422 ns | 7.2 % slower |
+  | a field that always has a value | 0.430 ns | 0.432 ns | 0.388 ns | 10.9 % slower |
+
+  So the condition does not hold. The check of an empty field costs 0.022 ns in Giulia and 0.034 ns in Julia. The loss is in the loop, and `main` has the same loop, instruction by instruction.
+- **The loop has three instructions more in Giulia than in Julia,** for each field, and not from this step. In each pass, Giulia compares the index with the length of the array (two instructions) and reads the address of the
+  elements again (one). Julia does both one time before the loop, because the code between two reads writes nothing.
+- **Measure 4** compares the exact runs of `b22aff8c` and of this branch, in one job. The compiler as a file needs 0.22 % more instructions for the source of the commit `2bb1785`, and 0.69 % more for its own source, which this step made longer.
+  The rename of a function with 1,000 callers needs 0.90 % more. Four small executables, such as `Quicksort`, have 4,096 bytes more, which is 1.7 %: the run process is longer and needs one more page there. No other exact number is worse by
+  more than 0.6 %, and the programs of the measure have the same instructions as before.
+- **The exact run after the last merge,** 2026-12-24, on the commit `c7b76ad9c`, two times with the same result, against the exact run of `9ba410bdb`, the group that lands before. Three rows are more than 2 % worse:
+
+  | Row | Before | After | Change | Cause |
+  |---|---|---|---|---|
+  | CompilerRounds: memory of the work | 470,656 kB | 486,680 kB | 3.4 % | not measured; `main` has 486,708 kB |
+  | the compiler as a file compiles its source, largest memory | 440,824 kB | 466,804 kB | 5.9 % | the place of the last search for free memory. One compiler needs 444,020 to 465,864 kB for six sources whose sizes differ by 5 %, and the smallest source needs the most. `main` has 461,028 kB |
+  | `load` into an empty store, 10000 functions, instructions | 42.63 G | 43.58 G | 2.2 % | a step. `load` needs about 4 million instructions for each function, and 0.7 G more at two places between 9,000 and 10,300 functions. One is now between 9,900 and 10,000. It is probably one more search for free memory |
+
+  The seed has 80 more functions and is 1.6 % larger. `CloneTest` needs 13.1 % of the budget.
+- **The times,** measured in turns against `9ba410bdb` on 2026-12-24, five turns with four processors, and each side ran only the group `executables`: the first build of the compiler needs 1.5 % more time, and the whole run 1.5 % more cycles and 1.0 % more
+  instructions. A build after an edit needs 2.6 % more time. The seed is 1.6 % larger. A run of three groups at the same time showed 16 to 23 % for the first build, because this branch has one more part, the renames of a field, on the same four processors.
+- **The records,** 2026-12-24, from an exact run of the merge with `equal-and-hash` and `main`: 13 rows have a worse record and the rename of a field has its first one. Four rows are more than 2 % worse than on `main`: `load` 2.6 %, the seed
+  2.1 %, the memory of CompilerRounds 3.5 %, and the largest memory of the compile 6.7 %. The owner accepted them on 2026-12-24, and also the slower read in measure 3.
+- **Fault 68,** 2026-12-25: the first entry for the land was red in `queries` and `loads`. The search for an address in a type (`has_no_address`) had no end for a struct that comes back in itself through a union, such as `Union{Nothing,Node}` in `Node`.
+  `main` had the fault too, for an array of such values. The search now has the types around it, and such a struct has an address, as in Julia. A type that gets longer in each step still has no end in the compile of a whole program; that is fault 71,
+  and a tuple with a union as a part is fault 72. With the repair, CompilerRounds has 55 searches for free memory in place of 54, so a round needs 1.9 % more instructions than in the group before and 2.2 % more than its record on `main`.
+  The same source as before (2bb1785) needs no more. The owner accepted this on 2026-12-25, and 6.8 % more for the largest memory of the compile against the group before.
+- **Each test file ran after the last change of the source.** Two failed, and both faults were in the tests. The helper that gives a program to stock Julia could define a constructor before its struct, and Julia then drops the methods of the function, so the
+  random edits of `LanguageServerTest` found a difference that is not in the language. The seed of `ProofTest` did not reach a start of the server again, so it has another one.
+- **The cell of "Done when" is a test** in `EmptyFieldTest`, compared with stock Julia: cells of the types `String`, `Int`, `Vector{Int}` and `Union{Nothing,String}`, with readers, a write that makes them invalid, and a computation that throws.
+  It has the type parameter `T` and `new{T}()`, as the editor writes them. The closure of a computation names the type of its argument, because the selection of a method with type parameters for a value of the type `Any` is not in the
+  language yet.
 
 *Done when* a cell with the form of `ReactiveCell` runs in Giulia and gives the results of Julia: it starts without a value, gets one at its first computation, and answers `isdefined` before and after. It has a fixed type in place of `T`
 when the type parameters are not on `main` yet.

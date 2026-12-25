@@ -357,11 +357,6 @@ function make_not_yet_text()::String
     return " is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
 end
 
-# The end of a message that names the part of the step.
-function make_not_in_run_text()::String
-    return " is not in the language yet: part 3 of step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
-end
-
 function make_box_text()::String
     return "struct Box\n size::Int\nend\n"
 end
@@ -391,7 +386,7 @@ end
 function test_checker_refuses_the_type_of_a_type_and_of_a_value()
     return combine_texts([find_wrong_refused_type("Type{Box}", "Type{Box}", "f(Type{Box})", true),
                           find_wrong_refused_type("Val{:a}", "Val{:a}", "f(Val{:a})", true),
-                          find_wrong_refused_type("Union{Nothing,Type}", "Type", "f(Union{Nothing,Type})", false)]) == ""
+                          find_wrong_refused_type("Union{Nothing,Type{Box}}", "Type{Box}", "f(Union{Nothing,Type{Box}})", false)]) == ""
 end
 
 function test_checker_refuses_a_refused_type_in_an_array_and_in_a_tuple()
@@ -421,74 +416,48 @@ function test_checker_refuses_a_value_of_a_refused_type()
         make_refused_type_case("function f(x)\n return f(Val(:a))\nend", "f(Any)", 2, "Val")]) == ""
 end
 
-# A call with a value of an open type waits when a method with type parameters can take the value
-
-# The error of a call that waits for the selection of a method.
-function make_waiting_error(slot::String, method::String, type::String)::SlotError
-    return SlotError(slot, 2, combine_texts(["the selection of ", method, " for a value of the type ", type, make_not_in_run_text()]))
-end
+# A call with a value of an open type can select a method with type parameters
 
 function test_checker_takes_a_call_of_a_method_with_type_parameters()
     return is_each_slot_valid("function f(x::T) where {T}\n return x\nend\nfunction g()\n return f(1)\nend")
 end
 
-# A call of `f`, and whether it waits.
-struct WaitingCall
-    call::String
-    waits::Bool
-end
-
-function test_checker_lets_a_call_wait_when_a_method_with_type_parameters_can_take_the_open_value()
+function test_checker_takes_each_call_that_a_method_with_type_parameters_can_take()
     methods = "function f(x::Vector{T}) where {T}\n return 1\nend\nfunction f(x)\n return 2\nend\nfunction f(x::Int)\n return 3\nend\n"
-    calls = [WaitingCall("f([1])", false), WaitingCall("f(x)", true), WaitingCall("hasmethod(f, Tuple{Bool})", false),
-             WaitingCall("hasmethod(f, Tuple{typeof(x)})", true), WaitingCall("f(1)", false), WaitingCall("invoke(f, Tuple{Bool}, true)", false),
-             WaitingCall("invoke(f, Tuple{typeof(x)}, x)", true), WaitingCall("invoke(f, Tuple{Any}, x)", false)]
     cases = CheckCase[]
-    for entry in calls
-        errors = SlotError[]
-        if entry.waits
-            push!(errors, make_waiting_error("g(Any)", "f(Vector)", "Any"))
-        end
-        push!(cases, CheckCase(combine_texts([methods, "function g(x)\n return ", entry.call, "\nend"]), errors))
+    for call in ["f([1])", "f(x)", "hasmethod(f, Tuple{Bool})", "hasmethod(f, Tuple{typeof(x)})", "f(1)", "invoke(f, Tuple{Bool}, true)", "invoke(f, Tuple{typeof(x)}, x)",
+                 "invoke(f, Tuple{Any}, x)"]
+        push!(cases, CheckCase(combine_texts([methods, "function g(x)\n return ", call, "\nend"]), SlotError[]))
     end
     return find_first_wrong_case(cases) == ""
 end
 
 # The slot has a limit before the use of its number, and the name of the limit can have one letter.
-function find_wrong_limit_slot(name::String, type::String, value::String, slot::String)::String
-    text = combine_texts(["abstract type ", name, " end\nfunction f(x::A, y::", type, ") where {A<:", name, "}\n return 1\nend\nfunction g(x::", name,
-                          ")\n return f(x, ", value, ")\nend"])
-    return find_wrong_check_errors(text, [make_waiting_error(combine_texts(["g(", name, ")"]), slot, name)])
+function takes_limit_name(name::String, type::String, value::String)::Bool
+    return is_each_slot_valid(combine_texts(["abstract type ", name, " end\nfunction f(x::A, y::", type, ") where {A<:", name, "}\n return 1\nend\nfunction g(x::", name,
+                                             ")\n return f(x, ", value, ")\nend"]))
 end
 
-function test_checker_names_the_slot_of_a_limit_before_its_number()
-    return combine_texts([find_wrong_limit_slot("T", "A", "x", "f(#1<:T, #1)"), find_wrong_limit_slot("T", "Vector{A}", "T[]", "f(#1<:T, Vector{#1})"),
-                          find_wrong_limit_slot("Item", "A", "x", "f(#1<:Item, #1)"),
-                          find_wrong_limit_slot("Item", "Vector{A}", "Item[]", "f(#1<:Item, Vector{#1})")]) == ""
+function test_checker_takes_each_name_of_a_limit()
+    return takes_limit_name("T", "A", "x") && takes_limit_name("T", "Vector{A}", "T[]") && takes_limit_name("Item", "A", "x") &&
+           takes_limit_name("Item", "Vector{A}", "Item[]")
 end
 
 # A method with a keyword or without one, and a call with a keyword of `g`.
-function find_wrong_keyword_wait(keyword::String, call::String, waits::Bool)::String
-    text = combine_texts(["function f(x::Vector{T}", keyword, ") where {T}\n return 1\nend\nfunction f(x; k = 1)\n return k\nend\nfunction g(x)\n return ",
-                          call, "\nend"])
-    errors = SlotError[]
-    if waits
-        push!(errors, make_waiting_error("g(Any)", "f(Vector)", "Any"))
-    end
-    return find_wrong_check_errors(text, errors)
+function takes_keyword_call(keyword::String, call::String)::Bool
+    return is_each_slot_valid(combine_texts(["function f(x::Vector{T}", keyword, ") where {T}\n return 1\nend\nfunction f(x; k = 1)\n return k\nend\nfunction g(x)\n return ",
+                                             call, "\nend"]))
 end
 
-# Only a method with a keyword takes a call with keywords.
-function test_checker_lets_a_call_with_keywords_wait_only_for_a_method_with_a_keyword()
-    return combine_texts([find_wrong_keyword_wait("; k = 1", "f(true; k = 2)", false), find_wrong_keyword_wait("; k = 1", "f(x; k = 2)", true),
-                          find_wrong_keyword_wait("", "f(true; k = 2)", false), find_wrong_keyword_wait("", "f(x; k = 2)", false)]) == ""
+function test_checker_takes_a_call_with_keywords_of_an_open_value()
+    return takes_keyword_call("; k = 1", "f(true; k = 2)") && takes_keyword_call("; k = 1", "f(x; k = 2)") && takes_keyword_call("", "f(true; k = 2)") &&
+           takes_keyword_call("", "f(x; k = 2)")
 end
 
 # The slots that the compiler makes for default values and for keywords, and a closure.
-function test_checker_lets_a_closure_wait_for_a_method_with_type_parameters()
-    text = combine_texts(["function f(x::T, y::T = x; z::T) where {T}\n return 1\nend\nfunction g()\n return f(1; z = 2)\nend\n",
-                          "function h()\n return (x -> f(x; z = 1))(1)\nend"])
-    return find_wrong_check_errors(text, [make_waiting_error("h()", "f(#1)", "Any"), make_blocked_slot("Closure {1, h()}(Any)", "h()")]) == ""
+function test_checker_takes_a_call_of_a_method_with_type_parameters_in_a_closure()
+    return is_each_slot_valid(combine_texts(["function f(x::T, y::T = x; z::T) where {T}\n return 1\nend\nfunction g()\n return f(1; z = 2)\nend\n",
+                                             "function h()\n return (x -> f(x; z = 1))(1)\nend"]))
 end
 
 # A method with type parameters has a check of its own
@@ -918,8 +887,7 @@ function test_checker_finds_the_errors_of_the_values_of_a_type_in_braces()
         make_type_error_case("function f(value)\n return Box{Int}(3).size\nend", "f(Any)", 2, "Box{Int} has no field size"),
         make_type_error_case("function f(value)\n return Box{Int}(\"a\")\nend", "f(Any)", 2, "field value needs Int, the value gives String"),
         make_type_error_case("function f(value)\n return Vector\nend", "f(Any)", 2, combine_texts(["the type Vector as a value", make_not_yet_text()])),
-        make_type_error_case("function f(value)\n return value isa Vector{<:Item}\nend", "f(Any)", 2,
-                             combine_texts(["the test of a value of the type Any for Vector{<:Item}", make_not_in_run_text()]))]) == ""
+        make_valid_type_case("function f(value)\n return value isa Vector{<:Item}\nend")]) == ""
 end
 
 function make_names_for_types()::String
@@ -1122,22 +1090,13 @@ function test_checker_gives_no_other_error_after_a_recursion_without_a_result_ty
         make_error_case(combine_texts([shapes, first_method, again]), slot, 2, message)]) == ""
 end
 
-# A call that closes the circle and whose method the run can not select has both errors, whatever questions the compiler asked before.
-function test_checker_gives_both_errors_of_a_recursion_that_the_run_can_not_select()
+# The call that closes the circle has the error, whatever questions the compiler asked before.
+function test_checker_gives_the_error_of_a_recursion_whose_method_the_run_selects()
     refused = combine_texts(["function f(value::Any)\n again = f(value)\n return value == value\nend\n",
                              "function f(values::Vector{T}) where {T}\n return 1\nend\n"])
     asked = "function a(value::Any)\n return value == value\nend\n"
-    for text in [refused, combine_texts([asked, refused])]
-        errors = get_slot_check(check_text(text), "f(Any)").errors
-        if length(errors) != 2 || errors[1].line != 2 || errors[2].line != 2
-            return false
-        end
-        message = "f(Any) calls itself and has no written result type"
-        if errors[1].message != message && errors[2].message != message
-            return false
-        end
-    end
-    return true
+    message = "2: f(Any) calls itself and has no written result type"
+    return find_errors_of_slot(refused, "f(Any)") == message && find_errors_of_slot(combine_texts([asked, refused]), "f(Any)") == message
 end
 
 # A call with keywords can select its method when the program runs
@@ -4236,9 +4195,29 @@ function test_checker_finds_that_the_name_of_a_condition_is_no_struct()
                   [SlotError("Box", 2, "there is no type Gone"), make_blocked_slot("maintains(Box)", "Box")])]) == ""
 end
 
-function test_checker_refuses_the_condition_of_a_struct_with_type_parameters()
-    return find_first_wrong_case([make_error_case("struct Box{T}\n size::T\nend\nmaintains(Box, box -> true)", "maintains(Box)", 1,
-                                                  "a `maintains` of a struct with type parameters is not in the language yet")]) == ""
+function make_items_box_text()::String
+    return "struct Box{T}\n items::Vector{T}\n size::Int\nend\n"
+end
+
+# A struct with type parameters has one condition for all its types, or one for each type that needs it.
+function test_checker_takes_the_conditions_of_a_struct_with_type_parameters()
+    return is_each_slot_valid(combine_texts([make_items_box_text(), "maintains(Box, box -> 0 <= box.size)"])) &&
+           is_each_slot_valid(combine_texts([make_items_box_text(), "maintains(Box{Int}, box -> box.items[1] > 0)\nmaintains(Box{String}, box -> box.items[1] != \"\")"]))
+end
+
+function make_box_condition_case(conditions::String, slot::String, message::String)::CheckCase
+    return make_error_case(combine_texts([make_items_box_text(), conditions]), slot, 1, message)
+end
+
+function test_checker_refuses_a_wrong_condition_of_a_struct_with_type_parameters()
+    return find_first_wrong_case([
+        make_box_condition_case("maintains(Box{<:Real}, box -> 0 <= box.size)", "maintains(Box{<:Real})",
+                                "a `maintains` names each type in the braces or none, as `maintains(Box, …)`"),
+        make_box_condition_case("maintains(Box, box -> 0 <= box.size)\nmaintains(Box{Int}, box -> 0 <= box.size)", "maintains(Box{Int})",
+                                "a value has one condition, and `maintains(Box, …)` is that of each value of Box{Int}"),
+        make_box_condition_case("maintains(Box, box -> box.items isa Vector{T})", "maintains(Box)", "there is no type T"),
+        make_box_condition_case("maintains(Box{Gone}, box -> 0 <= box.size)", "maintains(Box{Gone})", "there is no type Gone"),
+        make_box_condition_case("maintains(Box{Int,Int}, box -> 0 <= box.size)", "maintains(Box{Int,Int})", "Box takes 1 type in its braces, and not 2")]) == ""
 end
 
 # Two structs, where one holds the other one: each value has its own condition.
@@ -4948,11 +4927,30 @@ function test_checker_finds_the_errors_of_inner_methods()
         make_valid_case(combine_texts([state, "function State(position::Int)\n return new(position, 0)\nend\nfunction f()\n return State(1)\nend"])),
         make_error_case(combine_texts([state, "function State(position::Int)\n return new(position, 0)\nend\nfunction f()\n return State(1, 2)\nend"]), "f()", 2,
                         "there is no State(Int, Int); State exists as State(Int)"),
-        make_error_case(combine_texts([state, "function State(position::Int)\n return new(position)\nend"]), "State(Int)", 2, "State has 2 fields, it gets 1 values"),
+        make_error_case(combine_texts([state, "function State(position::Int)\n return new(position, 0, 0)\nend"]), "State(Int)", 2, "State has 2 fields, it gets 3 values"),
         make_error_case(combine_texts([state, "function State(position::String)\n return new(position, 1)\nend"]), "State(String)", 2,
                         "field position needs Int, position gives String"),
         make_valid_case(combine_texts([state, "function State(position::Bool)\n return new(position, 1.0)\nend"])),
         make_error_case("function f()\n return new(1)\nend", "f()", 2, "`new` makes a value only in a method of a struct")]) == ""
+end
+
+# `new` can leave the last fields empty. In a struct that can not change, no such field can be or hold an address.
+function test_checker_takes_a_call_of_new_with_fewer_values()
+    label = "struct Label\n text::String\nend\n"
+    advice = " without a value, which only a `mutable struct` permits"
+    return find_first_wrong_case([
+        make_valid_case(combine_texts([make_state_text(), "function State(position::Int)\n return new(position)\nend\nfunction State()\n return new()\nend"])),
+        make_valid_case("mutable struct Row\n size::Int\n text::String\n any\nend\nfunction Row()\n return new()\nend\nfunction Row(size::Int)\n return new(size)\nend"),
+        make_valid_case("mutable struct Slot{T}\n value::T\n text::String\nend\nfunction Slot{T}() where {T}\n return new{T}()\nend"),
+        make_error_case("struct Row\n size::Int\n text::String\n rate::Float64\nend\nfunction Row()\n return new()\nend", "Row()", 2,
+                        combine_texts(["`new` leaves the field text of Row", advice])),
+        make_valid_case("struct Row\n size::Int\n text::String\n rate::Float64\nend\nfunction Row()\n return new(1, \"a\")\nend"),
+        make_error_case(combine_texts([label, "struct Row\n size::Int\n label::Label\nend\nfunction Row()\n return new(1)\nend"]), "Row()", 2,
+                        combine_texts(["`new` leaves the field label of Row", advice])),
+        make_valid_case("struct Row\n size::Int\n count::Union{Nothing,Int}\nend\nfunction Row()\n return new(1)\nend"),
+        make_error_case("struct Row\n size::Int\n count::Union{Int,Float64}\nend\nfunction Row()\n return new(1)\nend", "Row()", 2,
+                        combine_texts(["`new` leaves the field count of Row", advice])),
+        make_error_case("mutable struct Row\n size::Int\n text::String\nend\nfunction f()\n return Row(1)\nend", "f()", 2, "Row has 2 fields, it gets 1 values")]) == ""
 end
 
 # `new` and the default constructor change a number into the type of its field, and each method that takes the values wins against this.

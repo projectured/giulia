@@ -117,7 +117,7 @@ function find_empty_index_type!(checker::FunctionChecker, node::Node)
     if type == 0 || !check_inner_union!(checker, type, node)
         return 0
     end
-    return get_vector_type(names, type)
+    return open_code_type(checker, get_vector_type(names, type))
 end
 
 # Whether a function of the language calls its first value: `with(f, NAME => value)` and `disable_sigint(f)`. Such a call gives what `f` gives.

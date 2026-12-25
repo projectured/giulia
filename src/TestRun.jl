@@ -192,9 +192,9 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
     while position <= length(numbers)
         test, outcome, signal, depends_on_memory, kind, first_number, _, size, count, selection_size, input_size = numbers[position:position+10]
         marked_slots = Set(slots[number] for number in numbers[position+11:position+10+count])
-        used_slots = filter(!is_type_slot, marked_slots)
+        used_slots = filter(!is_read_slot, marked_slots)
         position += 11 + count
-        selections = union!(filter(is_type_slot, marked_slots), read_selections(slots, numbers[position:position+selection_size-1]))
+        selections = union!(filter(is_read_slot, marked_slots), read_selections(slots, numbers[position:position+selection_size-1]))
         position += selection_size
         inputs = split(String(reinterpret(UInt8, numbers[position:position+cld(input_size, 8)-1])[1:input_size]), '\0'; keepempty = false)
         position += cld(input_size, 8)
