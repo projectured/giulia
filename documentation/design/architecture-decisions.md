@@ -5460,8 +5460,8 @@ the work. The points about the made slots and about the order of the methods are
 - **Rejected:** a code for each list of types, as Julia makes up to a limit. A call with lists of random types then compiles without an end.
 - **Cost:** a call with a list whose count only the run knows makes a tuple of all values and one of the rest, and tests the count and the types. With three values it needs about 510 ns. The same call with written values needs 41 ns, and
   the call with the list needs 33 ns in Julia, which compiles a code for the types of the list. The number of the methods of the function changes little. The walk over the list for one tuple needs about 130 ns of this.
-- **Shown by:** [ListArgumentTest.jl](../../test/ListArgumentTest.jl) and [ListArrayTest.jl](../../test/ListArrayTest.jl), which compare each rule with stock Julia, the random comparison `list-arguments`, and the random
-  programs of the language. [ListCallServerTest.jl](../../test/ListCallServerTest.jl) has the edits, for both servers.
+- **Shown by:** [ListArgumentTest.jl](../../test/ListArgumentTest.jl), [ListConstructorTest.jl](../../test/ListConstructorTest.jl) and [ListArrayTest.jl](../../test/ListArrayTest.jl), which compare each rule with stock
+  Julia, the random comparison `list-arguments`, and the random programs of the language. [ListCallServerTest.jl](../../test/ListCallServerTest.jl) has the edits, for both servers.
 
 ## 249. A list of keywords is one tuple with names, and the method opens it
 

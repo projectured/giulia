@@ -134,7 +134,7 @@ end
 
 # Whether the name of a node can be a type: the name of a type, and the called name of a call such as `Box{T}(value)`.
 function names_type_in_tree(node::Node)
-    return node.name != 0 && (node.kind == NODE_NAME || node.kind == NODE_CALL || node.kind == NODE_SUPERTYPE)
+    return node.name != 0 && (node.kind == NODE_NAME || is_named_call(node) || node.kind == NODE_SUPERTYPE)
 end
 
 # Put the types into each type of a tree.
@@ -648,9 +648,9 @@ function can_call_meaning(names::TextTable, meaning::Int)
 end
 
 function put_node_meanings!(program::Program, node::Node, type_names::Vector{Int})
-    if node.name != 0 && (node.kind == NODE_NAME || node.kind == NODE_CALL || node.kind == NODE_SUPERTYPE)
+    if names_type_in_tree(node)
         meaning = put_type_meaning(program, node.name, type_names)
-        if node.kind != NODE_CALL || meaning == node.name || can_call_meaning(program.names, meaning)
+        if !is_named_call(node) || meaning == node.name || can_call_meaning(program.names, meaning)
             node.name = meaning
         elseif has_braces(program.names, node.name)
             node.name = get_type_family(program.names, node.name)

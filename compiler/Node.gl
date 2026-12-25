@@ -337,6 +337,11 @@ function is_value_operator(name::Int)
     return name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_PIPE
 end
 
+# Whether a node is a call whose `name` says what it calls, such as `f(1)` and `Box{T}(1)`. A call with the elements of a list, such as `Box{T}(values...)`, is one too.
+function is_named_call(node::Node)
+    return node.name != 0 && (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL)
+end
+
 # Whether a language call gives no value, so that it is only a statement.
 function gives_no_value(node::Node)
     name = node.name

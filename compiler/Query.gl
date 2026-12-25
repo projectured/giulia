@@ -946,7 +946,7 @@ end
 
 # Whether a use is the call of a function, or of a type in braces such as `Box{Int}(3)`.
 function is_called_use(names::TextTable, use::Use)
-    return use.role == USE_CALL || use.role == USE_TYPE && use.node.kind == NODE_CALL && get_type_family(names, use.node.name) == use.type
+    return use.role == USE_CALL || use.role == USE_TYPE && is_named_call(use.node) && get_type_family(names, use.node.name) == use.type
 end
 
 # Whether the call with a number calls a method, directly or through a slot that the compiler makes from the method. The checker does not know the method when an

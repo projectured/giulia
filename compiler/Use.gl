@@ -237,7 +237,7 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
             collect_block_uses!(uses, names, value, variables)
         end
         return
-    elseif (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL && node.name != 0) && has_braces(names, node.name)
+    elseif is_named_call(node) && has_braces(names, node.name)
         # Such as `Box{Int}(3)` and `Vector{Item}(undef, 3)`.
         add_type_uses!(uses, names, node, variables)
     elseif node.kind == NODE_C_CALL
@@ -250,7 +250,7 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
             collect_block_uses!(uses, names, node.children[index], variables)
         end
         return
-    elseif (node.kind == NODE_CALL || node.kind == NODE_LIST_CALL && node.name != 0) && !is_language_name(node.name)
+    elseif is_named_call(node) && !is_language_name(node.name)
         push!(uses, make_use(node, USE_CALL))
     elseif node.kind == NODE_PROVIDES && node.name != 0
         # The name of the result is a variable only in its condition.
