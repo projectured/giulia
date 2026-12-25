@@ -122,6 +122,8 @@ function define_struct(expression::Expr)
     end
     offsets = compute_offsets((Core.eval(Compiler, type) for type in types)...)
     parts = collect(zip(names, types, offsets))
+    Core.eval(Compiler, :(CompilerMemory.move_parts!(::Type{$name}, data::Ptr{UInt8}, old::Region, new::Region) =
+        ($((:(CompilerMemory.move_part!($type, data + $offset, old, new)) for (_, type, offset) in parts)...); nothing)))
     if is_mutable
         Core.eval(Compiler, quote
             function Base.getproperty(place::$name, name::Symbol)
@@ -139,6 +141,7 @@ function define_struct(expression::Expr)
                 error("a ", $(string(name)), " has no field ", name)
             end
             Base.propertynames(::$name) = $(Tuple(names))
+            CompilerMemory.get_data_size(::Type{$name}) = $(last(offsets))
         end)
     else
         Core.eval(Compiler, quote

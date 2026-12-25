@@ -10,13 +10,16 @@ foreach(name -> ENV[name] = "100", ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GI
 "The folder of this run, with the store and the executables. It goes away at the end of the process."
 const WORK_FOLDER = mktempdir()
 
-"The program `giulia` of the store. The first use starts a server with a new store, which begins with the seed of the repository. It ends with this process."
+"""
+The program `giulia` of the store. The first use starts a server with a new store, which begins with the seed of the repository. It ends with this process.
+Two comparisons can run at the same time, and a server starts its program again for an instance. So each comparison has a clone of its own: a folder with its own
+run process and links to the files of the repository.
+"""
 const get_server = OncePerProcess{String}() do
-    program = joinpath(ROOT_FOLDER, "giulia")
-    # Two comparisons can start at the same time. So each one builds a file of its own, and the change of its name replaces the program in one step.
-    new_program = "$program.$(getpid())"
-    run(Cmd(`sh runtime/compile.sh $new_program`; dir = ROOT_FOLDER))
-    Base.rename(new_program, program)
+    clone = mkdir(joinpath(WORK_FOLDER, "clone"))
+    foreach(name -> symlink(joinpath(ROOT_FOLDER, name), joinpath(clone, name)), filter(!=("giulia"), readdir(ROOT_FOLDER)))
+    program = joinpath(clone, "giulia")
+    run(Cmd(`sh runtime/compile.sh $program`; dir = ROOT_FOLDER))
     store = joinpath(WORK_FOLDER, "store")
     server = open(Cmd(`$program start $store`; dir = ROOT_FOLDER))
     atexit() do

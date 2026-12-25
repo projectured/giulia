@@ -123,7 +123,9 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends libsqlite3-0 libllvm22 bubblewrap libsdl2-2.0-0
+      # The comparison with stock Julia by commands uses no package.
       - name: The build
+        if: ${{ !startsWith(matrix.work, 'compare.jl') }}
         run: julia --project -e 'include("test/Workers.jl"); build_package()'
       # One runner can be two times slower than another one, so a file has more time than on the machine of an agent.
       - name: The tests

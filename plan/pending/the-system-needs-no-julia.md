@@ -959,6 +959,10 @@ some of the files:
   programs, because the others get the option `--rounds-only`. A land gives each process 300 s, and a night 2,400 s. The time counts from the start of the kind, with the chosen programs, and at least one round runs.
 - **A night has a job for each kind of `comparison/`,** in place of one job of 40 minutes for all eight. The night of 2026-12-24 made 835 rounds of `reader`, 859 of `printer`, 181 of `language` and 352 of
   `library` with `run-comparisons.jl`, in 45 minutes with four processes. The first night after the land shows the new counts, and `--processes` and `--time` can change then.
-- **Two faults of the comparison came out.** Two processes wrote the file `giulia` of the clone at the same time, so each one builds a file of its own now and renames it. And `names` ended with an error when it ran
-  after `reader`, because `reader` adds names that have no rank.
+- **Each process has a clone of its own:** a folder with its own program `giulia` and links to the files of the repository. Two processes that wrote the file `giulia` of one clone failed. A file that one of them
+  replaces by its name is no solution: a server starts its program again for an instance, for a run of tests and for a profile, and then the file is gone. The first entry of this commit on GitHub, 3231, was
+  red for this reason, in `language` only, because `reader`, `names` and `types` start no instance.
+- **A fault of the comparison came out:** `names` ended with an error when it ran after `reader`, because `reader` adds names that have no rank.
+- **The first counts on GitHub,** in 300 s with three processes: 47 rounds of `reader`, 124 of `types`, and 5 of `language` in one process. The start of a process needs 160 s there, because the three start at the
+  same time.
 - **What changes for a land:** it can name `names`, `types`, `code` and `compiler` too. So a fault that only `comparison/` sees comes to `main` only when no land named its kind. The night then finds it.

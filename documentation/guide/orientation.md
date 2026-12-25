@@ -31,7 +31,7 @@ a test file in Julia.
 | a command, the store, a process of the server | `server/`, and `src/` for the server in Julia | [server.md](../package/server/server.md), [store.md](../package/server/store.md) | `NewServerTest`, `ServerTest`, `StoreTest` |
 | an instance | `runtime/InstanceRun.c`, `server/Instance.gl`, `compiler/Request.gl`; its update: `server/InstanceUpdate.gl`, `runtime/OldValue.h` | [instance.md](../package/runtime/instance.md) | `InstanceTest`, `OldValueTest`, `InstanceCommandTest`, `RequestTest.gl` |
 | a function of the library | `library/` | [library.md](../package/library/library.md) | `LibraryFunctionTest` |
-| an executable, the seed | `server/Build.gl`, `server/Seed.gl`, `runtime/Executable.c` | [executable.md](../package/runtime/executable.md), [seed.md](../package/server/seed.md) | `BuildTest`, `SeedTest`, `CloneTest`, `CloneErrorTest` |
+| an executable, the seed | `server/Build.gl`, `server/Seed.gl`, `runtime/Executable.c` | [executable.md](../package/runtime/executable.md), [seed.md](../package/server/seed.md) | `BuildTest`, `ExecutableTaskTest`, `SeedTest`, `CloneTest`, `CloneErrorTest` |
 
 [architecture-rules.md](../rule/architecture-rules.md) says into which part a new piece of code goes.
 
