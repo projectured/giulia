@@ -10,7 +10,7 @@
 // `compiler/OpenOperation.gl` has the same numbers. The comparisons stand together.
 enum OpenOperation {
     OPERATION_ADD = 1, OPERATION_SUBTRACT, OPERATION_MULTIPLY, OPERATION_DIVIDE, OPERATION_POWER, OPERATION_WRITTEN_POWER, OPERATION_AND, OPERATION_OR, OPERATION_XOR,
-    OPERATION_SHIFT_LEFT, OPERATION_SHIFT_RIGHT, OPERATION_QUOTIENT, OPERATION_REST,
+    OPERATION_SHIFT_LEFT, OPERATION_SHIFT_RIGHT, OPERATION_SIGNED_SHIFT, OPERATION_QUOTIENT, OPERATION_REST,
     OPERATION_NEGATE, OPERATION_NOT, OPERATION_SQRT, OPERATION_ROUND, OPERATION_ROUND_TO, OPERATION_CHANGE, OPERATION_LENGTH, OPERATION_COPY, OPERATION_POP,
     OPERATION_POP_FIRST, OPERATION_BYTE, OPERATION_BYTE_COUNT, OPERATION_READ, OPERATION_WRITE, OPERATION_PUSH, OPERATION_COMPOSE, OPERATION_PIPE, OPERATION_OTHER_COUNT,
     OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS, OPERATION_IS_EQUAL,
@@ -21,8 +21,8 @@ enum { OPERATION_WITHOUT_METHOD = 256 };
 
 static const char *const operation_names[] = {
     [OPERATION_ADD] = "+", [OPERATION_SUBTRACT] = "-", [OPERATION_MULTIPLY] = "*", [OPERATION_DIVIDE] = "/", [OPERATION_POWER] = "^", [OPERATION_WRITTEN_POWER] = "^",
-    [OPERATION_AND] = "&", [OPERATION_OR] = "|", [OPERATION_XOR] = "xor", [OPERATION_SHIFT_LEFT] = "<<", [OPERATION_SHIFT_RIGHT] = ">>>", [OPERATION_QUOTIENT] = "div",
-    [OPERATION_REST] = "rem", [OPERATION_NEGATE] = "-", [OPERATION_NOT] = "!", [OPERATION_SQRT] = "sqrt", [OPERATION_ROUND] = "round", [OPERATION_ROUND_TO] = "round",
+    [OPERATION_AND] = "&", [OPERATION_OR] = "|", [OPERATION_XOR] = "xor", [OPERATION_SHIFT_LEFT] = "<<", [OPERATION_SHIFT_RIGHT] = ">>>", [OPERATION_SIGNED_SHIFT] = ">>",
+    [OPERATION_QUOTIENT] = "div", [OPERATION_REST] = "rem", [OPERATION_NEGATE] = "-", [OPERATION_NOT] = "!", [OPERATION_SQRT] = "sqrt", [OPERATION_ROUND] = "round", [OPERATION_ROUND_TO] = "round",
     [OPERATION_CHANGE] = "convert", [OPERATION_LENGTH] = "length", [OPERATION_COPY] = "copy", [OPERATION_POP] = "pop!", [OPERATION_POP_FIRST] = "popfirst!",
     [OPERATION_BYTE] = "codeunit", [OPERATION_BYTE_COUNT] = "ncodeunits", [OPERATION_READ] = "getindex", [OPERATION_WRITE] = "setindex!", [OPERATION_PUSH] = "push!",
     [OPERATION_COMPOSE] = "∘", [OPERATION_PIPE] = "|>",
@@ -345,7 +345,7 @@ static RARE bool takes_two_values(char **table, int64_t operation, const Operand
         return are_numbers || (is_array && is_julia_number(table, second, types)) || (is_other_array && (is_array || is_julia_number(table, first, types)));
     case OPERATION_POWER: case OPERATION_WRITTEN_POWER:
         return are_numbers || (is_julia_text(table, first, types) && is_julia_whole(table, second, types));
-    case OPERATION_AND: case OPERATION_OR: case OPERATION_XOR: case OPERATION_SHIFT_LEFT: case OPERATION_SHIFT_RIGHT:
+    case OPERATION_AND: case OPERATION_OR: case OPERATION_XOR: case OPERATION_SHIFT_LEFT: case OPERATION_SHIFT_RIGHT: case OPERATION_SIGNED_SHIFT:
         return is_julia_whole(table, first, types) && is_julia_whole(table, second, types);
     case OPERATION_QUOTIENT:
         return first->type != second->type && kind != VALUE_BOOL && other != VALUE_BOOL && are_own_reals(table, first, second, types);
@@ -384,7 +384,7 @@ static Number raise_number(char **table, Number number, Number exponent, bool is
     return make_whole(number.kind, raise_whole(table, number.whole, count, kind->bits));
 }
 
-// A shift by a distance, where a negative one shifts to the other side.
+// A shift by a distance, where a negative one shifts to the other side. Only `>>>` fills the new bits of a signed number with 0.
 static Number shift_number(int64_t operation, Number number, Number distance) {
     int64_t kind = number.kind == VALUE_BOOL ? VALUE_INT : number.kind;
     int64_t bits = distance.kind == VALUE_UINT64 && distance.whole < 0 ? 64 : distance.whole;
@@ -392,8 +392,8 @@ static Number shift_number(int64_t operation, Number number, Number distance) {
     if (bits < 0) {
         is_left = !is_left;
         bits = bits == INT64_MIN ? 64 : -bits;
-        if (!is_left && number_kinds[kind].is_signed) return make_whole(kind, number.whole >> (bits > 63 ? 63 : bits));
     }
+    if (!is_left && operation != OPERATION_SHIFT_RIGHT && number_kinds[kind].is_signed) return make_whole(kind, number.whole >> (bits > 63 ? 63 : bits));
     if (bits > 63) return make_whole(kind, 0);
     if (is_left) return make_whole(kind, (int64_t)((uint64_t)number.whole << bits));
     uint64_t mask = number_kinds[kind].bits == 64 ? UINT64_MAX : ((uint64_t)1 << number_kinds[kind].bits) - 1;
@@ -444,9 +444,9 @@ static Number compute_numbers(char **table, int64_t operation, const Operand *fi
         double x = convert_to_real(number, kind), y = convert_to_real(other, kind);
         return make_real(kind, kind == VALUE_FLOAT32 ? (double)((float)x / (float)y) : x / y);
     }
-    case OPERATION_AND: case OPERATION_OR: case OPERATION_XOR: case OPERATION_SHIFT_LEFT: case OPERATION_SHIFT_RIGHT:
+    case OPERATION_AND: case OPERATION_OR: case OPERATION_XOR: case OPERATION_SHIFT_LEFT: case OPERATION_SHIFT_RIGHT: case OPERATION_SIGNED_SHIFT:
         if (has_float) refuse_two_values(table, operation, first, second, types);
-        if (operation == OPERATION_SHIFT_LEFT || operation == OPERATION_SHIFT_RIGHT) return shift_number(operation, number, other);
+        if (operation >= OPERATION_SHIFT_LEFT && operation <= OPERATION_SIGNED_SHIFT) return shift_number(operation, number, other);
         return make_whole(kind, operation == OPERATION_AND ? number.whole & other.whole : operation == OPERATION_OR ? number.whole | other.whole : number.whole ^ other.whole);
     }
     if (has_float) {
@@ -1242,13 +1242,22 @@ _Noreturn static RARE void refuse_change(char **table, int64_t type, const Opera
     refuse_values(table, 0, 1, (const char *const *)&operand->value);
 }
 
+static bool is_array_of(char **table, const Operand *operand, int64_t kind) {
+    return operand->kind == VALUE_ARRAY && find_julia_part((const TypeDescription *)table[operand->part->count])->kind == kind;
+}
+
+// Whether `T(x)` is a `String(x)` that only a method of the program can take: the language makes a text only from a text and from bytes.
+static bool needs_text_method(char **table, const Operand *operand, int64_t place) {
+    return place == TYPE_STRING && operand->kind != VALUE_TEXT && !is_array_of(table, operand, VALUE_UINT8);
+}
+
 // `T(x)` for a type of numbers, for `Bool`, `Char`, `Symbol` and `String`. `place` is the place of the type in `types`.
 static char *compute_change(char **table, const Operand *operand, int64_t place, const int64_t *types) {
     int64_t type = types[place], kind = operand->kind;
     if (place == TYPE_STRING) {
         if (kind == VALUE_TEXT) return operand->value;
-        bool holds_bytes = kind == VALUE_ARRAY && find_julia_part((const TypeDescription *)table[operand->part->count])->kind == VALUE_UINT8;
-        refuse_change(table, type, operand, kind == VALUE_SYMBOL || holds_bytes || is_struct_below(table, operand, types[TYPE_ABSTRACT_STRING]));
+        refuse_change(table, type, operand, kind == VALUE_SYMBOL || is_array_of(table, operand, VALUE_UINT8) || is_array_of(table, operand, VALUE_CHAR) ||
+                      is_struct_below(table, operand, types[TYPE_ABSTRACT_STRING]));
     }
     if (place == TYPE_SYMBOL) {
         if (kind == VALUE_SYMBOL) return operand->value;
@@ -1315,7 +1324,7 @@ static char *compute_operation(char **table, int64_t operation, char *first_valu
     bool has_method = operation < OPERATION_WITHOUT_METHOD;
     operation %= OPERATION_WITHOUT_METHOD;
     Operand first = read_operand(table, first_value);
-    if (has_method && can_have_method(&first)) return NULL;
+    if (has_method && (can_have_method(&first) || (operation == OPERATION_CHANGE && needs_text_method(table, &first, (int64_t)second_value)))) return NULL;
     if (operation == OPERATION_CHANGE) return compute_change(table, &first, (int64_t)second_value, types);
     if (operation == OPERATION_OTHER_COUNT) return refuse_count(table, (int64_t)second_value, (int64_t)third_value, &first, types);
     if (operation == OPERATION_ITERATE && !second_value) return compute_iterate(table, &first, NULL, types);

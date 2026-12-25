@@ -31,6 +31,7 @@ const NODE_WHILE = 22                        # the condition, and the block
 const NODE_FOR = 23                          # the array, or a call of `:` with the first number, the step when it is written, and the last number;
                                              # the block; and for `for (a, b) in pairs` the names as a `NODE_TUPLE`, and then `name` is 0.
                                              # In a checked loop that calls `iterate`, the first child is a `NODE_LIST` with the parts of `Iteration.gl` and the values.
+                                             # In one over an `enumerate` or a `zip`, it is a `NODE_LIST` with the parts of `JoinedLoop.gl` and the call.
 const NODE_BREAK = 24
 const NODE_CONTINUE = 25
 const NODE_C_CALL = 26                       # the constant with the library, the result type, the types as a list, and the arguments

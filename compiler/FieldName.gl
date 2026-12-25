@@ -739,7 +739,7 @@ end
 
 # A loop over the names of `fieldnames(T)` or of `propertynames(x)` for a type that only the run knows. The symbols follow the types of the parts of the open tuple.
 function write_names_loop!(writer::LlvmWriter, node::Node)
-    tuple = write_value!(writer, node.children[1])
+    tuple = write_value!(writer, get_walk(node))
     count = add_value!(writer, ["load i64, ptr ", tuple])
     size = add_value!(writer, ["mul i64 ", count, ", 4"])
     place = add_value!(writer, ["and i64 ", add_value!(writer, ["add i64 ", size, ", 15"]), ", -8"])
@@ -754,7 +754,7 @@ function write_names_loop!(writer::LlvmWriter, node::Node)
     add_line!(writer, ["br i1 ", has_pass, ", label %body", number, ", label %end", number])
     add_label!(writer, "body", number)
     symbol = add_value!(writer, ["load i64, ptr ", add_value!(writer, ["getelementptr i64, ptr ", symbols, ", i64 ", index])])
-    write_loop_variable!(writer, node, symbol, NAME_SYMBOL)
+    write_loop_variable!(writer, node, symbol, NAME_SYMBOL, combine_texts(["end", number]))
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
     passed = add_value!(writer, ["load i64, ptr ", counter])

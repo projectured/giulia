@@ -268,7 +268,7 @@ end
 
 # The signs after which the printer can start a new line.
 function is_break_sign(text::String)::Bool
-    signs = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>"]
+    signs = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>", ">>>"]
     for sign in signs
         if sign == text
             return true

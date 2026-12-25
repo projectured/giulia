@@ -547,13 +547,17 @@ function check_language_method!(reading::Reading, node::Node)
         end
     end
     name = get_method_name(names, node.name)
-    if !has_own_place && !needs_program_method(node.name, count) && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && !writes_to_path(node)
+    if !has_own_place && !needs_program_method(node.name, count) && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && !writes_to_path(node) && !makes_text(node)
+        advice = ""
+        if node.name == NAME_STRING
+            advice = "; a method of `String` can also take a symbol, a number, a character, or an array of them that is no array of bytes"
+        end
         others = "`Function`"
         if length(accepted) > 1
             others = "`Function` or an `AbstractVector{T}`"
         end
         add_error!(reading, node.line, combine_texts(["the method of `", name, "` needs an argument that takes only structs and abstract types of the program, or ",
-            others, ", so that a call with only types of the language keeps its meaning"]))
+            others, ", so that a call with only types of the language keeps its meaning", advice]))
     end
     if node.name >= FIRST_SIGN && node.name <= LAST_SIGN && count != 0 && !is_operator_count(node.name, count)
         needed = "two arguments"
@@ -721,6 +725,31 @@ function writes_to_path(node::Node)
     arguments = node.children[1].children
     return node.name == NAME_WRITE && length(arguments) > 0 && arguments[1].kind == NODE_TYPED_NAME && arguments[1].children[1].kind == NODE_NAME &&
            arguments[1].children[1].name == NAME_STRING
+end
+
+# Whether a method is one of `String` that makes a text from a value of the language, such as `Base.String(name::Symbol)`. The language makes a text only from bytes, and
+# the `String` of a text is the text itself, so a call with another value has no meaning in the language. The library has the methods.
+function makes_text(node::Node)
+    arguments = node.children[1].children
+    if node.name != NAME_STRING || length(arguments) != 1 || arguments[1].kind != NODE_TYPED_NAME
+        return false
+    end
+    type = arguments[1].children[1]
+    if type.kind == NODE_PARAMETERS && type.name == NAME_VECTOR && length(type.children) == 1
+        return is_part_of_text(type.children[1]) && type.children[1].name != NAME_UINT8
+    end
+    return is_part_of_text(type)
+end
+
+function is_part_of_text(type::Node)
+    return type.kind == NODE_NAME && (type.name == NAME_SYMBOL || type.name == NAME_CHAR || is_number_type(type.name))
+end
+
+# Whether only a method of the program can take a call of a function of the language with values of the types `types`: a call of `needs_program_method`, or
+# `String(value)` of a value that is no text and no array of bytes. A value of an open type can be such a value.
+function needs_method_for(names::TextTable, name::Int, types::Vector{Int})
+    return needs_program_method(name, length(types)) ||
+           name == NAME_STRING && length(types) == 1 && types[1] != 0 && types[1] != NAME_STRING && types[1] != get_vector_type(names, NAME_UINT8)
 end
 
 # Whether a name is one of the comparisons that a program can write methods of: `==`, `!=`, `<`, `<=`, `>` and `>=`.
@@ -1539,7 +1568,10 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
             check_variable_name!(reader.reading, node.name, node.line)
         end
         values = node.children[1]
-        if is_index_list(values) || is_range(values) && values.name == NAME_COLON && length(values.children) >= 2
+        if is_joined_call(values) && values.name == NAME_ENUMERATE
+            values = values.children[1]
+        end
+        if is_joined_call(values) && values === node.children[1] || is_index_list(values) || is_range(values) && values.name == NAME_COLON && length(values.children) >= 2
             for value in values.children
                 check_expression!(reader, value, assigned)
             end
@@ -1842,7 +1874,7 @@ function read_call_keywords!(reading::Reading, node::Node)
         if child.kind == NODE_KEYWORD
             if child.name == 0 || is_method_operator(child.name)
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
-            elseif is_language_name(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && (!takes_methods(node.name) || node.name >= FIRST_SIGN || is_shown_name(node.name) || is_property_name(node.name) || lists_properties(node.name)) || is_name_of_new(reading.names, node.name)
+            elseif is_language_name(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && node.name != NAME_STRING_CALL && (!takes_methods(node.name) || node.name >= FIRST_SIGN || is_shown_name(node.name) || is_property_name(node.name) || lists_properties(node.name)) || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
             for other in 1:(index - 1)
@@ -2167,10 +2199,21 @@ function is_operator(name::Int)
            name == NAME_QUOTIENT_SIGN || name == NAME_REST_SIGN ||
            name >= NAME_LESS && name <= NAME_NOT_IDENTICAL ||
            name == NAME_ISA || name == NAME_SUBTYPE || name == NAME_AND || name == NAME_OR || name == NAME_AMPERSAND || name == NAME_BAR ||
-           name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT || name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR
+           name >= NAME_SHIFT_LEFT && name <= NAME_SHIFT_RIGHT || name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR
 end
 
 const EACHINDEX_FORM = "`eachindex(items)` with one array stands only behind the `in` of a `for`, because a range is no value yet; the places of an array go from 1 to `length(items)`"
+
+const ENUMERATE_FORM = "`enumerate(items)` with one value stands only behind the `in` of a `for`, as in `for (index, item) in enumerate(items)`; it is no value yet"
+const ZIP_FORM = "`zip(items, others)` with two values or more stands only behind the `in` of a `for`, as in `for (item, other) in zip(items, others)`; it is no value yet"
+
+# What the language says about an `enumerate` or a `zip` at another place, or with other values.
+function get_joined_form(name::Int)
+    if name == NAME_ENUMERATE
+        return ENUMERATE_FORM
+    end
+    return ZIP_FORM
+end
 
 function check_called_name!(reader::PathReader, node::Node, name::String)
     check_used_name!(reader.reading, node.name, node.line)
@@ -2185,6 +2228,8 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         add_code_error!(reader.reading, node, "write `object[index]` for `getindex`, and `object[index] = value` for `setindex!`")
     elseif node.name == NAME_EACHINDEX
         add_code_error!(reader.reading, node, EACHINDEX_FORM)
+    elseif node.name == NAME_ENUMERATE || node.name == NAME_ZIP
+        add_code_error!(reader.reading, node, get_joined_form(node.name))
     elseif node.name == NAME_SCOPED_VALUE
         add_code_error!(reader.reading, node, SCOPED_VALUE_FORM)
     elseif node.name == NAME_NAMED_TUPLE
@@ -2208,6 +2253,15 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     elseif node.name == NAME_PROPERTYNAMES
         if length(node.children) != 1 && length(node.children) != 2
             add_code_error!(reader.reading, node, "`propertynames` needs 1 or 2 values, as in `propertynames(value)` and `propertynames(value, true)`")
+        end
+    elseif node.name == NAME_STRING_CALL && length(node.children) > 0 && node.children[length(node.children)].kind == NODE_KEYWORD
+        is_known = node.children[1].kind != NODE_KEYWORD
+        for index in 2:length(node.children)
+            keyword = get_text(reader.reading.names, node.children[index].name)
+            is_known = is_known && node.children[index].kind == NODE_KEYWORD && (keyword == "base" || keyword == "pad")
+        end
+        if !is_known
+            add_code_error!(reader.reading, node, "`string` takes only the keywords `base` and `pad` with one value, as in `string(number; base = 16, pad = 2)`")
         end
     elseif takes_methods(node.name) && node.name != NAME_PRINT && !is_property_name(node.name) && !lists_properties(node.name)
         # A method of the program can take other values, so the checker counts them. It knows their types.

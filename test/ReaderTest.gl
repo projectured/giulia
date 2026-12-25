@@ -623,7 +623,7 @@ function test_reader_refuses_a_bad_keyword_of_a_call()
         make_refused_return("f(a...)", ""), make_refused_return("f(a; b::Int = 1)", "write a keyword of a call as"),
         make_refused_return("f(b = 1, a)", "write the keywords of a call after"), make_refused_return("f(a; b = 1, b = 2)", "the keyword b two times"),
         make_refused_return("typeof(a; b = 1)", "`typeof` takes no keyword"), make_refused_return("f(a; b; c)", ""),
-        make_refused_return("f(a;)", ""), make_refused_return("f(a, ;)", ""), make_refused_return("string(a; b = 1)", "`string` takes no keyword")])
+        make_refused_return("f(a;)", ""), make_refused_return("f(a, ;)", ""), make_refused_return("string(a; b = 1)", "`string` takes only the keywords `base` and `pad` with one value, as in `string(number; base = 16, pad = 2)`")])
 end
 
 function test_reader_refuses_a_bad_call_of_c()

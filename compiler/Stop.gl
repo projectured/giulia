@@ -95,7 +95,7 @@ function plan_stop!(plan::StopPlan, number::Int, message::String)
     elseif stop.target == STOP_NOT_YET
         # The error of a value can be that of the call around it: no method takes a value of its type. The index before a `=` is no call, but a part of the assignment.
         place = length(path) - 1
-        while place >= 2 && (path[place].kind == NODE_KEYWORD || is_pair(path[place]) && path[place - 1].name == NAME_WITH ||
+        while place >= 2 && (path[place].kind == NODE_KEYWORD || is_joined_list(path[place]) || is_joined_list(path[place - 1]) || is_pair(path[place]) && path[place - 1].name == NAME_WITH ||
                              path[place].kind == NODE_INDEX && path[place - 1].kind == NODE_ASSIGNMENT && path[place - 1].children[1] === path[place])
             place = place - 1
         end
@@ -230,7 +230,7 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
             end
         end
     elseif kind == NODE_FOR
-        push!(parts, get_loop_values(node))
+        parts = copy(list_loop_values(node))
     elseif kind == NODE_LAST_INDEX && length(node.children) > 0 && node.children[1].kind == NODE_CALL
         push!(parts, node.children[1])
     elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
@@ -577,13 +577,17 @@ function lacks_taken_part(names::TextTable, node::Node)
     if node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_TUPLE
         type = node.children[2].type
     elseif node.kind == NODE_FOR && node.name == 0
-        type = find_pass_type(names, get_loop_values(node).type)
+        type = find_pass_type(names, node)
     end
     return type != 0 && is_tuple_type(names, type) && length(get_part_types(names, type)) < length(list_given_places(node))
 end
 
-# The type of the value of each pass of a loop over an array or a tuple, or 0 for other values.
-function find_pass_type(names::TextTable, type::Int)
+# The type of the value of each pass of a loop over an array, a tuple, an `enumerate` or a `zip`, or 0 for other values.
+function find_pass_type(names::TextTable, loop::Node)
+    if has_joined_values(loop)
+        return get_joined_pass(loop).type
+    end
+    type = get_loop_values(loop).type
     if type != 0 && is_vector_type(names, type)
         return get_element_type(names, type)
     elseif type != 0 && holds_tuples(names, type) && length(list_tuple_types(names, type)) > 0
@@ -617,7 +621,7 @@ end
 # name, with a space in it.
 function make_stopped_loop(names::TextTable, loop::Node, stop::Node)
     name = get_number!(names, combine_texts(["pass ", make_number_text(loop.number)]))
-    count = length(get_part_types(names, find_pass_type(names, get_loop_values(loop).type)))
+    count = length(get_part_types(names, find_pass_type(names, loop)))
     stop.target = STOP_INDEX
     stop.children = [make_node(NODE_NAME, name, Node[]), make_node(NODE_INTEGER, count + 1, Node[])]
     block = make_node(NODE_BLOCK, 0, [stop])
@@ -725,7 +729,7 @@ function make_refused_slot!(program::Program, node::Node, target::Int)
         return make_selection_slot(names, METHODS_SLOT_START, get_slot!(names, NAME_SETINDEX, list_changed_types(node)))
     elseif node.kind == NODE_FOR
         name = NAME_ITERATE
-        values = [get_loop_values(node)]
+        values = list_loop_values(node)
     elseif node.kind == NODE_INDEX
         name = NAME_GETINDEX
     elseif node.kind == NODE_LAST_INDEX
@@ -800,8 +804,10 @@ function has_no_method(checker::FunctionChecker, node::Node)
     elseif node.kind == NODE_LAST_INDEX
         return length(node.children) > 0 && lacks_methods(program, node.children[1].type)
     elseif node.kind == NODE_FOR
-        values = get_loop_values(node)
-        return values.type != 0 && lacks_methods(program, values.type) && !has_possible_method(program, get_slot!(names, NAME_ITERATE, [values.type]))
+        # A `zip` asks for the elements of its lists one after the other, so an empty list hides the next one.
+        values = list_loop_values(node)
+        return length(values) == 1 && values[1].type != 0 && lacks_methods(program, values[1].type) &&
+               !has_possible_method(program, get_slot!(names, NAME_ITERATE, [values[1].type]))
     elseif node.kind == NODE_VALUE_CALL
         # A call of a type makes a value of it, so a type is no value without a method.
         type = node.children[1].type

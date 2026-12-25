@@ -378,14 +378,15 @@ end
 # a code when it can make a value of the struct. The block `methods getproperty(Item, Symbol)` has the methods that get the name as a value.
 function read_property_call!(program::Program, needs::SlotNeeds, slot::Int, direct::Vector{Int})
     names = program.names
-    types = get_slot_types(names, get_inner_slot(names, slot))
+    call = get_inner_slot(names, slot)
+    types = get_selecting_types(names, call)
     for named in direct
         if is_type_slot(names, named)
             push!(needs.named, named)
         elseif has_slot_start(names, named, BOXED_SLOT_START)
             taken = copy(types)
             taken[1] = get_slot_struct(names, get_inner_slot(names, named))
-            push!(needs.methods, make_waiting_method(program, types, taken, named, 0))
+            push!(needs.methods, make_waiting_method(program, call, taken, named, 0))
         else
             push!(needs.kept, named)
         end

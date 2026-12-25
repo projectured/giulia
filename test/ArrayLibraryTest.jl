@@ -4,7 +4,7 @@
 load_helpers("GitUse", "LanguageComparison", "LanguageRun", "LanguageText", "NewServerUse")
 
 "The groups of the library with the functions for arrays."
-const ARRAY_LIBRARY = join(map(read_library_group, ["array.gl", "function.gl", "order.gl"]), "\n")
+const ARRAY_LIBRARY = join(map(read_library_group, ["array.gl", "function.gl", "order.gl", "number.gl"]), "\n")
 
 "The text of the store for a text of definitions."
 print_text(text) = Compiler.print_definitions(read_text(text))
@@ -546,7 +546,7 @@ const CHANGE_PROGRAM = """
     """
 
 "The groups that the functions for arrays need, and the functions of the programs of the tests that stock Julia needs too."
-const KNOWN_TEXT = string(ARRAY_LIBRARY, read_library_group("text.gl"), read_library_group("number.gl"), read_library_group("character.gl"), TEXT_FUNCTIONS)
+const KNOWN_TEXT = string(ARRAY_LIBRARY, read_library_group("text.gl"), read_library_group("character.gl"), TEXT_FUNCTIONS)
 
 "Random numbers as a text, with a space behind each one. Most of them are small, so that some are equal."
 draw_numbers(random) = join(string(rand(random, rand(random) < 0.8 ? (-9:20) : (-1000:1000)), " ") for _ in 1:rand(random, 0:rand(random, (3, 8, 60))))

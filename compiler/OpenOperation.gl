@@ -17,39 +17,40 @@ const OPERATION_OR = 8
 const OPERATION_XOR = 9
 const OPERATION_SHIFT_LEFT = 10
 const OPERATION_SHIFT_RIGHT = 11
-const OPERATION_QUOTIENT = 12
-const OPERATION_REST = 13
-const OPERATION_NEGATE = 14
-const OPERATION_NOT = 15
-const OPERATION_SQRT = 16
-const OPERATION_ROUND = 17
-const OPERATION_ROUND_TO = 18                 # `round(Int, x)`
-const OPERATION_CHANGE = 19                   # `Int(x)`
-const OPERATION_LENGTH = 20
-const OPERATION_COPY = 21
-const OPERATION_POP = 22
-const OPERATION_POP_FIRST = 23
-const OPERATION_BYTE = 24
-const OPERATION_BYTE_COUNT = 25
-const OPERATION_READ = 26
-const OPERATION_WRITE = 27
-const OPERATION_PUSH = 28
-const OPERATION_COMPOSE = 29                  # `f ∘ g` and `x |> f` need a method of the program, so the run process only refuses them
-const OPERATION_PIPE = 30
-const OPERATION_OTHER_COUNT = 31              # a call that Julia has and the language does not: `items[1, 1]` with its count of values, or `f ∘ g`
-const OPERATION_EQUAL = 32
-const OPERATION_NOT_EQUAL = 33
-const OPERATION_LESS = 34
-const OPERATION_LESS_EQUAL = 35
-const OPERATION_GREATER = 36
-const OPERATION_GREATER_EQUAL = 37
-const OPERATION_IS_LESS = 38
-const OPERATION_IS_EQUAL = 39                 # `isequal`
-const OPERATION_HASH = 40                     # compares nothing, but `test_operation` says who computes it, as for a comparison
-const OPERATION_LAST_INDEX = 41               # `end` in an index, which is no call, so no method of the program takes its value
-const OPERATION_IN = 42                       # `item in items` needs a method of the program, as `f ∘ g`
-const OPERATION_PAIR = 43                     # so does `a => b`
-const OPERATION_ITERATE = 44                  # `iterate(items)` and `iterate(items, state)`
+const OPERATION_SIGNED_SHIFT = 12             # `a >> b`
+const OPERATION_QUOTIENT = 13
+const OPERATION_REST = 14
+const OPERATION_NEGATE = 15
+const OPERATION_NOT = 16
+const OPERATION_SQRT = 17
+const OPERATION_ROUND = 18
+const OPERATION_ROUND_TO = 19                 # `round(Int, x)`
+const OPERATION_CHANGE = 20                   # `Int(x)`
+const OPERATION_LENGTH = 21
+const OPERATION_COPY = 22
+const OPERATION_POP = 23
+const OPERATION_POP_FIRST = 24
+const OPERATION_BYTE = 25
+const OPERATION_BYTE_COUNT = 26
+const OPERATION_READ = 27
+const OPERATION_WRITE = 28
+const OPERATION_PUSH = 29
+const OPERATION_COMPOSE = 30                  # `f ∘ g` and `x |> f` need a method of the program, so the run process only refuses them
+const OPERATION_PIPE = 31
+const OPERATION_OTHER_COUNT = 32              # a call that Julia has and the language does not: `items[1, 1]` with its count of values, or `f ∘ g`
+const OPERATION_EQUAL = 33
+const OPERATION_NOT_EQUAL = 34
+const OPERATION_LESS = 35
+const OPERATION_LESS_EQUAL = 36
+const OPERATION_GREATER = 37
+const OPERATION_GREATER_EQUAL = 38
+const OPERATION_IS_LESS = 39
+const OPERATION_IS_EQUAL = 40                 # `isequal`
+const OPERATION_HASH = 41                     # compares nothing, but `test_operation` says who computes it, as for a comparison
+const OPERATION_LAST_INDEX = 42               # `end` in an index, which is no call, so no method of the program takes its value
+const OPERATION_IN = 43                       # `item in items` needs a method of the program, as `f ∘ g`
+const OPERATION_PAIR = 44                     # so does `a => b`
+const OPERATION_ITERATE = 45                  # `iterate(items)` and `iterate(items, state)`
 # The code adds this to the number of an operation when no method of the program takes the values.
 const OPERATION_WITHOUT_METHOD = 256
 
@@ -68,12 +69,12 @@ function find_open_operation(name::Int, count::Int)
     elseif count != 2
         return 0
     end
-    names = [NAME_PLUS, NAME_MINUS, NAME_TIMES, NAME_DIVIDE, NAME_POWER, NAME_AMPERSAND, NAME_BAR, NAME_XOR, NAME_SHIFT_LEFT, NAME_SHIFT_RIGHT, NAME_DIV, NAME_REM,
-             NAME_EQUAL, NAME_NOT_EQUAL, NAME_LESS, NAME_LESS_EQUAL, NAME_GREATER, NAME_GREATER_EQUAL, NAME_ISLESS, NAME_GETINDEX, NAME_PUSH, NAME_CODEUNIT, NAME_ROUND,
+    names = [NAME_PLUS, NAME_MINUS, NAME_TIMES, NAME_DIVIDE, NAME_POWER, NAME_AMPERSAND, NAME_BAR, NAME_XOR, NAME_SHIFT_LEFT, NAME_SHIFT_RIGHT, NAME_SIGNED_SHIFT, NAME_DIV,
+             NAME_REM, NAME_EQUAL, NAME_NOT_EQUAL, NAME_LESS, NAME_LESS_EQUAL, NAME_GREATER, NAME_GREATER_EQUAL, NAME_ISLESS, NAME_GETINDEX, NAME_PUSH, NAME_CODEUNIT, NAME_ROUND,
              NAME_ISEQUAL, NAME_HASH]
     operations = [OPERATION_ADD, OPERATION_SUBTRACT, OPERATION_MULTIPLY, OPERATION_DIVIDE, OPERATION_POWER, OPERATION_AND, OPERATION_OR, OPERATION_XOR, OPERATION_SHIFT_LEFT,
-                  OPERATION_SHIFT_RIGHT, OPERATION_QUOTIENT, OPERATION_REST, OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL, OPERATION_GREATER,
-                  OPERATION_GREATER_EQUAL, OPERATION_IS_LESS, OPERATION_READ, OPERATION_PUSH, OPERATION_BYTE, OPERATION_ROUND_TO, OPERATION_IS_EQUAL, OPERATION_HASH]
+                  OPERATION_SHIFT_RIGHT, OPERATION_SIGNED_SHIFT, OPERATION_QUOTIENT, OPERATION_REST, OPERATION_EQUAL, OPERATION_NOT_EQUAL, OPERATION_LESS, OPERATION_LESS_EQUAL,
+                  OPERATION_GREATER, OPERATION_GREATER_EQUAL, OPERATION_IS_LESS, OPERATION_READ, OPERATION_PUSH, OPERATION_BYTE, OPERATION_ROUND_TO, OPERATION_IS_EQUAL, OPERATION_HASH]
     place = find_number_place(names, name)
     if place == 0
         return 0
@@ -174,10 +175,11 @@ function can_have_methods(program::Program, types::Vector{Int})
 end
 
 # Whether a method of the program can take the values of a call of a function of the language. The language gives `==(x)`, `isequal(x)`, `f ∘ g`,
-# `x |> f`, `item in items`, `a => b` and `lastindex(items)` no meaning, so there a method can take a value of each type.
+# `x |> f`, `item in items`, `a => b`, `lastindex(items)` and `String(name)` of a symbol no meaning, so there a method can take a value of a type of the
+# language too.
 function can_select_method(program::Program, call::Int)
     types = get_selecting_types(program.names, call)
-    return can_have_methods(program, types) || needs_program_method(find_function_name(program, call), length(types))
+    return can_have_methods(program, types) || needs_method_for(program.names, find_function_name(program, call), types)
 end
 
 # The type of the result of an operation of the language on one value of an exact type, or 0 when it has none. `name` is the function.

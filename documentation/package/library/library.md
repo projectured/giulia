@@ -17,11 +17,17 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `lowercase`, `uppercase`, `textwidth` | a `String` |
 | | `first`, `last` | a `String`, with no count for one character, or with the count of the characters |
 | | `lpad`, `rpad` | a `String` and the number of columns, with no pad, with a `String` or with a `Char` |
+| [library/substring.gl](../../../library/library/substring.gl) | `split` | a `String` and a `Char`, with the keywords `limit` and `keepempty`. It gives a `Vector{SubString{String}}`. |
+| | `SubString(text, first, last)`, `String(part)`, `length`, `ncodeunits`, `isempty`, `==`, `isequal`, `hash`, the loop, `print` and `show` | [a part of a text](#a-part-of-a-text) |
 | [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isletter`, `lowercase`, `uppercase`, `textwidth`, `codepoint` | a `Char` |
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two or three values of the type `Int`, or of the type `Float64` |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64` |
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `isodd`, `iseven`, `prevpow` | `Int` |
+| [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the types `Int`, `Int32` and `Float64` |
+| | `zero` | the types `Int` and `Float64`, and a value of them |
+| | `floor(Int, x)`, `ceil(Int, x)` | `Int`, or `Float64` |
+| | `eltype` | a type, or a value. A tuple and a pair are an error. |
 | [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
 | | `get` | an output, a key and the value for an output without the key |
 | | `sprint` | a function that takes an output and no, one or two values more, with the keywords `context` and `sizehint`. `context` is an output with keys, or `nothing`. |
@@ -38,8 +44,11 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `foreach`, `findfirst` | a function and a list |
 | | `filter!` | a function and a `Vector` |
 | | `argmax` | a function and a list or a tuple |
+| | `minimum` | a list or a tuple, also one with names, with a function before it or alone. `min` compares two items, so they are of the type `Int`, or of the type `Float64`. |
+| | `map` | a function and a tuple without names. A type is no function here: write `map(item -> Int(item), items)`. |
 | | `==(x)` | a value, with which the function that it gives compares each other value |
 | | `identity` | each value |
+| [library/conversion.gl](../../../library/library/conversion.gl) | `String` | a symbol, or a `Vector{Char}`. The `String` of a text and of `copy(bytes)` is a part of the language. |
 | [library/some.gl](../../../library/library/some.gl) | `something` | one to four values, of which it gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
 | [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, the loop with `iterate`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
@@ -73,6 +82,14 @@ it, how a person or an agent adds a function, and what shows that a function giv
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
 
 A function throws the exception of Julia in each case where the one of Julia throws. The text of a message can be another one.
+
+## A part of a text
+
+`split(text, '\n')` gives values of the type `SubString{String}`, as in Julia. A part holds the text, the count of the bytes before it and the count of its bytes, so it copies nothing. `String(part)` makes a text with a copy of the
+bytes. A part is equal to a text with the same characters, and both have one hash, so they are one key.
+
+- **A function for a `String` takes no part.** Write `lowercase(String(part))`. Julia takes a part there too.
+- **An own function takes both** with `text::AbstractString`, because `SubString{String}` is below `AbstractString`.
 
 ## The tables of characters
 
@@ -443,6 +460,12 @@ calls that the cells of the editor make, and functions that change the array whi
 [CollectionLibraryTest.jl](../../../test/CollectionLibraryTest.jl) does the same for `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)`, `something` and `all`, and for `in` and `any` with a tuple. It calls
 them with known and with open types, and in a loop that reads the array.
 
+[ConversionTest.jl](../../../test/ConversionTest.jl) compares `String(value)` for known and for open types with stock Julia. The random comparison does not have it, because it runs the code of the library in Julia, and a `Base.String` of
+the library would replace the one of Julia there.
+
+[TextPartTest.jl](../../../test/TextPartTest.jl) splits 31 texts, also ones with bytes that are no UTF-8, and [TypeFunctionTest.jl](../../../test/TypeFunctionTest.jl) calls the functions that take a type, with a type in the text and with a type
+that only the run knows. Both compare each text with stock Julia.
+
 [ListLibraryTest.jl](../../../test/ListLibraryTest.jl) calls the functions for each list with four own list types and with arrays, with known and with open types, and compares each text with stock Julia.
 
 [SetLibraryTest.jl](../../../test/SetLibraryTest.jl) makes 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` with ten kinds of keys, and compares them with the `IdSet` of stock Julia. It has different keys with one hash, the use of the
@@ -464,9 +487,9 @@ runs too early changes each action after it. The three ways of the table above m
 
 - **Only the functions for arrays that the cells and the JSON window call.** The text of the others is in [probe/library-of-arrays/](../../../probe/library-of-arrays/), and stock Julia gives the right results with it. They wait for the
   ranges, `AbstractVector{T}` and the lists from a rule ([the plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found)).
-- **Functions that wait for the language:** `strip`, `rstrip` and `split` give a part of a text, `replace` takes `a => b`, and `divrem` gives a tuple. The language has none of these three.
-- **Kinds of values that are missing:** other numbers than `Int` and `Float64`, an `Int` together with a `Float64`, more than three values for `max` and `min`, `floor(Int, number)` and `ceil(Int, number)`,
+- **Functions that are missing:** `strip` and `rstrip`, which give a part of a text, `split` with a text or with more than one character as the separator, `replace`, which takes `a => b`, and `divrem`, which gives a tuple.
+- **Kinds of values that are missing:** other numbers than `Int` and `Float64`, an `Int` together with a `Float64`, more than three values for `max` and `min`, `floor` and `ceil` with another type than `Int`,
   `join` of a list that has other values than texts, and `lpad` and `rpad` of a number or a character. The compiler names the methods that exist.
-- **A `Char` whose bytes are not the UTF-8 of its code point** throws an error in `join`, `repeat`, `lpad` and `rpad` when it is the separator, the text or the pad, because the language has no way to read its bytes.
+- **A `Char` whose bytes are not the UTF-8 of its code point** throws an error in `join`, `repeat`, `lpad`, `rpad` and `String` when it is the separator, the text, the pad or one of the characters, because the language has no way to read its bytes.
 - **Time:** `join`, `repeat`, `lpad`, `rpad` and the functions for the case of a text write one byte after the other and copy the result once, and `endswith` compares one byte after the other. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-part-51-found) has the
   time of each function beside that of Julia.

@@ -315,7 +315,7 @@ function write_open(write, generator, name, type, values...; is_statement = fals
 end
 
 "The operations that take one value or two values of random types."
-const OPEN_NAMES = ["+", "-", "*", "/", "&", "|", "<<", ">>>", "xor", "div", "rem", "<", "<=", ">", ">=", "==", "!=", "isless", "isequal", "getindex", "codeunit",
+const OPEN_NAMES = ["+", "-", "*", "/", "&", "|", "<<", ">>", ">>>", "xor", "div", "rem", "<", "<=", ">", ">=", "==", "!=", "isless", "isequal", "getindex", "codeunit",
                     "!", "sqrt", "round", "length", "copy", "ncodeunits", "Int", "UInt8", "Int32", "Float64", "Float32", "Char", "Symbol"]
 
 "An operation on values of random types. Most often, both are numbers. Julia has no method for some of them, and for some others only Giulia has none."
@@ -1105,16 +1105,17 @@ function make_loop(generator, variables, result_type, depth)
         if kind == 3
             type = "Int"
             step = has_chance(generator, 0.4) ? "$(choose(generator, (2, 3, -1, -2, 1, make_value(generator, variables, "Int", 1)))):" : ""
-            head = "for $name in $(choose(generator, (1, 1, 1, 0, -3, 7))):$step$(choose(generator, (3, 5, make_value(generator, variables, "Int", 1))))"
+            head = join_loop!(generator, loop_variables, name, "$(choose(generator, (1, 1, 1, 0, -3, 7))):$step$(choose(generator, (3, 5, make_value(generator, variables, "Int", 1))))", () -> nothing)
         elseif has_chance(generator, 0.2)
             type = "Char"
-            head = "for $name in $(make_value(generator, variables, "String", 2))"
+            head = join_loop!(generator, loop_variables, name, make_value(generator, variables, "String", 2), () -> nothing)
         else
             array_type = choose(generator, filter(type -> is_array(type) || is_open_tuple(type) && find_only_part(type) !== nothing, generator.types))
             type = is_open_tuple(array_type) ? find_only_part(array_type) : get_element(array_type)
             names = is_tuple(type) && has_chance(generator, 0.7) ? ["i$(generator.count)_$place" for place in eachindex(get_parts(type))] : String[]
             source = is_open_tuple(array_type) ? make_variable_value(generator, variables, array_type, 2) : pass_through_struct!(generator, make_value(generator, variables, array_type, 2), type)
-            head = "for $(isempty(names) ? name : write_tuple(names)) in $source"
+            make_other() = is_open_tuple(array_type) ? nothing : (make_value(generator, variables, array_type, 1), type)
+            head = isempty(names) ? join_loop!(generator, loop_variables, name, source, make_other) : "for $(write_tuple(names)) in $source"
             if !isempty(names)
                 merge!(loop_variables, Dict(zip(names, get_parts(type))))
                 name = ""
@@ -1127,13 +1128,33 @@ function make_loop(generator, variables, result_type, depth)
     return "$indent$counter = 0\n$indent$head\n$count$body$(indent)end\n"
 end
 
+"A number that the text of the values of a loop gives. It chooses the form of the loop, so a program is the same in all other parts."
+choose_by_text(text, count) = rem(foldl((code, byte) -> rem(31code + byte, 1000003), codeunits(text); init = 0), count)
+
+"""
+The head of a loop over some values, or in half of the loops one with `enumerate` or `zip`, which has a second variable. `make_other` gives another array with the type of its elements
+for a `zip`, or `nothing`.
+"""
+function join_loop!(generator, loop_variables, name, source, make_other)
+    form = choose_by_text(source, 4)
+    second = "i$(generator.count)_second"
+    if form == 1
+        loop_variables[second] = "Int"
+        return "for ($second, $name) in enumerate($source)"
+    end
+    other = form == 3 ? make_other() : nothing
+    other === nothing && return "for $name in $source"
+    loop_variables[second] = last(other)
+    return "for ($name, $second) in zip($source, $(first(other)))"
+end
+
 """
 The array of a loop, or in a third of the loops a struct with the array whose `iterate` gives the same elements. The text of the array chooses, so a program is the same in all
 other parts.
 """
 function pass_through_struct!(generator, array, type)
     is_new = !(type in generator.passed_types)
-    is_chosen = rem(foldl((code, byte) -> rem(31code + byte, 1000003), codeunits(array); init = 0), 3) == 0
+    is_chosen = choose_by_text(array, 3) == 0
     (!is_chosen || has_parameter(type) || is_new && !generator.can_add_structs) && return array
     is_new && push!(generator.passed_types, type)
     return "I$(make_tag(type))($array)"
@@ -1308,6 +1329,12 @@ all its values.
 make_variable_value(generator, variables, type, depth) =
     is_exact(type) ? make_value(generator, variables, type, depth) : "as_$(make_tag(type))($(make_value(generator, variables, type, depth)))"
 
+"A call of `string` with a whole number and one or two of its keywords, in each order."
+function write_digits(generator, part)
+    keywords = ["base = $(choose(generator, (2, 8, 10, 16, 36, 62)))", "pad = $(choose(generator, (1, 8, "($(part("Int")) & 15)")))"]
+    return "string($(part(choose(generator, NUMBER_TYPES))); $(join(shuffle(generator.random, keywords)[1:choose(generator, 1:2)], ", ")))"
+end
+
 "A value of a type whose values have a text in the language."
 function make_text_value(generator, make_value_part)
     type = choose(generator, [NUMBER_TYPES; "Int"; "String"; "String"; "Bool"; "Char"; "Symbol"; FLOAT_TYPES; "Nothing"])
@@ -1416,11 +1443,11 @@ function make_value(generator, variables, type, depth)
     if type in NUMBER_TYPES
         append!(choices, fill(() -> operate(part(type), choose(generator, ("+", "-", "*", "&", "|")), part(type)), 3))
         push!(choices, () -> apply("xor", part(type), part(type)),
-              () -> operate(part(type), choose(generator, ("<<", ">>>")), string(choose(generator, (0, 1, 3, 8, 40, -2, part("Int"))))),
+              () -> operate(part(type), choose(generator, ("<<", ">>", ">>>")), string(choose(generator, (0, 1, 3, 8, 40, -2, part("Int"))))),
               () -> divide(part(type), type == "Int" ? string(choose(generator, (2, 3, 10, -1))) : "$type($(choose(generator, (2, 3, 10))))"),
               () -> make_conversion(generator, type, part), () -> apply("-", part(type)), () -> "parse($type, $(make_number_source(generator, type, part)))",
               () -> operate(part(type), "^", string(choose(generator, (0, 1, 2, 3, "($(part("Int")) & 7)", "($(part("UInt16")) & 7)")))),
-              () -> operate(part(type), choose(generator, ("<<", ">>>")), part(choose(generator, NUMBER_TYPES))))
+              () -> operate(part(type), choose(generator, ("<<", ">>", ">>>")), part(choose(generator, NUMBER_TYPES))))
         isempty(SMALLER_TYPES[type]) || append!(choices, fill(() -> write_mixed(("+", "-", "*", "&", "|")), 2))
         # The rest and the quotient have the size of the larger type and the sign of the first one.
         others = filter(other -> sizeof(getglobal(Base, Symbol(other))) <= sizeof(getglobal(Base, Symbol(type))), NUMBER_TYPES)
@@ -1431,6 +1458,7 @@ function make_value(generator, variables, type, depth)
         # An exponent from -63 to 63, because Julia computes a power with another exponent with `log` and `exp`.
         push!(choices, () -> make_literal(generator, type), () -> choose(generator, type == "Float64" ? ("Inf", "NaN") : ("Inf32", "NaN32")),
               () -> make_conversion(generator, type, part), () -> apply("-", part(type)), () -> "parse($type, $(make_number_source(generator, type, part)))", () -> apply("round", part(type)),
+              () -> "round($(part(type)); digits = $(choose(generator, (0, 1, 2, 3, 6, -1, -2, "($(part("Int")) & 31)"))))",
               () -> apply("sqrt", has_chance(generator, 0.9) ? (value = part(type); "$value * $value") : part(type)),
               () -> operate(part(type), "^", string(choose(generator, (0, 1, 2, 3, -1, -2, 5, -3, "rem($(part("Int")), 64)", "($(part("UInt8")) & 63)")))),
               () -> "reinterpret($type, $(part(type == "Float64" ? "UInt64" : "UInt32")))",
@@ -1473,6 +1501,7 @@ function make_value(generator, variables, type, depth)
     elseif type == "String"
         push!(choices, () -> make_literal(generator, type), () -> "make_number_text($(part("Int")))", () -> "combine_texts([$(part("String")), $(part("String"))])",
               () -> "String(copy($(part("Vector{UInt8}"))))", () -> "string($(join((make_text_value(generator, part) for _ in 1:choose(generator, 0:3)), ", ")))",
+              () -> write_digits(generator, part),
               () -> make_joined_text(generator, part), () -> make_joined_text(generator, part))
     elseif is_array(type)
         element = get_element(type)

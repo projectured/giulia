@@ -5400,6 +5400,55 @@ A `build` wrote such an executable and said that all is good. A test failed for 
 - **What it costs:** 0.19 ms for a request that makes or finds machine code, to open the second connection and prepare its statements, with a store of 112 MB. It was measured with the C library alone, on 2026-12-25.
 - **Shown by:** [CollectBesideRunTest.jl](../../test/CollectBesideRunTest.jl), which stops a request before its write until a `collect` ended.
 
+## 231. `String(value)` calls a method for each value that is no text and no bytes
+
+**Built** on 2026-12-25 for the JSON window of the editor ([Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl), [OpenOperation.h](../../runtime/OpenOperation.h),
+[library/conversion.gl](../../library/library/conversion.gl)). **The owner** approved on 2026-12-25 that the values other than bytes call methods of the library. The points below are proposals of the assistant.
+[language.md](../package/compiler/language.md#the-methods-of-string) has the rules for a program.
+
+- **The problem:** the language had only `String(copy(bytes))`. The editor calls `String` with a symbol, with a text and with a list of characters, often with a value of an open type.
+- **`String(text)` is a part of the language,** and gives the text itself with no call. The run already did this for a value of an open type, so both ways agree.
+- **A method takes only a type whose values are no text and no bytes:** a symbol, a number, a character, and an array of them that is no `Vector{UInt8}`. So no method changes what the language does, and
+  the compiler needs no rule for a method that competes with the language.
+- **For an open type, the run looks at the value first.** A text is the result. For bytes it ends the run, because `String(bytes)` empties the array in Julia. For each other value it selects a method.
+- **Rejected:** `String(name)` of a symbol in the language, as `Symbol(text)` is. The list of characters needs a method in each case, and the method for a symbol is one line with `string(name)`.
+- **Rejected:** a method for each type, as `item in items` allows. Then a program could give `String(text)` another meaning.
+- **Shown by:** [ConversionTest.jl](../../test/ConversionTest.jl), which compares each kind of value with stock Julia, with known and with open types.
+
+## 232. `enumerate(items)` and `zip(items, others)` are forms of the `for` loop
+
+**Built** on 2026-12-25 for the JSON window of the editor ([JoinedLoop.gl](../../compiler/JoinedLoop.gl)). **The owner** approved on 2026-12-25 that `enumerate` is a form of the loop. The points below are proposals of the assistant.
+[language.md](../package/compiler/language.md#the-count-and-the-element-and-two-lists-together) has the rules for a program.
+
+- **The problem:** the editor has 422 loops over `enumerate` or `zip`, and Giulia had none of the two. As code of the library with `iterate`, a pass costs 325 ns, and about 3 ns in stock Julia. A list with an open type was refused there.
+- **The checker writes the loop as a plain one with a hidden count,** as [decision 205](#205-a-loop-over-a-value-of-the-program-calls-iterate-and-each-other-loop-stays-as-it-is) does with the calls of `iterate`. Each pass makes the tuple `(count, element)` from hidden variables, and LLVM takes it away. So each kind of loop
+  gets the form: an array, a text, a tuple, a range, a value of an open type and a struct with `iterate`.
+- **`zip` goes through its first list,** and reads each other list at the place of the count, after a test of its length. So the lists behind the first one are arrays and tuples. A text has no place for a count, and a struct needs a second
+  walk with its own state.
+- **The facts are those of the plain loop.** The test of the length stands right before the read, so the read of a `zip` throws no `BoundsError`.
+- **Both names belong to the language now,** as `eachindex` does, and a program can not define them.
+- **Rejected:** a value for `enumerate(items)`, as in Julia. It needs a struct with a type parameter in the library and `iterate` with a tuple in each pass, which is the slow way above. It can come beside the form when a program needs the
+  value.
+- **Rejected:** a rewrite in the reader. The reader knows no types, so it can not know that a struct needs `iterate`, and the text of a method would get another form.
+- **Shown by:** [JoinedLoopTest.jl](../../test/JoinedLoopTest.jl), which compares each kind of list with stock Julia, with known and with open types.
+
+## 240. `string(x; base, pad)` and `round(x; digits)` call functions that the language has as text
+
+**Built** on 2026-12-25 for the JSON window of the editor ([LanguageText.gl](../../compiler/LanguageText.gl), [Checker.gl](../../compiler/Checker.gl)). The points below are proposals of the assistant.
+[language.md](../package/compiler/language.md#a-number-with-a-base-and-a-count-of-digits) has the rules for a program.
+
+- **The problem:** the editor writes numbers with a base, such as a color with `base = 16, pad = 2`, and rounds with `digits` at about 25 places, some of them on values of an open type. A function of the language took no keyword there.
+- **The checker writes the call as a call of a function in `NUMBER_FUNCTIONS`,** as it does with `IOContext(io, key => value)`. One function takes a whole number with a sign, one takes one without, and one takes a value of an open type and
+  tests its type. So the reader, the printer and the compiler of the machine code need no new form.
+- **The functions do the steps of Julia.** `round` multiplies with a power of 10 and divides by it. Above the largest float, the power goes in two halves. For an odd count of digits, Julia computes the half with `log` and `exp`. The
+  language has neither, and reads the nearest float from a text. The bits are the same for each count of digits.
+- **A missing `base` or `pad` is the number of Julia in the call,** 10 or 1, because a function of the language has no default values.
+- **Rejected:** a method with keywords in the library, such as `Base.round(x::Float64; digits::Int)`. A call `round(x)` with an open type selects by the values alone, so it would find this method. An own method of the language for a type of the
+  language is refused for the same reason.
+- **Rejected:** functions of the machine in C. They need a new instruction for each call, and the facts of the compiler do not read them.
+- **Not here:** `sigdigits`, a rounding mode, and an open value in a program that has a method of `round` for it. The last one needs a selection with keywords between the methods of the program and the language.
+- **Shown by:** [NumberKeywordTest.jl](../../test/NumberKeywordTest.jl), which compares each type of a number, each kind of base and about 700 counts of digits with stock Julia.
+
 ## 245. A union as a value has the type `Union`
 
 **Built** in [BracesType.gl](../../compiler/BracesType.gl), [Checker.gl](../../compiler/Checker.gl) and [MadeType.h](../../runtime/MadeType.h). **The owner** decided on 2026-12-25 that the language gets a union as a value before `Val`.

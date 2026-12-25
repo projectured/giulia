@@ -252,14 +252,18 @@ function add_variable_reads!(checker::FunctionChecker, held::Vector{Vector{Int}}
             end
         end
     elseif node.kind == NODE_FOR
-        found = list_array_reads(checker, held, get_loop_values(node))
+        found = list_array_reads(checker, held, get_walked_value(node))
         if has_iteration(node)
             # The hidden variable of the values goes to the calls of `iterate`, and a call gives no array of a read.
             is_changed = give_reads!(checker, held, get_iteration(node).target, found)
+        elseif has_joined_values(node)
+            is_changed = give_reads!(checker, held, node.children[1].target, found)
         else
             is_changed = give_reads!(checker, held, node.target, found)
         end
-        if node.name == 0 && !has_iteration(node)
+        if has_joined_values(node)
+            is_changed = add_joined_reads!(checker, held, node) || is_changed
+        elseif node.name == 0 && !has_iteration(node)
             for place in list_given_places(node)
                 if give_reads!(checker, held, place.target, found)
                     is_changed = true
@@ -269,6 +273,30 @@ function add_variable_reads!(checker::FunctionChecker, held::Vector{Vector{Int}}
     end
     for child in node.children
         if add_variable_reads!(checker, held, child)
+            is_changed = true
+        end
+    end
+    return is_changed
+end
+
+# Give the variables of a loop over an `enumerate` or a `zip` the reads of their parts. The walk of the tree finds the assignments to the hidden variables.
+function add_joined_reads!(checker::FunctionChecker, held::Vector{Vector{Int}}, loop::Node)
+    is_changed = false
+    if loop.children[1].name == NAME_ZIP
+        values = list_loop_values(loop)
+        for place in 1:length(values)
+            if give_reads!(checker, held, get_list_variable(loop, place), list_array_reads(checker, held, values[place]))
+                is_changed = true
+            end
+        end
+    end
+    parts = get_joined_pass(loop).children
+    for place in 1:length(parts)
+        found = list_array_reads(checker, held, parts[place])
+        if give_reads!(checker, held, loop.target, found)
+            is_changed = true
+        end
+        if loop.name == 0 && place <= length(list_given_places(loop)) && give_reads!(checker, held, list_given_places(loop)[place].target, found)
             is_changed = true
         end
     end

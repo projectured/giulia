@@ -1,0 +1,148 @@
+# The functions that take a type, such as `typemax(Int)` and `eltype(Vector{Int})`. Each type has a method of its own, so a call with a type that only the run knows finds it too.
+
+# The largest and the smallest number of a type.
+function typemax₇₁₉₀(::Type{Int})::Int
+    return 9223372036854775807
+end
+
+function typemax₇₁₉₀(::Type{Int32})::Int32
+    return Int32(2147483647)
+end
+
+function typemax₇₁₉₀(::Type{Float64})::Float64
+    return Inf
+end
+
+function typemin₇₁₉₁(::Type{Int})::Int
+    return -9223372036854775807 - 1
+end
+
+function typemin₇₁₉₁(::Type{Int32})::Int32
+    return Int32(-2147483648)
+end
+
+function typemin₇₁₉₁(::Type{Float64})::Float64
+    return -Inf
+end
+
+function zero₇₁₉₂(::Type{Int})::Int
+    return 0
+end
+
+function zero₇₁₉₂(::Type{Float64})::Float64
+    return 0.0
+end
+
+function zero₇₁₉₂(number::Int)::Int
+    return 0
+end
+
+function zero₇₁₉₂(number::Float64)::Float64
+    return 0.0
+end
+
+function ceil₂₉(::Type{Int}, number::Float64)::Int
+    return Int(ceil(number))
+end
+
+function ceil₂₉(::Type{Int}, number::Int)::Int
+    return number
+end
+
+function floor₂₈(::Type{Int}, number::Float64)::Int
+    return Int(floor(number))
+end
+
+function floor₂₈(::Type{Int}, number::Int)::Int
+    return number
+end
+
+# The type that a type gives its items. A type without items has `Any`, as in Julia.
+function eltype₇₁₉₃(::Type{T}) where {T}
+    return Any
+end
+
+function eltype₇₁₉₃(::Type{A}) where {T, A<:AbstractVector{T}}
+    return T
+end
+
+function eltype₇₁₉₃(::Type{T}) where {T<:Number}
+    return T
+end
+
+function eltype₇₁₉₃(::Type{T}) where {T<:AbstractString}
+    return Char
+end
+
+# In Julia, a character has itself as its one item, as a number has.
+function eltype₇₁₉₃(::Type{Char})
+    return Char
+end
+
+function eltype₇₁₉₃(::Type{T}) where {T<:Union{NamedTuple,Tuple}}
+    throw(ArgumentError("`eltype` of a tuple is not in the library yet"))
+end
+
+function eltype₇₁₉₃(::Type{S}) where {T, S<:AbstractSet{T}}
+    return T
+end
+
+function eltype₇₁₉₃(::Type{D}) where {K, V, D<:AbstractDict{K,V}}
+    return Pair{K,V}
+end
+
+function eltype₇₁₉₃(::Type{ValueIterator{D}}) where {K, V, D<:AbstractDict{K,V}}
+    return V
+end
+
+function eltype₇₁₉₃(::Type{Ref{T}}) where {T}
+    return T
+end
+
+function eltype₇₁₉₃(::Type{Pair{A,B}}) where {A, B}
+    throw(ArgumentError("`eltype` of a pair is not in the library yet"))
+end
+
+function eltype₇₁₉₃(items::A) where {T, A<:AbstractVector{T}}
+    return T
+end
+
+function eltype₇₁₉₃(number::T) where {T<:Number}
+    return T
+end
+
+function eltype₇₁₉₃(text::T) where {T<:AbstractString}
+    return Char
+end
+
+function eltype₇₁₉₃(character::Char)
+    return Char
+end
+
+function eltype₇₁₉₃(parts::T) where {T<:Union{NamedTuple,Tuple}}
+    throw(ArgumentError("`eltype` of a tuple is not in the library yet"))
+end
+
+function eltype₇₁₉₃(set::S) where {T, S<:AbstractSet{T}}
+    return T
+end
+
+function eltype₇₁₉₃(dictionary::D) where {K, V, D<:AbstractDict{K,V}}
+    return Pair{K,V}
+end
+
+function eltype₇₁₉₃(values::ValueIterator{D}) where {K, V, D<:AbstractDict{K,V}}
+    return V
+end
+
+function eltype₇₁₉₃(reference::Ref{T}) where {T}
+    return T
+end
+
+function eltype₇₁₉₃(pair::Pair{A,B}) where {A, B}
+    throw(ArgumentError("`eltype` of a pair is not in the library yet"))
+end
+
+function eltype₇₁₉₃(value::T) where {T}
+    return Any
+end
