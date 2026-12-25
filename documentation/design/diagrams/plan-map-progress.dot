@@ -35,7 +35,7 @@ digraph plan_map_progress {
   G [label="Measures\n4 of 7 done", group=G];
   PF [label="Profile of\na program\n2 of 6 done", group=PF];
   CP [label="Check on all\nprocessors\n1 of 5 done", group=CP];
-  JT [label="Tests of Julia\nmeasure the language\n1 of 4 done", group=JT];
+  JT [label="Tests of Julia\nmeasure the language\n2 of 4 done", group=JT];
   GA [label="Compiler makes\nless garbage\n1 of 3 done", group=GA];
   HO [label="A holder starts\nagain from the store\n0 of 2 done", group=HO];
   SF [label="Simple forms\nof Julia\n0 of 4 done", group=SF];
@@ -46,6 +46,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  JT2 [label="2 · number of\nthe language", group=JT];
   C5 [label="5 · check before\nan update", group=C];
   N4 [label="4 · tests of\nthe compiler", group=N];
   J6 [label="6 · questions\nabout types", group=J];
@@ -140,7 +141,6 @@ digraph plan_map_progress {
   F12 [label="12 · proof\n(the last measures\nare open)", group=FF];
   TL3 [label="3 · probe of\nequal functions\n(in work)", group=TL];
   SX2 [label="2 · the build\nleaves out methods\n(in work)", group=SX];
-  JT2 [label="2 · number of\nthe language\n(in work)", group=JT];
   D4 [label="4 · own getproperty\n(first part done\non a branch)", group=D];
   P3 [label="3 · cells\n86 of 88 tests\n(in work)", group=P];
   C4 [label="4 · scoped values,\ndictionaries\n3 of 5 parts done", group=C];
@@ -160,6 +160,7 @@ digraph plan_map_progress {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  JT3 [label="3 · run of\neach night\n(can start now)", group=JT];
   LO1 [label="1 · probe of\nten loops\n(can start now)", group=LO];
   CP4 [label="4 · one list for\nthe compile\n(can start now)", group=CP];
   PF3 [label="3 · memory\n(can start now)", group=PF];
@@ -212,7 +213,7 @@ digraph plan_map_progress {
   X5 [label="5 · parts of\nplans B to E\n(tasks, files done)", group=X];
   K7 [label="7 · its own\ncycle", group=K];
   K8 [label="8 · proof", group=K];
-  N5 [label="5 · tests of\nthe server", group=N];
+  N5 [label="5 · tests of\nthe server\n(the design is done)", group=N];
   N6 [label="6 · proof", group=N];
   L2 [label="2 · program that\na person starts", group=L];
   L3 [label="3 · list", group=L];
@@ -245,7 +246,6 @@ digraph plan_map_progress {
   S3 [label="3 · guard", group=S];
   G6 [label="6 · guard of\neach day", group=G];
   G7 [label="7 · rounds to\nthe target", group=G];
-  JT3 [label="3 · run of\neach night", group=JT];
   JT4 [label="4 · number\nof Base", group=JT];
   PF4 [label="4 · executable,\nserver", group=PF];
   PF5 [label="5 · expression", group=PF];
