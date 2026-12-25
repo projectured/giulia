@@ -1,5 +1,6 @@
-# The places where an exact code of a method with type parameters gets a tuple with too few parts or without a part, and an operation that has no method for a tuple. Each
-# method runs for tuples of many shapes, and each call is compared with stock Julia: its result, or the type of its exception, and what it did before.
+# The places where an exact code of a method with type parameters gets a tuple with too few parts or without a part, an operation that has no method for a tuple, and a tuple
+# without bytes, such as `()`, from a call whose code only the run knows. Each method runs for tuples of many shapes, and each call is compared with stock Julia: its result, or the
+# type of its exception, and what it did before.
 
 load_helpers("LanguageRun", "LanguageText")
 
@@ -145,4 +146,78 @@ const SPLAT_VALUES = ["5", "'a'", "'é'", "2.5", "true", "UInt8(3)", "Float32(1.
     withenv("GIULIA_SEARCH_EACH" => "1") do
         @test find_differences(program, text, calls) == []
     end
+end
+
+# The calls that give a value without bytes in a place of an open type. The run selects the code of the most of them.
+const EMPTY_VALUES = SHORT_TUPLES * """
+    struct Shown <: Exception
+        value::Any
+    end
+    struct Empty
+    end
+    struct Box{T}
+        value::T
+    end
+    struct Holder
+        action::Function
+    end
+    struct Joiner
+        mark::String
+    end
+    function (joiner::Joiner)()
+        return ()
+    end
+    function call_open(action)::Any
+        return action()
+    end
+    function call_tuple(action::Function)::Tuple
+        return action()
+    end
+    function call_task(action)::Any
+        task = Task(action)
+        schedule(task)
+        return fetch(task)
+    end
+    function make_empty()
+        return ()
+    end
+    # Methods with two types of results, and methods that all give an empty tuple.
+    function give(value::Int)
+        return ()
+    end
+    function give(value::String)
+        return (nothing, ())
+    end
+    function give(value::Char)
+        return (first = nothing,)
+    end
+    function take(value::Int)
+        return ()
+    end
+    function take(value::String)
+        return ()
+    end
+    """
+const EMPTY_CALLS = [
+    "call_open(() -> ())" => "()", "call_open(make_empty)" => "()", "call_open(Joiner(\"a\"))" => "()", "call_tuple(() -> ())" => "()", "call_task(() -> ())" => "()",
+    "Holder(() -> ()).action()" => "()", "(() -> ())()" => "()", "take(hide(1))" => "()", "give(hide(1))" => "()", "give(hide(\"a\"))" => "(nothing, ())",
+    "give(hide('a'))" => "(first = nothing,)", "call_open(() -> ((), ()))" => "((), ())", "call_open(() -> (nothing,))" => "(nothing,)", "call_task(() -> (nothing,))" => "(nothing,)",
+    "call_open(() -> (first = nothing,))" => "(first = nothing,)", "call_open(() -> ((), 1))" => "((), 1)", "call_open(() -> Empty())" => "Empty()",
+    "call_open(() -> Box(()))" => "Box(())", "call_open(() -> nothing)" => "nothing"]
+
+@testset "a tuple without bytes from a call whose code the run selects" begin
+    text, calls = EMPTY_VALUES, Pair{String,String}[]
+    for (index, (call, value)) in enumerate(EMPTY_CALLS)
+        text *= """
+            function run_$index(text::String)
+                value = hide($call)
+                return string(value === hide($value), value == hide($value), hash(value) == hash($value), value isa Tuple, value isa Tuple{}, $call === $value)
+            end
+            function show_$index(text::String)
+                throw(Shown(($call, hide($call))))
+            end
+            """
+        push!(calls, "run_$index" => "", "show_$index" => "")
+    end
+    @test [EMPTY_CALLS[parse(Int, last(split(name, "_")))] => result.text for ((name, _), _, result) in find_differences(text, calls)] == []
 end
