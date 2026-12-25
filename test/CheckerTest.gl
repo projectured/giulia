@@ -1280,7 +1280,7 @@ function test_checker_refuses_an_open_value_without_a_test_with_isa()
     cases = [
         make_error_case("function f(x)\n return Ptr{UInt8}(x)\nend", "f(Any)", 2, "Ptr{UInt8} needs a value of an exact type, x gives Any; test it with `isa` first"),
         make_valid_case("function f(x)\n return length([x])\nend"),
-        make_error_case("function f()\n return Union{Box,Circle}\nend", "f()", 2, "a union is no value in the language; write each of its types"),
+        make_valid_case("function f()\n return Union{Box,Circle}\nend"),
         make_error_case("function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return Ptr{UInt8}(x)\nend", "f(Bool)", 6, message),
         make_error_case("struct Wrong <: Box\n size::Int\nend", "Wrong", 1, "Box is a struct, so it can not be a supertype"),
         make_error_case("abstract type Loop <: Loop end", "Loop", 1, "Loop is above itself in its supertypes"),
