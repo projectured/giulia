@@ -700,7 +700,7 @@ function check_function_once!(checker::FunctionChecker)
         return
     end
     check_default_methods!(checker, tree)
-    if takes_methods(tree.name) && !is_property_name(tree.name)
+    if takes_methods(tree.name) && !is_property_name(tree.name) && !lists_properties(tree.name)
         check_open_places!(checker, tree)
     end
     body = tree.children[3]
@@ -3594,7 +3594,7 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
         return find_shown_error_type!(checker, node)
     elseif is_print_name(node.name)
         return find_print_type!(checker, node)
-    elseif takes_methods(node.name) && !is_property_name(node.name)
+    elseif takes_methods(node.name) && !is_property_name(node.name) && !lists_properties(node.name)
         return find_language_method_type!(checker, node)
     elseif is_task_name(node.name)
         return find_task_call_type!(checker, node)

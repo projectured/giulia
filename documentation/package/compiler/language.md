@@ -1597,9 +1597,8 @@ All rules of [the section above](#the-functions-that-find-a-field-by-its-name) h
 - **An array has no property.** `hasproperty(items, :size)` is `false` as in Julia, and `hasfield(Vector{Int}, :size)` is `true`.
 - **A field without a value is a property.** `hasproperty(cell, :value)` is then `true`, and `isdefined(cell, :value)` is `false`.
 - **`getproperty(task, :result)` is `task.result`.** With a name that is a value, a `Task` is refused.
-- **`propertynames` takes one value.** The second one of Julia, `propertynames(value, true)`, is refused.
-- **A program can write methods of `getproperty` and `setproperty!`,** as the next section says. It can not write methods of `hasproperty` and `propertynames` yet.
-  [The plan](../../../plan/pending/a-field-is-found-by-its-name.md#19-the-design-of-step-4) brings them.
+- **`propertynames(value, true)` also asks for the private names,** as in Julia. Only an own method can make a difference between the two.
+- **A program can write methods of these four functions,** as the next section says.
 
 ## The own properties of a struct
 
@@ -1633,7 +1632,10 @@ end
 - **A name that the struct does not have** can have a meaning, because the method decides it. When the method throws for this name in each case, the use is an error.
 - **`setproperty!(document, :size, 5)` gives the result of the method,** as in Julia. The statement `document.size = 5` does not use it.
 - **When no own `setproperty!` takes the new value,** the assignment changes the field itself.
-- **These functions never use an own method:** `getfield`, `setfield!`, `isdefined`, `hasfield`, `fieldnames` and `show`. `hasproperty` and `propertynames` find the fields.
+- **These functions never use an own method:** `getfield`, `setfield!`, `isdefined`, `hasfield`, `fieldnames` and `show`.
+- **`hasproperty` and `propertynames` have methods of their own.** An own `getproperty` does not change what they give: without an own method, they find the fields. `Base.propertynames(document::Document, private::Bool = false)` gives the names,
+  as a tuple, an array or another value that a `for` takes. An own `propertynames` that asks a value inside it for its names needs no written result type. `hasproperty(document, name)` looks into what `propertynames(document)` gives, or calls an own `Base.hasproperty(document::Document, name::Symbol)`. Where only the run knows the
+  struct, the run selects the method.
 - **A `maintains` is refused** for a struct with one of these methods.
 - **Where only the run knows the struct, the run selects the method,** as in each call with values of open types. `item.title` with `item::Item`, `getproperty(value, name)` and `value.title = other` call the own method of the struct. A plain struct
   gives its field, or changes it. Such a use has the type `Any`, because each struct can say something else about the name. A test such as `value isa Document` gives the use the type of its method again.
@@ -2059,7 +2061,6 @@ Each of them has a plan:
 | Not in the language | Plan |
 | --- | --- |
 | `Val{:name}`, `Type{T}` as the type of a field or of an element | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
-| own methods of `hasproperty` and `propertynames` | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | a call that selects by the types in a tuple, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | `@lock` and `@sync`, a channel for one type, threads, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |

@@ -1067,7 +1067,7 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - **A struct with an own `getproperty` only** still takes an open write, and one with an own `setproperty!` only still gives an open read, because these uses mean the field.
   - **The two cases of part 2 that waited for part 3** have an end too. The type of a new value selects the own `setproperty!` in the run, and a value that no method takes ends the run. An error at the edit would refuse a
     write that is right in Julia, such as `sheet.size = value` with a `value::Any` that holds an `Int`. A use in the general code of a method, whose name no struct has, ends the run.
-- [ ] **Part 3: an open use.** The three lists, the ordinary code for a name that is a value, the record of a test, the report, an instance, an executable and a traced run. Measures 2 and 3 are done here.
+- [x] **Part 3: an open use.** Done on 2026-12-25. The three lists, the ordinary code for a name that is a value, the record of a test, the report, an instance, an executable and a traced run. Measures 2 and 3 are done here.
   Its technical decisions, by the assistant, before the code:
   - **An open use with a possible own method is a call that selects,** with the slot `select getproperty(Item, Symbol) where {.size}`. So its result type, its block of methods, its record and its traced run come from the
     code that each open call has. The block holds the first list: the codes for this name.
@@ -1095,14 +1095,28 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
     of the code without this type. When it waits for itself, its answer has no text (`answer_property_circle!` in `Question.gl`), and the code keeps `Any`. This also holds for a circle through other functions. A test makes 80 random edits that open
     and close such circles, and compares the answers with those of a new program, whose definitions are in another order.
   - **The record of a test keeps the row `found size(JsonObject)`.** The answer of `ASK_FIELD` for an exact type, which is its key, also names the own methods that the type selects.
-- [ ] **Part 4: the lists.** `rename`, `set`, `merge` and `uses` with a name that a struct hands on, and own methods of `hasproperty` and `propertynames`.
-  What the code showed, before the work:
-  - `uses getproperty(Label, Symbol)` lists no caller that selects the method in the run. This is the rule for each function of the language, such as `length(Label)`, so it needs no change.
-  - The place for a name that a struct hands on is `compute_object_fit` in `Query.gl`: the object `iomap` can not have the type `Label`, but its own method asks `getproperty(inner, name)`. The types of these inner objects come from the check of the
-    code for this name, or of the ordinary method, and each of them can hand the name on again. A method that uses `name` only beside its own object and in a comparison hands nothing on.
-  - Own methods of `hasproperty` and `propertynames` can use the way of `length(x::Label)`: `takes_methods`, and the language computes the call for each other value. The editor writes `propertynames(x, private::Bool = false)`.
+- [x] **Part 4: the lists.** Done on 2026-12-25. `rename`, `set`, `merge` and `uses` with a name that a struct hands on, and own methods of `hasproperty` and `propertynames`.
+  Its technical decisions, by the assistant:
+  - **A name that a struct hands on comes from the own methods, one time for each question.** `list_name_types` in `Query.gl` starts with the struct of the field. Then it adds each struct whose own method asks the same name of a value that can
+    have one of these types, until no struct is new. So the way can have more than one method, and the search for the uses compares the type of each object with a list in place of one type.
+  - **The types of the values that a method asks come from the check of its code for this name,** where each test of the name is decided. A method that throws for the name, or gives a value itself, hands nothing on. For a method that takes more
+    than one struct, they come from the check of the method. A method that uses the name only beside its own object needs no check.
+  - **The name can go through functions of the program** that get it as an argument, as in `get_theme_value(getfield(values, :theme), name)`. A name in another variable, a keyword or a struct is not followed.
+  - **`x.size` and `hasproperty(x, :size)` have a list each,** because a struct can have an own `getproperty` and no own `propertynames`. `getfield`, `isdefined` and `hasfield` never use an own method, so their list has only the struct of the field.
+  - **A value of an open type can be each struct,** so a struct that hands a name on to a field with the type `Any` is in the list of each field with this name.
+  - **The language has methods of `propertynames` and `hasproperty`** in `LanguageText.gl`, as it has of `write`. A call has them only when an own method can take its value, so a program without own methods has the same code as before. `hasproperty` of a
+    value without an own method looks into what `propertynames` gives, as in Julia.
+  - **`propertynames(value, true)`** is in the language now. The editor writes `propertynames(x, private::Bool = false)` and hands `private` on.
+  - **A `propertynames` that the run selects has the type `Any`,** as the open use of a property has. So an own method can ask a value inside it for its names, as the two of the editor do, and needs no written result type.
+  - **A tuple with names in the place of an open type** still ends the run in `propertynames(value)`, as in step 3.
+  - `uses getproperty(Label, Symbol)` lists no caller that selects the method in the run. This is the rule for each function of the language, such as `length(Label)`, so it has no change.
 - [ ] **Part 5: the proof and the cost.** Random programs with own methods of the four forms, against stock Julia. Random edits that add, change and delete them, against an empty store. Faults put in on purpose must be found. Then
   the measures, and the documents.
+  Done on 2026-12-25: `test/PropertyComparison.jl` and the kind `properties` of `test/run-comparisons.jl`. `OwnPropertyTest.jl` runs 12 programs, and 12 edits of each of 3 programs. Open: the large run, the faults put in on purpose, the measures.
+  Two facts for measure 4, by the assistant:
+  - **The known structs made the compiler 1.55 % slower,** because `has_own_property` read the text of the layout again at each use of a field. The commit 38f36e1c2 of the fourth shared entry looks into the layouts that the checker already has. The
+    fixed source of 2bb1785 then needs 0.04 % more instructions than before own properties. This branch takes the repair with `main`.
+  - **`selects_property` of part 3 does a smaller work of this kind:** it calls `find_field_struct` at each use of a field, also where the checker has the layout of the struct. Measure 4 shows its cost.
 
 ### What this step needs, and what needs it
 

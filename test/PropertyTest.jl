@@ -517,16 +517,15 @@ const PROPERTY_COUNTS = [
     "return getproperty(sheet)" => "`getproperty(sheet)`: `getproperty` needs 2 values",
     "return setproperty!(sheet, :size)" => "`setproperty!(sheet, :size)`: `setproperty!` needs 3 values",
     "return hasproperty(sheet)" => "`hasproperty(sheet)`: `hasproperty` needs 2 values",
-    "return propertynames(sheet, true)" => "`propertynames(sheet, true)`: `propertynames` needs 1 values"]
+    "return propertynames(sheet, true, 1)" => "`propertynames(sheet, true, 1)`: `propertynames` needs 1 or 2 values, as in `propertynames(value)` and `propertynames(value, true)`"]
 
 @testset "the checker of the functions that find properties" begin
     @test [body => found for (body, expected) in PROPERTY_BODIES for found in [check_property_body(body)] if found != expected] == []
     read_errors(text) = Compiler.read_definitions(text, Compiler.make_program().names).error_messages
     @test [body => found for (body, expected) in PROPERTY_COUNTS for found in [read_errors("function f(sheet)\n$body\nend\n")] if found != [expected]] == []
-    # A program defines no method of these two functions.
     for (name, arguments) in ("hasproperty" => "x::Sheet, name::Symbol", "propertynames" => "x::Sheet")
-        @test only(read_errors("function Base.$name($arguments)\n    return 1\nend\n")) |> contains("`$name` of Julia takes no method of a program here")
-        @test only(read_errors("function $name($arguments)\n    return 1\nend\n")) == "$name is a function of the language"
+        @test isempty(read_errors("function Base.$name($arguments)\n    return 1\nend\n"))
+        @test endswith(only(read_errors("function $name($arguments)\n    return 1\nend\n")), "$name is a function of the language; a method of it for a struct has the name `Base.$name`")
     end
 end
 

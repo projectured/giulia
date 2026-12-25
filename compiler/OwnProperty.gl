@@ -203,6 +203,48 @@ function find_named_property_type!(checker::FunctionChecker, node::Node, type::I
     return find_method_type!(checker, node, node.name, types)
 end
 
+# ----------------------------------------------------------------------------------------------------------- `hasproperty` and `propertynames`
+
+# Whether an own method can say which properties a value of a type has. `name` is `hasproperty`, which also needs the own methods of `propertynames`, or `propertynames`. The method that the
+# language has for each value asks the language itself.
+function asks_own_properties(checker::FunctionChecker, name::Int, type::Int)
+    program = checker.program
+    if has_slot_start(program.names, checker.slot, LANGUAGE_SLOT_START)
+        call = get_inner_slot(program.names, checker.slot)
+        if name == NAME_PROPERTYNAMES && find_function_name(program, call) == name && length(get_slot_types(program.names, call)) == 1
+            return false
+        end
+    end
+    asked = type
+    while is_unknown_type(program.names, asked)
+        asked = get_unknown_limit(program.names, asked)
+    end
+    return can_have_property_method(program, NAME_PROPERTYNAMES, asked) || name == NAME_HASPROPERTY && can_have_property_method(program, NAME_HASPROPERTY, asked)
+end
+
+# The type of such a call, which selects a method of the program or of the language. The type of the first value is known.
+function find_property_list_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    types = [node.children[1].type]
+    if length(node.children) == 2
+        second = node.children[2]
+        if second.kind != NODE_FIELD_NAME
+            push!(types, find_value_type!(checker, second))
+        else
+            struct_type = find_field_struct(program, types[1])
+            if struct_type != 0 && has_layout(program, struct_type) && find_property_field!(checker, second, struct_type) < 0
+                return 0
+            end
+            second.type = NAME_SYMBOL
+            push!(types, NAME_SYMBOL)
+        end
+    end
+    if has_number(types, 0)
+        return 0
+    end
+    return find_selected_type!(checker, node, types)
+end
+
 # ------------------------------------------------------------------------------------------------------------------------- the machine code
 
 # Write the call of an own method. As in Julia, the code computes all values first, and then a value of a union with this struct that is none, such as `nothing`, throws

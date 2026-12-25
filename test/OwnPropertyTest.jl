@@ -1,7 +1,7 @@
 # The own methods of `getproperty` and `setproperty!`, for a struct that the compiler knows and for one that only the run knows. Each run is compared with stock Julia. The programs have the four forms
 # of the editor: a cell for each field, the same with an exception for one name, a struct that hands on each name that it does not have, and a view that makes a value.
 
-load_helpers("LanguageRun", "LanguageText", "OpenStep")
+load_helpers("LanguageRun", "LanguageText", "OpenStep", "PropertyComparison")
 
 using Random: Xoshiro, shuffle
 
@@ -1107,13 +1107,6 @@ const CHAIN_START = TEXT_FUNCTIONS * """
     end
 end
 
-"The answers about the functions of a program that has them, by their kinds and slots. The kinds are those of the questions that a circle of properties can change."
-function collect_property_answers(program)
-    kinds = (Compiler.ASK_RESULT_TYPE, Compiler.ASK_BODY, Compiler.ASK_PROPERTY_BODY, Compiler.ASK_FUNCTION, Compiler.ASK_CODE)
-    slots = [(question.kind, program.names.texts[question.name]) for question in program.questions if question.kind in kinds]
-    return Dict((kind, slot) => get_answer(program, kind, slot) for (kind, slot) in slots)
-end
-
 @testset "an edit that opens or closes a circle of properties gives the answers of a new program" begin
     generator = Xoshiro(111)
     parts = first.(CHAIN_PARTS)
@@ -1132,4 +1125,147 @@ end
         circles += count((((kind, _), answer),) -> kind == Compiler.ASK_PROPERTY_BODY && answer == "", expected)
     end
     @test circles > 50
+end
+
+# Own methods of `hasproperty` and `propertynames`: a list with the names of the value inside, a list for each type below an abstract type, one for a struct with a type parameter, and a test of a name alone.
+const PROPERTY_LIST_PROGRAM = TEXT_FUNCTIONS * """
+    abstract type Item end
+    abstract type View end
+    struct Label <: Item
+        text::String
+        size::Int
+    end
+    struct Barrier <: Item
+        inner::Any
+        depth::Int
+    end
+    function Base.getproperty(barrier::Barrier, name::Symbol)
+        if hasfield(Barrier, name)
+            return getfield(barrier, name)
+        end
+        return getproperty(getfield(barrier, :inner), name)
+    end
+    function Base.propertynames(barrier::Barrier, private::Bool = false)
+        names = Symbol[]
+        for name in fieldnames(Barrier)
+            push!(names, name)
+        end
+        for name in propertynames(getfield(barrier, :inner), private)
+            push!(names, name)
+        end
+        if private
+            push!(names, :secret)
+        end
+        return names
+    end
+    struct Sheet{T} <: Item
+        value::T
+    end
+    function Base.propertynames(sheet::Sheet{T}) where {T}
+        return (:value, :type)
+    end
+    struct Strict <: Item
+        size::Int
+    end
+    function Base.hasproperty(strict::Strict, name::Symbol)
+        return name === :area
+    end
+    struct Line <: View
+        from::Int
+    end
+    struct Circle <: View
+        radius::Int
+    end
+    function Base.propertynames(view::View)
+        return (:x, :y)
+    end
+    function Base.propertynames(circle::Circle)
+        return (:x, :y, :radius)
+    end
+    function list_names(names)
+        shown = "names"
+        for name in names
+            shown = string(shown, " ", name)
+        end
+        return shown
+    end
+    function has_size(item::Item)
+        return hasproperty(item, :size)
+    end
+    function has_name(value, name::Symbol)
+        return hasproperty(value, name)
+    end
+    function get_generic_names(value::T) where {T}
+        return list_names(propertynames(value))
+    end
+    function make_value(kind::Int)::Any
+        if kind == 1
+            return Label("a", 2)
+        elseif kind == 2
+            return Barrier(Label("a", 2), 3)
+        elseif kind == 3
+            return Barrier(Barrier(Circle(1), 4), 3)
+        elseif kind == 4
+            return Sheet(5)
+        elseif kind == 5
+            return Strict(6)
+        elseif kind == 6
+            return Line(7)
+        elseif kind == 7
+            return Circle(8)
+        elseif kind == 8
+            return [1, 2]
+        elseif kind == 9
+            return 5
+        end
+        return Barrier([1], 1)
+    end
+    function run_known(text::String)
+        barrier = Barrier(Label("a", 2), 3)
+        shown = string(list_names(propertynames(barrier)), list_names(propertynames(barrier, true)), list_names(propertynames(barrier, false)))
+        shown = string(shown, hasproperty(barrier, :size), hasproperty(barrier, :depth), hasproperty(barrier, :secret), hasproperty(barrier, :width))
+        shown = string(shown, list_names(propertynames(Sheet("b"))), list_names(propertynames(Sheet(1), true)), hasproperty(Sheet(1), :type), hasproperty(Sheet(1), :size))
+        shown = string(shown, hasproperty(Strict(1), :size), hasproperty(Strict(1), :area), hasproperty(Strict(1), Symbol("area")), list_names(propertynames(Strict(1))))
+        shown = string(shown, list_names(propertynames(Line(1))), list_names(propertynames(Circle(1))), hasproperty(Line(1), :from), hasproperty(Circle(1), :radius))
+        # A plain struct beside them, also with the second value.
+        shown = string(shown, list_names(propertynames(Label("a", 1))), list_names(propertynames(Label("a", 1), true)), hasproperty(Label("a", 1), :size))
+        return string(shown, list_names(propertynames([1], true)), get_generic_names(Label("a", 1)), get_generic_names(barrier), get_generic_names(Sheet(1)))
+    end
+    function run_open(text::String)
+        shown = text
+        for kind in 1:10
+            value = make_value(kind)
+            shown = string(shown, "\n", kind, " ", list_names(propertynames(value)), " ", list_names(propertynames(value, true)), " ", hasproperty(value, :size))
+            for name in [:size, :text, :area, :type, :secret, :radius, :depth, :from]
+                shown = string(shown, " ", has_name(value, name))
+            end
+            if value isa Item
+                shown = string(shown, " ", has_size(value))
+            end
+            if value isa View
+                shown = string(shown, " ", list_names(propertynames(value)), hasproperty(value, :x))
+            end
+        end
+        return shown
+    end
+    """
+
+const PROPERTY_LIST_HEADS = ["hasproperty" => ["x::Label", "x::Label, name", "x::Label, name::String", "x, name::Symbol", "x::Int, name::Symbol", "x::Label, name::Symbol, other::Int"],
+                             "propertynames" => ["x", "x::Int", "x::Label, private", "x::Label, private::Symbol", "x::Label, private::Bool, other::Int", ""]]
+
+@testset "an own `hasproperty` and an own `propertynames` say which properties a struct has" begin
+    program = compile_program(PROPERTY_LIST_PROGRAM)
+    @test find_differences(program, PROPERTY_LIST_PROGRAM, ["run_known" => "", "run_open" => ""]) == []
+    # Without the own methods, the same uses give the names of the fields.
+    plain = replace(PROPERTY_LIST_PROGRAM, r"function Base\.(hasproperty|propertynames)\(.*?\nend\n"s => "")
+    @test !contains(plain, "Base.propertynames") && find_differences(compile_program(plain), plain, ["run_known" => "", "run_open" => ""]) == []
+    read_errors(text) = Compiler.read_definitions(text, Compiler.make_program().names).error_messages
+    for (name, heads) in PROPERTY_LIST_HEADS, head in heads
+        @test (head, count(contains("has a struct or an abstract type of the program first"), read_errors("function Base.$name($head)\n    return 1\nend\n"))) == (head, 1)
+    end
+end
+
+@testset "random programs with own properties give the results of stock Julia, and random edits give the answers of a new program" begin
+    @test compare_property_programs(Xoshiro(5), 12) == []
+    @test compare_property_edits(Xoshiro(6), 3, 12) == []
 end

@@ -61,6 +61,9 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
     if asks_value_fields(node.name)
         user = combine_texts(["`", get_text(names, node.name), "`"])
         is_good = get_checked_type(checker, node.children[1], check_known_type!(checker, node.children[1], user)) != 0
+        if is_good && lists_properties(node.name) && (length(node.children) > get_argument_count(node.name) || asks_own_properties(checker, node.name, node.children[1].type))
+            return find_property_list_type!(checker, node)
+        end
     else
         is_good = check_asked_type!(checker, node)
     end
@@ -761,7 +764,7 @@ function write_names_loop!(writer::LlvmWriter, node::Node)
     add_label!(writer, "end", number)
 end
 
-# Whether the values of a loop are the names of the fields of a type that only the run knows.
+# Whether the values of a loop are the names of the fields of a type that only the run knows. An own method of `propertynames` can give another value than a tuple.
 function lists_open_names(values::Node)
-    return values.kind == NODE_CALL && (values.name == NAME_FIELDNAMES || values.name == NAME_PROPERTYNAMES) && values.type == NAME_ANY
+    return values.kind == NODE_CALL && (values.name == NAME_FIELDNAMES || values.name == NAME_PROPERTYNAMES) && values.type == NAME_ANY && !calls_method(values)
 end
