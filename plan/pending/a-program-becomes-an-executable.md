@@ -7,7 +7,7 @@
 > six measures. Measure 2 holds since [the store keeps the version of each library](../done/the-store-keeps-the-version-of-each-library.md). Measure 3
 > holds: `give_zero` has 49,243 bytes since [an executable carries only the code of a run](../done/an-executable-carries-only-the-code-of-a-run.md),
 > under the limit of 60,000 bytes ([section 22](#22-the-limit-of-measure-3)).
-> [Section 21](#21-a-study-of-the-size-of-an-executable) studies the size. Step 5 waits for plans B to E.
+> [Section 21](#21-a-study-of-the-size-of-an-executable) studies the size. Step 5 started on 2026-12-25: tasks and files have their proof, and the rest waits for plans B to E.
 
 ## 1. The goal
 
@@ -183,6 +183,16 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 5: the parts of plans B to E.** Section 7, and then the proof again.
   *Done when* the proof holds for random programs with open calls, closures, exceptions, tasks and files.
   *Needs* these plans.
+  - [x] **Open calls, closures and exceptions.** The plans B and C built them for an executable with their own steps. `BuildTest.jl` has their tests, and the comparison `executables`
+    takes the random programs of `language`, which have all three.
+  - [x] **Tasks on one thread, and files** (2026-12-25). The build and the run process needed no change. The comparisons `tasks` and `files` ran only tests until then. The new comparison
+    `executable-tasks` ([ExecutableTaskComparison.jl](../../test/ExecutableTaskComparison.jl)) makes an executable of the same random programs and calls, and compares its output with stock
+    Julia. Its eight short rounds had no difference: 64 programs with 512 calls, and 12,000 calls for files. `ExecutableTaskTest.jl` has the parts that a test can not have: the clock and the random numbers of the system,
+    the end of `main` before its tasks, and the line of a run whose tasks wait for each other.
+  - [ ] **What plans B to E still build:** general codes for each form (B), `Pair` and `Dict` (C), the own `getproperty` (D), and processes, sockets, watched files and threads (E).
+    Each one needs a look at the file and a test here when it is on `main`.
+  - [ ] **The notices of the code from Julia** (section 12). The owner deferred this part on 2026-12-24.
+  - [ ] **The proof again,** with its four parts and the six measures of section 9, and the size of a program with many open calls. It comes last, so it runs one time.
 
 After step 4, agents can make small tools. The editor needs step 5.
 
