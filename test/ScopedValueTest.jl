@@ -685,9 +685,9 @@ const SCOPED_ITEMS = """
         summary = read_method(slot)
         @test (slot, summary.values[Compiler.FACT_READS_ONLY], describe(summary.changed), summary.scoped) == (slot, value, changed, scoped)
     end
-    # The task holds what all scoped values have where it is made.
+    # The task holds what each scoped value has where it is made. CURRENT has the item of the `with`.
     @test describe(read_method("make_task(Item)").held) == last.(collect(places))
-    @test read_method("make_task(Item)").scoped == [Compiler.ALL_SCOPED_VALUES]
+    @test read_method("make_task(Item)").scoped == [other]
     # A condition can not change the object of a scoped value, also when it gets the object from a method that declares `reads_only`.
     find_condition_messages(call) = find_messages(SCOPED_ITEMS * """
         function is_renamed(item::Item)::Bool
@@ -702,4 +702,86 @@ const SCOPED_ITEMS = """
     for (call, way) in ("rename_in_scope!" => "which calls rename_current!(), where an assignment changes a value", "rename_result!" => "where an assignment changes a value")
         @test find_condition_messages(call) == ["a `requires` keeps `reads_only` of `condition`, and this call can change item: is_renamed(Item) calls $call(Item), $way"]
     end
+end
+
+# The compiler does not know the method that `describe(shape)` selects. So `count_shape!` can also put the object of a scoped value into the counter.
+const COUNTED_SHAPES = """
+    abstract type Shape end
+    struct Box <: Shape
+        size::Int
+    end
+    struct Steps
+        last::Int
+    end
+    function Base.iterate(items::Steps, state::Int = 1)
+        if state > items.last
+            return nothing
+        end
+        return (state, state + 1)
+    end
+    mutable struct Counter
+        total::Int
+        items::Vector{Int}
+    end
+    function describe(shape::Box)
+        return shape.size
+    end
+    function count_shape!(shape::Shape, counter::Counter)
+        declares(writes, counter)
+        counter.total = counter.total + describe(shape)
+        return counter.total
+    end
+    function add_shape!(shape::Shape, counter::Counter)
+        declares(writes, Counter.total)
+        counter.total = counter.total + describe(shape)
+        return counter.total
+    end
+    function count_box!(box::Box, counter::Counter)
+        return count_shape!(box, counter)
+    end
+    """
+
+@testset "a method about which the compiler knows only its declaration can reach the scoped values with an object" begin
+    call = "count_box!(box, counter)"
+    # The body of a method whose counter is its own, and the body of one with the counter of its caller.
+    one_call = "    $call\n"
+    two_calls = one_call * one_call
+    loops = ["    for step in 1:count\n        $call\n    end\n", "    while counter.total < count\n        $call\n    end\n", "    for step in Steps(count)\n        $call\n    end\n"]
+    write_own(body) = "function f(box::Box, count::Int)\n    declares(reads_only)\n    counter = Counter(0, Int[])\n$(body)    return counter.total\nend\n"
+    write_given(body) = "function f(box::Box, counter::Counter, count::Int)\n    declares(writes, counter)\n$(body)    return counter.total\nend\n"
+    refused = "count_box!(Box, Counter) can change an object of a scoped value, and "
+    own_end, given_end = "the method declares `reads_only`", "the `writes` of the method does not have it"
+    without_object = ["", "const DEPTH = ScopedValue(0)\nconst LABEL = ScopedValue(\"a\")\n"]
+    with_object = "const CURRENT = ScopedValue{Union{Counter, Nothing}}(nothing)\n"
+    find_all(text) = last.(find_errors(ask_about(COUNTED_SHAPES * text)))
+    for start in without_object, body in [one_call; two_calls; loops], write_method in (write_own, write_given)
+        @test (start, find_all(start * write_method(body))) == (start, [])
+    end
+    # What a call itself puts into the counter is not there when it starts. The next call can change it, and so can the same call in the next pass of a loop.
+    for (write_method, ending) in (write_own => own_end, write_given => given_end)
+        @test find_all(with_object * write_method(one_call)) == []
+        @test find_all(with_object * write_method(two_calls)) == fill(refused * ending, 2)
+        for body in loops
+            @test (body, find_all(with_object * write_method(body))) == (body, [refused * ending])
+        end
+    end
+    # A `with` around the call gives it another object.
+    @test find_all(with_object * write_own(replace(two_calls, call => "with(() -> $call, CURRENT => nothing)"))) == []
+    # The exception of a `catch` can be each object that the method reaches.
+    read_given(body) = Compiler.read_summary(get_answer(ask_about(COUNTED_SHAPES * with_object * """
+        function f(box::Box)
+            try
+                $body
+                describe(box) > 1 && error("no")
+            catch exception
+                return exception
+            end
+            return nothing
+        end
+        """), Compiler.ASK_SUMMARY, "f(Box)")).given & Compiler.get_scoped_bits()
+    @test (read_given("count = 1"), read_given("current = CURRENT[]")) == (0, Compiler.get_scoped_bits())
+    # A declared field can be in each object that the method reaches.
+    read_changes(start) = Compiler.read_summary(get_answer(ask_about(COUNTED_SHAPES * start), Compiler.ASK_SUMMARY, "add_shape!(Shape, Counter)")).changed
+    @test all(start -> read_changes(start) & Compiler.get_scoped_bits() == 0, without_object)
+    @test read_changes(with_object) & Compiler.get_scoped_bits() == Compiler.get_scoped_bits()
 end

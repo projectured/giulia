@@ -46,8 +46,7 @@ const STEP_CONDITION = 26                    # the run checks the condition of a
 
 const STEP_LATE_CONDITION = 27               # the same for a step whose value the run checks at the end of the method, or at a `catch` when an exception left it
 
-const STEP_SCOPED_VALUE = 28                 # the target can be each object that a scoped value has, which its read gives. The field is the slot of its first value,
-                                             # or `ALL_SCOPED_VALUES` for a new task, which keeps all of them
+const STEP_SCOPED_VALUE = 28                 # the target can be each object that a scoped value has, which its read gives. The field is the slot of its first value
 const STEP_WITH = 29                         # a `with` gives the value of the source, or 0 for one without an object, to the scoped value whose slot is the field, for
                                              # the `STEP_CALL` that stands before the steps of the `with`
 
@@ -68,7 +67,6 @@ const ARGUMENT_LIMIT = 31
 const OBJECT_COUNT = 63
 const SCOPED_OBJECT = 31
 const SCOPED_PARTS = 62
-const ALL_SCOPED_VALUES = "*"
 
 # In a summary, the arguments and their parts are the objects 1 to 62. So the last one has another meaning there: as an object that something keeps,
 # it is the new values of the call, and as the keeper, it is C. The keeper after it is a task, or the line of the tasks that can run.
@@ -191,8 +189,8 @@ mutable struct Summary
     is_kept_known::Bool                      # the next two lists have all; when they do not, each changed object can hold each object that the call reaches
     keepers::Vector{Int}                     # the objects of the arguments that can hold another object after the call, `KEEPER_C` and `KEEPER_TASK`, in order
     kept_objects::Vector{Int}                # for each keeper, the objects of the arguments that it can hold, and `KEPT_NEW_VALUES`
-    scoped::Vector{String}                   # the scoped values whose objects the method can reach, by the slots of their first values, in order, or
-                                             # `ALL_SCOPED_VALUES`. Those that only a `with` of the method gives are not there
+    scoped::Vector{String}                   # the scoped values whose objects the method can reach, by the slots of their first values, in order. Those
+                                             # that only a `with` of the method gives are not there
     changes_run::Bool                        # the method can change the memory of the run
     thrown::Vector{String}                   # the types of the exceptions that can leave the body of the method and its `provides`, in order; `Any` when
                                              # nothing is known
@@ -210,6 +208,10 @@ end
 mutable struct FactSolution
     values::Vector{Int}
     contents::Vector{Int}
+    shared_contents::Vector{Int}             # those of `contents` that no single call put there, so they are there without each one of the calls
+    call_stores::Vector{Int}                 # for each call that stores and runs one time, what it put into each object, one call after the other
+    store_starts::Vector{Int}                # for each step, the place before its first number in `call_stores`, or -1
+    start_contents::Vector{Int}              # what `get_start_contents` gives, which the next call of it changes
     changed::Int
     array_changed::Int
     fields::Vector{String}
@@ -355,7 +357,7 @@ const ANY_EXCEPTION = "Any"
 
 # The summary of a method about which nothing is known.
 function make_unknown_summary()
-    return Summary(false, 0, 0, String[], 0, 0, FACT_UNKNOWN, false, Int[], Int[], [ALL_SCOPED_VALUES], false, [ANY_EXCEPTION], String[], String[], fill_facts(FACT_UNKNOWN), fill_facts(0), fill_facts(0), 0)
+    return Summary(false, 0, 0, String[], 0, 0, FACT_UNKNOWN, false, Int[], Int[], String[], false, [ANY_EXCEPTION], String[], String[], fill_facts(FACT_UNKNOWN), fill_facts(0), fill_facts(0), 0)
 end
 
 # The summary at the start of the solution of a cycle of calls: the method changes nothing, it has no effect outside of the program, it gives
@@ -1889,7 +1891,25 @@ function add_made_bytes!(facts::LocalFacts, kind::Int, name::String, node::Int, 
     end
 end
 
-# A value that can be each object of the scoped value whose first value is in a slot, or of all of them.
+# The scoped values of the program that can have an object, by the slots of their first values, in order. A new task reaches each of them, and so can a method
+# about which nothing is known. `with_texts` says whether a text counts as an object, which no write can change.
+function list_scoped_values(program::Program, with_texts::Bool)
+    slots = Int[]
+    for name in read_lines(program, ask(program, ASK_SCOPED_VALUES, NAME_MODULE))
+        push!(slots, get_first_slot(program.names, name))
+    end
+    types = ask_each(program, ASK_RESULT_TYPE, slots)
+    found = String[]
+    for index in 1:length(slots)
+        # A scoped value with an error has no type, and no method that uses it runs.
+        if types[index] != "" && can_hold_value(program, get_number!(program.names, types[index]), with_texts)
+            add_sorted_text!(found, get_text(program.names, slots[index]))
+        end
+    end
+    return found
+end
+
+# A value that can be each object of the scoped value whose first value is in a slot.
 function add_scoped_value!(facts::LocalFacts, scoped::String, node::Node)
     value = make_value!(facts)
     add_step!(facts, STEP_SCOPED_VALUE, value, 0, node)
@@ -2740,7 +2760,7 @@ function make_summary(program::Program, facts::LocalFacts, solution::FactSolutio
     if solution.is_known
         arguments = solution.arguments
         # What the new values in the result hold.
-        held = compute_reach(solution, compute_contents(solution, (solution.result | arguments) - arguments)) & arguments
+        held = compute_reach(solution.contents, compute_contents(solution.contents, (solution.result | arguments) - arguments)) & arguments
         summary = Summary(true, solution.changed & arguments, solution.array_changed & arguments, list_changed_fields(solution, is_closure), solution.result & arguments,
                           held, solution.new_result, solution.is_kept_known, Int[], Int[], solution.scoped, solution.changes_run, String[], String[], String[], fill_facts(FACT_YES), fill_facts(0), fill_facts(0), 0)
         add_keepers!(summary, solution)
@@ -2753,7 +2773,7 @@ function make_summary(program::Program, facts::LocalFacts, solution::FactSolutio
     end
     summary.promises = copy(solution.promises)
     summary.kept = facts.kept
-    add_declared_writes_to_summary!(summary, facts, solution.arguments)
+    add_declared_writes_to_summary!(program, summary, facts, solution.arguments)
     set_stepped_value!(summary, facts, solution, FACT_NO_OUTSIDE_EFFECT)
     set_stepped_value!(summary, facts, solution, FACT_SAME_RESULT)
     set_stepped_value!(summary, facts, solution, FACT_EXACT_TYPES)
@@ -2794,7 +2814,7 @@ function add_keepers!(summary::Summary, solution::FactSolution)
             objects = solution.kept_objects[keeper] & solution.arguments
             made = solution.kept_objects[keeper] - objects
             if made != 0
-                objects = objects | (compute_reach(solution, made) & solution.arguments) | get_object_bit(KEPT_NEW_VALUES)
+                objects = objects | (compute_reach(solution.contents, made) & solution.arguments) | get_object_bit(KEPT_NEW_VALUES)
             end
             push!(summary.keepers, keeper)
             push!(summary.kept_objects, objects)
@@ -2907,7 +2927,7 @@ end
 # arguments that a `writes` names, and its fields, which can be in each object of an argument. When the objects are not known, the result can
 # be or hold each object of an argument, which is never wrong. So the objects of the summary are known, and the cause stays that of the
 # computed value. A method that declares does not change the memory of the run.
-function add_declared_writes_to_summary!(summary::Summary, facts::LocalFacts, arguments::Int)
+function add_declared_writes_to_summary!(program::Program, summary::Summary, facts::LocalFacts, arguments::Int)
     declared = facts.declared[FACT_READS_ONLY]
     if !facts.is_known || declared == 0
         return
@@ -2923,9 +2943,9 @@ function add_declared_writes_to_summary!(summary::Summary, facts::LocalFacts, ar
     elseif !summary.is_known
         summary.is_known = true
         summary.is_kept_known = false
-        summary.given = arguments
-        summary.held = arguments
-        summary.scoped = [ALL_SCOPED_VALUES]
+        summary.scoped = list_scoped_values(program, false)
+        summary.given = get_reached_arguments(summary.scoped, arguments)
+        summary.held = summary.given
     end
     summary.values[FACT_READS_ONLY] = FACT_DECLARED_YES
     summary.changed = objects
@@ -2934,9 +2954,17 @@ function add_declared_writes_to_summary!(summary::Summary, facts::LocalFacts, ar
     if declared == FACT_NO
         summary.values[FACT_READS_ONLY] = FACT_DECLARED_NO
         if length(fields) > 0
-            summary.changed = arguments & (facts.changing | get_scoped_bits())
+            summary.changed = get_reached_arguments(summary.scoped, arguments) & (facts.changing | get_scoped_bits())
         end
     end
+end
+
+# The objects of the arguments of a method, with those of the scoped values only when the method can reach one of them, which `scoped` has.
+function get_reached_arguments(scoped::Vector{String}, arguments::Int)
+    if length(scoped) == 0
+        return arguments - (arguments & get_scoped_bits())
+    end
+    return arguments
 end
 
 # Whether the changes of a summary are among some objects of arguments, which can change in each way, and some fields, which can change in
@@ -3134,7 +3162,7 @@ end
 # The start of a solution: each argument is its own object. An argument that can hold another object holds the object of its parts, and the parts
 # hold their own object. The scoped values are an argument that can hold and change each object.
 function make_fact_solution(facts::LocalFacts)
-    solution = FactSolution(Int[], Int[], 0, 0, String[], 0, 0, Int[], facts.is_known, String[], Int[], false, facts.is_known, facts.is_known, String[], String[], String[],
+    solution = FactSolution(Int[], Int[], Int[], Int[], Int[], Int[], 0, 0, String[], 0, 0, Int[], facts.is_known, String[], Int[], false, facts.is_known, facts.is_known, String[], String[], String[],
                             compute_argument_bits(facts.argument_count) | get_scoped_bits(), facts.holders | get_scoped_bits(),
                             compute_argument_bits(facts.argument_count) - facts.changing, Int[], Int[], Int[], get_argument_object(facts.argument_count) + 1, 0, 0, fill_facts(0), fill_facts(0), 0, 0, fill_facts(0))
     for value in 1:facts.value_count
@@ -3158,7 +3186,10 @@ function make_fact_solution(facts::LocalFacts)
     end
     solution.contents[SCOPED_OBJECT] = get_object_bit(SCOPED_PARTS)
     solution.contents[SCOPED_PARTS] = get_object_bit(SCOPED_PARTS)
+    solution.shared_contents = copy(solution.contents)
+    solution.start_contents = copy(solution.contents)
     for step in 1:length(facts.kinds)
+        push!(solution.store_starts, 0 - 1)
         push!(solution.called_scoped, 0)
         push!(solution.made, 0)
         push!(solution.parts, 0)
@@ -3312,7 +3343,7 @@ end
 
 # Whether some objects reach an object of an argument of the method. The objects of the scoped values are none: the method with their `with` says who keeps them.
 function has_own_argument(solution::FactSolution, objects::Int)
-    return (compute_reach(solution, objects) & (solution.arguments - get_scoped_bits())) != 0
+    return (compute_reach(solution.contents, objects) & (solution.arguments - get_scoped_bits())) != 0
 end
 
 # Whether some objects reach an object of an argument that is not an object of the same argument as a keeper. An object that can hold no other one is no
@@ -3322,7 +3353,7 @@ function has_other_argument(solution::FactSolution, objects::Int, stored::Int)
     if keepers == 0
         return false
     end
-    reached = compute_reach(solution, stored) & (solution.arguments - get_scoped_bits())
+    reached = compute_reach(solution.contents, stored) & (solution.arguments - get_scoped_bits())
     if (keepers & get_scoped_bits()) != 0 && reached != 0
         return true
     end
@@ -3391,11 +3422,11 @@ function check_result!(solution::FactSolution, facts::LocalFacts, summaries::Vec
         end
     end
     made = made - (made & (unknown | solution.constants))
-    if (compute_reach(solution, solution.kept_objects[KEEPER_C] | solution.kept_objects[KEEPER_TASK]) & made) != 0
+    if (compute_reach(solution.contents, solution.kept_objects[KEEPER_C] | solution.kept_objects[KEEPER_TASK]) & made) != 0
         keep_new_result!(solution, FACT_NO, find_holding_step(solution, facts, summaries, 0, made, step))
     end
-    outside = compute_reach(solution, solution.arguments)
-    alive = compute_reach(solution, outside | result)
+    outside = compute_reach(solution.contents, solution.arguments)
+    alive = compute_reach(solution.contents, outside | result)
     for holder in 1:OBJECT_COUNT
         bit = get_object_bit(holder)
         held = solution.contents[holder] & made
@@ -3415,7 +3446,7 @@ end
 # earlier one of the same place, as in a list of nodes. The compiler can not say which one.
 function is_in_circle(solution::FactSolution, holder::Int, held::Int)
     for object in 1:OBJECT_COUNT
-        if has_object(held, object) && (compute_reach(solution, get_object_bit(object)) & holder) == 0
+        if has_object(held, object) && (compute_reach(solution.contents, get_object_bit(object)) & holder) == 0
             return false
         end
     end
@@ -3442,7 +3473,7 @@ function compute_placed_objects(solution::FactSolution, objects::Int)
     previous = 0 - 1
     while found != previous
         previous = found
-        found = found | compute_contents(solution, found & solution.placed)
+        found = found | compute_contents(solution.contents, found & solution.placed)
     end
     return found
 end
@@ -3481,7 +3512,7 @@ function is_holding_step(solution::FactSolution, facts::LocalFacts, summaries::V
         holders = solution.holders           # a write into one argument can be one into another argument, as in `store_objects!`
     end
     if kind == STEP_KEEP
-        return holder == 0 && (compute_reach(solution, solution.values[facts.sources[step]]) & objects) != 0
+        return holder == 0 && (compute_reach(solution.contents, solution.values[facts.sources[step]]) & objects) != 0
     elseif (kind == STEP_STORE || kind == STEP_HOLD) && facts.sources[step] != 0
         return (solution.values[facts.targets[step]] & holders) != 0 && (solution.values[facts.sources[step]] & objects) != 0
     elseif kind != STEP_CALL
@@ -3491,7 +3522,7 @@ function is_holding_step(solution::FactSolution, facts::LocalFacts, summaries::V
     for index in 1:length(summary.keepers)
         stored = compute_stored_objects(solution, facts, step, summary, index)
         if is_outside_keeper(summary.keepers[index])
-            if holder == 0 && (compute_reach(solution, stored) & objects) != 0
+            if holder == 0 && (compute_reach(solution.contents, stored) & objects) != 0
                 return true
             end
         elseif (compute_called_objects(solution, facts, step, get_object_bit(summary.keepers[index])) & holders) != 0 && (stored & objects) != 0
@@ -3696,7 +3727,7 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     elseif kind == STEP_COPY
         return add_value_bits!(solution, target, solution.values[source])
     elseif kind == STEP_LOAD
-        return add_value_bits!(solution, target, compute_contents(solution, solution.values[source]))
+        return add_value_bits!(solution, target, compute_contents(solution.contents, solution.values[source]))
     elseif kind == STEP_STORE
         objects = get_changing(solution, solution.values[target])
         is_changed = false
@@ -3726,7 +3757,7 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         # The steps do not follow a thrown value. A method can throw only what it reaches, so the exception is each object of the method or a new
         # one, which can hold each of them.
         exception = make_step_object!(solution, facts, step)
-        reached = solution.arguments
+        reached = get_reached_arguments(solution.scoped, solution.arguments)
         for other in 1:length(solution.made)
             reached = reached | solution.made[other] | solution.parts[other] | solution.others[other]
         end
@@ -3900,7 +3931,7 @@ function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         end
         if written != 0
             held = held | compute_called_objects(solution, facts, step, 0 - 1)
-            is_changed = store_objects!(solution, written, held) || is_changed
+            is_changed = store_called_objects!(solution, facts, step, written, held) || is_changed
         end
     end
     for index in 1:length(summary.keepers)
@@ -3912,7 +3943,7 @@ function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summa
             is_changed = add_kept!(solution, summary.keepers[index], stored) || is_changed
         else
             keepers = compute_called_objects(solution, facts, step, get_object_bit(summary.keepers[index]))
-            is_changed = store_objects!(solution, keepers, stored) || is_changed
+            is_changed = store_called_objects!(solution, facts, step, keepers, stored) || is_changed
         end
     end
     made = solution.made[step]
@@ -3959,6 +3990,11 @@ end
 # The objects of a caller that the objects of a summary name: an argument is the objects of the value of the argument in the call, and the parts of
 # an argument are each object that these objects reach. The scoped values are those of the caller, and the values that a `with` gives for this call.
 function compute_called_objects(solution::FactSolution, facts::LocalFacts, step::Int, bits::Int)
+    return compute_called_objects(solution, facts, step, bits, solution.contents)
+end
+
+# The same, where each object holds what `contents` says.
+function compute_called_objects(solution::FactSolution, facts::LocalFacts, step::Int, bits::Int, contents::Vector{Int})
     objects = 0
     start = facts.call_starts[step]
     for place in start:get_call_end(facts, step)
@@ -3968,7 +4004,7 @@ function compute_called_objects(solution::FactSolution, facts::LocalFacts, step:
             objects = objects | solution.values[value]
         end
         if value != 0 && has_object(bits, object + ARGUMENT_LIMIT)
-            objects = objects | compute_reach(solution, compute_contents(solution, solution.values[value]))
+            objects = objects | compute_reach(contents, compute_contents(contents, solution.values[value]))
         end
     end
     if (bits & get_scoped_bits()) != 0
@@ -3977,7 +4013,7 @@ function compute_called_objects(solution::FactSolution, facts::LocalFacts, step:
             objects = objects | scoped
         end
         if has_object(bits, SCOPED_PARTS)
-            objects = objects | compute_reach(solution, compute_contents(solution, scoped))
+            objects = objects | compute_reach(contents, compute_contents(contents, scoped))
         end
     end
     return objects
@@ -4022,9 +4058,27 @@ function is_given_by_with(facts::LocalFacts, step::Int, scoped::String)
     return false
 end
 
-# The objects of a caller that a call changes, where `bits` has the objects of the summary.
+# The objects of a caller that a call changes, where `bits` has the objects of the summary. A summary names what its arguments reach at the start of the call,
+# so what the call itself puts into an object does not count.
 function compute_changed_objects(solution::FactSolution, facts::LocalFacts, step::Int, bits::Int)
-    return get_changing(solution, compute_called_objects(solution, facts, step, bits))
+    contents = solution.contents
+    if bits >= get_object_bit(1 + ARGUMENT_LIMIT)        # it has the parts of an argument
+        contents = get_start_contents(solution, step)
+    end
+    return get_changing(solution, compute_called_objects(solution, facts, step, bits, contents))
+end
+
+# What each object can hold at the start of a call: all that another step puts there.
+function get_start_contents(solution::FactSolution, step::Int)::Vector{Int}
+    start = solution.store_starts[step]
+    if start < 0
+        return solution.contents
+    end
+    for object in 1:OBJECT_COUNT
+        held = solution.contents[object]
+        solution.start_contents[object] = solution.shared_contents[object] | (held - (held & solution.call_stores[start + object]))
+    end
+    return solution.start_contents
 end
 
 # Those of some objects that a write can change. An argument of an open type can hold a text and an array, and a text stays the same.
@@ -4092,24 +4146,24 @@ function is_each_field_in(fields::Vector{String}, others::Vector{String})
     return true
 end
 
-# The objects that some objects hold.
-function compute_contents(solution::FactSolution, objects::Int)
+# The objects that some objects hold, where `contents` has what each object holds.
+function compute_contents(contents::Vector{Int}, objects::Int)
     found = 0
     for object in 1:OBJECT_COUNT
         if has_object(objects, object)
-            found = found | solution.contents[object]
+            found = found | contents[object]
         end
     end
     return found
 end
 
 # Some objects and each object that they hold, also through others.
-function compute_reach(solution::FactSolution, objects::Int)
+function compute_reach(contents::Vector{Int}, objects::Int)
     reach = objects
     previous = 0 - 1
     while reach != previous
         previous = reach
-        reach = reach | compute_contents(solution, reach)
+        reach = reach | compute_contents(contents, reach)
     end
     return reach
 end
@@ -4117,12 +4171,52 @@ end
 # A write puts some objects into other ones. Two objects from outside of the method can be one object, so a read of each of them can then give what
 # the write put into one of them. An argument that can hold no other object gets none. An object of an argument then keeps what the write put into it.
 function store_objects!(solution::FactSolution, objects::Int, bits::Int)
-    outside = objects & solution.holders
-    others = (objects | solution.arguments) - solution.arguments
-    if outside == 0
-        return add_contents!(solution, others, bits)
+    is_changed = add_contents!(solution, compute_store_places(solution, objects), bits)
+    return keep_stored!(solution, objects, bits) || is_changed
+end
+
+# The same for a call. When the step runs one time, what it puts into an object is not there at its start, so the solution also has it for
+# `get_start_contents`.
+function store_called_objects!(solution::FactSolution, facts::LocalFacts, step::Int, objects::Int, bits::Int)
+    if (facts.sources[step] & STEP_REPEATS) != 0
+        return store_objects!(solution, objects, bits)
     end
-    is_changed = add_contents!(solution, others | solution.holders, bits)
+    start = solution.store_starts[step]
+    if start < 0
+        start = length(solution.call_stores)
+        solution.store_starts[step] = start
+        for object in 1:OBJECT_COUNT
+            push!(solution.call_stores, 0)
+        end
+    end
+    places = compute_store_places(solution, objects)
+    is_changed = keep_stored!(solution, objects, bits)
+    for object in 1:OBJECT_COUNT
+        if has_object(places, object)
+            own = solution.call_stores[start + object]
+            old = solution.contents[object]
+            shared = solution.shared_contents[object]
+            # What another step put there too is there without this call.
+            solution.shared_contents[object] = shared | (old - (old & own)) & bits
+            solution.call_stores[start + object] = own | bits
+            solution.contents[object] = old | bits
+            is_changed = is_changed || (old | bits) != old || solution.shared_contents[object] != shared
+        end
+    end
+    return is_changed
+end
+
+function compute_store_places(solution::FactSolution, objects::Int)
+    others = (objects | solution.arguments) - solution.arguments
+    if (objects & solution.holders) != 0
+        others = others | solution.holders
+    end
+    return others
+end
+
+function keep_stored!(solution::FactSolution, objects::Int, bits::Int)
+    is_changed = false
+    outside = objects & solution.holders
     for object in 1:OBJECT_COUNT
         if has_object(outside, object)
             is_changed = add_kept!(solution, object, bits) || is_changed
@@ -4142,7 +4236,8 @@ end
 function add_contents!(solution::FactSolution, objects::Int, bits::Int)
     is_changed = false
     for object in 1:OBJECT_COUNT
-        if has_object(objects, object) && (solution.contents[object] | bits) != solution.contents[object]
+        if has_object(objects, object) && (solution.shared_contents[object] | bits) != solution.shared_contents[object]
+            solution.shared_contents[object] = solution.shared_contents[object] | bits
             solution.contents[object] = solution.contents[object] | bits
             is_changed = true
         end

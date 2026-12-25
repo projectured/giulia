@@ -3636,20 +3636,23 @@ function make_count_twice_text(writes::String)::String
     return combine_texts(["function count_twice!(shapes::Vector{Shape}, counter::Counter)\n declares(writes, ", writes, ")\n count_shape!(shapes[1], counter)\nend\n"])
 end
 
-# The compiler does not know what the changed objects of a method that declares hold after the call. So the changes that it finds for the caller
+# The compiler does not know what the changed objects of a method that declares hold after the call. So the changes that it finds for the next call
 # are more than those of the declaration of the caller, which counts, and the caller gets no warning.
 function test_checker_gives_no_warning_for_changes_after_a_declared_call()
+    all = "count_all!(shapes, counter, values)"
     twice = "count_twice!(shapes, counter)"
     return find_first_wrong_message_case([
-        make_changes_silent_case(["writes, Counter.total, shapes"], ["count_all!(shapes, counter, values)"], make_count_all_text("Counter.total, shapes")),
+        make_changes_silent_case(["writes, Counter.total, shapes"], [all, all], make_count_all_text("Counter.total, shapes")),
         make_changes_silent_case(["writes, shapes"], [twice, twice], make_count_twice_text("shapes"))]) == ""
 end
 
-# An array of numbers and a struct of numbers hold no other object, so the compiler finds no more than their change.
-function test_checker_warns_about_declared_changes_after_a_call_that_changes_only_numbers()
+# One call changes only what it declares, because what it puts into an object is not there at its start. An array of numbers and a struct of numbers hold
+# no other object, so the compiler finds no more than their change also for a second call.
+function test_checker_warns_about_declared_changes_after_a_call_that_changes_no_more()
     needed = "the compiler finds what the method changes, so this `declares` is not needed"
     twice = "count_twice!(shapes, counter)"
     return find_first_wrong_message_case([
+        make_changes_warning_case(["writes, Counter.total, shapes"], ["count_all!(shapes, counter, values)"], make_count_all_text("Counter.total, shapes"), needed),
         make_changes_warning_case(["writes, Counter.total, values"], ["count_all!(shapes, counter, values)"], make_count_all_text("Counter.total, values"), needed),
         make_changes_warning_case(["writes, counter"], [twice, twice, "counter.total = 2"], make_count_twice_text("counter"), needed)]) == ""
 end
