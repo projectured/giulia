@@ -307,6 +307,10 @@ The type of a closure is the slot of its method and its number in the text there
 
 - **The check of the method checks each closure in place,** with the types that the variables have there. `ASK_CLOSURE` gives the slot of the code of one closure
   and its variables, so the code of a closure reads only its own part of the tree and this answer.
+- **A pass of the check ends when no closure changed.** The checks of a method and of a closure run again until the variables and the closures that they knew at
+  the start stay the same. Each checked closure keeps one text with its slot, its result type and its layout, which its check writes at its end, and two passes
+  compare these texts. So a pass makes no text of a closure that it did not check. A number that grows with each change is not enough: a closure that changes
+  and changes back in one pass would then cost one more pass.
 - **A variable that can get another value after the closure was made** lies in a box, a value of the type `Shared {Int}` that can change. The function
   and its closures hold the box. The compiler finds these variables in the text alone, so the check of a body starts with them, and a function without
   such a variable has no box. The function makes the box of a variable at the start of the block that the variable belongs to: the function, a pass of
