@@ -67,6 +67,7 @@
 #   reports    3 faults in the compiler: the report names the changed function, or one that calls it
 #   harmless   a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
+#   executable-tasks 8 programs with tasks and 30 lists of calls for files as executables: each file writes what stock Julia gives
 #   builds     15 edits: a build with the kept code gives the answer and the bytes of a build after all code went away, and after an edit that breaks the
 #              start function the program from before the edit gives its file again; and most edits lead to a file
 #   conditions 7 edits of a program with conditions, declarations and sets in the server in the language: at each safety level, each test gives the
@@ -126,6 +127,7 @@ const COMPARISONS = Dict(
     "reports" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_random_reports(random, 3)),
     "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_harmless_change(random)),
     "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),
+    "executable-tasks" => (; helper = "ExecutableTaskComparison", short = 8, night = 300, compare = random -> compare_executable_parts(random, 8, 15)),
     "builds" => (; helper = "ExecutableComparison", short = 20, night = 1000, least = "built" => 10, compare = random -> compare_kept_builds(random, 15)),
     "conditions" => (; helper = "ConditionComparison", short = 8, night = 440, compare = random -> compare_conditions(random, 7)),
     "again" => (; helper = "AgainComparison", short = 8, night = 250, compare = random -> compare_again(random, 50)))
