@@ -231,7 +231,8 @@ const QUERY_CHANGED_FIELDS = 124
 const QUERY_NAME_TEXTS = 125
 const QUERY_INSTANCE_ROWS = 126
 const QUERY_KEEP_NO_INSTANCE = 127
-const QUERY_COUNT = 127
+const QUERY_EMPTY_WRITE = 128
+const QUERY_COUNT = 128
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer
@@ -270,7 +271,7 @@ function prepare_query!(store::Store, place::Int, query::String)
 end
 
 # The same for a query that names only tables that belong to no program: `texts`, `slots`, `code`, `code_file`, `runs`, `results` and `libraries`. After
-# `start_shared_writing!` it reads and writes the newer state of the second connection. Another query of these tables would not see what the request wrote.
+# `start_shared_writing!` it can read and write the newer state of the second connection. Another query of these tables would then not see what the request wrote.
 function prepare_shared_query!(store::Store, place::Int, query::String)
     if !store.is_second_used
         return prepare_query!(store, place, query)
@@ -412,8 +413,12 @@ function end_synced_writing!(store::Store)
 end
 
 # The same as `start_writing!` for a request that writes only into the tables that belong to no program, such as the machine code and the results of the tests.
-# The second connection writes, so the request keeps its state for everything that belongs to a program.
+# The request keeps its state for everything that belongs to a program. When its state is still the newest one, the first connection writes. Else the second one
+# writes, from then on until the end of the request.
 function start_shared_writing!(store::Store)
+    if store.second_database == 0 && try_statement!(prepare_shared_query!(store, QUERY_EMPTY_WRITE, "UPDATE code_file SET number = number WHERE 0"))
+        return
+    end
     if store.second_database == 0
         store.second_database = open_store()
         store.second_statements = make_zeros(QUERY_COUNT)
@@ -423,10 +428,21 @@ function start_shared_writing!(store::Store)
     store.is_second_used = true
 end
 
-# End the transaction of `start_shared_writing!`. The request reads these tables from now on in the state of its next read of them, which has what it wrote.
+# End the transaction of `start_shared_writing!`. After a write of the first connection, the state of the request is the one before and its own rows: SQLite keeps
+# the state over the `COMMIT` while a statement has a row, so no other write can come between. After a write of the second connection, the request reads these
+# tables in the state of its next read of them, which has what it wrote.
 function end_shared_writing!(store::Store)
     write_new_libraries!(store)
-    run_commands!(store.second_database, "COMMIT; BEGIN")
+    if store.is_second_used
+        run_commands!(store.second_database, "COMMIT; BEGIN")
+        return
+    end
+    statement = prepare_shared_query!(store, QUERY_CODE_FILE, "SELECT number FROM code_file")
+    if !next_row!(statement)
+        error("the store has no number of its code file")
+    end
+    run_commands!(store.database, "COMMIT; BEGIN")
+    end_rows!(statement)
 end
 
 # End the state of the second connection. The first one gets a state that is not older.

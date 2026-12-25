@@ -116,9 +116,10 @@ this program, and reads from the store only what the holder does not have.
 - **A request reads its programs in one state of the store.** A `collect` can end at each moment of a request. It changes the lines of the programs that stay, and it deletes records. The memory
   of a program can not read a state after it: a thing that the memory did not read before would look as if the program did not have it. So a request holds one transaction open for its reads, from
   its first read on ([decision 230](../../design/architecture-decisions.md#230-a-request-keeps-its-state-of-the-store-and-writes-code-and-results-beside-it)).
-- **A request writes machine code and results beside its state.** The tables `texts`, `slots`, `code`, `code_file`, `runs`, `results` and `libraries` belong to no program. A second connection of the
-  process writes them, and from then on it reads them too (`start_shared_writing!` and `prepare_shared_query!` in [Store.gl](../../../server/Store.gl)). So the request sees the code that it made, and
-  the places of the blocks come from the newest code file.
+- **A request writes machine code and results beside its state.** The tables `texts`, `slots`, `code`, `code_file`, `runs`, `results` and `libraries` belong to no program. The connection
+  of the request writes them and keeps its state, while no other connection wrote after this state began. Else a second connection of the process writes them, and from then on it reads them too
+  (`start_shared_writing!`, `end_shared_writing!` and `prepare_shared_query!` in [Store.gl](../../../server/Store.gl)). So the request sees the code that it made, and the places of the blocks come from
+  the newest code file.
 - **Three things give a request a newer state:** a write of a program or of a check, `take_newest_state!`, and a copy of the process, which opens a connection of its own. Then the request asks
   whether the memory of its program can read this state (`is_program_current` in [OpenProgram.gl](../../../server/OpenProgram.gl)). A write asks in its transaction, and begins again. The process of the tests, the
   print for a commit in git and `explain` open the program again.
