@@ -112,11 +112,7 @@ end
 
 # Whether the function with an answer about its body calls the function in a slot.
 function is_calling(program::Program, answer::Int, slot::Int)
-    text = get_answer_text!(program, answer)
-    if text == ""
-        return false
-    end
-    return has_number(read_reached_slots(program, text), slot)
+    return has_number(read_reached_slots(program, get_answer_text!(program, answer)), slot)
 end
 
 # The definitions whose text has a call of a method. A call goes to one of `slots`: the slot of the method, a slot that the compiler makes from the method, such as
@@ -159,11 +155,7 @@ end
 
 # Add the slots that the compiler makes from a method and that the function with an answer about its body calls.
 function add_called_code!(slots::Vector{Int}, program::Program, answer::Int, method::Int)
-    text = get_answer_text!(program, answer)
-    if text == ""
-        return
-    end
-    for slot in read_reached_slots(program, text)
+    for slot in read_reached_slots(program, get_answer_text!(program, answer))
         if has_made_tree(program.names, slot) && !has_number(slots, slot) && !is_closure_slot(program.names, slot) && find_made_method(program, slot) == method
             push!(slots, slot)
         end

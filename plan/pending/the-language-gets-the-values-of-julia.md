@@ -1069,6 +1069,18 @@ JSON editor need these forms: `make_output_path_cells` and `_with_path_cells`. T
     function in a server. Now a bit of the block says it, and `map(items...)` has the same rule in its code. A kept result of a test goes away when the function gets another name.
   - The merge showed two more points: `for item in zip(lists...)` had no error, and the test of the stops did not have each form with a list. `FaultsTest` has another seed, because the old one found no fault in the reader of now.
   - The `MethodError` of a call with a list now has the values in `args`, and a small merge with `--with-used` brings only the methods that a call with a list can select.
+- [x] **Two faults that the converter of the JSON editor found on 2026-12-25,** repaired before the seed.
+  - **Fault 141:** `set` ended with "a fault in the server: the index 1 is outside". An exact code with more than 5 types inside each other has no tree, so the answer about it is empty. A call of it has a message, and the
+    function then does not name the code. Behind a call of a function with an error there is no message, and the function names the code all the same. Each walk from a function to those that it calls then read the empty text.
+    Three walks did so: the callers of a method of a struct, the definitions that `merge --only` needs, and `collect`. Now `read_function_answer` and `read_reached_slots` give an answer without calls for an empty text, so no
+    walk needs a check of its own. The fault is older than the calls with a list. `OperationServerTest` has the three ways, and each one shows the fault without the repair.
+  - **Fault 143:** no call reached a constructor with types in braces that takes each number of values, such as `function Box{Int,String}(items...)`. The name of a function was the text before the first `(`, so the made method
+    `rest Box{Int,String}(Vararg{Any,1})` had a name with `rest` in it, and its type in braces fitted no call. The same held for a method of default values. Now a made method has the name of its method. `ListArgumentTest`
+    compares 59 calls with stock Julia.
+  - **Two limits stay, each one with its message.** The language does not know that Julia prefers `Frame{Int,String}(items...)` to the constructor that the struct `Frame{A,B}` makes for two values. A constructor with a type parameter
+    takes no list whose count only the run knows, as each other method with one.
+- [x] **The comparisons `compiler`, `language`, `library`, `printer` and `reader` stopped at their start on GitHub,** because each one loads a part of the helpers, and the new forms of a call with a list were not in this part.
+- [x] **`SelfCompileTest` went over its limit of 4,500 MB.** Its first test kept the program of the whole language, about 300 MB, during the second one. Now it frees this program.
 - [ ] **6.4, step 2:** the near test files, the seed and the measures.
   A server saved the library with the two methods `haskey`, so `giulia load` takes the commit. The merge with the branch `own-lists-ranges` got a new save, because both branches gave new numbers. This branch also brought the function `map`
   of the library for a tuple without names, so the tests of `map` use it in place of a definition of their own.

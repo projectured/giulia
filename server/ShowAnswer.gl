@@ -302,12 +302,8 @@ end
 # Whether a function calls `select f(T)` for a call that can call the method in a slot, or has a function as a value that reaches the method. `value_slots` has the slots of
 # these values.
 function is_selecting!(selected::SelectedSlots, program::Program, answer::Int, slot::Int, value_slots::Vector{Int})
-    text = get_answer_text!(program, answer)
-    if text == ""
-        return false
-    end
     names = program.names
-    for called in read_reached_slots(program, text)
+    for called in read_reached_slots(program, get_answer_text!(program, answer))
         if has_number(value_slots, called) || has_slot_start(names, called, SELECT_SLOT_START) && can_select!(selected, program, get_inner_slot(names, called), slot)
             return true
         end
