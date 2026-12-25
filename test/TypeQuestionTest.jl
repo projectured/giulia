@@ -432,10 +432,13 @@ const OPEN_BODIES = [
     "return isstructtype(type)" => "isstructtype",
     "return ismutabletype(type)" => "ismutabletype",
     "return isbitstype(type)" => "isbitstype",
-    "return subtypes(type)" => "subtypes"]
+    "return subtypes(type)" => "subtypes",
+    "return value isa Tuple{Vararg{Int}}" => "isa",
+    "return value isa Union{Nothing,Tuple{Int,Vararg}}" => "isa"]
 const EXACT_BODIES = [
     "return nameof(Label)", "return nameof(width)", "return nameof(typeof(label))", "return supertype(Label)", "return Label <: Item", "return type <: Any", "return isabstracttype(Item)",
-    "return isconcretetype(typeof(label))", "return isstructtype(Label)", "return ismutabletype(Sheet)", "return isbitstype(Label)", "return subtypes(Item)", "return list_argument_types(width, 1)"]
+    "return isconcretetype(typeof(label))", "return isstructtype(Label)", "return ismutabletype(Sheet)", "return isbitstype(Label)", "return subtypes(Item)", "return list_argument_types(width, 1)",
+    "return value isa Tuple", "return value isa Tuple{Int,Label}", "return label isa Tuple{Vararg{Int}}"]
 
 "The use that breaks the fact in the function with a body, or an empty text, and whether the machine code agrees with it."
 function find_open_use(body::String)
