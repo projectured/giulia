@@ -38,6 +38,25 @@ function find_field_struct(program::Program, type::Int)
     return found
 end
 
+# The struct with the field with this number, when it is the only struct with fields that a value of an open type can be, or 0. Its open type parameters have unknown types: `Box{#1 {Any}}`
+# for `Union{Nothing,Box}`.
+function find_numbered_struct(program::Program, field::Int, type::Int)
+    found = 0
+    for member in get_member_types(program.names, type)
+        if !has_no_fields(program.names, member)
+            filled = fill_open_parts(program, member)
+            if found != 0 || filled == member || !has_layout(program, filled)
+                return 0
+            end
+            found = filled
+        end
+    end
+    if found == 0 || !has_number(ask_layout(program, found).field_names, field)
+        return 0
+    end
+    return found
+end
+
 # Whether the use of a field throws a `FieldError` for each value of an exact type. An array has fields in Julia that the language does not have, so it is none.
 function lacks_field(program::Program, type::Int, field::Int)
     names = program.names
@@ -70,7 +89,7 @@ function ask_field(program::Program, field::Int, type::Int)
     return FoundField(found_type, field_name, read_number_field!(reader))
 end
 
-# The structs whose condition reads the field of a use whose object has an open type. The use has a name and not the number of a field.
+# The structs whose condition reads the field of a use whose object has an open type.
 function ask_field_conditions(program::Program, field::Int, type::Int)
     found = Int[]
     if type == NAME_NAMED_TUPLE
@@ -86,7 +105,7 @@ function ask_field_conditions(program::Program, field::Int, type::Int)
     return found
 end
 
-# Whether a use whose object has an open type can find a field without a value. The use has a name and not the number of a field.
+# Whether a use whose object has an open type can find a field without a value.
 function can_open_field_be_empty(program::Program, field::Int, type::Int)
     if type == NAME_NAMED_TUPLE
         return false
@@ -102,16 +121,22 @@ function can_open_field_be_empty(program::Program, field::Int, type::Int)
 end
 
 # The answer of `ASK_FIELD`: the parts of a `FoundField`. For an open type, the structs whose condition reads the field follow, so a new condition reaches only
-# the uses of its fields, and then whether one of its fields can be without a value. For a use with the number of a field, the name of now of this field follows,
-# which the `FieldError` of the use holds. For an exact type, the answer is the key of the row that a use adds to the record of a test. So it has the place: when
-# two fields of one type change their places, no code changes, and a use by a name reads another part of the value. The name `(Item)` asks for all names of the
-# fields, which `fieldnames` reads.
+# the uses of its fields, and then whether one of its fields can be without a value. When an exact type does not have the field with a number, the name of now of this
+# field follows, which the `FieldError` of the use holds. For an exact type, the answer is the key of the row that a use adds to the record of a test. So it has the
+# place: when two fields of one type change their places, no code changes, and a use by a name reads another part of the value. The name `(Item)` asks for all names
+# of the fields, which `fieldnames` reads.
 function compute_field(program::Program, name::Int)
     names = program.names
     text = get_text(names, name)
     place = ncodeunits(text)
-    # The name of a type has no parenthesis, but that of a field can have one.
-    while get_byte(text, place) != 40
+    depth = 0
+    # The name of a field can have a parenthesis, so the search goes back from the end. A type has one only in its braces: `Holder{Closure {1, f(Int)}}`.
+    while depth > 0 || get_byte(text, place) != 40
+        if get_byte(text, place) == 125
+            depth = depth + 1
+        elseif get_byte(text, place) == 123
+            depth = depth - 1
+        end
         place = place - 1
     end
     if place == 1
@@ -120,18 +145,11 @@ function compute_field(program::Program, name::Int)
     field = get_number!(names, get_text_part(text, 1, place - 1))
     type = get_number!(names, get_text_part(text, place + 1, ncodeunits(text) - 1))
     bytes = UInt8[]
-    if is_thing_number(get_text(names, field))
-        append_name_field!(bytes, program, 0)
-        append_name_field!(bytes, program, 0)
-        append_number_field!(bytes, 0)
-        append_field!(bytes, ask_shown_name(program, field))
-        return make_text(bytes)
-    end
     found = FoundField(0, 0, 0)
     if is_open_type(program, type)
         found = FoundField(find_open_field_type(program, field, type), 0, 0)
     elseif !is_plain_or_address(names, type) && !is_vector_type(names, type) && has_layout(program, type)
-        found = find_struct_field(program, get_text(names, field), type)
+        found = find_struct_field(program, ask_shown_name(program, field), type)
     end
     append_name_field!(bytes, program, found.type)
     append_name_field!(bytes, program, found.field)
@@ -143,17 +161,31 @@ function compute_field(program::Program, name::Int)
             append_name_field!(bytes, program, struct_type)
         end
         append_flag!(bytes, finds_empty_field(program, field, type))
+    elseif found.type == 0 && is_thing_number(get_text(names, field))
+        append_field!(bytes, ask_shown_name(program, field))
     end
     return make_text(bytes)
 end
 
-# Whether a struct that a value of a type can be has a field with this name that a `new` leaves empty.
+# The structs that have a field with this name, or the one with this number, when a value of an open type can be no other struct. `Box` stands for each type of a struct with type parameters.
+function list_field_structs(program::Program, field::Int, type::Int)
+    if !is_thing_number(get_text(program.names, field))
+        return read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
+    end
+    found = find_numbered_struct(program, field, type)
+    if found == 0
+        return Int[]
+    end
+    return [get_type_family(program.names, found)]
+end
+
+# Whether a struct that a value of a type can be has a field with this name or this number that a `new` leaves empty.
 function finds_empty_field(program::Program, field::Int, type::Int)
-    for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
+    for struct_type in list_field_structs(program, field, type)
         if can_meet(program, struct_type, type)
             for member in get_member_types(program.names, narrow_type(program, struct_type, type))
                 exact_type = fill_open_parts(program, member)
-                place = find_struct_field(program, get_text(program.names, field), exact_type).place
+                place = find_struct_field(program, ask_shown_name(program, field), exact_type).place
                 if place > ask_layout(program, exact_type).filled_count && can_be_empty(make_slot_checker(program, field), exact_type, place)
                     return true
                 end
@@ -164,11 +196,13 @@ function finds_empty_field(program::Program, field::Int, type::Int)
 end
 
 # The structs with a condition that reads the field with this name, among those that a value of a type can be. Their order does not depend on that of the
-# definitions. A struct with type parameters has no condition.
+# definitions. A struct with type parameters is an open type, such as `Box`, or it gives each type with a condition of its own, such as `Box{Int}`.
 function list_condition_structs(program::Program, field::Int, type::Int)
     texts = String[]
-    for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
-        if !takes_type_parts(program, struct_type) && is_subtype(program, struct_type, type) &&
+    for struct_type in list_field_structs(program, field, type)
+        if takes_type_parts(program, struct_type)
+            add_form_conditions!(texts, program, struct_type, field, type)
+        elseif is_subtype(program, struct_type, type) &&
            is_condition_field(program, struct_type, ask_field(program, field, struct_type).field)
             add_sorted_text!(texts, get_text(program.names, struct_type))
         end
@@ -178,6 +212,24 @@ function list_condition_structs(program::Program, field::Int, type::Int)
         push!(found, get_number!(program.names, text))
     end
     return found
+end
+
+# Add the types of a struct with type parameters whose condition reads a field, among those that a value of `type` can be. The question about a field of the struct
+# itself asks for this list, so the layout gives the field.
+function add_form_conditions!(texts::Vector{String}, program::Program, struct_type::Int, field::Int, type::Int)
+    names = program.names
+    own_field = find_struct_field(program, ask_shown_name(program, field), struct_type).field
+    if can_meet(program, struct_type, type) && is_condition_field(program, struct_type, own_field)
+        add_sorted_text!(texts, get_text(names, struct_type))
+    end
+    for method in list_methods(program, NAME_MAINTAINS)
+        for exact_type in get_slot_types(names, method)
+            if has_braces(names, exact_type) && get_type_family(names, exact_type) == struct_type && is_subtype(program, exact_type, type) &&
+               is_condition_field(program, exact_type, own_field)
+                add_sorted_text!(texts, get_text(names, exact_type))
+            end
+        end
+    end
 end
 
 # The field of a struct with a name of now. A struct with an error has no value, and a program can not read some fields of an exception. After a new name or a
@@ -215,7 +267,7 @@ end
 # `values::Vector{T}` of `box::Box`, because only the run knows `T`.
 function list_open_field_types(program::Program, field::Int, type::Int)
     types = Int[]
-    for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
+    for struct_type in list_field_structs(program, field, type)
         if can_meet(program, struct_type, type)
             # `Box` and `AbstractBox{Int}` share the type `Box{Int}`, and `Box` and a union can share more than one type.
             for member in get_member_types(program.names, narrow_type(program, struct_type, type))
@@ -263,16 +315,6 @@ function find_widest_type(program::Program, types::Vector{Int})
     return widest
 end
 
-# Whether the run must compare the parts in braces to say if a field that an open use finds can hold a value, as for a field `items::Vector`.
-function needs_field_form(program::Program, field::Int, type::Int)
-    for field_type in list_open_field_types(program, field, type)
-        if needs_type_form(program, field_type)
-            return true
-        end
-    end
-    return false
-end
-
 # ------------------------------------------------------------------------------------------------------------ the names for a run process
 
 # The mark of a name in the text of `make_field_names`.
@@ -314,7 +356,11 @@ function list_marked_names(program::Program, type::Int)
     elseif is_closure_type(names, type)
         # In Julia, each variable from outside that a closure uses is a field of it.
         for variable in ask_layout(program, type).field_names
-            push!(texts, combine_texts([JULIA_FIELD_MARK, ask_shown_name(program, variable)]))
+            if get_text(names, variable) == SELECTED_TYPES_FIELD
+                push!(texts, JULIA_FIELD_MARK)
+            else
+                push!(texts, combine_texts([JULIA_FIELD_MARK, ask_shown_name(program, variable)]))
+            end
         end
     end
     for name in list_julia_fields(names, type)

@@ -7,8 +7,8 @@ load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "RandomLanguag
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
 # These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryFunctionTest` has `Ref`,
-# `SignTest` has `|>`, `ArrayLibraryTest` has the functions for arrays, and `ShowErrorTest` has the output.
-const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/order.gl", "library/output.gl")
+# `SignTest` has `|>`, `ArrayLibraryTest` has the functions for arrays, `SetLibraryTest` has the sets, and `ShowErrorTest` has the output.
+const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/order.gl", "library/set.gl", "library/output.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
@@ -423,7 +423,7 @@ function compare_library_programs(random, count)
         calls += length(program_calls)
         if !isempty(differences)
             program_module = define_in_julia(text; known = KNOWN_LIBRARY_MODULE, is_interpreted = true)
-            limits = filter(((_, _, result),) -> is_no_winner(program_module, result), differences)
+            limits = filter(((_, _, result),) -> is_no_winner(result), differences)
             no_winner += length(limits)
             missing_operations = filter(((_, _, result),) -> is_missing_operation(program_module, result), differences)
             limited += length(missing_operations)

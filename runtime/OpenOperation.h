@@ -275,7 +275,7 @@ _Noreturn static RARE void throw_missing_method(char **table, int64_t operation,
 // Whether the type `type` is below an abstract type.
 static RARE bool is_below(char **table, int64_t type, int64_t supertype) {
     mark_type(table, type);
-    return is_accepted(table, type, &supertype, 1);
+    return is_accepted(table, type, &supertype, 1, NULL);
 }
 
 // Whether a value is a struct below an abstract type of the language.
@@ -738,7 +738,7 @@ static RARE bool converts_value(char **table, int64_t needed, const JuliaPart *p
         int64_t above = place->kind == VALUE_OPEN ? needed : 0;
         const int64_t numbers[] = {types[TYPE_INT], types[TYPE_UINT64], types[TYPE_FLOAT64], types[TYPE_CHAR]};
         for (int index = 0; index < 4; index++) {
-            if (above && is_accepted(table, numbers[index], &above, 1)) return true;
+            if (above && is_accepted(table, numbers[index], &above, 1, NULL)) return true;
         }
         return is_struct_kind(place->kind) && (is_below(table, needed, types[TYPE_NUMBER]) || is_below(table, needed, types[TYPE_ABSTRACT_CHAR]));
     }
@@ -776,7 +776,7 @@ static char *convert_value(char **table, int64_t type, char *value, const int64_
 static int find_undefined(char **table, int64_t type, const char *place) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (holds_address(part) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE) return *(char *const *)place == NULL;
-    if (part->kind != VALUE_STRUCT && !is_inline_tuple_kind(part->kind)) return -1;
+    if (!has_inline_parts(part->kind)) return -1;
     for (int64_t index = 0; index < part->count; index++) {
         int found = find_undefined(table, part->fields[2 * index + 1], place + part->fields[2 * index]);
         if (found >= 0) return found;
@@ -977,6 +977,37 @@ static char *compute_read(char **table, const Operand *object, const Operand *in
                       (is_julia_whole(table, index, types) && (is_julia_text(table, object, types) || is_julia_number(table, object, types)));
     if (has_method) stop_operation(table, OPERATION_READ, object, index);
     throw_missing_method(table, OPERATION_READ, object, index);
+}
+
+// The next element of a value in a place of an open type, as `iterate` of Julia gives it, or NULL after the last one. `place` starts with a 0 and says how far the walk
+// is: the number of the elements before this one, and in a text the number of the bytes. An array can grow or lose elements between two calls. An assignment such as `a, b = value` needs its
+// part `needed`, so the run throws the `BoundsError` of Julia when the value does not have it. In a loop, `needed` is 0.
+static char *iterate_value(char **table, char *value, int64_t *place, int64_t needed, const int64_t *types) {
+    Operand operand = read_operand(table, value);
+    int64_t passed = (*place)++;
+    if (operand.kind == VALUE_ARRAY) {
+        if (passed < ((const Array *)value)->count) return read_element(table, &operand, passed);
+    } else if (is_open_tuple_kind(operand.kind)) {
+        const Tuple *parts = (const Tuple *)value;
+        if (passed < count_shown_parts(table, parts)) return take_part(table, parts, passed + 1 + is_named_tuple(table, value));
+    } else if (operand.kind == VALUE_TEXT) {
+        const Text *text = (const Text *)value;
+        if (passed < text->count) {
+            uint32_t character = read_text_character(table, text, passed + 1);
+            // The bytes of a character stand at its high end.
+            *place = passed + (character ? 4 - __builtin_ctz(character) / 8 : 1);
+            return box_character(table, types[TYPE_CHAR], character);
+        }
+    } else if (is_julia_number(table, &operand, types) || operand.kind == VALUE_CHAR) {
+        if (passed == 0) return value;
+    } else {
+        char name[TYPE_NAME_ROOM], reason[TYPE_NAME_ROOM + 60];
+        write_type_name(table, name, &operand);
+        snprintf(reason, sizeof reason, "a walk over the elements of a value of the type %s", name);
+        stop_match(table, reason);
+    }
+    if (needed) stop(table, FAULT_INDEX, needed, (int64_t)value);
+    return NULL;
 }
 
 // Julia changes the value into the type of the elements before it looks at the index, and it looks at the type of the index before both.

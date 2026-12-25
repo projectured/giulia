@@ -72,9 +72,9 @@ end
     hint = "`item in items` needs a method of the program, such as `function Base.in(item, items::Vector{T}) where {T}`, which the library has"
     @test find_first_errors("function f(items::Vector{Int}, item::Int)\n return item in items\nend") == ["there is no method in(Int, Vector{Int}); $hint"]
     @test find_first_errors("$ARRAY_LIBRARY\nfunction f(item::Int)\n return item in (1, 2)\nend") == ["there is no method in(Int, Tuple{Int,Int}); $hint"]
-    # The compiler must know the types of the item and of the array, because the method has type parameters.
+    # The run selects the method when only it knows the type of the item or of the array.
     for head in ("item, items::Vector{Int}", "item::Int, items")
-        @test only(find_first_errors("$ARRAY_LIBRARY\nfunction f($head)\n return item in items\nend")) |> startswith("the selection of in(Any, Vector) for a value of the type Any is not in the language yet")
+        @test find_first_errors("$ARRAY_LIBRARY\nfunction f($head)\n return item in items\nend") == []
     end
 end
 
@@ -253,6 +253,20 @@ const ARRAY_PROGRAM = """
             return first
         end
         return second
+    end
+    # Only the run knows the types of the item and of the array.
+    function has_item(item, items)
+        return item in items
+    end
+    function run_unknown(text::String)
+        lists = Any[read_numbers(text), Any[1, "a", nothing, Amount(3)], [0.5, 7.0], ["a", "1"], [Amount(5)], Any[]]
+        parts = String[string(has_item(3, Span(1, 4)))]
+        for items in lists
+            for item in Any[1, 7.0, "a", nothing, 5, Amount(15)]
+                push!(parts, string(has_item(item, items)))
+            end
+        end
+        return join_texts(parts, " ")
     end
     # The value of the item stands before the other value in `==`.
     function run_order(text::String)
@@ -542,7 +556,7 @@ const NUMBER_TEXTS = let random = MersenneTwister(1)
 end
 
 @testset "the functions give what those of stock Julia give: $(join(names, ", "))" for (text, names) in (
-        ARRAY_PROGRAM => ["run_numbers", "run_texts", "run_structs", "run_open", "run_order"],
+        ARRAY_PROGRAM => ["run_numbers", "run_texts", "run_structs", "run_open", "run_unknown", "run_order"],
         ARRAY_PROGRAM * ORDER_PROGRAM => ["run_order_of_numbers", "run_order_of_texts", "run_order_of_structs", "run_wrong_order", "run_no_order"],
         ARRAY_PROGRAM * ORDER_PROGRAM * CELL_PROGRAM => ["run_cells", "run_readers", "run_tasks"],
         ARRAY_PROGRAM * CHANGE_PROGRAM => ["run_growth", "run_shrink", "run_lost_place", "run_one_read", "run_negative_size", "run_no_test", "run_no_test_in_search", "run_thrown"])

@@ -136,11 +136,11 @@ function describe_definition(expression)
     reject()
 end
 
-"`maintains(List, list -> condition)`: a method of `maintains` with the argument `list::List`, which returns the condition."
+"`maintains(List, list -> condition)`: a method of `maintains` with the argument `list::List`, which returns the condition. The struct can have types in braces."
 function describe_maintained_condition(args)
-    check(length(args) == 3 && args[2] isa Symbol)
+    check(length(args) == 3 && (args[2] isa Symbol || Meta.isexpr(args[2], :curly) && args[2].args[1] isa Symbol))
     name, condition = split_named_condition(args[3])
-    return join_parts("function", "maintains", join_parts(join_parts(describe_variable(name), describe_name(args[2]))), "-", join_parts("block", join_parts("return", describe_value(condition))))
+    return join_parts("function", "maintains", join_parts(join_parts(describe_variable(name), describe_type(args[2]))), "-", join_parts("block", join_parts("return", describe_value(condition))))
 end
 
 "The name of the value and the condition in `list -> condition`. `(list,) -> condition` has one argument too."
@@ -508,6 +508,10 @@ function describe_value(value)
     elseif head === :(::)
         check(length(args) == 2)
         return join_parts("::", describe_value(args[1]), describe_type(args[2]))
+    elseif head === :(<:)
+        # `S <: T` is no call in the tree of Julia.
+        check(length(args) == 2)
+        return join_parts("<:", map(describe_value, args)...)
     elseif is_async(value)
         # `@async value` holds the function `() -> value`.
         check(length(args) == 3)

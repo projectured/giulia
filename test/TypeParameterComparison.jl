@@ -1,7 +1,7 @@
 # Compares the rules of the type parameters with stock Julia, for random types and methods: which type is below which one, which method a call selects and
 # with which types, which methods accept the same calls, and which method or default constructor makes a value of a type in braces.
 
-load_helpers("LanguageRun")
+load_helpers("CallComparison", "LanguageRun")
 
 using Random: Xoshiro
 
@@ -130,6 +130,93 @@ function compare_random_types(random, count)
     return differences
 end
 
+# ----------------------------------------------------------------------------------------------------------------------- the test of the run process
+
+const PLAIN_VALUES = Dict("Int" => "3", "UInt8" => "UInt8(7)", "Bool" => "true", "String" => "\"a\"", "Nothing" => "nothing", "Any" => "2.5", "Item" => "Label(1)", "Label" => "Label(1)",
+                          "Image" => "Image(\"b\")", "Tray" => "Tray(Label(2))", "Signed" => "3", "Integer" => "UInt8(7)", "Real" => "2.5", "Number" => "3", "AbstractString" => "\"a\"",
+                          "Vector" => "String[]", "Box" => "Box{Int}(3)", "Holder" => "Tray(Label(2))", "NamedHolder" => "Slot{Int,Any}(1, 2)", "Slot" => "Slot{Any,Int}(1, 2)",
+                          "Shelf" => "Shelf{Int}([1])", "ItemBox" => "ItemBox{Item}(Label(1))", "Cell" => "Cell(1)", "Row" => "Cell[]", "Bin" => "Bin{String}(1, \"a\")", "NamedTuple" => "(b = 1,)",
+                          "Tuple" => "(1, \"a\")", "Tuple{}" => "()",
+                          "DataType" => "Int", "Type" => "String")
+
+"The text of a value that fits a place of the type `text`. The value of `Box{<:Item}` is a `Box{Item}`."
+function make_fitting_value(text)
+    text = chopprefix(text, "<:")
+    haskey(PLAIN_VALUES, text) && return PLAIN_VALUES[text]
+    if startswith(text, "@NamedTuple{")
+        parts = [split(part, "::"; limit = 2) for part in split_parts(text[13:(end - 1)])]
+        return string("(", join((string(name, " = ", make_fitting_value(type), ",") for (name, type) in parts), " "), ")")
+    end
+    place = findfirst('{', text)
+    name, parts = text[1:(place - 1)], map(part -> String(chopprefix(part, "<:")), split_parts(text[(place + 1):(end - 1)]))
+    name == "Union" && return make_fitting_value(last(parts))
+    # A part that repeats gives two parts.
+    startswith(last(parts), "Vararg{") && (parts = [parts[1:(end - 1)]; fill(last(parts)[8:(end - 1)], 2)])
+    name == "Tuple" && return string("(", (string(make_fitting_value(part), ", ") for part in parts)..., ")")
+    name == "Vector" && return string(parts[1], "[]")
+    name == "Holder" && return make_fitting_value("Box{$(parts[1])}")
+    name == "Bin" && return make_fitting_value("Slot{Int,$(parts[1])}")
+    name == "NamedHolder" && return make_fitting_value(string("Slot{", length(parts) == 2 ? parts[2] : "Int", ",", parts[1], "}"))
+    name == "Slot" && length(parts) == 1 && push!(parts, "String")
+    values = name == "Shelf" ? ["$(parts[1])[]"] : map(make_fitting_value, parts)
+    return string(name, "{", join(parts, ","), "}(", join(values, ", "), ")")
+end
+
+"""
+The random values for which the run process and stock Julia differ, after an `isa` and after a call with a value of the type `Any`. A function `run_…` gives a text with two signs for each
+value.
+"""
+function compare_random_tests(random, type_count, value_count)
+    program_module = define_in_julia(TYPE_DEFINITIONS)
+    is_type(text) = read_julia_type(program_module, text) !== nothing
+    values = String[]
+    while length(values) < value_count
+        type = rand(random, 1:3) == 1 ? make_random_type(random, 3) : make_random_value_type(random, 3)
+        value = is_type(type) ? make_fitting_value(type) : ""
+        # `Box{ItemBox{<:Label}}` has the value `Box{ItemBox{<:Label}}(…)`, and a `<:` in the type of a value can leave the limit of `ItemBox`.
+        value == "" || occursin("ItemBox{Any}", value) || push!(values, value)
+    end
+    types = String[]
+    while length(types) < type_count
+        type = make_random_type(random, 3)
+        # The language has no tuple with an open part as a part of a tuple with names yet.
+        is_type(type) && !occursin(r"@NamedTuple.*::(Tuple|@NamedTuple|NamedTuple)", type) && push!(types, type)
+    end
+    text = string(TYPE_DEFINITIONS, "function make_values()::Vector{Any}\n return Any[", join(values, ",\n  "), "]\nend\n")
+    for (index, type) in enumerate(types)
+        # The language has no selection by the types of the parts of a tuple yet. So the function takes each value for a tuple type.
+        has_other = type != "Any" && !occursin(r"^@?(Named)?Tuple", type)
+        text *= "function accepts_$index(value$(has_other ? "::" * type : ""))\n return \"+\"\nend\n"
+        has_other && (text *= "function accepts_$index(value)\n return \"-\"\nend\n")
+        text *= """
+            function run_$index(text::String)::String
+                for value in make_values()
+                    if value isa $type
+                        text = string(text, "+")
+                    else
+                        text = string(text, "-")
+                    end
+                    text = string(text, accepts_$index(value))
+                end
+                return text
+            end
+            """
+    end
+    differences = String[]
+    for ((name, _), expected, result) in find_differences(text, ["run_$index" => "" for index in eachindex(types)])
+        type = types[parse(Int, chopprefix(name, "run_"))]
+        if length(result.text) != 2 * length(values)
+            push!(differences, "$type: $(result.text)")
+            continue
+        end
+        for (index, value) in enumerate(values)
+            signs, expected_signs = result.text[(2 * index - 1):(2 * index)], expected[2][(2 * index - 1):(2 * index)]
+            signs == expected_signs || push!(differences, "$value for $type: $expected_signs in Julia, and $signs")
+        end
+    end
+    return differences
+end
+
 # ----------------------------------------------------------------------------------------------------------------------- the rule of the selection
 
 const LIMIT_TYPES = ["", "", "", "<:Item", "<:Item", "<:Union{Int,String}", "<:Vector", "<:Holder", "<:Integer", "<:Real"]
@@ -138,7 +225,8 @@ const PLAIN_ARGUMENT_TYPES = ["Any", "Int", "String", "Item", "Label", "Vector{I
 const OPEN_ARGUMENT_TYPES = ["T", "T", "T", "Vector{T}", "Vector{T}", "Vector{<:T}", "Box{T}", "Box{<:T}", "Holder{T}", "Holder{Vector{T}}", "Slot{T}", "Slot{T,T}",
                              "NamedHolder{T,Int}", "Union{Nothing,T}", "Union{Int,T}", "Vector{Union{Nothing,T}}", "Union{Nothing,Vector{T}}", "Vector{Vector{T}}",
                              "Vector{<:Vector{T}}", "Tuple{T,T}", "Tuple{T,Int}", "Vector{Tuple{T,Int}}", "Vector{Box{T}}", "@NamedTuple{a::T}", "@NamedTuple{a::T,b::Int}",
-                             "Vector{@NamedTuple{a::T}}", "@NamedTuple{a::Vector{T}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T}}", "Box{<:Tuple{T,Vector{<:T}}}",
+                             "Vector{@NamedTuple{a::T}}", "@NamedTuple{a::Vector{T}}", "Tuple{Vararg{T}}", "Tuple{Int,Vararg{T}}", "Vector{Tuple{Int,Vararg{T}}}",
+                             "Box{Tuple{T,Vararg{T}}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T}}", "Box{<:Tuple{T,Vector{<:T}}}",
                              "Vector{<:Vector{<:Tuple{T,T}}}", "Box{<:Union{Nothing,Tuple{T,T}}}", "Vector{<:Tuple{Vararg{T}}}", "Tuple{T,Vector{<:Tuple{T,T}}}"]
 const TWO_NAME_TYPES = ["Slot{T,S}", "Slot{S,T}", "NamedHolder{T,S}", "Tuple{T,S}", "Vector{Slot{T,S}}", "Union{T,Vector{S}}", "@NamedTuple{a::T,b::S}", "@NamedTuple{b::S,a::T}"]
 
@@ -184,7 +272,10 @@ function make_fitting_type(random, text, names)
     if startswith(text, "Union{")
         text = String(rand(random, split_parts(text[7:(end - 1)])))
     end
+    # A value of the type `Vector{<:Tuple{Vararg{Int}}}` can be a `Vector{Tuple{Int,Int}}`, and each tuple has a count of parts.
+    startswith(text, "Vector{<:Tuple{") && rand(random, Bool) && return string("Vector{", repeat_last_part(random, text[10:(end - 1)]), "}")
     text = replace(text, "<:" => "")
+    startswith(text, "Tuple{") && return repeat_last_part(random, text)
     startswith(text, "Holder{Vector{") && return rand(random, Bool) ? string("Shelf", text[14:(end - 1)]) : string("Box", text[7:end])
     startswith(text, "Holder{") && return string("Box", text[7:end])
     if startswith(text, "NamedHolder{")
@@ -195,6 +286,13 @@ function make_fitting_type(random, text, names)
     fitting_types = Dict("Any" => "String", "Item" => "Image", "Vector" => "Vector{Any}", "Box" => "Box{Int}", "Holder" => "Tray", "Integer" => "UInt8", "Real" => "Int",
                          "NamedTuple" => "@NamedTuple{b::Int}")
     return get(fitting_types, text, text)
+end
+
+"The type of a tuple with 0 to 3 parts in the place of the part that repeats."
+function repeat_last_part(random, text)
+    parts = split_parts(text[7:(end - 1)])
+    startswith(last(parts), "Vararg{") || return text
+    return string("Tuple{", join([parts[1:(end - 1)]; fill(last(parts)[8:(end - 1)], rand(random, 0:3))], ","), "}")
 end
 
 "The parts of a list in braces."
@@ -292,6 +390,77 @@ function compare_random_selections(random, count)
     return differences, counts
 end
 
+"The families of random methods for a selection in the run: no method has the type of a tuple as the type of an argument, and stock Julia and the compiler have the same methods."
+function make_run_families(random, count)
+    program_module = define_in_julia(TYPE_DEFINITIONS)
+    program = ask_about(TYPE_DEFINITIONS)
+    families = Dict{String,Vector{String}}()
+    for number in Iterators.countfrom(1)
+        length(families) == count && return families
+        name = "f$number"
+        argument_count = rand(random, 1:3)
+        heads = [make_random_method(random, name, argument_count) for _ in 1:rand(random, 1:4)]
+        # Two texts of one method are no test of the selection. Some types of Julia have two slots.
+        slots = String[]
+        for head in heads
+            Core.eval(program_module, Meta.parse("$head = 1"))
+            reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), program.names)
+            isempty(reading.error_messages) || error(reading.error_messages[1])
+            push!(slots, program.names.texts[reading.definitions[1].slot])
+        end
+        # The language has no selection by the types of the parts of a tuple yet. A slot has the limit of a type parameter at its only place, as `Union{Int,Tuple{#1}}`.
+        list_slot_types(slot) = split_parts(replace(match(r"\((.*)\)", slot)[1], ", " => ","))
+        any(slot -> any(type -> occursin(r"Tuple\{", replace(type, r"^(Vector|Box|Holder|Slot|NamedHolder)\{.*" => "")), list_slot_types(slot)), slots) && continue
+        if allunique(slots) && length(methods(Core.eval(program_module, Symbol(name)))) == length(slots)
+            families[name] = heads
+        end
+    end
+end
+
+"""
+The random calls with values of the type `Any` for which the run process selects another method than stock Julia. A method gives its number. The run stops where no method
+accepts fewer types than the others and Julia can prefer one of them, and where only the parts of a tuple say which method fits.
+"""
+function compare_run_selections(random, count)
+    families = make_run_families(random, count)
+    text = string(TYPE_DEFINITIONS, "function hide(value::Any)::Any\n return value\nend\n")
+    exact_text, calls = text, String[]
+    for (name, heads) in sort!(collect(families))
+        definitions = join(string("function ", name_arguments(head), "\n return \"", place, "\"\nend\n") for (place, head) in enumerate(heads))
+        text *= definitions
+        exact_text *= definitions
+        for _ in 1:8
+            names = Dict("T" => make_random_value_type(random, 2), "S" => make_random_value_type(random, 2))
+            types = [rand(random, 1:5) == 1 ? make_random_value_type(random, 3) : make_fitting_type(random, type, names) for type in list_argument_types(rand(random, heads))]
+            length(types) > 1 && rand(random, 1:4) == 1 && (types[end] = types[1])
+            values = make_fitting_value.(types)
+            # `ItemBox{Any}` is no type. The language changes no part of a tuple for a field, as from `@NamedTuple{a::Int}` to `@NamedTuple{a::Any}`, and Julia does.
+            any(value -> occursin("ItemBox{Any}", value) || occursin(r"\{Tuple\{.*@NamedTuple", value), values) && continue
+            push!(calls, "$name($(join(values, ", ")))")
+            text *= "function run_$(length(calls))(text::String)\n try\n  return $name($(join(("hide($value)" for value in values), ", ")))\n catch exception\n" *
+                    "  if exception isa MethodError\n   return \"no method\"\n  end\n  return \"another\"\n end\nend\n"
+            exact_text *= "function exact_$(length(calls))()\n return $(last(calls))\nend\n"
+        end
+    end
+    errors = find_errors(ask_about(text))
+    isempty(errors) || error(string(first(errors, 5)))
+    refused = Dict(slot => message for (slot, _, message) in find_errors(ask_about(exact_text)))
+    differences = String[]
+    counts = Dict("a call" => length(calls), "no winner" => 0, "a tuple" => 0)
+    for ((name, _), (_, expected, _), result) in find_differences(text, ["run_$index" => "" for index in eachindex(calls)])
+        index = parse(Int, chopprefix(name, "run_"))
+        if endswith(result.text, "Julia can prefer one of them, and the language does not know which one") && contains(get(refused, "exact_$index()", ""), "none of them accepts fewer types")
+            counts["no winner"] += 1
+        elseif contains(result.text, "by the types in a tuple") && contains(calls[index], r"[(]\(|, \(|= ")
+            counts["a tuple"] += 1
+        else
+            heads = families[match(r"^f\d+", calls[index]).match]
+            push!(differences, "$(join(heads, "; ")) for $(calls[index]): Julia gives $expected, and the run $(result.text)")
+        end
+    end
+    return differences, counts
+end
+
 const CLOSE_TYPES = ["T", "T", "T", "Int", "Label", "Item", "Any", "Union{T,Int}", "Union{T,Item}", "Union{Label,Item}", "Union{T,Label}", "Box{T}", "Box{Int}", "Box{<:Item}", "Box{<:T}",
                      "Tuple{T,Int}", "Tuple{Int,T}", "Tuple{T,T}", "Union{Tuple{Int,T},Tuple{T,T}}", "@NamedTuple{a::T}", "@NamedTuple{a::Int}", "@NamedTuple{a::Item}",
                      "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{T,T}}", "Vector{<:Tuple{Int,Int}}", "Vector{<:Tuple{Item,Item}}", "Vector{<:Tuple{Any,Any}}", "Vector{<:Tuple{T}}", "Vector{<:Tuple{Any}}"]
@@ -333,9 +502,175 @@ function compare_equal_methods(random, count)
     return differences, equal_count
 end
 
+const LIMIT_DEFINITIONS = """
+    abstract type Cover{T<:Real}
+    end
+    struct Few{T<:Union{Int,String}}
+        value::T
+    end
+    struct Amount{T<:Real} <: Cover{T}
+        value::T
+    end
+    struct Entry{K<:Real,V<:Union{Nothing,Int}}
+        key::K
+        value::V
+    end
+    struct Rack{T<:Amount}
+        value::T
+    end
+    struct Chain{K<:Real,V<:Vector{K}}
+        key::K
+        value::V
+    end
+    struct T{S<:Real}
+        value::S
+    end
+    """
+
+"Heads of methods whose types leave open a type parameter with a limit in its struct."
+const LIMIT_HEADS = [
+    "(::Few)", "(::Few{<:Real})", "(::Few{<:Integer})", "(::Few{<:Union{Int,Float64}})", "(::Few{<:Union{Int,String,Nothing}})", "(::Few{T}) where {T}", "(::Few{T}) where {T<:Real}",
+    "(::Few{T}) where {T<:Union{Int,String}}", "(::Few{Int})", "(::Amount)", "(::Amount{<:Number})", "(::Amount{<:Integer})", "(::Amount{<:Union{Int,String}})", "(::Amount{T}) where {T}",
+    "(::Amount{T}) where {T<:Real}", "(::Amount{T}) where {T<:Number}", "(::Cover)", "(::Cover{<:Number})", "(::Cover{<:Integer})", "(::Cover{T}) where {T}",
+    "(::Entry)", "(::Entry{Int})", "(::Entry{<:Number})", "(::Entry{<:Real,<:Union{Nothing,Int}})", "(::Entry{<:Integer,<:Union{Nothing,Int}})", "(::Entry{Int,V}) where {V}",
+    "(::Entry{K}) where {K}", "(::Entry{K}) where {K<:Real}", "(::Entry{K,V}) where {K<:Real,V}", "(::Rack)", "(::Rack{<:Amount})", "(::Rack{<:Amount{<:Number}})", "(::Rack{<:Amount{<:Integer}})",
+    "(::Rack{T}) where {T}", "(::Rack{T}) where {T<:Amount}", "(::Rack{Amount{T}}) where {T}", "(::Chain{Int})", "(::Chain{Int,<:Vector})", "(::Chain{Int,<:Vector{Int}})", "(::Chain{Int,V}) where {V}",
+    "(::Vector{Few})", "(::Vector{Few{<:Real}})", "(::Vector{Few{<:Union{Int,String}}})", "(::Vector{<:Few})", "(::Vector{<:Few{<:Real}})", "(::Vector{<:Amount{<:Number}})", "(::Vector{<:Amount})",
+    "(::Vector{T}) where {T<:Amount}", "(::Union{Nothing,Amount})", "(::Union{Nothing,Amount{<:Number}})", "(::Union{Nothing,Amount{<:Integer}})", "(::Tuple{Amount,Int})",
+    "(::Tuple{Amount{<:Number},Int})", "(::Tuple{Vararg{Amount}})", "(::Tuple{Vararg{Amount{<:Number}}})", "(::@NamedTuple{a::Amount})", "(::@NamedTuple{a::Amount{<:Real}})",
+    "(::T) where {T<:Amount}", "(::T) where {T<:Amount{<:Number}}", "(::T) where {T}", "(::Any)"]
+
+"Heads of methods with two arguments, where the limit of a type parameter leaves a part open."
+const OPEN_LIMIT_HEADS = [
+    "(::T, ::Int) where {T<:Vector}", "(::Vector{S}, ::Integer) where {S}", "(::Vector, ::Int)", "(::Vector{S}, ::S) where {S}", "(::Vector{S}, ::S) where {S<:Integer}",
+    "(::T, ::T) where {T<:Vector}", "(::Vector{S}, ::Vector{S}) where {S}", "(::Vector{S}, ::Vector{R}) where {S,R}", "(::S, ::S) where {R,S<:Vector{R}}", "(::Vector{S}, ::T) where {S,T<:Vector}",
+    "(::T, ::Vector{T}) where {T<:Vector}", "(::Vector{S}, ::Any) where {S}", "(::Any, ::Vector{Vector{S}}) where {S}", "(::Any, ::Vector{<:Vector{S}}) where {S}",
+    "(::Vector{<:T}, ::Any) where {T<:Vector}", "(::Vector{<:Vector{S}}, ::Any) where {S}", "(::R, ::Any) where {T<:Vector,R<:T}", "(::R, ::T) where {T<:Vector,R<:T}",
+    "(::Union{Nothing,T}, ::Int) where {T<:Vector}", "(::Union{Nothing,Vector{S}}, ::Integer) where {S}", "(::Union{Nothing,Vector{S}}, ::S) where {S}",
+    "(::T, ::Int) where {T<:Union{Vector,Amount}}", "(::Union{Vector{S},Amount{R}}, ::Integer) where {S,R}", "(::T, ::Int) where {T<:Tuple{Vector}}", "(::Tuple{Vector{S}}, ::Integer) where {S}",
+    "(::T, ::Int) where {T<:Tuple{Vector,Vector}}", "(::Tuple{Vector{S},Vector{S}}, ::Integer) where {S}", "(::Tuple{T,Int}, ::Int) where {T<:Vector}", "(::Tuple{Vector{S},Int}, ::Any) where {S}",
+    "(::Tuple{Vararg{T}}, ::Int) where {T<:Vector}", "(::Tuple{Vararg{Vector{S}}}, ::Any) where {S}", "(::T, ::Int) where {T<:Entry}", "(::Entry{K,V}, ::Integer) where {K,V}",
+    "(::Entry{K}, ::K) where {K}", "(::T, ::Int) where {T<:Amount}", "(::Amount{S}, ::Integer) where {S}", "(::Amount{S}, ::Integer) where {S<:Real}", "(::Amount, ::S) where {S<:Integer}"]
+
+"""
+The pairs of some heads of methods for which stock Julia and the compiler do not say the same about the two methods: whether each call of the first one fits the
+second one. The second value is the count of the pairs that have an order.
+"""
+function compare_method_orders(heads)
+    program_module = define_in_julia(LIMIT_DEFINITIONS)
+    program = ask_about(LIMIT_DEFINITIONS)
+    julia_signatures, methods = Any[], Int[]
+    for (index, head) in enumerate(heads)
+        types, parameters = split(string(head, " where "), " where ")
+        push!(julia_signatures, Core.eval(program_module, Meta.parse(string("Tuple{", replace(types[4:(end - 1)], ", ::" => ","), "}", isempty(parameters) ? "" : " where $parameters"))))
+        reading = Compiler.read_definitions(string("function take_$index", replace(head, "(::" => "(first::", ", ::" => ", second::"), "\nend\n"), program.names)
+        isempty(reading.error_messages) || error(string(head, reading.error_messages))
+        push!(methods, reading.definitions[1].slot)
+        Compiler.set_definition!(program, methods[end], Compiler.get_read_definition_text(reading, 1))
+    end
+    Compiler.update_program!(program)
+    signatures = Compiler.list_compared_signatures(program, methods)
+    differences, order_count = String[], 0
+    for (head, julia_signature, signature) in zip(heads, julia_signatures, signatures), (other_head, other_julia_signature, other) in zip(heads, julia_signatures, signatures)
+        expected, found = julia_signature <: other_julia_signature, Compiler.is_covered(program, signature, other)
+        order_count += expected && !(other_julia_signature <: julia_signature)
+        expected == found || push!(differences, "$head beside $other_head: Julia has $expected, and the compiler $found")
+    end
+    return differences, order_count
+end
+
+"""
+Define 12 methods with random heads of `make_head(random, name, count)` in a program. The result has the head, the slot and the signature in stock Julia of each one. A head that stock Julia
+refuses is not there.
+"""
+function define_random_methods!(program, program_module, random, name, make_head)
+    argument_count = rand(random, 1:3)
+    heads, methods, julia_signatures = String[], Int[], Any[]
+    for _ in 1:12
+        head = make_head(random, name, argument_count)
+        parameters = match(r" where .*$", head)
+        julia_signature = try
+            Core.eval(program_module, Meta.parse(string("Tuple{", join(list_argument_types(head), ","), "}", isnothing(parameters) ? "" : parameters.match)))
+        catch exception
+            exception isa TypeError || rethrow()
+            continue
+        end
+        reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), program.names)
+        isempty(reading.error_messages) || error(string(head, reading.error_messages))
+        slot = reading.definitions[1].slot
+        slot in methods && continue
+        Compiler.set_definition!(program, slot, Compiler.get_read_definition_text(reading, 1))
+        push!(heads, head)
+        push!(methods, slot)
+        push!(julia_signatures, julia_signature)
+    end
+    Compiler.update_program!(program)
+    return heads, methods, julia_signatures
+end
+
+"""
+The pairs of random methods for which the compiler says that the first one surely does not win against the second one, and stock Julia lets it win. The other values are the counts of
+the pairs without an order in the compiler: where it says that none of the two wins, and where Julia has a winner.
+"""
+function compare_sure_losses(random, count)
+    program_module = define_in_julia(TYPE_DEFINITIONS)
+    program = ask_about(TYPE_DEFINITIONS)
+    differences, sure_count, winner_count = String[], 0, 0
+    for index in 1:count
+        heads, methods, julia_signatures = define_random_methods!(program, program_module, random, "f$index", make_random_method)
+        signatures = Compiler.list_compared_signatures(program, methods)
+        for place in eachindex(heads), other in eachindex(heads)
+            place == other && continue
+            wins = Base.morespecific(julia_signatures[place], julia_signatures[other])
+            loses = Compiler.loses_surely(program, signatures[place], signatures[other])
+            wins && loses && push!(differences, "$(heads[place]) wins against $(heads[other]) in Julia")
+            (place > other || Compiler.accepts_fewer_types(program, signatures[place], signatures[other]) || Compiler.accepts_fewer_types(program, signatures[other], signatures[place])) && continue
+            sure_count += loses && Compiler.loses_surely(program, signatures[other], signatures[place])
+            winner_count += wins || Base.morespecific(julia_signatures[other], julia_signatures[place])
+        end
+    end
+    return differences, sure_count, winner_count
+end
+
+"The types and the limits of methods whose arguments repeat a type, so that a type parameter has two places."
+const REPEATED_TYPES = ["T", "T", "T", "S", "Box", "Box{S}", "Box{T}", "Box{Int}", "Holder", "Holder{S}", "Holder{T}", "Slot", "Slot{S}", "Slot{T,S}", "Slot{Int,S}", "Vector{S}", "Vector",
+                        "Vector{T}", "Union{Nothing,T}", "Union{Nothing,Box{S}}", "Vector{<:T}", "Vector{Box{S}}", "Any", "Int", "Shelf{S}", "NamedHolder{T,S}"]
+const REPEATED_LIMITS = ["", "", "<:Box", "<:Box", "<:Holder", "<:Holder", "<:Slot", "<:Slot{Int}", "<:Vector", "<:Union{Box,Int}", "<:Union{Box,Slot}", "<:Box{<:Item}", "<:Item",
+                         "<:NamedHolder"]
+
+"The head of a random method where most arguments have the type of the first one, such as `f(::Box{S}, ::Box{S}) where {S<:Item}`."
+function make_repeated_head(random, name, count)
+    first_type = rand(random, REPEATED_TYPES)
+    types = [first_type; [rand(random, 1:4) > 1 ? first_type : rand(random, REPEATED_TYPES) for _ in 2:count]]
+    parameters = [string(parameter, rand(random, REPEATED_LIMITS)) for parameter in ("T", "S") if occursin(Regex("\\b$parameter\\b"), join(types, " "))]
+    head = string(name, "(", join(("::" * type for type in types), ", "), ")")
+    return isempty(parameters) ? head : string(head, " where {", join(parameters, ","), "}")
+end
+
+"""
+The pairs of random methods where the compiler has a winner, and stock Julia has no winner or the other one. The second value is the count of the pairs with a winner. A pair that takes no
+call together is not there.
+"""
+function compare_winners(random, count, make_head)
+    program_module = define_in_julia(TYPE_DEFINITIONS)
+    program = ask_about(TYPE_DEFINITIONS)
+    differences, order_count = String[], 0
+    for index in 1:count
+        heads, methods, julia_signatures = define_random_methods!(program, program_module, random, "f$index", make_head)
+        signatures = Compiler.list_compared_signatures(program, methods)
+        for place in eachindex(heads), other in eachindex(heads)
+            (place == other || typeintersect(julia_signatures[place], julia_signatures[other]) === Union{}) && continue
+            Compiler.is_covered(program, signatures[place], signatures[other]) && !Compiler.is_covered(program, signatures[other], signatures[place]) || continue
+            order_count += 1
+            Base.morespecific(julia_signatures[place], julia_signatures[other]) || push!(differences, "$(heads[place]) wins against $(heads[other]) in the compiler")
+        end
+    end
+    return differences, order_count
+end
+
 const STRUCT_HEADS = ["{P}" => ["P"], "{P}" => ["P", "Int"], "{P}" => ["Vector{P}", "P"], "{P<:Item}" => ["P"], "{P<:Item}" => ["P", "String"], "{P,Q}" => ["P", "Q"],
                       "{P,Q<:Item}" => ["Q", "P"], "{P,Q<:Vector{P}}" => ["Q"]]
-const MADE_TYPES = ["T", "T", "T", "T", "Int", "Label", "Vector{T}", "Box{T}", "Vector{<:T}"]
+const BODY_TYPES = ["T", "T", "T", "T", "Int", "Label", "Vector{T}", "Box{T}", "Vector{<:T}"]
 
 "The line of the definition of a struct in stock Julia, so that the line of a method is another one than that of a default constructor."
 const STRUCT_LINE = 50
@@ -348,7 +683,7 @@ function make_random_constructor(random, name, struct_head, count)
     arguments, parameters = occursin(" where ", head) ? split(head, " where ") : (head, "{}")
     names = [part[1:1] for part in split_parts(parameters[2:(end - 1)]) if !isempty(part)]
     parts = map(split_parts(struct_head[2:(end - 1)])) do parameter
-        made = rand(random, MADE_TYPES)
+        made = rand(random, BODY_TYPES)
         # With the limit of the struct, the default constructor accepts more types than the method.
         limit = occursin("<:", parameter) && rand(random, Bool) ? "<:Item" : ""
         used = rand(random, 1:3) == 1 ? "S" : "T"
@@ -434,6 +769,127 @@ function compare_random_constructors(random, count)
     return differences, counts
 end
 
+# --------------------------------------------------------------------------------------------------------------- the types that the run makes
+
+"The run process that also builds each type of the program that it finds, and that stops when its description or its name is not that of the compiler."
+const get_type_check_runtime = OncePerProcess{String}() do
+    path = joinpath(mktempdir(), "giulia")
+    run(`sh $(joinpath(Giulia.RUNTIME_FOLDER, "compile.sh")) $path -DCHECK_MADE_TYPES`)
+    return path
+end
+
+"Values with their types, for the type parameters of a general code. The selection finds no type for the parts of a tuple, so no value is one."
+const PARAMETER_VALUES = ["3" => "Int", "\"a\"" => "String", "Label(1)" => "Label", "2.5" => "Float64", "UInt8(7)" => "UInt8", "true" => "Bool", "'a'" => "Char", "nothing" => "Nothing",
+                          "[1]" => "Vector{Int}", "Any[1]" => "Vector{Any}", "Item[Label(1)]" => "Vector{Item}", "Box{Int}(3)" => "Box{Int}", "Box{Any}(3)" => "Box{Any}",
+                          "Slot{Int,String}(1, \"a\")" => "Slot{Int,String}", "Tray(Label(2))" => "Tray", "[(1, \"a\")]" => "Vector{Tuple{Int,String}}",
+                          "[(b = 1,)]" => "Vector{@NamedTuple{b::Int}}"]
+
+"The text of a random type that can name the type parameters `T` and `S`."
+function make_random_body_type(random, depth)
+    choice = rand(random, 1:14)
+    (depth <= 1 || choice <= 2) && return rand(random, ["T", "T", "S", "S", rand(random, PLAIN_TYPES)])
+    choice == 3 && return string("Union{Nothing,", make_random_body_type(random, depth - 1), "}")
+    choice == 4 && return string("Union{", make_random_body_type(random, depth - 1), ",", make_random_body_type(random, depth - 1), "}")
+    choice == 5 && return string("Tuple{", join((make_random_body_type(random, depth - 1) for _ in 1:rand(random, 1:3)), ","), "}")
+    if choice == 6
+        # More than three equal parts at the end have a name of their own in Julia, and a part that repeats has one too.
+        first_parts = [make_random_body_type(random, depth - 1) * "," for _ in 1:rand(random, 0:2)]
+        part = make_random_body_type(random, depth - 1)
+        return string("Tuple{", first_parts..., rand(random, Bool) ? "Vararg{$part}" : join(fill(part, rand(random, 3:5)), ","), "}")
+    end
+    choice == 7 && return make_random_named_type(() -> make_random_body_type(random, depth - 1), random)
+    choice == 8 && return rand(random, ["ItemBox{T}", "ItemBox{<:T}", "ItemBox{S}"])
+    name, count = rand(random, TYPE_COUNTS)
+    parts = map(1:count) do _
+        part = make_random_body_type(random, depth - 1)
+        # A union with a type parameter is no limit.
+        is_limit = rand(random, 1:4) == 1 && !(startswith(part, "Union{") && occursin(r"\b[TS]\b", part))
+        return is_limit ? "<:" * part : part
+    end
+    return string(name, "{", join(parts, ","), "}")
+end
+
+"""
+Let the run process make random types that a program also names, and compare its description of each one with that of the compiler. Return the differences, and the number of the
+types. A type that the compiler refuses, such as `ItemBox{Int}`, has no comparison.
+"""
+function compare_made_types(random, count)
+    text = string(TYPE_DEFINITIONS, "function hide(value::Any)::Any\n return value\nend\n")
+    types = String[]
+    for index in 1:count
+        type = make_random_body_type(random, 4)
+        (value, name), (other, other_name) = rand(random, PARAMETER_VALUES, 2)
+        push!(types, replace(type, r"\bT\b" => name, r"\bS\b" => other_name))
+        text *= """
+            function has_type_$index(value::Any)::Bool
+                return value isa $(types[index])
+            end
+            function has_made_type_$index(first::T, second::S, value)::Bool where {T,S}
+                return value isa $type
+            end
+            function run_$index(text::String)
+                if has_type_$index(hide(1)) == has_made_type_$index(hide($value), hide($other), hide(1))
+                    return "equal"
+                end
+                return "different"
+            end
+            """
+    end
+    refused = Set(parse(Int, match(r"_(\d+)\(", slot)[1]) for (slot, _, _) in find_errors(ask_about(text)))
+    # The definitions with an error leave the program.
+    kept = [index for index in 1:count if !(index in refused)]
+    foreach(index -> text = replace(text, Regex("function (has_type|has_made_type|run)_$index\\((?:.|\\n)*?\\nend\\n") => ""), refused)
+    results = run_calls(compile_program(text), ["run_$index" => "" for index in kept]; runtime_path = get_type_check_runtime())
+    differences = ["$(types[index]): $(result.text)" for (index, result) in zip(kept, results) if result.text != "equal"]
+    return differences, length(unique(types[kept]))
+end
+
+"The type of a field of the struct `name{T,S}`, which can name the type parameters, the struct itself behind an address or in a union, and the structs before it."
+function make_random_field_type(random, name, owners, depth)
+    choice = rand(random, 1:9)
+    (depth <= 1 || choice <= 2) && return rand(random, ["T", "T", "S", "Int8", "Int", "Bool", "String", "Any"])
+    choice == 3 && return "Vector{$(make_random_field_type(random, name, owners, depth - 1))}"
+    choice == 4 && return rand(random, ["Union{Nothing,$name{T,S}}", "Vector{$name{T,S}}", "Vector{Union{Nothing,$name{S,T}}}"])
+    choice == 5 && return "Union{Nothing,$(make_random_field_type(random, name, owners, depth - 1))}"
+    # In Julia, a tuple with a union or `Any` as a part has no exact type.
+    choice == 6 && return "Tuple{$(join((rand(random, ["T", "S", "Int8", "Int"]) for _ in 1:rand(random, 1:3)), ","))}"
+    choice == 7 && return "@NamedTuple{a::Int8,b::$(make_random_field_type(random, name, owners, 1))}"
+    return isempty(owners) ? "T" : "$(rand(random, owners)){$(rand(random, ["T,S", "S,T", "T,Int8", "Int,T"]))}"
+end
+
+"""
+Let general codes make arrays without values of random structs that no text names with exact types, and structs with empty fields, and compare with stock Julia which elements
+and fields are `nothing` and which have no value. Each type has `Nothing`, because a struct of numbers that nobody wrote has any bits in Julia. Return the differences, and the number of the calls.
+"""
+function compare_empty_values(random, count)
+    definitions, owners, types = "", String[], String[]
+    for index in 1:count
+        name = "E$index"
+        fields = [make_random_field_type(random, name, owners, 3) for _ in 1:rand(random, 1:4)]
+        head = rand(random, 1:4) == 1 ? "mutable struct" : "struct"
+        definitions *= "$head $name{T,S}\n$(join("    x$place::$type\n" for (place, type) in enumerate(fields)))end\n"
+        push!(owners, name)
+        append!(types, ["Union{Nothing,$name{T,S}}", "Union{Nothing,$(make_random_field_type(random, name, owners, 3))}"])
+    end
+    definitions *= "mutable struct Empty{T}\n    size::Int8\n    value::T\n    function Empty{T}() where {T}\n        return new{T}(1)\n    end\nend\n"
+    definitions *= "function hide(value)::Any\n    return value\nend\n"
+    calls = String[]
+    for (index, type) in enumerate(types)
+        definitions *= """
+            function make_array_$index(first::T, second::S)::Any where {T,S}
+                return Vector{$type}(undef, 2)
+            end
+            function make_field_$index(first::T, second::S)::Any where {T,S}
+                return Empty{$type}()
+            end
+            """
+        (first_value, _), (second_value, _) = rand(random, filter(pair -> !occursin(r"[A-Z]\w*[({\[]", pair[1]) || pair[1] == "Any[1]", PARAMETER_VALUES), 2)
+        push!(calls, "string(make_array_$index(hide($first_value), hide($second_value))[2] === nothing)", "string(make_field_$index(hide($first_value), hide($second_value)).value === nothing)")
+    end
+    differences = find_call_differences(definitions, calls)
+    return ["$(first(difference)) with $(types[cld(findfirst(==(first(difference)), calls), 2)]): $(last(difference))\n$definitions" for difference in differences], length(calls)
+end
+
 "The `::` before the type of an argument, and not one in the type of a tuple with names."
 const ARGUMENT_SIGN = r"(?<=[(]|, )::"
 count_arguments(head) = count(ARGUMENT_SIGN, head)
@@ -457,9 +913,16 @@ function compare_type_parameters(random, count)
     selection_differences, selections = compare_random_selections(random, 2count)
     equal_differences, equal_count = compare_equal_methods(random, 2count)
     made_differences, made = compare_random_constructors(random, count)
-    differences = unique([type_differences; selection_differences; equal_differences; made_differences])
+    test_differences = compare_random_tests(random, count, count)
+    run_differences, run_selections = compare_run_selections(random, count ÷ 5)
+    run_type_differences, run_types = compare_made_types(random, count ÷ 3)
+    empty_differences, empty_count = compare_empty_values(random, count ÷ 15)
+    sure_differences, sure_count, _ = compare_sure_losses(random, count)
+    differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; run_type_differences; empty_differences;
+                          sure_differences])
     foreach(println, differences)
-    return (; different = length(differences), types = 10count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
+    return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
-            made_by_default = made["the default constructor"])
+            made_by_default = made["the default constructor"], selected_in_run = run_selections["a call"],
+            made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count)
 end

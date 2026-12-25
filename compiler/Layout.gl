@@ -57,7 +57,7 @@ function compute_layout(program::Program, name::Int)
     end
     layout = make_layout(tree.kind == NODE_MUTABLE_STRUCT)
     layout.is_abstract = !is_struct(tree)
-    layout.has_condition = is_struct(tree) && !has_type_parameters(tree) && ask_tree(program, get_condition_slot(names, name)).kind == NODE_FUNCTION
+    layout.has_condition = is_struct(tree) && find_condition_method(program, name) != 0
     if is_type_name(tree)
         meaning = find_type_meaning(program, name, ask_type_names(program), Int[])
         if meaning == 0

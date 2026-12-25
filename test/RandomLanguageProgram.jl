@@ -833,11 +833,14 @@ function make_arguments_text(generator, callee, variables)
         push!(arguments, "$(write_typed_name(generator, "a$place", type))$default")
         variables["a$place"] = type
     end
-    keyword_texts = String[]
+    keyword_texts, defaults = String[], String[]
     for keyword in callee.keywords
-        default = keyword.has_default ? " = $(make_value(generator, variables, keyword.type, 2))" : ""
+        # The compiler knows an earlier keyword with the type of its default value, so it refuses `steps[1]` in a default value when `steps::Tuple = ()`.
+        readable = filter(((name, type),) -> !(name in defaults && is_open_tuple(type)), variables)
+        default = keyword.has_default ? " = $(make_value(generator, readable, keyword.type, 2))" : ""
         push!(keyword_texts, "$(keyword.name)::$(keyword.type)$default")
         variables[keyword.name] = keyword.type
+        keyword.has_default && push!(defaults, keyword.name)
     end
     return join(arguments, ", ") * (isempty(callee.keywords) ? "" : "; " * join(keyword_texts, ", "))
 end
@@ -890,7 +893,8 @@ function make_run(generator, name, takes_faults = false)
         push!(parts, write_description(keyword.type, keyword.name, 4))
     end
     given = isempty(keywords) ? "" : "; " * join((keyword.name for keyword in keywords), ", ")
-    call = write_call(callee.name, ["b$place" for place in 1:count], given)
+    values = ["b$place" for place in 1:count]
+    call = has_general_call(generator, callee, values) ? write_general_call(generator, callee, values, given) : write_call(callee.name, values, given)
     push!(lines, callee.result_type == "" ? call : "result = $call")
     callee.result_type == "" || pushfirst!(parts, write_description(callee.result_type, "result", 4))
     body = "    $(join(lines, "\n    "))\n    return join_texts([$(join([parts; "text"], ", "))], \"; \")\n"
@@ -1243,6 +1247,24 @@ function make_index(generator, variables, array, depth)
 end
 
 """
+Whether a call gets a value of an open type, so that the program selects the method when it runs and runs its general code. The function has a method with type parameters, where
+the name of a type in braces, such as `P1{Int}`, has the parts of the call. No method of the function takes a tuple, because a call selects no method by the types in a tuple yet.
+"""
+function has_general_call(generator, callee, values)
+    methods = filter(other -> first(split(other.name, '{')) == first(split(callee.name, '{')), generator.functions)
+    can_select = any(other -> other.parameters != "", methods) && !any(other -> any(is_tuple, other.argument_types), [methods; callee])
+    has_known_result = is_exact(callee.result_type) && !is_tuple(callee.result_type) || callee.result_type in ("", "Any")
+    return can_select && has_known_result && !isempty(values) && has_open_chance(generator)
+end
+
+"The text of such a call: one value or more has an open type, and the run tests the type of the result."
+function write_general_call(generator, callee, values, given; is_statement = false)
+    open_place = rand(generator.open_random, 1:length(values))
+    call = write_call(callee.name, [place == open_place ? "as_Any0($value)" : open_value(generator, value) for (place, value) in enumerate(values)], given)
+    return is_statement || callee.result_type in ("", "Any") ? call : "($call::$(callee.result_type))"
+end
+
+"""
 A call that gives the arguments without a default value and some of the others, each keyword without a default value and some of the others,
 in a random order. The keywords come after a `;` or after a `,`.
 """
@@ -1257,6 +1279,9 @@ function make_call(generator, variables, callee, depth; is_statement = false)
         return is_statement ? call : "($call::$(callee.result_type))"
     end
     given = make_given_keywords(generator, variables, callee, depth)
+    if has_general_call(generator, callee, values)
+        return write_general_call(generator, callee, values, isempty(given) ? "" : "; $given"; is_statement)
+    end
     if isempty(given) && (is_operator_name(callee.name) || any(==(callee.name) ∘ first, OWN_FUNCTIONS)) && callee.result_type != ""
         # A statement can be a call and no value, so it has no test of the type of its result.
         return write_open((values...) -> write_call(callee.name, values), generator, callee.name, is_statement ? "Any" : callee.result_type, values...; is_statement)

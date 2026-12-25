@@ -1,12 +1,17 @@
 # The description of a type, which the search for free memory, `isa`, a call with values of open types and `===` read. The entry of the slot
 # `type X` is the description of `X`. It is a list of numbers of 8 bytes: the kind of the type, the size of a value or of one element, the
 # place in bytes of the list of calls or 0, the number of the pointers, the place of each pointer in a value or in one element, the number of the abstract types above the type, and the
-# type number of each one, from the next one up to the one below `Any`. A union has its members in this place, and `Any` has the member 0, which
+# type number of each one, from the next one up to the one below `Any`. A type that leaves a type parameter open has the types above each of its values there,
+# such as `AbstractBox{<:Item}` for `Box{<:Item}`. A union has its members in this place, and `Any` has the member 0, which
 # stands for each type: a write into a field that a run finds by its name reads them. Then how `===` compares two values of the type, the number of
 # the parts of a value that are no pointers, and the place and the size of each part. A struct that lies inside another value adds its pointers and its
 # parts to those of the value. Then the part for Julia, which the print and `objectid` read: see `make_julia_part`. The type of a function, and of a struct
 # with a method of its call, has the list of calls at its end: their number, and for each count of arguments that a call can give, this count and the slot
 # of the entry `called …`.
+#
+# The upper half of the word with the place of the list of calls is the place in bytes of the types in the braces, or 0. A type of the program with type
+# parameters has them, and each type of an array that leaves its elements open, such as `Vector{<:Item}`: the type number of the name, or 0 for `Vector`, the number
+# of the types, and for each one a 1 when it is a limit and else a 0, and its type number. The run process compares them to say whether a type is below another one.
 # `runtime/Runtime.h` has the same numbers, and the search for free memory reads only the parts before the supertypes.
 #
 # Each tuple in the place of an open type has the type number of the slot `type Tuple`, and its own types lie in the value (`LlvmTuple.gl`). So the description of
@@ -16,7 +21,8 @@
 # The description is a constant in a text for LLVM, so its block comes from LLVM as the code of a function does. LLVM computes the places
 # from the types of the fields, so they are the places that the code uses.
 #
-# The description of `WeakRef` has the type number of `Nothing` at its end: the search for free memory makes the value `nothing` with it.
+# The description of `WeakRef` has the type number of `Nothing` at its end: the search for free memory makes the value `nothing` with it. That of `Tuple` has the type
+# number of `Any` there: it is the type of each part.
 
 const DESCRIPTION_STRUCT = 1                 # a value in memory of its own: a struct that can change, or a box
 const DESCRIPTION_ARRAY = 2                  # the size is that of one element, and the places are those in one element
@@ -106,9 +112,9 @@ function compute_description(program::Program, slot::Int)
     names = program.names
     type = get_slot_type(names, slot)
     if type == NAME_TUPLE
-        return write_code(program, [slot], combine_texts(["; the description of a tuple in the place of an open type\n",
-            "@f\$0 = constant [11 x i64] [i64 ", make_number_text(DESCRIPTION_TUPLE), ", i64 8, i64 0, i64 0, i64 0, i64 ", make_number_text(IDENTITY_CONTENTS),
-            ", i64 0, i64 ", make_number_text(VALUE_OPEN_TUPLE), ", i64 \$0, i64 \$0, i64 0], align 8\n"]))
+        return write_code(program, [slot, get_type_slot(names, NAME_ANY)], combine_texts(["; the description of a tuple in the place of an open type\n",
+            "@f\$0 = constant [12 x i64] [i64 ", make_number_text(DESCRIPTION_TUPLE), ", i64 8, i64 0, i64 0, i64 0, i64 ", make_number_text(IDENTITY_CONTENTS),
+            ", i64 0, i64 ", make_number_text(VALUE_OPEN_TUPLE), ", i64 \$0, i64 \$0, i64 0, i64 \$1], align 8\n"]))
     elseif type == NAME_NAMED_TUPLE
         return write_code(program, [slot], combine_texts(["; the description of a tuple with names in the place of an open type\n",
             "@f\$0 = constant [12 x i64] [i64 ", make_number_text(DESCRIPTION_TUPLE), ", i64 8, i64 0, i64 0, i64 1, i64 \$0, i64 ", make_number_text(IDENTITY_CONTENTS),
@@ -170,9 +176,8 @@ function compute_description(program::Program, slot::Int)
     end
     slots = [slot]
     supertypes = String[]
-    for supertype in find_supertypes(program, type)
-        push!(slots, get_type_slot(names, supertype))
-        push!(supertypes, combine_texts(["i64 \$", make_number_text(length(slots) - 1)]))
+    for supertype in list_described_supertypes(program, type)
+        push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, supertype)]))
     end
     if type == NAME_ANY
         push!(supertypes, "i64 0")
@@ -189,14 +194,20 @@ function compute_description(program::Program, slot::Int)
     end
     julia = make_julia_part(program, type, slots, llvm_type)
     calls_place = 0
+    braces_place = 0
+    start = 4 + length(places) + 1 + length(supertypes) + 2 + length(parts)
     if type == NAME_WEAK_REFERENCE
         push!(julia, add_type_slot!(names, slots, NAME_NOTHING_TYPE))
     elseif is_function_type(names, type) || kind == DESCRIPTION_STRUCT && is_own_type(names, type)
         calls = list_called_calls(program, type)
         if length(calls) > 0 || is_function_type(names, type)
-            calls_place = 8 * (4 + length(places) + 1 + length(supertypes) + 2 + length(parts) + length(julia))
+            calls_place = 8 * (start + length(julia))
             add_calls!(names, calls, slots, julia)
         end
+    end
+    if has_described_braces(program, type)
+        braces_place = 8 * (start + length(julia))
+        add_braces!(program, type, slots, julia)
     end
     if program.needed != 0
         return ""
@@ -209,9 +220,54 @@ function compute_description(program::Program, slot::Int)
     end
     return write_code(program, slots, combine_texts(["; the description of ", get_text(names, type), "\n@f\$0 = constant { i64, i64, i64, i64, ",
         write_list_type(places), ", i64, ", write_list_type(supertypes), ", i64, i64, ", write_list_type(parts), ", ", join_texts(julia_types, ", "),
-        " } { i64 ", make_number_text(kind), ", ", write_size(llvm_type), ", i64 ", make_number_text(calls_place), ", i64 ", make_number_text(length(places)), ", ", write_list(places),
+        " } { i64 ", make_number_text(kind), ", ", write_size(llvm_type), ", i64 ", make_number_text(calls_place | braces_place << 32), ", i64 ", make_number_text(length(places)), ", ", write_list(places),
         ", i64 ", make_number_text(length(supertypes)), ", ", write_list(supertypes), ", i64 ", make_number_text(identity), ", i64 ",
         make_number_text(div(length(parts), 2)), ", ", write_list(parts), ", ", join_texts(julia_values, ", "), " }, align 8\n"]))
+end
+
+# The types above a type in its description. A type that leaves a type parameter open has the types above each of its values, with a limit at each open place.
+function list_described_supertypes(program::Program, type::Int)
+    if type == NAME_ANY || is_union_type(program.names, type) || !leaves_part_open(program, type)
+        return find_supertypes(program, type)
+    end
+    found = Int[]
+    for supertype in find_supertypes(program, fill_open_parts(program, type))
+        opened = open_filled_type(program.names, supertype)
+        if opened != type && !has_number(found, opened)
+            push!(found, opened)
+        end
+    end
+    return found
+end
+
+# Whether the description of a type has the types in its braces: a type of the program with type parameters, or a type of an array that leaves its elements open.
+function has_described_braces(program::Program, type::Int)
+    names = program.names
+    if get_type_name(names, type) == NAME_VECTOR
+        return !is_vector_type(names, type)
+    end
+    return is_own_type(names, type) && !is_union_type(names, type) && !is_function_type(names, type) && takes_type_parts(program, get_type_name(names, type))
+end
+
+# Add the types in the braces of a type to the words of its description. Each type parameter that the type leaves open has its limit.
+function add_braces!(program::Program, type::Int, slots::Vector{Int}, words::Vector{String})
+    names = program.names
+    name = get_type_name(names, type)
+    parts = get_type_parts(names, fill_open_parts(program, type))
+    family = "0"
+    if name != NAME_VECTOR
+        family = add_type_slot!(names, slots, name)
+    end
+    push!(words, family)
+    push!(words, make_number_text(length(parts)))
+    for part in parts
+        is_open = "0"
+        if is_filled_part(names, part)
+            is_open = "1"
+        end
+        push!(words, is_open)
+        push!(words, add_type_slot!(names, slots, open_filled_type(names, part)))
+    end
 end
 
 # The call behind each entry `called …` of a type: the code of a closure, and for a function with a name and for a struct with methods of its call one call
@@ -273,7 +329,8 @@ function list_call_counts(program::Program, name::Int, first::Vector{Int})
         end
     end
     for method in ask_methods(program, name)
-        types = get_method_types(program, method)
+        # The type of the called value does not say whether a method such as `(box::Box{T})(other::T)` takes the values, so its count is always there.
+        types = find_widest_types(program, method)
         if length(types) >= length(first) && fits_types(program, first, copy_first_types(types, length(first)))
             for count in count_required_arguments(ask_tree(program, method)):length(types)
                 if !has_number(counts, count)
