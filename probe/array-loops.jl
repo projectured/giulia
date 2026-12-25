@@ -1,5 +1,5 @@
-# How fast are loops over arrays with other notes and other passes for LLVM, against stock Julia? The compiler of this checkout writes all notes, and
-# `GIULIA_PROBE_NOTES` and `GIULIA_PROBE_PASSES` (`src/Llvm.jl`) select what LLVM gets, so one process has all compilers.
+# How fast are loops over arrays with other notes and other passes for LLVM, against stock Julia? Apply `array-loops/array-loops.patch` first, on commit 565f917e3. The
+# compiler then writes all notes, and `GIULIA_PROBE_NOTES` and `GIULIA_PROBE_PASSES` (`src/Llvm.jl`) select what LLVM gets, so one process has all compilers.
 #
 #   julia --project probe/array-loops.jl texts <folder>                       # the text for LLVM of each function of the loops
 #   julia --project probe/array-loops.jl code <folder> [<compiler>...]        # the machine code of each function of the loops
@@ -9,7 +9,7 @@
 #   julia --project probe/array-loops.jl loops <turns> [<compiler>...]        # the ten loops of `array-loops/ArrayLoops.gl`: picoseconds for each pass
 #   julia --project probe/array-loops.jl programs <turns> [<compiler>...]     # the programs of the measure: the processor time against stock Julia
 include(joinpath(dirname(@__DIR__), "test", "Setup.jl"))
-load_helpers("LanguageRun")
+load_helpers("LanguageRun", "CommandCount")
 foreach(name -> delete!(ENV, name), ["GIULIA_CHECK_MEMORY", "GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL"])
 
 const O2 = "verify,default<O2>"
@@ -155,8 +155,10 @@ end
 
 # A program of the measure as a function that gives its processor time and its number: it returns the number in place of writing it.
 const PROGRAM_NAMES = ["Fannkuch", "MatrixProduct", "Quicksort", "Mandelbrot", "Bodies", "GrownArray", "Shapes", "BinaryTree", "TextWork"]
-const PROGRAM_ROUNDS = Dict("Fannkuch" => 3000, "MatrixProduct" => 6000, "Quicksort" => 800, "Mandelbrot" => 1500, "Bodies" => 9000, "GrownArray" => 1500,
-                            "Shapes" => 30000, "BinaryTree" => 300, "TextWork" => 2500)
+# A run needs about 10 ms, and the number is the least of 80 runs. So a run that another program of the machine interrupts does not count. A search for free memory is in few
+# runs, so the number does not show its cost.
+const PROGRAM_ROUNDS = Dict("Fannkuch" => 150, "MatrixProduct" => 400, "Quicksort" => 40, "Mandelbrot" => 80, "Bodies" => 450, "GrownArray" => 120,
+                            "Shapes" => 1500, "BinaryTree" => 15, "TextWork" => 200)
 
 function make_program_text(name)
     start = "run_" * lowercase(replace(name, r"(?<=[a-z])(?=[A-Z])" => "_"))
@@ -167,7 +169,7 @@ function make_program_text(name)
         function measure_program(argument::String)::String
             least = 1000000000000000000
             result = 0
-            for turn in 1:5
+            for turn in 1:80
                 start = time_ns()
                 result = $start([argument])
                 time = Int(time_ns() - start)
@@ -196,7 +198,7 @@ function measure_programs(turns, names)
         end
         length(results) == 1 || println("DIFFERENT RESULTS: ", results)
         times = [least[label] for label in labels]
-        println(join(Any[name; round.(times ./ 1e6; digits = 1); round.(times[1:end-1] ./ times[end]; digits = 3)], '\t'))
+        println(join(Any[name; round.(times ./ 1e6; digits = 3); round.(times[1:end-1] ./ times[end]; digits = 3)], '\t'))
     end
 end
 
@@ -263,7 +265,6 @@ function compare_with_plain_texts(path)
 end
 
 function measure_cost(path, names)
-    load_helpers("CommandCount")
     build_counter()
     run_part(name, is_compiled) = count_command(`$(Base.julia_cmd()) --startup-file=no --project=$(dirname(@__DIR__)) $(@__FILE__) part $path $name $is_compiled`)
     println("compiler, G instructions of LLVM, seconds, kB of code, then against the first one")

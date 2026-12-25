@@ -73,7 +73,7 @@ function compile_llvm_text(text::String, machine::Ptr{Cvoid}, chains::Union{Vect
         llvm_module = parse_llvm_text(context, text)
         main_function = chains === nothing ? C_NULL : number_calls!(context, llvm_module)
         # Other threads can collect their memory during the two long calls.
-        failure = @ccall gc_safe = true libllvm.LLVMRunPasses(llvm_module::Ptr{Cvoid}, get(ENV, "GIULIA_PROBE_PASSES", "verify,default<O2>")::Cstring, machine::Ptr{Cvoid}, options::Ptr{Cvoid})::Ptr{Cvoid}
+        failure = @ccall gc_safe = true libllvm.LLVMRunPasses(llvm_module::Ptr{Cvoid}, "verify,default<O2>"::Cstring, machine::Ptr{Cvoid}, options::Ptr{Cvoid})::Ptr{Cvoid}
         failure == C_NULL || throw(LlvmException(unsafe_string(@ccall libllvm.LLVMGetErrorMessage(failure::Ptr{Cvoid})::Cstring)))
         chains === nothing || number_chains!(chains, context, main_function)
         buffer, message = Ref{Ptr{Cvoid}}(C_NULL), Ref{Cstring}(C_NULL)
@@ -98,17 +98,8 @@ function compile_stored_block(text::String, machine::Ptr{Cvoid})
     return make_stored_block(object, chains)
 end
 
-# For a probe: the text of a compiler that has only some of the notes. Without `kinds`, all memory has one kind. Without `numbers`, LLVM does not know that the three numbers
-# of an array can always be read. Without `counter`, it does not know that the counter of a loop does not wrap.
-function select_notes(whole::String, notes)
-    "kinds" in notes || (whole = replace(whole, r"^!([678]) = !\{!\d, !\d, i64 0\}$"m => s"!\1 = !{!1, !1, i64 0}"))
-    "numbers" in notes || (whole = replace(whole, " dereferenceable(24)" => "", ", !dereferenceable_or_null !9" => ""))
-    "counter" in notes || (whole = replace(whole, "add nsw i64" => "add i64"))
-    return whole
-end
-
 function parse_llvm_text(context::Ptr{Cvoid}, text::String)
-    whole = select_notes(text * CompilerInJulia.LLVM_TEXT_END, split(get(ENV, "GIULIA_PROBE_NOTES", "kinds numbers counter")))
+    whole = text * CompilerInJulia.LLVM_TEXT_END
     # The parser takes the buffer and frees it.
     buffer = @ccall libllvm.LLVMCreateMemoryBufferWithMemoryRangeCopy(whole::Ptr{UInt8}, sizeof(whole)::Csize_t, "text"::Cstring)::Ptr{Cvoid}
     llvm_module, message = Ref{Ptr{Cvoid}}(C_NULL), Ref{Cstring}(C_NULL)
