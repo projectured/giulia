@@ -3115,7 +3115,7 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     `DataType` and `Type`. *Rejected:* a type `Type{Label}` with a number and a description of its own, because a run whose program can change makes no type.
   - *`Type{…}` is the type of an argument, and also a part of a union there.* As the type of a field, of an element, of a variable, of a keyword and of a result, and behind `isa`, it stays refused, because the editor has none.
   - *The random comparison* `type-parameters` compares these calls with stock Julia: 6 rounds with the seeds 1000 to 1005 have 1,437 selections in the run with a type among the values, and no difference.
-- [ ] **Step 4.3: `Val`.** *Done when* each form in the table gives the result of stock Julia, with a symbol in the text and with a symbol that only the run knows.
+- [x] **Step 4.3: `Val`.** *Done when* each form in the table gives the result of stock Julia, with a symbol in the text and with a symbol that only the run knows.
   - *All values of `Val` have one type with one layout,* 8 bytes that hold the symbol, the whole number or the `Bool`. `Val{:dark}` is the type of such a value only in the slot of a call and at an argument of a method, as `Type{Label}`
     is in step 4.2, and each place that holds the value has the type `Val`. So `Val(name)` with a symbol that only the run knows makes no type, and a run whose program can change needs no exception. *Rejected:* a type with a number and a
     description for each `Val{:dark}`, because about 60 of the 70 calls of `Val` in the editor have a symbol that only the run knows, and the methods with `::Val` exist for the symbols without a method of their own.
@@ -3126,6 +3126,7 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - *Also refused:* a type parameter that is the type of a `Val`, as `T` of `f(x::T)` for `f(Val(:dark))`. It is `Val{:dark}` in Julia, and the type of the value is `Val` here. So two different values would fit `f(x::T, y::T)`.
   - *The random comparison* `type-parameters` has random methods with `Val` too. `compare_val_selections` gives no difference for 1,136 calls with the seeds 1 to 3. [Decision 228](../../documentation/design/architecture-decisions.md#228-all-values-of-val-have-one-type-with-8-bytes-and-these-bytes-are-the-key-of-the-selection)
     has the design, and `test/ValTest.jl` compares each form with stock Julia.
+  - *Cost for the compiler* against the step for a union: 0.31 % more instructions for the fixed source, 0.41 % for its own source, and 0.58 % for a round over its own source.
   - *Fault 127 is repaired with this step:* a tuple type as a value kept a member of a union below another one, so `string(Tuple{Union{Item,Label},Int})` had another text than in Julia. The compiler refuses such a value now with the type to
     write, and the run ends when only it knows the member.
 - [ ] **Step 4.4: a type without its braces as a value.** `Vector`, `Box`, `Type` and `NamedTuple` as values have the type `UnionAll`, as in Julia (fault 54). `K{Int}` gives the type `Box{Int}` when the variable `K` is `Box`, and
