@@ -30,10 +30,11 @@ const TEXT_CODE_FORM = "`\$(…)` holds one value"
 const TEXT_COMMENT_FORM = "write the comment outside of the text"
 const FUNCTION_FORM = "write a function as `function name(argument::Type)`, with an optional `::Type` after it"
 const TYPE_PARAMETER_FORM = "write a type parameter as `T`, or as `T<:Item` with the type above it"
-const WHERE_OF_METHOD = "only a method that starts with `function` has a `where`; a function inside it sees the type parameters of the method"
+const WHERE_OF_METHOD = "only a method has a `where`; a function inside it sees the type parameters of the method"
+const WHERE_OF_RESULT = "Julia takes a `where` behind the result type of a short method for a part of this type; write this method with `function` and `end`"
 const WHERE_OF_TYPE = "a type has no `where` of its own: write the `where` behind the arguments and the result type of a method; `Vector{<:Point}` is another type than `Vector{Point{T}} where {T}`, because it accepts a `Vector{Point}` too"
-const BRACES_OF_METHOD = "write a method of a type in braces as `function Box{T}(value) where {T}`"
-const NOINLINE_FORM = "write `@noinline` right before the `function` of a method, in the same line"
+const BRACES_OF_METHOD = "write a method of a type in braces as `function Box{T}(value) where {T}` or as `Box{T}(value) where {T} = …`"
+const NOINLINE_FORM = "write `@noinline` right before a method, in the same line"
 const VALUE_METHOD_FORM = "write a method of the call of a value as `function (name::Type)(argument::Type)`, where the first type is a struct or an abstract type of the program"
 const METHOD_FORM = "write a method of a function of the language as `function Base.length(argument::Type)`, and a method of an operator as `function Base.:(==)(argument::Type, other::Type)`"
 const INDEX_FORM = "write the parts of an index with a `,` between them, as in `table[row, column]`, and an array with the type of its elements as `T[]` or as `T[a, b]`"
@@ -1719,7 +1720,12 @@ end
 
 # The place of the token after the bracket that starts here, or 0 when the bracket has no end.
 function find_place_after_bracket(parser::Parser)::Int
-    place = parser.place
+    return find_place_after_bracket(parser, parser.place)
+end
+
+# The same for the bracket that starts at a place.
+function find_place_after_bracket(parser::Parser, first::Int)::Int
+    place = first
     depth = 0
     while true
         token = parser.tokens[place]
@@ -2345,10 +2351,6 @@ function parse_definition!(parser::Parser)::Node
     if node.kind == NODE_KEEPS || node.kind == NODE_OTHER && node.name == get_number!(parser.names, KEEPS_FORM)
         return make_function_set(parser, start, node)
     end
-    is_short_method = node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_OTHER && node.children[1].name == get_number!(parser.names, WHERE_OF_METHOD)
-    if node.kind == NODE_CLOSURE || is_short_method
-        return finish_other(parser, start, "write the function with `function`, `return` and `end`")
-    end
     return finish_other(parser, start, TOP_LEVEL_HOLDS)
 end
 
@@ -2410,22 +2412,85 @@ function is_noinline(parser::Parser)
     return next.kind == TOKEN_NAME && next.name == NAME_NOINLINE && next.first == parser.tokens[parser.place].last + 1
 end
 
-# Whether the next tokens are `function` or `@noinline function`, in one line.
+# Whether the next tokens start a method: a `function`, or the head of a short method. An `@noinline` can stand before both, in the same line.
 function is_method_start(parser::Parser)
+    place = parser.place
     if is_noinline(parser)
-        return is_keyword(parser.tokens[parser.place + 2], NAME_FUNCTION)
+        place = place + 2
     end
-    return is_keyword(parser.tokens[parser.place], NAME_FUNCTION)
+    return is_keyword(parser.tokens[place], NAME_FUNCTION) || is_short_method_start(parser, place)
 end
 
-# A function, with `@noinline` before it or without.
+# Whether the tokens from a place on are the head of a short method, such as `area(box) = …`: a name or a value in parentheses, the arguments, the result type and
+# the type parameters when there are some, and a `=`.
+function is_short_method_start(parser::Parser, first::Int)
+    tokens = parser.tokens
+    place = first
+    if tokens[first].kind == TOKEN_NAME
+        place = first + 1
+        if is_sign(tokens[place], NAME_DOT)
+            place = find_language_name_end(parser, place + 1)
+        elseif is_sign(tokens[place], NAME_LEFT_BRACE)
+            place = find_place_after_bracket(parser, place)
+        end
+    elseif is_sign(tokens[first], NAME_LEFT_PARENTHESIS)
+        place = find_place_after_bracket(parser, first)
+    end
+    if place <= first || !is_sign(tokens[place], NAME_LEFT_PARENTHESIS)
+        return false
+    end
+    place = find_place_after_bracket(parser, place)
+    return place > 0 && has_method_assign(parser, place)
+end
+
+# Whether a `=` stands at a place behind the arguments of a method, or behind the result type and the type parameters that start there.
+function has_method_assign(parser::Parser, first::Int)
+    tokens = parser.tokens
+    if is_sign(tokens[first], NAME_ASSIGN)
+        return true
+    elseif !is_sign(tokens[first], NAME_DECLARE) && !is_sign(tokens[first], NAME_WHERE)
+        return false
+    end
+    place = first
+    while place > 0 && !is_statement_end(tokens[place]) && tokens[place].kind != TOKEN_FAULT && get_bracket_step(tokens[place]) != -1
+        if is_sign(tokens[place], NAME_ASSIGN)
+            return true
+        elseif get_bracket_step(tokens[place]) == 1
+            place = find_place_after_bracket(parser, place)
+        else
+            can_break = is_sign(tokens[place], NAME_DECLARE) || is_sign(tokens[place], NAME_WHERE)
+            place = place + 1
+            while can_break && tokens[place].kind == TOKEN_NEW_LINE
+                place = place + 1
+            end
+        end
+    end
+    return false
+end
+
+# The place after the name that stands behind `Base.`, such as `length`, `:+` or `:(==)`, or 0 when no name is there.
+function find_language_name_end(parser::Parser, first::Int)
+    place = first
+    if is_sign(parser.tokens[place], NAME_COLON)
+        place = place + 1
+        if is_sign(parser.tokens[place], NAME_LEFT_PARENTHESIS)
+            return find_place_after_bracket(parser, place)
+        end
+    end
+    if parser.tokens[place].kind == TOKEN_NAME || parser.tokens[place].kind == TOKEN_SIGN
+        return place + 1
+    end
+    return 0
+end
+
+# A method in one of its two forms, with `@noinline` before it or without.
 function parse_method!(parser::Parser)::Node
     if !is_noinline(parser)
-        return parse_function!(parser)
+        return parse_unmarked_method!(parser)
     end
     start = take_token!(parser)
     mark = finish_node(parser, take_token!(parser), NODE_NOINLINE, 0, Node[])
-    node = parse_function!(parser)
+    node = parse_unmarked_method!(parser)
     if node.kind == NODE_FUNCTION_NAME
         return finish_other(parser, start, NOINLINE_FORM)
     elseif node.kind == NODE_FUNCTION
@@ -2434,6 +2499,85 @@ function parse_method!(parser::Parser)::Node
     node.first = start.first
     node.line = start.line
     return node
+end
+
+function parse_unmarked_method!(parser::Parser)::Node
+    if is_keyword(get_token(parser), NAME_FUNCTION)
+        return parse_function!(parser)
+    end
+    return parse_short_method!(parser)
+end
+
+# A method without `function` and `end`, as `area(box::Box)::Int = box.width * box.height`. Its tree is that of a function whose block returns the value.
+function parse_short_method!(parser::Parser)::Node
+    start = get_token(parser)
+    place = parser.place
+    called = Node[]
+    function_name = NAME_DECLARE
+    form = VALUE_METHOD_FORM
+    is_language_name = false
+    braces = make_node(NODE_NONE, 0, Node[])
+    if start.kind == TOKEN_NAME
+        take_token!(parser)
+        function_name = start.name
+        form = FUNCTION_FORM
+        if is_sign(get_token(parser), NAME_DOT)
+            form = METHOD_FORM
+            is_language_name = get_text(parser.names, start.name) == "Base" && is_adjacent(parser)
+            function_name = parse_language_name!(parser)
+        elseif is_sign(get_token(parser), NAME_LEFT_BRACE)
+            form = BRACES_OF_METHOD
+            braces = parse_method_braces!(parser, true)
+        end
+    else
+        called = parse_arguments!(parser)
+    end
+    is_good = is_adjacent(parser) && function_name != 0 && braces.kind != NODE_OTHER && (form != METHOD_FORM || is_language_name) &&
+              (form != VALUE_METHOD_FORM || is_called_value(parser, called))
+    children = Node[]
+    if is_good
+        children = parse_signature!(parser)
+    end
+    if length(children) == 0 || !is_sign(get_token(parser), NAME_ASSIGN)
+        if !parser.has_fault
+            parser.place = place
+            skip_statement!(parser)
+        end
+        return finish_other(parser, start, form)
+    end
+    take_token!(parser)
+    skip_new_lines!(parser)
+    has_where = length(children) == 3
+    children = insert_block(children, make_value_block(parse_expression!(parser, true)))
+    if has_where && children[2].kind != NODE_NONE
+        return finish_other(parser, start, WHERE_OF_RESULT)
+    elseif form == VALUE_METHOD_FORM
+        children[1].children = join_nodes(called, children[1].children)
+        return finish_node(parser, start, NODE_FUNCTION, NAME_DECLARE, children)
+    end
+    return finish_named_method(parser, start, function_name, is_language_name, braces, children)
+end
+
+# A method from its parts: the arguments, the result type, the block and the type parameters. `is_language_name` says that a `Base.` stands before its name.
+function finish_named_method(parser::Parser, start::Token, name::Int, is_language_name::Bool, braces::Node, parts::Vector{Node})
+    children = parts
+    if braces.kind != NODE_NONE
+        children = join_nodes([parts[1], parts[2], parts[3], braces], get_last_nodes(parts, 4))
+    end
+    # The tree of a method of a function of the language has the name of this function, so no other definition can have such a name.
+    if name == NAME_MAINTAINS
+        return finish_other(parser, start, MAINTAINS_FORM)
+    elseif is_language_name && !takes_methods(name)
+        return finish_other(parser, start, combine_texts(["`", get_text(parser.names, name), "` of Julia takes no method of a program here; ", LANGUAGE_METHODS_ARE]))
+    elseif !is_language_name && takes_methods(name)
+        return finish_other(parser, start, describe_language_name(parser.names, name))
+    end
+    return finish_node(parser, start, NODE_FUNCTION, name, children)
+end
+
+# The parts of a signature with the block behind the result type. The type parameters stand behind the block.
+function insert_block(signature::Vector{Node}, block::Node)
+    return join_nodes([signature[1], signature[2], block], get_last_nodes(signature, 3))
 end
 
 function parse_function!(parser::Parser)::Node
@@ -2458,19 +2602,7 @@ function parse_function!(parser::Parser)::Node
     if function_name != 0 && braces.kind != NODE_OTHER && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
         children = parse_signature_and_block!(parser, start)
         if length(children) > 0
-            if braces.kind != NODE_NONE
-                children = join_nodes([children[1], children[2], children[3], braces], get_last_nodes(children, 4))
-            end
-            # The tree of a method of a function of the language has the name of this function, so no other definition can have such a name.
-            if function_name == NAME_MAINTAINS
-                return finish_other(parser, start, MAINTAINS_FORM)
-            elseif is_method && !takes_methods(function_name)
-                return finish_other(parser, start, combine_texts(["`", get_text(parser.names, function_name), "` of Julia takes no method of a program here; ",
-                    LANGUAGE_METHODS_ARE]))
-            elseif !is_method && takes_methods(function_name)
-                return finish_other(parser, start, describe_language_name(parser.names, function_name))
-            end
-            return finish_node(parser, start, NODE_FUNCTION, function_name, children)
+            return finish_named_method(parser, start, function_name, is_method, braces, children)
         end
     elseif function_name != 0 && !is_method && braces.kind == NODE_NONE
         skip_new_lines!(parser)
@@ -2514,17 +2646,11 @@ end
 
 # The parts of a function: its arguments, its result type, its block and its type parameters, or none when the text after the name is no signature.
 function parse_signature_and_block!(parser::Parser, start::Token)::Vector{Node}
-    children = parse_signature!(parser)
-    if length(children) == 0
-        return children
+    signature = parse_signature!(parser)
+    if length(signature) == 0
+        return signature
     end
-    push!(children, parse_block!(parser))
-    if length(children) == 4
-        # The type parameters stand behind the block.
-        parameters = children[3]
-        children[3] = children[4]
-        children[4] = parameters
-    end
+    children = insert_block(signature, parse_block!(parser))
     take_end!(parser, start)
     return children
 end
@@ -2533,8 +2659,7 @@ end
 # each such call calls, and the value is its first argument. `place` is the token after the `function`.
 function parse_value_method!(parser::Parser, start::Token, place::Int)::Node
     called = parse_arguments!(parser)
-    is_value = length(called) == 1 && called[1].kind == NODE_TYPED_NAME && !is_sign(parser.tokens[parser.place - 2], NAME_COMMA)
-    if is_value && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
+    if is_called_value(parser, called) && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
         children = parse_signature_and_block!(parser, start)
         if length(children) > 0
             children[1].children = join_nodes(called, children[1].children)
@@ -2546,6 +2671,11 @@ function parse_value_method!(parser::Parser, start::Token, place::Int)::Node
         skip_block!(parser)
     end
     return finish_other(parser, start, VALUE_METHOD_FORM)
+end
+
+# Whether the parentheses that the parser took hold the one value of a value method, as `(limit::AtLeast)`.
+function is_called_value(parser::Parser, called::Vector{Node})
+    return length(called) == 1 && called[1].kind == NODE_TYPED_NAME && !is_sign(parser.tokens[parser.place - 2], NAME_COMMA)
 end
 
 # The name after `Base` in `function Base.length(…)` or in `function Base.:(==)(…)`, or 0 for another form.

@@ -223,7 +223,8 @@ function print_statement!(printer::Printer, node::Node)
         print!(printer, "struct ")
         print_type_head!(printer, node)
         print_body!(printer, node, get_field_block(node))
-    elseif node.kind == NODE_FUNCTION && !is_maintained_condition(node) || node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
+    elseif node.kind == NODE_FUNCTION && !is_maintained_condition(node) && !is_short_method(printer, node) ||
+           node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
         if has_noinline(node)
             print!(printer, "@noinline ")
         end
@@ -302,7 +303,7 @@ end
 function print_simple_statement!(printer::Printer, node::Node, rest::Int)
     if is_guard(node)
         print_guard!(printer, node, rest)
-    elseif node.kind == NODE_CLOSURE
+    elseif node.kind == NODE_CLOSURE || node.kind == NODE_FUNCTION && !is_maintained_condition(node)
         print_short_function!(printer, node)
     elseif node.kind == NODE_ABSTRACT_TYPE
         print!(printer, "abstract type ")
@@ -403,9 +404,12 @@ function print_assigned_value!(printer::Printer, value::Node, rest::Int)
     print_first_value!(printer, value, false, rest, " ", column)
 end
 
-# Print a local function as `name(x) = value`.
+# Print a method or a local function as `name(x) = value`.
 function print_short_function!(printer::Printer, node::Node)
-    print_name!(printer, node.name)
+    if has_noinline(node)
+        print!(printer, "@noinline ")
+    end
+    print_function_name!(printer, node)
     print_signature_rest!(printer, node, 2)
     statement = node.children[3].children[1]
     if statement.kind == NODE_RETURN
@@ -532,9 +536,15 @@ function print_end!(printer::Printer)
     end_line!(printer)
 end
 
-# Print the head of a method, or that of a closure, which can be without a name.
+# Print the head of a method, or that of a closure.
 function print_signature!(printer::Printer, node::Node)
     print!(printer, "function ")
+    print_function_name!(printer, node)
+    print_signature_rest!(printer, node, 0)
+end
+
+# Print what stands before the arguments of a function: its name, or the value that a method of the call of a value calls. A closure can be without a name.
+function print_function_name!(printer::Printer, node::Node)
     if is_value_method(node)
         print!(printer, "(")
         print_list!(printer, [node.children[1].children[1]], 1, 0)
@@ -546,7 +556,6 @@ function print_signature!(printer::Printer, node::Node)
     elseif node.name != 0
         print_name!(printer, node.name)
     end
-    print_signature_rest!(printer, node, 0)
 end
 
 # Print the arguments, the result type and the type parameters of a function. `rest` letters after them must fit into the line.
@@ -1076,25 +1085,23 @@ function print_short_body!(printer::Printer, statement::Node, rest::Int)
     end
 end
 
-# Whether the text of a closure is `x -> value`, or `name(x) = value` for a local function. Then no comment is in its block, and the block has one
-# statement that can stand in the place of the value: a `return` with a value, an assignment, or a call of the language that gives no value. Each
-# other call would become the value there.
+# Whether the text of a method is `name(x) = value`, because it was written so. Julia has no such form for a method with a result type and type parameters.
+function is_short_method(printer::Printer, node::Node)
+    return find_note(printer, node, NOTE_FORM) == "=" && has_short_block(printer, node.children[3]) && (node.children[2].kind == NODE_NONE || !has_type_parameters(node))
+end
+
+# Whether the text of a closure is `x -> value`, or `name(x) = value` for a local function.
 function is_short_closure(printer::Printer, node::Node)
-    block = node.children[3]
-    if length(block.children) != 1 || node.name == 0 && node.children[2].kind != NODE_NONE
+    if node.name == 0 && (node.children[2].kind != NODE_NONE || find_note(printer, node, NOTE_BEHIND) != "")
         return false
     end
-    statement = block.children[1]
-    if node.name == 0 && find_note(printer, node, NOTE_BEHIND) != "" || find_note(printer, block, NOTE_LAST) != "" ||
-       find_note(printer, statement, NOTE_ABOVE) != "" || find_note(printer, statement, NOTE_BEHIND) != ""
-        return false
-    elseif statement.kind == NODE_RETURN
-        return length(statement.children) == 1
-    end
-    while is_guard(statement)
-        statement = get_guarded_statement(statement)
-    end
-    return statement.kind == NODE_ASSIGNMENT || gives_no_value(statement)
+    return has_short_block(printer, node.children[3])
+end
+
+# Whether the one statement of a block can stand in the line of the head, because no comment is in the block.
+function has_short_block(printer::Printer, block::Node)
+    return has_short_statement(block) && find_note(printer, block, NOTE_LAST) == "" && find_note(printer, block.children[1], NOTE_ABOVE) == "" &&
+           find_note(printer, block.children[1], NOTE_BEHIND) == ""
 end
 
 # Whether a closure in many lines, or a text that keeps its lines, is in a node.

@@ -13,6 +13,12 @@ struct LineCase
     line::String
 end
 
+# A text with a short form, as the printer writes it, and a text that has the long form in its place.
+struct FormPair
+    short::String
+    long::String
+end
+
 # How many texts of a place the reader accepts, and the first fault of the printer with one of them.
 mutable struct PlaceCheck
     accepted::Int
@@ -38,6 +44,37 @@ function find_wrong_expression(cases::Vector{PrintedText})::String
         end
     end
     return ""
+end
+
+# The first pair whose texts do not have the same trees, or whose short text is not the same after its print, with the reason, or "".
+function find_wrong_pair(pairs::Vector{FormPair})::String
+    for pair in pairs
+        short = describe_trees(pair.short)
+        long = describe_trees(pair.long)
+        if short != long
+            return combine_texts([pair.short, " gives ", short, " and not ", long])
+        end
+        fault = find_printer_fault(pair.short)
+        if fault != ""
+            return combine_texts([pair.short, ": ", fault])
+        elseif print_text(pair.short) != combine_texts([pair.short, "\n"])
+            return combine_texts([pair.short, " is printed as ", print_text(pair.short)])
+        end
+    end
+    return ""
+end
+
+# The tree of each definition of a text, one in each line, or the first error of the reader.
+function describe_trees(text::String)::String
+    reading = read_text(text)
+    if length(reading.error_messages) > 0
+        return reading.error_messages[1]
+    end
+    trees = String[]
+    for definition in reading.definitions
+        push!(trees, describe_tree(reading.names, definition.tree))
+    end
+    return join_texts(trees, "\n")
 end
 
 # Each definition of a text as the printer writes it alone, with an empty line between two definitions.

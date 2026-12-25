@@ -66,7 +66,6 @@ end
 
 function test_reader_refuses_a_bad_top_level_with_its_message()
     return are_refused([
-        RefusedText("f(x::Int) = 1", 1, "write the function with"),
         RefusedText("\"a text\"\nfunction f()\n return 1\nend", 1, "as a comment"),
         RefusedText("", 1, "no definition"),
         RefusedText("# only a comment", 1, "no definition")])
@@ -114,7 +113,6 @@ function test_reader_refuses_a_bad_struct()
         RefusedText("struct A <: Int\nend", 1, "no abstract type"),
         RefusedText("struct A\n ::Int\nend", 2, "`name::Type`"),
         RefusedText("struct A\n x::Int\n const y::Int\nend", 3, "`name::Type`"),
-        RefusedText("struct A\n x::Int\n A() = new(1)\nend", 3, "`name::Type`"),
         RefusedText("struct A\n x::Dict{}\nend", 2, "a type is"),
         RefusedText("struct A\n x::Int\n x::Bool\nend", 3, "two fields"),
         RefusedText("struct Int\nend", 1, "is a type of the language"),
@@ -147,7 +145,7 @@ function test_reader_refuses_a_bad_method_inside_a_struct()
                     "defines Row() two times")])
 end
 
-# `@noinline` stands right before the `function` of a method
+# `@noinline` stands right before a method
 
 # The type parameters of a method stand between its body and the mark in its tree.
 function test_reader_keeps_noinline_in_the_text_of_its_method()
@@ -160,16 +158,16 @@ function test_reader_keeps_noinline_in_the_text_of_its_method()
            read_joined_texts(box) == "struct Box{T}\n    x::T\nend\n---\n@noinline function Box(x::T) where {T}\n    return new{T}(x)\nend"
 end
 
-function test_reader_refuses_noinline_without_the_function_of_a_method()
-    return are_rejected(["@noinline\nfunction f(x)\n return x\nend", "@noinline struct B\nend", "@noinline f(x) = x", "@noinline function f end",
-                         "@noinline const A = 1", "@noinline"], 1, "write `@noinline` right before the `function` of a method, in the same line")
+function test_reader_refuses_noinline_without_a_method()
+    return are_rejected(["@noinline\nfunction f(x)\n return x\nend", "@noinline\nf(x) = x", "@noinline struct B\nend", "@noinline f(x)", "@noinline function f end",
+                         "@noinline const A = 1", "@noinline"], 1, "write `@noinline` right before a method, in the same line")
 end
 
 function test_reader_refuses_noinline_in_a_body()
     cases = RefusedText[]
     for statement in ["@noinline f(1)", "x = @noinline f(1)", "@noinline function (x) x end", "f(@noinline g(1))"]
         push!(cases, RefusedText(combine_texts(["function h()\n ", statement, "\nend"]), 2,
-                                 "write `@noinline` right before the `function` of a method, in the same line"))
+                                 "write `@noinline` right before a method, in the same line"))
     end
     return are_refused(cases)
 end
@@ -178,6 +176,42 @@ function test_reader_refuses_inline_and_a_method_with_noinline_of_another_name()
     return are_refused([
         RefusedText("@inline function f()\n return 1\nend", 1, "the top level holds only"),
         RefusedText("struct Row\n count::Int\n @noinline function make()\n  return 1\n end\nend", 3, "is a method of it, so it has the name Row")])
+end
+
+# A method without `function` and `end`
+
+function test_reader_gives_a_short_method_the_slot_of_the_long_one()
+    return read_slot_lines(make_lines([
+        "struct Box{T}", "    x::T", "    Box(x::T) where {T} = new{T}(x)", "    Box{T}() where {T} = new{T}(0)", "end",
+        "area(box::Box)::Int = box.x", "area(x::T, y::Int = 1; z::Int = 2) where T = x", "Base.length(box::Box) = 1", "Base.:(==)(x::Box, y::Box)::Bool = true",
+        "Base.:+(x::Box, y::Box) = x", "@noinline (box::Box)(y::Int) = y", "area() = 1"])) == read_slot_lines(make_lines([
+        "struct Box{T}", "x::T", "function Box(x::T) where {T}", "return new{T}(x)", "end", "function Box{T}() where {T}", "return new{T}(0)", "end", "end",
+        "function area(box::Box)::Int", "return box.x", "end", "function area(x::T, y::Int = 1; z::Int = 2) where T", "return x", "end",
+        "function Base.length(box::Box)", "return 1", "end", "function Base.:(==)(x::Box, y::Box)::Bool", "return true", "end",
+        "function Base.:+(x::Box, y::Box)", "return x", "end", "@noinline function (box::Box)(y::Int)", "return y", "end", "function area()", "return 1", "end"])) !=
+        ""
+end
+
+# A new line can stand behind the `=`, the `::` and the `where`.
+function test_reader_takes_a_short_method_in_many_lines()
+    return are_read(["area(box) =\n  box.width *\n  box.height", "area(\n box,\n scale)::\n Int = 1", "area(box::T) where\n{T} = box", "area(box) = begin\n x = 1\n return x\nend",
+                     "area(box) = if box\n return 1\nelse\n return 2\nend", "area(box) = map(box) do x\n return x\nend"])
+end
+
+function test_reader_refuses_a_bad_short_method()
+    top = "the top level holds only"
+    return are_refused([
+        RefusedText("area(box)::Int", 1, top), RefusedText("area(box) where T", 1, top), RefusedText("area(box) == 1", 1, top), RefusedText("area(box) += 1", 1, top),
+        RefusedText("area(box)(other) = 1", 1, top), RefusedText("a + b = 1", 1, top), RefusedText("area(box)::(y = 1)", 1, top),
+        RefusedText("area (box) = 1", 1, "write a function as"), RefusedText("Core.area(box) = 1", 1, "write a method of a function of the language as"),
+        RefusedText("(box)(x) = 1", 1, "write a method of the call of a value as"), RefusedText("(box::Box,)(x) = 1", 1, "write a method of the call of a value as"),
+        RefusedText("length(box) = 1", 1, "has the name `Base.length`"), RefusedText("Base.area(box) = 1", 1, "takes no method of a program here"),
+        RefusedText("maintains(box::Box) = true", 1, "write what each value of a struct keeps as"), RefusedText("area{1}(box) = 1", 1, "in its braces"),
+        RefusedText("area(1) = 2", 1, "write each argument as"), RefusedText("area(box) where {} = 1", 1, "write a type parameter as"),
+        RefusedText("area(box) =", 1, "a value is missing"), RefusedText("area(box) = 1 2", 1, "a new line or `;` is missing"),
+        RefusedText("area(box)::Int = println(box)", 1, "a path through area ends without `return`"),
+        RefusedText("area(box) = 1\narea(other) = 2", 2, "defines area(Any) two times"),
+        RefusedText("struct Row\n count::Int\n make() = new(1)\nend", 3, "is a method of it, so it has the name Row")])
 end
 
 # After a fault, the next method is read, also one with `@noinline`.
@@ -804,7 +838,7 @@ function test_reader_refuses_a_bad_argument_of_a_closure()
         make_refused_return("x.y -> 1", "write each argument as"),
         make_refused_return("(x, x) -> x", "two arguments with the name x"), make_refused_return("Int64x::Dict{} -> 1", "a type is"),
         make_refused_return("function (x, y = 1)\n return x\nend", "no default value"),
-        make_refused_return("function (x::Int) where T\n return x\nend", "only a method that starts with `function` has a `where`")])
+        make_refused_return("function (x::Int) where T\n return x\nend", "only a method has a `where`")])
 end
 
 function test_reader_refuses_a_function_with_a_name_as_a_value()
@@ -892,8 +926,7 @@ function test_reader_refuses_a_bad_form_of_type_parameters()
         RefusedText("function f(x::T) where {T<:Vector{T}}\n return x\nend", 1,
                     "the limit of T can name only the type parameters before it, and not T"),
         RefusedText("function f(x::Vector{T} where {T})\n return x\nend", 1, "a type has no `where` of its own"),
-        RefusedText("const Boxes = Vector{Box{T}} where {T}", 1, "a type has no `where` of its own"),
-        RefusedText("f(x::T) where {T} = x", 1, "write the function with `function`")])
+        RefusedText("const Boxes = Vector{Box{T}} where {T}", 1, "a type has no `where` of its own")])
 end
 
 function test_reader_refuses_a_union_with_a_type_parameter_as_a_limit()
@@ -942,7 +975,7 @@ end
 
 function test_reader_refuses_a_bad_statement_in_a_method_with_type_parameters()
     here = "`T` is a type parameter here"
-    starts = "only a method that starts with `function` has a `where`"
+    starts = "only a method has a `where`"
     return are_refused([
         make_refused_generic_body("T = 3", here), make_refused_generic_body("for T in x\n f(T)\nend", here),
         make_refused_generic_body("f(T -> 1)", here), make_refused_generic_body("g(y::S) where {S} = y", starts),

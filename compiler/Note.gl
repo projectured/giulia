@@ -7,6 +7,7 @@ const NOTE_LAST = 3                          # the comment in the last lines of 
 const NOTE_DIGITS = 4                        # an integer that is not written in the usual way, such as `1_000`
 const NOTE_TEXT = 5                          # a text in `"""…"""`, or a text or a character with a letter by its number, such as `"\x41"`, with its
                                              # quotes (`get_written_text`)
+const NOTE_FORM = 6                          # the short form of a construct, by its sign: `=` for a method without `function` and `end`
 
 struct Note
     node::Int
@@ -55,6 +56,8 @@ function read_spellings!(reader::NoteReader, node::Node)
         if is_long_text(reader.text, node.first, node.last) || has_numbered_letter(reader.text, node.first, node.last)
             push!(reader.notes, Note(node.number, NOTE_TEXT, get_written_text(reader.text, node.first, node.last)))
         end
+    elseif node.kind == NODE_FUNCTION && !is_maintained_condition(node) && has_short_text(reader, node) && has_short_statement(node.children[3])
+        push!(reader.notes, Note(node.number, NOTE_FORM, "="))
     end
     for child in node.children
         read_spellings!(reader, child)
@@ -78,8 +81,8 @@ end
 
 # The notes of a definition, a field or a statement. `limit` is the place of the next one, or of the end of the block.
 function read_statement_notes!(reader::NoteReader, node::Node, limit::Int)
-    if is_struct(node) || node.kind == NODE_FUNCTION && !is_maintained_condition(node) || node.kind == NODE_IF && !is_guard(node) || node.kind == NODE_FOR || node.kind == NODE_WHILE ||
-       node.kind == NODE_TRY || node.kind == NODE_CLOSURE && !has_short_text(reader, node)
+    if is_struct(node) || node.kind == NODE_IF && !is_guard(node) || node.kind == NODE_FOR || node.kind == NODE_WHILE || node.kind == NODE_TRY ||
+       (node.kind == NODE_CLOSURE || node.kind == NODE_FUNCTION && !is_maintained_condition(node)) && !has_short_text(reader, node)
         # A comment behind the `end` belongs to the last block.
         read_construct_notes!(reader, node, find_line_stop(reader, node.last, limit))
     else
@@ -87,10 +90,26 @@ function read_statement_notes!(reader::NoteReader, node::Node, limit::Int)
     end
 end
 
-# Whether the text of a closure is `x -> value` or `name(x) = value`. It has no `end` of its own, but the value can have one.
-function has_short_text(reader::NoteReader, closure::Node)
-    block = closure.children[3]
-    return length(block.children) > 0 && block.last == closure.last || get_text_part(reader.text, closure.last - 2, closure.last) != "end"
+# Whether the text of a method or of a closure is `name(x) = value` or `x -> value`. It has no `end` of its own, but the value can have one.
+function has_short_text(reader::NoteReader, node::Node)
+    block = node.children[3]
+    return length(block.children) > 0 && block.last == node.last || get_text_part(reader.text, node.last - 2, node.last) != "end"
+end
+
+# Whether a block has one statement that can stand behind the `=` of a method or behind the `->` of a closure: a `return` with a value, an assignment, or a call of
+# the language that gives no value. Each other call would become the value there.
+function has_short_statement(block::Node)
+    if length(block.children) != 1
+        return false
+    end
+    statement = block.children[1]
+    if statement.kind == NODE_RETURN
+        return length(statement.children) == 1
+    end
+    while is_guard(statement)
+        statement = get_guarded_statement(statement)
+    end
+    return statement.kind == NODE_ASSIGNMENT || gives_no_value(statement)
 end
 
 # The place after the last comment before `limit` in the line of some code, whose last byte is at `last`. Without such a comment, it is `last`. The comments are in

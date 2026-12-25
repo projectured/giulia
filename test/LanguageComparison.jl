@@ -47,8 +47,12 @@ const HIDDEN_WITH = r"\bwith\b(?!\()"
 # Julia reads the call of a symbol such as `:for(x)` or `:+(x)`. Behind the `:`, the language has only a name.
 const CALLED_SYMBOL = r"^`:[^\w\s(]+\(|^`:(baremodule|begin|break|const|continue|do|else|elseif|export|finally|catch|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\("
 
+# The tree of Julia does not show the parentheses around a definition such as `(area(box) = 1)`, which the language does not have.
+const ENCLOSED_DEFINITION = r"^`\(.*the top level holds only"s
+
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages) ||
                               any(message -> occursin(CALLED_SYMBOL, message) && endswith(message, "this is not in the language"), messages) ||
+                              any(message -> occursin(ENCLOSED_DEFINITION, message), messages) ||
                               occursin(CONDITION_IN_VALUE, text) && any(contains("is missing between two statements"), messages) ||
                               occursin(HIDDEN_WITH, text) && any(contains("=> "), messages) && any(contains("the operators are"), messages) ||
                               occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages)
@@ -63,7 +67,7 @@ function compare_readers(texts)
     for text in texts
         expected = JuliaReader.describe_definitions(text)
         result = try
-            describe_definitions(text)
+            describe_definitions(text, expected)
         catch exception
             exception isa ErrorException || rethrow()
             different += 1
@@ -162,7 +166,7 @@ function find_printer_fault(text)
     isempty(result.error_lines) || return "the reader rejects the printed text: $(first(result.error_messages))"
     describe_reading(reading) == describe_reading(result) || return "the tree or the notes are others"
     Compiler.print_definitions(result) == printed || return "the bytes are others"
-    has_misread_method(text) || JuliaReader.describe_definitions(text) == JuliaReader.describe_definitions(printed) || return "Julia reads another program"
+    has_misread_method(text) || JuliaReader.describe_definitions(text; has_values = true) == JuliaReader.describe_definitions(printed; has_values = true) || return "Julia reads another program"
     find_comment_words(text) == find_comment_words(printed) || return "a comment is lost, or there two times"
     isempty(find_wrong_lines(printed)) || return "a line is too long: $(first(find_wrong_lines(printed)))"
     return nothing

@@ -598,6 +598,47 @@ function test_printer_keeps_noinline_in_the_line_of_its_function()
            "@noinline function f(a::Int)                 # one\n    return a\nend\n"
 end
 
+# A method keeps the form in which it is written. Its tree is that of the long form.
+function test_printer_keeps_the_short_form_of_a_method()
+    return find_wrong_pair([
+        FormPair("area(box::Box)::Int = box.width * box.height", "function area(box::Box)::Int\n return box.width * box.height\nend"),
+        FormPair("area() = nothing", "function area()\n return nothing\nend"),
+        FormPair("wrap(x::T, y::S = 1; z = 2) where {T, S<:Int} = Box{T}(x)", "function wrap(x::T, y::S = 1; z = 2) where {T, S<:Int}\n return Box{T}(x)\nend"),
+        FormPair("Box{T}(x) where {T} = Box(x)", "function Box{T}(x) where {T}\n return Box(x)\nend"),
+        FormPair("Base.length(box::Box)::Int = 1", "function Base.length(box::Box)::Int\n return 1\nend"),
+        FormPair("Base.:(==)(x::Box, y::Box)::Bool = x === y", "function Base.:(==)(x::Box, y::Box)::Bool\n return x === y\nend"),
+        FormPair("(box::Box)(x) = x", "function (box::Box)(x)\n return x\nend"),
+        FormPair("@noinline area(box) = 1", "@noinline function area(box)\n return 1\nend"),
+        FormPair("set!(box) = (box.width = 1)", "function set!(box)\n box.width = 1\nend"),
+        FormPair("add!(list) = push!(list, 1)", "function add!(list)\n push!(list, 1)\nend"),
+        FormPair("add!(list) = is_open(list) && push!(list, 1)", "function add!(list)\n is_open(list) && push!(list, 1)\nend"),
+        FormPair("get_end(x) = (x, the_end)", "function get_end(x)\n return (x, the_end)\nend"),
+        FormPair("make() = x -> x", "function make()\n return x -> x\nend")]) == ""
+end
+
+function test_printer_writes_a_short_method_in_one_form()
+    return print_text("area( box ,other::Int )=# why\n  (box.width) ;@noinline Base.:+(x::Box,y::Box)=x,y # two") ==
+           "# why\narea(box, other::Int) = box.width\n\n@noinline Base.:(+)(x::Box, y::Box) = (x, y) # two\n" &&
+           print_text("set!(x) = x.count = 1; get_end(x) = (the_end)") == "set!(x) = (x.count = 1)\n\nget_end(x) = the_end\n" &&
+           print_text("# why\n\n# more\narea(box) = return 1 # one") == "# why\n\n# more\narea(box) = 1                                # one\n"
+end
+
+# A body with more than one statement, or with an `if`, needs the long form.
+function test_printer_writes_a_short_method_with_a_block_in_the_long_form()
+    return print_text("area(x) = begin # one\n x = 1 # two\n return x\nend") == "function area(x)                             # one\n    x = 1                                    # two\n    return x\nend\n" &&
+           print_text("area(x) = if x\n return 1\nelse\n return 2\nend") == "function area(x)\n    if x\n        return 1\n    else\n        return 2\n    end\nend\n" &&
+           print_text("area(x) = begin return x end") == "function area(x)\n    return x\nend\n" &&
+           print_text("area(x) = other(y) = 1") == "function area(x)\n    other(y) = 1\nend\n"
+end
+
+function test_printer_breaks_a_long_short_method()
+    name = fill_name("N", 65)
+    return print_text(combine_texts(["area(box::Box, other::", name, ") = box.width * box.height"])) ==
+           combine_texts(["area(box::Box, other::", name, ") =\n        box.width * box.height\n"]) &&
+           print_text(combine_texts(["@noinline area(box::Box, first::Int, second::", name, ")::Int = 1"])) ==
+           combine_texts(["@noinline area(box::Box, first::Int,\n               second::", name, ")::Int = 1\n"])
+end
+
 # A condition is a statement at the start of the body.
 function test_printer_writes_the_conditions_in_their_form()
     return print_text("function f(a::Int) requires(a>0); provides( r->r>a ) ; return a+1 end") ==

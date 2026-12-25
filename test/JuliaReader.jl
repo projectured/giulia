@@ -6,6 +6,9 @@ Both readers give their trees as texts here, such as `(function f ((x Int)) Int 
 """
 module JuliaReader
 
+"What stands before the one statement of a method without `function`."
+const VALUE_MARK = "=value"
+
 "The text holds something that is not in the language."
 struct NotInLanguageException <: Exception end
 
@@ -20,9 +23,9 @@ const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" 
                      for name in (:Cint, :Cuint, :Cshort, :Cushort, :Clong, :Culong, :Clonglong, :Culonglong, :Cchar, :Cuchar, :Csize_t, :Cssize_t, :Cfloat, :Cdouble))
 
 "The definitions of a text, or `nothing` when the text holds anything else."
-function describe_definitions(text::String)
+function describe_definitions(text::String; has_values = false)
     try
-        return map(describe_definition, mapreduce(split_struct, vcat, collect_definitions(Meta.parseall(text)); init = []))
+        return map(definition -> describe_definition(definition; has_values), mapreduce(split_struct, vcat, collect_definitions(Meta.parseall(text)); init = []))
     catch exception
         exception isa NotInLanguageException && return nothing
         # The parser of Julia stops with such errors for some wrong texts, such as `.:=`.
@@ -38,10 +41,13 @@ collect_definitions(expression) = Meta.isexpr(expression, :toplevel) ? mapreduce
 function find_noinline_method(expression)
     Meta.isexpr(expression, :macrocall, 3) && expression.args[1] === Symbol("@noinline") || return nothing
     method = expression.args[3]
-    return Meta.isexpr(method, :function, 2) && is_call_definition(first(split_where(method.args[1]))) ? method : nothing
+    return is_short_method(method) || Meta.isexpr(method, :function, 2) && is_call_definition(first(split_where(method.args[1]))) ? method : nothing
 end
 
-is_method(expression) = Meta.isexpr(expression, :function) || find_noinline_method(expression) !== nothing
+"Whether an expression is a method without `function`, such as `f(x::T)::T where {T} = x`."
+is_short_method(expression) = Meta.isexpr(expression, :(=), 2) && is_call_definition(first(split_where(expression.args[1])))
+
+is_method(expression) = Meta.isexpr(expression, :function) || is_short_method(expression) || find_noinline_method(expression) !== nothing
 
 "A struct and the methods inside it, which have its name, as definitions of their own. Another definition stays alone."
 function split_struct(definition)
@@ -51,7 +57,7 @@ function split_struct(definition)
     name = first(split_braces(Meta.isexpr(head, :(<:)) ? head.args[1] : head))
     check(all(methods) do part
         method = something(find_noinline_method(part), part)
-        signature = Meta.isexpr(method, :function, 2) ? first(split_where(method.args[1])) : nothing
+        signature = Meta.isexpr(method, (:function, :(=)), 2) ? first(split_where(method.args[1])) : nothing
         signature = Meta.isexpr(signature, :(::), 2) ? signature.args[1] : signature
         Meta.isexpr(signature, :call) && first(split_braces(signature.args[1])) === name
     end)
@@ -93,10 +99,10 @@ is_literal(value) = value isa Union{Int,Bool,String,Float64,Float32,Char} || is_
 is_scoped_value(value) = Meta.isexpr(value, :call, 2) && (value.args[1] === :ScopedValue || Meta.isexpr(value.args[1], :curly) && value.args[1].args[1] === :ScopedValue) &&
                          (is_literal(value.args[2]) || value.args[2] === :nothing)
 
-function describe_definition(expression)
+function describe_definition(expression; has_values = false)
     check(expression isa Expr)
     method = find_noinline_method(expression)
-    method === nothing || return join_parts("noinline", describe_definition(method))
+    method === nothing || return join_parts("noinline", describe_definition(method; has_values))
     (; head, args) = expression
     if head === :struct
         name, parameters = describe_head(args[2])
@@ -110,7 +116,7 @@ function describe_definition(expression)
         is_type = value isa Symbol || Meta.isexpr(value, :curly) || is_condition_type(value)
         check(is_type || is_literal(value) || is_scoped_value(value))
         return join_parts("const", describe_name(name), is_type ? describe_type(value) : describe_value(value))
-    elseif head === :function
+    elseif head === :function || is_short_method(expression)
         length(args) == 1 && return join_parts("function", describe_name(args[1]))
         check(length(args) == 2)
         signature, parameters = split_where(args[1])
@@ -128,8 +134,8 @@ function describe_definition(expression)
         braces = parts === nothing || isempty(parts) ? String[] : [join_parts("braces", map(describe_type_part, parts)...)]
         function_name = is_value_method ? "::" : describe_function_name(name)
         arguments = join_parts(called..., map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
-        return join_parts("function", function_name, arguments, result_type === nothing ? "-" : describe_type(result_type), describe_block(args[2]), braces...,
-                          describe_type_parameters(parameters)...)
+        block = head === :function && !has_values ? describe_block(args[2]) : describe_value_block(args[2])
+        return join_parts("function", function_name, arguments, result_type === nothing ? "-" : describe_type(result_type), block, braces..., describe_type_parameters(parameters)...)
     elseif head === :call && args[1] === :maintains
         return describe_maintained_condition(args)
     end
@@ -214,6 +220,12 @@ function describe_closure_block(block)
     Meta.isexpr(statement, :return) && statement.args[1] !== nothing && return describe_value(statement.args[1])
     return describe_single_statement(statement)
 end
+
+"""
+The block of a method without `function`. Julia has one tree for `f(x) = g(x)` and for `f(x) = begin g(x) end`, and the language has two. So a block with one statement is that
+statement here, as in a closure, with a mark that `describe_like` finds.
+"""
+describe_value_block(block) = length(get_parts(block)) == 1 ? join_parts(VALUE_MARK, describe_closure_block(block)) : describe_block(block)
 
 "A statement that can stand where the value of a closure stands. A guard is an operation here."
 function describe_single_statement(statement)
@@ -650,19 +662,28 @@ end
 
 end
 
-"The definitions of a text as the compiler reads them, or `nothing` when it rejects the text."
-function describe_definitions(text::String)
+"The definitions of a text as the compiler reads them, or `nothing` when it rejects the text. `expected` are those of the parser of Julia."
+function describe_definitions(text::String, expected = nothing)
     names = Compiler.make_names()
     reading = Compiler.read_definitions(text, names)
     isempty(reading.error_lines) || return nothing
-    return [describe_node(names, definition.tree) for definition in reading.definitions]
+    return describe_trees(names, [definition.tree for definition in reading.definitions], expected)
 end
 
-function describe_node(names, node)
+"The trees of the compiler. Where the parser of Julia gives a method the one statement of its block as a value, the method has it here too."
+function describe_trees(names, trees, expected)
+    has_value(index) = expected !== nothing && length(expected) == length(trees) && occursin(JuliaReader.VALUE_MARK, expected[index])
+    return [describe_node(names, tree; has_value = has_value(index)) for (index, tree) in enumerate(trees)]
+end
+
+function describe_node(names, node; has_value = false)
     (; kind, children) = node
     name = kind in (Compiler.NODE_INTEGER, Compiler.NODE_BOOL, Compiler.NODE_CHARACTER) || node.name == 0 ? "" : names.texts[node.name]
     parts = [describe_node(names, child) for child in children]
     join_parts = JuliaReader.join_parts
+    if has_value && kind == Compiler.NODE_FUNCTION && length(children[3].children) == 1
+        parts[3] = join_parts(JuliaReader.VALUE_MARK, describe_closure_block(names, children[3]))
+    end
     kind == Compiler.NODE_STRUCT && return join_parts("struct", name, parts...)
     kind == Compiler.NODE_MUTABLE_STRUCT && return join_parts("mutable", name, parts...)
     kind == Compiler.NODE_CONSTANT && return join_parts("const", name, parts...)
