@@ -476,6 +476,11 @@ function write_called_name!(writer::LlvmWriter, node::Node)
     return CalledName(combine_texts(["\$", make_number_text(add_slot!(writer.checker, slot))]), symbol)
 end
 
+# How the run process gives the field of `getfield` or of `getproperty`. `runtime/Machine.c` has the same numbers.
+const CALLED_FIELD_VALUE = 0                 # as a value of an open type
+const CALLED_FIELD_ADDRESS = 1
+const CALLED_PROPERTY = 2                    # added for a `getproperty`, which ends the run for a struct with an own method
+
 # `getfield(value, name)`, and `getproperty(value, name)` with a name that is a value. A symbol in the text reads the field of a known struct, or the part of a tuple. For
 # each other name, the run process finds the field or the part.
 function write_getfield!(writer::LlvmWriter, node::Node)
@@ -501,12 +506,15 @@ function write_getfield!(writer::LlvmWriter, node::Node)
     write_read_touch!(writer, use, value)
     object = write_converted!(writer, value, type, NAME_ANY)
     is_exact = is_exact_type(program, node.type)
-    gives_address = "0"
+    form = CALLED_FIELD_VALUE
     if is_exact
-        gives_address = "1"
+        form = CALLED_FIELD_ADDRESS
+    end
+    if node.name == NAME_GETPROPERTY
+        form = form + CALLED_PROPERTY
     end
     field = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_TAKE_CALLED_FIELD), "(ptr %table, i64 ", name.slot, ", ptr ", object, ", i64 ", name.symbol, ", i64 ",
-        gives_address, ")"])
+        make_number_text(form), ")"])
     if is_exact
         # All fields that the run can find have this type.
         return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", field])

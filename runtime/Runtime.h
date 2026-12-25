@@ -643,11 +643,11 @@ typedef struct {
     // The entry 158 is empty.
     void *last_empty_entry;
     // The functions that find a field by its name, such as `getfield(x, name)`, use the next four. `name` is the symbol of a name that is a value, or NULL: then
-    // `slot` is the slot `field size` of the name. `take_called_field` gives the field as a value of an open type, or its address. `write_called_field` writes a value of an
+    // `slot` is the slot `field size` of the name. `take_called_field` gives the field as `enum CalledField` says. `write_called_field` writes a value of an
     // open type and gives NULL. For a value that has not the type of the field, it writes nothing and gives this type. With `types`, it does what `write_field` does.
     // `ask_fields` answers an `enum FieldQuestion` about the type `asked`, or about a value. `list_field_names` gives an open tuple with the names of all fields of a type, as
     // symbols, or with the names of the properties of the value `asked`.
-    char *(*take_called_field)(char **table, int64_t slot, char *value, const Text *name, int64_t gives_address);
+    char *(*take_called_field)(char **table, int64_t slot, char *value, const Text *name, int64_t form);
     const char *(*write_called_field)(char **table, int64_t slot, char *value, const Text *name, char *new_value, const int64_t *types);
     int64_t (*ask_fields)(char **table, int64_t slot, int64_t question, const char *asked, const Text *name);
     char *(*list_field_names)(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type, int64_t takes_value);

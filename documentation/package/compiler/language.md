@@ -1605,7 +1605,11 @@ end
 - **When no own `setproperty!` takes the new value,** the assignment changes the field itself.
 - **These functions never use an own method:** `getfield`, `setfield!`, `isdefined`, `hasfield`, `fieldnames` and `show`. `hasproperty` and `propertynames` find the fields.
 - **A `maintains` is refused** for a struct with one of these methods.
-- **An open use does not call the method yet:** where the compiler does not know the struct, `value.title` gives the field itself.
+- **A use where only the run knows the struct does not call the method yet.** When the value is one of a struct with an own `getproperty`, a read such as `value.title` or `getproperty(value, name)` ends the run, and a write does so for an own
+  `setproperty!`. No `catch` takes this end. The message names the struct: ``Document has an own `getproperty`, which the language does not call yet for the use of title where only the run knows the struct; test the value with `isa Document` first``.
+  Behind `value isa Document`, the compiler knows the struct, and the use calls the method.
+- **The run selects the method of `setproperty!`** for a new value of an open type. When no own method takes the value, Julia writes the field, and the run of the language ends. No `catch` takes this end. So test such a value with `isa` first.
+- **A test with such an open use runs again** when its struct gets its first own method, and when it loses the last one.
 
 ## The exceptions of the faults
 

@@ -52,7 +52,7 @@ function find_field_place(program::Program, type::Int, number::Int)
     end
     for text in list_marked_names(program, type)
         place = place + 1
-        if text != HIDDEN_FIELD_MARK
+        if !starts_with(text, HIDDEN_FIELD_MARK)
             left = left - 1
         end
         if left == 0 && starts_with(text, JULIA_FIELD_MARK)

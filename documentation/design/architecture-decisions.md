@@ -877,6 +877,8 @@ field. If not, the use stays open.
 - **Rejected: only a copy of the machine code.** The check of the method does not know the name then, so each result has the type `Any`, and the read looks for the field when the program runs.
 - **Rejected: the name as a type parameter,** `Val{:title}`. The number of the field has no place in a type, so a new name would compile each user again.
 - **A name that the struct does not have is an error at the edit when the method can never give a value for it.** The owner, 2026-12-25.
+- **Until the open uses call the method, such a use ends the run with the name of the struct.** The owner agreed on 2026-12-25. A read of the field itself would be a silent difference to Julia. No `catch` takes this end, because it is a limit of the
+  language. The compiler accepts the function, because the value can be one of another struct.
 - **Shown by:** [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl) with stock Julia, and [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) for the store.
 
 ## 56. The library is our own code, and only its hard parts are copies

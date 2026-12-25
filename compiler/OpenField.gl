@@ -123,7 +123,8 @@ end
 # The answer of `ASK_FIELD`: the parts of a `FoundField`. For an open type, the structs whose condition reads the field follow, so a new condition reaches only
 # the uses of its fields, and then whether one of its fields can be without a value. When an exact type does not have the field with a number, the name of now of this
 # field follows, which the `FieldError` of the use holds. For an exact type, the answer is the key of the row that a use adds to the record of a test. So it has the
-# place: when two fields of one type change their places, no code changes, and a use by a name reads another part of the value. The name `(Item)` asks for all names
+# place: when two fields of one type change their places, no code changes, and a use by a name reads another part of the value. It ends with the own methods of the struct
+# for its properties, because such a use ends the run. The name `(Item)` asks for all names
 # of the fields, which `fieldnames` reads.
 function compute_field(program::Program, name::Int)
     names = program.names
@@ -163,6 +164,11 @@ function compute_field(program::Program, name::Int)
         append_flag!(bytes, finds_empty_field(program, field, type))
     elseif found.type == 0 && is_thing_number(get_text(names, field))
         append_field!(bytes, ask_shown_name(program, field))
+    end
+    if !is_open_type(program, type) && is_own_type(names, type) && !is_function_type(names, type) && has_layout(program, type)
+        for method in list_property_methods(program, type)
+            append_field!(bytes, method)
+        end
     end
     return make_text(bytes)
 end
@@ -321,7 +327,8 @@ end
 const READ_FIELD_MARK = "."                  # a field that a program can read
 const OTHER_FIELD_MARK = ":"                 # the same, and its type in Julia can be another one, as that of `msg` of an exception
 const JULIA_FIELD_MARK = "-"                 # a field that only Julia has. A line without a name says that Julia has other fields than the language
-const HIDDEN_FIELD_MARK = "+"                # a field that only the language has, without its name, because Julia finds none there
+const HIDDEN_FIELD_MARK = "+"                # a field that only the language has, without its name, because Julia finds none there; or, after all fields, an own method
+                                             # of the struct for its properties, with the name `getproperty` or `setproperty!`
 
 # The fields of a type for a run process, with their names of now: one in each line, with its mark. The first ones are those of the description of the
 # type, in its order.
@@ -353,6 +360,9 @@ function list_marked_names(program::Program, type::Int)
                 push!(texts, combine_texts([JULIA_FIELD_MARK, name]))
             end
         end
+        for method in list_property_methods(program, type)
+            push!(texts, combine_texts([HIDDEN_FIELD_MARK, method]))
+        end
     elseif is_closure_type(names, type)
         # In Julia, each variable from outside that a closure uses is a field of it.
         for variable in ask_layout(program, type).field_names
@@ -369,11 +379,24 @@ function list_marked_names(program::Program, type::Int)
     return texts
 end
 
+# The names of the own methods for the properties of a struct: `getproperty`, `setproperty!`, both or none.
+function list_property_methods(program::Program, type::Int)
+    methods = String[]
+    layout = ask_fields(program, type)
+    if layout.has_getproperty
+        push!(methods, get_text(program.names, NAME_GETPROPERTY))
+    end
+    if layout.has_setproperty
+        push!(methods, get_text(program.names, NAME_SETPROPERTY))
+    end
+    return methods
+end
+
 # How many fields Julia gives to a type which is no tuple without names and no open type.
 function count_julia_fields(program::Program, type::Int)
     count = 0
     for text in list_marked_names(program, type)
-        if text != HIDDEN_FIELD_MARK
+        if !starts_with(text, HIDDEN_FIELD_MARK)
             count = count + 1
         end
     end

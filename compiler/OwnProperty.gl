@@ -4,12 +4,25 @@
 # The compiler makes a code of the method for each name that the text of a use has. In this code, the name is a constant (`TypeMatch.gl`, `put_slot_name!`), so
 # `getfield(object, name)` reads the field as `x.name` of a plain struct does, and a test such as `name === :title` is decided. The slot of such a code is that of an exact
 # code. A use calls it, or holds a copy of it, as each call does. For a name that is a value, as in `getproperty(x, name)`, the ordinary code of the method runs.
+#
+# When only the run knows the struct, as in `item.title` with `item::Item`, the code of the use reads the field itself. The run process ends the run there for a struct with an own
+# method, so no program gets the field in place of what the method gives.
 
 # Whether a method of the program for `name`, which is `getproperty` or `setproperty!`, takes the values of a type.
 function has_property_method(program::Program, name::Int, type::Int)
     requires(is_property_name(name))
     for method in ask_methods(program, name)
         if is_subtype(program, type, find_widest_types(program, method)[1])
+            return true
+        end
+    end
+    return false
+end
+
+# Whether such a method takes some values of a type, which can be open, as `Box` is.
+function can_have_property_method(program::Program, name::Int, type::Int)
+    for method in ask_methods(program, name)
+        if can_meet(program, type, find_widest_types(program, method)[1])
             return true
         end
     end
@@ -87,7 +100,7 @@ function find_property_type!(checker::FunctionChecker, node::Node, type::Int, va
     if value_type != 0 && is_open_type(program, value_type)
         method = find_sure_method(program, call)
         if method == 0
-            # The type of the new value selects the method in the run.
+            # The type of the new value selects the method in the run. When none takes the value, Julia writes the field, and the run process ends the run.
             return find_open_method_type!(checker, node, node.name, types)
         end
     else

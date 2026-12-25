@@ -406,6 +406,122 @@ const OWN_PROPERTY_RUNS = OWN_PROPERTY_PROGRAM * """
     @test find_differences(compile_program(OWN_PROPERTY_RUNS), OWN_PROPERTY_RUNS, calls) == []
 end
 
+# Uses whose struct only the run knows. The functions that read a field itself, and the structs without an own method, give what stock Julia gives.
+const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
+    struct Label <: Item
+        size::Int
+        side::Int
+        double::Int
+        inner::Int
+    end
+    struct Bare <: Item
+    end
+    function Base.getproperty(bare::Bare, name::Symbol)
+        return 5
+    end
+    # Only the read has an own method, so a write changes the field.
+    mutable struct Counted
+        size::Int
+    end
+    function Base.getproperty(counted::Counted, name::Symbol)
+        return getfield(counted, name) + 100
+    end
+    @noinline function get_open(value)
+        return value
+    end
+    @noinline function make_box(value::T) where {T}
+        return Box(value, 3)
+    end
+    function make_json()
+        return JsonObject(Cell("a"), Cell(1))
+    end
+    function read_named(value, name::Symbol)
+        return getproperty(value, name)
+    end
+    function write_named!(value, name::Symbol, other)
+        setproperty!(value, name, other)
+        return "written"
+    end
+    # The fields with this name have one type, so the code reads the value at its place.
+    function read_side(value)::Int
+        return value.side
+    end
+    function run_fields(text::String)
+        object, sheet, label = get_open(make_json()), get_open(Sheet(1, 0.5, 0)), get_open(Label(1, 2, 3, 4))
+        shown = string(getfield(object, :size).value, getfield(object, Symbol("entries")).value, getfield(object, 2).value, isdefined(object, :size), hasfield(typeof(object), :size))
+        setfield!(sheet, :size, 7)
+        shown = string(shown, length(fieldnames(typeof(object))), fieldcount(typeof(object)), sheet.size, read_named(sheet, Symbol("writes")))
+        counted = get_open(Counted(1))
+        counted.size = 5
+        write_named!(counted, Symbol("size"), getfield(counted, :size) + 1)
+        shown = string(shown, getfield(counted, :size))
+        return string(shown, label.size, read_side(label), read_named(label, Symbol("double")), getfield(get_open(make_box("a")), :count))
+    end
+    function run_open(text::String)
+        try
+            if text == "read"
+                return string(get_open(make_json()).size)
+            elseif text == "read again"
+                values = Any[Label(1, 2, 3, 4), make_json()]
+                return string(values[1].size, values[2].size)
+            elseif text == "one type"
+                return string(read_side(get_open(Square(1))))
+            elseif text == "symbol"
+                return string(getproperty(get_open(make_json()), :size))
+            elseif text == "name"
+                return string(read_named(make_json(), Symbol("size")))
+            elseif text == "handed on"
+                return string(get_open(Barrier(make_json(), 1)).size)
+            elseif text == "no field"
+                return string(get_open(Bare()).size)
+            elseif text == "write"
+                object = get_open(make_json())
+                object.size = 5
+                return "written"
+            elseif text == "write name"
+                return write_named!(make_json(), Symbol("size"), 5)
+            elseif text == "new value" || text == "other new value"
+                # The value of the first call has a method, and Julia writes the field for the second one.
+                sheet = Sheet(1, 0.5, 0)
+                sheet.size = get_open(5)
+                if text == "new value"
+                    return string(sheet.size, sheet.writes)
+                end
+                sheet.rate = get_open(2.5)
+                return "written"
+            elseif text == "one type of values"
+                sheet = get_open(Sheet(1, 0.5, 0))
+                sheet.rate = 1.5
+                return "written"
+            end
+            if text == "type of the run"
+                # No code of the program has the type `Box{Bare}`.
+                return string(get_open(make_box(get_open(Bare()))).double)
+            end
+            return string(get_open(make_box("a")).double)
+        catch exception
+            return "a catch"
+        end
+    end
+    """
+
+@testset "a use of an own method where only the run knows the struct ends the run, and no `catch` takes the end" begin
+    program = compile_program(OPEN_PROPERTY_PROGRAM)
+    @test find_differences(program, OPEN_PROPERTY_PROGRAM, ["run_fields" => "", "run_open" => "new value"]) == []
+    describe_end(type, method, name) = "$type has an own `$method`, which the language does not call yet for the use of $name where only the run knows the struct; " *
+                                       "test the value with `isa $type` first"
+    ends = ["read" => ("JsonObject", "getproperty", "size"), "read again" => ("JsonObject", "getproperty", "size"), "one type" => ("Square", "getproperty", "side"),
+            "symbol" => ("JsonObject", "getproperty", "size"), "name" => ("JsonObject", "getproperty", "size"), "handed on" => ("Barrier", "getproperty", "size"),
+            "no field" => ("Bare", "getproperty", "size"), "write" => ("JsonObject", "setproperty!", "size"), "write name" => ("JsonObject", "setproperty!", "size"),
+            "one type of values" => ("Sheet", "setproperty!", "rate"), "made type" => ("Box{String}", "getproperty", "double"),
+            "type of the run" => ("Box{Bare}", "getproperty", "double")]
+    results = run_calls(program, ["run_open" => first(pair) for pair in ends])
+    @test [first(pair) => (result.outcome, result.text) for (pair, result) in zip(ends, results)] == [name => (Giulia.stopped, describe_end(parts...)) for (name, parts) in ends]
+    result = only(run_calls(program, ["run_open" => "other new value"]))
+    @test (result.outcome, result.text) == (Giulia.stopped, "no own method fits the call setproperty!(Sheet, Symbol, Any) with the type of the new value; " *
+                                                            "Julia writes the field then, which the language does not do yet; test the new value with `isa` first")
+end
+
 # Cells that take no new value, beside another cell that takes one. The write goes through one function for all structs, as in the editor.
 const FIXED_CELL_PROGRAM = TEXT_FUNCTIONS * """
     abstract type AbstractCell end

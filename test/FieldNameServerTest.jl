@@ -819,6 +819,19 @@ const OWN_PROPERTY_STORE_PROGRAM = """
     end
 end
 
+@testset "an own `getproperty` repeats the tests that read the field where only the run knows the struct" begin
+    with_both_servers() do ask
+        program = OWN_PROPERTY_STORE_PROGRAM * "    function get_size(value)\n        return value.size\n    end\n    function test_open()\n        return get_size(Label(3)) === 3\n    end\n"
+        @test contains(ask("set"; input = program), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 4,")
+        answer = ask("set"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return getfield(label, name)\nend\n")
+        @test find_broken_tests(answer) == ["test_open"]
+        @test contains(answer, "Label has an own `getproperty`, which the language does not call yet for the use of size where only the run knows the struct; test the value with `isa Label` first")
+        @test find_broken_tests(ask("delete", "getproperty(Label, Symbol)")) == []
+        # An own `setproperty!` does not change what a read gives.
+        @test find_broken_tests(ask("set"; input = "function Base.setproperty!(label::Label, name::Symbol, value)\n    return value\nend\n")) == []
+    end
+end
+
 @testset "a run finds the names of now" begin
     program = replace(FOUND_FIELD_RUN, "return value.size" => "return getfield(value, Symbol(\"size\"))")
     @test program != FOUND_FIELD_RUN
@@ -904,6 +917,11 @@ end
             @test ask_json(send, "update", "a")["code"] == 0 && evaluate("document.title", "document.size") == ["\"a\"", "\"8\""]
             send("rename", "main", "Document.size", "height")
             @test ask_json(send, "update", "a")["code"] == 0 && evaluate("document.height") == ["\"8\""]
+            # An open use reads a plain field, until its struct gets an own method.
+            @test evaluate("label = Any[Label(4)][1]", "label.size") == ["Label(4)", "4"]
+            send("set", "main"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return 5\nend\n")
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test startswith(ask_json(send, "evaluate", "a", "label.size")["reason"], "Label has an own `getproperty`, which the language does not call yet for the use of size")
             send("stop", "a")
             @test first(send("set", "main"; input = """
                 function find_size(arguments::Vector{String})::Int

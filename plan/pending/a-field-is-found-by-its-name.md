@@ -1020,7 +1020,7 @@ The limits are proposals. The run is alone on the machine, with the rule of meas
 
 ### The parts
 
-Their number is fixed; part 2b came later, with the word of the owner. Each part ends with its test files green in both servers, and one commit.
+Their number is fixed; the parts 2b and 2c came later, with the word of the owner. Each part ends with its test files green in both servers, and one commit.
 
 - [x] **Part 1: the four functions.** Done on 2026-12-25. The new names, and their meaning without own methods. Until part 2, an own method is still refused.
   - `getproperty(x, :size)` with a symbol is the use `x.size` in each part of the compiler, so it also reads the field of a task. `setproperty!(x, :size, v)` is the assignment, and gives the value that the field then has.
@@ -1052,6 +1052,17 @@ Their number is fixed; part 2b came later, with the word of the owner. Each part
   - **The record of a test has the row `found (Label)`,** which `fieldnames` also uses. So a new name of a field repeats a test that reads a field by a number that is a value. A row with only the order would not, but such a test
     mostly asks for `fieldcount` too, which has this row.
   - **`getfield(x, 1.0)` and `getfield(x, true)` are refused,** and Julia throws a `TypeError`.
+- [x] **Part 2c: an error for an open use.** Done on 2026-12-25. The owner agreed on 2026-12-25 at 11:03, in the window of the session that coordinates the lands, that the known structs land first, as one land of the parts 1, 2, 2b and 2c. Part 3 is
+  the next land, and it replaces this error. The parts 4 and 5 come after it.
+  *Done when* each open use of a struct with an own method ends the run with a message that names the struct, and no such use reads the field silently.
+  - **The names of the fields that the run process has get a line for each own method,** `+getproperty` and `+setproperty!`. The mark `+` stands already for a part that no name finds, so each other user of these names stays as it is.
+  - **One bit of the row of a field says that the struct has an own method.** So a plain struct pays one test of a bit, in a row that the use reads in each case.
+  - **The record of a test needs no new row.** The answer behind the row `found size(Label)` names the own methods too, so the first own method of a struct and the loss of the last one repeat the test.
+  - **The own methods come from the question `ask_fields`,** and not from `ask_layout`. A struct can hold a closure of the method that is in the check now, and its complete layout needs the variables of this closure.
+  - **A type that only the run makes, such as `Box{Bare}`,** has the lines of the type `Box`. So an own method for `Box{Int}` alone also ends an open use of a `Box{Bare}` that no code names. Part 3 removes this.
+  - **A struct with an own `getproperty` only** still takes an open write, and one with an own `setproperty!` only still gives an open read, because these uses mean the field.
+  - **The two cases of part 2 that waited for part 3** have an end too. The type of a new value selects the own `setproperty!` in the run, and a value that no method takes ends the run. An error at the edit would refuse a
+    write that is right in Julia, such as `sheet.size = value` with a `value::Any` that holds an `Int`. A use in the general code of a method, whose name no struct has, ends the run.
 - [ ] **Part 3: an open use.** The three lists, the ordinary code for a name that is a value, the record of a test, the report, an instance, an executable and a traced run. Measures 2 and 3 are done here.
   Its technical decisions, by the assistant, before the code:
   - **An open use with a possible own method is a call that selects,** with the slot `select getproperty(Item, Nothing) where {.size}`. So its result type, its block of methods, its record and its traced run come from the

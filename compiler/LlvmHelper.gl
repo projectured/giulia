@@ -155,7 +155,7 @@
 #   157    get_part_type(table, type, index)             gives the type of the elements of an array type, or that of a part of a tuple type
 # The functions that find a field by its name, such as `getfield`, use the next four. `name` is the symbol of a name that is a value, or null: then
 # `slot` is the slot `field X` of the name. `asked` is a type as a value:
-#   159    take_called_field(table, slot, value, name, gives_address)   gives the field of a value of an open type, as a value of an open type, or its address
+#   159    take_called_field(table, slot, value, name, form)   gives the field of a value of an open type, as a `CALLED_` of `FieldName.gl` says
 #   160    write_called_field(table, slot, value, name, new_value, types)   writes a value of an open type into the field, and gives null. For a value that
 #                                                        has not the type of the field, it writes nothing and gives this type. With `types`, it does what
 #                                                        `write_field` does
@@ -641,8 +641,8 @@ function write_helper(helper::Int)::String
         return combine_texts(["define internal ptr @write_field(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types) alwaysinline #0 {\n", read_machine(115),
             "  %written = call ptr %f(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types)\n  ret ptr %written\n}\n"])
     elseif helper == HELPER_TAKE_CALLED_FIELD
-        return combine_texts(["define internal ptr @take_called_field(ptr %table, i64 %slot, ptr %value, i64 %name, i64 %gives_address) alwaysinline #0 {\n",
-            read_machine(CALLED_FIELD_PLACE), "  %field = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %name, i64 %gives_address)\n  ret ptr %field\n}\n"])
+        return combine_texts(["define internal ptr @take_called_field(ptr %table, i64 %slot, ptr %value, i64 %name, i64 %form) alwaysinline #0 {\n",
+            read_machine(CALLED_FIELD_PLACE), "  %field = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %name, i64 %form)\n  ret ptr %field\n}\n"])
     elseif helper == HELPER_WRITE_CALLED_FIELD
         return combine_texts(["define internal ptr @write_called_field(ptr %table, i64 %slot, ptr %value, i64 %name, ptr %new_value, ptr %types) alwaysinline #0 {\n",
             read_machine(CALLED_FIELD_PLACE + 1), "  %answer = call ptr %f(ptr %table, i64 %slot, ptr %value, i64 %name, ptr %new_value, ptr %types)\n  ret ptr %answer\n}\n"])
