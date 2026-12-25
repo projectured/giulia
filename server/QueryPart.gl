@@ -96,13 +96,14 @@ function find_named_definitions(bound::BoundProgram, reference::String)
         thing = load_thing!(bound, index)
         if thing.kind == KIND_GROUP
             refuse_request(bound.program.store.store, combine_texts([reference, " is a group, and ", GROUP_OPTION, " takes the groups"]))
-        elseif is_field(thing)
-            push!(found, thing.owner)
-        else
-            push!(found, index)
-            for method in list_own_methods(bound, index)
-                push!(found, method)
-            end
+        end
+        definition = index
+        if is_field(thing)
+            definition = thing.owner
+        end
+        push!(found, definition)
+        for method in list_own_methods(bound, definition)
+            push!(found, method)
         end
     end
     return found

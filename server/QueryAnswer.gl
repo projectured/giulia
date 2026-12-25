@@ -401,7 +401,7 @@ function find_shown_change(bound::BoundProgram, changed::ChangedThings, kind::Th
     old_index = changed.old_indices[kind.place]
     if kind.change != "changed" && kind.change != "bound"
         return kind.change
-    elseif has_other_words(load_thing!(changed.old_bound, old_index), load_thing!(bound, index))
+    elseif has_other_words(changed.old_bound, old_index, bound, index)
         return kind.change
     elseif show_compared_text(changed.old_bound, old_index) == show_compared_text(bound, index)
         return "bound"
@@ -409,9 +409,11 @@ function find_shown_change(bound::BoundProgram, changed::ChangedThings, kind::Th
     return kind.change
 end
 
-# Whether the texts of two definitions surely differ, although nobody printed them. The contents are the texts with numbers in place of the names of things, so two texts are
-# different when the first difference of the contents is not in such a number and not in a space between two words.
-function has_other_words(old::Thing, thing::Thing)
+# Whether the texts of two definitions surely differ, although nobody printed them. The contents are the texts with numbers in place of the names of things, so the texts are
+# different when the names or the signs at the first difference of the contents are.
+function has_other_words(old_bound::BoundProgram, old_index::Int, bound::BoundProgram, index::Int)
+    old = load_thing!(old_bound, old_index)
+    thing = load_thing!(bound, index)
     old_content = old.content
     content = thing.content
     if thing.kind == KIND_GROUP || old.kind == KIND_GROUP
@@ -421,20 +423,44 @@ function has_other_words(old::Thing, thing::Thing)
     while place <= ncodeunits(old_content) && place <= ncodeunits(content) && get_byte(old_content, place) == get_byte(content, place)
         place = place + 1
     end
-    if place > ncodeunits(old_content) || place > ncodeunits(content) || is_space(get_byte(old_content, place)) || is_space(get_byte(content, place))
+    if place > ncodeunits(old_content) || place > ncodeunits(content)
         return false
     end
-    return !is_in_thing_number(old_content, place) && !is_in_thing_number(content, place)
+    old_word = find_shown_word(old_bound, old_content, place)
+    word = find_shown_word(bound, content, place)
+    return old_word != "" && word != "" && old_word != word
 end
 
-# Whether a place of a content can be in the number of a thing. The printer writes it as `var"~k3f9a2m7qd"`, and as `$(var"~k3f9a2m7qd")` in a text that has `$name` for a name.
-function is_in_thing_number(content::String, place::Int)
+# The name or the sign at a place of a content as its text shows it, or "" for a space and for an unknown name. The printer writes the number of a thing as `var"~k3f9a2m7qd"`,
+# and as `$(var"~k3f9a2m7qd")` in a text that has `$name` for a name.
+function find_shown_word(bound::BoundProgram, content::String, place::Int)
     first = place
     while first > 1 && (is_name_start(get_byte(content, first - 1)) || is_digit(get_byte(content, first - 1)))
         first = first - 1
     end
-    return has_text_at(content, first, "var\"~") || has_text_at(content, first, "(var\"~") || get_byte(content, first) == THING_MARK ||
-           first > 1 && get_byte(content, first - 1) == THING_MARK
+    if is_space(get_byte(content, first))
+        return ""
+    end
+    number = first
+    if has_text_at(content, first, "var\"~")
+        number = first + 4
+    elseif has_text_at(content, first, "(var\"~")
+        number = first + 5
+    elseif first > 1 && get_byte(content, first - 1) == THING_MARK
+        number = first - 1
+    end
+    if has_thing_number(content, number)
+        index = find_known_thing!(bound, get_number!(bound.program.names, get_text_part(content, number, number + THING_NUMBER_SIZE - 1)))
+        if index == 0
+            return ""
+        end
+        return get_thing_name(bound, index)
+    end
+    last = find_name_end(content, first)
+    if last < first
+        last = first
+    end
+    return get_text_part(content, first, last)
 end
 
 # Write the names of the changed things in each group. Each name is an entry of the answer, so a large group can have a part of its names there.

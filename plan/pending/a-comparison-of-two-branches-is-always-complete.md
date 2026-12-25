@@ -110,12 +110,13 @@ They are proposals of the assistant.
   calls that the checker knows. The random comparison found programs in which a value was called at a place where the checker does not know its type.
 - **The code of a method with type parameters needs no search of its own.** Each type and each function that an exact code can get is named by a definition that is in the part, and it brings its methods.
 - **The change of a field is in the part when its struct is.** So `compare main agent-a State` gives the new name of a field of `State`.
+- **A named field means its struct with its methods.** The first version took only the struct, so `compare main agent-a State.x` gave less than `compare main agent-a State`. The comparison `servers` found it with the seeds 3002 and 3004.
 
 ### 6.2 The checks
 
 | Check | What it shows |
 |---|---|
-| [CompareTest.jl](../../test/CompareTest.jl), 52 checks | the forms, the selections, the refusals, and what a definition reaches |
+| [CompareTest.jl](../../test/CompareTest.jl), 53 checks | the forms, the selections, the refusals, and what a definition reaches |
 | the comparison `servers`, 9 rounds | a plain model in Julia selects the changes of random names, groups and definitions from the whole answer, and the server gives the same changes in each form |
 | the new comparison `reached`, 9 rounds with 326 calls | each function of a random program gives the same result in a program that has only the definitions that it reaches |
 | the comparisons `queries` 3 rounds, `store` 2, `forms` 2, `small-merges` 3, `program-merges` 2, `binder` 1 | the work for the parts and the correction in `merge` changed no other answer |
@@ -154,13 +155,14 @@ goes on and writes the 100 names. The table has the instructions of the request.
 |---|---|---|
 | the record on `main` | 23.34 million | |
 | the first version | 26.83 million | +15.0 % |
-| with a check of the contents in place of two printed texts | 24.22 million | +3.8 % |
-| and without the search for a name of Julia | 22.53 million | -3.5 % |
+| the last version | 22.68 million | -2.8 % |
 
-- **The check of the contents.** The names need to know if a definition has another text, or if only a name in it means another thing. A content is the text with numbers in place of names. When the first difference of two contents is not
-  in such a number and not in a space, the texts are different, and nobody must print them. The printer writes a number as `var"~k3f9a2m7qd"`, and as `$(var"~k3f9a2m7qd")` in a text with values. The first form of the check did not
-  know this, and [CompareTest.jl](../../test/CompareTest.jl) found it: a function that calls a name without a thing got "changed" when the name got one, and the lines say "bound". The comparison `servers` counts such definitions now, 10 in 8 rounds.
+- **The check of the contents.** The names need to know if a definition has another text, or if only a name in it means another thing. The first version printed both texts for this. A content is the text with numbers in place of names, so
+  it is enough to look at the first difference of the two contents. When the names or the signs there are different, the texts are different too. Only when they are the same, or when there is a space, `compare` prints the two texts.
+- **Two wrong forms of this check.** The printer writes a number as `var"~k3f9a2m7qd"`, and as `$(var"~k3f9a2m7qd")` in a text with values. The first form of the check did not know this: a function that calls a name without a thing got
+  "changed" when the name got one, and the lines say "bound". [CompareTest.jl](../../test/CompareTest.jl) found it. The second form printed the texts for each difference in a name, and the row was 6.6 % worse. The comparison `servers`
+  counts the "bound" definitions now, about one in each round.
 - **The search for a name of Julia.** The reader looks for each function name in the list of all names of Julia. In a content, the name is the number of a thing, which is never in the list. The reader now asks this first, so each read of a
-  content is cheaper, and not only in `compare`.
+  content is cheaper, and not only in `compare`. A `load` of one more commit needs 8.7 % less than its record.
 - **`list --in`** made a copy of the numbers of all definitions, 0.9 % of its instructions. It reads each group in turn now.
 - A first repair kept the change that the pass for the lines found. It saved nothing, because the printer keeps its texts, so it is not in the code.

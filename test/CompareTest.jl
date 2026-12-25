@@ -243,23 +243,26 @@ list_names(answer) = haskey(answer, "changes") ? [change["slot"] for change in a
             called = ["Limit", "AtLeast", "(::Limit)(Bool)", "(::AtLeast)(Int)"]
             @test list_slots("start_called_value") == ["measure(Int)", "measure(Bool)", "apply(Any, Any)", called..., "start_called_value()"]
             @test list_slots("AtLeast") == ["measure(Int)", "measure(Bool)", called...]
+            # The name of a struct, or of a field of it, selects the struct with the methods of the call of its values.
+            ask("branch", "agent-a", "main"), ask("set", "agent-a"; input = "function (limit::AtLeast)(value::Int)\n    return value > limit.least\nend")
+            @test all(name -> list_names(read_json(ask("compare", "main", "agent-a", name))) == ["(::AtLeast)(Int)"], ("AtLeast", "AtLeast.least"))
         end
     end
 
     @testset "each form gives a definition the same change" begin
         make(name, value) = "function $name(x::Int)\n    return $value\nend\n"
-        with_program("# group main.gl\n\n" * make("wrap", "x") * make("turn", "x") * make("use_wrap", "wrap(x)") * make("use_later", "later(x)") * make("use_both", "wrap(x) + 1") * make("use_none", "x + 1") * make("use_text", "ncodeunits(\"a \$LATER\")")) do ask
+        with_program("# group main.gl\n\n" * make("wrap", "x") * make("turn", "x") * make("use_wrap", "wrap(x)") * make("use_later", "later(x)") * make("use_both", "wrap(x) + 1") * make("use_none", "x + 1") * make("use_other", "wrap(x)") * make("use_text", "ncodeunits(\"a \$LATER\")")) do ask
             ask("branch", "agent-a", "main")
             # `later` and `LATER` get a thing, and `wrap` gets another one. So the first difference of each caller is in the place of a name.
             ask("rename", "agent-a", "wrap", "old_wrap")
-            ask("set", "agent-a"; input = "const LATER = 1\n" * make("later", "x") * make("wrap", "x + 2") * make("use_wrap", "wrap(x)") * make("use_both", "turn(x) + 1") * make("use_none", "x + 2"))
+            ask("set", "agent-a"; input = "const LATER = 1\n" * make("later", "x") * make("wrap", "x + 2") * make("use_wrap", "wrap(x)") * make("use_both", "turn(x) + 1") * make("use_none", "x + 10") * make("use_other", "x"))
             changes = Dict("later(Int)" => "added", "wrap(Int)" => "added", "old_wrap" => "renamed", "use_wrap(Int)" => "bound", "use_later(Int)" => "bound", "use_text(Int)" => "bound", "LATER" => "added",
-                           "use_both(Int)" => "changed", "use_none(Int)" => "changed")
+                           "use_both(Int)" => "changed", "use_none(Int)" => "changed", "use_other(Int)" => "changed")
             compare(form) = read_json(ask("compare", "main", "agent-a", form, "--all"))
             lines = read_json(ask("compare", "main", "agent-a"))["changes"]
             @test Dict(change["slot"] => change["change"] for change in lines) == changes
             @test Dict(name => key for (key, names) in only(compare("--names")["groups"]) if key != "group" for name in names) == changes
-            @test only(compare("--counts")["groups"]) == Dict("group" => "main.gl", "added" => 3, "renamed" => 1, "bound" => 3, "changed" => 2)
+            @test only(compare("--counts")["groups"]) == Dict("group" => "main.gl", "added" => 3, "renamed" => 1, "bound" => 3, "changed" => 3)
         end
     end
 
