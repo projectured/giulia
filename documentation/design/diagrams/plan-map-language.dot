@@ -7,6 +7,7 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  J6 [label="Operations 6 · questions\nabout types"];
   D5 [label="D5 · lists for rename\nand merge", group=D];
   D7 [label="D7 · fields without a value", group=D];
   A4P [label="A4 · print: own show"];
@@ -23,6 +24,7 @@ digraph plan_map_language {
   J3 [label="Operations 3 ·\nkeywords, invoke"];
   C4W [label="C4 · weak references\n(part 1 of step 4)"];
   J2 [label="Operations 2 · brackets and\noperations of a struct", group=J];
+  C4I [label="C4 · IdSet", group=C];
   B1 [label="B · calls and closures\nstep 1, and parts 1 to 5\nof step 2", group=B];
   C2 [label="C · memory, exceptions\nsteps 1 and 2", group=C];
   A1 [label="A · values, library\nstep 1, parts 1 to 5 of step 2,\nparts 1 to 4 of step 3", group=A];
@@ -35,12 +37,12 @@ digraph plan_map_language {
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   C5 [label="C5 · check before\nan update\n(done on a branch)", group=C];
-  J6 [label="Operations 6 · questions\nabout types\n(done on a branch)"];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  C4D [label="C4 · IdSet, dictionaries\n(IdSet on a branch,\ndictionaries in work)", group=C];
-  B4 [label="B4 · type parameters\nparts 1 and 2 of 6 are done\n(part 3 on a branch)", group=B];
+  P3 [label="Port 3 · the cells\n(the next goal,\nin work on a branch)", group=P];
+  C4D [label="C4 · dictionaries\n(built on a branch)", group=C];
+  B4 [label="B4 · type parameters\nparts 1 to 3 of 6 are done,\npart 4 is next", group=B];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
   B2 [label="B2 · abstract types\npart 6.4 of 6 is done\n(the edit in work)", group=B];
@@ -56,12 +58,12 @@ digraph plan_map_language {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  SX2 [label="Smaller executables 2 ·\nthe build leaves out methods"];
   H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)\n(half is done)"];
   A2N [label="A2 · tuples of each length\n(first half done)", group=A];
   A3 [label="A3 · arguments\nwith tuples", group=A];
   A4R [label="A4 · ranges, lists\nfrom a rule", group=A];
   D4 [label="D4 · own getproperty", group=D];
-  P3 [label="Port 3 · the cells\n(the next goal)", group=P];
   P4 [label="Port 4 · the JSON editor", group=P];
 
   // a step -> a step that needs it
@@ -87,9 +89,10 @@ digraph plan_map_language {
   D5 -> P4;
   B2 -> C3;
   B3 -> C4S;
-  B4 -> C4D;
+  B4 -> C4I;
+  C4I -> C4D;
   A2 -> C4D;
-  J2 -> C4D;
+  J2 -> C4I;
   B2 -> A2;
   B4 -> A2N;
   J3 -> A3;
@@ -110,7 +113,9 @@ digraph plan_map_language {
   C3 -> P3;
   C4W -> P3;
   C4S -> P3;
-  C4D -> P3;
+  C4I -> P3;
+  C4D -> P4;
+  SX2 -> C4D;
   D4 -> P4;
   A5 -> P3;
   A4P -> P3;

@@ -37,6 +37,8 @@ digraph plan_map_quality {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  SX1 [label="Smaller executables 1 ·\nthe probe of six programs\n(in work)", group=SX];
+  S1 [label="Same answers 1 · the probe\n(in work)", group=S];
   WH7 [label="Without a search 7 · \nthe open arenas\n(the probe in work)", group=WH];
   R3 [label="Restrictions 3 · a function\nas an argument\n(in work)", group=R];
   Y5 [label="Land on GitHub 5 · three\ndays of use (in work)", group=Y];
@@ -44,9 +46,9 @@ digraph plan_map_quality {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  LO1 [label="Loop over an array 1 ·\nthe probe of ten loops\n(can start now)", group=LO];
   CP4 [label="All processors 4 · one list\nfor the compile processes\n(can start now)", group=CP];
   PF3 [label="Profile 3 · the memory\n(can start now)", group=PF];
-  S1 [label="Same answers 1 · the probe\n(can start now)", group=S];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
@@ -65,10 +67,11 @@ digraph plan_map_quality {
   SF2 [label="Simple forms 2 · the last\nvalue is the result", group=SF];
   SF3 [label="Simple forms 3 · a block\nwith a value", group=SF];
   SF4 [label="Simple forms 4 · a const\nfield, and the proof", group=SF];
-  LO1 [label="Loop over an array 1 ·\nthe probe of ten loops", group=LO];
   LO2 [label="Loop over an array 2 · the\nfour kinds of memory", group=LO];
   LO3 [label="Loop over an array 3 · one\ncheck for 1,024 passes", group=LO];
   LO4 [label="Loop over an array 4 ·\nthe guard", group=LO];
+  SX2 [label="Smaller executables 2 · the\nbuild leaves out methods", group=SX];
+  SX3 [label="Smaller executables 3 ·\nthe guard", group=SX];
   GA3 [label="Less garbage 3 ·\nthe five changes", group=GA];
   HO2 [label="A holder again 2 · the\ndesign and the build", group=HO];
   CP3 [label="All processors 3 ·\nthe divided check", group=CP];
@@ -128,6 +131,7 @@ digraph plan_map_quality {
   HO1 -> HO2;
   JT1 -> SF1 -> SF2 -> SF3 -> SF4;
   B4 -> LO1 -> LO2 -> LO3 -> LO4;
+  SX1 -> SX2 -> SX3;
   JT1 -> JT2 -> JT3 -> JT4;
   N4 -> JT2;
 }
