@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-25, 15:25. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-25, 16:09. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 34 open plans in [plan/pending/](../../plan/pending/) have 182 steps: 82 are done and on `main`, and 100 are open. The port of the editor is a
+The 34 open plans in [plan/pending/](../../plan/pending/) have 182 steps: 83 are done and on `main`, and 99 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 15 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
 
 ## The progress of each plan
@@ -52,7 +52,7 @@ The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-st
 
 ## The language, up to the JSON editor
 
-The next goal is the box "Port 3 · the cells". [The state of the plans](delivery-roadmap.md#the-next-goal) names the seven forms of Julia that it needs together.
+The box "Port 3 · the cells" is done since 2026-12-25. The next goal is the box "Port 4 · the JSON editor".
 
 ![The steps of the language plans up to the JSON editor](../design/diagrams/plan-map-language.svg)
 
@@ -159,9 +159,9 @@ those of `main`.
 | on `main` | D5 | Done: `rename`, `set`, `merge` and `uses` find each use of a field, also on a value of an open type. |
 | on `main` | D7 | Done: a `new` can leave a field without a value, as in Julia, and `isdefined(cell, :value)` asks for it. |
 | `own-property` | D4 | In work: a struct can have an own `getproperty` and `setproperty!`. A use on a value of a known struct is done on the branch. A use on a value of an open type comes as a land of its own. |
-| in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-31 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 8,921 of the 15,802 methods of the editor, which is 56.5 %. |
-| in the repository of the editor | Port 3 | In work, on `main` there: 86 of the 88 tests of the cells run in Giulia with the converted editor. With the newest `main` of Giulia, 87 pass, and this change lands next. The last one waits for an own `getproperty` and for a type without its parameters as a value. The step also asks for 10,000 random graphs of cells with equal results in both languages. On the branch `cell-random-graphs` there, all 10,000 are equal. |
-| `thin-chain-tests` there | Port 4 | It has its first tests. In Julia, 556 methods run from a key press in a JSON document to the new picture, and Giulia accepts 353 of them, which is 63.5 %. For them, 127 tests exist: 23 run in Giulia and give the results of Julia, and 27 with the own `getproperty`. No test gives another result. |
+| in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-31 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 8,931 of the 15,813 methods of the editor, which is 56.5 %. |
+| on `main` there | Port 3 | Done: 87 of the 88 tests of the cells run in Giulia with the converted editor, and 444 of their 453 checks give the result of Julia. 10,000 random graphs of cells give equal values and equal counts in both languages. The last test waits for an own `getproperty` and for a type without its parameters as a value. |
+| `thin-chain-tests` there | Port 4 | It has its first tests. In Julia, 556 methods run from a key press in a JSON document to the new picture, and Giulia accepts 353 of them, which is 63.5 %. For them, 127 tests exist: 57 pass with the `main` of Giulia, and 64 with a branch that brings the own `getproperty` for open types. No test gives another result. Five more features for these methods are in work. |
 | on `main` | C3, parts 5 and 6 of 6 | Parts 1 to 4 are done: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, a `StackOverflowError` for a full stack, and the list of the calls that waited. Parts 5 and 6, the report of a fault with exceptions and the proof, come after the JSON editor. |
 | on `main` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`, and the two gains of speed that this work found. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
 | on `main` | Tests of Julia 1 | The probe is done: it cuts 4,892 checks out of 27 test files of Julia, and it gives a sample of 710 to Giulia with the text as it is. 15 pass, and the reader or the compiler refuses 694. The most frequent reasons are `let`, the short function `f(x) = x`, and code at the top level. The folder `comparison/`, which step 2 needs, is on `main` now. The owner decides about the start of step 2. |
@@ -173,11 +173,12 @@ those of `main`.
 | on `main` | Less garbage 1 | Done: two functions of the compiler make less garbage, so the check of a program searches less often for free memory. The probe of five more changes waits for the owner. |
 | on `main` | Limits of the tests 1 | Done: one test file has a limit, and one job at GitHub has a limit of 10 minutes. The limit for the sum of all test files is gone, because each new part of the language broke it. |
 | on `main` | E3 | Done: a test with tasks has a clock of its own, `rand` gives the numbers of Julia from a seed that the test knows, each test has a temporary folder, and a test runs again only when a file that it read changed. A file can stay open, with `open`, `read`, `peek`, `write` and `seek` of Julia. Step 4, the processes, comes next. |
-| `processes` | E4 | In work: the first part, the start of another process. |
+| `processes`, `commands` | E4 | In work: the first part, the start of another process, is built and waits for its land. The second part, the commands of Julia such as `` run(`ls`) ``, is in work. |
+| `old-value-list` | Update of a live program 3 | In work: the list of the old values. An instance with 5 million values stops for 7 ms in place of 255 ms. |
 | `collect-lines` | Collect 1 | Starts now: a table that names the lines of the programs, so that a `collect` changes no program that stays. |
-| no branch yet | All processors 2 | Starts now: the probe that divides the check of a program between processes. |
 | `store-identifier` | Copy 2 | In work: a store has an identifier, and the small number of a thing counts in its store. |
 | `compare-forms` | outside of the pictures | Built on the branch: a new plan, "a comparison of two branches is always complete", steps 1 to 3. Its near tests pass, and one exact run is open. |
+| `divided-check` | All processors 2 | The probe is done on the branch: copies of the process make the check of a large program at most 2.7 times faster, and the goal was 4 times. One processor must do 37.5 % of the work. The probe also found that a `set` checks a new text two times. The owner decides about steps 3 and 5. |
 | `simple-code-probe` | outside of the pictures | Built on the branch: step 1 of a new plan, "the code gets shorter and loses nothing". 2,245 short tests have a shorter form, and the machine code of the server is equal. |
 | on `main` | No Julia 4 | Done: the tests of the reader, the printer, the names, the checker, the questions and the language are a program of Giulia. The folder `comparison/` compares Giulia with stock Julia only by the commands of Giulia, also each night. |
 | on `main` | No Julia 5 | The design is done: the tests of the server become programs of Giulia, in parts. The first part starts after the own `getproperty` is on `main`. After it, each new test is written in Giulia. |
