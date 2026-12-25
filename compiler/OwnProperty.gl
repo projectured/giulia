@@ -1,0 +1,235 @@
+# The own methods of `getproperty` and of `setproperty!`. A struct says with them what `x.name` and `x.name = value` mean, as in Julia: `document.title` can give the value
+# in a cell that the field `title` holds.
+#
+# The compiler makes a code of the method for each name that the text of a use has. In this code, the name is a constant (`TypeMatch.gl`, `put_slot_name!`), so
+# `getfield(object, name)` reads the field as `x.name` of a plain struct does, and a test such as `name === :title` is decided. The slot of such a code is that of an exact
+# code. A use calls it, or holds a copy of it, as each call does. For a name that is a value, as in `getproperty(x, name)`, the ordinary code of the method runs.
+#
+# When only the run knows the struct, as in `item.title` with `item::Item`, the code of the use reads the field itself. The run process ends the run there for a struct with an own
+# method, so no program gets the field in place of what the method gives.
+
+# Whether a method of the program for `name`, which is `getproperty` or `setproperty!`, takes the values of a type.
+function has_property_method(program::Program, name::Int, type::Int)
+    requires(is_property_name(name))
+    for method in ask_methods(program, name)
+        if is_subtype(program, type, find_widest_types(program, method)[1])
+            return true
+        end
+    end
+    return false
+end
+
+# Whether such a method takes some values of a type, which can be open, as `Box` is.
+function can_have_property_method(program::Program, name::Int, type::Int)
+    for method in ask_methods(program, name)
+        if can_meet(program, type, find_widest_types(program, method)[1])
+            return true
+        end
+    end
+    return false
+end
+
+# Whether the struct of a value of the type `type` has an own method for a use that reads or writes a property. `name` is `getproperty` or `setproperty!`.
+function has_own_property(checker::FunctionChecker, name::Int, type::Int)
+    # The checker keeps the layouts that it read, and most uses are of a type among them.
+    for index in 1:length(checker.layout_names)
+        if checker.layout_names[index] == type
+            return uses_own_method(checker, name, checker.layouts[index])
+        end
+    end
+    program = checker.program
+    names = program.names
+    struct_type = find_field_struct(program, type)
+    if struct_type == 0 || !is_own_type(names, struct_type) || is_function_type(names, struct_type) || !has_layout(program, struct_type)
+        return false
+    end
+    return uses_own_method(checker, name, get_layout!(checker, struct_type))
+end
+
+# Whether the layout of a struct says that it has an own method for a use. The methods of the language, such as `show` of a struct, read the fields themselves.
+function uses_own_method(checker::FunctionChecker, name::Int, layout::Layout)
+    if name == NAME_GETPROPERTY && !layout.has_getproperty || name == NAME_SETPROPERTY && !layout.has_setproperty
+        return false
+    end
+    return !has_slot_start(checker.program.names, checker.slot, LANGUAGE_SLOT_START)
+end
+
+# Whether an own `setproperty!` takes a new value of a type. When none does, the language writes the field, as Julia does.
+function takes_new_value(checker::FunctionChecker, type::Int, value_type::Int)
+    if value_type == 0
+        return true
+    end
+    program = checker.program
+    call = get_slot!(program.names, NAME_SETPROPERTY, [find_field_struct(program, type), NAME_SYMBOL, value_type])
+    return length(find_possible_methods(program, call)) > 0
+end
+
+# Whether a node is the place `x.name` of an assignment that calls an own `setproperty!`. The new value is no child of it.
+function is_property_place(node::Node)
+    return node.kind == NODE_CALL && node.name == NAME_SETPROPERTY && length(node.children) == 2
+end
+
+# Let the use `x.name` be the call `getproperty(x, :name)`, or the place of `setproperty!(x, :name, value)`. The name has the number of the use, because the text has one node.
+function change_to_property_call!(node::Node, name::Int)
+    requires(node.kind == NODE_FIELD)
+    field = Node(NODE_FIELD_NAME, node.name, Node[], node.first, node.last, node.line, node.number, 0, 0)
+    node.kind = NODE_CALL
+    node.name = name
+    push!(node.children, field)
+end
+
+# Let such a place be `x.name` again, when a later round of the check finds another type of the object or of the new value.
+function change_to_field!(node::Node)
+    requires(is_property_place(node))
+    node.kind = NODE_FIELD
+    node.name = node.children[2].name
+    pop!(node.children)
+end
+
+# --------------------------------------------------------------------------------------------------------------------------------- the check
+
+# The type of a call of an own method, where the text has the name: `x.name`, `getproperty(x, :name)`, `setproperty!(x, :name, value)` or the place of an assignment. `type` is
+# that of the object, and `value_type` that of the new value, or 0 after an error in it.
+function find_property_type!(checker::FunctionChecker, node::Node, type::Int, value_type::Int)::Int
+    program = checker.program
+    names = program.names
+    name = node.children[2]
+    struct_type = find_field_struct(program, type)
+    field = find_property_field!(checker, name, struct_type)
+    types = [struct_type, NAME_SYMBOL]
+    if node.name == NAME_SETPROPERTY
+        push!(types, value_type)
+    end
+    if field < 0 || has_number(types, 0)
+        return 0
+    end
+    name.type = NAME_SYMBOL
+    call = get_slot!(names, node.name, types)
+    method = 0
+    if value_type != 0 && is_open_type(program, value_type)
+        method = find_sure_method(program, call)
+        if method == 0
+            # The type of the new value selects the method in the run. When none takes the value, Julia writes the field, and the run process ends the run.
+            return find_open_method_type!(checker, node, node.name, types)
+        end
+    else
+        method = select_method!(checker, node, call)
+    end
+    if method == 0
+        return 0
+    end
+    code = make_name_slot(names, method, field, struct_type)
+    result = ask(program, ASK_RESULT_TYPE, code)
+    if result == NO_FUNCTION
+        # The method gives its argument another value, so its ordinary code gets the symbol.
+        return find_method_result_type!(checker, node, method)
+    end
+    name.type = NAME_NOTHING_TYPE
+    if checker.obstacle != 0
+        add_call!(checker, node, code)
+        return 0
+    elseif result == NEVER_RESULT && !runs_exact_code(checker) && find_number_place(get_layout!(checker, struct_type).field_names, field) == 0
+        add_check_error!(checker, name, combine_texts([get_text(names, struct_type), " has no field ", get_text(names, field), ", and its `", get_text(names, node.name),
+            "` always throws for this name"]))
+        return 0
+    end
+    return use_method!(checker, node, code, result)
+end
+
+# The method of `setproperty!` that a call with a new value of an open type selects for each value, with the types of its type parameters, or 0 when only the run knows it.
+function find_sure_method(program::Program, call::Int)
+    methods = find_possible_methods(program, call)
+    types = get_slot_types(program.names, call)
+    if length(methods) != 1 || !fits_method(program, NAME_SETPROPERTY, types, methods[1])
+        return 0
+    end
+    signature = ask_signature(program, methods[1])
+    for parameter in signature.parameters
+        if count_uses(program.names, signature.types[3], parameter.name, USE_AT_EACH_PLACE) > 0
+            return 0
+        end
+    end
+    return find_called_slot(program, methods[1], NAME_SETPROPERTY, types)
+end
+
+# The field of a struct that the text names: its number, or the name itself when the struct has no such field, because the method can take it all the same. It is -1 after
+# an error. A number that the struct does not have is the use of a field that is deleted.
+function find_property_field!(checker::FunctionChecker, name::Node, struct_type::Int)
+    names = checker.program.names
+    layout = get_layout!(checker, struct_type)
+    if find_number_place(layout.field_names, name.name) != 0
+        return name.name
+    elseif is_thing_number(get_text(names, name.name))
+        add_field_use!(checker, name, 0)
+        add_sure_error!(checker, name, combine_texts([get_text(names, struct_type), " has no field ~", get_text(names, name.name)]))
+        return -1
+    end
+    place = find_shown_field!(checker, name, struct_type, layout)
+    if place > 0
+        return layout.field_names[place]
+    elseif place < 0
+        return -1
+    end
+    return name.name
+end
+
+# The type of `getproperty(x, name)` or `setproperty!(x, name, value)` with an own method and a name that is a value. The ordinary code of the method runs.
+function find_named_property_type!(checker::FunctionChecker, node::Node, type::Int, value_type::Int)
+    types = [find_field_struct(checker.program, type), NAME_SYMBOL]
+    if node.name == NAME_SETPROPERTY
+        push!(types, value_type)
+    end
+    return find_method_type!(checker, node, node.name, types)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the machine code
+
+# Write the call of an own method. As in Julia, the code computes all values first, and then a value of a union with this struct that is none, such as `nothing`, throws
+# the `FieldError`.
+function write_property_call!(writer::LlvmWriter, node::Node)
+    values = String[]
+    types = Int[]
+    for child in node.children
+        push!(values, write_value!(writer, child))
+        push!(types, child.type)
+    end
+    return write_property_method!(writer, node, values, types)
+end
+
+# The same for an assignment to a property. The object and the new value have their values already.
+function write_property_store!(writer::LlvmWriter, place::Node, object::String, value::String, type::Int)
+    name = place.children[2]
+    write_property_method!(writer, place, [object, write_value!(writer, name), value], [place.children[1].type, name.type, type])
+end
+
+function write_property_method!(writer::LlvmWriter, node::Node, values::Vector{String}, types::Vector{Int})
+    checker = writer.checker
+    called_types = get_called_types(checker, checker.called_slots[node.target])
+    struct_type = find_field_struct(checker.program, types[1])
+    if struct_type != types[1]
+        write_struct_test!(writer, node, values[1], struct_type)
+    end
+    arguments = String[]
+    for index in 1:length(values)
+        push!(arguments, write_argument!(writer, values[index], types[index], called_types[index]))
+    end
+    return write_call_of!(writer, node, arguments)
+end
+
+# End the run with a `FieldError` when a value of a union is not of its one struct.
+function write_struct_test!(writer::LlvmWriter, node::Node, object::String, struct_type::Int)
+    test = write_type_test!(writer, object, struct_type)
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", test, ", label %has_field", number, ", label %no_field", number])
+    add_label!(writer, "no_field", number)
+    owner = write_converted!(writer, object, node.children[1].type, NAME_ANY)
+    if node.children[2].kind == NODE_FIELD_NAME
+        write_field_search!(writer, HELPER_FIND_FIELD, make_field_use(node), owner)
+    else
+        name = write_called_name!(writer, node)
+        note_node!(writer, node)
+        add_line!(writer, ["call ptr ", use_helper!(writer, HELPER_TAKE_CALLED_FIELD), "(ptr %table, i64 ", name.slot, ", ptr ", owner, ", i64 ", name.symbol, ", i64 1)"])
+    end
+    add_line!(writer, ["unreachable"])
+    add_label!(writer, "has_field", number)
+end

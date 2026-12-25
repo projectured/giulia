@@ -13,6 +13,14 @@ const NO_TYPE_MARK = "_"
 # run finds, so each place of it has the open type of the method there: `Vector` for `Vector{T}`, and the limit of `T` for `T`.
 const GENERAL_MARK = "*"
 
+# In the slot of the code of a property method for one name, the start of the last entry of the list, and the text between its two parts. The use `object.entries` of a
+# `JsonObject` calls `getproperty(Document, Symbol) where {.~k3f9a2m7qd of JsonObject}`, with the number of the field. For a name that the struct does not have, the
+# entry has the name itself.
+const NAME_ENTRY_START = "."
+const NAME_ENTRY_PART = " of "
+const GETPROPERTY_START = "getproperty("
+const SETPROPERTY_START = "setproperty!("
+
 # Whether a slot is that of the code of a method for a list of types. The text of a type can also end with a brace, but it has no parenthesis outside its braces. The entry
 # `boxed f(Vector) where {*}` of a code is no such slot.
 function is_exact_slot(names::TextTable, slot::Int)
@@ -39,6 +47,56 @@ function is_general_code(names::TextTable, slot::Int)
     text = get_text(names, slot)
     count = ncodeunits(text)
     return count > 1 && get_byte(text, count) == 125 && get_byte(text, count - 1) == 42
+end
+
+# The slot of the code that a selected method of `getproperty` or `setproperty!` has for one name and one struct. `method` can be an exact code.
+function make_name_slot(names::TextTable, method::Int, name::Int, struct_type::Int)
+    text = get_text(names, method)
+    start = combine_texts([get_text_part(text, 1, ncodeunits(text) - 1), EXACT_SLOT_PART])
+    if is_exact_slot(names, method)
+        start = combine_texts([get_text_part(text, 1, ncodeunits(text) - 1), ", "])
+    end
+    return get_number!(names, combine_texts([start, NAME_ENTRY_START, get_text(names, name), NAME_ENTRY_PART, get_text(names, struct_type), "}"]))
+end
+
+# The last entry in the list of an exact code when it has a name, such as `.~k3f9a2m7qd of JsonObject`, or "". No type and no value of a type parameter starts with a `.`.
+function get_name_entry(names::TextTable, slot::Int)
+    if !starts_with(get_text(names, slot), GETPROPERTY_START) && !starts_with(get_text(names, slot), SETPROPERTY_START) || !is_exact_slot(names, slot)
+        return ""
+    end
+    text = get_exact_part(names, slot)
+    first = ncodeunits(EXACT_SLOT_PART)
+    depth = 0
+    for index in first:(ncodeunits(text) - 1)
+        byte = get_byte(text, index)
+        if byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+        elseif byte == 44 && depth == 0
+            first = index + 2
+        end
+    end
+    if get_byte(text, first) != get_byte(NAME_ENTRY_START, 1)
+        return ""
+    end
+    return get_text_part(text, first + 1, ncodeunits(text) - 1)
+end
+
+# The name for which a slot has the code of a property method, or 0 for each other slot: the number of a field, or a name that the struct does not have.
+function find_slot_name(names::TextTable, slot::Int)
+    entry = get_name_entry(names, slot)
+    if entry == ""
+        return 0
+    end
+    return get_number!(names, get_text_part(entry, 1, find_byte(entry, 32) - 1))
+end
+
+# The struct of such a slot.
+function get_slot_struct(names::TextTable, slot::Int)
+    requires(get_name_entry(names, slot) != "")
+    entry = get_name_entry(names, slot)
+    return get_number!(names, get_text_part(entry, find_byte(entry, 32) + ncodeunits(NAME_ENTRY_PART), ncodeunits(entry)))
 end
 
 # The slot whose code a selection in the run calls for a method: the general code of a method with type parameters, and else the method itself. The slot of a method can
@@ -75,7 +133,7 @@ function get_exact_part(names::TextTable, slot::Int)
     return get_text_part(text, find_slot_byte(text, 41) + 1, ncodeunits(text))
 end
 
-# The types in the slot of an exact code, with a 0 for a type parameter without a type.
+# The types in the slot of an exact code, with a 0 for a type parameter without a type. A name in the list is none of them.
 function get_exact_types(names::TextTable, slot::Int)
     text = get_exact_part(names, slot)
     types = Int[]
@@ -87,7 +145,7 @@ function get_exact_types(names::TextTable, slot::Int)
             part = get_text_part(text, first, index - 1)
             if part == NO_TYPE_MARK
                 push!(types, 0)
-            else
+            elseif !starts_with(part, NAME_ENTRY_START)
                 push!(types, get_number!(names, part))
             end
             first = index + 2
@@ -252,12 +310,92 @@ end
 
 # The tree of an exact code, or a `NODE_NONE` when an edit took the type parameters or the method away.
 function make_exact_tree(program::Program, slot::Int)
-    tree = ask_tree(program, get_general_slot(program.names, slot))
-    if !has_type_parameters(tree) || length(get_type_parameters(tree)) != count_exact_types(program.names, slot)
+    names = program.names
+    tree = ask_tree(program, get_general_slot(names, slot))
+    has_name = find_slot_name(names, slot) != 0
+    if tree.kind != NODE_FUNCTION || !has_name && !has_type_parameters(tree) || length(get_type_parameters(tree)) != count_exact_types(names, slot)
         return make_node(NODE_NONE, 0, Node[])
     end
-    put_exact_types!(program.names, slot, tree)
+    put_exact_types!(names, slot, tree)
+    if has_name && !put_slot_name!(program, slot, tree)
+        return make_node(NODE_NONE, 0, Node[])
+    end
     return tree
+end
+
+# Put the struct and the name of a slot into the tree of a property method, and return whether the tree can have them. The name is a constant then: the argument `name` has
+# the type `Nothing`, so the call passes nothing. Each node stays at its place, so that it keeps its number. A method that gives its argument another value has no code
+# for one name, and a use calls its ordinary code.
+function put_slot_name!(program::Program, slot::Int, tree::Node)
+    names = program.names
+    arguments = tree.children[1].children
+    if !is_property_name(tree.name) || length(arguments) != get_argument_count(tree.name)
+        return false
+    end
+    struct_type = get_slot_struct(names, slot)
+    argument = arguments[2]
+    arguments[1].children[1].name = struct_type
+    argument.children[1].name = NAME_NOTHING_TYPE
+    if gives_name(names, tree.children[3], argument.name)
+        return false
+    end
+    result = tree.children[2]
+    if result.kind == NODE_NAME && result.name == NAME_ANY
+        # The results for all names need the written type `Any`. The code for one name has the type of its own results.
+        result.kind = NODE_NONE
+        result.name = 0
+    end
+    object = arguments[1].name
+    if gives_name(names, tree.children[3], object)
+        object = 0                           # the name of the object can mean another value, of another struct, so no use has the number of the field
+    end
+    field = find_slot_name(names, slot)
+    put_name!(tree.children[3], argument.name, field, get_number!(names, ask_shown_name(program, field)), object, struct_type)
+    return true
+end
+
+# Whether a node gives the variable with a name a value, or has another variable with this name.
+function gives_name(names::TextTable, node::Node, name::Int)::Bool
+    if node.kind == NODE_ASSIGNMENT && has_number(list_given_names(names, node), name)
+        return true
+    elseif node.name == name && (node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_TYPED_NAME || node.kind == NODE_CLOSURE)
+        return true
+    elseif (node.kind == NODE_FOR && node.name == 0 || node.kind == NODE_TYPED_NAME && has_part_names(node)) && has_number(list_part_names(names, node.children[3]), name)
+        return true
+    end
+    for child in node.children
+        if gives_name(names, child, name)
+            return true
+        end
+    end
+    return false
+end
+
+# Put a name into each place of the variable `variable`. Beside the variable `object`, or beside a type that is its struct, the name is the field `field`. In another call that
+# takes the name of a field, such as `getproperty(inner, name)`, it is the name `shown`, and at each other place it is a symbol. `object` is 0 when no variable is sure to be the object.
+function put_name!(node::Node, variable::Int, field::Int, shown::Int, object::Int, struct_type::Int)
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if child.kind != NODE_NAME || child.name != variable
+            put_name!(child, variable, field, shown, object, struct_type)
+        elseif node.kind == NODE_CALL && index == 2 && takes_field_name(node.name)
+            child.kind = NODE_FIELD_NAME
+            child.name = shown
+            if is_object_or_struct(node.children[1], object, struct_type)
+                child.name = field
+            end
+        else
+            child.kind = NODE_SYMBOL
+            child.name = shown
+        end
+    end
+end
+
+function is_object_or_struct(node::Node, object::Int, struct_type::Int)
+    if node.kind == NODE_CALL && node.name == NAME_TYPEOF
+        return node.children[1].kind == NODE_NAME && node.children[1].name == object
+    end
+    return node.kind == NODE_NAME && (node.name == object || node.name == struct_type)
 end
 
 # ------------------------------------------------------------------------------------------------------------- what selects a method
@@ -515,7 +653,7 @@ mutable struct TypeMatch
     choice_place::Int                        # how many unions the search met until now
     is_general::Bool                         # whether the types are those of a general call
     is_at_value::Bool                        # whether the search looks at the type of one value of a general call, and not at a limit or at a part that repeats
-    closed_count::Int                        # how many limits of unknown types the search closed until now (`close_unknown_limit!`)
+    closed_count::Int                        # how many limits of unknown types and values that are types the search closed until now
 end
 
 function make_match(program::Program, signature::MethodSignature, single_types::Vector{Int})
@@ -699,13 +837,20 @@ function close_unknown_limit!(match::TypeMatch, type::Int)
     return close_value_type(match.program, limit, FIRST_CLOSED_PLACE + match.closed_count)
 end
 
+# The type of one value that is a type, in a general call: `Type{#+1000001.1 {Any}}`.
+function close_type_value!(match::TypeMatch)
+    match.closed_count = match.closed_count + 1
+    return close_value_type(match.program, NAME_TYPE_TYPE, FIRST_CLOSED_PLACE + match.closed_count)
+end
+
 # Whether each value of `type` can have the type `other` of the method, and keep what this says about its type parameters.
 function fit_type!(match::TypeMatch, type::Int, other::Int)::Bool
     program = match.program
     names = program.names
     index = find_parameter(match, other)
     if index != 0
-        add_lower_type!(match, index, open_filled_type(names, type))
+        # The `T` of `f(x::T)` is `DataType` for the call `f(Label)`.
+        add_lower_type!(match, index, open_filled_type(names, get_stored_type(program, type)))
         match.value_counts[index] = match.value_counts[index] + 1
         return true
     elseif !names_parameter(match, other)
@@ -716,6 +861,9 @@ function fit_type!(match::TypeMatch, type::Int, other::Int)::Bool
         return fit_member!(match, type, other)
     elseif is_unknown_type(names, type)
         return fit_type!(match, close_unknown_limit!(match, type), other)
+    elseif match.is_at_value && is_type_of_types(type)
+        # A value of the type `DataType` is one type, so it fits the `Type{T}` of a method, but not `Type{T}` with a limit.
+        return fit_type!(match, close_type_value!(match), other)
     elseif holds_tuples(names, other) && grows_with_parts(names, other)
         return holds_tuples(names, type) && grows_with_parts(names, type) && fit_tuple!(match, type, other)
     end
@@ -1058,6 +1206,9 @@ function close_value_type(program::Program, type::Int, place::Int)::Int
     names = program.names
     if type == NAME_TUPLE || is_repeated_part(names, type)
         return type                          # its parts can have more than one type in one value
+    elseif type == NAME_TYPE_TYPE
+        # A value of the type `Type` is one type, so it fits the `Type{T}` of a method.
+        return make_braces_type(names, type, [make_unknown_type(names, combine_texts(["+", make_number_text(place), ".1"]), NAME_ANY)])
     elseif grows_with_parts(names, type)
         parts = Int[]
         for part in get_type_arguments(names, type)

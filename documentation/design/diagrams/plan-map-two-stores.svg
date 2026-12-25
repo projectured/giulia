@@ -81,7 +81,7 @@
 <text xml:space="preserve" text-anchor="middle" x="972.08" y="-495.83" font-family="Helvetica,sans-Serif" font-size="11.00">kinds of tables</text>
 </g>
 <!-- I2 -->
-<g id="node15" class="node">
+<g id="node16" class="node">
 <title>I2</title>
 <path fill="#eeeeee" stroke="#777777" d="M1035.15,-458.28C1035.15,-458.28 909,-458.28 909,-458.28 903,-458.28 897,-452.28 897,-446.28 897,-446.28 897,-421.14 897,-421.14 897,-415.14 903,-409.14 909,-409.14 909,-409.14 1035.15,-409.14 1035.15,-409.14 1041.15,-409.14 1047.15,-415.14 1047.15,-421.14 1047.15,-421.14 1047.15,-446.28 1047.15,-446.28 1047.15,-452.28 1041.15,-458.28 1035.15,-458.28"/>
 <text xml:space="preserve" text-anchor="middle" x="972.08" y="-443.51" font-family="Helvetica,sans-Serif" font-size="11.00">New version 2 · a server</text>
@@ -133,7 +133,7 @@
 <text xml:space="preserve" text-anchor="middle" x="402.07" y="-430.01" font-family="Helvetica,sans-Serif" font-size="11.00">Copy 1 · the probe</text>
 </g>
 <!-- V2 -->
-<g id="node14" class="node">
+<g id="node15" class="node">
 <title>V2</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M404.27,-379.14C404.27,-379.14 293.88,-379.14 293.88,-379.14 287.88,-379.14 281.88,-373.14 281.88,-367.14 281.88,-367.14 281.88,-342 281.88,-342 281.88,-336 287.88,-330 293.88,-330 293.88,-330 404.27,-330 404.27,-330 410.27,-330 416.27,-336 416.27,-342 416.27,-342 416.27,-367.14 416.27,-367.14 416.27,-373.14 410.27,-379.14 404.27,-379.14"/>
 <text xml:space="preserve" text-anchor="middle" x="349.07" y="-364.37" font-family="Helvetica,sans-Serif" font-size="11.00">Copy 2 · the identifier</text>
@@ -209,8 +209,29 @@
 <path fill="none" stroke="#555555" d="M814.08,-263.51C814.08,-257.16 814.08,-249.85 814.08,-242.92"/>
 <polygon fill="#555555" stroke="#555555" points="816.53,-242.98 814.08,-235.98 811.63,-242.98 816.53,-242.98"/>
 </g>
+<!-- CO1 -->
+<g id="node14" class="node">
+<title>CO1</title>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M587.65,-458.28C587.65,-458.28 488.5,-458.28 488.5,-458.28 482.5,-458.28 476.5,-452.28 476.5,-446.28 476.5,-446.28 476.5,-421.14 476.5,-421.14 476.5,-415.14 482.5,-409.14 488.5,-409.14 488.5,-409.14 587.65,-409.14 587.65,-409.14 593.65,-409.14 599.65,-415.14 599.65,-421.14 599.65,-421.14 599.65,-446.28 599.65,-446.28 599.65,-452.28 593.65,-458.28 587.65,-458.28"/>
+<text xml:space="preserve" text-anchor="middle" x="538.08" y="-443.51" font-family="Helvetica,sans-Serif" font-size="11.00">Collect 1 · the table</text>
+<text xml:space="preserve" text-anchor="middle" x="538.08" y="-430.01" font-family="Helvetica,sans-Serif" font-size="11.00">of the lines</text>
+<text xml:space="preserve" text-anchor="middle" x="538.08" y="-416.51" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
+</g>
+<!-- CO2 -->
+<g id="node19" class="node">
+<title>CO2</title>
+<path fill="#eeeeee" stroke="#777777" d="M545.65,-372.57C545.65,-372.57 458.5,-372.57 458.5,-372.57 452.5,-372.57 446.5,-366.57 446.5,-360.57 446.5,-360.57 446.5,-348.57 446.5,-348.57 446.5,-342.57 452.5,-336.57 458.5,-336.57 458.5,-336.57 545.65,-336.57 545.65,-336.57 551.65,-336.57 557.65,-342.57 557.65,-348.57 557.65,-348.57 557.65,-360.57 557.65,-360.57 557.65,-366.57 551.65,-372.57 545.65,-372.57"/>
+<text xml:space="preserve" text-anchor="middle" x="502.07" y="-357.62" font-family="Helvetica,sans-Serif" font-size="11.00">Collect 2 · it only</text>
+<text xml:space="preserve" text-anchor="middle" x="502.07" y="-344.12" font-family="Helvetica,sans-Serif" font-size="11.00">deletes programs</text>
+</g>
+<!-- CO1&#45;&gt;CO2 -->
+<g id="edge8" class="edge">
+<title>CO1&#45;&gt;CO2</title>
+<path fill="none" stroke="#555555" d="M526.88,-408.73C522.67,-399.69 517.87,-389.41 513.62,-380.31"/>
+<polygon fill="#555555" stroke="#555555" points="515.88,-379.36 510.7,-374.06 511.44,-381.43 515.88,-379.36"/>
+</g>
 <!-- V3 -->
-<g id="node17" class="node">
+<g id="node18" class="node">
 <title>V3</title>
 <path fill="#eeeeee" stroke="#777777" d="M395.27,-300C395.27,-300 302.88,-300 302.88,-300 296.88,-300 290.88,-294 290.88,-288 290.88,-288 290.88,-276 290.88,-276 290.88,-270 296.88,-264 302.88,-264 302.88,-264 395.27,-264 395.27,-264 401.27,-264 407.27,-270 407.27,-276 407.27,-276 407.27,-288 407.27,-288 407.27,-294 401.27,-300 395.27,-300"/>
 <text xml:space="preserve" text-anchor="middle" x="349.07" y="-285.05" font-family="Helvetica,sans-Serif" font-size="11.00">Copy 3 · the name</text>
@@ -223,7 +244,7 @@
 <polygon fill="#555555" stroke="#555555" points="351.53,-308.72 349.08,-301.72 346.63,-308.72 351.53,-308.72"/>
 </g>
 <!-- I3 -->
-<g id="node16" class="node">
+<g id="node17" class="node">
 <title>I3</title>
 <path fill="#eeeeee" stroke="#777777" d="M1037.4,-372.57C1037.4,-372.57 906.75,-372.57 906.75,-372.57 900.75,-372.57 894.75,-366.57 894.75,-360.57 894.75,-360.57 894.75,-348.57 894.75,-348.57 894.75,-342.57 900.75,-336.57 906.75,-336.57 906.75,-336.57 1037.4,-336.57 1037.4,-336.57 1043.4,-336.57 1049.4,-342.57 1049.4,-348.57 1049.4,-348.57 1049.4,-360.57 1049.4,-360.57 1049.4,-366.57 1043.4,-372.57 1037.4,-372.57"/>
 <text xml:space="preserve" text-anchor="middle" x="972.08" y="-357.62" font-family="Helvetica,sans-Serif" font-size="11.00">New version 3 · a new</text>
@@ -246,26 +267,6 @@
 <title>V3&#45;&gt;V4</title>
 <path fill="none" stroke="#555555" d="M352.08,-263.51C353.2,-257.02 354.49,-249.52 355.7,-242.46"/>
 <polygon fill="#555555" stroke="#555555" points="358.05,-243.27 356.82,-235.96 353.22,-242.44 358.05,-243.27"/>
-</g>
-<!-- CO1 -->
-<g id="node18" class="node">
-<title>CO1</title>
-<path fill="#eeeeee" stroke="#777777" d="M587.65,-451.71C587.65,-451.71 488.5,-451.71 488.5,-451.71 482.5,-451.71 476.5,-445.71 476.5,-439.71 476.5,-439.71 476.5,-427.71 476.5,-427.71 476.5,-421.71 482.5,-415.71 488.5,-415.71 488.5,-415.71 587.65,-415.71 587.65,-415.71 593.65,-415.71 599.65,-421.71 599.65,-427.71 599.65,-427.71 599.65,-439.71 599.65,-439.71 599.65,-445.71 593.65,-451.71 587.65,-451.71"/>
-<text xml:space="preserve" text-anchor="middle" x="538.08" y="-436.76" font-family="Helvetica,sans-Serif" font-size="11.00">Collect 1 · the table</text>
-<text xml:space="preserve" text-anchor="middle" x="538.08" y="-423.26" font-family="Helvetica,sans-Serif" font-size="11.00">of the lines</text>
-</g>
-<!-- CO2 -->
-<g id="node19" class="node">
-<title>CO2</title>
-<path fill="#eeeeee" stroke="#777777" d="M545.65,-372.57C545.65,-372.57 458.5,-372.57 458.5,-372.57 452.5,-372.57 446.5,-366.57 446.5,-360.57 446.5,-360.57 446.5,-348.57 446.5,-348.57 446.5,-342.57 452.5,-336.57 458.5,-336.57 458.5,-336.57 545.65,-336.57 545.65,-336.57 551.65,-336.57 557.65,-342.57 557.65,-348.57 557.65,-348.57 557.65,-360.57 557.65,-360.57 557.65,-366.57 551.65,-372.57 545.65,-372.57"/>
-<text xml:space="preserve" text-anchor="middle" x="502.07" y="-357.62" font-family="Helvetica,sans-Serif" font-size="11.00">Collect 2 · it only</text>
-<text xml:space="preserve" text-anchor="middle" x="502.07" y="-344.12" font-family="Helvetica,sans-Serif" font-size="11.00">deletes programs</text>
-</g>
-<!-- CO1&#45;&gt;CO2 -->
-<g id="edge8" class="edge">
-<title>CO1&#45;&gt;CO2</title>
-<path fill="none" stroke="#555555" d="M530.09,-415.59C525.27,-405.28 519.06,-391.96 513.71,-380.49"/>
-<polygon fill="#555555" stroke="#555555" points="515.99,-379.59 510.81,-374.28 511.55,-381.66 515.99,-379.59"/>
 </g>
 <!-- CO2&#45;&gt;V3 -->
 <g id="edge11" class="edge">

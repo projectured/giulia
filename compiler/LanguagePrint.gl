@@ -1462,7 +1462,7 @@ function make_print_tree(program::Program, name::Int, types::Vector{Int})
     else
         type = types[2]
         body.types = [type]
-        if !is_plain_type(type) && !is_open_type(program, type) && !stands_for_type(program, type) && !is_function_type(names, type)
+        if !is_plain_type(type) && !is_open_type(program, type) && !stands_for_type(program, type)
             return make_node(NODE_NONE, 0, Node[])
         elseif name != NAME_SHOW && is_union_type(names, type)
             add_member_lines!(body, names, type, get_text(names, name))
