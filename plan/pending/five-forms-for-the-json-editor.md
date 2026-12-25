@@ -1,0 +1,74 @@
+# Five forms for the JSON editor
+
+> **Status (2026-12-25):** the owner said yes to this work on a branch: "Yes to all repairs and lands". The land needs a second yes, after the report about all the
+> checks. The branch is `json-editor-forms`, and it starts from the fourth shared entry. No part is done yet.
+
+## 1. The problem
+
+The JSON editor of ProjecturEd has 14 methods that Giulia refuses because of a form that the language does not have. Five forms are behind ten of these methods:
+
+| Part | The form | Methods of the JSON editor | An example |
+| --- | --- | --- | --- |
+| 1 | a closure with a default value | 3 | `(text, place = Any) -> place` |
+| 2 | the length of a text | 2 | `length(document)` with `document::AbstractString` |
+| 3 | a field name or a type that only the run knows | 2 | `getfield(out, name)`, and `type <: T` with `type::Any` |
+| 4 | a list with a value of a type that only the run knows | 1 | `[wrapper.content]` |
+| 5 | a wrong message | 3 | `b[o + 1]`, when only `o + 1` has an error |
+
+Part 5 makes no method work. It names the real error, which the method then can repair. So at most 8 of the 14 methods work after the five parts. The other four methods
+need two forms that this plan does not have: `f(items...)`, which another branch builds, and a local function with two methods, which the editor can write in another way.
+
+## 2. The parts
+
+### 2.1 A closure with a default value
+
+**What Julia does.** `(a, b = 1) -> body` makes a value with two methods. The method for one value computes `b` and calls the method for two values. The default value
+is computed at each call, it sees the arguments before it, and it sees the variables around the closure. A local function `add(a, b = 1) = a + b` is the same.
+
+**The design.** A closure has exactly one method with a body, so a call with fewer values selects nothing. The type of the closure gets one code for each count of
+values that a call can give: `Closure {1, f(Int)}(Any, Any)` and `Closure {1, f(Int)}(Any)`. The tree of a shorter code has the default values first, each as an assignment
+of its argument, and then the same block. So no new kind of slot comes, and each place that finds a line of the method for the code of a closure stays right.
+
+- In the shorter code, the variable of the argument has the written type of the argument, as in the whole code. So both codes have the same types and the same result type.
+- The check of the method checks each default value one time, with the arguments before it. A default value must fit the type of its argument, as for a function
+  with a name. So a shorter code has no error of its own.
+- The answer about a closure says how many values a call must give. The description of the type lists one entry `called …` for each count, as for a function with a name.
+- A closure stays without keywords, and the message says so.
+- Two forms are refused, each with a message: a default value that names its own argument or a later one, such as `(a, b = b) -> b`, because Julia then means the variable
+  around the closure; and a closure in a default value.
+
+### 2.2 The length of a text
+
+`length(text)` counts the characters, as in Julia. The design waits for the answer of the session that works on the operations of texts.
+
+### 2.3 A name or a type that only the run knows
+
+`getfield(value, name)` with an open `name` tests the name in the run: a `Symbol` takes the way of `getfield(value, name::Symbol)`, an `Int` the way of a field by its number,
+and each other value throws, as in Julia. The branch `open-property` of another session changes the same function, so this part comes last.
+
+`type <: T` with a value of an open type tests in the run that the value is a type. Julia throws a `TypeError` for each other value.
+
+### 2.4 A list with a value of a type that only the run knows
+
+`[value]` with `value::Any` makes a list whose element type is the type of the value, as in Julia. The code of a method with type parameters already makes such a list in the
+run. The two limits of this way stay: values of two types that are not both numbers end the run, and so does a type that no text of a program names, when the program can change.
+
+### 2.5 The message about a value with an error
+
+`b[o + 1]` with `b::Any`, where `o + 1` has an error, gave two errors: the one of `o + 1`, and "an index needs a value of an exact type, b gives Any". The second one is wrong,
+because the call of an open value selects its method in the run. A call with an open value and a value with an error gives no error of its own.
+
+## 3. The checks
+
+For each part: a test that compares the results with stock Julia, a test of the messages, and the near test files. For the branch: a new seed, an exact comparison of the
+compiler that compiles itself, the measures of the record, and one round of random comparisons for each kind that has the form.
+
+## 4. The steps
+
+1. [ ] The message about a value with an error (2.5).
+2. [ ] A closure with a default value (2.1).
+3. [ ] The length of a text (2.2).
+4. [ ] A list with an open value (2.4).
+5. [ ] `type <: T` with an open value (2.3).
+6. [ ] `getfield` with an open name (2.3), after the fourth shared entry is on `main`.
+7. [ ] The checks of section 3, the documents of the language, and the report to the owner.
