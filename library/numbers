@@ -1,28 +1,41 @@
 ::(7091, Any) nqtkf6ovq0
 ==(7077, 7077) n6dfydadr9
+==(7114{String}, 7114{String}) v8809l1cfk
+==(7114{String}, String) dntdo0hlux
 ==(AbstractVector, AbstractVector) yj3hb8zz4j
 ==(Any) by4pp3o4b6
+==(String, 7114{String}) ajm2wru2ha
+String(7114{String}) suoubv5no7
 String(Symbol) aqgc91r7qe
 String(Vector{Char}) b4giit69za
 copy(AbstractVector) ycw5m0p85t
 fetch(103) woa90krb73
 getindex(5797) jt07z4c1no
+hash(7114{String}, UInt64) vol1qrb999
 hash(AbstractVector, UInt64) crp9obc65t
 in(Any, 7077) w4rgiaq83x
 in(Any, AbstractVector) r01sg5vwmd
 in(Any, Union{NamedTuple,Tuple}) uc5bh9iq42
+isequal(7114{String}, 7114{String}) v5kobvjrue
+isequal(7114{String}, String) oplim66ity
 isequal(AbstractVector, AbstractVector) efs8mdgg36
+isequal(String, 7114{String}) rj7159y6gc
+iterate(7114{String}, Int) ypu41kv8ty
 iterate(AbstractVector) grs801ptdd
 iterate(AbstractVector, Tuple) x6n1iwcbzr
 length(7077) mpionje1v6
+length(7114{String}) jpc8xaqvwe
 length(AbstractVector) jlerajm9xa
+ncodeunits(7114{String}) l96px1wt4v
 notify(69) eso602gt2p
 notify(69, Any) yoe4sg8v9c
 notify(71) tbxm12a09v
+print(IO, 7114{String}) ykggprvbsy
 push!(7077, Any) cfsv0ugeao
 setindex!(5797, Any) i66k8ccpvn
 show(IO, 7027) mjx4udqnne
 show(IO, 7095) cq03oqkyk5
+show(IO, 7114{String}) ogsvzuhopg
 wait(103) wjk98pl2jw
 wait(69) a136r3y0pw
 wait(71) r9cyxkmntw
@@ -41,6 +54,7 @@ write(String, Vector{UInt8}) bppop5584i
 6 srfblqphax
 6(103) dw8bk4724h
 6(7077) nek13jt1g4
+6(7114{String}) tzjkfymoz9
 6(AbstractVector) lvf95f5rkm
 6(String) ezqn1mohv2
 7 zpytuggobv
@@ -100,8 +114,12 @@ write(String, Vector{UInt8}) bppop5584i
 27(Int) gcwq3vevh2
 28 hu0pwtvjtu
 28(Float64) ldduin109b
+28(Type{Int}, Float64) ej1lzo8o2k
+28(Type{Int}, Int) ket7f9zmvb
 29 ca835wav3j
 29(Float64) jgg82a4jqd
+29(Type{Int}, Float64) rdq1swby9r
+29(Type{Int}, Int) c7uxf6k6bw
 30 e0nhw61nk1
 30(Int, Int) swvr98tpwk
 31 afilxp34df
@@ -681,3 +699,47 @@ write(String, Vector{UInt8}) bppop5584i
 7103(AbstractVector) vz1djcg4vi
 7103(String) fcx5aym7uu
 7104 q48i35xozc library/conversion.gl
+7105 swf8jdbxte library/type.gl
+7106 c7xadhj9ri
+7106(Type{Float64}) xtt2nghe9r
+7106(Type{Int32}) qq9t9s5fgd
+7106(Type{Int}) djfeyzzsrd
+7107 ctk6tnapp4
+7107(Type{Float64}) cz0en4ttwv
+7107(Type{Int32}) i8ns22o2k1
+7107(Type{Int}) hjapese7u0
+7108 brm6e3jyh2
+7108(Float64) gx80ukvtku
+7108(Int) ye01i6r0e4
+7108(Type{Float64}) c3w66cfwnh
+7108(Type{Int}) ls2xwm09ff
+7109 hoddgt78jr
+7109(AbstractVector) lg6694o8ew
+7109(Any) cgak1xf60o
+7109(Char) o0e6te5v1e
+7109(Number) lmgaha8vlh
+7109(String) c1ufhy6251
+7109(Type) luw9m0vjlu
+7109(Type{<:AbstractVector{#1}}) ie28b2jhzs
+7109(Type{<:Number}) vj3t3y47bd
+7109(Type{<:Union{NamedTuple,Tuple}}) m5ckgi8foe
+7109(Type{Char}) k6tssvewgp
+7109(Type{String}) oilaw8b7wm
+7109(Union{NamedTuple,Tuple}) su3szuy5xk
+7110 lui7zrw25r
+7110(Any, Union{AbstractVector,NamedTuple,Tuple}) wr1wuolvsc
+7110(Union{AbstractVector,NamedTuple,Tuple}) ze91k7wx9g
+7111 wfmr1cjx9q
+7111(Int) mgixpg7g9t
+7112 egs91qbbq5
+7112(Any, Tuple) vgz6866pto
+7113 oykrlwc2h8 library/substring.gl
+7114 vdb8grjqjg
+7114(String, Int, Int) ngqsm90y32
+7115 sat5vregt5
+7115(String, Int, Int) haaym3tkpj
+7116 fmzyscaqju
+7116(String, Char) ytww8x39ae
+7117 nkzfntuvxg
+7118 r9q5zctea9
+7119 wdd72zzbko
