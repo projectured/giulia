@@ -388,7 +388,7 @@ const MOTION = """
         @test refuse(next, "delete", "==(Paint, Paint)") == "the program has no ==(Paint, Paint)"
         # The name alone means the method of the program, when it has only one.
         next, _ = change(checked, "delete", "length")
-        @test refuse(next, "delete", "length") == "the program has no length" && get_errors(next) == ["length needs an array, a gives Stack", "length needs an array, b gives Stack"]
+        @test refuse(next, "delete", "length") == "the program has no length" && get_errors(next) == ["length needs an array or a text, a gives Stack", "length needs an array or a text, b gives Stack"]
         for (arguments, message) in (
                 ("rename", "length", "count") => "length is a method; its name is that of the function length",
                 ("rename", "length(Stack)", "count") => "length(Stack) is a method; its name is that of the function length",

@@ -1660,7 +1660,7 @@ end
 function test_checker_finds_the_errors_of_calls_of_own_methods()
     cases = [
         OwnMethodCase("return s[c]", "there is no getindex(Stack, Color); the methods for these values are getindex(Stack, Int)"),
-        OwnMethodCase("return length(c)", "length needs an array, c gives Color"),
+        OwnMethodCase("return length(c)", "length needs an array or a text, c gives Color"),
         OwnMethodCase("s[1] = 1.5", "there is no setindex!(Stack, Float64, Int); the methods for these values are setindex!(Stack, Int, Int)"),
         OwnMethodCase("return c + 1", "`+` needs two numbers, it gets Color and Int"),
         OwnMethodCase("return length(s; depth = 1)", "length(Stack) has no keyword depth"),
@@ -4763,7 +4763,7 @@ function test_checker_finds_the_errors_of_operators_on_structs_and_texts()
         StatementCase("y = \"a\"[1, end]", "an `end` with two or more indexes needs an array, the value gives String"),
         StatementCase("y = (1, 2)[end, 1]", "an `end` with two or more indexes needs an array, the value gives Tuple{Int,Int}"),
         StatementCase("y = x[end]", "an index needs an array or a text, x gives Int"),
-        StatementCase("y = length(s)", "length needs an array, s gives State"),
+        StatementCase("y = length(s)", "length needs an array or a text, s gives State"),
         StatementCase("y = s < s", "there is no method isless(State, State) for the order of two values; write `Base.isless`"),
         StatementCase("y = [s] < [s]", "`<` needs two numbers, it gets Vector{State} and Vector{State}")]) == ""
 end

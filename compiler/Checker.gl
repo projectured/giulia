@@ -4037,7 +4037,7 @@ function find_array_call_type!(checker::FunctionChecker, node::Node, types::Vect
     if node.name == NAME_LENGTH && types[1] != 0 && holds_tuples(checker.program.names, types[1])
         return NAME_INT
     end
-    type = find_element_of_type!(checker, first, types[1], user, false)
+    type = find_element_of_type!(checker, first, types[1], user, node.name == NAME_LENGTH)
     if node.name == NAME_PUSH
         check_placed_value!(checker, node.children[2], types[2], type, "this array")
         return NAME_NOTHING

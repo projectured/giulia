@@ -1092,6 +1092,13 @@ static int64_t find_last_character(const Text *text) {
     return text->count == 0 ? 0 : find_character_start((const uint8_t *)text->bytes, text->count - 1) + 1;
 }
 
+// The number of the characters of a text. A loop over the text reads so many, also when a byte is wrong.
+static int64_t count_characters(char **table, const Text *text) {
+    int64_t characters = 0;
+    for (int64_t passed = 0; passed < text->count; characters++) passed += count_character_bytes(read_text_character(table, text, passed + 1));
+    return characters;
+}
+
 static char *compute_one_value(char **table, int64_t operation, const Operand *operand, const int64_t *types) {
     int64_t kind = operand->kind;
     bool is_number = is_number_kind(kind), is_other = is_julia_number(table, operand, types) || kind == VALUE_CHAR;
@@ -1125,7 +1132,8 @@ static char *compute_one_value(char **table, int64_t operation, const Operand *o
         break;
     case OPERATION_LENGTH:
         if (kind == VALUE_ARRAY || is_open_tuple_kind(kind)) return box_result(table, make_whole(VALUE_INT, count_elements(table, operand)), types);
-        takes_value = is_other || kind == VALUE_TEXT || kind == VALUE_POINTER || is_struct_below(table, operand, types[TYPE_ABSTRACT_CHAR]);
+        if (kind == VALUE_TEXT) return box_result(table, make_whole(VALUE_INT, count_characters(table, (const Text *)operand->value)), types);
+        takes_value = is_other || kind == VALUE_POINTER || is_struct_below(table, operand, types[TYPE_ABSTRACT_CHAR]);
         break;
     case OPERATION_COPY:
         if (kind == VALUE_ARRAY) return (char *)copy_array(table, (const Array *)operand->value, get_element_size(table, operand));
