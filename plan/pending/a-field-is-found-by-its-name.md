@@ -5,7 +5,7 @@
 > Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
 > Step 3, the names as values, is done since 2026-12-24. [Section 16](#16-the-design-of-step-3) has its design.
 > Step 5, the lists, came before step 4. It is done, and on `main` since 2026-12-25 with the commit f9a81ffd. [Section 17](#17-the-design-of-step-5) has its design, whose five main points the owner approved on 2026-12-24.
-> Step 4, the own `getproperty`, has a design since 2026-12-25, and its code is in work. [Section 19](#19-the-design-of-step-4) has it. The owner approved it on the same day, with the start of part 1. Step 6, the proof, comes last.
+> Step 4, the own `getproperty`, has its code on `main` since 2026-12-25, with the commit 83a85a973. [Section 19](#19-the-design-of-step-4) has its design, which the owner approved on the same day. Its large proof and its measures of times wait until the JSON editor runs. Step 6, the proof, comes last.
 > A part of a tuple with names that only the run knows has a proposal since 2026-12-25, for two tests of the JSON editor. [Section 20](#20-the-design-of-a-part-of-a-tuple-with-names) has it, with two questions that wait for the owner.
 > The steps of this plan come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > Fields without a value, as `new()` leaves them, have a design since 2026-12-24. [Section 18](#18-the-design-of-the-fields-without-a-value) has it. The owner approved it on the same day. Its code starts when step 3 is on `main`.
@@ -1114,7 +1114,9 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
 - [ ] **Part 5: the proof and the cost.** Random programs with own methods of the four forms, against stock Julia. Random edits that add, change and delete them, against an empty store. Faults put in on purpose must be found. Then
   the measures, and the documents.
   Done on 2026-12-25: `test/PropertyComparison.jl` and the kind `properties` of `test/run-comparisons.jl`. `OwnPropertyTest.jl` runs 12 programs, and 12 edits of each of 3 programs. Open: the large run, the faults put in on purpose, the measures.
-  **The land comes before the large proof.** On 2026-12-25, the owner asked to work only on the path to the JSON editor. The assistant proposes from this: the land needs the near files, 20 rounds of `properties`, the seed and the exact measures. The faults put in on purpose and the
+  **It is on `main` since 2026-12-25,** in the commit 83a85a973, with `dictionaries`, `union-as-a-value`, `closure-text-once`, `fault-126` and `first-check`. All 32 jobs of GitHub were green at the first try. The programs of the measures 2 and 3 are on the
+  local branch `open-property-scripts`, until the measures are done.
+  **The land came before the large proof.** On 2026-12-25, the owner asked to work only on the path to the JSON editor. The assistant proposes from this: the land needs the near files, 20 rounds of `properties`, the seed and the exact measures. The faults put in on purpose and the
   measures of times come after it.
   Facts from the work, by the assistant:
   - **The known structs made the compiler 1.55 % slower,** because `has_own_property` read the text of the layout again at each use of a field. The commit 38f36e1c2 of the fourth shared entry looks into the layouts that the checker already has. The
@@ -1150,6 +1152,9 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - **The checks before the land, on 2026-12-25:** 68 near files with 17,201 checks, 88 random rounds of `properties`, `queries` and `field-renames` without a difference, and a seed of 5,038 functions that stays equal in the second clone. An early run
     of all tests at GitHub had one red job, the reader with the seed 7010, and the last merge of `dictionaries` has its repair.
   - **A known limit of the lists:** when a merge gives the names of two fields of a struct to each other, no name is lost, so the answer has no `open_uses`. An open use `x.size` then reads the other field, and its tests run again.
+  - **After the repair of fault 130,** the session that searches for faults made 184 random edits with merges near it, and found nothing.
+  - **A limit that this session reported, not checked yet:** for `struct L{T} v::Vector{T} end`, the use `x.v` holds the field when the argument is `x::L{T} where {T}`, but it is an open use when the argument is `x::L`. After a new name of `v`, the
+    method with `x::L` has an error, and the answer has no `open_uses`. Each value of `L` has this field, so the use can hold it.
 
 ### What this step needs, and what needs it
 
@@ -1197,7 +1202,7 @@ The owner agreed to these four recommendations of the assistant on 2026-12-25:
 
 ## 20. The design of a part of a tuple with names
 
-**State: a proposal of 2026-12-25, by the assistant. The owner did not decide it yet, and there is no code.** Its work starts when step 4 is on `main`. When the owner agrees, decision 252 replaces the fourth point of
+**State: a proposal of 2026-12-25, by the assistant. The owner did not decide it yet, and there is no code.** Step 4 is on `main`, so the work can start after the word of the owner. When the owner agrees, decision 252 replaces the fourth point of
 [decision 164](../../documentation/design/architecture-decisions.md#164-a-tuple-with-names-has-the-type-of-julia).
 
 ### The problem
@@ -1272,5 +1277,6 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
 
 1. The run gives the part and answers the questions of point 2, for a use that has the type `Any` already. The two programs of the editor are tests, with the same results as in stock Julia. As small programs, they have no own `getproperty`, so
    each test gets one struct with such a method, as the editor has. A run of the converted text of the editor shows that the uses have the type `Any` there: until now, this is only read from the code.
+   `isdefined(value, name)` is not in this part: the local branch `named-tuple-forms` builds it, also for a value of the type `Any`. So this part lands after that branch.
 2. The types of question 1, the message of question 2, and the measures.
 3. The random programs of `test/PropertyComparison.jl` get tuples with names, and structs with type parameters. Decision 252 and the documents.
