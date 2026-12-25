@@ -225,6 +225,10 @@ The variables that a closure uses are names of fields with this mark, because Ju
 record of a test then holds the type and the bytes of the name, because a symbol is an address of this process: `found size(Label)`. A name that the struct does not have is in the record too, so a field with this name repeats the test.
 `fieldnames` and `fieldcount` put the type alone into the record: `found (Label)`, whose key is the list of all names. A mark before each name says that a type of the language, such as `ArgumentError`, can have other types of its fields in Julia,
 so `fieldtype` ends the run there. Another mark, without a name, stands for a field that only the language has, as the text of a `MethodError` for `showerror`: no name finds it, and `fieldcount` does not count it.
+A struct with an own `getproperty` or `setproperty!` has one more line behind its fields for each of them, `+getproperty` or `+setproperty!`. Their mark says that no name finds them, and `fieldcount` does not count them. The row of a field then has
+the bit `OWN_METHOD_MARK`, so a plain struct pays only the test of this bit. A use with the bit reads the line of its method, in `read_marked_entry`: a `getproperty` for a read, and a `setproperty!` for a write. If the line is there, the run ends with a message that
+names the struct. `getfield`, `setfield!` and the questions about the fields do not look at the bit.
+`getproperty`, `setproperty!`, `hasproperty` and `propertynames` use the same entries. The form that the code gives to `take_called_field` says whether the use is a `getproperty`. `setproperty!` gives `write_called_field` the list of types for `convert_value`, so the entry changes the value as `write_field` does.
 
 Each kind of run gets the names in the same way: a test, a traced run, `giulia run`, an instance, a seed, and an executable, which has them in its file. The names
 of an executable do not change.

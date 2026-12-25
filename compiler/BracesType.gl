@@ -615,7 +615,15 @@ function get_method_types(program::Program, method::Int)::Vector{Int}
         if length(signature.parameters) != length(exact_types)
             return types
         end
-        if is_general_code(program.names, method)
+        if find_slot_name(program.names, method) != 0
+            # The code of a property method for one name: the struct, no name, and the new value.
+            for index in 3:length(types)
+                types[index] = put_argument_types(program.names, signature.types[index], signature.parameters, exact_types)
+            end
+            types[1] = get_slot_struct(program.names, method)
+            types[2] = NAME_NOTHING_TYPE
+            return types
+        elseif is_general_code(program.names, method)
             count = count_arguments(program, method, signature)
             for index in 1:length(types)
                 if index <= count

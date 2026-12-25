@@ -71,9 +71,15 @@ end
 # The fields of each type that a run makes with a block `forms Box`, in the form of `make_field_names`: their names of now.
 function make_made_field_names(program::Program, slot::Int)
     texts = String[]
-    for field in ask_tree(program, get_inner_slot(program.names, slot)).children
+    type = get_inner_slot(program.names, slot)
+    for field in ask_tree(program, type).children
         if field.kind == NODE_TYPED_NAME
             push!(texts, combine_texts([READ_FIELD_MARK, ask_shown_name(program, field.name)]))
+        end
+    end
+    for name in [NAME_GETPROPERTY, NAME_SETPROPERTY]
+        if can_have_property_method(program, name, type)
+            push!(texts, combine_texts([HIDDEN_FIELD_MARK, get_text(program.names, name)]))
         end
     end
     return join_texts(texts, "\n")

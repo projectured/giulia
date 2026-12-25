@@ -296,7 +296,7 @@ end
 function get_exception_type(kind::Int)
     if kind == FAULT_ERROR || kind == FAULT_C_FUNCTION
         return NAME_ERROR_EXCEPTION
-    elseif kind == FAULT_INDEX || kind == FAULT_TEXT_BOUNDS
+    elseif kind == FAULT_INDEX || kind == FAULT_TEXT_BOUNDS || kind == FAULT_FIELD_BOUNDS
         return NAME_BOUNDS_ERROR
     elseif kind == FAULT_TEXT_INDEX
         return NAME_STRING_INDEX_ERROR

@@ -286,7 +286,8 @@ end
 | the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
 | a call of the method of some types | `invoke(f, Tuple{T...}, values...)` with the function and the types of a `hasmethod`, and with keywords after a `;` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)) |
 | a field | `value.field` |
-| a field by its name | `getfield(value, name)`, `setfield!(value, name, other)`, `isdefined(value, name)`, `hasfield(T, name)`, `fieldtype(T, name)`, `fieldnames(T)`, `fieldcount(T)` ([below](#the-functions-that-find-a-field-by-its-name)) |
+| a field by its name | `getfield(value, name)` and `getfield(value, 1)`, `setfield!(value, name, other)`, `isdefined(value, name)`, `hasfield(T, name)`, `fieldtype(T, name)`, `fieldnames(T)`, `fieldcount(T)` ([below](#the-functions-that-find-a-field-by-its-name)) |
+| a property | `getproperty(value, name)`, `setproperty!(value, name, other)`, `hasproperty(value, name)`, `propertynames(value)` ([below](#the-functions-that-find-a-property)) |
 | an array | `T[]`, `[a, b]`, `T[a, b]`, `values[index]` with an index of each type of whole numbers, `length`, `push!`, `pop!`, `popfirst!`, `copy`. `==` and `!=` of two arrays compare the lengths, and then each pair of elements with `==`, so `[1] == [1.0]` is `true`. `===` asks if they are the same array. `T[a, b]` is an array with the type `T` of its elements, also when `T` is an open type such as `Any`, and it [changes each number into `T`](#two-kinds-of-numbers). |
 | the last index | `end` in an index, as in `values[end]` and `values[end - 1]`: the count of the elements of an array, the first byte of the last character of a text, and the count of the parts of a tuple |
 | a new array | `Vector{T}(undef, count)`, with `count` elements without a value ([below](#the-cases-where-the-result-of-julia-needs-care)) |
@@ -1550,11 +1551,93 @@ end
 - **What the language does not have ends the run,** and no `catch` takes the end, as for [a use of a field](#a-field-of-a-value-of-an-open-type): a field that only Julia has, such as `size` of an array; a `setfield!` of a struct that can not
   change, where Julia throws an `ErrorException`; a tuple in the place of an open type; and a struct with two fields of the name.
 - **`getfield(value, name)` of a field without a value** throws an `UndefRefError`, as `value.size` does.
-- **No number is a name.** `getfield(value, 1)` is refused.
+- **`getfield` and `isdefined` also take [the number of a field](#a-field-by-its-number).** The other functions take only a name.
 - **A `Task`, a `Base.Condition`, an `IOBuffer` and an `IOContext` are refused,** because Julia has other fields there: `task.state` calls a method, and `hasfield(Task, :state)` is `false`.
 - **`fieldtype(T, name)` has the type `Type`** when only the run knows the type of the field, because this type can be `NamedTuple`.
 - **`fieldtype` gives no union and no `Type`,** because both are no value in the language. It takes no exception of the language, because some of their fields have another type in Julia: `msg` of an `ArgumentError` is an `AbstractString` there.
 - **The condition of a struct** takes `list.count` and `isdefined(list, :count)`, and no `getfield(list, :count)`.
+
+### A field by its number
+
+`getfield(value, 1)` gives the first field of a struct, and `isdefined(value, 1)` says whether it has a value. The number is an `Int`, and the fields count in the order of the struct:
+
+```julia
+function are_equal_parts(value::T, other::T)::Bool where {T}
+    for index in 1:fieldcount(T)
+        if getfield(value, index) !== getfield(other, index)
+            return false
+        end
+    end
+    return true
+end
+```
+
+- **A number in the text beside its struct is the read of this field.** `getfield(label, 1)` with `label::Label` has the type of the first field and costs the same as `label.size`. Another order of the fields compiles the function again, and a new
+  name does not. A number that the struct does not have is an error: ``Label has no field 3``.
+- **For each other number, the run finds the field.** The result has the type that `getfield(value, name)` has. A wrong number throws a `BoundsError`, which a `catch` can take, and `isdefined` gives `false` for it.
+- **A tuple gives its part:** `getfield(pair, 2)` is `pair[2]`, and `getfield(size, 1)` is the first part of a tuple with names.
+- **A test that reads a field by a number that is a value** runs again after each new name and each new order of the fields of this struct.
+- **What the language does not have ends the run,** as for a name: a field that only Julia has, such as the first one of an array.
+
+## The functions that find a property
+
+In Julia, `label.size` is the call `getproperty(label, :size)`. These functions take a value and never its type:
+
+| Function | What it gives |
+| --- | --- |
+| `getproperty(value, name)` | what `value.name` gives |
+| `setproperty!(value, name, other)` | the value that the field has after `value.name = other` |
+| `hasproperty(value, name)` | whether `propertynames(value)` has the name |
+| `propertynames(value)` | `fieldnames(typeof(value))`, but `()` for an array |
+
+All rules of [the section above](#the-functions-that-find-a-field-by-its-name) hold for them, with these differences:
+
+- **`setproperty!` changes a number into the type of the field,** as an assignment does, and `setfield!` does not. `setproperty!(counter, :total, 1.0)` writes `1` and gives `1`. A value that does not change into this type throws a
+  `MethodError`, and a number that does not fit throws an `InexactError`.
+- **An array has no property.** `hasproperty(items, :size)` is `false` as in Julia, and `hasfield(Vector{Int}, :size)` is `true`.
+- **A field without a value is a property.** `hasproperty(cell, :value)` is then `true`, and `isdefined(cell, :value)` is `false`.
+- **`getproperty(task, :result)` is `task.result`.** With a name that is a value, a `Task` is refused.
+- **`propertynames` takes one value.** The second one of Julia, `propertynames(value, true)`, is refused.
+- **A program can write methods of `getproperty` and `setproperty!`,** as the next section says. It can not write methods of `hasproperty` and `propertynames` yet.
+  [The plan](../../../plan/pending/a-field-is-found-by-its-name.md#19-the-design-of-step-4) brings them.
+
+## The own properties of a struct
+
+A struct says with its own methods what `value.name` and `value.name = other` mean:
+
+```julia
+struct Document
+    title::Cell
+    size::Cell
+end
+
+function Base.getproperty(document::Document, name::Symbol)
+    return getfield(document, name)[]
+end
+
+function Base.setproperty!(document::Document, name::Symbol, value)
+    getfield(document, name)[] = value
+    return value
+end
+```
+
+`document.title` and `getproperty(document, :title)` then give what the cell holds.
+
+- **The first argument has a struct or an abstract type of the program, and the second one the type `Symbol`.** Each other form is refused. In Julia, `getproperty(document::Document, name)` is ambiguous with the method of Julia, and each use of
+  it throws a `MethodError`.
+- **The method that fits best runs,** as in each call. So a struct can get its method from the abstract type above it.
+- **The compiler makes a code of the method for each name that the text of a use has.** The name is a constant there. So `document.title` has the type that the method gives for `:title`, and code behind a test such as `name === :selection` costs
+  nothing for another name. A small method and the small functions that it calls are copied into the function that has the use.
+- **A name that the struct does not have** can have a meaning, because the method decides it. When the method throws for this name in each case, the use is an error.
+- **`setproperty!(document, :size, 5)` gives the result of the method,** as in Julia. The statement `document.size = 5` does not use it.
+- **When no own `setproperty!` takes the new value,** the assignment changes the field itself.
+- **These functions never use an own method:** `getfield`, `setfield!`, `isdefined`, `hasfield`, `fieldnames` and `show`. `hasproperty` and `propertynames` find the fields.
+- **A `maintains` is refused** for a struct with one of these methods.
+- **A use where only the run knows the struct does not call the method yet.** When the value is one of a struct with an own `getproperty`, a read such as `value.title` or `getproperty(value, name)` ends the run, and a write does so for an own
+  `setproperty!`. No `catch` takes this end. The message names the struct: ``Document has an own `getproperty`, which the language does not call yet for the use of title where only the run knows the struct; test the value with `isa Document` first``.
+  Behind `value isa Document`, the compiler knows the struct, and the use calls the method.
+- **The run selects the method of `setproperty!`** for a new value of an open type. When no own method takes the value, Julia writes the field, and the run of the language ends. No `catch` takes this end. So test such a value with `isa` first.
+- **A test with such an open use runs again** when its struct gets its first own method, and when it loses the last one.
 
 ## The exceptions of the faults
 
@@ -1833,6 +1916,8 @@ reach the method.
 | ``there is no method ∘(Turn, Int); `f ∘ g` needs a method of the program, …``, and the same for `\|>` and `in` | one of the three signs without a method of the program for its values |
 | ``there is no method !(Function); the opposite of a function needs a method of the program, …`` | `!` of a function, without a method of the program for it |
 | ``a method of `Base.setindex!` has the object, the new value and then the parts of the index`` | an own method of `setindex!` with fewer than two arguments |
+| ``a method of `Base.getproperty` has a struct or an abstract type of the program and then the type Symbol, …`` | an own method of `getproperty` or `setproperty!` with other arguments |
+| ``Label has no field depth, and its `getproperty` always throws for this name`` | the use of a name for which the own method gives no value |
 | ``write `object[index]` for `getindex`, …`` | a call of `getindex` or `setindex!` by its name |
 | ``there is no getindex(Stack, Color); the methods for these values are getindex(Stack, Int)`` | an operation whose own methods for this struct do not fit the values |
 | ``there is no method isless(Stack, Stack) for the order of two values; write `Base.isless` `` | an order of two structs without an own `isless` or `<` |
@@ -1893,7 +1978,7 @@ reach the method.
 | `` `list_argument_types` needs a function that the compiler knows, …`` | a variable of the type `Function` or `Any` |
 | `` `list_argument_types` needs the place of an argument as a number in the text, …`` | `list_argument_types(width, place)` |
 | `` `getfield` needs a value whose fields have names, …`` | `getfield((1, 2), name)`, `setfield!((1, 2), :a, 3)` |
-| `` `getfield` finds a field by its name; …`` | `getfield(size, 1)`, and a number in each other function that finds a field |
+| `` `getproperty` finds a field by its name; …`` | a number in a function that finds a field or a property, but for `getfield` and `isdefined`: `getproperty(label, 1)`, `setfield!(counter, 1, 5)` |
 | `` `getfield` takes no Task, because Julia has other fields there than the language; …`` | `getfield(task, :state)`, `fieldnames(Base.Condition)` |
 | ``the field total is Int, the value gives Float64; `setfield!` changes no value into the type of the field`` | `setfield!(counter, :total, 1.0)` |
 | `` `hasfield` needs a type, label gives Label`` | a value in the place of a type; `typeof(label)` gives its type |
@@ -1972,7 +2057,7 @@ Each of them has a plan:
 | Not in the language | Plan |
 | --- | --- |
 | `Val{:name}`, `Type{T}` as the type of a field or of an element | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
-| a `getproperty` of the program | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
+| an own `getproperty` for a use whose struct only the run knows, and own methods of `hasproperty` and `propertynames` | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | a call that selects by the types in a tuple, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | `@lock` and `@sync`, a channel for one type, threads, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
