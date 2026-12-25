@@ -234,7 +234,7 @@ neither does a loop over such a value. A range and a text from values need one. 
 ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When
 such a call can fit two methods without a winner, the answer of an edit has a warning, and the run stops there for such values
 ([decision 112](../../design/architecture-decisions.md#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)).
-`===` compares two values of open types as Julia does
+`===` compares two values of open types, and two structs with a field of an open type, as Julia does
 ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). The checker knows the type of a
 variable behind a test: `isa`, `=== nothing`, `!`, `&&`, `||`, and a guard such as `x isa Label || return 0`
 ([decision 102](../../design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)). A branch whose test can

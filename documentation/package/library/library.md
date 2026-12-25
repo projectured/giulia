@@ -248,9 +248,8 @@ end
   and `0.0` and `-0.0` are two. An `IdSet` never calls an own method.
 - **A key of another type:** a `Set{Float64}` changes a number into its type, as an array does, and throws an `ArgumentError` when the new key is not `isequal` to the old one. An `IdSet` throws a `TypeError`. Both stay as they were.
 - **Two sets are equal** when they have the same keys, in any order. The types of their keys can differ. `hash` gives two equal sets one number.
-- **A key with a field of an open type can stop the run.** This holds for a struct that can not change, such as `struct Opt a::Union{Nothing,Int} end`, when the compiler knows the type of the key at the call. The first `push!` of `Opt(1)` passes. The next
-  `push!` or `in` with an equal key stops the run with the text "`===` compares no struct with a field of an open type". The answer of the edit has a warning for each such call. It is a limit of `===` and not of the sets, and stock Julia has no such limit. A key whose type only the run knows, and an object that
-  can change, have no limit. The same holds for a `Set` that names this struct as its type. A `Set{Any}` takes these keys, because `===` of two open values reads their types in the run.
+- **A key can be a struct with a field of an open type,** such as `struct Opt a::Union{Nothing,Int} end`. The search compares it with `===`, and the run process compares these fields
+  ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)).
 - **The hash of an `IdSet` comes from `objectid`.** So a method that uses a set of objects can not declare `same_result`, because an object can have another number in each run.
 - **A set shows itself** as `Set([1, 2])` and `IdSet{Int64}([1, 2])`. Julia shows the fields of an `IdSet`.
 - **A program can add a constructor,** such as `function Set(basket::Basket)`, and in the same way one for a dictionary.
@@ -281,7 +280,6 @@ end
 - **An exception in an own `hash` or `isequal`** leaves the dictionary as it was.
 - **`keys(dictionary)` and `values(dictionary)`** are looks at the dictionary and no copies. `keys` is a set, so `union(keys(a), keys(b))` works. `collect` gives an array.
 - **A dictionary with entries:** `Dict(1 => 2)` has one entry. `Dict(pairs)` takes an array of pairs or of tuples with two parts, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.
-- **A struct with a field of an open type** is no key of a `Dict{Key,V}` or an `IdDict{Key,V}`, as in [the sets](#the-sets). A `Dict{Any,V}` and an `IdDict{Any,V}` take such keys.
 - **Two dictionaries are equal** when they have the same keys with equal values, in any order. A `Dict` and an `IdDict` are never equal, as in Julia.
 - **The code of a dictionary is exact** when the compiler knows its type. When only the run knows it, the general code works in the same way and needs more time.
 - **A key or a value that a program removes** can stay in the memory until a new key closes the gaps of the lists, or until the dictionary is empty. `empty!` keeps nothing.

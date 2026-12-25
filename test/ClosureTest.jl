@@ -1483,8 +1483,8 @@ const USES_OF_HELD = [
     "task" => "task = @async made\nheld = fetch(task)\nresult = 7"]
 
 @testset "a struct that holds a closure of the method goes to each place, beside a call of the closure" begin
-    # `===` compares no struct with a field of an open type, and a tuple and an array have no names of fields.
-    is_refused(held, use) = (held, use) == ("chain", "same") || held in ("tuple", "vector") && use in ("names", "field")
+    # A tuple and an array have no names of fields.
+    is_refused(held, use) = held in ("tuple", "vector") && use in ("names", "field")
     cases = [(held, use) for held in HELD_CLOSURES for use in USES_OF_HELD if !is_refused(first(held), first(use))]
     text = HELD_CLOSURE_HEAD * join("""
         function use_$(held)_$(use)(count::Int)::Int

@@ -3591,12 +3591,11 @@ function find_equality_type!(checker::FunctionChecker, node::Node, left::Int, ri
     return NAME_BOOL
 end
 
-# `===` takes values of all types. The code compares two values of exact types, and the run process two values of open types. Two values of
-# different exact types are never the same, so nothing compares them, and for two addresses this is an error. A value with an error of its own
-# gives no second error.
+# `===` takes values of all types. The code compares two values of exact types, and the run process two values and two fields of open types. Two
+# values of different exact types are never the same, so nothing compares them, and for two addresses this is an error. A value with an error of
+# its own gives no second error.
 function find_identity_type!(checker::FunctionChecker, node::Node)
-    program = checker.program
-    names = program.names
+    names = checker.program.names
     left = find_value_type!(checker, node.children[1])
     right = find_value_type!(checker, node.children[2])
     if left == 0 || right == 0
@@ -3608,14 +3607,7 @@ function find_identity_type!(checker::FunctionChecker, node::Node)
         end
         add_check_error!(checker, node, combine_texts([describe_operator(checker, node), " finds a ", get_text(names, left), " and a ", get_text(names, right),
             " always different; write ", equality, " to compare the two addresses"]))
-        return NAME_BOOL
-    elseif is_tuple_type(names, left) && is_tuple_type(names, right)
-        check_identical_tuples!(checker, node, left, right)
-        return NAME_BOOL
-    elseif left != right && !is_open_type(program, left) && !is_open_type(program, right)
-        return NAME_BOOL
     end
-    check_comparable!(checker, node, [left, right])
     return NAME_BOOL
 end
 
@@ -3636,7 +3628,7 @@ function needs_type_of_run(checker::FunctionChecker, name::Int, type::Int)::Bool
     return false
 end
 
-# Whether the code can compare two values of an exact type: each field of a struct that can not change has an exact type too.
+# Whether the code compares two values of an exact type without the run process: each field of a struct that can not change has an exact type too.
 function can_compare_identity(checker::FunctionChecker, type::Int)::Bool
     program = checker.program
     if is_open_type(program, type)

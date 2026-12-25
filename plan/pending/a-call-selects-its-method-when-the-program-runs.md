@@ -3204,6 +3204,14 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - **The cost:** nothing for a program without a method that calls itself with a larger type. With such a method, the count of the codes at the limits 5 and 8 is 5 and 8 for one call, 31 and 255 for two calls, and 121 and 3,280 for three.
     Two type parameters with three calls, of which one changes their places, give 682 and 43,690, which no normal program has. 255 codes need 1.1 s with one type parameter and 1.6 s with two, with their machine code.
   - **For after the JSON editor:** a warning at the definition of a method with many exact codes, which names the count and the largest type.
+- [ ] **Step 4.9: `===` of two structs with a field of an open type (fault 161).** The owner decided it on 2026-12-26: "yes, build 161 and land it with entry 6". *Done when* such a struct is a key of a dictionary with the
+  results of stock Julia. The changes:
+  - **The reason:** the window of the JSON editor has dictionaries whose key is `PaintKey(text::String, paint::Paint)` with an abstract type `Paint`. The search for a key asks `===`, and the compiler refused it for each struct with a field
+    of an open type. The first new key passed, and the next one with the same hash stopped the run.
+  - **The machine code** calls `is_same_value` of the run process for a field of an open type, as it does for two values of open types. The run process had this function, so it does not change. `hash` has the number of such a field from
+    `objectid`, which also asked the run process already.
+  - **The fact `exact_types`** is a no for such a comparison, because its cost depends on a type that only the run knows.
+  - **The random programs** compare such structs now. They left them out before.
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the

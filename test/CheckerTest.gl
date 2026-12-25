@@ -1302,8 +1302,6 @@ function test_checker_refuses_an_open_value_without_a_test_with_isa()
         make_error_case("function f()\n items = Shape[]\n push!(items, 1)\n return 0\nend", "f()", 3, "this array needs Shape, the value gives Int"),
         make_error_case("function f(x::Union{Nothing,Int}, y::Union{Nothing,Int})\n if x !== y\n  Ptr{UInt8}(x)\n end\n return 0\nend",
                         "f(Union{Nothing,Int}, Union{Nothing,Int})", 3, message),
-        make_error_case("struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Holder)\n return x === y\nend", "f(Holder, Holder)", 2,
-                        "`===` compares no struct with a field of an open type, and Holder has one"),
         # A `finally` can start after each statement of the block and of the `catch`.
         make_error_case(combine_texts(["function f(x::Union{Int,Nothing})\n x === nothing && return \"\"\n y = \"\"\n try\n x = nothing\n finally\n",
                                        " Ptr{UInt8}(x)\n end\n return y\nend"]), "f(Union{Nothing,Int})", 7, message),
@@ -1339,7 +1337,8 @@ function test_checker_takes_an_open_value_after_a_test_with_isa()
         make_valid_case("function f(x)\n return \"\$x\"\nend"),
         make_valid_case("function f(x::Shape)\n return repr(x)\nend"),
         make_valid_case("function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return \"\$x\"\nend"),
-        make_valid_case("struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Box)\n return x === nothing || y === x\nend")]
+        make_valid_case("struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Box)\n return x === nothing || y === x\nend"),
+        make_valid_case("struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Holder)\n return x === y\nend")]
     return find_first_wrong_case(add_text_before(make_round_shapes_text(), cases)) == ""
 end
 
@@ -2481,7 +2480,10 @@ function test_checker_finds_what_the_run_does_for_a_word()
                                "function f(count::Int)\n keeps(throws_nothing)\n return part(count)\nend"])
     choose = "function f(pair::Tuple{Int,String}, index::Int)\n keeps(exact_types)\n return pair[index]\nend"
     weak = "function f(reference::WeakRef)\n keeps(same_result, reads_only)\n return reference.value\nend"
+    same = "struct Holder\n value::Any\nend\nfunction f(a::Holder, b::Holder)\n keeps(exact_types)\n return a === b\nend"
     return find_first_wrong_case([
+        make_error_case(same, "f(Holder, Holder)", 3, "`f(Holder, Holder)` keeps `exact_types`, and `===` works with a type that only the run knows"),
+        make_valid_case(replace_text(same, "value::Any", "value::Int")),
         make_error_case(condition, "f(Int)", 3,
                         "`f(Int)` keeps `throws_nothing`, and this call can throw an exception: part(Int) can throw before its body, as for a broken `requires`"),
         make_valid_case(combine_texts([make_promise_text(),
