@@ -1036,7 +1036,14 @@ function compare_stores(cases, stores; options...)
         seconds = @elapsed mktempdir() do folder
             # The seeds of two stores have a distance that is larger than the number of programs in one store, so no two programs get the same numbers.
             with_new_server(folder; seed = 1_000_000 * store) do send
-                foreach(((index, case),) -> add_parts!(found, index, ask_all(send, "case$index", case; options...), store), enumerate(cases))
+                for (index, case) in enumerate(cases)
+                    parts = ask_all(send, "case$index", case; options...)
+                    # A request that stops with a fault of the server is a fault of its own, also when each store has it.
+                    for (place, value) in parts
+                        value isa AbstractString && contains(value, "a fault in the server") && println("store $store, $(case.name), $place: $value")
+                    end
+                    add_parts!(found, index, parts, store)
+                end
             end
         end
         println("store $store: ", round(seconds; digits = 1), " s")
@@ -1092,6 +1099,15 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------- a large program
 
+"A program without the definitions that have one of some lines. A definition starts after an empty line, at the start of its line."
+function remove_definitions(text, refused_lines)
+    lines = split(text, '\n')
+    starts = [index for index in eachindex(lines) if index == 1 || isempty(lines[index-1]) && !isempty(lines[index]) && !startswith(lines[index], ' ')]
+    refused = Set(searchsortedlast(starts, line) for line in refused_lines)
+    kept = [lines[start:(place < length(starts) ? starts[place+1] - 1 : end)] for (place, start) in enumerate(starts) if !(place in refused)]
+    return join(reduce(vcat, kept), '\n')
+end
+
 """
 Put a large program on some branches of one new store, and write the parts of the answers about each branch into a file of `answer_folder`: a place, the value with its order, and the value with each
 list in the order of the alphabet. A branch has other long numbers than the one before. With a folder in `library`, the store loads it first. No branch starts that would end after `seconds`.
@@ -1111,6 +1127,16 @@ function write_large_answers(case, store, branch_count, library, seconds, answer
             for branch in 1:branch_count
                 time() - start + 1.2 * longest < seconds || break
                 branch_seconds = @elapsed parts = ask_all(send, "case$branch", case; library = source, is_large = true)
+                # The reader refuses the whole text because of some definitions. The program is then the text without them.
+                round_count = 0
+                while (place = findfirst(((name, _),) -> name == "set.errors", parts)) !== nothing && !isempty(last(parts[place])) && round_count < 40
+                    round_count += 1
+                    refused_lines = [error["line"] for error in last(parts[place])]
+                    case = Case(case.name, remove_definitions(case.text, refused_lines))
+                    println("round $round_count: without the definitions with $(length(refused_lines)) refused lines, $(count('\n', case.text)) lines")
+                    flush(stdout)
+                    branch_seconds = @elapsed parts = ask_all(send, "case$branch-$round_count", case; library = source, is_large = true)
+                end
                 longest = max(longest, branch_seconds)
                 open(joinpath(answer_folder, "$(case.name)-$store-$branch.tsv"), "w") do file
                     for (place, value) in parts

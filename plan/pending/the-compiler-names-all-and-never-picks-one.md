@@ -196,7 +196,32 @@ giulia show main show_area
 
 At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here, and the owner decides. The proposals are those of the assistant.
 
-**1. The type of a call.** It changes which programs have an error.
+**1. The type that a type parameter gets (fault 89).** This is the worst one, because the run itself gives another value. Two computers can get different results from one program. A kept result of a
+test is then not the one that another store would get, and [GAR-RESULT-OF-JULIA](../../documentation/rule/architecture-invariants.md#gar-result-of-julia) does not hold.
+
+```julia
+function get_first(parts::Vector{Union{Vector{T},Vector{S}}}) where {T,S}
+    return T
+end
+function test_first()
+    return get_first(Union{Vector{Box},Vector{Ring}}[]) === Box
+end
+```
+
+Stock Julia gives `Box` for both orders in which a program writes the union. In Giulia the test passed in 13 of 20 stores and failed in 7. `equal_union!` of `TypeMatch.gl` gives `T` the first member of the
+union that fits, and the members have the order of the long numbers. The compiler can not take the first name in place of this, because it does not know the names, and a rename must change no answer.
+
+- *Proposal:* the call is an error when two choices give a type parameter two types. The error names both: `get_first(…) can give T the type Box and the type Ring`. This is the rule of section 2: name all,
+  and never pick one. Stock Julia then runs a program that Giulia refuses, so `language.md` needs one more line in its list of differences. The error is only for a choice between the members of the
+  union of the call, because only their order comes from the numbers. `f([1])` with `f(x::Union{T,Vector{S}}) where {T,S}` stays as it is: the members of the method have a fixed order.
+- *Other way:* the order of stock Julia, a proposal of the coordinator. Each program then runs as in Julia. But this order comes from the names of the types. So a rename of `Box` can change the result of
+  a run, and each kept answer must know the names that it used.
+- *The cost:* `find_parameter_types` of `TypeMatch.gl` must look for a second fit after the first one, and the checker and the run need the text of the error. Only a method with two such members in one
+  union pays for it. `main` has no error for this case today. Some tests have a method with two such members (`TypeParameterFormTest.jl`), but no call in them has this choice.
+- *The editor:* none of its 618 method heads with `where` has two members with a type parameter in one union, and neither has the library. So nothing waits for the repair.
+- *Rejected:* the order in which the program writes the union. A union has one form for each order, as in Julia, so the order of the text is not in the type.
+
+**2. The type of a call (fault 88).** It changes which programs have an error. Stock Julia has no such error: it runs the program, and stops only when `take_number` gets a `Box`.
 
 ```julia
 function make_part(shape::Box)::Box … end
@@ -234,8 +259,10 @@ The errors are `there is no take_number(Shape); take_number exists as take_numbe
 - *Proposal:* the type of the call is the type of the results that has the values of all others, and `Any` when there is none. `find_widest_type` of `OpenField.gl` does this for the type of
   a field, and no order changes it. The parts of tuples follow the same rule. So each store gives `Shape`, and `count_part` has its error in each store.
 - *Rejected:* `Any` when no two of the types are equal. The checker then finds fewer errors, and a use of the result is an open one more often.
+- *The cost:* `compute_select_result_type` of `Selection.gl` collects the types first, and `join_results` of `OpenOperation.gl` gets a list. The types of some calls in the tests can change from `Any` to a
+  narrower type.
 
-**2. The text of a union in a run** (fault 85 of the list of the coordinator).
+**3. The text of a union in a run (fault 85).**
 
 ```julia
 function test_text()
@@ -257,7 +284,7 @@ in an error text of a run, and in each answer of the server.
   executables and of the instances. It needs more work, because a run must know the group of each type. Stock Julia writes `Union{Nothing, Empty, Small, Box, Tube}` for
   a struct without fields, one with an `Int`, and two with a field of the type `Any`.
 
-**3. The cause of a fact in a cycle of calls.** `giulia explain main visit --facts` names one step as the cause of a fact. The program is "the facts of a cycle of exact calls":
+**4. The cause of a fact in a cycle of calls.** `giulia explain main visit --facts` names one step as the cause of a fact. The program is "the facts of a cycle of exact calls":
 
 | Stores | The cause of `no_outside_effect` for `visit(Box)` |
 |---|---|
@@ -272,28 +299,10 @@ the names in the compiler are the long numbers.
   line for each method of the cycle.
 - *Rejected:* a list of all causes. A cause is a way through many methods, and all ways together are a tree without a limit.
 
-**4. The cause of the depth of the calls.** `set_depths!` of `Bound.gl` keeps the first call with the largest depth. With two conditions, `calls maintains(List)` stands in 10 of 20 stores and
+**5. The cause of the depth of the calls.** `set_depths!` of `Bound.gl` keeps the first call with the largest depth. With two conditions, `calls maintains(List)` stands in 10 of 20 stores and
 `calls maintains(Stack)` in the other 10. The conditions of two types have no order in the program.
 
 - *Proposal:* the cause is the first call by its line. Where the lines give no order, the server takes the first name in the alphabet when it shows the way, as in proposal 6 of section 2.
-
-**5. The type that a type parameter gets.** Here the run itself gives another value, so this fault is worse than another text.
-
-```julia
-function get_first(parts::Vector{Union{Vector{T},Vector{S}}}) where {T,S}
-    return T
-end
-function test_first()
-    return get_first(Union{Vector{Box},Vector{Ring}}[]) === Box
-end
-```
-
-Stock Julia gives `Box` for both orders in which a program writes the union. In Giulia the test passed in 13 of 20 stores and failed in 7. `equal_union!` of `TypeMatch.gl` gives `T` the first member of the
-union that fits, and the members have the order of the long numbers. The compiler can not take the first name in place of this, because it does not know the names, and a rename must change no answer.
-
-- *Proposal:* the call is an error when two choices give a type parameter two types. The error names both: `get_first(…) can give T the type Box and the type Ring`. This is the rule of section 2: name all,
-  and never pick one. Stock Julia then runs a program that Giulia refuses, so `language.md` needs one more line in its list of differences.
-- *Rejected:* the order in which the program writes the union. A union has one form for each order, as in Julia, so the order of the text is not in the type.
 
 ## 4. The steps
 
@@ -311,7 +320,7 @@ the owner.
 - [ ] **Step 3: the guard.** The comparison of step 1 becomes the random comparison `numbers`, and the rule becomes the invariant `GAR-NO-ORDER-FROM-NUMBERS`: no answer depends on the order of
   the long numbers.
   *Done when* the function `sort_selection_names` of [ServerUse.jl](../../test/ServerUse.jl), which hides such differences, is gone, all comparisons give no difference, and the comparison finds each of the
-  places of section 3.1 when its change is taken back. `sort_unions` of [LanguageRun.jl](../../test/LanguageRun.jl) then hides only the order of Julia, or it is gone too (point 2 of section 3.4).
+  places of section 3.1 when its change is taken back. `sort_unions` of [LanguageRun.jl](../../test/LanguageRun.jl) then hides only the order of Julia, or it is gone too (point 3 of section 3.4).
 
 ## 5. The measures
 
@@ -336,7 +345,7 @@ If a limit does not hold, the report names the cause, and the owner decides.
 - **[command-reference.md](../../documentation/guide/command-reference.md)** gets the list in `blocked_by`, and [questions.md](../../documentation/package/compiler/questions.md) the group. A new decision
   has the rule of section 2.
 - **[architecture-decisions.md](../../documentation/design/architecture-decisions.md):** the decision about the cause of a fact says that the methods of a cycle have the order of their names, and that the
-  same program so gives the same cause. This is not right today (point 3 of section 3.4).
+  same program so gives the same cause. This is not right today (point 4 of section 3.4).
 
 ## 7. Not in this plan
 
