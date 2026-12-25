@@ -1081,6 +1081,27 @@ const HANDED_NAME_PROGRAM = """
         @test find_slots("Label.width") == ["get_mixed_width(Mixed)"]
         # A struct without this field can still say what the name means, and a `Barrier` can hold such a value too.
         @test find_slots("Closed.size") == ["get_barrier_size(Barrier)", "get_closed_size(Closed)", "has_barrier_size(Barrier)"]
+        # The same methods with a type parameter hand the same names on, and a use whose object has a type parameter counts too.
+        parameter_methods = """
+            function Base.getproperty(barrier::T, name::Symbol) where {T<:Barrier}
+                if hasfield(Barrier, name)
+                    return getfield(barrier, name)
+                end
+                return getproperty(getfield(barrier, :inner), name)
+            end
+            function Base.getproperty(wrapper::T, name::Symbol) where {T<:Wrapper}
+                return getproperty(getfield(wrapper, :frame), name)
+            end
+            function get_exact_size(value::T)::Any where {T<:Item}
+                return value.size
+            end
+            """
+        ask("delete", "getproperty(Barrier, Symbol)"), ask("delete", "getproperty(Wrapper, Symbol)")
+        @test contains(ask("set"; input = parameter_methods), "\"errors\": []")
+        @test find_slots("Label.size") == ["get_barrier_size(Barrier)", "get_frame_size(Frame)", "get_wrapper_size(Wrapper)", "has_barrier_size(Barrier)", "has_wrapper_size(Wrapper)", "get_exact_size(Item)"]
+        @test find_slots("Icon.size") == ["get_barrier_size(Barrier)", "has_barrier_size(Barrier)", "get_exact_size(Item)"]
+        @test find_slots("Label.width") == ["get_mixed_width(Mixed)"]
+        ask("delete", "get_exact_size")
         answer = ask("rename", "Icon.size", "height")
         @test contains(answer, "\"open_uses\": [{\"field\": \"Icon.size\", \"definitions\": [{\"slot\": \"get_barrier_size(Barrier)\", \"lines\": [\"return barrier.size\"], \"tests\": 0}, ")
         # The text of each use still has the name from before, and the compiler finds the two uses whose struct it knows.

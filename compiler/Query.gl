@@ -779,11 +779,12 @@ function list_asked_objects(program::Program, method::Int, name::Int)
     return objects
 end
 
-# The code of an own method for a name, in which each test of the name is decided, or the method itself when it takes more than one struct.
+# The code of an own method for a name, in which each test of the name is decided, or the code for each value when the method takes more than one struct. The check of a method with type parameters does
+# not know the types of its values, so its general code stands for it.
 function find_name_code(program::Program, method::Int, name::Int)
     type = find_widest_types(program, method)[1]
     if !is_property_name(find_function_name(program, method)) || has_type_parameters(ask_tree(program, method)) || !is_exact_type(program, type)
-        return method
+        return find_run_code(program, method)
     end
     field = find_struct_field(program, get_text(program.names, name), type).field
     if field == 0
