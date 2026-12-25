@@ -1301,9 +1301,8 @@ The steps of part 5:
   3,900 calls of random functions with two to four methods give what stock Julia gives. Where Julia needs a union or a type parameter to find its winner, the call ends with the message for two methods.
 - [x] **5, step 3:** a call with a list whose number of parts the compiler knows, also for a function of the language and for a value. Done on 2026-12-25. The random programs give 247 such calls with no difference.
   A tree for a function that ends the call, such as `error(parts...)`, has the call as a statement, because the code has no value for it. An error message shows the call with the types of its values, and not the text of the made tree.
-- [ ] **5, step 4:** a call with each other list, the entry of a function with `...` as a value for each other number of values, and the test of the memory with 10,000 lists. The code is complete on 2026-12-25: 360 calls of random
-  functions give no difference, and the entry has the name `called f(Vararg{Any})`. **Next:** run the near test files (`ListArgumentTest OpenTupleTest ShortTupleTest ClosureTest IterateTest TupleTest MadeTypeTest PrintTest DocumentationTest`),
-  because the last test, "a list that fits two methods where none wins", did not run yet. Then this step is done.
+- [x] **5, step 4:** a call with each other list, the entry of a function with `...` as a value for each other number of values, and the test of the memory with 10,000 lists. Done on 2026-12-25. 730 calls of random functions
+  give what stock Julia gives. The entry has the name `called f(Vararg{Any})`. The run process gives it the address of the values, and it calls `spread f(Tuple)`.
 - [ ] **5, step 4b:** a list in an array, `[header, rows...]` and `T[a, xs...]`. The code stands on the branch `list-arguments-drafts` and did not run yet. It needs `collect_list` in `MEMORY_CALL` of `test/KeptObjects.jl` and in the pattern of
   `test/OpenStep.jl`, tests, and documents. The scripts and the drafts for step 5 stand on the same branch in the folder `drafts/`.
 - [ ] **5, step 5:** the random programs of the comparisons get both forms. The measure with 2, 10 and 50 methods, the documents, and decision 233.
