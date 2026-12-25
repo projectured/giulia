@@ -3051,6 +3051,9 @@ What the language has for open values then does the work: a field by its name, a
 
   Three faults of this branch, found and repaired on 2026-12-24:
 
+  - *The cost of the search for the functions that can not run,* measured on 2026-12-25 with the first load of a converted editor with 11,873 definitions and 10,042 errors, one core, each
+    time with the same answer: 425 G instructions on `bd51ffb6f`, before this step, and 644 G on `4d6c58bf1` with it, because `can_select` made a second list, that of the codes. One list of the
+    slots for each open call in a search gives 142 G ([decision 226](../../documentation/design/architecture-decisions.md#226-a-search-for-callers-computes-the-slots-of-an-open-call-once)).
   - *A field of a struct with type parameters,* from the session of the compatibility: a server refused `holder.size` with `holder::Holder{T}` in a general code. The text knows the struct, so the use has the number of
     the field, and the general code knows only the open type `Holder`. A program without numbers does not have the fault, so only a test with a server shows it. The use keeps its number, and the run finds the field by its
     name of now (`names_open_field`). **Rejected: the name in the place of the number in a general code.** The code then has the old name after a new name of the field, and each run of it ends.
@@ -3142,6 +3145,13 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     Only 2 of the 556 methods of the key press wait for `Val`.
   - *One method of the editor* reads the parts `T.a` and `T.b` of a union and makes a union of two types that only the run knows (`_get_cell_layout_value_type(T::Union)` in `DocumentMacro.jl`). `Base.uniontypes(T)` and `x isa Union` stand
     in the help tree, in the list of the domains and in the memory graph, which no key press needs.
+  - *State on 2026-12-25, 17:30:* the code, [decision 245](../../documentation/design/architecture-decisions.md#245-a-union-as-a-value-has-the-type-union), the language document and `test/UnionValueTest.jl` are done on the local branch
+    `union-as-a-value`, on top of `fourth-shared-entry`. The near files are green, and UnionValueTest compares about 1,600 calls with stock Julia. *Next:* merge `main` after the land of the fourth entry, make the seed, count the
+    instructions of the compiler, and ask the owner for the land.
+  - *A union with a member below another one,* such as `Union{Item,Label}` with `Label <: Item`, is refused as a value, in the text and in the run. Julia leaves out the
+    member below, and Giulia does not do this yet. The message gives the type to write.
+  - *`Union` is a plain type now,* right behind `UnionAll` in the list of the fixed names, so `Any`, `Vector` and `Ptr` have the next numbers. A block that selects by a type has three numbers before its methods.
+  - *`Union{Nothing,T}` in a general code has the type `Type`,* because it is `Nothing` when `T` is.
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the

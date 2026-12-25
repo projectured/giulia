@@ -316,13 +316,19 @@ end
 # also through the code of another such slot. The answer about a function names the slots that it calls. A function with an error, or one that needs a definition with an
 # error, has no code that asks for them, and it can stop before it asks for the result type of a call. The store then has the answers of these slots, with their errors
 # and their warnings, and a function that calls one of them is blocked by the definition behind it, as the server in Julia finds it. After an edit, the program answers
-# these questions again with the others.
+# these questions again with the others. An open use of a property has the type `Any` without a question about the codes of the own methods for its name, so their functions get their answers
+# here too. A new struct can bring a new code to a use whose answer stays the same, so the answers about the bodies count as well.
 function answer_made_slots!(program::Program)
+    has_own_property = length(ask_methods(program, NAME_GETPROPERTY)) + length(ask_methods(program, NAME_SETPROPERTY)) > 0
     index = 1
     while index <= length(program.answered)
         number = program.answered[index]
         question = program.questions[number]
-        if question.kind == ASK_RESULT_TYPE
+        if has_own_property && is_body_kind(question.kind) && get_question_state(program, number) == STATE_VALID
+            for code in list_used_codes(program, question.answer)
+                answer_made_slot!(program, code)
+            end
+        elseif question.kind == ASK_RESULT_TYPE
             answer_made_slot!(program, question.name)
         elseif question.kind == ASK_FUNCTION && get_question_state(program, number) == STATE_VALID
             text = get_answer_text!(program, question.answer)

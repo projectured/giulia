@@ -182,8 +182,9 @@ function compute_description(program::Program, slot::Int)
     if type == NAME_ANY
         push!(supertypes, "i64 0")
     elseif type == NAME_TYPE_TYPE
-        push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, NAME_DATA_TYPE)]))
-        push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, NAME_UNION_ALL)]))
+        for type_of_types in NAME_DATA_TYPE:NAME_UNION
+            push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, type_of_types)]))
+        end
     elseif is_union_type(names, type)
         for member in get_member_types(names, type)
             push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, member)]))
@@ -378,7 +379,7 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_t
             end
             add_text_words!(part, join_part_names(names, type))
         end
-    elseif type == NAME_UNION_ALL || type == NAME_TYPE_TYPE
+    elseif type == NAME_UNION_ALL || type == NAME_UNION || type == NAME_TYPE_TYPE
         push!(part, "1")
     elseif leaves_part_open(program, type) && get_definition_kind(program, type) == NODE_STRUCT
         push!(part, "2")

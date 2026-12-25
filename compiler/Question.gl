@@ -53,6 +53,8 @@ const ASK_TYPE_NAMES = 44                    # an input: the constants that are 
 const ASK_SIGNATURE = 45                     # the types of the arguments of a method and its type parameters, or "" for a method without type parameters
 const ASK_CHANGED_READS = 46                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
 const ASK_SCOPED_VALUES = 47                 # an input: the scoped values, one in each line; its name is `NAME_MODULE`
+const ASK_PROPERTY_BODY = 48                 # as `ASK_BODY`, for the code of a property method for one name, without the written result type `Any` of the method; or "" when this
+                                             # answer waits for itself, and for each other slot
 const ASK_SHARED_FIELDS = 49                 # an input: the fields of a struct that another struct has too, which is an error: for each one a line with the field and
                                              # one with the other struct
 const ASK_SUBTYPES = 50                      # an input: the types whose definition names a type as the one above it, one in each line; for `Any`, only the abstract
@@ -142,7 +144,8 @@ end
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
-           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS
+           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS ||
+           kind == ASK_PROPERTY_BODY
 end
 
 function is_input(kind::Int)
@@ -503,6 +506,9 @@ function answer_circle!(program::Program, open::Vector{OpenQuestion}, needed::In
     while open[first].number != needed
         first = first - 1
     end
+    if answer_property_circle!(program, open, first)
+        return
+    end
     slots = Int[]
     for index in first:length(open)
         question = program.questions[open[index].number]
@@ -538,6 +544,39 @@ function answer_circle!(program::Program, open::Vector{OpenQuestion}, needed::In
         program.questions[number].is_open = false
         set_answer!(program, number, computation.reads, computation.answer, true)
     end
+end
+
+# Whether an own property ends the circle of the open questions from `first` on. The code of a property for one name leaves out the written result type `Any` of its method only when its
+# type does not wait for itself (`drops_written_type`). So each question of the kind `ASK_PROPERTY_BODY` in the circle has no text as its answer, the code keeps the type `Any`, and the
+# other questions can try again. Each question waits for the first missing answer, so the circles of a program do not depend on the question that comes first.
+function answer_property_circle!(program::Program, open::Vector{OpenQuestion}, first::Int)
+    numbers = Int[]
+    computations = Record[]
+    place = 0
+    for index in first:length(open)
+        number = open[index].number
+        if program.questions[number].kind == ASK_PROPERTY_BODY
+            if place == 0
+                place = index
+            end
+            program.needed = 0
+            push!(numbers, number)
+            push!(computations, compute_record!(program, number))
+        end
+    end
+    if place == 0
+        return false
+    end
+    program.needed = 0
+    program.also_needed = Int[]
+    while length(open) >= place
+        program.questions[pop!(open).number].is_open = false
+    end
+    for index in 1:length(numbers)
+        push!(program.computed, numbers[index])
+        set_answer!(program, numbers[index], computations[index].reads, computations[index].answer, true)
+    end
+    return true
 end
 
 # Change an input. The answers change with the next `update_program!`.
@@ -907,6 +946,12 @@ function update_program!(program::Program)
     program.changed_slots = Int[]
 end
 
+# Whether a question has the check of a body as its answer. The code of a property method for one name can have its calls in the answer of another kind than each other function
+# (`drops_written_type`).
+function is_body_kind(kind::Int)
+    return kind == ASK_BODY || kind == ASK_PROPERTY_BODY
+end
+
 # The questions before the cycles of calls, the cycles, and the questions that can read the cycles. A question reads no question of a later layer.
 const LAYER_COUNT = 3
 
@@ -1049,6 +1094,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_field(program, name)
     elseif kind == ASK_SIGNATURE
         return compute_signature(program, name)
+    elseif kind == ASK_PROPERTY_BODY
+        return compute_property_body(program, name)
     end
     for fact in 1:FACT_COUNT
         if kind == get_fact_question(fact)

@@ -48,6 +48,7 @@ const OPERATION_IS_EQUAL = 39                 # `isequal`
 const OPERATION_HASH = 40                     # compares nothing, but `test_operation` says who computes it, as for a comparison
 const OPERATION_LAST_INDEX = 41               # `end` in an index, which is no call, so no method of the program takes its value
 const OPERATION_IN = 42                       # `item in items` needs a method of the program, as `f ∘ g`
+const OPERATION_PAIR = 43                     # so does `a => b`
 # The code adds this to the number of an operation when no method of the program takes the values.
 const OPERATION_WITHOUT_METHOD = 256
 
@@ -122,7 +123,7 @@ function list_language_types(program::Program, type::Int)
         if is_array_type(names, member)
             push!(types, member)
         elseif is_open_type(program, member)
-            for language_type in FIRST_TYPE:NAME_UNION_ALL
+            for language_type in FIRST_TYPE:NAME_UNION
                 if is_subtype(program, language_type, member) && !has_number(types, language_type)
                     push!(types, language_type)
                 end
@@ -169,7 +170,7 @@ function can_have_methods(program::Program, types::Vector{Int})
 end
 
 # Whether a method of the program can take the values of a call of a function of the language. The language gives `==(x)`, `isequal(x)`, `f ∘ g`,
-# `x |> f` and `item in items` no meaning, so there a method can take a value of each type.
+# `x |> f`, `item in items` and `a => b` no meaning, so there a method can take a value of each type.
 function can_select_method(program::Program, call::Int)
     types = get_selecting_types(program.names, call)
     return can_have_methods(program, types) || needs_program_method(find_function_name(program, call), length(types))
@@ -824,6 +825,16 @@ function get_whole_instruction(operation::Int)
     return "icmp slt "
 end
 
+# The slot `ended T` that the code of an open `getindex` or `setindex!` names, or 0. The `ArgumentError` of an index that is no number has the text of the index.
+function find_index_end(program::Program, call::Int)
+    name = find_function_name(program, call)
+    types = get_selecting_types(program.names, call)
+    if name == NAME_GETINDEX && length(types) == 2 || name == NAME_SETINDEX && length(types) == 3
+        return find_ended_slot(program, types[length(types)])
+    end
+    return 0
+end
+
 # The way in which the run process computes the operation. When `has_method` is true, it goes on at the label `method` for a value that can have a method of the
 # program. `start` names the way.
 function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree::Int, result::Int, number::String, start::String, has_method::Bool,
@@ -845,9 +856,9 @@ function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree
         if count == 3 && third == "null"
             third = "%a3"
         end
-        # The `ArgumentError` of an index that is no number has the text of the index.
-        if name == NAME_GETINDEX && count == 2 || name == NAME_SETINDEX && count == 3
-            add_ended_slot!(writer, get_selecting_types(writer.checker.program.names, call)[count])
+        ended = find_index_end(writer.checker.program, call)
+        if ended != 0
+            add_slot!(writer.checker, ended)
         end
         value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(operation), ", ptr %a1, ptr ", second,
             ", ptr ", third, ", ptr ", write_language_types!(writer), ")"])
@@ -915,6 +926,8 @@ function find_usual_operation(name::Int)
         return OPERATION_PIPE
     elseif name == NAME_IN
         return OPERATION_IN
+    elseif name == NAME_PAIR
+        return OPERATION_PAIR
     end
     return find_open_operation(name, 2)
 end

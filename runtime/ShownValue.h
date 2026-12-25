@@ -159,7 +159,7 @@ static int64_t describe_value(char **table, int64_t question, const char *value,
     case ASK_IS_ASSIGNED:
         if (part->kind != VALUE_ARRAY) return is_assigned(table, part->fields[2 * index - 1], value + part->fields[2 * index - 2]);
         return is_assigned(table, part->count, ((const Array *)value)->elements + (index - 1) * description->size);
-    case ASK_IS_IMPLICIT: return is_implicit_type(table, part->count);
+    case ASK_IS_IMPLICIT: return is_implicit_type(table, part->count, record_type_name);
     case ASK_IS_INSTANCE: return is_tuple_instance(table, (const TypeDescription *)index, value);
     case ASK_HAS_IDENTITY: return has_identity(part);
     case ASK_IS_BITS: return is_bits_value(table, value);
