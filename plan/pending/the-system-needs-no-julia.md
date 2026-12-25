@@ -463,7 +463,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
    these four, with only the commands of `giulia`. If a comparison needs a command that `giulia` does not have, the part stops for a decision of the owner.
 7. **Measure 4** for 1,000 random faults in the compiler, with the tests in Julia beside the tests in Giulia. If it holds, the 12 files in Julia go away,
    with each helper that only they use. This large run is a job of the evening or of GitHub, as the order of the sessions says.
-   **The first half is done on 2026-12-23 ([section 14](#part-7-first-half-the-measure-and-the-test-sets-that-go)), and commit 1 of the second half on 2026-12-24 ([section 14](#part-7-second-half-the-test-sets-that-ask-stock-julia)).**
+   **The first half is done on 2026-12-23 ([section 14](#part-7-first-half-the-measure-and-the-test-sets-that-go)), commit 1 of the second half on 2026-12-24, and commit 2 on 2026-12-25 ([section 14](#part-7-second-half-the-test-sets-that-ask-stock-julia)).**
 
 **The order changed on 2026-12-23, and the owner agreed.** The measure of part 7 comes before part 6, and after it each Julia test set that has a version in Giulia
 goes away. The reason: each day brought large changes of these Julia files, and each change had to go into the Giulia files too. Part 6 and the rest of part 7
@@ -901,7 +901,7 @@ Each test set that asks stock Julia, and that `comparison/` replaces, goes away.
 some of the files:
 
 1. **Done on 2026-12-24:** the files that no waiting branch changes: `MutationTest.jl`, `PrinterTest.jl`, `NamesTest.jl`, `SelfCompileTest.jl` and `CodeTest.jl`.
-2. `CheckerTest.jl` and `LanguageTest.jl`, after the waiting branches that change them are on `main`; and the types of the requests of `RequestTest.jl`, which need a version in `comparison/` first.
+2. **Done on 2026-12-25:** `CheckerTest.jl` and `LanguageTest.jl`, after the waiting branches that change them came to `main`; and the types of the requests of `RequestTest.jl`, which have a version in `comparison/` now.
 3. The kinds `reader`, `printer`, `language` and `library` of `run-comparisons.jl`, which `comparison/` has too. The command of the land names these kinds, so it needs a way to run `comparison/`.
 
 `BinderTest.jl`, `ReaderTest.jl`, `CheckedProgramTest.jl` and `QuestionTest.jl` ask stock Julia nothing now, so they stay as they are until step 5.
@@ -926,6 +926,25 @@ some of the files:
   fails. With a sum in place of a product with the constant 29, `code` fails on the program with large structs and 30 choices. Its random round did not find this fault. For `printer`, `types` and `compiler`, the
   table of [part 6](#part-6-the-folder-comparison-the-design) has their planted faults.
 - **The count:** the five files had 312 checks at the land of part 6, and they have 49 now. With a seed of its own, a night makes many times the random programs of the deleted sets.
-- **What changes for a land:** the deleted test sets ran at each land, and `comparison/` runs in the night and when an agent that changes the language, its library or the machine code starts it
+- **What changed for a land with commit 1:** the deleted test sets ran at each land, and `comparison/` runs in the night and when an agent that changes the language, its library or the machine code starts it
   ([the optional check](#the-optional-check)). So a fault that only `names`, `types`, `code` or `compiler` sees can be on `main` for some hours. Before a land, the short comparisons `reader`, `printer` and
   `language` still ask stock Julia when the land names them, and `CheckerTest`, `LanguageTest` and `ReaderComparisonTest` ask it each time. Commit 3 gives the land a way to name a kind of `comparison/`.
+
+**What the second commit took away, and where each check is now:**
+
+| File | What went away | Where the check is now | What stays |
+|---|---|---|---|
+| `CheckerTest.jl` | the types of nine programs, and the 20 calls that Julia finds ambiguous | the kind `types`, and five new tests of `CheckerTest.gl` | the chain of 10,000 calls, until step 5 |
+| `RequestTest.jl` | the types of 41 requests | the kind `types`, which has a new question to the compiler, and `RequestTest.gl` | LLVM compiles each request |
+| `LanguageTest.jl` | the 494 calls of the language program, numbers, floats, characters, symbols, the texts of 10,000 random values, three programs that stock Julia runs without their rules, the kept objects, and the depths of the calls | the kind `language`, `LanguageTest.gl` and `NumberTest.gl` | the ends of runs, the limits, the settings of the memory and of the compiler, direct code, the memory of C, and the safety level 2 |
+
+- **Which set stays (a proposal of the assistant):** a set stays until step 5 when it is about the end of a run, a setting, the memory of C or a random kind that `comparison/` does not have, such as `numbers`.
+- **Each call of a deleted set was looked up in the tests in Giulia.** Of the 494 calls, 18 had no test there, and of the 41 requests one. They have one now. Stock Julia gave the expected results.
+- **`LanguageTest.jl` still runs the 494 calls,** without copies of small functions and with direct code, and compares only how they end with the program that an agent gets.
+- **A call that always throws gives no value,** so the start function that `comparison/` writes calls it as a statement. No random program had such a function.
+- **An edit with an error made each later edit of the comparison wrong,** because the comparison kept the number of the program before it. It keeps the new number now.
+- **The moved checks find a fault** that I put into a copy of the project. With the type of another variable for each variable that a request gives back, `types` fails. With `convert` in place of `trunc` in the
+  exception of a number that does not fit, `language` names 9 of the 494 calls, in an executable and in an instance. Two faults in the C text of an `InexactError` were not found: one changes no text
+  of these calls, and no call of the program prints the other one. `ShowErrorTest.jl` compares this text with stock Julia.
+- **The count:** `CheckerTest.jl` has 7 lines and was 331, `RequestTest.jl` 74 and was 123, and `LanguageTest.jl` 3,241 and was 3,602. The kind `types` needs 8 s and the kind `language` 3 min 6 s for one round
+  with 2 cores. Of this, the 494 calls in both ways need 92 s.

@@ -41,12 +41,8 @@ end
 "The number of the program in an answer, as a text."
 read_program_number(answer) = String(match(r"\"program\": (\d+)", answer)[1])
 
-"Send a command that edits a program, and return its answer. An error in the program stops the comparison."
-function send_edit(arguments...; input)
-    answer = send_command(arguments...; input)
-    contains(answer, "\"errors\": []") || error("the program has errors: $(match(r"\"errors\": .*"s, answer).match)")
-    return answer
-end
+"An error in the program of the answer to an edit stops the comparison."
+check_edit(answer) = contains(answer, "\"errors\": []") || error("the program has errors: $(match(r"\"errors\": .*"s, answer).match)")
 
 """
 The process of the compiler. The first use builds it from the branch `server`, which has the compiler of the repository. The driver must have names of its
@@ -54,7 +50,8 @@ own: an edit that changes a definition of the compiler would compare another com
 """
 const get_compiler = OncePerProcess{Base.Process}() do
     program = read_program_number(send_command("branch", "comparison", "server"))
-    answer = send_edit("set", "comparison", "--from", program, DRIVER_GROUP, "--whole", "--all"; input = read(joinpath(ROOT_FOLDER, DRIVER_GROUP), String))
+    answer = send_command("set", "comparison", "--from", program, DRIVER_GROUP, "--whole", "--all"; input = read(joinpath(ROOT_FOLDER, DRIVER_GROUP), String))
+    check_edit(answer)
     all(found -> found[1] == "added", eachmatch(r"\"change\": \"(\w+)\"", answer)) || error("the driver changes the compiler: $answer")
     path = joinpath(WORK_FOLDER, "compiler")
     send_command("build", "comparison", "answer_comparison(Vector{String})", path)

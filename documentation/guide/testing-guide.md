@@ -71,9 +71,9 @@ job is a shell that stops itself. While it is stopped, the runner opens a counte
 command of the file. The line of each file ends with its share of the limit, and the last line has the instructions of all files of the run:
 
 ```
-LanguageTest         2,411 checks        27.3 s   60 % of the limit
+LanguageTest           330 checks        34.8 s   55 % of the limit
 CloneTest           over the limit of 462 G instructions  41.0 s  104 % of the limit
-1 of 2 files did not pass, 2,420 checks, 41.9 s, 738 G instructions
+1 of 2 files did not pass, 339 checks, 41.9 s, 738 G instructions
 ```
 
 The first run of new code costs up to 13 points of the limit more, because Julia compiles this code and keeps it for later runs. A source file of the package that changes during a run costs much more: the next test
@@ -229,7 +229,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `Reading.gl` | the helpers of the tests of the reader in Giulia: each one reads a text with the reader of the compiler ([below](#the-tests-in-giulia)) |
 | `Printing.gl`, `LanguageText.gl` | the helpers of the tests of the printer in Giulia: the print of a text, the check that a printed text reads as the same definitions, the lines that are too long; and copies of the texts of `LanguageText.jl`, which `PrinterTest.jl` compares |
 | `LanguageCase.gl` | the helpers of the tests of the language in Giulia: each one compares what a function gives, or the name of its exception, with what stock Julia gave |
-| `LanguagePrograms.gl`, `NumberProgram.gl`, `FullStackProgram.gl` | the programs of the tests of the language in Giulia. Some programs of the first two files are copies of programs of `LanguageTest.jl`, which compares them with stock Julia. |
+| `LanguagePrograms.gl`, `NumberProgram.gl`, `FullStackProgram.gl` | the programs of the tests of the language in Giulia. The tests have the results that stock Julia gave, and the kind `language` of [comparison/](#the-comparison-with-stock-julia-by-commands) asks stock Julia again. |
 | `Checking.gl` | the helpers of the tests of the checker in Giulia: the check of each definition of a program and of each slot without a definition that it needs, as `check_program` of `src/Questions.jl` makes it, and the comparison with expected errors, types, messages and called slots |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, tests that use the memory of C, and edits of values of open types and of addresses for a report |
@@ -280,8 +280,9 @@ A test file starts with the names of the helper files that it uses, for example
 
 The tests of the compiler move from Julia into Giulia, one file after the other, in
 [step 4 of the plan that removes Julia](../../plan/pending/the-system-needs-no-julia.md#13-the-design-of-step-4). A test in Giulia is a function
-`test_…()` without arguments that gives a `Bool`, as in each program of Giulia. A test has one version. So a Julia file such as `CheckerTest.jl` keeps only the
-tests that a program of Giulia can not have: those that ask stock Julia, compile with LLVM, use a store or a server, or make random programs.
+`test_…()` without arguments that gives a `Bool`, as in each program of Giulia. A test has one version. So a Julia file such as `LanguageTest.jl` keeps only the
+tests that a program of Giulia can not have: those about the end of a run, a setting of the memory or of the compiler, or the memory of C, and those that compile with LLVM, use a
+store or a server, or make random programs. The folder [comparison/](#the-comparison-with-stock-julia-by-commands) asks stock Julia.
 
 There are three programs of tests. Each one has its own branch, and a file that names its files in their order:
 
@@ -483,9 +484,9 @@ julia --project=comparison comparison/compare.jl --time 2400             # each 
 | `names` | the names that no function can have, and the order of the operators | none | |
 | `reader` | chosen texts, and the slots of methods with type parameters | 11,000 random texts: the reader and the parser of Julia accept the same texts and give the same trees | 4 s |
 | `printer` | the texts of the compiler, of the programs of the language, and of each layout at each place | 60 random programs and 1,260 texts with another layout: the reader and the parser of Julia read the same program from the printed text, and no comment is lost | 6 s |
-| `language` | the tests of the language in Giulia, which stock Julia runs too | 20 random programs with 6 calls each, 20 programs of objects, and 5 programs with cycles of calls: the results and the exceptions are those of stock Julia, and the compiler selects the method that `which` of stock Julia gives. What the summary of a method says holds in the run of stock Julia, and so do the depth of its calls and the bytes that it makes | 25 s |
+| `language` | the tests of the language in Giulia, which stock Julia runs too; each call of the program `LanguageProgram.gl`, in an executable and in an instance; programs with conditions, restrictions and declarations; and the summaries of random programs, also with faults that the check must find | 20 random programs with 6 calls each, 20 programs of objects, and 5 programs with cycles of calls: the results and the exceptions are those of stock Julia, and the compiler selects the method that `which` of stock Julia gives. What the summary of a method says holds in the run of stock Julia, and so do the depth of its calls and the bytes that it makes | 25 s |
 | `library` | each character | 1,250 calls of each function of the folder `library`, and 10 random programs that call them: Giulia, stock Julia with the code of the library, and the functions of stock Julia give the same results | 9 s |
-| `types` | programs with branches that never run, with keywords, and with arrays; and methods for each value that are ambiguous for an array | 4,000 random changes of a program: stock Julia finds the same types of the results for each one that the compiler accepts | 1 s |
+| `types` | programs with branches that never run, with keywords, and with arrays; methods for each value that are ambiguous for an array; and the requests of `RequestTest.jl` | 4,000 random changes of a program: stock Julia finds the same types of the results for each one that the compiler accepts | 1 s |
 | `code` | an example, large structs, and structs without data | 20 random programs: 5 calls of each function give the values of stock Julia, in an executable and in an instance | 6 s |
 | `compiler` | the source of the compiler, the program of the language, and a text with errors | 20 random programs, and 2,000 random changes of definitions of the compiler: the machine code of the compiler and its source in stock Julia read, print and check them in the same way, and make the same text for LLVM | 6 s |
 

@@ -12,10 +12,11 @@ load_compiler_definitions(file, names...) =
 load_definitions(joinpath(ROOT_FOLDER, "compiler", "Text.gl"); into = @__MODULE__, change = Giulia.add_condition_checks)
 load_compiler_definitions("Token", "is_digit")
 load_compiler_definitions("Node", "TextReader", "read_integer")
-load_compiler_definitions("Field", "skip_field!", "read_field!", "read_number_field!")
+load_compiler_definitions("Field", "append_field!", "append_number_field!", "skip_field!", "read_field!", "read_number_field!")
 load_compiler_definitions("Printer")
 load_compiler_definitions("Question")
 load_compiler_definitions("Bound")
+load_compiler_definitions("Request", "make_request_text")
 load_compiler_definitions("Summary", "Summary", "fill_facts", "make_unknown_summary", "read_keepers!", "read_texts!", "read_summary", "read_fact_value", "has_object",
                           "is_make_step", "is_outside_keeper")
 
