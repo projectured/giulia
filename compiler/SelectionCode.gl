@@ -651,12 +651,13 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
     return write_slot_module(program, slot, checker, writer, entry_result, pointers, callers, is_traced)
 end
 
-# The result of a call that gives no bytes, as a pointer: a null address for a function without a value, and else a value without data.
+# The result of a call that gives no bytes, as a pointer: a null address for a function without a value, and else the value of its type. A tuple without bytes, such as
+# `()` or `(nothing,)`, has its count and the types of its parts there.
 function write_missing_box!(writer::LlvmWriter, result::Int)
     if result == NAME_NOTHING
         return "null"
     end
-    return write_empty_value!(writer, result)
+    return write_box!(writer, "zeroinitializer", result)
 end
 
 # The code of `called f(Any)` or of `called Closure {1, f(Int)}(Any)`. A closure and the only method for this count of arguments get a test of the types of
