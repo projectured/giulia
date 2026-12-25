@@ -191,9 +191,12 @@ function finds_empty_field(program::Program, field::Int, type::Int)
         if can_meet(program, struct_type, type)
             for member in get_member_types(program.names, narrow_type(program, struct_type, type))
                 exact_type = fill_open_parts(program, member)
-                place = find_struct_field(program, ask_shown_name(program, field), exact_type).place
-                if place > ask_layout(program, exact_type).filled_count && can_be_empty(make_slot_checker(program, field), exact_type, place)
-                    return true
+                # `Box{Int,Bool}` has no layout when `Box` has one type parameter.
+                if has_layout(program, exact_type)
+                    place = find_struct_field(program, ask_shown_name(program, field), exact_type).place
+                    if place > ask_layout(program, exact_type).filled_count && can_be_empty(make_slot_checker(program, field), exact_type, place)
+                        return true
+                    end
                 end
             end
         end
