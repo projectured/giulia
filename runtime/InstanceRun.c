@@ -70,7 +70,8 @@
 //              `enum WayStart` with its number; the slot of the type of the value at the start, or 0; the count of all parts, and the count of the parts that
 //              follow, because a long way has only its first and its last ones here. A part is the slot of the type that has it, its number from 1 on, and a text:
 //              the names of the parts of a tuple with names, or nothing
-//   types:     the count of the slots with a name, and each one: the types that the code of its requests reached, and the fields that a run finds by a name
+//   types:     the count of the slots with a name, and for each its number and the place of its entry in the code file, or -1 without one: the types that the
+//              code of its requests reached, and the fields that a run finds by a name
 //   copy:      0 and the process of the copy, which the copy sends when it takes requests, or -1 and the process of the instance; a text: why the instance
 //              can not make a copy, or nothing. The instance closes the connection, so a copy that ends before gives no answer
 // During the code of an evaluate, the instance can send a question: -2 in the place of the outcome, and a text. Its answer is 1 when the command was
@@ -995,13 +996,18 @@ static bool update(int connection, Reader *reader) {
 }
 
 // The slots with names: the types that the code of the requests reached, of which each value of the instance has one, and the fields that a run finds by a name.
+// The place of the entry of a type says which description of the type the instance has.
 static void answer_types(int connection) {
     Writer answer = make_answer();
     int64_t count = 0;
     for (int64_t slot = 1; slot <= program.slot_count; slot++) count += program.names[slot] != NULL;
     add_number(&answer, count);
     for (int64_t slot = 1; slot <= program.slot_count; slot++)
-        if (program.names[slot]) add_number(&answer, slot);
+        if (program.names[slot]) {
+            const char *entry = program.table[slot];
+            add_number(&answer, slot);
+            add_number(&answer, is_program_code(&program, entry) ? entry - program.code : -1);
+        }
     send_answer(connection, &answer, 0);
 }
 

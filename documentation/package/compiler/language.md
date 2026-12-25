@@ -150,7 +150,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
   value gives the type.
 - **A call with values of open types** selects a method with type parameters when the program runs, with the rules of a call with exact types. The method then runs its
   [general code](machine-code.md#the-exact-codes-and-the-general-code-of-a-method). A type parameter can stand there as the type of an array, of a struct, of a test and of
-  the result, as in `T[]`, `Box{T}(value)` and `value isa T`. It can be the type of a keyword and stand in the body of a closure, and `T` is a value, as in `type = T`. The [questions about a type](#the-questions-about-a-type) take it too, as in `T <: Number`. This code does not have each form
+  the result, as in `T[]`, `Box{T}(value)` and `value isa T`. It can be the type of a keyword and stand in the body of a closure, and `T` is a value, as in `type = T`, also when it is the type of a function. The [questions about a type](#the-questions-about-a-type) take it too, as in `T <: Number`. This code does not have each form
   of the language yet: the run stops with "not in the language yet" at each other use of a type parameter, as in `T(value)`, `string(T)` and `(other::T) -> other`, and where a form needs a value of an
   exact type.
 - **The operations of an exact code** are those of its types. `total + value` with `T = Any` selects its method when the program runs, as in each other method.
@@ -1453,6 +1453,8 @@ end
 - **A field of a struct counts with its written type.** So `isbits(WithOpen(1))` is `false` for a field without a type or with a union, also when the value in it is a number.
 - **A part of a tuple and a variable of a closure count with the type of their value,** because Julia gives a tuple and a closure this type: `isbits((get_open(1), 2))` is `true`. A tuple with a written type of its parts, such as
   `@NamedTuple{a}((1,))`, counts as a struct.
+- **A closure in a field counts with the types of its values too.** Only a type parameter gives a field the type of a closure, and in Julia this type names the types of the values in the variables. So `isbits(Box(() -> x))` is `true`
+  for a `Box{T}` with a field `value::T`, when the value in `x` is a number, also when the compiler knows no type of `x`.
 - **For an exact type, the answer is a constant** in the code. For a value of an open type, the run process reads the type of the value, and such a use makes the fact `exact_types` a no.
 - **Neither is a value:** `any(isbits, values)` needs a closure, such as `any(value -> isbits(value), values)`. A program can not write a method of them.
 
@@ -1482,7 +1484,7 @@ end
 
 - **Each answer is the one of Julia,** for a type in the text and for a type that only the run knows. Only `list_argument_types` is no function of Julia. It gives the methods that the program wrote.
 - **A side of `<:` in the text can be a type that is no value,** as after `isa`: `type <: Union{Label,Sheet}` and `type <: Box`, where `Box` stands for each `Box{T}`.
-- **In a method with type parameters,** `T <: Number` has its answer in each exact code. The branch for the other types is no code there. In the general code, the run gives the answer.
+- **In a method with type parameters,** `T` can also be the type of a function, and `T <: Number` has its answer in each exact code. The branch for the other types is no code there. In the general code, the run gives the answer.
 - **`nameof(T)` gives the name of now.** After a new name of `Label`, a test that asked for this name runs again, and no function compiles.
 - **`list_argument_types` finds the parts of a program that extend it.** A program can name its file formats in the methods of one function:
 

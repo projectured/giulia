@@ -737,7 +737,7 @@ function write_language_call!(writer::LlvmWriter, node::Node)
     elseif node.name == NAME_ISMUTABLE
         return write_identity_test!(writer, write_value!(writer, node.children[1]), node.children[1].type)
     elseif node.name == NAME_ISBITS
-        return write_bits_test!(writer, write_value!(writer, node.children[1]), node.children[1].type)
+        return write_bits_test!(writer, write_value!(writer, node.children[1]), node.children[1].type, false)
     elseif node.name == NAME_TYPEOF
         return write_typeof!(writer, node)
     elseif finds_fields(node.name)
@@ -937,15 +937,20 @@ function write_identity_test!(writer::LlvmWriter, value::String, type::Int)
 end
 
 # `isbits(x)`. A part of a tuple and a variable of a closure have in Julia the type of their value, also where the compiler knows only an open type. So the
-# code tests this value. Each other field has the type that the program wrote.
-function write_bits_test!(writer::LlvmWriter, value::String, type::Int)::String
+# code tests this value. Each other field has the type that the program wrote, and so has a tuple in it. But no program can write the type of a closure: a field
+# has it from a type parameter, so the variables of this closure count by their values too.
+function write_bits_test!(writer::LlvmWriter, value::String, type::Int, is_written::Bool)::String
     checker = writer.checker
     names = checker.program.names
     if is_open_type(checker.program, type)
+        if is_written
+            return "false"
+        end
         return write_type_question!(writer, ASK_IS_BITS, value)
     end
     answer = "true"
-    if !has_value_types(names, type)
+    counts_values = is_function_type(names, type) || !is_written && has_value_types(names, type)
+    if !counts_values && !has_open_variable(checker, type)
         if !is_bits_type(checker, type)
             answer = "false"
         end
@@ -954,7 +959,7 @@ function write_bits_test!(writer::LlvmWriter, value::String, type::Int)::String
     layout = get_layout!(checker, type)
     for index in 1:length(layout.field_types)
         field = add_value!(writer, ["extractvalue ", layout.fields_type, " ", value, ", ", make_number_text(index - 1)])
-        answer = add_value!(writer, ["and i1 ", answer, ", ", write_bits_test!(writer, field, layout.field_types[index])])
+        answer = add_value!(writer, ["and i1 ", answer, ", ", write_bits_test!(writer, field, layout.field_types[index], !counts_values)])
     end
     return answer
 end
