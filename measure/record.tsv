@@ -89,6 +89,8 @@ a new statement in a test with 110 closures	ms	time		10 %
 a new statement in a test with 110 closures, instructions	instructions	exact		1 %	632_710_681	
 a new method of a function with 300 methods that have an error	ms	time		10 %		
 a new method of a function with 300 methods that have an error, instructions	instructions	exact		1 %	3_120_472_591	1.8 % more than on the branch of the quick search, on 2026-12-25 with the joined entry of the open properties, the dictionaries, a union as a value and the quick search for callers; main needed 52.6 G before; 4.0 % more on 2026-12-25 with the ranges as values, the own lists and the second group of the library: about one third is a name of a type that the compiler cuts two times; landed with the word of the owner
+a new own `getproperty` beside 1000 open uses that it can not take	ms	time		10 %		
+a new own `getproperty` beside 1000 open uses that it can not take, instructions	instructions	exact		1 %	288_211_325	
 memory that the server, its keeper and its holder have alone between two requests, the example	kB	time	40_960	10 %		
 clean pages of files that only these processes map, the example	kB	time		10 %		
 memory that the server, its keeper and its holder have alone between two requests, 10000 functions	kB	time		10 %		

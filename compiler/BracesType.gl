@@ -63,8 +63,12 @@ end
 
 # Whether a name is that of a struct or of an abstract type with type parameters.
 function takes_type_parts(program::Program, name::Int)
-    kind = ask_tree_kind(program, name)
-    return (kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE) && ends_with_type_parameters(ask(program, ASK_TREE, name))
+    text = ask(program, ASK_TREE, name)
+    if text == ""
+        return false
+    end
+    kind = get_byte(text, 1)
+    return (kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE) && ends_with_type_parameters(text)
 end
 
 # The type parameters that a type takes in its braces: those of its definition, and one for `Vector`.
@@ -74,7 +78,25 @@ function list_type_parameters(program::Program, name::Int)
     elseif !takes_type_parts(program, name)
         return Node[]
     end
-    return get_type_parameters(ask_tree(program, name))
+    text = ask(program, ASK_TREE, name)
+    return read_tree!(TextReader(text, find_type_parameter_list(text)), program.names).children
+end
+
+# The place of the list of the type parameters in the text of the tree of a struct or of an abstract type, which `ends_with_type_parameters` accepts. The search goes from the end of
+# the text to the start of the last child, so it reads no field: an end closes a node, and the 0 behind the name of a node opens it. The list has no name.
+function find_type_parameter_list(text::String)
+    depth = 1
+    place = ncodeunits(text) - 2
+    while depth > 0
+        byte = get_byte(text, place)
+        if byte == NODE_END
+            depth = depth + 1
+        elseif byte == 0
+            depth = depth - 1
+        end
+        place = place - 1
+    end
+    return place
 end
 
 # Whether a type leaves a type parameter open, such as `Box` and `Box{<:Item}`.

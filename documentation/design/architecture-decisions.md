@@ -5617,3 +5617,21 @@ the work on 2026-12-25. **The form is a proposal.** The numbers from 231 to 249 
 - **`getproperty`, `setfield!`, `isdefined` and the other functions of a field keep the error,** because no program needs an open name there yet. The message says to test the name with `isa`.
 - **Cost:** nothing for a program without these forms. Each form was an error of the checker.
 - **Shown by:** [FieldNumberTest.jl](../../test/FieldNumberTest.jl), [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl) and [OpenArrayTest.jl](../../test/OpenArrayTest.jl) beside stock Julia, and [ExecutableSlotsTest.jl](../../test/ExecutableSlotsTest.jl).
+
+## 253. Each type asks one time whether an own method for properties can take it
+
+**Built** ([OwnProperty.gl](../../compiler/OwnProperty.gl)). **The owner** ordered it on 2026-12-25. When only the run knows the struct of `item`, the checker of `item.size` asks whether an own `getproperty` can take a value of the
+type of `item`. The answer is a question of the compiler with the name `getproperty(Item)`, `ASK_TAKES_PROPERTY`. `setproperty!`, `hasproperty` and `propertynames` have the same question.
+
+- **Why:** the answer compares the type with each own method, and each use asked again. A half of the text of a converted editor asks it 12,617 times about 317 types. With the end of the text for the type
+  parameters below, the first `set` of a quarter of this text, 4.4 MB with 5,703 errors, needs 681 G instructions in place of 978 G, and that of a half needs 2,946 G in place of 4,337 G: 370 s in place of 588 s on one core of a
+  loaded machine. One run each, on 3bea26ccc, and the answers are the same byte for byte.
+- **An edit checks less:** before, each function with such a use read the list of all own `getproperty`, so a new one checked all of them again. Now it asks again only about the types, and a use is checked again only when the
+  answer for its type changes. In a program with 1,000 open uses and 100 own `getproperty`, a new one that can take none of their values needs 0.29 G instructions in place of 13.79 G, and 39 ms in place of 1,098 ms.
+- **Rejected: a table of the answers beside the questions.** A function then has no read of the own methods. After an edit that adds one, it keeps its old check. The random edits below find this fault: in a
+  trial without this read, 115 of 120 edits gave another answer than a new program.
+- **The type parameters of a struct come from the end of the text of its tree** ([BracesType.gl](../../compiler/BracesType.gl)). Each comparison of two types can ask for them, and the reader of the tree read all fields before
+  them. **Rejected: nodes that the compiler keeps for each struct.** The condition of a struct puts other types into these nodes, so each caller needs its own.
+- **Cost:** one more kind of question, so the table with a place for each name and kind is 2 % larger, and one row in the store for each type of an open use.
+- **Shown by:** [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl), which counts the checked functions after an edit, [TypeParameterTest.jl](../../test/TypeParameterTest.jl), the random edits of the comparison `properties`, and the
+  row "a new own `getproperty` beside 1000 open uses that it can not take" of [record.tsv](../../measure/record.tsv).
