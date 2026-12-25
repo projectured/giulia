@@ -1357,7 +1357,21 @@ The times come from six runs at a load average of 10 to 16, and those of the ind
 
 ### The size of a program that makes no dictionary
 
-**The state of 2026-12-25, measured on the branch `dictionaries`.** An executable takes each method that one of its calls can reach. A call with a value of an open type reaches each method that takes such a value, also when the program never makes one. So the sets and the
+**The answer: [the smaller executables](an-executable-has-only-the-methods-that-its-values-can-reach.md) solve this question.** Their builder leaves out each method that no value of the program can reach. Measured on 2026-12-25 on the branch `dictionaries` with this builder, against
+`main` (5d3e31b6d) without the dictionaries, with the library in both:
+
+| The program | `main` | With the dictionaries and the new builder | A repeated build |
+|---|---|---|---|
+| exact types only | 291,928 | 291,928 | the same |
+| a `print` of a value of an open type | 333,601 | 327,649 | 43 → 38 ms |
+| `push!`, `length` and `==` with values of an open type | 306,401 | 301,601 | 21 → 18 ms |
+| 40 random programs, the mean | 428,407 (324 functions) | 406,873 (281 functions) | 5 of them: 125 → 94 ms |
+| the compiler as a program | 2,986,401 | 2,974,305 | 561 → 487 ms |
+
+The outputs of the 480 runs of the random programs and of 37 other runs are equal. None of the 40 files is larger. Two of 5 other random programs are 0.3 % larger. Against a build without a library, the two programs with an open type have 3,520 bytes more, and the program with exact types has 0 more. The goal of the plan of the smaller executables is at most 4,096.
+The times show only a direction: the time of the compiler without a library, an equal build, was 533 ms in one run and 481 ms in the other.
+
+**The state before this builder,** measured on 2026-12-25 on the branch `dictionaries`. An executable took each method that one of its calls can reach. A call with a value of an open type reaches each method that takes such a value, also when the program never makes one. So the sets and the
 dictionaries come into programs that do not use them. The numbers are the bytes of the machine code of all functions that a small program reaches:
 
 | What the program does with a value of an open type | Without sets | With `IdSet` of part 4.1 | With all of part 4.2 |
@@ -1391,7 +1405,7 @@ With `--small`, the three files have 250,968, 337,377 and 379,233 bytes with all
 | `==`, `isequal`, `hash` | those of a pair, of a set and of a dictionary, which call each other for the entries |
 | `copy`, `pop!` | those of the sets and the dictionaries |
 
-**A way out for all own methods, not only for these:** the builder of an executable leaves out a method when the program makes no value of a type that the method takes. This is a proposal of the assistant, and it needs its own plan. The builder can know that a program makes no
+**The way out holds for all own methods, not only for these:** the builder of an executable leaves out a method when the program makes no value of a type that the method takes. The plan of the smaller executables has the exact rules. The builder can know that a program makes no
 value of a type `T`, because a value of a struct comes only from these places:
 
 - a `new`, or a call of the default constructor, in a method that the program reaches. For the sets and the dictionaries, these are the inner constructors;
@@ -1567,7 +1581,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **Two different keys with one hash:** among the whole numbers from 1 to 200,000 there are 6 pairs, and the test has four of them.
     - **What the editor needs next:** outside of the cells, `IdSet{T}(items)` stands at 7 places of its sources, in three of them with a generator. A search of the session of the converter found this. It is a part of part 4.2.
   - [ ] **Part 4.2: `Dict`, `IdDict`, `Set` and the rest of `IdSet`,** built on 2026-12-25 on the branch `dictionaries` as [decision 224](../../documentation/design/architecture-decisions.md#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key)
-    says. **Open before the land:** measure 8 on a quiet machine, and the word of the owner about [the size of a program](#the-size-of-a-program-that-makes-no-dictionary). What the work decided and found, all proposals of the assistant:
+    says. **Open before the land:** measure 8 on a quiet machine, and the land of the smaller executables, which answer the question about [the size of a program](#the-size-of-a-program-that-makes-no-dictionary). What the work decided and found, all proposals of the assistant:
     - **10,080 random series of edits, also in loops,** give the results of a model with the same order in stock Julia, with exact code and with general code. The model is written for the test, because the `Dict` of Julia has another order.
     - **Measure 8 holds in a first run** beside other work, with [dictionary.jl](../../probe/dictionary.jl): look up 13.8 ns against 12.2 ns of Julia, 1.13 times; delete and put 39.5 ns against 26.9 ns, 1.47 times; memory 289 kB against 273 kB, 1.06 times. The first form
       needed 21 ns for a look up. Three changes brought it down: the hash of a text mixes 16 bytes in a step and not 1 (2 to 4 ns), a place holds a part of the hash, so a search does not read the list of the hashes (3 ns), and `dictionary[key]` calls the search directly (1.5 ns).
