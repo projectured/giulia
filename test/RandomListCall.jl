@@ -1,5 +1,5 @@
 # The part of the random programs of `RandomLanguageProgram.jl` with methods that take each number of values, and with calls and arrays
-# that take the elements of a list.
+# that take the elements of a list, and with calls that take their keywords from a list.
 
 # The types of the arguments of these methods, with the kinds of the values that they take.
 const LISTED_TYPES = ["Int" => [:whole], "String" => [:text], "Union{Int,String}" => [:whole, :text], "Real" => [:whole, :float], "Vector{Int}" => [:array],
@@ -54,6 +54,14 @@ function make_listed_values(random)
     return pieces
 end
 
+"The keyword `k` of a call: written, from a list whose names the compiler knows, or from one whose names only the run knows. An empty list is a call without keywords."
+function make_listed_keyword(random, has_keyword)
+    value = rand(random, ("7", "ncodeunits(text)"))
+    empty = "; pass_names((;))..."
+    has_keyword || return rand(random) < 0.2 ? empty : ""
+    return rand(random, ("", "", "; k = $value", "; k = $value", empty, "; (k = $value,)...", "; pass_names((k = $value,))...", "; pass_names((k = 1,))..., k = $value"))
+end
+
 "A function with some methods that take each number of values, and the run `name` with calls of it."
 function make_list_calls(random, name)
     methods = [ListedMethod([], last(LISTED_TYPES))]
@@ -64,15 +72,23 @@ function make_list_calls(random, name)
     has_keyword = rand(random) < 0.4
     calls = map(1:rand(random, 4:8)) do _
         rand(random) < 0.2 && return "call_two(gather, $(join(first.(rand(random, LISTED_VALUES, 2)), ", ")))"
-        keyword = has_keyword && rand(random, Bool) ? "; k = $(rand(random, ("7", "ncodeunits(text)")))" : ""
+        keyword = make_listed_keyword(random, has_keyword)
         values = join(make_listed_values(random), ", ")
         # The values of some calls stand in an array with the elements of the lists.
-        return "gather($(rand(random) < 0.25 ? "Any[$values]..." : values)$keyword)"
+        return "$(rand(random) < 0.25 ? "pass_on" : "gather")($(rand(random) < 0.25 ? "Any[$values]..." : values)$keyword)"
     end
     return join((write_listed_method(method, place, has_keyword) for (place, method) in enumerate(methods)), "\n") * """
 
         function pass_value(value)
             return value
+        end
+
+        function pass_names(names::NamedTuple)::NamedTuple
+            return names
+        end
+
+        function pass_on(values...; options...)
+            return gather(values...; options...)
         end
 
         function call_two(called, first, second)

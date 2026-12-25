@@ -3890,6 +3890,9 @@ function add_call_keywords(program::Program, node::Node, slot::Int, types::Vecto
     for index in (count + 1):length(types)
         push!(keyword_types, types[index])
     end
+    if has_number(keywords, NAME_DOTS)
+        keyword_types = [NAME_NAMED_TUPLE]     # only a made tree gives a method a list, and the method opens each one when the program runs
+    end
     return make_keyword_slot(program.names, slot, keywords, keyword_types)
 end
 
@@ -3932,6 +3935,8 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     add_winner_warning!(checker, node, call, "the call ")
     if result == ""
         return 0
+    elseif result == NEVER_RESULT
+        return NEVER
     end
     message = find_tree_error(program, call, checker.slot)
     if message != ""
