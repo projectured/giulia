@@ -132,7 +132,7 @@ static bool is_undefined(Printer *printer, int64_t type, const char *value) {
     const JuliaPart *part = get_part(printer, type);
     switch ((enum ValueKind)part->kind) {
     case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE: return !read_address(value);
-    case VALUE_STRUCT: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
+    case VALUE_STRUCT: case VALUE_FUNCTION: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
         for (int64_t field = 0; field < part->count; field++)
             if (is_undefined(printer, get_field_type(part, field), value + get_field_offset(part, field))) return true;
         return false;
