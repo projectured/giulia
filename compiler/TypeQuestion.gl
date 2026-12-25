@@ -58,12 +58,12 @@ function find_subtype_test_type!(checker::FunctionChecker, node::Node)
     return NAME_BOOL
 end
 
-# Check one side of `<:`: a type in the text, or a value that is a type. Return whether it is good. A type in the text can be one without all its braces, or a union. A
-# member of a union below another one changes no answer, also when only the run knows the member, so the union is no value here.
+# Check one side of `<:`: a type in the text, or a value that is a type. Return whether it is good. A type in the text can be one without all its braces, a union or
+# a tuple type. A member of a union below another one changes no answer, also when only the run knows the member, so these two are no values here.
 function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
     program = checker.program
     is_text = side.kind == NODE_NAME && find_checked_variable(checker, side.name) == 0
-    if is_text && (is_union_type(program.names, side.name) || stands_only_in_text(program, side.name))
+    if is_text && (is_union_type(program.names, side.name) || holds_tuples(program.names, side.name) || stands_only_in_text(program, side.name))
         side.type = NAME_DATA_TYPE
         return find_type!(checker, side.name, side) != 0
     end
@@ -71,7 +71,7 @@ function check_subtype_side!(checker::FunctionChecker, node::Node, side::Node)
 end
 
 # Whether a type is no value of the language, so it can stand only in the text: a type with a limit or with too few types in its braces, `Type`, or a union with such a
-# member or with a member below another one.
+# member or with a member below another one, also inside of a tuple type.
 function stands_only_in_text(program::Program, type::Int)
     names = program.names
     for member in get_member_types(names, type)
@@ -79,7 +79,7 @@ function stands_only_in_text(program::Program, type::Int)
             return true
         end
     end
-    return describe_member_below(program, type, "") != ""
+    return describe_inner_union(program, type) != ""
 end
 
 # Why the language has no answer to a question about a type where Julia has one, or "". The type is 0 when only the run knows it.
@@ -427,10 +427,12 @@ function write_side!(writer::LlvmWriter, asked::Node)
     return write_converted!(writer, value, asked.type, NAME_DATA_TYPE)
 end
 
-# A type in the text as a value. In a general code, a type parameter has the type `DataType`, so the run ends when it stands for a type such as `Box`.
+# A type in the text as a value. In a general code, a type parameter has the type `DataType`, so the run ends when it stands for a type such as `Box`. It also ends for a
+# tuple type that is another one in Julia, such as `Tuple{Union{Item,T}}` with a type below `Item` for `T`.
 function write_named_type!(writer::LlvmWriter, node::Node)
+    names = writer.checker.program.names
     address = write_type_value!(writer, node.name)
-    if !is_unknown_type(writer.checker.program.names, node.name)
+    if !is_unknown_type(names, node.name) && !(holds_tuples(names, node.name) && names_unknown_type(names, node.name))
         return address
     end
     return add_value!(writer, ["inttoptr i64 ", write_type_answer!(writer, node, TYPE_QUESTION_DATA_TYPE, address, "null"), " to ptr"])

@@ -5292,7 +5292,8 @@ for a program.
 - **The record of a test has the text of a symbol,** because its address is another one in the next process. A test that selects by a symbol with other characters than letters, digits, `_` and `!` runs at each request.
 - **Rejected:** a type with a number and a description for each `Val{:dark}`, as Julia has. Most calls of `Val` in the editor have a symbol that only the run knows, and a run whose program can change makes no type.
 - **Rejected:** a number that needs more than 59 bits, in a place of its own. The editor has no such number.
-- **Shown by:** [ValTest.jl](../../test/ValTest.jl), which compares each form with stock Julia, with a value in the text and with one that only the run knows.
+- **Shown by:** [ValTest.jl](../../test/ValTest.jl), which compares each form with stock Julia, with a value in the text and with one that only the run knows. `compare_val_selections` does this for random
+  methods and calls, also in the random comparison `type-parameters`.
 
 ## 229. `NamedTuple` as a value has the type `UnionAll`
 
@@ -5357,7 +5358,7 @@ The constructor of a document of the editor checks each field against its declar
 - **`Union{Nothing,T}` has the type `Type` in a general code,** because it is `Nothing` when `T` is. The run process makes the union and the box.
 - **A union with a member that is no value,** such as `Union{Nothing,Box{<:Item}}`, is refused as a value, as this member alone.
 - **A union with a member below another one,** such as `Union{Label,Item}`, is refused as a value, and the text of the error gives the type to write. Julia leaves out the member and has the type `Item`.
-  When such a union becomes a value in the run, or stands in the braces of a type that the run makes, the run ends. So no program gets a type that Julia does not have. The run also makes such unions
+  When such a union, or a tuple type with such a part, becomes a value in the run, or when it stands in the braces of a type that the run makes, the run ends. So no program gets a type that Julia does not have. The run also makes such unions
   for `isa`, for `<:` and for the type of a field. The member changes no answer there, so the run goes on.
 - **`nameof` and `supertype` of a union** are an error of the edit, or end the run. In Julia, they throw a `MethodError`.
 - **Not here:** the parts `type.a` and `type.b` of a union, `Base.uniontypes(type)`, and a union of two types that only the run knows. One method of the editor uses the first and the last one.

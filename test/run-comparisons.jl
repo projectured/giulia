@@ -16,6 +16,7 @@
 #   type-parameters 1,500 pairs of random types, 600 functions with random methods with type parameters and 150 structs with constructors: the subtypes, the selected method
 #              with its types, and the methods that accept the same calls are those of stock Julia; and in 30 functions with random methods, the run
 #              process selects the method of stock Julia for values of the type `Any`; and a method that surely does not win against another one does not win in Julia
+#              and in 50 functions with random methods for `Val`, a call selects the method of stock Julia, and the method gets the same value
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
 #   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, and

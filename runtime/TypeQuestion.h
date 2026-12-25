@@ -144,6 +144,7 @@ static int64_t ask_type(char **table, int64_t question, const char *asked, const
         if (get_type_place(table, part->type))
             stop_field(table, "a type parameter that only the run knows stands for %s, which has the type `%s`, and its use as a value is not in the language yet", name_type(table, part->type),
                        is_type_of_many(table, part->type) ? "UnionAll" : "Union");
+        check_type_value(table, part->type);
         return (int64_t)asked;
     default: fail("the code asks an unknown question about a type");
     }

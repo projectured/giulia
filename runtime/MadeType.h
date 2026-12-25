@@ -335,12 +335,13 @@ static int64_t find_shortened_union(char **table, int64_t type) {
     return found;
 }
 
-// Ends the run when a type that becomes a value is a union with a member below another one. The value in Julia is another type. A type that only says which values
-// fit, as behind `isa` and in the type of a field, needs no such check, because the member changes nothing there.
+// Ends the run when a type that becomes a value is a union with a member below another one, or a tuple type with such a part. The value in Julia is another type. A
+// type that only says which values fit, as behind `isa` and in the type of a field, needs no such check, because the member changes nothing there.
 static void check_type_value(char **table, int64_t type) {
-    if (!has_members((const TypeDescription *)table[type]) || !find_shortened_union(table, type)) return;
+    int64_t found = find_shortened_union(table, type);
+    if (!found) return;
     char reason[300];
-    snprintf(reason, sizeof reason, "the type %.200s%s", name_type(table, type), SHORTENED_UNION_END);
+    snprintf(reason, sizeof reason, "the type %.200s%s", name_type(table, found), SHORTENED_UNION_END);
     stop_match(table, reason);
 }
 

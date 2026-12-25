@@ -1,7 +1,7 @@
 # `Val`: `describe(::Val{:dark})` takes only `Val(:dark)`, and `K` of `describe(::Val{K}) where {K}` is the value in the braces. Each call is compared with stock Julia, with a value in the
 # text and with a value that only the run knows.
 
-load_helpers("CallComparison", "LanguageRun", "LanguageText")
+load_helpers("CallComparison", "LanguageRun", "LanguageText", "TypeParameterComparison")
 
 const VAL_METHODS = """
     struct Label
@@ -204,4 +204,10 @@ end
     # In braces, the type is `Val` itself.
     calls = ["string(count_items(Val[Val(:dark), Val(3)], Val(:light)))", "string(Holder{Val}(Val(:dark)).value === Val(:dark))", "compare_types(Val(:dark), 1)"]
     @test find_call_differences(VAL_METHODS * definitions, calls) == []
+end
+
+@testset "random methods with `Val` select as in stock Julia" begin
+    differences, counts = compare_val_selections(Xoshiro(1), 50)
+    @test differences == []
+    @test counts["a call"] > 300 && counts["no winner"] + counts["no winner in the run"] < counts["a call"] ÷ 10
 end

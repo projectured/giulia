@@ -2627,6 +2627,9 @@ function find_name_type!(checker::FunctionChecker, node::Node)
             # The `TypeError` of a keyword holds its declared type, which can be each type.
             fault = describe_member_below(program, node.name, " as a value")
             if fault == ""
+                fault = describe_inner_union(program, node.name)
+            end
+            if fault == ""
                 fault = combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET])
             end
             add_check_error!(checker, node, fault)
