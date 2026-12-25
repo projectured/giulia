@@ -38,7 +38,8 @@ This plan answers one question:
 
 **Can `giulia build` leave out each method that no value of the program can reach, while each executable gives the same results and the same errors as today?**
 
-**The measure of the goal:** with the dictionaries in the library, each of the three files is at most one page (4,096 bytes) larger than without a library.
+**The measure of the goal:** with the dictionaries in the library, each of the three files is at most one page (4,096 bytes) larger than without a library, with the same run process in both. The run process of the
+branch has a new hash of a text, which can add one page of its own. So step 1 measures the column "Without a library" again with that run process.
 
 ## 2. The proposals
 
@@ -70,9 +71,11 @@ The last fact makes the plan small: **the builder can read from the code that ex
 
 The builder keeps two lists: the methods that the program reaches, and the types that it can make. It repeats these rules until both lists stay:
 
-1. The function of the command is in the first list. `String` and `Vector{String}` are in the second list when the function gets the arguments of the command.
+1. The function of the command is in the first list. `String` and `Vector{String}` are in the second list when the function gets the arguments of the command. A value can end the run, and the file then writes its text.
+   So the function that writes this text is in the first list too, for each type of such a value. The builder of today adds these functions in the same way.
 2. For a method of the first list, each method that its code calls directly comes into the first list, and each type that its code names comes into the second list.
-3. For an open call of a method of the first list, a method that can fit the call comes into the first list when, for each open place of the call, the second list has a type that the method accepts there.
+3. For an open call of a method of the first list, a method that can fit the call comes into the first list when, for each open place of the call, the second list has an *exact* type that the method accepts there. A test such as
+   `x isa AbstractDict` brings an abstract type into the list. No value has this type, so it accepts no method, and it brings no type below it.
 4. For a type of the second list, the types of its fields and of its elements come into the second list. A read of a field with an open name puts such a part into an open place, and the run process then takes the number of its type from the description of the struct.
 
 In the example of section 1, the second list has `Circle`, `Int`, `Vector{Any}` and the types of the arguments. No rule brings `Dict`, so no method that needs a `Dict` comes into the first list.
@@ -85,15 +88,19 @@ The lists are right only when they know each source of a value. The sources, and
 |---|---|
 | a `new`, a constructor, an array, a number or a text in an open place | the code names the type: rule 2 |
 | a part of another value | rule 4 |
-| an exception that the run process makes, such as `BoundsError` | step 1 finds out whether each function that can throw it names its type. If not, all exceptions of the run process are in the second list from the start |
-| an operation with open values, such as `a + b` | the open call of an operation counts as a maker of each type that its code names |
+| a tuple in an open place | it has the number of `Tuple` in front of it, and the types of its parts stand in the value. So when `Tuple` is in the second list, each type of a tuple counts as made, also with names |
+| `[a, b]` with open values | the run process finds the type of the array from the values, and the code names no type. So such a function makes each type of the family `Vector` |
+| an operation with open values, such as `a + b` | it makes the types of the language that its code names: the numbers, `Char`, `Symbol`, `Bool` and `String`. The types of its methods do not count, as for each open call |
+| an exception that the run process makes, such as `BoundsError` | a function with a `catch` names all exception types of the language and the types of the values in them: rule 2. Step 1 checks the functions of the tasks |
 | a type that the program makes while it runs, such as `Held{typeof(x)}` | each type of the same family counts as made |
+| a call of a type that only the run knows, such as `T(3)` with `T = first(subtypes(Shape))` | each struct that has a description in the file counts as made |
 | a value in the text of a request | a file has no requests. The arguments of the command are texts |
 | an address of a library of C that the program reads as a `T` | the code that reads it names `T`: rule 2 |
 
 **A test of a type names the type too.** `x isa Circle` brings `Circle` into the second list, although it makes none. Proposal P3 accepts that.
 
-**An open call must not count as a maker.** Its code names the type of each method, only to compare it. If these names counted, each type would be in the second list, and the plan would gain nothing.
+**An open call must not count as a maker.** Its code names the type of each method, only to compare it. If these names counted, each type would be in the second list, and the plan would gain nothing. The same holds for three other places that only
+name types: the methods of an operation, such as `push!` and `==`; the list of the methods that the run process reads; and the list of a `hasmethod`.
 
 **A trap.** The code of an open call can have a copy of a small method, and this copy can make a value. So the builder does not read the names in the code of an open call at all. It takes the methods of the call, and it reads the code of each method that
 rule 3 accepts. So it also sees what a copy makes.
@@ -125,7 +132,7 @@ It answers four questions:
 
 1. How many bytes does the rule leave out of each program?
 2. Which types are in the second list although the program never makes one, and which rule brought them?
-3. Does each function that can throw an exception of the run process name its type?
+3. Is a source of a value missing in section 4.2? The probe reads each place where the run process writes the number of a type in front of a value, also in the functions of the tasks.
 4. How much time do the lists add to a build?
 
 **The end of step 1:** the numbers are in this plan. If the rule leaves out less than half of the growth by the dictionaries, in the second or in the third program, the plan goes back to the owner before step 2.
@@ -135,7 +142,7 @@ It answers four questions:
 - [ ] The two lists in `server/Build.gl`, with a function of their own for each rule.
 - [ ] The check for errors still uses all methods that the calls can reach (P6).
 - [ ] The run process fills the empty places of the table (section 4.3).
-- [ ] A test for each source of section 4.2: a program that makes the value only there, and prints it.
+- [ ] A test for each source of section 4.2: a program that makes the value only there, and prints it. A tuple with names and a value that ends the run have a test of their own.
 - [ ] A test for the trap of section 4.2: a small method that an open call copies, and that makes a value of a type that nothing else makes.
 - [ ] A test that a file of the program of section 1 has no method of a type that the program does not make.
 - [ ] The comparison `executables` with new seeds: each executable gives the results of the code of the tests, and no run gives the text of section 4.3.
@@ -153,7 +160,7 @@ It answers four questions:
 
 | Risk | What the plan does |
 |---|---|
-| The table of section 4.2 misses a source of a value. The run then ends with an error in a program that is right. | Step 1 looks for sources in the code of the run process. The random programs of `executables` make values of many types. P3 keeps a method when the builder is not sure. |
+| The table of section 4.2 misses a source of a value. The run then ends with an error in a program that is right. A first reader found two such sources in the draft of this plan: the tuples and `[a, b]`. | Step 1 looks for sources in the code of the run process. The random programs of `executables` make values of many types. P3 keeps a method when the builder is not sure. |
 | The simple rule keeps too much. For example, one `print` of an open value can bring a function that makes a type, which brings more methods. | Step 1 counts it before anything is built, and has a limit for the way back to the owner. |
 | The build gets slower, because it walks the lists more than one time. | Each rule reads answers that the store has. A left-out method needs no compile, so the first build of a program can also get faster. Step 1 measures both. |
 
