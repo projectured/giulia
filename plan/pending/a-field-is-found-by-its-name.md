@@ -1278,5 +1278,8 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
 1. The run gives the part and answers the questions of point 2, for a use that has the type `Any` already. The two programs of the editor are tests, with the same results as in stock Julia. As small programs, they have no own `getproperty`, so
    each test gets one struct with such a method, as the editor has. A run of the converted text of the editor shows that the uses have the type `Any` there: until now, this is only read from the code.
    `isdefined(value, name)` is not in this part: the local branch `named-tuple-forms` builds it, also for a value of the type `Any`. So this part lands after that branch.
+   **`keys(value)` of a tuple with names is in this part too,** a proposal after a request of 2026-12-25 from the session that converts the editor. 6 of the 127 tests of the key press wait only for it, as in `for name in keys(changes)` with
+   `changes = (; replacements...)`. It is one method, `keys(items::NamedTuple) = propertynames(items)`, and gives the names as in Julia. The tests are a known tuple, a tuple from the keywords of a call, one without parts, and one from a
+   list of `Any`.
 2. The types of question 1, the message of question 2, and the measures.
 3. The random programs of `test/PropertyComparison.jl` get tuples with names, and structs with type parameters. Decision 252 and the documents.
