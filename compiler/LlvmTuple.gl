@@ -42,12 +42,12 @@ function write_splat_tuple!(writer::LlvmWriter, node::Node)::String
     for index in 1:length(values)
         type = get_argument(node.children[index]).type
         parts = [type]
-        if node.children[index].kind == NODE_SPLAT
+        if gives_elements(node.children[index])
             parts = get_part_types(names, type)
         end
         for part_index in 1:length(parts)
             value = values[index]
-            if node.children[index].kind == NODE_SPLAT
+            if gives_elements(node.children[index])
                 value = write_part!(writer, value, type, part_index)
             end
             place = place + 1
@@ -68,7 +68,7 @@ function write_collected_tuple!(writer::LlvmWriter, node::Node, values::Vector{S
         address = add_value!(writer, ["getelementptr ptr, ptr ", list, ", i64 ", make_number_text(index - 1)])
         add_line!(writer, ["store ptr ", value, ", ptr ", address])
         mark = "0"
-        if part.kind == NODE_SPLAT
+        if gives_elements(part)
             mark = "1"
         end
         address = add_value!(writer, ["getelementptr i8, ptr ", marks, ", i64 ", make_number_text(index - 1)])
@@ -76,7 +76,7 @@ function write_collected_tuple!(writer::LlvmWriter, node::Node, values::Vector{S
     end
     note_node!(writer, node)
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_TUPLE), "(ptr %table, i64 ", get_type_number!(writer, NAME_TUPLE), ", i64 ", count,
-        ", ptr ", list, ", ptr ", marks, ")"])
+        ", ptr ", list, ", ptr ", marks, ", ptr ", write_language_types!(writer), ")"])
 end
 
 # A tuple with another value of the part `index`. `type` and `part_type` are types of LLVM.
@@ -294,7 +294,7 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the tests
 
-const TUPLE_TYPE_ERROR = "typeof of a tuple in the place of a value of an open type is not in the language yet; test the value with `isa` first"
+const TUPLE_TYPE_LIMIT = "typeof of a tuple in the place of a value of an open type is not in the language yet; test the value with `isa` first"
 
 # Whether a value of a type, which can be open, or a tuple with a part of an open type, has another type.
 function write_known_type_test!(writer::LlvmWriter, value::String, type::Int, test::Int)::String
@@ -651,9 +651,9 @@ function write_read_part!(writer::LlvmWriter, node::Node, value::String, type::I
     llvm_type = get_llvm_type!(checker, get_element_type(checker.program.names, type))
     note_node!(writer, node)
     write_index_check!(writer, make_number_text(index), write_length!(writer, value), FAULT_INDEX, value)
-    elements = add_value!(writer, ["load ptr, ptr ", value])
+    elements = add_value!(writer, ["load ptr, ptr ", value, HEADER_KIND])
     address = add_value!(writer, ["getelementptr ", llvm_type, ", ptr ", elements, ", i64 ", make_number_text(index - 1)])
-    element = add_value!(writer, ["load ", llvm_type, ", ptr ", address])
+    element = add_value!(writer, ["load ", llvm_type, ", ptr ", address, ELEMENT_KIND])
     write_defined_check!(writer, element, get_element_type(checker.program.names, type))
     return element
 end

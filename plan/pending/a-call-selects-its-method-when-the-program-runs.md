@@ -481,10 +481,42 @@ result was 1,820 kB then.
 
 **How to continue.** The owner agreed on 2026-12-24 to these three proposals of the assistant:
 
-1. *Measure 1:* a request finds the answers for its tests before it makes the copy, so the next request of the branch has them in its memory. The owner decides about this change after a probe.
+1. *Measure 1:* a request finds the answers for its tests before it makes the copy, so the next request of the branch has them in its memory. The owner decided on 2026-12-24, after a probe, to build
+   this change ([decision 94](../../documentation/design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch)).
    The probe of 2026-12-24 has this change in `find_test_answer`, on `main` fe293417. An edit in the program of the measure then needs 75 ms in place of 464 ms, as the median of 25 edits for each
    version, one version after the other on a machine with other jobs. So the change reaches the limit. With 1,000 functions, the median is 53 ms in place of 287 ms with 400 methods, 25 ms in place of
    45 ms with 100, and 19 ms in place of 16 ms with 10. The second edit after a load still needs 286 ms.
+
+   Built on 2026-12-25 in `keep_test_plan!` of [TestRun.gl](../../server/TestRun.gl). The proposals of the assistant in it:
+   - The request makes the whole plan of the tests: which tests must run, and what they reach. The copy takes this plan, so no search runs two times. This removes the loss of the probe with 10 methods.
+   - The next edit writes the new answers into the store. Nothing new was necessary for this, because the answers of a read go the same way.
+   - The answer about the version of a library of C can be only in the memory of the holder now, so `update_libraries!` compares it too. The test "a new version of a library of C runs the tests that
+     call it again" found this.
+   - `list_tests` reads only the start of the tree of each test, and `find_kept_result` makes one result and not two. Before, each edit of a program with 1,000 tests left 4.4 MB of garbage in the
+     holder. Now it leaves 2.6 MB, and 0.4 MB without the change. The holder removes it in a search when no request comes for 100 ms.
+   - After a fault in the search, the memory counts as one from before a `collect`. So the copy for the tests, a commit of git that waits, and each later request open the program again.
+
+   The same machine with other jobs, one version after the other, the median of 25 edits, the third edit after a load, the own memory of the holder and the size of the store after 30 edits:
+
+   | Methods, functions | Edit | Third edit | Holder | Store |
+   |---|---|---|---|---|
+   | 400, 10,000 | 484 → 59 ms | 466 → 46 ms | 219 → 215 MB | 56.0 → 51.5 MB |
+   | 400, 1,200 | 324 → 31 ms | 309 → 32 ms | 68 → 66 MB | 20.6 → 15.1 MB |
+   | 100, 1,000 | 40 → 16 ms | 39 → 16 ms | 45 → 31 MB | 9.6 → 10.3 MB |
+   | 10, 1,000 | 13.3 → 13.1 ms | 12.9 → 11.9 ms | 44 → 49 MB | 8.3 → 8.6 MB |
+
+   **Measure 1 holds.** On 2026-12-25 at 09:30, with `main` 316024ac5 in the branch and no other work on the machine, the median of 100 edits was 34 to 35 ms in five rounds. The limit is 100 ms, and
+   the result of 2026-12-24 was 531 ms. The slowest edit of each round took 213 to 222 ms. The cause is the search for free memory: an edit of this program leaves about 4 MB of garbage in the
+   holder, and the next holder searches after 128 MB. So in a series without a pause, each 31st edit waits about 180 ms for this search. With a pause of 0.6 s between the edits, the search runs in
+   the pause, and none of 51 edits was slow. The server without the change needed 414 ms for each edit in the same hour. It had no such edit in 60, because the garbage ended with the copy.
+
+   The exact measures of this state, against those of `main`: no count of instructions is worse by more than its step, and six rows are better. Two of them are the edit of an older program, with
+   29 % less.
+
+   The owner approved the land on 2026-12-25 with four conditions: the edit stays below 100 ms on a quiet machine, all test files pass after the merge, the random comparisons find no difference, and
+   no measure gets more than 2 % worse. After the quiet measure, the owner accepted that an edit in a quick series can wait for the search for free memory.
+
+   With 400 methods and 10,000 functions, the first edit after a load needs 657 ms in place of 798 ms, and the second 279 ms in place of 456 ms: it writes the answers of the first search into the store.
 2. *Measure 5:* the limit goes away. It compares with a compiler that has fewer features, so each new part of the language makes the number worse. The row "the compiler as a file compiles its
    source of 2bb1785, instructions" of `measure/record.tsv` already finds each change that makes the compiler slower, because its source stays the same. Done on 2026-12-24.
 3. *Measure 6:* a row gets 24 bytes, and the table grows when it is three quarters full. 10,000 rows then need 16,384 places, which are 384 kB, so the result is about 930 kB. One of the two changes
@@ -2128,9 +2160,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   a struct with this constructor gives the same value and the same type as stock Julia, with exact values and with values of an open type.
   **`Type` without braces came before this part** (built on 2026-12-24, on the branch `a-type-in-a-field`, ordered by the owner), because the field `cell_type::Type` of an exception of the cells of the editor needs it. It is an abstract type above
   `DataType` ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-no-value)). `Type{T}` as the type of an argument, and `Type`, `Vector` and `Box` as values, stay in this part.
-  **`NamedTuple` as a value stays as it is on this branch,** although `NamedTuple isa DataType` is `true` in Giulia and `false` in Julia (fault 54). A tried change refused `NamedTuple` as a value, as `Type`: one condition in `find_name_type!` and in
-  `check_asked_name!`, and one in `get_called_type` of the run process. It is not taken, because it refuses a program that is right today, `fail_show_type` of [NamedTupleTest.jl](../../test/NamedTupleTest.jl), which prints `NamedTuple` as Julia does. The answer of `isa` is
-  a question about types, and the branch `type-questions` repairs it.
+  **`NamedTuple` as a value has the type `UnionAll`** (built on 2026-12-25 on the branch `union-all`, ordered by the owner), for fault 54
+  ([decision 229](../../documentation/design/architecture-decisions.md#229-namedtuple-as-a-value-has-the-type-unionall)). `Vector`, `Box` and `Type` as values get this type here, in the two functions that decision 229 names.
 - [ ] **Part 5: the servers.** The record of a test, a request, an instance with its update, the report of a fault, and an executable. *Done when* both servers give the same answers, and an update that changes the
   layout of a `Box{Old}` that a variable can hold is refused.
 - [ ] **Part 6: the proof and the measures.** After the JSON editor ([section 16](#what-goes-first-while-many-sessions-work)). Type parameters in the random programs, each test with exact codes and with only general
@@ -2610,6 +2641,19 @@ call gives. The machine code has no such test when the value always fits. When t
 so the run stops there`. A general code has the same test, so its `MethodError` can be caught too. *Rejected:* an error in the check, because the types of an exact code give no error at any other place. *Checked:* random methods with default values of arguments and keywords,
 beside stock Julia. In 1,440 programs, 4,959 calls do the same, or end in both. *Open:* a call with keywords that leaves out an argument whose default value does not fit still ends without an
 exception, with the text `there is no …`.
+
+**A closure as the value of a keyword, when the call leaves out a default value,** on 2026-12-24 (fault 60), on the branch `closure-keywords`. For `f(a::Int, b::Int = 1; c = 2)`, the call
+`f(4; c = x -> x + 9)` in `run()` had the error `run() calls itself through f(Int)`. No method calls `run()`: the slot `default f(Int; c::Closure {1, run()})` needs the layout of the closure, which is a
+part of the check of `run()`, and `run()` waits for the result type of the slot. A written result type did not help. The slot has the type `Function` for a closure and `Any` for a value that holds one
+now, and each other value keeps its type. The source of the editor has 13 such calls, one of them of an inner constructor. *Rejected:* the written type of the keyword for each value. It costs 188
+instructions in place of 33 for a number when a second method with `c::Int` takes the call, and a wrong type there is then no error of the edit. *Checked:* 26 forms of the call beside stock Julia. The ten
+forms of a call that had no error before need the same instructions and the same memory as before.
+
+**A keyword that only the method with all values has,** on 2026-12-25 (fault 67), on the branch `keyword-of-another-method`. For `f(a::Int, b = 1)` and `f(a::Int, b::Int; scale::Int = 3)`, the call
+`f(1; scale = 4)` gave the value of the second method. Stock Julia throws a `MethodError`, because a definition without a keyword takes no call with one. With an open value, such a call could also block a
+test without a message: one method that could fit had an error and no code, and the method of default values had none, because its second call could select a method with the keyword. The method of default
+values of a definition without a keyword gives the error `f(Int) has no keyword scale` now. A definition with another keyword keeps the rule of the second call, as in stock Julia. *Checked:* 29 forms of the
+call beside stock Julia.
 
 **The memory of the kinds:** `harmless` needs 6,275 MB in a process with four rounds from the seed 1000, and 5,672 MB with `main`. So its number in `MEMORY_OF_KINDS` is 6.5 now. `questions` needs up to 4,541 MB with 75
 edits for each round, which is not more than with `main` (5,307 MB with other seeds). `reports` needs 5,677 MB, `instances` 4,281 MB, `builds` 3,837 MB and `executables` 3,770 MB.

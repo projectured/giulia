@@ -76,8 +76,11 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
     end
     if !is_good
         return 0
+    elseif node.name == NAME_FIELDTYPE && type != 0 && node.children[2].kind == NODE_FIELD_NAME
+        return get_type_of_type(get_layout!(checker, type).field_types[node.children[2].target])
     elseif node.name == NAME_FIELDTYPE
-        return NAME_DATA_TYPE
+        # Only the run knows whether the type of the field is a `DataType`.
+        return NAME_TYPE_TYPE
     elseif node.name == NAME_FIELDCOUNT
         return NAME_INT
     elseif node.name != NAME_FIELDNAMES
@@ -95,14 +98,14 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
     return make_tuple_type(names, parts)
 end
 
-# Check the first value of a function such as `hasfield`, which is a type: a `DataType` or a value of the type `Type`. Return whether it has no error.
+# Check the first value of a function such as `hasfield`, which is a type: a value of the type `Type`. Return whether it has no error.
 function check_asked_type!(checker::FunctionChecker, node::Node)
     return check_type_value!(checker, node, node.children[1], find_value_type!(checker, node.children[1]))
 end
 
 # Check a value of a call that must be a type. `type` is the found type of the value. Return whether it has no error.
 function check_type_value!(checker::FunctionChecker, node::Node, asked::Node, type::Int)
-    if type != 0 && type != NAME_DATA_TYPE && type != NAME_TYPE_TYPE
+    if type != 0 && !is_subtype(checker.program, type, NAME_TYPE_TYPE)
         advice = ""
         if is_open_type(checker.program, type)
             advice = "; test it with `isa DataType` first"
@@ -121,7 +124,7 @@ function get_asked_type(program::Program, node::Node)
     type = 0
     if node.name == NAME_ISDEFINED
         type = asked.type
-    elseif asked.kind == NODE_NAME && asked.target == 0 && asked.type == NAME_DATA_TYPE
+    elseif is_named_type(asked)
         return asked.name
     elseif asked.kind == NODE_CALL && asked.name == NAME_TYPEOF && length(asked.children) == 1
         type = asked.children[1].type
@@ -450,7 +453,7 @@ function write_getfield!(writer::LlvmWriter, node::Node)
         gives_address, ")"])
     if is_exact
         # All fields that the run can find have this type.
-        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", field])
+        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", field, FIELD_KIND])
     end
     return write_converted!(writer, field, NAME_ANY, node.type)
 end
@@ -475,7 +478,7 @@ function write_setfield!(writer::LlvmWriter, node::Node)
         end
         write_field_touch!(writer, use, object, 0)
         placed = write_converted!(writer, value, new_type, use.type)
-        add_line!(writer, ["store ", get_value_type(writer, use), " ", placed, ", ptr ", address])
+        add_line!(writer, ["store ", get_value_type(writer, use), " ", placed, ", ptr ", address, FIELD_KIND])
         note_write!(writer, struct_type, object, make_number_text(use.target))
         return value
     end
@@ -491,7 +494,7 @@ function write_setfield!(writer::LlvmWriter, node::Node)
     is_written = add_value!(writer, ["icmp eq ptr ", expected, ", null"])
     add_line!(writer, ["br i1 ", is_written, ", label %written", number, ", label %unfit", number])
     add_label!(writer, "unfit", number)
-    write_type_error!(writer, SETFIELD_WORD, expected, new_value)
+    write_type_error!(writer, SETFIELD_WORD, write_open_type_value!(writer, node, expected), new_value)
     add_label!(writer, "written", number)
     return value
 end
@@ -531,7 +534,7 @@ function write_asked_type!(writer::LlvmWriter, node::Node, type::Int)
     if type == 0 && node.name == NAME_ISDEFINED
         return write_value!(writer, asked)
     elseif type == 0
-        return write_converted!(writer, write_value!(writer, asked), asked.type, NAME_DATA_TYPE)
+        return write_side!(writer, asked)
     elseif node.name == NAME_ISDEFINED
         write_value!(writer, asked)
     elseif asked.kind == NODE_CALL
@@ -553,7 +556,7 @@ function write_defined_question!(writer::LlvmWriter, node::Node, type::Int)
     elseif name.kind == NODE_FIELD_NAME
         field_type = get_layout!(checker, type).field_types[name.target]
         address = write_place_address!(writer, object, type, name.target)
-        value = add_value!(writer, ["load ", get_llvm_type!(checker, field_type), ", ptr ", address])
+        value = add_value!(writer, ["load ", get_llvm_type!(checker, field_type), ", ptr ", address, FIELD_KIND])
         return add_value!(writer, write_address_test!(writer, value, field_type))
     end
     called = write_called_name!(writer, node)
@@ -599,7 +602,8 @@ function write_field_question!(writer::LlvmWriter, node::Node)
     if node.name == NAME_FIELDCOUNT
         return answer
     elseif node.name == NAME_FIELDTYPE
-        return add_value!(writer, ["inttoptr i64 ", answer, " to ptr"])
+        type_address = add_value!(writer, ["inttoptr i64 ", answer, " to ptr"])
+        return write_open_type_value!(writer, node, type_address)
     end
     return add_value!(writer, ["icmp ne i64 ", answer, ", 0"])
 end
