@@ -2162,9 +2162,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   a struct with this constructor gives the same value and the same type as stock Julia, with exact values and with values of an open type.
   **`Type` without braces came before this part** (built on 2026-12-24, on the branch `a-type-in-a-field`, ordered by the owner), because the field `cell_type::Type` of an exception of the cells of the editor needs it. It is an abstract type above
   `DataType` ([decision 215](../../documentation/design/architecture-decisions.md#215-type-is-an-abstract-type-above-datatype-and-no-value)). `Type{T}` as the type of an argument, and `Type`, `Vector` and `Box` as values, stay in this part.
-  **`NamedTuple` as a value stays as it is on this branch,** although `NamedTuple isa DataType` is `true` in Giulia and `false` in Julia (fault 54). A tried change refused `NamedTuple` as a value, as `Type`: one condition in `find_name_type!` and in
-  `check_asked_name!`, and one in `get_called_type` of the run process. It is not taken, because it refuses a program that is right today, `fail_show_type` of [NamedTupleTest.jl](../../test/NamedTupleTest.jl), which prints `NamedTuple` as Julia does. The answer of `isa` is
-  a question about types, and the branch `type-questions` repairs it.
+  **`NamedTuple` as a value has the type `UnionAll`** (built on 2026-12-25 on the branch `union-all`, ordered by the owner), for fault 54
+  ([decision 229](../../documentation/design/architecture-decisions.md#229-namedtuple-as-a-value-has-the-type-unionall)). `Vector`, `Box` and `Type` as values get this type here, in the two functions that decision 229 names.
 - [ ] **Part 5: the servers.** The record of a test, a request, an instance with its update, the report of a fault, and an executable. *Done when* both servers give the same answers, and an update that changes the
   layout of a `Box{Old}` that a variable can hold is refused.
 - [ ] **Part 6: the proof and the measures.** After the JSON editor ([section 16](#what-goes-first-while-many-sessions-work)). Type parameters in the random programs, each test with exact codes and with only general
@@ -3028,6 +3027,15 @@ What the language has for open values then does the work: a field by its name, a
     read the places of the addresses in the description, so they had no such gap. A closure that holds only numbers has a value in each place, as in Julia.
   - *`new` that leaves a field empty,* whose type is a union with a struct that has a field of an unknown type, ended the edit with a fault in the server (fault 80, found by the comparison `queries` with the seed
     6138, also on `main`). `has_no_address` in `compiler/Checker.gl` asked for the fields of a type that the program does not have. Such a type counts as one behind an address now, and the struct has its error.
+  - *A test was blocked, and no error said why,* when a general code that only a selection reaches breaks the set of its function (fault 79, found by the comparison `histories` with sets of functions). The checker names a general
+    code in the answer about a caller only when the code has no result type (`blocking_codes`), and an error of a set takes no result type away. So the search for the callers of the code found none, and `list_made_errors` took the code for
+    one that an edit left in the store. For a general code, `is_needed_general_code` in `compiler/ExactMessage.gl` now also follows the kept reads from the answers about the code to the function or the code of a definition. *Rejected:* name each
+    general code in the answers of its callers. A new method would then change the answer about each function that can select it. *Rejected:* ask which calls of now can select the code. A new program asks for no general code of a method that has
+    an error, and the store can still have one, so `histories` found 9 of 900 states where a branch with a history listed one error more than a new one. *Rejected:* the same rule for exact codes. Their errors wait while another definition blocks
+    their callers.
+  - *Open: the same for a function that is a value (fault 97),* as in `chosen = open_it(get_item)` and `chosen(row)`, when no other call reaches the general code. The function that has the value reads no answer about the general code, so the answer to the
+    edit has no error and blocks nothing, and the test ends with "a fault in the server: the machine code of get_item(Row, Int) where {*}: the machine code has no function". The check must ask for the general codes behind each function that is a value,
+    in both servers, also after an edit that adds a method.
   - *The source of the compiler calls no function that the compiler makes,* such as `==` of two arrays, because its own build knows only the slots of definitions. The build names such a call now.
   - *What the merge with the branch `tuples-of-each-length` must do,* from its session on 2026-12-24: `select_method` gives a function that throws the `MethodError` when no method fits, so `find_winner` gives -2 for
     two methods without a winner, and `stop_selection` is `write_selection_reason`. The number of the methods in a block is `methods[0] & (LANGUAGE_MARK - 1)`, and the bit 34 is `CALLED_MARK`. `Tuple` is an abstract

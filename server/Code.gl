@@ -52,7 +52,7 @@ end
 
 # The slot with a number of the program table, as a name in the memory. The numbers of the slots never change in a store.
 function find_slot_of_number(program::Program, number::Int)
-    statement = prepare_query!(program.store.store, QUERY_SLOT_OF_NUMBER, "SELECT slot FROM slots WHERE number = ?")
+    statement = prepare_shared_query!(program.store.store, QUERY_SLOT_OF_NUMBER, "SELECT slot FROM slots WHERE number = ?")
     bind_number!(statement, 1, number)
     return load_name!(program, take_number!(statement))
 end
@@ -204,21 +204,21 @@ end
 function get_slot_number!(program::Program, slot::Int)
     store = program.store.store
     name = store_name!(program, slot)
-    statement = prepare_query!(store, QUERY_SLOT_NUMBER, "SELECT number FROM slots WHERE slot = ?")
+    statement = prepare_shared_query!(store, QUERY_SLOT_NUMBER, "SELECT number FROM slots WHERE slot = ?")
     bind_number!(statement, 1, name)
     number = take_number!(statement)
     if number == 0
-        statement = prepare_query!(store, QUERY_ADD_SLOT, "INSERT INTO slots (slot) VALUES (?)")
+        statement = prepare_shared_query!(store, QUERY_ADD_SLOT, "INSERT INTO slots (slot) VALUES (?)")
         bind_number!(statement, 1, name)
         run_statement!(statement)
-        number = get_last_row(store)
+        number = get_last_row(statement)
     end
     return number
 end
 
 # The place of the block with a key for a machine in the code file, or -1.
 function find_code_place(store::Store, key::Int, machine::Int)
-    statement = prepare_query!(store, QUERY_CODE, "SELECT place FROM code WHERE answer = ? AND machine = ?")
+    statement = prepare_shared_query!(store, QUERY_CODE, "SELECT place FROM code WHERE answer = ? AND machine = ?")
     bind_number!(statement, 1, key)
     bind_number!(statement, 2, machine)
     place = 0 - 1
@@ -276,7 +276,7 @@ function try_to_use_code!(program::Program, kind::Int, slots::Vector{Int}, signa
     compiled = Int[]
     caller_keys = Int[]
     works = CodeWork[]
-    start_writing!(store)
+    start_shared_writing!(store)
     for slot in slots
         slot_kind = get_slot_kind(program, kind, slot)
         push!(numbers, get_slot_number!(program, slot))
@@ -295,7 +295,7 @@ function try_to_use_code!(program::Program, kind::Int, slots::Vector{Int}, signa
             push!(works, CodeWork(caller_key, ask(program, ASK_CALLER, signature), 0))
         end
     end
-    end_writing!(store)
+    end_shared_writing!(store)
     if length(works) > 0
         made = make_blocks(program, works, target.processor)
         # The good blocks stay in the store also when others are missing, so the next request does not make them again.
@@ -345,9 +345,9 @@ end
 function use_request_code!(program::Program, text::String)
     store = program.store.store
     target = get_local_target(store)
-    start_writing!(store)
+    start_shared_writing!(store)
     key = store_text!(store, text)
-    end_writing!(store)
+    end_shared_writing!(store)
     if find_code_place(store, key, target.machine) < 0
         works = [CodeWork(key, text, 0)]
         made = make_blocks(program, works, target.processor)
@@ -387,7 +387,7 @@ end
 
 # Put the blocks of some works into the store. A work without a block has an empty one.
 function add_blocks!(store::Store, works::Vector{CodeWork}, blocks::Vector{Vector{UInt8}}, machine::Int)
-    start_writing!(store)
+    start_shared_writing!(store)
     # Only `collect` makes a new code file, and it writes too. So the file of this state is the newest one until the end of the transaction.
     file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ_WRITE | OPEN_CREATE), "open the code file")
     # A request in an instance can run a block whose row a `collect` deleted meanwhile, so only the place behind the end of the file is free.
@@ -396,7 +396,7 @@ function add_blocks!(store::Store, works::Vector{CodeWork}, blocks::Vector{Vecto
         if length(blocks[index]) > 0 && find_code_place(store, works[index].key, machine) < 0
             place = compute_next_place(last)
             write_at(file, place - BLOCK_START_SIZE, blocks[index])
-            statement = prepare_query!(store, QUERY_ADD_CODE, "INSERT INTO code VALUES (?, ?, ?, ?, ?)")
+            statement = prepare_shared_query!(store, QUERY_ADD_CODE, "INSERT INTO code VALUES (?, ?, ?, ?, ?)")
             bind_number!(statement, 1, works[index].key)
             bind_number!(statement, 2, machine)
             bind_number!(statement, 3, place)
@@ -408,7 +408,7 @@ function add_blocks!(store::Store, works::Vector{CodeWork}, blocks::Vector{Vecto
     end
     # The rows must not tell of a block that the file does not have yet.
     ccall((:fdatasync, LIBC), Int32, (Int32,), Int32(file))
-    end_writing!(store)
+    end_shared_writing!(store)
     close_file(file)
 end
 
@@ -426,7 +426,7 @@ end
 
 # The number of the code file in the state of the store that this request reads.
 function read_code_file_number(store::Store)
-    return take_number!(prepare_query!(store, QUERY_CODE_FILE, "SELECT number FROM code_file"))
+    return take_number!(prepare_shared_query!(store, QUERY_CODE_FILE, "SELECT number FROM code_file"))
 end
 
 # Open a code file with a shared lock, which this process holds until its end or until `close_other_code_files!`. Return false when `collect` deleted the file.

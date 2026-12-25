@@ -356,10 +356,10 @@ const OPEN_TUPLE_LIMITS = OPEN_TUPLES * """
             return change_place((1, 2.0))
         elseif text == "names"
             return change_place((a = 1,))
-        elseif text == "text"
-            return add_list("ab")
+        elseif text == "symbol"
+            return add_list(:ab)
         end
-        return add_list(5)
+        return add_list(nothing)
     end
     """
 
@@ -443,11 +443,11 @@ make_open_calls(program::String) = [String(m.captures[1]) => argument for m in e
 end
 
 @testset "a run ends where Julia changes a tuple or takes the elements of another value" begin
-    results = run_calls(compile_program(OPEN_TUPLE_LIMITS), ["run_limit" => text for text in ("change", "names", "text", "number")])
+    results = run_calls(compile_program(OPEN_TUPLE_LIMITS), ["run_limit" => text for text in ("change", "names", "symbol", "nothing")])
     @test [(result.outcome == Giulia.stopped, result.text) for result in results] == [
         (true, "Giulia does not change a value of `Tuple{Int64, Float64}` into `Tuple{Vararg{Int64}}` yet, and Julia does"), (false, "caught"),
-        (true, "`...` in a tuple takes the elements of a tuple or of an array, and this value has the type String"),
-        (true, "`...` in a tuple takes the elements of a tuple or of an array, and this value has the type Int64")]
+        (true, "`...` in a tuple takes the elements of a tuple, an array, a text, a character or a number, and this value has the type Symbol"),
+        (true, "`...` in a tuple takes the elements of a tuple, an array, a text, a character or a number, and this value has the type Nothing")]
 end
 
 # -------------------------------------------------------------------------------------------------------------- `Tuple` beside each other type
@@ -596,7 +596,7 @@ const FOUND_TYPES = [
 const FOUND_ERRORS = [
     "return [(1,), (1, 2)]" => "this array needs Tuple{Int}, the value gives Tuple{Int,Int}",
     "return get_steps()[0]" => "get_steps() gives Tuple{Vararg{Int}}, which has no part 0",
-    "return (x..., 1)" => "`...` in a tuple needs a tuple or an array, x gives Int",
+    "return (nothing..., 1)" => "`...` in a tuple needs a tuple, an array, a text, a character or a number, nothing gives Nothing",
     "return typeof(get_steps())" => "typeof needs a tuple whose parts have exact types, get_steps() gives Tuple{Vararg{Int}}; the type of such a tuple is not in the language yet",
     "steps = get_steps()\nsteps[1] = 5\nreturn steps" => "the parts of a tuple can not change; make a new tuple",
     "return take((1, \"a\"))" => "there is no take(Tuple{Int,String}); take exists as take(Tuple{Vararg{Int}})",

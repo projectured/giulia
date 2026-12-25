@@ -5,7 +5,7 @@ using Giulia: build_server, run_query!
 load_helpers("NamedProgram", "ServerUse")
 
 """
-The server, which each process of the tests uses. The test command gives its path in `GIULIA_TEST_SERVER`. Without the path, the first use builds the
+The server, which each process of the tests uses. The commands of the tests and of the comparisons give its path in `GIULIA_TEST_SERVER`. Without the path, the first use builds the
 server, and the build keeps the machine code of the functions that did not change.
 """
 const get_server_program = OncePerProcess{String}() do
