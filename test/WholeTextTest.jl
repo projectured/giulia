@@ -401,6 +401,21 @@ end
     end
 end
 
+# The compiler keeps its answers from the first edit, and one of them is the print of a value of `Box`. After the second edit, no value has the type `Box` itself.
+@testset "a struct whose print the compiler made gets a type parameter" begin
+    for type in ("Box", "Union{Nothing,Box}", "Vector{Box}"), body in ("string(box)", "repr(box)", "println(box)"),
+        new_struct in ("struct Box{T}\n    value::T\nend\n", "mutable struct Box{T,S}\n    value::Int\nend\n", "abstract type Box{T} end\n")
+        method = "function print_box(box::$type)\n    return $body\nend\n"
+        bound = Compiler.make_bound_program(Compiler.make_program())
+        for (number, definition) in enumerate(("struct Box\n    value::Int\nend\n", new_struct))
+            Compiler.start_edit!(bound, UInt64(number), 10 * number)
+            Compiler.set_whole_text!(bound, "# group main.gl\n\n" * definition * method, "")
+            Compiler.finish_edit!(bound)
+            @test (type, body, bound.fault, bound.error_messages) == (type, body, "", String[])
+        end
+    end
+end
+
 @testset "a whole text gives the program of this text" begin
     # The comparison reads the line of a function with a set as its line without a set.
     for (with_set, line) in ("keeps(walk, ends)" => "function walk end", "# A note.\nkeeps(walk₅, Algorithm, ends)" => "# A note.\nfunction walk₅ end")
