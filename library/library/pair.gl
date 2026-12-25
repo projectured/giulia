@@ -21,6 +21,16 @@ function Base.hash(pair::Pair{A,B}, seed::UInt64)::UInt64 where {A, B}
     return hash(pair.second, hash(pair.first, xor(seed, UInt64(8536498174521397711))))
 end
 
+# A loop over a pair gives its two values.
+function Base.iterate(pair::Pair{A,B}, place::Int = 1) where {A, B}
+    if place == 1
+        return (pair.first, 2)
+    elseif place == 2
+        return (pair.second, 3)
+    end
+    return nothing
+end
+
 # The first values decide the order of two pairs, and the second values decide it when these are equal.
 function Base.isless(one::Pair{A,B}, other::Pair{C,D})::Bool where {A, B, C, D}
     if isequal(one.first, other.first)

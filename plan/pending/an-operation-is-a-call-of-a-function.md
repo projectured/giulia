@@ -142,7 +142,7 @@ The list of P2 has eleven rules, so a table of kinds is enough for its messages:
 | a number as a collection | `5[1]`, `length(5)`, `copy(5)` |
 | arithmetic of arrays | `2 * [1, 2]`, `[1] + [2]`, `-[1]` |
 | the order of two arrays, texts, symbols or addresses | `"a" < "b"` |
-| a text from an operation, and the length of a text | `"a" * "b"`, `'a' * 'b'`, `"ab"^3`, `length("ab")` |
+| a text from an operation | `"a" * "b"`, `'a' * 'b'`, `"ab"^3` |
 | the difference of two addresses, an address after a number, and an address with a `Bool` | `p - q`, `4 + p` |
 | a power with a float as the exponent | `2.0^0.5` |
 | a change of a type that only Julia has | `Symbol(1)`, `reinterpret(Int, items)`, an address in a `Vector{Int}` |

@@ -296,6 +296,14 @@ static char *describe_method_fault(int file, int64_t place, int64_t size, int64_
     return NULL;
 }
 
+// The reason of a fault that names no condition. The text of a thrown tuple starts with the name of its type, and the reason leaves this name out.
+static const char *get_end_reason(int64_t *size) {
+    const char *reason = get_fault_reason(size);
+    const int64_t name_size = get_fault()->kind == FAULT_THROWN ? get_fault()->first / CONDITION_PLACE_UNIT : 0;
+    *size -= name_size;
+    return reason + name_size;
+}
+
 // Ends the process when the code of the file can use an instruction that this processor does not have.
 static void check_processor(int64_t needed) {
     int64_t missing = needed & ~read_instruction_sets();
@@ -354,7 +362,7 @@ void run_executable(int argument_count, char **arguments) {
     if (outcome != COMPLETE) {
         int64_t size;
         const char *reason = describe_method_fault(file, executable.source_place + header.source_size, header.condition_size, &size);
-        if (!reason) reason = get_fault_reason(&size);
+        if (!reason) reason = get_end_reason(&size);
         stop_run(reason, (int)size);
     }
     finish_program_output(false);

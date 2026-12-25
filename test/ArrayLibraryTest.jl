@@ -1,10 +1,10 @@
 # The functions of the library for arrays: `isempty`, `in`, `any`, `foreach`, `findfirst`, `empty!`, `resize!` and `sort!`, and the loop over the places of an
-# array with `eachindex`. `item in items` is an operator of its own. The language gives it no meaning, so each call is a call of a method of the program.
+# array with `eachindex`, which is `RangeLibraryTest.jl` as a value. `item in items` is an operator of its own. The language gives it no meaning, so each call is a call of a method of the program.
 
 load_helpers("GitUse", "LanguageComparison", "LanguageRun", "LanguageText", "NewServerUse")
 
 "The groups of the library with the functions for arrays."
-const ARRAY_LIBRARY = join(map(read_library_group, ["array.gl", "function.gl", "order.gl"]), "\n")
+const ARRAY_LIBRARY = join(map(read_library_group, ["array.gl", "function.gl", "order.gl", "number.gl"]), "\n")
 
 "The text of the store for a text of definitions."
 print_text(text) = Compiler.print_definitions(read_text(text))
@@ -26,7 +26,7 @@ const ARRAY_BODIES = [
 const WRONG_ARRAY_BODIES = ["x = a in b in a", "x = a in b == a", "x = a == b in a", "x = a isa Int in b", "x = a in b isa Int", "x = \"\$in\"", "a == b && a in b", "for i in a in b\n end", "in = a", "in(y) = y",
     "x = a .in b", "x = a not in b", "x = in(a; b = 1)", "x = a\n in b", "x = in a", "(a in b) = 1"]
 
-@testset "both readers have `in` as an operator, and `eachindex(items)` as the values of a loop" begin
+@testset "both readers have `in` as an operator, and `eachindex(items)` as a call" begin
     pairs = [entry isa Pair ? entry : entry => entry for entry in ARRAY_BODIES]
     texts = [in_two_values(text) for (text, _) in pairs]
     @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
@@ -48,13 +48,13 @@ const WRONG_ARRAY_BODIES = ["x = a in b in a", "x = a in b == a", "x = a == b in
     end
 end
 
-@testset "`eachindex` has no other place, and no method of a program" begin
-    for body in ("x = eachindex(a)", "x = f(eachindex(a))", "x = a in eachindex(b)", "x = \"\$(eachindex(a))\"", "for i in eachindex(a, b)\n end", "for i in eachindex()\n end", "for i in eachindex(a):3\n end", "for i in f(eachindex(a))\n end",
-                 "x = [eachindex(a)]", "x = y -> eachindex(y)", "eachindex(a)", "for i in eachindex(eachindex(a))\n end")
-        @test any(contains("`eachindex(items)` with one array stands only behind the `in` of a `for`, because a range is no value yet; the places of an array go from 1 to `length(items)`"), find_messages(in_two_values(body)))
+@testset "a loop over `eachindex(items)` without a method of the program needs an array" begin
+    @test only(find_messages("function eachindex(a::Row)\n return 1\nend")) |> endswith("eachindex is a function of the language; a method of it for a struct has the name `Base.eachindex`")
+    @test find_messages("function Base.eachindex(a::Row)\n return 1\nend") == []
+    for type in ("Vector{Int}", "Tuple{Int,Int}", "String", "Any")
+        @test only(find_messages("function Base.eachindex(items::$type)\n return 1\nend")) |> contains("the method of `Base.eachindex` needs an argument that takes only structs and abstract types of the program")
     end
-    @test only(find_messages("function Base.eachindex(a::Row)\n return 1\nend")) |> contains("`eachindex` of Julia takes no method of a program here")
-    @test only(find_messages("function eachindex(a::Row)\n return 1\nend")) == "eachindex is a function of the language"
+    @test only(find_messages(in_two_values("x = eachindex()"))) |> contains("`eachindex` needs a value")
     # The compiler must know that the value is an array.
     find_first_errors(text) = unique(last.(find_errors(ask_about(text))))
     make_loop(head, place = "index") = "function f($head)::Int\n for $place in eachindex(items)\n  return index\n end\n return 0\nend"
@@ -63,15 +63,13 @@ end
     @test find_first_errors(make_loop("items::Tuple{Int,Int}")) == ["`eachindex` needs an array, items gives Tuple{Int,Int}"]
     @test find_first_errors(make_loop("items::Vector{Int}", "(index, other)")) == ["only a tuple, a pair or an array gives its parts, each pass of the loop gives Int"]
     @test find_first_errors(make_loop("items::Vector{Int}")) == []
-    # `eachindex` is no value either.
-    @test only(find_first_errors("function f(items::Vector{Vector{Int}})\n return map(eachindex, items)\nend")) |> startswith("`eachindex(items)` with one array stands only behind")
 end
 
 @testset "`item in items` without a method of the program is an error" begin
     find_first_errors(text) = unique(last.(find_errors(ask_about(text))))
     hint = "`item in items` needs a method of the program, such as `function Base.in(item, items::Vector{T}) where {T}`, which the library has"
     @test find_first_errors("function f(items::Vector{Int}, item::Int)\n return item in items\nend") == ["there is no method in(Int, Vector{Int}); $hint"]
-    @test find_first_errors("$ARRAY_LIBRARY\nfunction f(item::Int)\n return item in (1, 2)\nend") == ["there is no method in(Int, Tuple{Int,Int}); $hint"]
+    @test find_first_errors("$ARRAY_LIBRARY\nfunction f(item::Int)\n return item in \"ab\"\nend") == ["there is no method in(Int, String); $hint"]
     # The run selects the method when only it knows the type of the item or of the array.
     for head in ("item, items::Vector{Int}", "item::Int, items")
         @test find_first_errors("$ARRAY_LIBRARY\nfunction f($head)\n return item in items\nend") == []
@@ -546,7 +544,7 @@ const CHANGE_PROGRAM = """
     """
 
 "The groups that the functions for arrays need, and the functions of the programs of the tests that stock Julia needs too."
-const KNOWN_TEXT = string(ARRAY_LIBRARY, read_library_group("text.gl"), read_library_group("number.gl"), read_library_group("character.gl"), TEXT_FUNCTIONS)
+const KNOWN_TEXT = string(ARRAY_LIBRARY, read_library_group("text.gl"), read_library_group("character.gl"), TEXT_FUNCTIONS)
 
 "Random numbers as a text, with a space behind each one. Most of them are small, so that some are equal."
 draw_numbers(random) = join(string(rand(random, rand(random) < 0.8 ? (-9:20) : (-1000:1000)), " ") for _ in 1:rand(random, 0:rand(random, (3, 8, 60))))
@@ -580,7 +578,7 @@ end
         """
     find_first_errors(action) = last.(find_errors(ask_about("$ARRAY_LIBRARY\n$(replace(text, "ACTION" => action))")))
     @test find_first_errors("any") == [] && find_first_errors("foreach") == []
-    @test find_first_errors("findfirst") == ["there is no findfirst(Limit, Vector{Int}); findfirst exists as findfirst(Function, Vector)"]
+    @test find_first_errors("findfirst") == ["there is no findfirst(Limit, Vector{Int}); findfirst exists as findfirst(Function, AbstractVector)"]
 end
 
 "What Julia has and the language does not have yet. Each one stops with a reason, and gives no wrong result."

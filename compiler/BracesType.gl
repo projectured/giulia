@@ -70,7 +70,7 @@ end
 # The type parameters that a type takes in its braces: those of its definition, and one for `Vector`.
 function list_type_parameters(program::Program, name::Int)
     if is_family_name(name)
-        return [make_node(NODE_TYPED_NAME, get_number!(program.names, "T"), [make_node(NODE_NAME, NAME_ANY, Node[])])]
+        return make_family_parameters(program.names, name)
     elseif !takes_type_parts(program, name)
         return Node[]
     end
@@ -81,7 +81,7 @@ end
 function leaves_part_open(program::Program, type::Int)
     names = program.names
     if !has_braces(names, type)
-        return type == NAME_VECTOR || (type < FIRST_TYPE || type > LAST_TYPE) && !is_unknown_type(names, type) && takes_type_parts(program, type)
+        return type == NAME_VECTOR || type == NAME_ABSTRACT_ARRAY || (type < FIRST_TYPE || type > LAST_TYPE) && !is_unknown_type(names, type) && takes_type_parts(program, type)
     elseif is_union_type(names, type) || holds_tuples(names, type) || is_vector_type(names, type)
         return false
     end
@@ -137,10 +137,15 @@ function names_type_in_tree(node::Node)
     return node.name != 0 && (node.kind == NODE_NAME || node.kind == NODE_CALL || node.kind == NODE_SUPERTYPE)
 end
 
-# Put the types into each type of a tree.
+# Put the types into each type of a tree. A type parameter that stands for the value in a `Val` becomes the literal of this value.
 function replace_tree_parameters!(names::TextTable, node::Node, parameters::Vector{Node}, types::Vector{Int})
     if names_type_in_tree(node)
-        node.name = replace_parameters(names, node.name, parameters, types)
+        name = replace_parameters(names, node.name, parameters, types)
+        is_value = name != node.name && node.kind == NODE_NAME && is_type_value(names, name)
+        node.name = name
+        if is_value
+            make_value_literal!(names, node)
+        end
     end
     for child in node.children
         replace_tree_parameters!(names, child, parameters, types)
@@ -152,7 +157,7 @@ end
 function make_braces_tree(program::Program, type::Int)
     names = program.names
     name = get_type_family(names, type)
-    if is_language_name(name)
+    if is_language_name(name) && name != NAME_ABSTRACT_ARRAY
         return make_node(NODE_NONE, 0, Node[])
     end
     tree = ask_tree(program, name)
@@ -169,7 +174,8 @@ function make_braces_tree(program::Program, type::Int)
     return tree
 end
 
-# The first type with a name in the chain of a type and of the types above it, or 0: `AbstractBox{Int}` for `Box{Int}` and `AbstractBox`. The type leaves no part open.
+# The first type with a name in the chain of a type and of the types above it, or 0: `AbstractBox{Int}` for `Box{Int}` and `AbstractBox`, and `AbstractVector{Int}` for
+# `Vector{Int}` and `AbstractArray`. The type leaves no part open.
 function find_type_above(program::Program, type::Int, name::Int)::Int
     names = program.names
     current = type
@@ -179,13 +185,16 @@ function find_type_above(program::Program, type::Int, name::Int)::Int
             return current
         elseif is_function_type(names, current)
             return find_type_above(program, NAME_FUNCTION_TYPE, name)
-        elseif is_address_type(names, current) || is_vector_type(names, current) || is_union_type(names, current) || holds_tuples(names, current)
+        elseif is_vector_type(names, current) && name == NAME_ABSTRACT_ARRAY
+            return make_abstract_vector_type(names, get_element_type(names, current))
+        elseif is_address_type(names, current) || is_vector_type(names, current) || is_union_type(names, current) || holds_tuples(names, current) ||
+               get_type_name(names, current) == NAME_ABSTRACT_ARRAY
             return 0
         end
         push!(visited, current)
         if is_plain_type(current) || is_language_supertype(current)
             current = get_language_supertype(current)
-        elseif is_type_of_type(names, current)
+        elseif is_selecting_type(names, current)
             current = get_stored_type(program, current)
         else
             current = ask_supertype(program, current)
@@ -221,23 +230,25 @@ end
 
 # ---------------------------------------------------------------------------------------------------------- the types of a type as a value
 
-# The type that a type has as a value, as `typeof` gives it: `Union` for a union, and `UnionAll` for a type that stands for others, such as `NamedTuple`, `Vector`, and
+# The type that a type has as a value, as `typeof` gives it: `Union` for a union, and `UnionAll` for a type that stands for others, such as `NamedTuple`, `Type`, `Vector`, and
 # `Box` for each `Box{T}`. `get_type_place` of `runtime/MadeType.h` has the same answer.
 function get_type_of_type(program::Program, type::Int)
     if is_union_type(program.names, type)
         return NAME_UNION
-    elseif type == NAME_NAMED_TUPLE || type == NAME_TYPE_TYPE || leaves_part_open(program, type)
+    elseif type == NAME_NAMED_TUPLE || type == NAME_TYPE_TYPE || type == NAME_VAL || leaves_part_open(program, type)
         return NAME_UNION_ALL
     end
     return NAME_DATA_TYPE
 end
 
 # The type of the value that an argument of a type holds: `DataType` for `Type{Label}`, `UnionAll` for `Type{Box}`, `Union` for `Type{Union{Int,String}}`, and the open type `Type` for `Type{<:Item}`, because
-# its value can have both types. Each other type is itself.
+# its value can have both types. It is `Val` for `Val{:dark}`. Each other type is itself.
 function get_stored_type(program::Program, type::Int)::Int
     names = program.names
-    if !has_type_of_type_member(names, type)
+    if !has_selecting_member(names, type)
         return type
+    elseif is_val_in_braces(names, type)
+        return NAME_VAL
     elseif is_union_type(names, type)
         stored_types = Int[]
         for member in get_member_types(names, type)
@@ -254,7 +265,7 @@ end
 
 # The same for each type of a list.
 function list_stored_types(program::Program, types::Vector{Int})
-    if !has_type_of_type(program.names, types)
+    if !has_selecting_type(program.names, types)
         return types
     end
     stored_types = Int[]
@@ -531,6 +542,9 @@ end
 # definition finds only what is wrong for each type.
 function put_unknown_types!(names::TextTable, tree::Node)
     parameters = get_type_parameters(tree)
+    if tree.kind == NODE_FUNCTION
+        put_value_parts!(tree, names, list_value_parameters(names, tree, parameters))
+    end
     replace_tree_parameters!(names, tree, parameters, list_unknown_types(names, parameters))
 end
 
@@ -560,8 +574,8 @@ function count_nested_types(names::TextTable, type::Int)::Int
 end
 
 # Whether the run process must compare the parts in braces to test a type. The description of a type lists the names of the types above it, such as `Box`, and each
-# type above it without an open part. So only a type with a limit in its braces, and the name of each array, need more than this list. A value of a written type of a
-# tuple with names holds the numbers of the written types of its parts, so its test compares these numbers.
+# type above it without an open part. So only a type with a limit in its braces, the name of each array, and an abstract type of the arrays need more than this list: the
+# description of an array lists none. A value of a written type of a tuple with names holds the numbers of the written types of its parts, so its test compares these numbers.
 function needs_type_form(program::Program, type::Int)::Bool
     names = program.names
     parts = Int[]
@@ -572,7 +586,7 @@ function needs_type_form(program::Program, type::Int)::Bool
     elseif is_union_type(names, type) || is_tuple_type(names, type)
         parts = get_type_arguments(names, type)
     else
-        return type == NAME_VECTOR || has_braces(names, type) && leaves_part_open(program, type)
+        return type == NAME_VECTOR || get_type_name(names, type) == NAME_ABSTRACT_ARRAY || has_braces(names, type) && leaves_part_open(program, type)
     end
     for part in parts
         if needs_type_form(program, part)

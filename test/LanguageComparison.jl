@@ -10,7 +10,7 @@ const LANGUAGE_RULES = r"before it has a value|give the variable another name|ca
 # line, and a value right after a number or a text, which Julia reads as a product. A closure has only plain arguments, and stands in no condition.
 # A condition has one value and its level, and a declaration has the name of a fact and its values. `a:b:<(c)` is an error as `a:<(c)`, though Julia
 # accepts it with its old parser after an error in the new one.
-const FORM_RULES = r"write a space between|when another letter, a digit|of a range in parentheses|holds no value: write|for the sign, or|outside of the text|write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing before `where`|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as|write a task as|write `(Task|schedule|sleep|errormonitor|Base\.(Condition|isempty|_wait2))\(|takes no value|a method of the call of a value|write a method of a function|write what each value of a struct keeps as"
+const FORM_RULES = r"write a space between|when another letter, a digit|of a range in parentheses|holds no value: write|for the sign, or|outside of the text|write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing before `where`|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as|write a task as|write `(Task|schedule|sleep|errormonitor|Base\.(Condition|isempty|_wait2))\(|takes no value|a method of the call of a value|write a method of a function|write what each value of a struct keeps as|with a list is not in the language|with a list, such as|have no argument with|write a list in a tuple with a|a part that repeats is the last one|a value is missing before `\.\.\.`|takes each other value of a call|with keywords from a value is not in the language|give its other keywords to a call|write a list of names behind"
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
 # has its `*`, `!` and the `-` of one value stand in the line of the value, `!` stands before no list, no line in an array or a struct and no first field starts with an operator, no value follows an `end` directly,
 # a number with a `-` has no index, an operator stands before no closure with a list in two parentheses, and `==` stands between its values, not before them, as Julia allows after another operator.
@@ -114,7 +114,7 @@ end
 read_text(text) = Compiler.read_definitions(text, Compiler.make_names())
 
 # A new line is possible after these tokens.
-const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>", "÷", "%", "∘", "|>"]
+const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>", ">>>", "÷", "%", "∘", "|>"]
 
 "The tokens of a text, each with its kind as a text, such as `Comment`, `String`, `(` or `\"`."
 split_kinds(text) = [(String(codeunits(text)[token.range]), string(JuliaSyntax.kind(token))) for token in JuliaSyntax.tokenize(text)]
@@ -300,6 +300,8 @@ function is_missing_operation(program_module, reason::AbstractString)
     found === nothing || return has_method(convert, Type{get_type(found[2])}, get_type(found[1]))
     found = match(r"^Giulia has no call of typeof\((.+)\) with (\d+) values? yet, and Julia has one$", reason)
     found === nothing || return has_method(getglobal(Base, Symbol(found[1])), fill(Any, parse(Int, found[2]))...)
+    # A type parameter stands for a tuple whose type no code of the program names. Julia makes this type in the run.
+    reason == "a type parameter as a type, when its value is a tuple in the place of an open type, is not in the language yet" && return true
     found = match(r"^the call of a value of the type (.+) would select its method by the types in a tuple, which is not in the language yet$", reason)
     if found !== nothing
         # The struct has two methods or more, and one of them has a tuple.

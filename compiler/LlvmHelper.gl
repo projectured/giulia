@@ -176,11 +176,15 @@
 #   170    iterate_value(table, value, place, needed, types)   gives the next element of a value of an open type, or null after the last one
 # A tuple such as `(steps..., step)` uses the next one:
 #   179    collect_tuple(table, type, count, values, are_lists, types)   gives an open tuple with the values and with the elements of each value that is a list
-# A call that no method takes uses the last one:
+# A call that no method takes uses the next one:
 #   180    refuse_call(table, kind, first, count, called)   gives the function that the code calls with the values, and that throws the `MethodError`
+# An array such as `Item[first, rest...]` uses this one:
+#   181    collect_list(table, type, empty, count, values, are_lists, types)   gives an array with the parts that `collect_tuple` gives a tuple, as `Item[first, rest...]`
+# A tuple with names such as `(; width = 3, options...)` uses this one:
+#   182    collect_names(table, type, count, values, are_lists, names, types)   gives an open tuple with names from the values with the symbols `names` and from lists
 # `new{typeof(a), typeof(b)}(a, b)` uses this one:
 #   187    make_computed_type(table, form, types, count)   gives the same as `make_type` for `count` type parameters
-# The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 181 to 186, 188 and 189 are empty.
+# The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 183 to 186, 188 and 189 are empty.
 #   190    ask_type(table, question, asked, other)       gives the answer of a `TYPE_QUESTION_` of `TypeQuestion.gl`
 #   191    list_types(table, slot, asked, type, element) gives the array of `subtypes(T)` or `list_argument_types(f, place)` from the list in a slot
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
@@ -297,11 +301,14 @@ const COLLECT_TUPLE_PLACE = 179
 # The place of the function that gives, for a call that no method takes, the function that the code calls with the values. The first number for it is the address of the
 # called value, the address of the text of the reason, or the number of the slot of the block of a call that no method fits.
 const REFUSE_CALL_PLACE = 180
+const COLLECT_LIST_PLACE = 181
+const COLLECT_NAMES_PLACE = 182
 const MAKE_COMPUTED_TYPE_PLACE = 187
 const REFUSED_VALUE = 1
 const REFUSED_TEXT = 2
 const REFUSED_SELECTION = 3
 const REFUSED_CONVERSION = 4
+const REFUSED_LIST = 5
 
 # How a run broke the declaration `ends` of a method or of a loop. A method with a depth has only the second one.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0
@@ -422,11 +429,15 @@ const HELPER_COLLECT_VALUES = 119
 const HELPER_HOLDS_VALUE = 120               # whether a value of an open type is one of a type
 const HELPER_ITERATE_VALUE = 121             # the next element of a value of an open type
 const HELPER_IS_SUBTYPE = 122                # whether a type is below another one
-const HELPER_COMPUTE_OPEN_HASH = 125         # the numbers 123 and 124 and from 126 to 130 are empty
+const HELPER_COUNT_CHARACTERS = 123          # the characters of a text
+const HELPER_COMPUTE_OPEN_HASH = 125         # the numbers 124 and from 126 to 130 are empty
 const HELPER_COLLECT_TUPLE = 131             # a tuple with the elements of a list, such as `(steps..., step)`
 const HELPER_REFUSE_CALL = 132                # the function that throws the `MethodError` of a call and gets its values
-const HELPER_MAKE_COMPUTED_TYPE = 136        # the type of `new{typeof(a)}(a)`; the numbers from 133 to 135 are empty
-const HELPER_ASK_TYPE = 140                  # the answer to a question about a type; the numbers from 137 to 139 are empty
+const HELPER_COLLECT_LIST = 133              # an array with the elements of a list, such as `Item[first, rest...]`
+const HELPER_COLLECT_NAMES = 134             # a tuple with names from lists, such as `(; width = 3, options...)`
+const HELPER_MAKE_COMPUTED_TYPE = 136        # the type of `new{typeof(a)}(a)`; the number 135 is empty
+const HELPER_MAKE_VAL_KEY = 137              # the 8 bytes of `Val(x)` for a value of an open type
+const HELPER_ASK_TYPE = 140                  # the answer to a question about a type; the numbers 138 and 139 are empty
 const HELPER_LIST_TYPES = 141
 const HELPER_COUNT = 141
 # The words of the machine for them: the first function, and the types that the last selection found for the type parameters of a method.
@@ -455,8 +466,8 @@ function get_helper_name(helper::Int)
              "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "@take_called_field", "@write_called_field", "@ask_fields",
              "@list_field_names", "@draw_number", "@fill_array", "@seed_numbers", "@call_system",
              "@append_text", "@read_part", "@describe_value", "@get_part_type", "@take_field_at", "@take_property", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
-             "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
-             "", "", "", "@make_computed_type", "", "", "", "@ask_type", "@list_types"]
+             "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "@count_characters", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
+             "@collect_list", "@collect_names", "", "@make_computed_type", "@make_val_key", "", "", "@ask_type", "@list_types"]
     return names[helper]
 end
 
@@ -480,9 +491,11 @@ function get_needed_helpers(helper::Int)
         return [HELPER_CHECK_INDEX, HELPER_CHECK, HELPER_STOP, HELPER_FIND_CHARACTER_START, HELPER_READ_CONTINUED]
     elseif helper == HELPER_NEXT_CHARACTER
         return [HELPER_READ_CONTINUED]
+    elseif helper == HELPER_COUNT_CHARACTERS
+        return [HELPER_NEXT_CHARACTER, HELPER_READ_CONTINUED]
     elseif helper == HELPER_FIND_ENTRY
         return [HELPER_REFUSE_CALL]
-    elseif helper == HELPER_CHECK_TOUCHED
+    elseif helper == HELPER_CHECK_TOUCHED || helper == HELPER_MAKE_VAL_KEY
         return [HELPER_STOP]
     elseif helper == HELPER_CHECK_GIVEN
         return [HELPER_STOP, HELPER_STACK_SAVE, HELPER_SET_JUMP, HELPER_TOUCH_VALUE, HELPER_COUNT_MEMORY]
@@ -568,6 +581,8 @@ function write_helper(helper::Int)::String
         return write_read_character_helper()
     elseif helper == HELPER_NEXT_CHARACTER
         return write_next_character_helper()
+    elseif helper == HELPER_COUNT_CHARACTERS
+        return write_count_characters_helper()
     elseif helper == HELPER_READ_CONTINUED
         return write_read_continued_helper()
     elseif helper == HELPER_FIND_CHARACTER_START
@@ -755,12 +770,20 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_COLLECT_TUPLE
         return combine_texts(["define internal ptr @collect_tuple(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks, ptr %types) alwaysinline #0 {\n",
             read_machine(COLLECT_TUPLE_PLACE), "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks, ptr %types)\n  ret ptr %tuple\n}\n"])
+    elseif helper == HELPER_COLLECT_LIST
+        return combine_texts(["define internal ptr @collect_list(ptr %table, i64 %type, i64 %empty, i64 %count, ptr %values, ptr %marks, ptr %types) alwaysinline #0 {\n",
+            read_machine(COLLECT_LIST_PLACE), "  %array = call ptr %f(ptr %table, i64 %type, i64 %empty, i64 %count, ptr %values, ptr %marks, ptr %types)\n  ret ptr %array\n}\n"])
+    elseif helper == HELPER_COLLECT_NAMES
+        return combine_texts(["define internal ptr @collect_names(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks, ptr %names, ptr %types) alwaysinline #0 {\n",
+            read_machine(COLLECT_NAMES_PLACE), "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks, ptr %names, ptr %types)\n  ret ptr %tuple\n}\n"])
     elseif helper == HELPER_REFUSE_CALL
         return combine_texts(["define internal ptr @refuse_call(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called) alwaysinline #0 {\n",
             read_machine(REFUSE_CALL_PLACE), "  %refused = call ptr %f(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called)\n  ret ptr %refused\n}\n"])
     elseif helper == HELPER_MAKE_COMPUTED_TYPE
         return combine_texts(["define internal i64 @make_computed_type(ptr %table, ptr %form, ptr %types, i64 %count) alwaysinline #0 {\n", read_machine(MAKE_COMPUTED_TYPE_PLACE),
             "  %type = call i64 %f(ptr %table, ptr %form, ptr %types, i64 %count)\n  ret i64 %type\n}\n"])
+    elseif helper == HELPER_MAKE_VAL_KEY
+        return write_val_helper()
     elseif helper == HELPER_ASK_TYPE
         return combine_texts(["define internal i64 @ask_type(ptr %table, i64 %question, ptr %asked, ptr %other) alwaysinline #0 {\n", read_machine(TYPE_QUESTION_PLACE),
             "  %answer = call i64 %f(ptr %table, i64 %question, ptr %asked, ptr %other)\n  ret i64 %answer\n}\n"])
@@ -829,8 +852,8 @@ no:
 end
 
 # The entry of the call of a value with a count of arguments, from the description of the type of the value. Its list of calls has a pair for each
-# count: the count, and the slot of the entry. When it has none for this count, the run process gives a function that throws the `MethodError`, and the mark of the
-# type says that a test read the list.
+# count: the count, and the slot of the entry. When it has none for this count, the run process gives a function that calls the entry with the count -1, or that throws
+# the `MethodError`, and the mark of the type says that a test read the list.
 function write_find_entry_helper()
     return combine_texts(["define internal ptr @find_entry(ptr %table, ptr %value, i64 %count) #0 {
 start:
@@ -1577,6 +1600,30 @@ long:
 "
 end
 
+# The number of the characters of a text, as `length` of Julia: a loop over the text reads so many characters, also when a byte is wrong.
+function write_count_characters_helper()
+    return "define internal i64 @count_characters(ptr %text) #0 {
+start:
+  %count = load i64, ptr %text
+  br label %test
+test:
+  %passed = phi i64 [ 0, %start ], [ %next_passed, %read ]
+  %characters = phi i64 [ 0, %start ], [ %next_characters, %read ]
+  %is_inside = icmp ult i64 %passed, %count
+  br i1 %is_inside, label %read, label %end
+read:
+  %index = add i64 %passed, 1
+  %result = call {i32, i64} @next_character(ptr %text, i64 %index)
+  %bytes = extractvalue {i32, i64} %result, 1
+  %next_passed = add i64 %passed, %bytes
+  %next_characters = add i64 %characters, 1
+  br label %test
+end:
+  ret i64 %characters
+}
+"
+end
+
 # The character whose first byte is from 0xc0 to 0xf7 and at `place`, from 0, and the number of its bytes. It takes the bytes that continue
 # it, at most as many as the first byte says.
 function write_read_continued_helper()
@@ -1733,18 +1780,22 @@ function write_shift_left_helper()
 "
 end
 
-# A shift to the right that fills the new bits with 0. For a negative distance, it is a shift to the left.
+# A shift to the right. The highest bit of a signed number fills the new bits, and else they are 0. For a negative distance, it is a shift to the left.
 function write_shift_right_helper()
-    return "define internal i64 @shift_right(i64 %value, i64 %distance) alwaysinline #0 {
+    return "define internal i64 @shift_right(i64 %value, i64 %distance, i1 %is_signed) alwaysinline #0 {
   %is_right = icmp ult i64 %distance, 64
-  %right_distance = select i1 %is_right, i64 %distance, i64 0
-  %right = lshr i64 %value, %right_distance
+  %right_distance = select i1 %is_right, i64 %distance, i64 63
+  %signed_right = ashr i64 %value, %right_distance
+  %zero_right = lshr i64 %value, %right_distance
+  %unsigned_right = select i1 %is_right, i64 %zero_right, i64 0
+  %right = select i1 %is_signed, i64 %signed_right, i64 %unsigned_right
   %other = sub i64 0, %distance
   %is_left = icmp ult i64 %other, 64
   %left_distance = select i1 %is_left, i64 %other, i64 0
   %shifted = shl i64 %value, %left_distance
   %left = select i1 %is_left, i64 %shifted, i64 0
-  %result = select i1 %is_right, i64 %right, i64 %left
+  %is_negative = icmp slt i64 %distance, 0
+  %result = select i1 %is_negative, i64 %left, i64 %right
   ret i64 %result
 }
 "

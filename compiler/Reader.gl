@@ -10,7 +10,7 @@ mutable struct Definition
     notes::Vector{Note}                      # its comments, and the spelling of its numbers
 end
 
-const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{T}`, `Nothing`, `DataType`, `Any`, `Vector{T}`, `Tuple{A,B}`, `NTuple{4,T}`, `Tuple{Vararg{T}}`, `Tuple`, `@NamedTuple{a::A}`, `NamedTuple`, `Union{A,B}`, `Type{T}`, `Val{:name}`, or the name of a struct or of an abstract type, which can have types in braces, such as `Box{Int}` and `Box{<:Item}`"
+const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{T}`, `Nothing`, `DataType`, `Any`, `Vector{T}`, `AbstractVector{T}`, `Tuple{A,B}`, `NTuple{4,T}`, `Tuple{Vararg{T}}`, `Tuple`, `@NamedTuple{a::A}`, `NamedTuple`, `Union{A,B}`, `Type{T}`, `Val{:name}`, or the name of a struct or of an abstract type, which can have types in braces, such as `Box{Int}` and `Box{<:Item}`"
 const NEW_ARRAY_FORM = "write `Vector{T}(undef, count)` for an array with `count` elements, and `T[]` for an empty array"
 
 # The result of `read_definitions`. The definitions hold only when there is no error.
@@ -23,6 +23,7 @@ mutable struct Reading
     error_messages::Vector{String}
     printed::Vector{Int}                     # the definitions whose text is their print: a struct with methods inside it, and these methods
     type_parameters::Vector{Int}             # those that the types see at a place of the text
+    value_parameters::Vector{Int}            # those of them that stand for the value in a `Val`, such as `K` of `f(::Val{K}) where {K}`
 end
 
 # What gave a variable its value, up to a place of the text. The name of a local function gets only one.
@@ -81,7 +82,7 @@ function read_definitions(text::String, names::TextTable)
 end
 
 function read_definitions(text::String, names::TextTable, is_stored::Bool)
-    reading = Reading(text, names, "", Definition[], Int[], String[], Int[], Int[])
+    reading = Reading(text, names, "", Definition[], Int[], String[], Int[], Int[], Int[])
     lexer = read_tokens(text, names)
     parser = make_parser(text, names, lexer.tokens)
     has_fault = false
@@ -384,7 +385,7 @@ function find_slot_byte(text::String, byte::Int)
 end
 
 # The types of the arguments in a slot such as `width(Label, Vector{Int})`. A comma in braces belongs to a type. A slot with keywords, such as
-# `draw(String; size::Int)`, gives the types of the keywords after the others.
+# `draw(String; size::Int)`, gives the types of the keywords after the others. The part `Vararg{Cell,2}` of a made method is two times the type `Cell`.
 function get_slot_types(names::TextTable, slot::Int)
     text = get_text(names, slot)
     types = Int[]
@@ -394,7 +395,16 @@ function get_slot_types(names::TextTable, slot::Int)
         byte = get_byte(text, index)
         if depth == 0 && (byte == 44 || byte == 59 || byte == 41)
             if index > first
-                push!(types, get_number!(names, get_text_part(text, find_type_start(text, first, index - 1), index - 1)))
+                start = find_type_start(text, first, index - 1)
+                comma = find_count_place(text, start, index - 1)
+                if comma == 0
+                    push!(types, get_number!(names, get_text_part(text, start, index - 1)))
+                else
+                    type = get_number!(names, get_text_part(text, start + 7, comma - 1))
+                    for number in 1:read_integer(text, comma + 1, index - 2)
+                        push!(types, type)
+                    end
+                end
             end
             first = index + 2
         elseif byte == 123
@@ -404,6 +414,21 @@ function get_slot_types(names::TextTable, slot::Int)
         end
     end
     return types
+end
+
+# The place of the comma before the number in a type such as `Vararg{Cell,2}`, or 0 for each other type. Only the slot of a made method has such a type.
+function find_count_place(text::String, first::Int, last::Int)
+    if get_byte(text, first) != 86 || !has_text_at(text, first, "Vararg{")
+        return 0
+    end
+    place = last - 1
+    while is_digit(get_byte(text, place))
+        place = place - 1
+    end
+    if place < last - 1 && get_byte(text, place) == 44
+        return place
+    end
+    return 0
 end
 
 # The place of the type in a part of the text of a slot: after the `::` of a keyword, or the first place. A type has a `::` only in braces, as in the
@@ -432,11 +457,17 @@ function check_definition!(reading::Reading, node::Node)
         return
     end
     outer = reading.type_parameters
+    outer_values = reading.value_parameters
     reading.type_parameters = Int[]
+    reading.value_parameters = Int[]
+    if node.kind == NODE_FUNCTION
+        collect_val_names!(reading.value_parameters, node.children[1])
+    end
     remove_count_parameters!(reading.names, node)
     check_type_parameters!(reading, node)
     check_definition_parts!(reading, node)
     reading.type_parameters = outer
+    reading.value_parameters = outer_values
 end
 
 function check_definition_parts!(reading::Reading, node::Node)
@@ -513,7 +544,7 @@ function get_method_name(names::TextTable, name::Int)
     return combine_texts(["Base.", get_text(names, name)])
 end
 
-const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `getproperty`, `setproperty!`, `hasproperty`, `propertynames`, `isless`, `isequal`, `hash`, `iterate`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
+const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `eachindex`, `getproperty`, `setproperty!`, `hasproperty`, `propertynames`, `isless`, `isequal`, `hash`, `iterate`, `lastindex`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write`, `show`, `print`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
 
 # A condition names a struct of the program. Only the checker knows whether the name is one.
 function check_maintained_type!(reading::Reading, node::Node)
@@ -524,8 +555,10 @@ function check_maintained_type!(reading::Reading, node::Node)
 end
 
 # A method of a function of the language accepts only structs and abstract types of the program, or functions, at one place or more. So no edit changes what a
-# call means whose values are all of types of the language, such as `1 + 2` or `values[1]`. A comparison with one value, such as `==(x)`, has no meaning in the
-# language, and `f ∘ g`, `x |> f`, `item in items`, `a => b` and `write(path, text)` have none either, so a method of them can accept each type.
+# call means whose values are all of types of the language, such as `1 + 2` or `values[1]`. Each function that is a value comes from a program, and the language has an operation
+# for none. An `AbstractVector{T}` counts too for the functions of `keeps_method_of_arrays`. A comparison with one value, such as `==(x)`, has no meaning in the
+# language, and `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last` and `write(path, text)` have none either, so a method of them can accept each type.
+# A `for` gives `eachindex(items)` a meaning for each array.
 function check_language_method!(reading::Reading, node::Node)
     if node.name == NAME_DECLARE
         check_value_method!(reading, node)
@@ -534,22 +567,36 @@ function check_language_method!(reading::Reading, node::Node)
     names = reading.names
     parameters = get_type_parameters(node)
     has_own_place = false
+    accepted = [NAME_FUNCTION_TYPE]
+    if keeps_method_of_arrays(node.name)
+        push!(accepted, NAME_ABSTRACT_ARRAY)
+    end
     count = 0
     for argument in node.children[1].children
         if argument.kind != NODE_KEYWORD
             count = count + 1
-            has_own_place = has_own_place || argument.kind == NODE_TYPED_NAME && is_written_own_type(names, argument.children[1], parameters, true)
+            has_own_place = has_own_place || argument.kind == NODE_TYPED_NAME && is_written_own_type(names, argument.children[1], parameters, accepted)
         end
     end
     name = get_method_name(names, node.name)
-    if !has_own_place && !needs_program_method(node.name, count) && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && !writes_to_path(node)
+    if !has_own_place && (!needs_program_method(node.name, count) || node.name == NAME_EACHINDEX) && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && !writes_to_path(node) && !makes_text(node)
+        advice = ""
+        if node.name == NAME_STRING
+            advice = "; a method of `String` can also take a symbol, a number, a character, or an array of them that is no array of bytes"
+        end
+        others = "`Function`"
+        if length(accepted) > 1
+            others = "`Function` or an `AbstractVector{T}`"
+        end
         add_error!(reading, node.line, combine_texts(["the method of `", name, "` needs an argument that takes only structs and abstract types of the program, or ",
-            "`Function`, so that a call with only types of the language keeps its meaning"]))
+            others, ", so that a call with only types of the language keeps its meaning", advice]))
     end
     if node.name >= FIRST_SIGN && node.name <= LAST_SIGN && count != 0 && !is_operator_count(node.name, count)
         needed = "two arguments"
         if node.name == NAME_NOT
             needed = "one argument"
+        elseif node.name == NAME_COLON
+            needed = "two or three arguments"
         elseif is_operator_count(node.name, 1)
             needed = "one or two arguments"
         end
@@ -576,11 +623,18 @@ function check_language_method!(reading::Reading, node::Node)
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has two arguments, as in `", name, "(io::IO, label::Label)`"]))
     elseif is_shown_name(node.name)
         shown = node.children[1].children[2]
-        if shown.kind != NODE_TYPED_NAME || !is_written_own_type(names, shown.children[1], parameters, false)
+        if shown.kind != NODE_TYPED_NAME || !is_written_own_type(names, shown.children[1], parameters, Int[])
             add_error!(reading, node.line, combine_texts(["the second argument of a method of `", name, "` needs a struct or an abstract type of the program, so that ",
                 "each value of the language has one print"]))
         end
     end
+end
+
+# Whether the language computes a function for each array, also when a method of the program takes an `AbstractVector{T}` there. So such a method gets only the structs below this
+# type, and no edit changes what `length([1, 2])` means. An element of `push!` and `setindex!` can be a struct of the program, and the program then has the choice.
+function keeps_method_of_arrays(name::Int)
+    return name == NAME_LENGTH || name == NAME_GETINDEX || name == NAME_COPY || name == NAME_ITERATE || name == NAME_EQUAL || name == NAME_ISEQUAL || name == NAME_HASH ||
+           name == NAME_EACHINDEX
 end
 
 # Whether a method of `getproperty` or of `setproperty!` has the arguments with which `value.name` calls it: the value, the name, and the new value.
@@ -595,7 +649,7 @@ function has_property_form(names::TextTable, node::Node, parameters::Vector{Node
         end
     end
     name = arguments[2].children[1]
-    return is_written_own_type(names, arguments[1].children[1], parameters, false) && name.kind == NODE_NAME && name.name == NAME_SYMBOL
+    return is_written_own_type(names, arguments[1].children[1], parameters, Int[]) && name.kind == NODE_NAME && name.name == NAME_SYMBOL
 end
 
 # Whether a method of `hasproperty` has a value and a name, and a method of `propertynames` a value, and then a `Bool` or nothing.
@@ -615,7 +669,7 @@ function has_list_form(names::TextTable, node::Node, parameters::Vector{Node})
         end
     end
     value = arguments[1]
-    return value.kind == NODE_TYPED_NAME && length(value.children) == 1 && is_written_own_type(names, value.children[1], parameters, false)
+    return value.kind == NODE_TYPED_NAME && length(value.children) == 1 && is_written_own_type(names, value.children[1], parameters, Int[])
 end
 
 # Whether the arguments of a method of `hash` are a value and a seed. In Julia, `hash(x)` calls `hash(x, seed)`, so a method with one argument gives a value two hashes. A
@@ -633,7 +687,7 @@ function check_value_method!(reading::Reading, node::Node)
     if called.kind == NODE_TYPED_NAME
         type = called.children[1]
     end
-    if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || type.name == NAME_UNION || !is_written_own_type(reading.names, type, Node[], false) ||
+    if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || type.name == NAME_UNION || !is_written_own_type(reading.names, type, Node[], Int[]) ||
        has_named_node(get_type_parameters(node), type.name)
         add_error!(reading, node.line, "a method of the call of a value needs a struct or an abstract type of the program as the type of the value")
     end
@@ -649,22 +703,22 @@ function has_named_node(nodes::Vector{Node}, name::Int)
 end
 
 # Whether a written type is a struct or an abstract type of the program, also with braces, or a union of such types. A type parameter is one when its limit
-# is. With `accepts_function`, `Function` counts as one, because each function that is a value comes from a program, and the language has an operation for none.
-function is_written_own_type(names::TextTable, type::Node, parameters::Vector{Node}, accepts_function::Bool)::Bool
+# is. A name of the language in `accepted` counts as one.
+function is_written_own_type(names::TextTable, type::Node, parameters::Vector{Node}, accepted::Vector{Int})::Bool
     if type.kind == NODE_NAME
         for parameter in parameters
             if parameter.name == type.name
-                return is_written_own_type(names, parameter.children[1], parameters, accepts_function)
+                return is_written_own_type(names, parameter.children[1], parameters, accepted)
             end
         end
-        return is_own_type(names, type.name) || accepts_function && type.name == NAME_FUNCTION_TYPE
+        return is_own_type(names, type.name) || has_number(accepted, get_type_name(names, type.name))
     elseif type.kind != NODE_PARAMETERS
         return false
     elseif type.name != NAME_UNION
-        return is_own_type(names, type.name)
+        return is_own_type(names, type.name) || has_number(accepted, get_type_name(names, type.name))
     end
     for member in type.children
-        if !is_written_own_type(names, member, parameters, accepts_function)
+        if !is_written_own_type(names, member, parameters, accepted)
             return false
         end
     end
@@ -691,13 +745,14 @@ function is_operator_count(name::Int, count::Int)
     if name == NAME_NOT
         return count == 1
     end
-    return count == 2 || count == 1 && (name == NAME_MINUS || is_comparison_name(name))
+    return count == 2 || count == 1 && (name == NAME_MINUS || is_comparison_name(name)) || count == 3 && name == NAME_COLON
 end
 
 # Whether the language gives the call of an operator with `count` values no meaning, so that only a method of the program can take it: `==(x)`, `isequal(x)`,
-# `f ∘ g`, `x |> f`, `item in items` and `a => b`.
+# `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last` and `eachindex(items)`. An `end` in an index of an array, of a text or of a tuple needs no such
+# call, and neither does a `for` over the last two when it only counts (`is_counted`).
 function needs_program_method(name::Int, count::Int)
-    return name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR || count == 1 && compares_with_one(name)
+    return name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR || name == NAME_LASTINDEX || name == NAME_COLON || name == NAME_EACHINDEX || count == 1 && compares_with_one(name)
 end
 
 # Whether a method is one of `write` whose first argument is a `String`, the path of a file. The language writes only into an `IO`, so such a call has no meaning
@@ -706,6 +761,31 @@ function writes_to_path(node::Node)
     arguments = node.children[1].children
     return node.name == NAME_WRITE && length(arguments) > 0 && arguments[1].kind == NODE_TYPED_NAME && arguments[1].children[1].kind == NODE_NAME &&
            arguments[1].children[1].name == NAME_STRING
+end
+
+# Whether a method is one of `String` that makes a text from a value of the language, such as `Base.String(name::Symbol)`. The language makes a text only from bytes, and
+# the `String` of a text is the text itself, so a call with another value has no meaning in the language. The library has the methods.
+function makes_text(node::Node)
+    arguments = node.children[1].children
+    if node.name != NAME_STRING || length(arguments) != 1 || arguments[1].kind != NODE_TYPED_NAME
+        return false
+    end
+    type = arguments[1].children[1]
+    if type.kind == NODE_PARAMETERS && type.name == NAME_VECTOR && length(type.children) == 1
+        return is_part_of_text(type.children[1]) && type.children[1].name != NAME_UINT8
+    end
+    return is_part_of_text(type)
+end
+
+function is_part_of_text(type::Node)
+    return type.kind == NODE_NAME && (type.name == NAME_SYMBOL || type.name == NAME_CHAR || is_number_type(type.name))
+end
+
+# Whether only a method of the program can take a call of a function of the language with values of the types `types`: a call of `needs_program_method`, or
+# `String(value)` of a value that is no text and no array of bytes. A value of an open type can be such a value.
+function needs_method_for(names::TextTable, name::Int, types::Vector{Int})
+    return needs_program_method(name, length(types)) ||
+           name == NAME_STRING && length(types) == 1 && types[1] != 0 && types[1] != NAME_STRING && types[1] != get_vector_type(names, NAME_UINT8)
 end
 
 # Whether a name is one of the comparisons that a program can write methods of: `==`, `!=`, `<`, `<=`, `>` and `>=`.
@@ -728,8 +808,8 @@ function takes_methods(name::Int)
         return name == NAME_NOT || name == NAME_DECLARE || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_SUBTYPE && name != NAME_AND && name != NAME_OR
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
-           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ITERATE || is_wait_name(name) || name == NAME_MAINTAINS ||
-           name == NAME_WRITE || is_shown_name(name) || is_property_name(name) || lists_properties(name)
+           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_LASTINDEX || is_wait_name(name) || name == NAME_MAINTAINS ||
+           name == NAME_WRITE || name == NAME_EACHINDEX || is_shown_name(name) || is_property_name(name) || lists_properties(name)
 end
 
 # Whether a name is `getproperty` or `setproperty!`, whose own methods say what `x.name` and `x.name = value` mean for a struct.
@@ -904,16 +984,37 @@ end
 
 const DEFAULT_FORM = "write the arguments with a default value after the others"
 
+const REPEATED_ARGUMENT_FORM = "an argument with `...` takes each other value of a call, so write it as the last one, before the `;` of the keywords"
+
+const LAST_KEYWORD_FORM = "a keyword with `...` takes each other keyword of a call, so write it as the last one"
+
 # A name without a type is one with the type `Any`. An argument can be without a name. An argument of a function can have a default value, and
-# the arguments after the `;` are keywords.
+# the arguments after the `;` are keywords. The type of the argument `cells::Cell...` is `Vararg{Cell}`, and that of the keyword `options...` is `NamedTuple`.
 function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
     has_default = false
     for index in 1:length(nodes)
         node = nodes[index]
-        if role == "argument"
+        is_repeated = role == "argument" && node.kind == NODE_SPLAT
+        if is_repeated
+            node = node.children[1]
+            is_last = index == length(nodes) || nodes[index + 1].kind == NODE_KEYWORD
+            if !is_last
+                add_code_error!(reading, node, REPEATED_ARGUMENT_FORM)
+            end
+        elseif role == "argument" && is_list_of_names(node)
+            if index != length(nodes)
+                add_code_error!(reading, node, LAST_KEYWORD_FORM)
+            end
+            variable = node.children[1].children[1]
+            if variable.kind == NODE_NAME
+                typed = make_any_name(variable)
+                typed.children[1].name = NAME_NAMED_TUPLE
+                node = Node(NODE_KEYWORD, NAME_DOTS, [typed], node.first, node.last, node.line, 0, 0, 0)
+            end
+        elseif role == "argument"
             node = read_argument(node)
-            nodes[index] = node
         end
+        nodes[index] = node
         if node.kind == NODE_NAME
             node = make_any_name(node)
             nodes[index] = node
@@ -921,7 +1022,7 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
         typed = get_argument(node)
         if typed.kind == NODE_TYPED_NAME && typed.name == 0 && role == "argument" && node.kind != NODE_KEYWORD && length(typed.children) != 2
             check_type!(reading, typed.children[1])
-            if has_default
+            if has_default && !is_repeated
                 add_code_error!(reading, node, DEFAULT_FORM)
             end
         elseif typed.kind != NODE_TYPED_NAME || typed.name == 0
@@ -942,9 +1043,13 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
             check_type!(reading, typed.children[1])
             if node.kind != NODE_KEYWORD && length(typed.children) == 2
                 has_default = true
-            elseif node.kind != NODE_KEYWORD && has_default
+            elseif node.kind != NODE_KEYWORD && has_default && !is_repeated
                 add_code_error!(reading, node, DEFAULT_FORM)
             end
+        end
+        if is_repeated
+            repeated = nodes[index].children[1]
+            repeated.name = make_repeated_part(reading.names, repeated.name)
         end
     end
 end
@@ -976,12 +1081,17 @@ end
 # Check a type. One in braces becomes one name, which is the same for each way to write it.
 function check_type!(reading::Reading, node::Node)
     node.name = get_c_meaning(node.name)
-    if node.kind == NODE_NAME && can_be_type_name(node.name)
+    if node.kind == NODE_NAME && can_be_type_name(node.name) && !is_repeated_form(reading.names, node)
         check_name!(reading, node.name, node.line)
+        if is_value_parameter(reading, node.name)
+            add_code_error!(reading, node, describe_value_parameter(reading.names, node.name))
+        end
         return
     end
     type = 0
-    if node.kind == NODE_PARAMETERS
+    if is_repeated_form(reading.names, node)
+        add_code_error!(reading, node, REPEATED_PART_FORM)
+    elseif node.kind == NODE_PARAMETERS
         type = read_braces_type!(reading, node)
     else
         add_code_error!(reading, node, get_form_message(reading, node, TYPES_ARE))
@@ -1012,7 +1122,7 @@ function get_form_message(reading::Reading, node::Node, message::String)
 end
 
 const COUNT_FORM = "write the number of the parts as a number from 0 to 100, as in `NTuple{4,Int}`, or write `Tuple{Vararg{Int}}` for each number of parts"
-const REPEATED_PART_FORM = "a part that repeats is the last one in the braces of a `Tuple`, as in `Tuple{String,Vararg{Int}}`"
+const REPEATED_PART_FORM = "a part that repeats is the last one in the braces of a `Tuple`, as in `Tuple{String,Vararg{Int}}`; write an argument as `cells::Int...`"
 
 # The name of a tuple type: `Tuple{Int,String}`, and `NTuple{4,Int}`, which is `Tuple{Int,Int,Int,Int}`.
 function read_tuple_type!(reading::Reading, node::Node)
@@ -1186,6 +1296,29 @@ function check_function_definition!(reading::Reading, node::Node)
     if check_statements_from!(reader, block, first, assigned) && reader.gives_value
         add_error!(reading, node.line, combine_texts(["a path through ", get_text(reading.names, node.name), " ends without `return`"]))
     end
+    if length(arguments) > 0 && arguments[length(arguments)].kind == NODE_KEYWORD && arguments[length(arguments)].name == NAME_DOTS
+        check_other_keywords!(reading, block, get_argument(arguments[length(arguments)]).name)
+    end
+end
+
+# Check the uses of `options` in the body of `draw(text; options...)`. Julia has a `Base.Pairs` there, and the language has a tuple with names. Both give the same keywords to a call and
+# have the same length, but a loop and a field differ.
+function check_other_keywords!(reading::Reading, node::Node, name::Int)
+    if node.kind == NODE_NAME && node.name == name
+        text = get_text(reading.names, name)
+        add_code_error!(reading, node, combine_texts(["a method can only give its other keywords to a call, as `", text, "...` behind a `;`, and count them with `length(", text, ")`"]))
+        return
+    end
+    value = node
+    if is_list_of_names(node)
+        value = node.children[1]
+    end
+    if (value.kind == NODE_SPLAT && node.kind == NODE_KEYWORD || node.kind == NODE_CALL && node.name == NAME_LENGTH && length(node.children) == 1) && value.children[1].kind == NODE_NAME
+        return
+    end
+    for child in node.children
+        check_other_keywords!(reading, child, name)
+    end
 end
 
 # Check the types in the braces behind the name of a method, and make one name of each.
@@ -1304,6 +1437,11 @@ function is_side_statement(node::Node)
     return is_condition(node) || node.kind == NODE_DECLARES || node.kind == NODE_KEEPS
 end
 
+# Whether the right side of `value isa T` is a value, whose type only the run knows: a variable, a call, a field or an index. Each other form is a type in the text.
+function stands_for_value(reader::PathReader, node::Node)
+    return node.kind == NODE_NAME && has_number(reader.variables, node.name) || node.kind == NODE_CALL || node.kind == NODE_FIELD || node.kind == NODE_INDEX
+end
+
 # Check a type that Julia reads inside a function, where a variable with its name hides it.
 function check_inner_type!(reader::PathReader, node::Node)
     check_written_names!(reader, node)
@@ -1412,6 +1550,8 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         check_local_function!(reader, node, assigned)
     elseif node.kind == NODE_VALUE_CALL
         check_value_call!(reader, node, assigned)
+    elseif node.kind == NODE_LIST_CALL
+        check_list_call!(reader, node, assigned)
     elseif node.kind == NODE_C_CALL
         check_expression!(reader, node, assigned)
     elseif node.kind == NODE_CALL && !is_value_operator(get_sign_function(node.name))
@@ -1507,11 +1647,6 @@ function give_value!(reader::PathReader, name::Int, node::Node)
     return variable
 end
 
-# Whether the values of a loop are the places of one value, as in `for index in eachindex(items)`.
-function is_index_list(values::Node)
-    return values.kind == NODE_CALL && values.name == NAME_EACHINDEX && length(values.children) == 1 && values.children[1].kind != NODE_KEYWORD
-end
-
 # A loop can end before its first pass. So after it, only the variables that had a value before it have one on each path. The variable
 # of a `for` is a new one in each pass, and it hides another one with its name.
 function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
@@ -1524,7 +1659,7 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
             check_variable_name!(reader.reading, node.name, node.line)
         end
         values = node.children[1]
-        if is_index_list(values) || is_range(values) && values.name == NAME_COLON && length(values.children) >= 2
+        if is_joined_call(values)
             for value in values.children
                 check_expression!(reader, value, assigned)
             end
@@ -1653,10 +1788,15 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool})
     check_typed_names!(reading, arguments, "argument")
     outer_count = length(reader.variables)
     inner = copy(assigned)
-    for argument in arguments
+    for index in 1:length(arguments)
+        argument = arguments[index]
         typed = get_argument(argument)
-        if argument.kind == NODE_KEYWORD || length(typed.children) == 2
-            add_code_error!(reading, argument, "an argument of a closure has no default value and is no keyword")
+        if argument.kind == NODE_KEYWORD
+            add_code_error!(reading, argument, "an argument of a closure is no keyword")
+        elseif is_repeated_part(reading.names, typed.children[1].name)
+            add_code_error!(reading, argument, "a function without a name and a function in a function have no argument with `...` yet; write a function of its own")
+        elseif has_default_value(typed)
+            check_default_value!(reader, arguments, index, inner)
         end
         if typed.name != 0
             check_variable_name!(reading, typed.name, typed.line)
@@ -1691,6 +1831,49 @@ function check_closure!(reader::PathReader, node::Node, assigned::Vector{Bool})
     reader.catches = outer.catches
     reader.finally_loops = outer.finally_loops
     remove_path_variables!(reader, outer_count)
+end
+
+# Check the default value of an argument of a closure, which sees the arguments before it. The name of another argument is a variable around the closure in Julia, and the
+# code of the closure has no place for this variable beside its argument.
+function check_default_value!(reader::PathReader, arguments::Vector{Node}, index::Int, assigned::Vector{Bool})
+    reading = reader.reading
+    value = arguments[index].children[2]
+    if has_closure(value)
+        add_code_error!(reading, value, "a closure in the default value of an argument of a closure is not in the language yet")
+        return
+    end
+    check_expression!(reader, value, assigned)
+    hidden = Int[]
+    for place in 1:length(arguments)
+        if place >= index
+            push!(hidden, get_argument(arguments[place]).name)
+        end
+        if has_part_names(arguments[place])
+            for part in arguments[place].children[3].children
+                push!(hidden, part.name)
+            end
+        end
+    end
+    name = find_listed_name(value, hidden)
+    if name != 0
+        text = get_text(reading.names, name)
+        add_code_error!(reading, value, combine_texts(["the default value of the argument ", get_text(reading.names, arguments[index].name), " names ", text,
+            ", which is no argument before it; Julia takes the variable around the closure here, so give the argument ", text, " another name"]))
+    end
+end
+
+# The first name of a list that a node uses as a variable, or 0.
+function find_listed_name(node::Node, listed::Vector{Int})::Int
+    if node.kind == NODE_NAME && has_number(listed, node.name)
+        return node.name
+    end
+    for child in node.children
+        name = find_listed_name(child, listed)
+        if name != 0
+            return name
+        end
+    end
+    return 0
 end
 
 # The place of a name in `variables`, or 0. The innermost variable with the name counts.
@@ -1752,7 +1935,7 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         check_name!(reader.reading, node.name, node.line)
     elseif node.kind == NODE_FIELD_NAME
         check_name!(reader.reading, node.name, node.line)
-    elseif node.kind == NODE_NAMED_TUPLE
+    elseif node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE
         read_part_names!(reader.reading, node)
         for part in node.children
             check_expression!(reader, part.children[1], assigned)
@@ -1772,6 +1955,8 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         end
     elseif node.kind == NODE_VALUE_CALL
         check_value_call!(reader, node, assigned)
+    elseif node.kind == NODE_LIST_CALL
+        check_list_call!(reader, node, assigned)
     elseif node.kind == NODE_CLOSURE && node.name != 0
         add_code_error!(reader.reading, node, "a function with a name is a statement; write it in lines of its own, or write it without its name")
     elseif node.kind == NODE_CLOSURE
@@ -1816,18 +2001,25 @@ end
 # come after the other values, and only a method of the program, a `schedule` and a `notify` take them.
 function read_call_keywords!(reading::Reading, node::Node)
     has_keyword = false
+    has_list = false
+    error_count = length(reading.error_lines)
+    node.children = open_keywords(node.children)
     for index in 1:length(node.children)
         child = node.children[index]
         if child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_NAME && child.children[1].name != NAME_CONDITION
             child = Node(NODE_KEYWORD, child.children[1].name, [child.children[2]], child.first, child.last, child.line, 0, 0, 0)
+        elseif is_list_of_names(child)
+            has_list = true
         elseif child.kind == NODE_KEYWORD && child.name != 0 && length(child.children) == 0
             child.children = [Node(NODE_NAME, child.name, Node[], child.first, child.last, child.line, 0, 0, 0)]
         end
         node.children[index] = child
         if child.kind == NODE_KEYWORD
-            if child.name == 0 || is_method_operator(child.name)
+            if child.name == 0 && !is_list_of_names(child) || is_method_operator(child.name)
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
-            elseif is_language_name(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && (!takes_methods(node.name) || node.name >= FIRST_SIGN || is_shown_name(node.name) || is_property_name(node.name) || lists_properties(node.name)) || is_name_of_new(reading.names, node.name)
+            elseif is_list_of_names(child) && is_language_name(node.name)
+                add_code_error!(reading, child, combine_texts(["the call of `", get_text(reading.names, node.name), "` with keywords from a value is not in the language yet; write each keyword"]))
+            elseif is_language_name(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && node.name != NAME_STRING_CALL && (!takes_methods(node.name) || node.name >= FIRST_SIGN || is_shown_name(node.name) || is_property_name(node.name) || lists_properties(node.name)) || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
             for other in 1:(index - 1)
@@ -1840,6 +2032,32 @@ function read_call_keywords!(reading::Reading, node::Node)
             add_code_error!(reading, child, "write the keywords of a call after its other values")
         end
     end
+    if has_list && length(reading.error_lines) == error_count
+        join_keywords!(node)
+    end
+end
+
+# Whether a keyword is a list with names, as `options...` in `draw(text; options...)`.
+function is_list_of_names(node::Node)
+    return node.kind == NODE_KEYWORD && node.name == 0 && node.children[1].kind == NODE_SPLAT
+end
+
+# Put the keywords of a call into one tuple with names, `(; width = 3, options...)`, which is the value of the keyword `...`. No text can give a keyword this name.
+function join_keywords!(node::Node)
+    values = Node[]
+    keywords = Node[]
+    for child in node.children
+        if child.kind == NODE_KEYWORD
+            push!(keywords, child)
+        else
+            push!(values, child)
+        end
+    end
+    start = keywords[1]
+    last = keywords[length(keywords)].last
+    tuple = Node(NODE_SPLAT_NAMED_TUPLE, 0, keywords, start.first, last, start.line, 0, 0, 0)
+    push!(values, Node(NODE_KEYWORD, NAME_DOTS, [tuple], start.first, last, start.line, 0, 0, 0))
+    node.children = values
 end
 
 # The parser knows no variables. So a call of a variable gets its own kind of node here, with the variable as its first value.
@@ -1898,7 +2116,7 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     count = length(node.children)
     for index in 1:count
         child = node.children[index]
-        if node.name == NAME_ISA && index == 2
+        if node.name == NAME_ISA && index == 2 && !stands_for_value(reader, child)
             check_inner_type!(reader, child)
         elseif child.kind == NODE_KEYWORD
             if child.name != 0
@@ -1933,6 +2151,70 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     else
         check_called_name!(reader, node, name)
     end
+end
+
+# A call with the elements of a list. The count of its values can be known only in the run, so nothing here counts them. As in `check_call!`, the call of a variable gets the
+# variable as its first value. The values become one tuple, `(title, row...)`, which the call gives to its function.
+function check_list_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    names = reader.reading.names
+    node.children = list_given_values(node)
+    if node.name == 0 && node.children[1].kind == NODE_PARAMETERS
+        type = node.children[1]
+        check_made_type!(reader, type)
+        node.name = type.name
+        node.children = copy_nodes(node.children, 2, length(node.children))
+    elseif node.name != 0 && (find_variable(reader, node.name) != 0 || has_number(reader.reading.type_parameters, node.name))
+        last = node.first + ncodeunits(get_text(names, node.name)) - 1
+        called = Node(NODE_NAME, node.name, Node[], node.first, last, node.line, 0, 0, 0)
+        node.name = 0
+        node.children = join_nodes([called], node.children)
+    end
+    read_call_keywords!(reader.reading, node)
+    for child in node.children
+        if child.kind != NODE_KEYWORD
+            check_expression!(reader, get_argument(child), assigned)
+        elseif child.name != 0 && node.name == 0
+            add_code_error!(reader.reading, child, "a call of a value takes no keyword")
+        elseif child.name != 0
+            check_expression!(reader, child.children[1], assigned)
+        end
+    end
+    if node.name != 0
+        node.name = get_c_meaning(node.name)
+        check_used_name!(reader.reading, node.name, node.line)
+        check_condition_name!(reader.reading, node.name, node.line)
+        if is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_address_type(names, node.name) || node.name == NAME_ENUMERATE || node.name == NAME_ZIP
+            add_code_error!(reader.reading, node, combine_texts(["the call of `", get_text(names, node.name), "` with a list is not in the language yet; give it each value"]))
+        end
+    end
+    values = Node[]
+    parts = [Node(NODE_SPLAT_TUPLE, 0, values, node.first, node.last, node.line, 0, 0, 0)]
+    for child in node.children
+        if child.kind == NODE_KEYWORD
+            push!(parts, child)
+        else
+            push!(values, child)
+        end
+    end
+    node.children = parts
+end
+
+# The values and the keywords of a call with a list, also when they are in one tuple already.
+function list_given_values(node::Node)
+    if node.children[1].kind != NODE_SPLAT_TUPLE || has_list(node)
+        return node.children
+    end
+    return join_nodes(node.children[1].children, copy_nodes(node.children, 2, length(node.children)))
+end
+
+# Whether a value of a node is the elements of a list, `row...`, or a keyword is a list with names.
+function has_list(node::Node)
+    for child in node.children
+        if child.kind == NODE_SPLAT || is_list_of_names(child)
+            return true
+        end
+    end
+    return false
 end
 
 # The call of a value: a variable, a type parameter, a field, or another expression. The compiler does not know the keywords of the function. The
@@ -2139,6 +2421,9 @@ function check_question_types!(reader::PathReader, node::Node, form::String, ass
     for member in node.children[2].children
         if member.kind == NODE_CALL && member.name == NAME_TYPEOF
             check_type_of_variable!(reader, member, form, assigned)
+        elseif node.name == NAME_HASMETHOD && names_val_variable(reader, member)
+            make_val_member!(member)
+            check_expression!(reader, member.children[1], assigned)
         else
             check_inner_type!(reader, member)
         end
@@ -2152,10 +2437,19 @@ function is_operator(name::Int)
            name == NAME_QUOTIENT_SIGN || name == NAME_REST_SIGN ||
            name >= NAME_LESS && name <= NAME_NOT_IDENTICAL ||
            name == NAME_ISA || name == NAME_SUBTYPE || name == NAME_AND || name == NAME_OR || name == NAME_AMPERSAND || name == NAME_BAR ||
-           name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT || name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR
+           name >= NAME_SHIFT_LEFT && name <= NAME_SHIFT_RIGHT || name == NAME_COMPOSE || name == NAME_PIPE || name == NAME_IN || name == NAME_PAIR || name == NAME_COLON
 end
 
-const EACHINDEX_FORM = "`eachindex(items)` with one array stands only behind the `in` of a `for`, because a range is no value yet; the places of an array go from 1 to `length(items)`"
+const ENUMERATE_FORM = "`enumerate(items)` with one value stands only behind the `in` of a `for`, as in `for (index, item) in enumerate(items)`; it is no value yet"
+const ZIP_FORM = "`zip(items, others)` with two values or more stands only behind the `in` of a `for`, as in `for (item, other) in zip(items, others)`; it is no value yet"
+
+# What the language says about an `enumerate` or a `zip` at another place, or with other values.
+function get_joined_form(name::Int)
+    if name == NAME_ENUMERATE
+        return ENUMERATE_FORM
+    end
+    return ZIP_FORM
+end
 
 function check_called_name!(reader::PathReader, node::Node, name::String)
     check_used_name!(reader.reading, node.name, node.line)
@@ -2168,8 +2462,8 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     end
     if node.name == NAME_GETINDEX || node.name == NAME_SETINDEX
         add_code_error!(reader.reading, node, "write `object[index]` for `getindex`, and `object[index] = value` for `setindex!`")
-    elseif node.name == NAME_EACHINDEX
-        add_code_error!(reader.reading, node, EACHINDEX_FORM)
+    elseif node.name == NAME_ENUMERATE || node.name == NAME_ZIP
+        add_code_error!(reader.reading, node, get_joined_form(node.name))
     elseif node.name == NAME_SCOPED_VALUE
         add_code_error!(reader.reading, node, SCOPED_VALUE_FORM)
     elseif node.name == NAME_NAMED_TUPLE
@@ -2193,6 +2487,15 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     elseif node.name == NAME_PROPERTYNAMES
         if length(node.children) != 1 && length(node.children) != 2
             add_code_error!(reader.reading, node, "`propertynames` needs 1 or 2 values, as in `propertynames(value)` and `propertynames(value, true)`")
+        end
+    elseif node.name == NAME_STRING_CALL && length(node.children) > 0 && node.children[length(node.children)].kind == NODE_KEYWORD
+        is_known = node.children[1].kind != NODE_KEYWORD
+        for index in 2:length(node.children)
+            keyword = get_text(reader.reading.names, node.children[index].name)
+            is_known = is_known && node.children[index].kind == NODE_KEYWORD && (keyword == "base" || keyword == "pad")
+        end
+        if !is_known
+            add_code_error!(reader.reading, node, "`string` takes only the keywords `base` and `pad` with one value, as in `string(number; base = 16, pad = 2)`")
         end
     elseif takes_methods(node.name) && node.name != NAME_PRINT && !is_property_name(node.name) && !lists_properties(node.name)
         # A method of the program can take other values, so the checker counts them. It knows their types.
@@ -2239,7 +2542,7 @@ function get_argument_count(name::Int)
         return 1
     elseif name == NAME_SETFIELD || name == NAME_SETPROPERTY
         return 3
-    elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ROUND && name != NAME_HASH && name != NAME_ITERATE || is_parse_name(name)
+    elseif name >= FIRST_FUNCTION && name < NAME_NEW && name != NAME_ROUND && name != NAME_HASH && name != NAME_ITERATE && name != NAME_LASTINDEX || is_parse_name(name)
         return 2
     end
     return 0

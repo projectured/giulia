@@ -40,7 +40,13 @@ const PAIR_PROGRAM = """
         for (key, _) in [1 => "a", 2 => "b"]
             total = total + key
         end
+        for part in (2 => 5)
+            total = total * 3 + part
+        end
         push!(parts, string(total))
+        for part in pair
+            push!(parts, string(part))
+        end
         holder = Holder(text => Place(1, text), nothing, text => nested)
         place, holder.other = holder.pair, 4 => 5
         push!(parts, string(place.second.name, holder.other.second, holder.pair.second.x, holder.open.second.first))

@@ -359,9 +359,9 @@ make_stop_call(name, call) = """
 # The calls that stop because the language does not have what Julia does there.
 const NOT_YET_CALLS = Set([
     "add_7" => "`+` needs two numbers, it gets Vector{Int} and Int", "largest_1" => "`<` needs two numbers, it gets String and String",
-    "largest_7" => "`<` needs two numbers, it gets Vector{Int} and Vector{Int}", "length_1" => "length needs an array, value gives String",
-    "length_2" => "length needs an array, value gives Int", "length_3" => "length needs an array, value gives Float64",
-    "length_4" => "length needs an array, value gives Bool", "second_2" => "an index needs an array or a text, value gives Int",
+    "largest_7" => "`<` needs two numbers, it gets Vector{Int} and Vector{Int}",
+    "length_2" => "length needs an array or a text, value gives Int", "length_3" => "length needs an array or a text, value gives Float64",
+    "length_4" => "length needs an array or a text, value gives Bool", "second_2" => "an index needs an array or a text, value gives Int",
     "second_3" => "an index needs an array or a text, value gives Float64", "second_4" => "an index needs an array or a text, value gives Bool",
     "size_7" => "Vector{Int} has no field size", "field_default_7" => "Vector{Int} has no field size", "walk_2" => "`for` needs an array or a text, value gives Int",
     "walk_3" => "`for` needs an array or a text, value gives Float64", "walk_4" => "`for` needs an array or a text, value gives Bool"])

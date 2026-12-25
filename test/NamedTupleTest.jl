@@ -860,6 +860,7 @@ const GOOD_BODIES = [
     "value = get_open(1)\nif value isa @NamedTuple{a}\nreturn value\nend\nreturn make(x)" => "NamedTuple{:a,Tuple{Any}}",
     "return use((; width = x))" => "Int",
     "return getfield(get_size(), 1)" => "Int",
+    "return getfield(get_size(), get_open(x))" => "Int",
     "return get_size()[get_open(x)]" => "Any"]
 
 const WRONG_BODIES = [
@@ -869,7 +870,6 @@ const WRONG_BODIES = [
     "return getfield((;), Symbol(\"a\"))" => ["`NamedTuple()` has no part"],
     "return getfield(get_size(), 3)" => ["get_size() gives @NamedTuple{width::Int,height::Int}, which has no part 3"],
     "return getfield(get_size(), \"width\")" => ["the name of a field needs Symbol, the value gives String"],
-    "return getfield(get_size(), get_open(x))" => ["the name of a field needs a value of an exact type, get_open(Int) gives Any; test it with `isa` first"],
     "return getfield((1, 2), :a)" => ["`getfield` needs a value whose fields have names, the value gives Tuple{Int,Int}; write a part as `pair[1]`"],
     "options = get_options(x)\noptions.width = 3\nreturn 1" => ["the parts of a tuple can not change; make a new tuple"],
     "return get_open(x).width" => ["a value of Any can be no struct with a field width; test a tuple with names with `isa` first"],
@@ -878,7 +878,6 @@ const WRONG_BODIES = [
     "return (a = 1, b = 2)[3]" => ["the value gives @NamedTuple{a::Int,b::Int}, which has no part 3"],
     "return get_size()[UInt8(1)]" => ["the index of a tuple with names needs Int, UInt8 gives UInt8"],
     "return get_size()[1.0]" => ["the index of a tuple with names needs Int, the value gives Float64"],
-    "return get_size()[:width]" => ["write the part with a name as `size.width`, or as `getfield(size, name)` when `name` is a value"],
     "size = get_size()\nsize.width = 3\nreturn size" => ["@NamedTuple{width::Int,height::Int} is no `mutable struct`, so its fields can not change"],
     "a, b, c = get_size()\nreturn a" => ["get_size() gives @NamedTuple{width::Int,height::Int}, which has fewer than 3 parts"],
     "return Shape((note = 1, width = 2))" => ["field size needs @NamedTuple{width::Int,note}, the value gives @NamedTuple{note::Int,width::Int}"],

@@ -103,7 +103,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
 - **Closures and functions as values.** The type of a closure is `Closure {1, f(Int)}`: its number in the text of its method, and the slot of the method. The space
   before the brace says that only the compiler makes this type, so no struct of a program has the same text. An answer shows the type as `closure 1 of f(Int)`. It is a struct that can not change, whose fields are the variables that the closure uses. The code of the closure has the slot
   `Closure {1, f(Int)}(Any)`, and its first argument is the value of the closure. A call of a closure that the compiler knows calls this slot, or holds a copy of its
-  code. The type of the function `width` as a value is `Typeof {width}`, a struct without fields, and a call of such a value is a call of `width` by name.
+  code. A closure whose arguments have default values has one more slot for each shorter call, such as `Closure {1, f(Int)}()`. Its code gives each argument that the call leaves out its
+  default value, and then it has the same statements. The type of the function `width` as a value is `Typeof {width}`, a struct without fields, and a call of such a value is a call of `width` by name.
 - **A variable that a closure and its method share** lies in a box, a value of the type `Shared {Int}` with one field, `value`. The method makes the box at the
   start of the block that the variable belongs to, and each closure holds the address of the box. Each use of the variable reads or writes the box.
 - **The call of a value whose type only the run knows.** The code reads the number of the type of the value, and its description. The description has a list of
@@ -112,7 +113,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   the result type `Any` gives the address 0 too, when it passes on such a call in a `return`. So the code compares the address with 0 at each use of the value of a call with this result type, and stops the run there.
   The entry of a closure is `called Closure {1, f(Int)}(Any)`, which tests the types that the closure writes, and calls its code. The entry of a function is
   `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. The entry
-  `called length(Any)` of a function of the language calls `select length(Any)`. A new
+  `called length(Any)` of a function of the language calls `select length(Any)`. A function with `...` has the entry `called f(Vararg{Any})` for each other number of arguments. It gets the address of the values and
+  their count, makes a tuple of them and calls `spread f(Tuple)` ([decision 233](../../design/architecture-decisions.md#233-a-call-with-a-list-is-the-call-with-its-values)). A new
   closure adds a description, and no list of all closures changes. A struct with a method of its call has such a list too, and its entry is `called ::(AtLeast, Any)` ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
 - **A struct that is a function.** `function (limit::AtLeast)(value::Int)` is a method of the function `::` of the language, in the slot `::(AtLeast, Int)`, and the struct is its first argument. An answer shows the slot
   as `(::AtLeast)(Int)`. The call `limit(5)` calls this slot, or holds a copy of its code, and the call of a `shape::Shape` calls `select ::(Shape, Int)`
@@ -249,7 +251,8 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `compute_open_hash` | for `hash` of a value of an open type that is no array and no tuple. For these two it gives the seed with the count and the names, and the tree `language hash(Any, UInt64)` adds the elements |
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 | `make_tuple`, `find_part`, `take_part` | make an open tuple from values of open types; give the place of a part in it; give a part as a value of an open type |
-| `collect_tuple` | makes an open tuple from values and from the elements of lists, as in `(steps..., step)`. A list is a tuple, an array, a text, a character or a number |
+| `collect_names` | makes a tuple with names from values with a symbol for each one and from the parts of other tuples with names, as in `(; width = 3, options...)`. A name keeps its first place, and the last value with it wins |
+| `collect_tuple`, `collect_list` | make an open tuple and an array from values and from the elements of lists, as in `(steps..., step)` and `Cell[cell, row...]`. A list is a tuple, an array, a text, a character or a number, and a tuple can leave out its first parts. `collect_list` changes each element into the type of the array, or finds this type from the elements |
 | `holds_value` | says whether a value of an open type is one of a type such as `Tuple{Int,Vararg{String}}` |
 | `count_memory` | gives the bytes that the run took for its values until now, for a method that declares `makes_nothing` or `makes` ([The memory that a method takes](#the-memory-that-a-method-takes)) |
 | `touch_value` | puts a value into the list of the values whose conditions wait for a check, and gives the number of its entry ([The condition of a struct](#the-condition-of-a-struct)) |

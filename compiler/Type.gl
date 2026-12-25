@@ -74,6 +74,11 @@ function has_type_of_types(types::Vector{Int})
     return false
 end
 
+# Whether one of some types has values that can select a method by more than their own type: a type as a value, and a `Val`.
+function has_selecting_value(types::Vector{Int})
+    return has_type_of_types(types) || has_number(types, NAME_VAL)
+end
+
 # Whether a type is one of the abstract types above the types of the language, such as `Integer`, and `Type` above `DataType`, `UnionAll` and `Union`.
 function is_language_supertype(type::Int)
     return type >= NAME_NUMBER && type <= NAME_ABSTRACT_CHAR || type == NAME_TYPE_TYPE
@@ -301,6 +306,8 @@ end
 # `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
 # `ConditionError`: `kind` is `:requires` when the caller is wrong, `:provides` when the method is wrong and `:maintains` when a method leaves a value that breaks the condition of
 # its struct. `value` is this value, or what the method gave, or `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
+# `struct Val key::Symbol end` is the type of each `Val{:dark}` as a value. Its 8 bytes are the key of `make_val_key` in `runtime/Machine.c`, which says what stands in the braces. They are 0
+# only in a place without a value, as for a `Symbol`.
 # `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
 # A `Task` and a `Base.Condition` are no exceptions. `runtime/Task.c` makes them, and the fields of a `Task` are those of the struct `Task` of
@@ -313,6 +320,10 @@ function make_defined_type_tree(names::TextTable, name::Int)
         fields = Node[]
         add_field!(fields, names, "value", NAME_ANY)
         return make_node(NODE_MUTABLE_STRUCT, name, fields)
+    elseif name == NAME_VAL
+        fields = Node[]
+        add_field!(fields, names, "key", NAME_SYMBOL)
+        return make_node(NODE_STRUCT, name, fields)
     elseif name == NAME_BACKTRACE
         fields = Node[]
         add_field!(fields, names, "calls", get_vector_type(names, NAME_INT))
@@ -347,8 +358,10 @@ function make_defined_type_tree(names::TextTable, name::Int)
         return make_node(NODE_MUTABLE_STRUCT, name, fields)
     end
     children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
-    if name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE || name == NAME_NAMED_TUPLE || name == NAME_IO
+    if name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE || name == NAME_NAMED_TUPLE || name == NAME_IO || name == NAME_ABSTRACT_VECTOR || name == NAME_ABSTRACT_MATRIX
         return make_node(NODE_ABSTRACT_TYPE, name, Node[])
+    elseif name == NAME_ABSTRACT_ARRAY
+        return make_node(NODE_ABSTRACT_TYPE, name, [make_node(NODE_TYPE_PARAMETERS, 0, make_family_parameters(names, name))])
     elseif is_language_supertype(name)
         supertype = get_language_supertype(name)
         if supertype == NAME_ANY
@@ -419,7 +432,7 @@ function count_shown_fields(type::Int, count::Int)
         return count - 1
     elseif type == NAME_METHOD_ERROR || type == NAME_TASK
         return 1
-    elseif type == NAME_CONDITION
+    elseif type == NAME_CONDITION || type == NAME_VAL
         return 0
     end
     return count
@@ -446,13 +459,15 @@ function describe_missing_field(type::Int, field::String)
         return "is not for a program: `Base.take!(io)` gives the bytes"
     elseif type == NAME_IO_CONTEXT
         return "is not for a program: it holds what a print knows about the place of its value"
+    elseif type == NAME_VAL
+        return "is not for a program: a method with `::Val{K}` gets the value as `K`"
     end
     return ""
 end
 
 # Whether a field of a type of the language has no field of Julia with its name: the text that `showerror` writes for two exceptions.
 function is_hidden_field(type::Int, field::String)
-    return (type == NAME_INEXACT_ERROR || type == NAME_METHOD_ERROR) && field == "text"
+    return (type == NAME_INEXACT_ERROR || type == NAME_METHOD_ERROR) && field == "text" || type == NAME_VAL
 end
 
 # Why a program can not call an exception type as a constructor, or "".
@@ -586,6 +601,28 @@ function is_array_type(names::TextTable, type::Int)
     return type == NAME_VECTOR || starts_with(get_text(names, type), "Vector{")
 end
 
+# The type of the arrays of the language below a type, or 0: `Vector{Int}` for itself and for `AbstractVector{Int}`, `Vector` for `AbstractArray`, and none for `AbstractMatrix`.
+function find_array_type(names::TextTable, type::Int)
+    if is_array_type(names, type)
+        return type
+    elseif !is_abstract_array_type(names, type)
+        return 0
+    end
+    parts = [make_limit(names, NAME_ANY)]
+    if type != NAME_ABSTRACT_ARRAY
+        parts = get_type_arguments(names, type)
+    end
+    if length(parts) == 2 && !is_limit(names, parts[2]) && get_text(names, parts[2]) != "1"
+        return 0
+    end
+    return make_braces_type(names, NAME_VECTOR, [parts[1]])
+end
+
+# Whether a type is an abstract type of the arrays: `AbstractArray`, `AbstractVector{Int}` or `AbstractMatrix`.
+function is_abstract_array_type(names::TextTable, type::Int)
+    return type == NAME_ABSTRACT_ARRAY || has_braces(names, type) && get_type_family(names, type) == NAME_ABSTRACT_ARRAY
+end
+
 # The type that each element of an array has: `Int` for `Vector{Int}`, `Item` for `Vector{<:Item}`, and `Any` for `Vector`.
 function find_item_type(names::TextTable, type::Int)
     requires(is_array_type(names, type))
@@ -644,15 +681,32 @@ end
 
 # Whether a type has something in braces, such as `Vector{Int}`, `Union{A,B}` or `Box{T}`. A type of the language with a fixed name, such as
 # `Ptr{UInt8}`, is one name, and so is a type that only the compiler makes, such as `Shared {Int}`. Its text has a space before the brace, so no type of
-# a program has the same text.
+# a program has the same text. `AbstractVector` has the braces of `AbstractArray{<:Any,1}`.
 function has_braces(names::TextTable, type::Int)
+    if type == NAME_ABSTRACT_VECTOR || type == NAME_ABSTRACT_MATRIX
+        return true
+    end
     text = get_text(names, type)
     return ncodeunits(text) > 2 && get_byte(text, ncodeunits(text)) == 125 && (type < FIRST_TYPE || type > LAST_SIGN) && get_byte(text, find_byte(text, 123) - 1) != 32
 end
 
-# Whether a name of the language takes one type or value in braces, and stands without braces for each type with this name, such as each `Vector{T}`.
+# Whether a name of the language takes types or values in braces, and stands without braces for each type with this name, such as each `Vector{T}`.
 function is_family_name(name::Int)
-    return name == NAME_VECTOR || name == NAME_TYPE_TYPE || name == NAME_VAL
+    return name == NAME_VECTOR || name == NAME_TYPE_TYPE || name == NAME_VAL || is_abstract_array_name(name)
+end
+
+# Whether a name is `AbstractArray`, `AbstractVector` or `AbstractMatrix`.
+function is_abstract_array_name(name::Int)
+    return name >= NAME_ABSTRACT_ARRAY && name <= NAME_ABSTRACT_MATRIX
+end
+
+# The type parameters of such a name: `T` and `N` of `AbstractArray`, and one for each other name. The limit of each one is `Any`.
+function make_family_parameters(names::TextTable, name::Int)
+    parameters = [make_node(NODE_TYPED_NAME, get_number!(names, "T"), [make_node(NODE_NAME, NAME_ANY, Node[])])]
+    if name == NAME_ABSTRACT_ARRAY
+        push!(parameters, make_node(NODE_TYPED_NAME, get_number!(names, "N"), [make_node(NODE_NAME, NAME_ANY, Node[])]))
+    end
+    return parameters
 end
 
 # Whether a type is that of types as values, with something in its braces: `Type{Label}` for the type `Label` alone, and `Type{<:Item}` for each type below `Item`. Only an
@@ -666,43 +720,86 @@ function get_type_of_value(names::TextTable, type::Int)
     return get_type_arguments(names, type)[1]
 end
 
-# Whether a list has a type such as `Type{Label}`, also as a member of a union.
-function has_type_of_type(names::TextTable, types::Vector{Int})
+# Whether a type is `Val` with something in its braces: `Val{:dark}`, or `Val{K}` with a type parameter. It stands at the same places as `Type{Label}`.
+function is_val_in_braces(names::TextTable, type::Int)
+    return type > LAST_SIGN && has_text_at(get_text(names, type), 1, "Val{")
+end
+
+# Whether a type stands only at an argument and in the slot of a call, where it selects a method: `Type{Label}` and `Val{:dark}`.
+function is_selecting_type(names::TextTable, type::Int)
+    return is_type_of_type(names, type) || is_val_in_braces(names, type)
+end
+
+# Whether a list has a type such as `Type{Label}` or `Val{:dark}`, also as a member of a union.
+function has_selecting_type(names::TextTable, types::Vector{Int})
     for type in types
-        if has_type_of_type_member(names, type)
+        if has_selecting_member(names, type)
             return true
         end
     end
     return false
 end
 
-# Whether a type is one such as `Type{Label}`, or a union with such a member. The compiler asks this for each type of each call, so the text of the type answers it for almost all.
-function has_type_of_type_member(names::TextTable, type::Int)
+# Whether a type is one such as `Type{Label}` or `Val{:dark}`, or a union with such a member. The compiler asks this for each type of each call, so the text of the type answers it for almost all.
+function has_selecting_member(names::TextTable, type::Int)
     if type <= LAST_SIGN
         return false
     end
     text = get_text(names, type)
-    if starts_with(text, "Type{")
+    if starts_with(text, "Type{") || starts_with(text, "Val{")
         return true
-    elseif !starts_with(text, "Union{") || find_part(text, "Type{", 7) == 0
+    elseif !starts_with(text, "Union{") || find_part(text, "Type{", 7) == 0 && find_part(text, "Val{", 7) == 0
         return false
     end
     for member in get_member_types(names, type)
-        if is_type_of_type(names, member)
+        if is_selecting_type(names, member)
             return true
         end
     end
     return false
 end
 
-# The name before the braces of a type: `Box` of `Box{Int}`.
+# The type `AbstractVector{Int}` for the type `Int`.
+function make_abstract_vector_type(names::TextTable, element_type::Int)
+    return make_braces_type(names, NAME_ABSTRACT_VECTOR, [element_type])
+end
+
+# The name before the braces of a type: `Box` of `Box{Int}`, and `AbstractArray` of `AbstractVector{Int}`.
 function get_type_family(names::TextTable, type::Int)
+    family = get_written_family(names, type)
+    if family == NAME_ABSTRACT_VECTOR || family == NAME_ABSTRACT_MATRIX
+        return NAME_ABSTRACT_ARRAY
+    end
+    return family
+end
+
+# What stands in the braces of a type: types, limits such as `<:Item`, and values, such as the `:dark` of a `Val` and the number of the dimensions of an `AbstractArray`.
+function get_type_arguments(names::TextTable, type::Int)
+    parts = get_written_arguments(names, type)
+    family = get_written_family(names, type)
+    if family == NAME_ABSTRACT_VECTOR || family == NAME_ABSTRACT_MATRIX
+        if length(parts) == 0
+            push!(parts, make_limit(names, NAME_ANY))
+        end
+        push!(parts, get_number!(names, make_number_text(family - NAME_ABSTRACT_ARRAY)))
+    end
+    return parts
+end
+
+# The name and the parts of a type as its text has them. `AbstractVector{Int}` is the text of `AbstractArray{Int,1}`, and `AbstractMatrix{Int}` that of `AbstractArray{Int,2}`, as
+# Julia prints them. Only the print of a type reads the text. Each other function takes these types by `get_type_family` and `get_type_arguments`.
+function get_written_family(names::TextTable, type::Int)
+    if type == NAME_ABSTRACT_VECTOR || type == NAME_ABSTRACT_MATRIX
+        return type
+    end
     text = get_text(names, type)
     return get_number!(names, get_text_part(text, 1, find_byte(text, 123) - 1))
 end
 
-# What stands in the braces of a type: types, limits such as `<:Item`, and the values of a `Val`, such as `:dark`.
-function get_type_arguments(names::TextTable, type::Int)
+function get_written_arguments(names::TextTable, type::Int)
+    if type == NAME_ABSTRACT_VECTOR || type == NAME_ABSTRACT_MATRIX
+        return Int[]
+    end
     text = get_text(names, type)
     return split_type_list(names, text, find_byte(text, 123) + 1)
 end
@@ -731,12 +828,15 @@ function split_type_list(names::TextTable, text::String, first::Int)
     return parts
 end
 
-# The type with a family and with what stands in its braces. `Pair{Int,<:Any}` accepts the same values as `Pair{Int}`, so it is this type.
-function make_braces_type(names::TextTable, family::Int, arguments::Vector{Int})
+# The type with a family and with what stands in its braces. `Pair{Int,<:Any}` accepts the same values as `Pair{Int}`, so it is this type. `AbstractArray{Int,1}` has the text
+# `AbstractVector{Int}`.
+function make_braces_type(names::TextTable, family::Int, arguments::Vector{Int})::Int
     if family == NAME_UNION
         return make_union_type(names, arguments)
     elseif family == NAME_TUPLE
         return make_tuple_type(names, arguments)
+    elseif family == NAME_ABSTRACT_ARRAY && length(arguments) == 2 && (get_text(names, arguments[2]) == "1" || get_text(names, arguments[2]) == "2")
+        return make_braces_type(names, NAME_ABSTRACT_ARRAY + get_byte(get_text(names, arguments[2]), 1) - 48, [arguments[1]])
     end
     count = length(arguments)
     while count > 0 && get_text(names, arguments[count]) == "<:Any"
@@ -773,6 +873,13 @@ function is_type_value(names::TextTable, part::Int)
     byte = get_byte(get_text(names, part), 1)
     return byte == 58 || byte == 45 || is_digit(byte) || part == NAME_TRUE || part == NAME_FALSE
 end
+
+# The words that stand for a value in the place of a type number, in the list of the types in braces of a description: the kind of the value, which is larger than each type
+# number, and the value. `runtime/Runtime.h` has the same numbers. `AbstractArray` takes only whole numbers from 0 on.
+const PART_VALUE_SYMBOL_START = 5764607523034234880     # 5 << 60
+const PART_VALUE_NUMBER_START = 6917529027641081856     # 6 << 60
+const PART_VALUE_BOOL_START = 8070450532247928832       # 7 << 60
+const PART_VALUE_NUMBER_LIMIT = 288230376151711744      # 1 << 58, the first whole number that is too large for the 59 bits of a number with its sign
 
 # Add the types of a program that a type names, each one time. No text names the type of a closure or of a function.
 function collect_named_types!(found::Vector{Int}, names::TextTable, type::Int)

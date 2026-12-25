@@ -270,7 +270,7 @@ function list_value_slots!(selected::SelectedSlots, program::Program, slot::Int)
     names = program.names
     called_slot = slot
     is_language = has_slot_start(names, slot, LANGUAGE_SLOT_START)
-    if is_language || has_slot_start(names, slot, DEFAULT_SLOT_START)
+    if is_language || is_counted_method(names, slot)
         called_slot = get_inner_slot(names, slot)
     end
     name = find_function_name(program, called_slot)
@@ -295,19 +295,15 @@ end
 # Whether the compiler makes the code of a slot from a method: for default values, for keywords or for type parameters. After an edit of the method, the store also has older slots of
 # it, which no call reaches. So such a slot is behind a selection only when the selection can call its code.
 function is_method_code(names::TextTable, slot::Int)
-    return !is_closure_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) &&
-           (has_slot_start(names, slot, DEFAULT_SLOT_START) || has_keyword_part(names, slot) || is_exact_slot(names, slot))
+    return !is_closure_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !has_slot_start(names, slot, SPREAD_SLOT_START) &&
+           (is_counted_method(names, slot) || has_keyword_part(names, slot) || is_exact_slot(names, slot))
 end
 
 # Whether a function calls `select f(T)` for a call that can call the method in a slot, or has a function as a value that reaches the method. `value_slots` has the slots of
 # these values.
 function is_selecting!(selected::SelectedSlots, program::Program, answer::Int, slot::Int, value_slots::Vector{Int})
-    text = get_answer_text!(program, answer)
-    if text == ""
-        return false
-    end
     names = program.names
-    for called in read_reached_slots(program, text)
+    for called in read_reached_slots(program, get_answer_text!(program, answer))
         if has_number(value_slots, called) || has_slot_start(names, called, SELECT_SLOT_START) && can_select!(selected, program, get_inner_slot(names, called), slot)
             return true
         end

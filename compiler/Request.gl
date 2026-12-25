@@ -221,7 +221,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------- the reader
 
 function read_request(code::String, names::TextTable, variables::Vector{Int}, types::Vector{Int})
-    reading = Reading(code, names, "", Definition[], Int[], String[], Int[], Int[])
+    reading = Reading(code, names, "", Definition[], Int[], String[], Int[], Int[], Int[])
     request = RequestReading(reading, make_node(NODE_NONE, 0, Node[]), Int[])
     lexer = read_tokens(code, names)
     parser = make_parser(code, names, lexer.tokens)
@@ -307,6 +307,11 @@ end
 function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector{Int})
     if node.kind == NODE_CLOSURE
         before = copy(states)
+        for argument in node.children[1].children
+            if has_default_value(argument)
+                mark_used_variables!(states, argument.children[2], variables)
+            end
+        end
         mark_used_variables!(states, node.children[3], variables)
         for argument in node.children[1].children
             place = find_number_place(variables, argument.name)
@@ -374,7 +379,7 @@ function is_request_value(node::Node)
     return node.kind == NODE_NAME || node.kind == NODE_INTEGER || node.kind == NODE_FLOAT || node.kind == NODE_CHARACTER || node.kind == NODE_SYMBOL ||
            node.kind == NODE_BOOL || node.kind == NODE_TEXT || node.kind == NODE_JOINED_TEXT || node.kind == NODE_FIELD ||
            node.kind == NODE_INDEX || node.kind == NODE_TUPLE || node.kind == NODE_NAMED_TUPLE || node.kind == NODE_ARRAY || node.kind == NODE_TYPED_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TYPED_VALUE ||
-           node.kind == NODE_INVOKE || node.kind == NODE_SPLAT_TUPLE ||
+           node.kind == NODE_INVOKE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE || node.kind == NODE_LIST_CALL || node.kind == NODE_LIST_ARRAY ||
            (node.kind == NODE_TYPED_NAME && node.name != 0) || node.kind == NODE_CLOSURE && node.name == 0 ||
            node.kind == NODE_CALL && is_value_operator(node.name)
 end

@@ -660,6 +660,10 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
             answer = ask("merge", "alice", "carol", "--only", "total", "--with-used")
             @test is_good(answer) && read_report(answer) == make_report(; only = ["total(Int)" => "carol has a newer version"], still_open = 0)
             @test contains(show("carol"), "function high(") && !contains(show("carol"), "function low(")
+            # A call with a list uses only the methods that it can select, as a call with values.
+            ask("set", "alice"; input = "function pair(x::Int)\n    return 1\nend\nfunction pair(x::Int, y::Int)\n    return 2\nend\nfunction use_list(x::Int)\n    return pair((x, 1)...)\nend")
+            answer = ask("merge", "alice", "carol", "--only", "use_list", "--with-used")
+            @test is_good(answer) && contains(show("carol"), "function pair(x::Int, y::Int)") && !contains(show("carol"), "function pair(x::Int)")
             # A method that comes over a deletion brings its struct with the fields.
             ask("set", "alice"; input = "struct Row\n    width::Int\nend\nfunction Row(x::Bool)\n    return Row(1)\nend"), ask("branch", "dan", "alice"), ask("delete", "dan", "Row")
             @test !contains(show("dan"), "Row") && is_good(ask("merge", "alice", "dan", "--only", "Row(Bool)", "--replace")) && show("dan") == show("alice")

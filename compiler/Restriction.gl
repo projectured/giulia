@@ -285,7 +285,7 @@ function list_default_codes(program::Program, slot::Int, tree::Node)
         if length(given[last].children) == 2
             others = Node[]
             for index in 1:length(given)
-                if index < last || length(given[index].children) == 1
+                if index < last || length(given[index].children) == 1 && given[index].name != NAME_DOTS
                     push!(others, given[index])
                 end
             end
@@ -294,7 +294,7 @@ function list_default_codes(program::Program, slot::Int, tree::Node)
     end
     types = get_slot_types(names, method)
     exact_types = get_method_types(program, method)
-    count = length(types)
+    count = count_fixed_arguments(names, types)
     while count > 0
         argument = tree.children[1].children[count]
         if length(argument.children) != 2

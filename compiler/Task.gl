@@ -110,13 +110,10 @@ function check_task_function!(checker::FunctionChecker, node::Node, type::Int)
     end
     is_good = can_be_function(names, type) || can_call_struct(program, type)
     if is_closure_type(names, type)
-        closure = find_checked_closure(checker, type)
-        slot = closure.slot
-        if closure.type == 0
-            slot = ask_closure_slot(program, type)
-        end
-        is_good = slot == 0 || length(get_slot_types(names, slot)) == 0
-        if slot != 0 && is_good
+        slots = list_called_closure_slots(checker, type)
+        slot = find_slot_of_count(names, slots, 0)
+        is_good = length(slots) == 0 || slot != 0
+        if slot != 0
             # The method then counts as a caller of the closure, because its facts read those of the closure.
             add_slot!(checker, slot)
         end
@@ -131,7 +128,7 @@ end
 # Whether a value of a type can be a struct with a method of its call that needs no other value, such as `(limit::AtLeast)()`.
 function can_call_struct(program::Program, type::Int)
     for method in list_methods(program, NAME_DECLARE)
-        if count_required_arguments(ask_tree(program, method)) == 1 && can_meet(program, type, find_widest_types(program, method)[1])
+        if count_required_arguments(program.names, ask_tree(program, method)) == 1 && can_meet(program, type, find_widest_types(program, method)[1])
             return true
         end
     end
@@ -215,10 +212,7 @@ function find_started_slot(checker::FunctionChecker, type::Int)
     names = checker.program.names
     slot = 0
     if type != 0 && is_closure_type(names, type)
-        slot = find_checked_closure(checker, type).slot
-        if slot == 0
-            slot = ask_closure_slot(checker.program, type)
-        end
+        slot = find_slot_of_count(names, list_called_closure_slots(checker, type), 0)
     end
     if slot == 0
         return get_number!(names, OPEN_CALL_SLOT)

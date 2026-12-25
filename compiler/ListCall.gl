@@ -1,0 +1,626 @@
+# A call with the elements of a list, such as `count_cells(title, row...)`.
+#
+# The reader makes one tuple of the values, `(title, row...)`. When the compiler knows the count of its parts, the call goes to a made slot such as
+# `spread count_cells(Tuple{String,Cell,Cell}; width::Int)`. Its tree gets the tuple and the keywords, and has the call with each part: `count_cells(t[1], t[2], t[3]; width = width)`.
+# So a call with a list follows each rule of the call with the values: the choice of the method, the default values, the changes of numbers and the errors. The slot
+# `spread ::(Tuple{Adder,Int})` calls the first part.
+#
+# When only the run knows the count, the slot is `spread count_cells(Tuple{String,Vararg{Cell}})`, and its tree tests the count:
+#
+#     if length(t) == 2
+#         return count_cells(t[1], t[2])
+#     end
+#     if t isa Tuple{String,Vararg{Cell}}
+#         return count_cells(t[1], (t[2:end]...,))
+#     end
+#     throw(MethodError(count_cells, t))
+#
+# There is such a part for each count up to the largest number of arguments that stand before a part that repeats, or that a method without one has. Above it, only a method
+# with a part that repeats can fit. The tests of these methods stand in their order, so the first one that fits wins, and it calls the body of the method. The run keeps nothing
+# about the types of a longer list, so lists of many types leave no memory.
+#
+# The keywords of a call such as `draw(text; size = 3, options...)` are one tuple with names, in the keyword `...` of the slot. When the compiler knows the names, as in
+# `spread draw(Tuple{String}; ...::@NamedTuple{size::Int})`, the tree has the call with each keyword, `draw(t[1]; size = k.size)`. In `spread draw(Tuple{String}; ...::NamedTuple)`, the tree is
+#
+#     if length(k) == 0
+#         return draw(t[1])
+#     end
+#     return draw(t[1]; ... = k)
+#
+# because Julia calls a method without keywords only when the list is empty. The test is there only when the call without keywords can select such a method.
+
+const SPREAD_SLOT_START = "spread "
+
+# The name of the function in a made tree. No text can have it, and no slot starts with it.
+const SPREAD_NAME = "list call"
+
+function find_list_call_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    node.target = 0
+    values = node.children[1]
+    if node.name == 0 && is_named_type(values.children[1]) && !names_unknown_type(names, values.children[1].name)
+        # An exact code has the type in the place of the type parameter, so `T(parts...)` is the call of a type with a name.
+        node.name = values.children[1].name
+        values.children = copy_nodes(values.children, 2, length(values.children))
+    end
+    types = find_argument_types!(checker, node)
+    if has_number(types, 0) && !checker.has_unknown_types || !check_listed_name!(checker, node) || has_number(types, 0)
+        return 0
+    end
+    parts = read_tuple_parts(names, types[1])
+    if parts.repeated != 0 && node.name == 0 && can_be_function(names, parts.types[1])
+        add_check_error!(checker, node, "the call of a value with a list whose count only the run knows is not in the language yet")
+        return 0
+    elseif parts.repeated != 0 && is_language_name(node.name) && node.name != NAME_ITERATE
+        add_check_error!(checker, node, combine_texts(["the call of `", get_text(names, node.name), "` with a list whose count only the run knows is not in the language yet"]))
+        return 0
+    end
+    # The layout of a closure is a part of the check of its method, which waits for the result type of this call.
+    for index in 1:length(parts.types)
+        parts.types[index] = hide_closure_type(names, parts.types[index])
+    end
+    for index in 2:length(types)
+        if node.children[index].name == NAME_DOTS && is_named_tuple_type(names, types[index])
+            types[index] = hide_part_closures(names, types[index])
+        else
+            types[index] = hide_closure_type(names, types[index])
+        end
+    end
+    name = node.name
+    if name == 0
+        name = NAME_DECLARE
+    end
+    if parts.repeated != 0
+        push!(parts.types, make_repeated_part(names, hide_closure_type(names, parts.repeated)))
+    end
+    slot = add_call_keywords(program, node, get_slot!(names, name, [make_tuple_type(names, parts.types)]), types)
+    return find_method_result_type!(checker, node, make_selection_slot(names, SPREAD_SLOT_START, slot))
+end
+
+# Whether a call with a list calls a value, a function of the language or a function with a method. When the program has no function with the name, no count of the list makes the call right, so
+# the call is an error, also when only the run knows the count.
+function check_listed_name!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    if node.name == 0 || is_language_name(node.name) || names_unknown_type(names, node.name) || length(list_methods(program, node.name)) > 0
+        return true
+    elseif stands_for_type(program, node.name) && is_wrong_type(program, node.name)
+        set_obstacle!(checker, node.name, node)
+    else
+        add_missing_function!(checker, node, get_slot!(names, node.name, [make_repeated_part(names, NAME_ANY)]))
+    end
+    return false
+end
+
+# The type of a tuple with names without the closures of its parts.
+function hide_part_closures(names::TextTable, type::Int)
+    types = Int[]
+    for part in get_part_types(names, type)
+        push!(types, hide_closure_type(names, part))
+    end
+    return make_named_tuple_type(names, get_part_names(names, type), make_tuple_type(names, types))
+end
+
+# The call that a slot stands for: `count_cells(String, Cell; width::Int)` for `spread count_cells(Tuple{String,Cell}; width::Int)`.
+function get_spread_call(names::TextTable, slot::Int)
+    call = get_inner_slot(names, slot)
+    name = get_number!(names, get_text_part(get_text(names, call), 1, find_slot_byte(get_text(names, call), 40) - 1))
+    type = get_selecting_types(names, call)[1]
+    types = [make_repeated_part(names, NAME_ANY)]
+    if type != NAME_TUPLE
+        types = get_type_arguments(names, type)
+    end
+    return copy_keywords(names, call, get_slot!(names, name, types))
+end
+
+# The tree in a slot `spread f(Tuple{A,B}; width::Int)`, or a `NODE_OTHER` with the reason why the language has no such call.
+function make_spread_tree(program::Program, slot::Int)
+    names = program.names
+    call = get_spread_call(names, slot)
+    name = find_function_name(program, call)
+    count = length(get_selecting_types(names, call))
+    given = list_keyword_names(names, call)
+    given_types = list_keyword_types(names, call)
+    tuple_type = get_selecting_types(names, get_inner_slot(names, slot))[1]
+    if is_open_tuple_type(names, tuple_type)
+        return make_open_spread_tree(program, call, tuple_type)
+    elseif is_language_name(name) && name != NAME_DECLARE
+        reading = read_spread_call(program, name, count, given)
+        if length(reading.error_lines) > 0
+            return make_node(NODE_OTHER, get_number!(names, describe_spread_error(program, call)), Node[])
+        end
+        tree = reading.definitions[1].tree
+        arguments = tree.children[1].children
+        arguments[1].children[1].name = tuple_type
+        for index in 1:length(given)
+            arguments[index + 1].children[1].name = given_types[index]
+        end
+        statements = tree.children[3].children
+        if statements[1].kind != NODE_RETURN && !is_throw(statements[1])
+            statements[1] = make_node(NODE_RETURN, NAME_NOTHING, [statements[1]])
+        end
+        tree.name = get_number!(names, SPREAD_NAME)
+        return tree
+    end
+    arguments = make_spread_arguments(names, call, tuple_type)
+    if takes_open_names(names, call) && can_select_plain_method(program, call)
+        gives_value = have_results(program, list_selected_methods(program, get_positional_slot(names, call))) && have_results(program, list_selected_methods(program, call))
+        test = make_empty_names_test(names, make_last_block(make_part_call(program, get_positional_slot(names, call), count), gives_value))
+        return make_function_tree(get_number!(names, SPREAD_NAME), arguments, join_nodes([test], make_last_block(make_part_call(program, call, count), gives_value).children))
+    end
+    # The name `nothing` of the `return` says that the call can give no value.
+    return make_function_tree(get_number!(names, SPREAD_NAME), arguments, [make_node(NODE_RETURN, NAME_NOTHING, [make_part_call(program, call, count)])])
+end
+
+# Whether only the run knows the names of the keywords of a call.
+function takes_open_names(names::TextTable, call::Int)
+    return has_number(list_keyword_names(names, call), NAME_DOTS) && has_number(list_keyword_types(names, call), NAME_NAMED_TUPLE)
+end
+
+# The call with each keyword of a list with known names: `draw(String; size::Int)` for `draw(String; ...::@NamedTuple{size::Int})`.
+function open_known_names(names::TextTable, call::Int)
+    if !has_number(list_keyword_names(names, call), NAME_DOTS) || takes_open_names(names, call)
+        return call
+    end
+    type = list_keyword_types(names, call)[1]
+    return make_keyword_slot(names, get_positional_slot(names, call), get_part_names(names, type), get_part_types(names, type))
+end
+
+# The methods that a call can select.
+function list_selected_methods(program::Program, call::Int)
+    if has_open_type(program, get_selecting_types(program.names, call))
+        return find_possible_methods(program, call)
+    end
+    return list_best_methods(program, call)
+end
+
+# Whether a call with a list of keywords can select a method without keywords when the list is empty. The default constructor of a struct is one too.
+function can_select_plain_method(program::Program, call::Int)
+    methods = list_selected_methods(program, get_positional_slot(program.names, call))
+    for method in methods
+        if !has_keywords(ask_tree(program, find_keyword_method(program, method)))
+            return true
+        end
+    end
+    return length(methods) == 0
+end
+
+# Whether the text of each method has a result.
+function have_results(program::Program, methods::Vector{Int})
+    for method in methods
+        if !has_method_result(program, method)
+            return false
+        end
+    end
+    return true
+end
+
+# The test in a made tree whether the list of the keywords is empty, with the block for an empty one.
+function make_empty_names_test(names::TextTable, block::Node)
+    count = make_node(NODE_CALL, NAME_LENGTH, [make_node(NODE_NAME, get_given_name(names, NAME_DOTS), Node[])])
+    return make_node(NODE_IF, 0, [make_node(NODE_CALL, NAME_EQUAL, [count, make_node(NODE_INTEGER, 0, Node[])]), block, make_node(NODE_BLOCK, 0, Node[])])
+end
+
+# The arguments of a made tree: the tuple, and the keywords of the call.
+function make_spread_arguments(names::TextTable, call::Int, tuple_type::Int)
+    arguments = [make_node(NODE_TYPED_NAME, make_tuple_name(names).name, [make_node(NODE_NAME, tuple_type, Node[])])]
+    given = list_keyword_names(names, call)
+    types = list_keyword_types(names, call)
+    for index in 1:length(given)
+        push!(arguments, make_node(NODE_TYPED_NAME, get_given_name(names, given[index]), [make_node(NODE_NAME, types[index], Node[])]))
+    end
+    return arguments
+end
+
+# The variable of the tuple in a made tree.
+function make_tuple_name(names::TextTable)
+    return make_node(NODE_NAME, get_number!(names, combine_texts([ARGUMENT_NAME_START, "1"])), Node[])
+end
+
+# The first parts of the tuple: `t[1], t[2]`.
+function make_part_values(names::TextTable, count::Int)
+    values = Node[]
+    for index in 1:count
+        push!(values, make_node(NODE_INDEX, 0, [make_tuple_name(names), make_node(NODE_INTEGER, index, Node[])]))
+    end
+    return values
+end
+
+# The keywords of a call in a made tree. A list with known names gives each of its parts.
+function add_given_keywords!(names::TextTable, values::Vector{Node}, call::Int)
+    given = list_keyword_names(names, call)
+    types = list_keyword_types(names, call)
+    for index in 1:length(given)
+        name = get_given_name(names, given[index])
+        if given[index] == NAME_DOTS && types[index] != NAME_NAMED_TUPLE
+            for part in get_part_names(names, types[index])
+                push!(values, make_node(NODE_KEYWORD, part, [make_node(NODE_FIELD, part, [make_node(NODE_NAME, name, Node[])])]))
+            end
+        else
+            push!(values, make_node(NODE_KEYWORD, given[index], [make_node(NODE_NAME, name, Node[])]))
+        end
+    end
+end
+
+# The call with the first parts of the tuple and with the keywords: `f(t[1], t[2]; width = width)`, or `t[1](t[2])` for the call of a value.
+function make_part_call(program::Program, call::Int, count::Int)
+    names = program.names
+    values = make_part_values(names, count)
+    add_given_keywords!(names, values, call)
+    name = find_function_name(program, call)
+    if name == NAME_DECLARE
+        return make_node(NODE_VALUE_CALL, 0, values)
+    end
+    return make_node(NODE_CALL, name, values)
+end
+
+# The tree of a call whose count only the run knows.
+function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
+    names = program.names
+    name = find_function_name(program, call)
+    parts = read_tuple_parts(names, tuple_type)
+    opened = open_known_names(names, call)
+    counted = Node[]                         # the calls for the counts
+    counts = Int[]
+    throwing = Bool[]                        # for each count, and then for each method with a part that repeats, whether the call throws for the keywords
+    can_be_plain = takes_open_names(names, call) && has_plain_method(program, name)
+    gives_value = !can_be_plain || have_results(program, ask_methods(program, name))
+    types = copy(parts.types)
+    limit = find_count_limit(program, name)
+    for count in length(parts.types):limit
+        if count > length(types)
+            push!(types, parts.repeated)
+        end
+        slot = copy_keywords(names, opened, get_slot!(names, name, types))
+        # The language has `iterate(items)` and `iterate(items, state)` for an array, a text and a tuple.
+        if !has_open_type(program, types) && length(read_lines(program, ask(program, ASK_SELECTION, slot))) > 1
+            push!(counts, count)
+            push!(throwing, false)
+            push!(counted, make_winner_stop(program, combine_texts(["the call ", get_text(names, get_positional_slot(names, slot))]), read_lines(program, ask(program, ASK_SELECTION, slot))))
+        elseif has_possible_method(program, slot) || find_language_method(names, name, types) != LANGUAGE_NONE
+            fitting = find_possible_methods(program, slot)
+            push!(counts, count)
+            push!(throwing, name != NAME_DECLARE && throw_for_keywords(program, fitting))
+            push!(counted, make_part_call(program, call, count))
+            for method in fitting
+                gives_value = gives_value && has_method_result(program, method)
+            end
+        end
+    end
+    methods = list_repeated_methods(program, opened, parts)
+    for method in methods
+        gives_value = gives_value && has_method_result(program, method)
+        if has_type_parameters(ask_tree(program, method)) || takes_named_type(names, get_method_types(program, method))
+            return make_node(NODE_OTHER, get_number!(names, combine_texts(["the call of ", get_text(names, method),
+                " with a list whose count only the run knows is not in the language yet: the method has a type parameter or an argument for one type"])), Node[])
+        end
+    end
+    methods = sort_methods(program, methods)
+    for method in methods
+        push!(throwing, throw_for_keywords(program, [make_opened_method(program, opened, method)]))
+    end
+    can_fit = has_false(throwing)            # when each list throws, the call has the error
+    if length(methods) == 0 && length(counted) > 0 && are_stops(counted)
+        return make_node(NODE_OTHER, counted[1].name, Node[])
+    elseif length(counts) == 0 && length(methods) > 0 && !can_fit
+        slot = make_opened_method(program, opened, methods[1])
+        return make_node(NODE_OTHER, get_number!(names, find_keyword_error(program, slot, ask_tree(program, methods[1]))), Node[])
+    end
+    statements = Node[]
+    if can_be_plain
+        push!(statements, make_empty_names_test(names, make_last_block(make_node(NODE_LIST_CALL, name, [make_tuple_name(names)]), gives_value)))
+    end
+    for index in 1:length(counts)
+        if can_fit && throwing[index]
+            counted[index] = make_node(NODE_CALL, name, join_nodes(make_part_values(names, counts[index]), [make_given_list(names, call)]))
+        end
+        test = make_node(NODE_CALL, NAME_EQUAL, [make_node(NODE_CALL, NAME_LENGTH, [make_tuple_name(names)]), make_node(NODE_INTEGER, counts[index], Node[])])
+        push!(statements, make_node(NODE_IF, 0, [test, make_last_block(counted[index], gives_value), make_node(NODE_BLOCK, 0, Node[])]))
+    end
+    for index in 1:length(methods)
+        body = make_last_block(make_body_call(program, call, opened, methods[index], can_fit && throwing[length(counts) + index]), gives_value)
+        stops = Node[]
+        for other in find_rivals(program, methods, index)
+            stop = make_winner_stop(program, "a list", [methods[index], other])
+            push!(stops, make_node(NODE_IF, 0, [make_list_test(program, other), make_node(NODE_BLOCK, 0, [stop]), make_node(NODE_BLOCK, 0, Node[])]))
+        end
+        body.children = join_nodes(stops, body.children)
+        if is_subtype(program, tuple_type, make_tuple_type(names, get_method_types(program, methods[index])))
+            # Each list that is left fits this method.
+            return make_function_tree(get_number!(names, SPREAD_NAME), make_spread_arguments(names, call, tuple_type), join_nodes(statements, body.children))
+        end
+        push!(statements, make_node(NODE_IF, 0, [make_list_test(program, methods[index]), body, make_node(NODE_BLOCK, 0, Node[])]))
+    end
+    open_types = Int[]
+    for type in parts.types
+        push!(open_types, NAME_ANY)
+    end
+    block = make_selection_slot(names, METHODS_SLOT_START, copy_keywords(names, opened, get_slot!(names, name, open_types)))
+    push!(statements, make_throw(make_node(NODE_CALL, block, [make_node(NODE_SPLAT, 0, [make_tuple_name(names)])])))
+    return make_function_tree(get_number!(names, SPREAD_NAME), make_spread_arguments(names, call, tuple_type), statements)
+end
+
+# Whether a function has a method without keywords, or a default constructor.
+function has_plain_method(program::Program, name::Int)
+    for method in ask_methods(program, name)
+        if !has_keywords(ask_tree(program, method))
+            return true
+        end
+    end
+    return find_default_constructor(program, name) != 0
+end
+
+# The test whether the tuple fits a method: `t isa Tuple{Int,Vararg{String}}`.
+function make_list_test(program::Program, method::Int)
+    names = program.names
+    return make_node(NODE_CALL, NAME_ISA, [make_tuple_name(names), make_node(NODE_NAME, make_tuple_type(names, get_method_types(program, method)), Node[])])
+end
+
+# The end of the run for values that fit two methods, where none wins, as for a call with values of open types.
+function make_winner_stop(program::Program, start::String, methods::Vector{Int})
+    texts = String[]
+    for method in methods
+        push!(texts, get_text(program.names, get_shown_method(program.names, method)))
+    end
+    stop = make_node(NODE_STOP, get_number!(program.names, combine_texts([start, " fits ", join_texts(texts, " and "),
+        ", and none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one"])), Node[])
+    stop.target = STOP_NOT_YET
+    return stop
+end
+
+# The end of a made tree with a call: `return f(t[1])`, or the call and a `return` without a value. A stop stands alone.
+function make_last_block(call::Node, gives_value::Bool)
+    if call.kind == NODE_STOP
+        return make_node(NODE_BLOCK, 0, [call])
+    elseif gives_value
+        return make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, 0, [call])])
+    end
+    return make_node(NODE_BLOCK, 0, [call, make_node(NODE_RETURN, 0, Node[])])
+end
+
+# The largest number of values for which a method can fit that takes no more of them. Each method that fits a longer list has a part that repeats.
+function find_count_limit(program::Program, name::Int)
+    names = program.names
+    limit = 0
+    if name == NAME_ITERATE
+        limit = 2                            # the language has `iterate(items)` and `iterate(items, state)`
+    end
+    for method in ask_methods(program, name)
+        limit = get_larger(limit, count_fixed_arguments(names, get_slot_types(names, method)))
+    end
+    constructor = find_default_constructor(program, name)
+    if constructor != 0
+        limit = get_larger(limit, length(get_slot_types(names, constructor)))
+    end
+    return limit
+end
+
+# Whether the text of the method in a slot has a result. The default constructor of a struct has one.
+function has_method_result(program::Program, slot::Int)
+    method = find_made_method(program, slot)
+    if method == 0
+        method = slot
+    end
+    tree = ask_tree(program, method)
+    return tree.kind != NODE_FUNCTION || tree.children[2].kind != NODE_NONE || has_result(tree.children[3])
+end
+
+# The methods with a part that repeats that can fit a list of a type with more values than each of their other arguments.
+function list_repeated_methods(program::Program, call::Int, parts::TupleParts)
+    names = program.names
+    methods = Int[]
+    for method in ask_methods(program, find_function_name(program, call))
+        types = find_widest_types(program, method)
+        can_fit = find_repeated_place(names, types) != 0
+        for place in 1:get_larger(length(types), length(parts.types))
+            type = parts.repeated
+            if place <= length(parts.types)
+                type = parts.types[place]
+            end
+            can_fit = can_fit && can_meet(program, type, get_value_type(names, types, place))
+        end
+        if can_fit
+            push!(methods, method)
+        end
+    end
+    if has_keyword_part(names, call)
+        return keep_keyword_methods(program, methods)
+    end
+    return methods
+end
+
+# Whether a method has an argument such as `::Type{Int}`. In a tuple, the type of the value `Int` is `DataType`, so a test of the tuple does not find it.
+function takes_named_type(names::TextTable, types::Vector{Int})
+    for type in types
+        for member in list_members(names, type)
+            if get_type_name(names, member) == NAME_TYPE_TYPE
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# The methods in the order of their tests: each one stands before those against which it wins.
+function sort_methods(program::Program, methods::Vector{Int})
+    signatures = list_compared_signatures(program, methods)
+    sorted = Int[]
+    while length(sorted) < length(methods)
+        next = 0
+        for index in 1:length(methods)
+            if !has_number(sorted, methods[index]) && (next == 0 || wins_against(program, signatures[index], signatures[next]))
+                next = index
+            end
+        end
+        push!(sorted, methods[next])
+    end
+    return sorted
+end
+
+# The methods behind a place of the sorted ones that can fit the same list as the method there, and against which it does not win.
+function find_rivals(program::Program, methods::Vector{Int}, place::Int)
+    signatures = list_compared_signatures(program, methods)
+    rivals = Int[]
+    for index in (place + 1):length(methods)
+        if !wins_against(program, signatures[place], signatures[index]) && can_share_list(program, signatures[place].types, signatures[index].types)
+            push!(rivals, methods[index])
+        end
+    end
+    return rivals
+end
+
+# Whether one list can fit two methods with a part that repeats.
+function can_share_list(program::Program, types::Vector{Int}, other_types::Vector{Int})
+    for place in 1:get_larger(length(types), length(other_types))
+        if !can_meet(program, get_value_type(program.names, types, place), get_value_type(program.names, other_types, place))
+            return false
+        end
+    end
+    return true
+end
+
+# The slot of a method for the keywords of a call.
+function make_opened_method(program::Program, opened::Int, method::Int)
+    if has_keyword_part(program.names, opened)
+        return make_fitting_slot(program, method, opened)
+    end
+    return method
+end
+
+# Whether each of the methods that a call can select throws for the keywords of the call, because one is unknown or missing or has a value of a wrong type. Each slot of a method has the
+# keywords of the call.
+function throw_for_keywords(program::Program, slots::Vector{Int})
+    for slot in slots
+        method = find_keyword_method(program, get_positional_slot(program.names, slot))
+        if find_keyword_error(program, slot, ask_tree(program, method)) == ""
+            return false
+        end
+    end
+    return length(slots) > 0
+end
+
+# Whether no method wins for each count that some methods take.
+function are_stops(calls::Vector{Node})
+    for call in calls
+        if call.kind != NODE_STOP
+            return false
+        end
+    end
+    return true
+end
+
+function has_false(values::Vector{Bool})
+    for value in values
+        if !value
+            return true
+        end
+    end
+    return false
+end
+
+# The keywords of a call as one list, for a method that throws for them. The compiler can not refuse such a call, because the list with the values can fit another method. The method finds
+# the wrong keyword when the program runs, as for a list whose names only the run knows.
+function make_given_list(names::TextTable, call::Int)
+    given = list_keyword_names(names, call)
+    if has_number(given, NAME_DOTS)
+        return make_node(NODE_KEYWORD, NAME_DOTS, [make_node(NODE_NAME, get_given_name(names, NAME_DOTS), Node[])])
+    end
+    parts = Node[]
+    for keyword in given
+        push!(parts, make_node(NODE_KEYWORD, keyword, [make_node(NODE_NAME, get_given_name(names, keyword), Node[])]))
+    end
+    return make_node(NODE_KEYWORD, NAME_DOTS, [make_node(NODE_NAMED_TUPLE, 0, parts)])
+end
+
+# The call of the body of a method with a part that repeats: the parts of the tuple for its other arguments, the rest of the tuple, and the keywords. In `opened`, each keyword of a list with
+# known names stands alone. With `throws`, the method throws for the keywords.
+function make_body_call(program::Program, call::Int, opened::Int, method::Int, throws::Bool)
+    names = program.names
+    fixed_count = count_fixed_arguments(names, get_slot_types(names, method))
+    values = make_part_values(names, fixed_count)
+    push!(values, make_node(NODE_SPLAT_TUPLE, 0, [make_node(NODE_SPLAT, fixed_count, [make_tuple_name(names)])]))
+    if throws
+        push!(values, make_given_list(names, call))
+        return make_node(NODE_CALL, make_keyword_slot(names, method, [NAME_DOTS], [NAME_NAMED_TUPLE]), values)
+    end
+    add_given_keywords!(names, values, call)
+    return make_node(NODE_CALL, make_opened_method(program, opened, method), values)
+end
+
+# The call of a function of the language with each part of a tuple, read from its text. The reader knows how many values each function takes, and the form of its call.
+function read_spread_call(program::Program, name::Int, count::Int, given::Vector{Int})
+    names = program.names
+    arguments = ["parts::Int"]
+    values = String[]
+    for index in 1:count
+        push!(values, combine_texts(["parts[", make_number_text(index), "]"]))
+    end
+    keywords = String[]
+    for index in 1:length(given)
+        argument = combine_texts(["given_", make_number_text(index)])
+        push!(arguments, combine_texts([argument, "::Int"]))
+        push!(keywords, combine_texts([get_text(names, given[index]), " = ", argument]))
+    end
+    separator = ""
+    if length(given) > 0
+        separator = "; "
+    end
+    start = ""
+    if is_value_operator(name)
+        start = "return "
+    end
+    return read_definitions(combine_texts(["function compute(", join_texts(arguments, ", "), ")\n", start, get_text(names, name), "(", join_texts(values, ", "), separator,
+        join_texts(keywords, ", "), ")\nend"]), names, true)
+end
+
+# The reason why the language has no call of a function with this count of values. The reader starts its message with the text of the call, which nobody wrote.
+function describe_spread_error(program::Program, call::Int)
+    names = program.names
+    message = read_spread_call(program, find_function_name(program, call), length(get_selecting_types(names, call)), list_keyword_names(names, call)).error_messages[1]
+    place = find_part(message, ")`: ", 1)
+    if place == 0 || !starts_with(message, "`")
+        return message
+    end
+    return get_text_part(message, place + 4, ncodeunits(message))
+end
+
+# The result type of a slot `spread f(Tuple{A,B})`. An error of the call in its body is an error of each call with the list, such as a method that does not exist.
+function compute_spread_result_type(program::Program, slot::Int)
+    names = program.names
+    tree = ask_tree(program, slot)
+    if program.needed != 0
+        return ""
+    elseif tree.kind != NODE_FUNCTION
+        return make_call_error([get_text(names, make_spread_tree(program, slot).name)])
+    end
+    text = ask(program, ASK_BODY, slot)
+    if program.needed != 0 || text == ""
+        return ""
+    end
+    answer = read_function_answer(program, text)
+    if length(answer.error_messages) > 0
+        return make_call_error([answer.error_messages[1]])
+    elseif answer.obstacle != 0
+        return ""
+    elseif answer.result_type == NAME_NOTHING && is_spread_without_end(program, tree, answer)
+        return NEVER_RESULT
+    end
+    return get_text(names, answer.result_type)
+end
+
+# Whether no call in a made tree comes back. `answer` is the answer about its body, which gives no value.
+function is_spread_without_end(program::Program, tree::Node, answer::FunctionAnswer)
+    statement = tree.children[3].children[1]
+    if is_throw(statement)
+        return true
+    elseif statement.kind != NODE_RETURN || statement.name != NAME_NOTHING
+        return has_result(tree.children[3])  # the methods have a result, and no call gives one
+    end
+    for slot in answer.called_slots
+        if ask(program, ASK_RESULT_TYPE, slot) == NEVER_RESULT
+            return true
+        end
+    end
+    return false
+end

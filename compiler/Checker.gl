@@ -100,8 +100,10 @@ const NO_FUNCTION = "-"
 function compute_result_type(program::Program, slot::Int)
     if has_slot_start(program.names, slot, SELECT_SLOT_START)
         return compute_select_result_type(program, slot)
-    elseif is_exact_slot(program.names, slot) && has_deep_type(program.names, slot)
-        return compute_deep_result_type(program, slot)
+    elseif is_exact_slot(program.names, slot) && has_refused_type(program.names, slot)
+        return compute_refused_result_type(program, slot)
+    elseif has_slot_start(program.names, slot, SPREAD_SLOT_START)
+        return compute_spread_result_type(program, slot)
     elseif has_keyword_part(program.names, slot)
         return compute_keyword_result_type(program, slot)
     elseif has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
@@ -112,6 +114,8 @@ function compute_result_type(program::Program, slot::Int)
         return NO_FUNCTION
     elseif has_slot_start(program.names, slot, DEFAULT_SLOT_START)
         return compute_default_result_type(program, slot)
+    elseif has_slot_start(program.names, slot, REST_SLOT_START)
+        return ask(program, ASK_RESULT_TYPE, get_rest_method(program.names, slot))
     elseif has_keywords(tree)
         message = find_keyword_error(program, slot, tree)
         if message != ""
@@ -195,6 +199,8 @@ function has_type(program::Program, type::Int)::Bool
         return has_type(program, get_address_target(names, type))
     elseif is_type_of_type(names, type)
         return has_type(program, get_part_type(names, get_type_of_value(names, type)))
+    elseif is_val_in_braces(names, type)
+        return true
     elseif is_union_type(names, type)
         for member in get_member_types(names, type)
             if !has_type(program, member)
@@ -434,7 +440,7 @@ function write_checker_answer(program::Program, slot::Int, checker::FunctionChec
         answer.obstacle = 0
         answer.called_slots = Int[]
         answer.value_slots = Int[]
-        if has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
+        if has_slot_start(program.names, slot, LANGUAGE_SLOT_START) || has_slot_start(program.names, slot, SPREAD_SLOT_START)
             answer.obstacle = find_circle_method(program)
         else
             add_circle_error!(checker)
@@ -492,9 +498,15 @@ function read_name_fields!(reader::TextReader, program::Program, names::Vector{I
     end
 end
 
+# The answer in a text. The text is empty for a slot without a tree, such as the exact code of a method for a type with too many types inside each other. A function with an error
+# in another call names such a slot all the same, so each walk from a function to those that it calls can come to one. Its answer has no result type and no calls.
 function read_function_answer(program::Program, text::String)
+    answer = FunctionAnswer(0, Int[], String[], 0, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
+    if text == ""
+        return answer
+    end
     reader = TextReader(text, 1)
-    answer = FunctionAnswer(read_name_field!(reader, program), Int[], String[], 0, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
+    answer.result_type = read_name_field!(reader, program)
     read_errors!(reader, answer.error_nodes, answer.error_messages)
     answer.obstacle = read_name_field!(reader, program)
     read_name_fields!(reader, program, answer.called_slots)
@@ -537,10 +549,13 @@ function make_call_reader(text::String)
     return reader
 end
 
-# The slots that the function of an answer calls, and those that its values reach.
+# The slots that the function of an answer calls, and those that its values reach. A slot without a tree has an empty answer, as for `read_function_answer`.
 function read_reached_slots(program::Program, text::String)
-    reader = make_call_reader(text)
     slots = Int[]
+    if text == ""
+        return slots
+    end
+    reader = make_call_reader(text)
     read_name_fields!(reader, program, slots)
     read_name_fields!(reader, program, slots)
     return slots
@@ -660,10 +675,10 @@ function check_function_once!(checker::FunctionChecker)
     slot = checker.slot
     tree = checker.tree
     name = get_text(program.names, tree.name)
-    # The default constructor has the types of the fields, and an inner method takes its place.
+    # The default constructor has the types of the fields, and an inner method takes its place. The code of the default constructor for a list of keywords only throws.
     if !check_name_braces!(checker, tree)
         # The braces behind the name have the error.
-    elseif has_layout(program, tree.name) && !calls_new(program.names, tree) &&
+    elseif has_layout(program, tree.name) && !calls_new(program.names, tree) && !has_slot_start(program.names, slot, NEW_SLOT_START) &&
        has_same_numbers(get_method_types(program, get_positional_slot(program.names, slot)), ask_stored_layout(program, tree.name).field_types)
         add_check_error!(checker, tree, combine_texts([get_method_text(checker), " has the types of the fields of ", name,
             "; this method makes the value with `new`"]))
@@ -685,7 +700,7 @@ function check_function_once!(checker::FunctionChecker)
     # value has a check of its own.
     for argument in tree.children[1].children
         typed = get_argument(argument)
-        type = find_argument_type!(checker, typed.children[1].name, argument)
+        type = find_argument_type!(checker, get_variable_type(program.names, typed.children[1].name), argument)
         if length(typed.children) == 2 && !runs_exact_code(checker)
             user = "the argument "
             if argument.kind == NODE_KEYWORD
@@ -756,7 +771,8 @@ function check_open_places!(checker::FunctionChecker, tree::Node)
         type = checker.argument_types[index]
         if type != 0
             for member in get_member_types(names, type)
-                if is_own_type(names, member) && find_supertype_of_language(program, member) != 0
+                is_own_array = !is_array_type(names, member) && is_subtype(program, member, NAME_ABSTRACT_ARRAY)
+                if is_own_type(names, member) && find_supertype_of_language(program, member) != 0 || is_own_array && compares_arrays(tree.name)
                     below = member
                 end
             end
@@ -772,9 +788,13 @@ function check_open_places!(checker::FunctionChecker, tree::Node)
         end
         argument = tree.children[1].children[index]
         type = checker.argument_types[index]
-        if type != 0 && is_open_type(program, type) && (is_union_type(names, type) || !is_own_type(names, type))
+        if type != 0 && is_open_type(program, type) && !is_abstract_array_type(names, type) && (is_union_type(names, type) || !is_own_type(names, type))
+            supertype = find_supertype_of_language(program, below)
+            if supertype == 0
+                supertype = NAME_ABSTRACT_ARRAY
+            end
             add_check_error!(checker, argument, combine_texts(["Julia has methods of `", get_method_name(names, tree.name), "` for the types below ",
-                get_text(names, find_supertype_of_language(program, below)), ", and ", get_text(names, below), " is one, so the argument ",
+                get_text(names, supertype), ", and ", get_text(names, below), " is one, so the argument ",
                 get_text(names, get_argument(argument).name), " needs an exact type or an abstract type of the program, it has ", get_text(names, type)]))
         end
     end
@@ -904,7 +924,7 @@ end
 # belongs to the methods of the program, because an agent can edit only them.
 function find_circle_method(program::Program)
     for index in 2:length(program.circle)
-        if !has_slot_start(program.names, program.circle[index], LANGUAGE_SLOT_START)
+        if !has_slot_start(program.names, program.circle[index], LANGUAGE_SLOT_START) && !has_slot_start(program.names, program.circle[index], SPREAD_SLOT_START)
             return program.circle[index]
         end
     end
@@ -994,16 +1014,18 @@ function set_obstacle!(checker::FunctionChecker, slot::Int, node::Node)
 end
 
 # The type of the value of an argument or of a keyword with a written type, or 0 when no value of it can exist. A type such as `Type{Label}` selects a method, and the value is
-# a `DataType`.
+# a `DataType`. The value of a `Val{:dark}` is a `Val`.
 function find_argument_type!(checker::FunctionChecker, type::Int, argument::Node)
     names = checker.program.names
-    if argument.kind == NODE_KEYWORD || !has_type_of_type_member(names, type) || describe_unchecked_argument(names, checker.tree.name, type) != ""
+    if argument.kind == NODE_KEYWORD || !has_selecting_member(names, type) || describe_unchecked_argument(names, checker.tree.name, type) != ""
         return find_type!(checker, type, argument)
     end
     for member in get_member_types(names, type)
         part = member
         if is_type_of_type(names, member)
             part = get_part_type(names, get_type_of_value(names, member))
+        elseif is_val_in_braces(names, member)
+            part = NAME_VAL
         end
         if find_type!(checker, part, argument) == 0
             return 0
@@ -1060,7 +1082,7 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
         return type
     elseif has_braces(names, type)
         return find_braces_type!(checker, type, node)
-    elseif type == NAME_VECTOR || is_unknown_type(names, type)
+    elseif type == NAME_VECTOR || type == NAME_ABSTRACT_ARRAY || is_unknown_type(names, type)
         return type
     elseif !is_function_type(names, type) && !has_layout(program, type) && !is_abstract_type(program, type)
         if is_type_name(ask_tree(program, type))
@@ -1082,12 +1104,12 @@ function find_braces_type!(checker::FunctionChecker, type::Int, node::Node)::Int
     names = program.names
     for part in get_type_arguments(names, type)
         part_type = get_part_type(names, part)
-        if find_type!(checker, part_type, node) == 0 || !check_inner_union!(checker, part_type, node)
+        if !is_type_value(names, part) && (find_type!(checker, part_type, node) == 0 || !check_inner_union!(checker, part_type, node))
             return 0
         end
     end
     name = get_type_family(names, type)
-    if name == NAME_VECTOR
+    if name == NAME_VECTOR || name == NAME_ABSTRACT_ARRAY
         return type
     elseif find_type!(checker, name, node) == 0
         return 0
@@ -1140,7 +1162,7 @@ function can_have_values(checker::FunctionChecker, type::Int)::Bool
             end
         end
         return true
-    elseif get_type_name(names, type) == NAME_VECTOR || is_unknown_type(names, type) || is_type_of_type(names, type)
+    elseif get_type_name(names, type) == NAME_VECTOR || get_type_name(names, type) == NAME_ABSTRACT_ARRAY || is_unknown_type(names, type) || is_selecting_type(names, type)
         return has_type(checker.program, type)
     end
     return has_type(checker.program, type) && is_layout_valid(get_layout!(checker, type))
@@ -1371,6 +1393,8 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
         keep_call_type!(statement, find_invoke_type!(checker, statement))
     elseif statement.kind == NODE_VALUE_CALL
         keep_call_type!(statement, find_value_call_type!(checker, statement))
+    elseif statement.kind == NODE_LIST_CALL
+        keep_call_type!(statement, find_list_call_type!(checker, statement))
     elseif statement.kind == NODE_CLOSURE
         # A local function is a variable that gets the closure.
         type = find_value_type!(checker, statement)
@@ -1916,7 +1940,7 @@ function set_test_types!(checker::FunctionChecker, node::Node, is_true::Bool)
     elseif node.name == NAME_AND && is_true || node.name == NAME_OR && !is_true
         set_test_types!(checker, node.children[1], is_true)
         set_test_types!(checker, node.children[2], is_true)
-    elseif node.name == NAME_ISA
+    elseif node.name == NAME_ISA && !tests_open_type(node)
         set_tested_type!(checker, node.children[1], node.children[2].name, is_true)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
         is_same = is_true == (node.name == NAME_IDENTICAL)
@@ -1960,7 +1984,7 @@ function can_hold(checker::FunctionChecker, node::Node, is_true::Bool)::Bool
         return can_hold(checker, node.children[1], is_true) && can_hold(checker, node.children[2], is_true)
     elseif node.name == NAME_AND || node.name == NAME_OR
         return can_hold(checker, node.children[1], is_true) || can_hold(checker, node.children[2], is_true)
-    elseif node.name == NAME_ISA
+    elseif node.name == NAME_ISA && !tests_open_type(node)
         return can_have_tested_type(checker, node.children[1], node.children[2].name, is_true)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
         is_same = is_true == (node.name == NAME_IDENTICAL)
@@ -1996,9 +2020,9 @@ function get_named_type(checker::FunctionChecker, node::Node)
     return 0
 end
 
-# Whether a value is the name of a type, and no variable. The check already found the type of the node.
+# Whether a value is the name of a type, and no variable. The check already found the type of the node, which is `Type` for a type that only the run knows.
 function is_named_type(node::Node)
-    return node.kind == NODE_NAME && node.target == 0 && is_type_of_types(node.type)
+    return node.kind == NODE_NAME && node.target == 0 && (is_type_of_types(node.type) || node.type == NAME_TYPE_TYPE)
 end
 
 # Whether a value can have the type that a test asks for, or for `is_true` false, another one.
@@ -2147,12 +2171,14 @@ function cut_statement!(checker::FunctionChecker, node::Node, kept::Vector{Node}
         push!(kept, node)
         cut_block!(checker, node.children[2])
         return !is_endless(node)
-    elseif node.kind == NODE_FOR && is_empty_tuple_type(checker.program.names, get_loop_values(node).type)
-        push!(kept, cut_value!(checker, get_loop_values(node)))
+    elseif node.kind == NODE_FOR && has_empty_list(checker, node)
+        for value in list_loop_values(node)
+            push!(kept, cut_value!(checker, value))
+        end
         return true
     elseif node.kind == NODE_FOR
         push!(kept, node)
-        set_loop_values!(node, cut_value!(checker, get_loop_values(node)))
+        node.children[1] = cut_value!(checker, node.children[1])
         if has_iteration(node) && !has_passes(node)
             node.children[2].children = Node[]
         end
@@ -2184,40 +2210,65 @@ end
 
 # The values of a `for` belong to the scope around the loop.
 function check_for!(checker::FunctionChecker, node::Node)
-    remove_iteration!(node)
-    values = node.children[1]
+    remove_loop_parts!(node)
     forget_assigned_types!(checker, node.children[2])
     before = copy(checker.now_types)
-    type = NAME_INT
-    if values.kind == NODE_CALL && values.name == NAME_COLON
-        for value in values.children
-            check_type_of!(checker, value, NAME_INT, "`for`")
-        end
-    elseif is_range(values)
-        find_element_type!(checker, values.children[1], "`eachindex`", false)
+    if is_joined_call(node.children[1])
+        check_joined_loop!(checker, node)
     else
-        found = get_checked_type(checker, values, find_value_type!(checker, values))
-        if calls_iterate(checker.program, found)
-            check_iteration!(checker, node, found)
-            restore_types!(checker, before)
-            return
-        elseif is_empty_tuple_type(checker.program.names, found)
-            skip_scope!(checker, node, node.children[2], 0)
-            restore_types!(checker, before)
-            return
-        end
-        type = find_loop_type!(checker, values, found)
+        check_walk!(checker, node, node.children[1])
     end
-    check_loop_body!(checker, node, type)
     restore_types!(checker, before)
 end
 
-# The type of the elements of an array, or `Char` for a text when the user takes one, or 0 after an error.
-function find_element_type!(checker::FunctionChecker, node::Node, user::String, accepts_text::Bool)
-    return find_element_of_type!(checker, node, find_value_type!(checker, node), user, accepts_text)
+# Check what a loop goes through, and its passes. An error about it names the value `shown` of the text.
+function check_walk!(checker::FunctionChecker, node::Node, shown::Node)
+    values = get_walk(node)
+    type = NAME_INT
+    found = 0
+    if has_range_form(values)
+        found = find_range_type!(checker, values)
+    else
+        found = find_value_type!(checker, values)
+    end
+    if !is_counted(values)
+        found = get_checked_type(checker, values, found)
+        if calls_iterate(checker.program, found) && !lists_open_names(values)
+            check_iteration!(checker, node, found)
+            return
+        elseif is_empty_tuple_type(checker.program.names, found)
+            skip_scope!(checker, node, node.children[2], 0)
+            return
+        end
+        type = find_loop_type!(checker, values, shown, found)
+    end
+    check_passes!(checker, node, type)
 end
 
-# The same for a value whose type is found, which is 0 when the value has an error.
+# The type of the values of a loop with the form of a range, or 0 for a loop that only counts: over `first:last` with values of the type `Int`, and over the places of an array. Each other range is a value
+# of the program, as it is outside of a loop. Without a method that takes its values, the loop says what it needs.
+function find_range_type!(checker::FunctionChecker, values::Node)
+    names = checker.program.names
+    values.type = 0
+    values.target = 0
+    types = find_argument_types!(checker, values)
+    counts = true
+    for type in types
+        counts = counts && (type == 0 || type == NAME_INT && values.name == NAME_COLON || is_vector_type(names, type) && values.name == NAME_EACHINDEX)
+    end
+    if !counts && !has_number(types, 0) && length(find_possible_methods(checker.program, get_slot!(names, values.name, types))) > 0
+        return set_value_type!(checker, values, find_method_type!(checker, values, values.name, types))
+    elseif values.name == NAME_EACHINDEX
+        find_element_of_type!(checker, values.children[1], types[1], "`eachindex`", false)
+    else
+        for index in 1:length(types)
+            check_found_type!(checker, values.children[index], types[index], NAME_INT, "`for`")
+        end
+    end
+    return 0
+end
+
+# The type of the elements of an array, or `Char` for a text when the user takes one, or 0 after an error. The type of the value is found, and it is 0 when the value has an error.
 function find_element_of_type!(checker::FunctionChecker, node::Node, type::Int, user::String, accepts_text::Bool)
     names = checker.program.names
     if type == 0
@@ -2417,8 +2468,9 @@ function check_result!(checker::FunctionChecker, node::Node)
         if !is_written
             checker.result_type = join_value_types(checker, checker.result_type, type)
         end
-    elseif !is_written && (checker.tree.kind == NODE_CLOSURE || is_closure_type(program.names, checker.tree.name) || checker.has_unknown_types || runs_exact_code(checker))
-        # A test such as `T === Int` can choose the result, so a method with type parameters can have results of two types.
+    elseif !is_written && (checker.tree.kind == NODE_CLOSURE || is_closure_type(program.names, checker.tree.name) || checker.has_unknown_types || runs_exact_code(checker) ||
+                             get_text(program.names, checker.tree.name) == SPREAD_NAME)
+        # A test such as `T === Int` can choose the result, so a method with type parameters can have results of two types. The made tree for a call with a list can call many methods.
         checker.result_type = NAME_ANY
     else
         add_check_error!(checker, node, combine_texts(["the result of ", get_method_text(checker), " is ",
@@ -2434,6 +2486,10 @@ function check_made_result!(checker::FunctionChecker, node::Node)
     type = 0
     if call.kind == NODE_VALUE_CALL
         type = keep_call_type!(call, find_value_call_type!(checker, call))
+    elseif call.kind == NODE_LIST_CALL
+        type = keep_call_type!(call, find_list_call_type!(checker, call))
+    elseif call.kind != NODE_CALL
+        type = find_value_type!(checker, call)
     else
         type = keep_call_type!(call, find_call_type!(checker, call))
     end
@@ -2529,10 +2585,14 @@ function describe_value(checker::FunctionChecker, node::Node)::String
             slot = get_shown_call(checker.program.names, get_inner_slot(checker.program.names, slot))
         elseif has_slot_start(checker.program.names, slot, LANGUAGE_SLOT_START)
             slot = get_inner_slot(checker.program.names, slot)
+        elseif has_slot_start(checker.program.names, slot, SPREAD_SLOT_START)
+            slot = get_spread_call(checker.program.names, slot)
         elseif node.kind == NODE_EMPTY_ARRAY
             return combine_texts([get_text(checker.program.names, node.children[1].name), "[]"])
         end
         return get_text(checker.program.names, slot)
+    elseif is_val_part(checker.program.names, node)
+        return show_unknown_types(get_text(checker.program.names, get_type_arguments(checker.program.names, node.children[1].name)[1]))
     elseif node.kind == NODE_CALL && (node.name < FIRST_SIGN || node.name > LAST_SIGN)
         return get_text(checker.program.names, node.name)
     elseif node.kind == NODE_VALUE_CALL && node.name != 0
@@ -2567,16 +2627,16 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
     elseif node.kind == NODE_TYPED_ARRAY
         type = find_typed_array_type!(checker, node)
     elseif node.kind == NODE_LAST_INDEX
-        type = NAME_INT
-        if length(node.children) == 0
-            add_check_error!(checker, node, "`end` is the last index of the array or of the text right before the `[`, and it is not in the language in a closure")
-            type = 0
-        end
+        type = find_last_index_type!(checker, node)
+    elseif node.kind == NODE_NONE
+        type = node.type                     # the object of an index, for its `end`
     elseif node.kind == NODE_TUPLE || node.kind == NODE_NAMED_TUPLE
         type = find_tuple_type!(checker, node)
     elseif node.kind == NODE_SPLAT_TUPLE
         type = find_splat_tuple_type!(checker, node)
-    elseif node.kind == NODE_ARRAY
+    elseif node.kind == NODE_SPLAT_NAMED_TUPLE
+        type = find_splat_named_tuple_type!(checker, node)
+    elseif node.kind == NODE_ARRAY || node.kind == NODE_LIST_ARRAY
         type = find_array_type!(checker, node)
     elseif node.kind == NODE_EMPTY_ARRAY
         type = find_empty_index_type!(checker, node)
@@ -2588,6 +2648,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = find_closure_type!(checker, node)
     elseif node.kind == NODE_VALUE_CALL
         type = find_value_call_type!(checker, node)
+    elseif node.kind == NODE_LIST_CALL
+        type = find_list_call_type!(checker, node)
     elseif node.kind == NODE_TYPED_VALUE
         type = find_typed_value_type!(checker, node)
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN
@@ -2595,6 +2657,11 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
     else
         type = find_call_type!(checker, node)
     end
+    return set_value_type!(checker, node, type)
+end
+
+# Give the node of a value its type. The type is 0 for a value that has an error, and for one that never comes.
+function set_value_type!(checker::FunctionChecker, node::Node, type::Int)::Int
     if type == NEVER
         push!(checker.never_calls, node)
         keep_call_type!(node, type)
@@ -2609,7 +2676,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
             reason = "; a method that can fit has no `return` with a value"
         end
         add_check_error!(checker, node, combine_texts([describe_value(checker, node), " gives no value", reason]))
-        type = 0
+        node.type = 0
+        return 0
     end
     node.type = type
     if checker.has_unknown_types && type != 0 && names_unknown_type(checker.program.names, type)
@@ -2635,16 +2703,19 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     elseif stands_for_type(program, node.name)
         if find_type!(checker, node.name, node) == 0
             return 0
-        elseif stands_only_in_text(program, node.name) && !has_made_keywords(checker)
+        elseif (stands_only_in_text(program, node.name) || node.name == NAME_VAL) && !has_made_keywords(checker)
             # The `TypeError` of a keyword holds its declared type, which can be each type.
             fault = describe_member_below(program, node.name, " as a value")
+            if fault == ""
+                fault = describe_inner_union(program, node.name)
+            end
             if fault == ""
                 fault = combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET])
             end
             add_check_error!(checker, node, fault)
             return 0
-        elseif is_union_type(program.names, node.name) && names_unknown_type(program.names, node.name)
-            # Only the run knows whether the union has more than one type: `Union{Nothing,T}` is `Nothing` when `T` is.
+        elseif is_unknown_type(program.names, node.name) || is_union_type(program.names, node.name) && names_unknown_type(program.names, node.name)
+            # Only the run knows whether `T` is a type such as `Label`, `Box` or `Union{Int,String}`, and whether `Union{Nothing,T}` has more than one type.
             return NAME_TYPE_TYPE
         end
         return get_type_of_type(program, node.name)
@@ -2654,8 +2725,8 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     elseif node.name == NAME_GETINDEX || node.name == NAME_SETINDEX
         add_check_error!(checker, node, combine_texts([get_text(program.names, node.name), " is no value; write a closure with an index, such as `(object, index) -> object[index]`"]))
         return 0
-    elseif node.name == NAME_EACHINDEX
-        add_check_error!(checker, node, EACHINDEX_FORM)
+    elseif node.name == NAME_ENUMERATE || node.name == NAME_ZIP
+        add_check_error!(checker, node, get_joined_form(node.name))
         return 0
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         name = get_text(program.names, node.name)
@@ -2727,11 +2798,10 @@ function change_to_typed_array!(checker::FunctionChecker, node::Node)
     end
     node.kind = NODE_TYPED_ARRAY
     node.name = object.name
-    values = Node[]
-    for index in 2:length(node.children)
-        push!(values, node.children[index])
+    node.children = copy_nodes(node.children, 2, length(node.children))
+    if has_kind(node.children, NODE_SPLAT)
+        node.kind = NODE_LIST_ARRAY
     end
-    node.children = values
     return true
 end
 
@@ -2743,6 +2813,13 @@ function find_index_types!(checker::FunctionChecker, node::Node)
     object = node.children[1]
     types = [find_value_type!(checker, object)]
     node.name = 0
+    if has_kind(node.children, NODE_SPLAT)
+        add_check_error!(checker, node, "an index with the elements of a list, such as `items[places...]`, is not in the language yet")
+        for index in 2:length(node.children)
+            push!(types, 0)
+        end
+        return types
+    end
     has_end = false
     for index in 2:length(node.children)
         has_end = has_end || has_last_index(node.children[index])
@@ -2750,12 +2827,12 @@ function find_index_types!(checker::FunctionChecker, node::Node)
     if has_end && types[1] != 0 && is_vector_type(names, types[1])
         # Only an own method takes two or more indexes. As in Julia, a vector has one element in each dimension after the first.
         for index in 3:length(node.children)
-            set_last_index!(node.children[index], make_node(NODE_INTEGER, 1, Node[]))
+            set_last_index!(node.children[index], make_node(NODE_INTEGER, 1, Node[]), 0)
         end
     end
     if has_end && types[1] != 0 && is_tuple_type(names, types[1]) && length(node.children) == 2
         for index in 2:length(node.children)
-            set_last_index!(node.children[index], make_node(NODE_INTEGER, length(get_part_types(names, types[1])), Node[]))
+            set_last_index!(node.children[index], make_node(NODE_INTEGER, length(get_part_types(names, types[1])), Node[]), 0)
         end
     elseif has_end
         value = object
@@ -2765,13 +2842,17 @@ function find_index_types!(checker::FunctionChecker, node::Node)
             value.type = types[1]
         end
         for index in 2:length(node.children)
-            set_last_index!(node.children[index], value)
+            place = 0
+            if length(node.children) > 2
+                place = index - 1
+            end
+            set_last_index!(node.children[index], value, place)
         end
-        if types[1] != 0 && is_own_type(names, types[1])
-            add_check_error!(checker, node, combine_texts(["an `end` in an index needs an array or a text, ", describe_value(checker, object), " gives ",
+        if types[1] != 0 && is_own_type(names, types[1]) && !calls_last_index(checker.program, types[1], length(node.children) - 1)
+            add_check_error!(checker, node, combine_texts(["an `end` in an index needs an array, a text or a value with a method of `Base.lastindex`, ", describe_value(checker, object), " gives ",
                 get_text(names, types[1])]))
             types[1] = 0
-        elseif types[1] != 0 && length(node.children) > 2 && !is_vector_type(names, types[1])
+        elseif types[1] != 0 && length(node.children) > 2 && !is_vector_type(names, types[1]) && !calls_last_index(checker.program, types[1], length(node.children) - 1)
             add_check_error!(checker, node, combine_texts(["an `end` with two or more indexes needs an array, ", describe_value(checker, object), " gives ",
                 get_text(names, types[1])]))
             types[1] = 0
@@ -2783,12 +2864,60 @@ function find_index_types!(checker::FunctionChecker, node::Node)
     return types
 end
 
+# Whether an `end` calls the function `lastindex` for a value of a type, as each `end` in Julia does: for a value whose type the program defines, and for one of an open type when a method can
+# take it. The language has the last index of an array, of a text and of a tuple itself, also when only the run knows the type (`write_open_last_index!`). As in Julia, an `end` in one of two or
+# more indexes calls `lastindex(object, place)`.
+function calls_last_index(program::Program, type::Int, count::Int)
+    if type == 0 || !is_own_type(program.names, type) && !is_open_type(program, type) || is_open_tuple_type(program.names, type)
+        return false
+    end
+    types = [type]
+    if count > 1
+        push!(types, NAME_INT)
+    end
+    return length(find_possible_methods(program, get_slot!(program.names, NAME_LASTINDEX, types))) > 0
+end
+
+# The type of an `end`: an `Int`, or what the call of `lastindex` gives.
+function find_last_index_type!(checker::FunctionChecker, node::Node)
+    if length(node.children) == 0
+        add_check_error!(checker, node, "`end` is the last index of the array or of the text right before the `[`, and it is not in the language in a closure")
+        return 0
+    end
+    object = node.children[1]
+    count = 1
+    if node.name != 0
+        count = 2
+    end
+    if !calls_last_index(checker.program, object.type, count)
+        return NAME_INT
+    end
+    # The object has the number 0, because the index has its errors and its steps.
+    given = [Node(object.kind, object.name, Node[], node.first, node.last, node.line, 0, object.type, 0)]
+    if node.name != 0
+        push!(given, make_node(NODE_INTEGER, node.name, Node[]))
+    end
+    call = Node(NODE_CALL, NAME_LASTINDEX, given, node.first, node.last, node.line, node.number, 0, 0)
+    node.children = [call]
+    type = find_value_type!(checker, call)
+    if type == 0 || count > 1 || !is_open_type(checker.program, object.type)
+        return type
+    elseif join_types(checker.program, type, NAME_INT) == 0
+        return NAME_ANY
+    end
+    return join_types(checker.program, type, NAME_INT)
+end
+
 # Whether a name is a type, which can stand before `[…]`. The type of a function has no name in a program, so such a name comes from a type parameter.
 function stands_for_type(program::Program, name::Int)
     names = program.names
     return is_plain_or_address(names, name) || is_vector_type(names, name) || is_union_type(names, name) || is_tuple_type(names, name) ||
            is_unknown_type(names, name) || is_function_type(names, name) || describe_unchecked_type(names, name) != "" || has_layout(program, name) ||
            is_abstract_type(program, name)
+end
+
+function is_typed_array(node::Node)
+    return node.kind == NODE_TYPED_ARRAY || node.kind == NODE_LIST_ARRAY && node.name != 0
 end
 
 # Whether an `end` in an expression belongs to the index that the expression is, and not to an index or to an array with a type in it.
@@ -2798,7 +2927,7 @@ end
 
 # The first such `end`, or the expression itself when it has none.
 function find_last_index(node::Node)::Node
-    if node.kind == NODE_LAST_INDEX || node.kind == NODE_TYPED_ARRAY || node.kind == NODE_CLOSURE
+    if node.kind == NODE_LAST_INDEX || is_typed_array(node) || node.kind == NODE_CLOSURE
         return node
     end
     count = length(node.children)
@@ -2814,18 +2943,19 @@ function find_last_index(node::Node)::Node
     return node
 end
 
-# Give each `end` of an index the array or the text that it asks for its last index. In the index of a tuple, it is the number of its parts.
-function set_last_index!(node::Node, value::Node)
+# Give each `end` of an index the value that it asks for its last index, and the place of the index among two or more indexes, or 0. In the index of a tuple, it is the number of its parts.
+function set_last_index!(node::Node, value::Node, place::Int)
     if node.kind == NODE_LAST_INDEX && value.kind == NODE_INTEGER
         node.kind = NODE_INTEGER
         node.name = value.name
     elseif node.kind == NODE_LAST_INDEX
+        node.name = place
         node.children = [value]
     elseif node.kind == NODE_INDEX
-        set_last_index!(node.children[1], value)
-    elseif node.kind != NODE_TYPED_ARRAY && node.kind != NODE_CLOSURE
+        set_last_index!(node.children[1], value, place)
+    elseif !is_typed_array(node) && node.kind != NODE_CLOSURE
         for child in node.children
-            set_last_index!(child, value)
+            set_last_index!(child, value, place)
         end
     end
 end
@@ -2837,8 +2967,14 @@ function find_typed_array_type!(checker::FunctionChecker, node::Node)
     if type != 0 && !check_inner_union!(checker, type, node)
         type = 0
     end
+    if node.kind == NODE_LIST_ARRAY && find_splat_tuple_type!(checker, node) == 0
+        return 0
+    end
     for value in node.children
-        found = find_value_type!(checker, value)
+        found = value.type
+        if node.kind != NODE_LIST_ARRAY
+            found = find_value_type!(checker, value)
+        end
         if type != 0 && found != 0 && !is_run_type(checker, type) && !(is_address_type(names, found) && is_address_type(names, type))
             check_placed_value!(checker, value, found, type, "this array")
         end
@@ -2854,21 +2990,30 @@ function has_made_keywords(checker::FunctionChecker)
     return !checker.is_request && has_keyword_part(checker.program.names, checker.slot) && find_code_definition(checker.program, checker.slot) == 0
 end
 
-# Julia takes the type of an array from its values. So an array of values of an open type would have the type of the values that the program
-# has when it runs. Two functions have two types, and an array of them is a `Vector{Function}`. An array of more than one kind of number has the type to
-# which an operation changes them.
+# Julia takes the type of an array from its values. So only the run knows the type of an array with a value of an open type. Two functions have two types, and an
+# array of them is a `Vector{Function}`. An array of more than one kind of number has the type to which an operation changes them.
 function find_array_type!(checker::FunctionChecker, node::Node)
+    if node.kind == NODE_LIST_ARRAY && node.name != 0
+        return find_typed_array_type!(checker, node)
+    elseif node.kind == NODE_LIST_ARRAY || has_kind(node.children, NODE_SPLAT)
+        node.kind = NODE_LIST_ARRAY
+        return find_list_array_type!(checker, node)
+    end
+    return find_value_array_type!(checker, node, node.children, find_argument_types!(checker, node))
+end
+
+# The same for the array `node` with some values and their types.
+function find_value_array_type!(checker::FunctionChecker, node::Node, values::Vector{Node}, types::Vector{Int})
     program = checker.program
     names = program.names
-    types = find_argument_types!(checker, node)
     type = types[1]
     if type != 0 && is_function_type(names, type)
         for index in 2:length(types)
             other = types[index]
             if other == 0 || !is_function_type(names, other)
                 if other != 0
-                    add_check_error!(checker, node.children[index], combine_texts(["this array needs a function, ",
-                        describe_value(checker, node.children[index]), " gives ", get_text(names, other)]))
+                    add_check_error!(checker, values[index], combine_texts(["this array needs a function, ", describe_value(checker, values[index]), " gives ",
+                        get_text(names, other)]))
                 end
                 type = 0
             elseif type != 0
@@ -2879,24 +3024,73 @@ function find_array_type!(checker::FunctionChecker, node::Node)
             return 0
         end
         return get_vector_type(names, type)
-    elseif is_run_array(checker, types)
+    elseif type == NAME_VAL
+        add_check_error!(checker, node, "write `Val[...]` for an array with a `Val`; Julia gives an array without a written type the type of the value, such as `Vector{Val{:dark}}`")
+        return 0
+    elseif is_run_array(program, types)
+        if has_number(types, 0)
+            return 0
+        end
         return find_run_array_type(program, types)
-    elseif type != 0 && !is_exact_type(program, type)
-        add_check_error!(checker, node, combine_texts(["an array takes the type of its values, ", describe_value(checker, node.children[1]), " gives the open type ",
-            get_text(names, type), "; write `", get_text(names, type), "[]` and `push!`"]))
-        type = 0
     end
     for index in 2:length(types)
         if type != 0 && is_real_type(type) && is_real_type(types[index])
             type = find_common_number_type(type, types[index])
         elseif type != 0
-            check_found_type!(checker, node.children[index], types[index], type, "this array")
+            check_found_type!(checker, values[index], types[index], type, "this array")
         end
     end
     if type == 0
         return 0
     end
     return get_vector_type(names, type)
+end
+
+# The type of `[first, rest...]`. The values of the run give it when a list can be empty or can have values of another type than the other parts. As in Julia,
+# an array without a value is a `Vector{Any}`.
+function find_list_array_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    type = find_splat_tuple_type!(checker, node)
+    if type == 0
+        return 0
+    end
+    parts = read_tuple_parts(names, type)
+    types = copy(parts.types)
+    if parts.repeated != 0
+        push!(types, parts.repeated)
+    elseif length(types) == 0
+        return get_vector_type(names, NAME_ANY)
+    end
+    has_exact_types = true
+    has_one_type = true
+    for part_type in types
+        has_exact_types = has_exact_types && is_exact_type(program, part_type)
+        has_one_type = has_one_type && part_type == types[1]
+    end
+    has_value = has_fixed_part(program, node.children)
+    if has_exact_types && has_one_type && has_value
+        return get_vector_type(names, types[1])
+    elseif has_exact_types && parts.repeated == 0
+        values = Node[]
+        for part_type in types
+            push!(values, node)
+        end
+        return find_value_array_type!(checker, node, values, types)
+    elseif !has_value
+        push!(types, NAME_ANY)
+    end
+    return find_run_array_type(program, types)
+end
+
+# Whether some values and lists have a value in each run.
+function has_fixed_part(program::Program, parts::Vector{Node})
+    for part in parts
+        if !gives_elements(part) || length(read_list_parts(program, part.children[1].type).types) > 0
+            return true
+        end
+    end
+    return false
 end
 
 # ------------------------------------------------------------------------------------------------------ the calls of the functions of the language
@@ -2915,11 +3109,12 @@ end
 
 # Find the method for a call of the function `name` of the language with values of the types `types`: one of the program, or one that the language has as a
 # tree. The node then calls it, and the result is the type of the call. When only the types of the language are in the call, no method of the
-# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f`, `item in items` and `a => b` are always calls of a method of the program.
+# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f`, `item in items`, `a => b` and `String(name)` of a symbol are always
+# calls of a method of the program.
 function find_method_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    is_own = has_own_type(names, types) || needs_program_method(name, length(types))
+    is_own = has_own_type(names, types) || needs_method_for(names, name, types)
     if has_number(types, 0) && (is_own || has_open_value(checker, types))
         return 0
     elseif has_number(types, 0)
@@ -2927,7 +3122,7 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
     elseif name == NAME_HASH && length(types) == 1
         # No program has a method for one value, so this is a call of the language for each type.
         return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, types)))
-    elseif name == NAME_ITERATE && !is_own
+    elseif name == NAME_ITERATE && !is_own && (!is_open_type(program, types[1]) || find_language_method(names, name, types) == LANGUAGE_TREE)
         # The state for an array, a text or a tuple can have an open type, and no method of the program takes the call then.
         if find_language_method(names, name, types) != LANGUAGE_TREE
             return NO_METHOD
@@ -3011,16 +3206,14 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
     if name == NAME_POWER && node.children[2].target == 1
         # The mark says that the exponent stands in the text as a number.
         slot = get_number!(names, combine_texts(["^(", get_text(names, types[1]), ", ", WRITTEN_TYPE_START, get_text(names, types[2]), ")"]))
-    elseif name == NAME_LENGTH && has_slot_start(names, checker.slot, LANGUAGE_SLOT_START)
+    elseif name == NAME_LENGTH && has_slot_start(names, checker.slot, LANGUAGE_SLOT_START) && !reads_own_lists(names, checker.slot)
         # The tree of `==` counts and reads two arrays or two tuples as the language does. No method for a type of the program takes a written `Any`.
         slot = get_number!(names, "length(::Any)")
-    elseif name == NAME_GETINDEX && has_slot_start(names, checker.slot, LANGUAGE_SLOT_START)
+    elseif name == NAME_GETINDEX && has_slot_start(names, checker.slot, LANGUAGE_SLOT_START) && !reads_own_lists(names, checker.slot)
         slot = get_number!(names, "getindex(::Any, Int)")
     end
     if is_wait_name(name)
         return find_open_wait_type!(checker, node, slot, types)
-    elseif name == NAME_ITERATE && !is_own_type(names, types[1])
-        return NO_METHOD
     end
     is_in_place = find_language_method(names, name, types) == LANGUAGE_IN_PLACE && !has_open_place(program, name, types) || reads_open_tuple(program, name, types)
     if (is_in_place || name == NAME_BOOL || name == NAME_STRING || find_open_operation(name, length(types)) == OPERATION_OTHER_COUNT) &&
@@ -3163,9 +3356,7 @@ function find_operation_type!(checker::FunctionChecker, node::Node)
     if node.name == NAME_AND || node.name == NAME_OR
         return find_choice_type!(checker, node)
     elseif node.name == NAME_ISA
-        type = find_value_type!(checker, node.children[1])
-        find_type!(checker, node.children[2].name, node.children[2])
-        return NAME_BOOL
+        return find_type_test_type!(checker, node)
     elseif node.name == NAME_SUBTYPE
         return find_subtype_test_type!(checker, node)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
@@ -3245,7 +3436,7 @@ function find_language_operation_type!(checker::FunctionChecker, node::Node, typ
             return NAME_FLOAT64
         end
         return type
-    elseif node.name == NAME_SHIFT_LEFT || node.name == NAME_SHIFT_RIGHT
+    elseif node.name >= NAME_SHIFT_LEFT && node.name <= NAME_SHIFT_RIGHT
         type = check_number_pair!(checker, node, left, right, false)
         if type != 0 && left == NAME_BOOL
             return NAME_INT
@@ -3278,8 +3469,14 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
         other = "; `value |> f` needs a method of the program, such as `function Base.:(|>)(value, f)`, or the call `f(value)`"
     elseif node.name == NAME_IN
         other = "; `item in items` needs a method of the program, such as `function Base.in(item, items::Vector{T}) where {T}`, which the library has"
+    elseif node.name == NAME_LASTINDEX
+        other = "; `lastindex(items)` needs a method of the program, such as `function Base.lastindex(items::Vector{T}) where {T}`, which the library has"
     elseif node.name == NAME_PAIR
         other = "; `a => b` needs a method of the program, such as `function Base.:(=>)(first::A, second::B) where {A, B}`, which the library has"
+    elseif node.name == NAME_COLON
+        other = "; `first:last` as a value needs a method of the program, such as `function Base.:(:)(first::Int, last::Int)`, which the library has for numbers of the type Int and for characters"
+    elseif node.name == NAME_EACHINDEX
+        other = "; `eachindex(items)` as a value needs a method of the program, such as `function Base.eachindex(items::A) where {A<:AbstractVector}`, which the library has"
     end
     add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, node.name, types)), other]))
 end
@@ -3620,6 +3817,8 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
         return find_context_type!(checker, node)
     elseif is_address_type(checker.program.names, node.name)
         return find_address_conversion_type!(checker, node)
+    elseif is_val_call(checker.program.names, node)
+        return find_val_type!(checker, node)
     elseif is_name_of_new(checker.program.names, node.name)
         return find_new_type!(checker, node)
     elseif is_vector_type(checker.program.names, node.name)
@@ -3681,7 +3880,13 @@ end
 function find_selected_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     program = checker.program
     slot = get_slot!(program.names, node.name, types)
-    if has_run_tuple(program, types) && !check_tuple_selection!(checker, node, slot)
+    if maps_named_tuple(program, slot, types)
+        if types[2] == NAME_NAMED_TUPLE
+            add_check_error!(checker, node, combine_texts(["`map` needs a tuple whose names the compiler knows, ", describe_value(checker, node.children[2]), " gives NamedTuple"]))
+            return 0
+        end
+        return find_method_result_type!(checker, node, make_selection_slot(program.names, LANGUAGE_SLOT_START, slot))
+    elseif has_run_tuple(program, types) && !check_tuple_selection!(checker, node, slot)
         return 0
     elseif has_open_type(program, types) || is_selected_by_type(program, slot, types)
         return find_select_type!(checker, node, slot)
@@ -3690,9 +3895,9 @@ function find_selected_type!(checker::FunctionChecker, node::Node, types::Vector
 end
 
 # The types of the values of a call, as they select its method: a type in the text, such as `Label` in `f(Label)`, has the type `Type{Label}` there, and each other value that is a type
-# is a `DataType`. The code of the method gets a `DataType` in both cases. For a function of the language, each type is a `DataType`.
+# is a `DataType`. The code of the method gets a `DataType` in both cases. For a function of the language, each type is a `DataType`. A `Val(:dark)` has the type `Val{:dark}` there.
 function list_selecting_types(program::Program, name::Int, values::Vector{Node}, types::Vector{Int})
-    if !has_type_of_types(types)
+    if !has_selecting_value(types)
         return types
     end
     names = program.names
@@ -3702,6 +3907,8 @@ function list_selecting_types(program::Program, name::Int, values::Vector{Node},
         if is_type_of_types(types[index]) && value.kind == NODE_NAME && value.target == 0 && has_program_methods(name) && stands_for_type(program, value.name) &&
            !names_unknown_type(names, value.name)
             selecting[index] = make_braces_type(names, NAME_TYPE_TYPE, [value.name])
+        elseif types[index] == NAME_VAL && is_val_call(names, value) && has_program_methods(name)
+            selecting[index] = get_selecting_val(names, value)
         end
     end
     return selecting
@@ -3769,8 +3976,8 @@ function find_slot_call_type!(checker::FunctionChecker, node::Node)
     if result == ""
         set_obstacle!(checker, node.name, node)
         return 0
-    elseif result == NEVER_RESULT
-        return NEVER
+    elseif result == NEVER_RESULT || is_call_error(result)
+        return NEVER                             # a method that does not take the keywords throws, and the caller of the made code has the error
     elseif result == get_text(program.names, NAME_NOTHING)
         return NAME_NOTHING
     end
@@ -3825,6 +4032,9 @@ function add_call_keywords(program::Program, node::Node, slot::Int, types::Vecto
     for index in (count + 1):length(types)
         push!(keyword_types, types[index])
     end
+    if node.kind == NODE_CALL && has_number(keywords, NAME_DOTS)
+        keyword_types = [NAME_NAMED_TUPLE]     # only a made tree has such a call, and the method opens each list when the program runs
+    end
     return make_keyword_slot(program.names, slot, keywords, keyword_types)
 end
 
@@ -3867,6 +4077,8 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     add_winner_warning!(checker, node, call, "the call ")
     if result == ""
         return 0
+    elseif result == NEVER_RESULT
+        return NEVER
     end
     message = find_tree_error(program, call, checker.slot)
     if message != ""
@@ -3960,6 +4172,8 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
             return find_wait_type!(checker, node, types)
         elseif is_own && !has_number(types, 0)
             return find_keyword_call_type!(checker, node, types)
+        elseif !is_own && node.name == NAME_ROUND
+            return find_rounded_type!(checker, node, types)
         elseif !is_own
             add_check_error!(checker, node, combine_texts(["`", name, "` takes a keyword only with a method of the program"]))
         end
@@ -3994,6 +4208,9 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
         return NAME_UINT64
     elseif node.name == NAME_ITERATE
         add_iterate_error!(checker, node, types)
+        return 0
+    elseif node.name == NAME_LASTINDEX || node.name == NAME_EACHINDEX
+        add_missing_operator!(checker, node, types)
         return 0
     elseif node.name == NAME_ISEQUAL && length(types) == 2
         return NAME_BOOL
@@ -4064,7 +4281,7 @@ function find_array_call_type!(checker::FunctionChecker, node::Node, types::Vect
     if node.name == NAME_LENGTH && types[1] != 0 && holds_tuples(checker.program.names, types[1])
         return NAME_INT
     end
-    type = find_element_of_type!(checker, first, types[1], user, false)
+    type = find_element_of_type!(checker, first, types[1], user, node.name == NAME_LENGTH)
     if node.name == NAME_PUSH
         check_placed_value!(checker, node.children[2], types[2], type, "this array")
         return NAME_NOTHING
@@ -4095,6 +4312,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return find_with_type!(checker, node)
     elseif node.name == NAME_RETHROW
         return NAME_NOTHING
+    elseif node.name == NAME_STRING_CALL && count_keywords(node) > 0
+        return find_digits_type!(checker, node)
     elseif node.name == NAME_STRING_CALL
         return find_joined_text_type!(checker, node)
     elseif node.name == NAME_DROP
@@ -4139,6 +4358,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         type = check_known_type!(checker, first, user)
         if type != 0 && (type == NAME_NAMED_TUPLE || is_open_tuple_type(checker.program.names, type))
             add_unknown_type_error!(checker, first, user, type)
+        elseif type != 0 && holds_val(checker.program.names, type)
+            add_check_error!(checker, node, VAL_TYPE_ERROR)
         end
         return NAME_DATA_TYPE
     elseif node.name == NAME_REINTERPRET
@@ -4290,6 +4511,104 @@ function find_repr_type!(checker::FunctionChecker, node::Node)
     return find_joined_text_type!(checker, node)
 end
 
+# `string(number; base = 16, pad = 2)` becomes a call of a function of `NUMBER_FUNCTIONS`: with a number that has a sign, with one that has none, or with a value of an open
+# type. The values keep their order in the text, so a `pad` before the `base` has a function of its own when both have an effect.
+function find_digits_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    value = node.children[1]
+    type = find_value_type!(checker, value)
+    base = make_inner_node(node, NODE_INTEGER, 10, Node[])
+    pad = make_inner_node(node, NODE_INTEGER, 1, Node[])
+    has_types = type != 0
+    for index in 2:length(node.children)
+        argument = get_argument(node.children[index])
+        keyword = get_text(names, node.children[index].name)
+        found = find_value_type!(checker, argument)
+        check_found_type!(checker, argument, found, NAME_INT, combine_texts(["the keyword `", keyword, "` of `string`"]))
+        has_types = has_types && found == NAME_INT
+        if keyword == "base"
+            base = argument
+        else
+            pad = argument
+        end
+    end
+    if type != 0 && !is_open_type(checker.program, type) && !is_integer_type(type)
+        add_check_error!(checker, value, combine_texts(["`string` takes the keywords `base` and `pad` only with a whole number, ", describe_value(checker, value), " gives ",
+            get_text(names, type)]))
+        return NAME_STRING
+    elseif !has_types
+        return NAME_STRING
+    end
+    base.type = NAME_INT
+    pad.type = NAME_INT
+    if get_text(names, node.children[2].name) == "pad" && !is_literal(pad) && !is_literal(base)
+        node.name = get_number!(names, "%write_padded")
+        node.children = [value, pad, base]
+        return find_helper_type!(checker, node, [type, NAME_INT, NAME_INT])
+    end
+    name = "%write_open"
+    if !is_open_type(checker.program, type)
+        name = "%write_unsigned"
+        wide = NAME_UINT64
+        if is_signed(type)
+            name = "%write_signed"
+            wide = NAME_INT
+        end
+        value = make_converted_node(value, type, wide)
+        type = wide
+    end
+    node.name = get_number!(names, name)
+    node.children = [value, base, pad]
+    return find_helper_type!(checker, node, [type, NAME_INT, NAME_INT])
+end
+
+# `round(x; digits = 2)` becomes a call of a function of `NUMBER_FUNCTIONS`. A whole number gives a `Float64`, as in Julia.
+function find_rounded_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    program = checker.program
+    names = program.names
+    if length(types) != 2 || get_text(names, node.children[2].name) != "digits"
+        add_check_error!(checker, node, "`round` takes only the keyword `digits` with one number, as in `round(x; digits = 2)`")
+        return 0
+    end
+    value = node.children[1]
+    digits = get_argument(node.children[2])
+    type = types[1]
+    check_found_type!(checker, digits, types[2], NAME_INT, "the keyword `digits` of `round`")
+    if type == 0
+        return 0
+    elseif is_open_type(program, type)
+        if length(find_possible_methods(program, get_slot!(names, NAME_ROUND, [type]))) > 0
+            add_check_error!(checker, node, combine_texts(["the program has a method of `round`, so `round(x; digits = 2)` needs a value whose type the compiler knows, ",
+                describe_value(checker, value), " gives ", get_text(names, type), "; test the type first, as in `x isa Float64`"]))
+            return 0
+        end
+        node.name = get_number!(names, "%round_open_digits")
+    elseif check_real_type!(checker, value, type, "round") == 0
+        return 0
+    elseif type == NAME_FLOAT32
+        node.name = get_number!(names, "%round_single_digits")
+    else
+        node.name = get_number!(names, "%round_digits")
+        value = make_converted_node(value, type, NAME_FLOAT64)
+        type = NAME_FLOAT64
+    end
+    node.children = [value, digits]
+    if types[2] != NAME_INT
+        return 0
+    end
+    return find_helper_type!(checker, node, [type, NAME_INT])
+end
+
+# A number of the type `type` as one of the type `wide`, which has each value of `type`.
+function make_converted_node(value::Node, type::Int, wide::Int)
+    if type == wide
+        return value
+    end
+    converted = make_inner_node(value, NODE_CALL, wide, [value])
+    converted.type = wide
+    return converted
+end
+
 # The type of `%text(x)` or `repr(x)`, which call the method of the language for the type of the value.
 function find_text_type!(checker::FunctionChecker, node::Node, type::Int)
     names = checker.program.names
@@ -4302,6 +4621,9 @@ function find_shown_type!(checker::FunctionChecker, node::Node, types::Vector{In
         return find_text_type!(checker, node, types[1])
     elseif node.name == NAME_ASK
         return NAME_INT
+    elseif node.name == NAME_PART && checker.has_unknown_types
+        # The value of a type parameter such as the `K` of `f(::Val{K}) where {K}`.
+        return get_hidden_type(checker.program.names)
     elseif node.name == NAME_PART
         return NAME_ANY
     elseif node.name == NAME_PART_TYPE
@@ -4502,11 +4824,17 @@ end
 
 # A type as a function changes a number or a character into this type, as in Julia: a character is its code point here. `String` takes
 # bytes, and `Symbol` a text.
-# `String(copy(bytes))` makes a text.
+# `String(copy(bytes))` makes a text, and `String(text)` is the text itself.
 function find_conversion_type!(checker::FunctionChecker, node::Node, type::Int)
     names = checker.program.names
     value = node.children[1]
-    if node.name == NAME_STRING
+    if node.name == NAME_STRING && (type == 0 || type == NAME_STRING)
+        return NAME_STRING
+    elseif node.name == NAME_STRING && type != get_vector_type(names, NAME_UINT8)
+        add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, NAME_STRING, [type])),
+            "; `String(value)` needs a method of the program, such as `function Base.String(name::Symbol)::String`, which the library has, and `string(value)` gives the text of each value"]))
+        return NAME_STRING
+    elseif node.name == NAME_STRING
         if value.kind != NODE_CALL || value.name != NAME_COPY && !calls_method(value)
             add_check_error!(checker, node, "write `String(copy(bytes))`, because `String(bytes)` empties the array in Julia")
         else
@@ -4564,7 +4892,7 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
         method = select_method!(checker, node, slot)
         if method == 0
             return 0
-        elseif is_made_in_place(program.names, method)
+        elseif is_made_in_place(program.names, method) && !has_refused_type(program.names, method)
             # The code makes the value in place, as `new` does.
             return find_type!(checker, find_function_name(program, get_inner_slot(program.names, method)), node)
         end
@@ -4635,6 +4963,9 @@ function find_question_type!(checker::FunctionChecker, node::Node)
     end
     for index in 1:length(types)
         types[index] = open_code_type(checker, types[index])
+        if is_val_in_braces(program.names, types[index]) && names_unknown_type(program.names, types[index])
+            types[index] = NAME_VAL
+        end
     end
     slot = get_slot!(program.names, name, types)
     for method in find_possible_methods(program, slot)
@@ -4695,6 +5026,8 @@ function find_question_types!(checker::FunctionChecker, node::Node)
         type = 0
         if member.kind == NODE_CALL
             type = check_known_type!(checker, member.children[1], "typeof")
+        elseif node.name == NAME_HASMETHOD && is_val_in_braces(checker.program.names, member.name)
+            type = find_val_type!(checker, member)
         else
             type = find_type!(checker, member.name, member)
         end
@@ -4743,7 +5076,7 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     is_run = is_run_question(program, node)
-    if is_run && !check_no_written_union!(checker, node, "an invoke", "write one member of ")
+    if is_run && (!check_no_written_union!(checker, node, "an invoke", "write one member of ") || !check_invoked_values!(checker, node, written_types))
         return 0
     end
     selecting_types = copy(written_types)
@@ -4789,9 +5122,37 @@ function find_invoke_type!(checker::FunctionChecker, node::Node)
     return keep_call_type!(call, find_method_result_type!(checker, call, invoked))
 end
 
+# The run process selects the method of an `invoke` as that of a call. A value that is a type and a `Val` select there by the value itself, and not by the types `DataType` and `Val` of the
+# `Tuple`, so such an `invoke` has no code yet when a method can tell the two apart.
+function check_invoked_values!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    program = checker.program
+    names = program.names
+    has_whole_val = false
+    has_type = has_type_of_types(types) || has_number(types, NAME_TYPE_TYPE)
+    for index in 1:length(types)
+        has_whole_val = has_whole_val || types[index] == NAME_VAL && node.children[2].children[index].kind == NODE_NAME
+        has_type = has_type || is_open_type(program, types[index]) && can_meet(program, types[index], NAME_DATA_TYPE)
+    end
+    if !has_whole_val && !has_type
+        return true
+    end
+    for method in find_possible_methods(program, get_slot!(names, node.children[1].name, types))
+        for type in ask_signature(program, get_positional_slot(names, method)).types
+            for member in get_member_types(names, type)
+                if has_type && is_type_of_type(names, member) || has_whole_val && is_val_in_braces(names, member)
+                    add_check_error!(checker, node, combine_texts(["the `invoke` of ", get_text(names, get_shown_method(names, method)), ", for a `Val` without its value or for the type of a type, such as `DataType`,",
+                        NOT_IN_RUN_YET]))
+                    return false
+                end
+            end
+        end
+    end
+    return true
+end
+
 # Whether only the run knows the type parameters of a method for values of some types: one has an open type, or it is a type that only the run knows and the method has a `Type{T}`.
 function leaves_parameter_open(program::Program, method::Int, types::Vector{Int})
-    return has_open_type(program, types) || has_type_of_types(types) && selects_by_types(program, [method])
+    return has_open_type(program, types) || has_selecting_value(types) && selects_by_types(program, [method])
 end
 
 # The exact code that an `invoke` calls, or 0 when its method has no type parameters. The written types select the method, and the values give the type of each type
@@ -4821,14 +5182,16 @@ function list_question_types(node::Node)
     return types
 end
 
-# Whether the run process answers a `hasmethod` or selects the method of an `invoke`: a value of `typeof(x)` has an open type, or only the run knows a written type.
+# Whether the run process answers a `hasmethod` or selects the method of an `invoke`: a value of `typeof(x)` has an open type, only the run knows a written type, or the value in the braces
+# of a `Val` says which method takes it.
 function is_run_question(program::Program, node::Node)
     for member in node.children[2].children
         if member.kind == NODE_CALL && is_open_type(program, member.children[1].type) || member.kind == NODE_NAME && names_unknown_type(program.names, member.name)
             return true
         end
     end
-    return false
+    types = list_question_types(node)
+    return has_number(types, NAME_VAL) && selects_by_types(program, find_possible_methods(program, get_slot!(program.names, node.children[1].name, types)))
 end
 
 # The answer of the compiler to a `hasmethod` that the run process does not answer.

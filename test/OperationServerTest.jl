@@ -348,6 +348,46 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an edit of `lastindex` runs the tests with an `end` in an index of its values" begin
+        program = """
+            struct Steps <: AbstractVector{Int}
+                last::Int
+            end
+            function Base.getindex(steps::Steps, place::Int)
+                return place * 10
+            end
+            function Base.lastindex(steps::Steps)
+                return steps.last
+            end
+            function open_value(value)::Any
+                return value
+            end
+            function test_known()
+                return Steps(3)[end] == 30
+            end
+            function test_before()
+                return Steps(3)[end - 1] == 20
+            end
+            function test_open()
+                return open_value(Steps(3))[end] == 30
+            end
+            function test_array()
+                return [1, 2, 3][end] == 3
+            end
+            """
+        with_both_servers() do ask
+            set(input) = ask("set"; input)
+            find_failed(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"outcome\": \"\w+\"", answer))
+            @test contains(set(program), "\"passed\": 4")
+            answer = set("function Base.lastindex(steps::Steps)\n    return steps.last + 1\nend")
+            @test find_failed(answer) == Set(["known", "before", "open"]) && last(find_edit_counts(answer)) == 3
+            for test in ("test_known", "test_before")
+                @test contains(ask("uses", "lastindex(Steps)"), test)
+            end
+            @test contains(ask("delete", "lastindex(Steps)"), "an `end` in an index needs an array, a text or a value with a method of `Base.lastindex`, Steps gives Steps")
+        end
+    end
+
     @testset "an edit of a method of `∘` or `|>` runs only the tests that call it" begin
         make_compose(body, type = "") = "function Base.:∘(first$type, second$type)\n    return $body\nend\n"
         make_pipe(body, type = "") = "function Base.:|>(value$type, f)\n    return $body\nend\n"
@@ -697,6 +737,39 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "each command names a method of `:`" begin
+        with_both_servers() do ask
+            answer = ask("set"; input = """
+                struct Mark
+                    place::Int
+                end
+                function Base.:(:)(first::Mark, last::Mark)
+                    return last.place - first.place
+                end
+                function test_distance()
+                    return Mark(1):Mark(4) == 3
+                end
+                function test_loop()
+                    count = 0
+                    for place in 1:3
+                        count = count + place
+                    end
+                    return count == 6
+                end
+                """)
+            @test contains(answer, "\"passed\": 2")
+            for reference in (":", "Base.:(:)", ":(Mark, Mark)", "Base.:(:)(Mark, Mark)")
+                @test contains(ask("show", reference), "function Base.:(:)(first::Mark, last::Mark)")
+            end
+            uses = ask("uses", "Base.:(:)(Mark, Mark)")
+            @test contains(uses, "test_distance()") && !contains(uses, "test_loop()")
+            answer = ask("set"; input = "function Base.:(:)(first::Mark, last::Mark)\n    return last.place + first.place\nend")
+            @test find_edit_counts(answer)[2] == 1 && contains(answer, "\"test\": \"test_distance()\", \"outcome\": \"failed\"")
+            ask("delete", "Base.:(:)(Mark, Mark)")
+            @test contains(ask("show", "test_distance"), "there is no method :(Mark, Mark)")
+        end
+    end
+
     @testset "a method of the call of a struct" begin
         with_both_servers() do ask
             set(input) = ask("set"; input)
@@ -941,6 +1014,67 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             @test isempty(list_blocked(set("function find_bound(limit::AtLeast)\n    return limit.bound\nend")))
             # A method of default values has the errors of its method.
             @test list_blocked(set("function (below::Below)(value::Int, factor::Int = 1)\n    return other\nend")) == Set(["test_below", "test_above"])
+        end
+    end
+
+    # A call of `grow` for such a type has a message, but not behind a call of a function with an error. The function then names the code of `grow` for the type, which has no tree and an
+    # empty answer. Each walk from a function to those that it calls comes to this code.
+    @testset "a call for a type with too many types inside each other behind a call of a function with an error" begin
+        program = """
+            struct Step
+                size::Int
+            end
+            struct Box{T}
+                item::T
+            end
+            function (step::Step)(value::Int)
+                return value + step.size
+            end
+            function find_size()
+                return 1
+            end
+            function test_step()
+                return Step(1)(2) == 3
+            end
+            """
+        growth = """
+            function grow(item::T) where {T}
+                deep = Box(Box(Box(Box(Box(Box(1))))))
+                find_size()
+                return grow(deep)
+            end
+            function start_growth(value::Int)
+                deep = Box(Box(Box(Box(Box(Box(value))))))
+                find_size()
+                return grow(deep)
+            end
+            """
+        wrong_size = "function find_size()\n    return other\nend"
+        list_errors(answer) = sort([String(found.captures[1]) for found in eachmatch(r"\"slot\": \"([^\"]+)\", \"line\": \d+, \"message\"", answer)])
+        limit = "which has more than 5 types inside each other, is not in the language yet"
+        with_both_servers() do ask
+            set(text) = ask("set"; input = text)
+            answer = set(program * growth)
+            @test list_errors(answer) == ["grow(Any)", "start_growth(Int)"] && contains(answer, limit)
+            answer = set(wrong_size)
+            @test list_errors(answer) == ["find_size()"] && !contains(answer, limit)
+            # The callers of the method of a struct.
+            answer = set("function (step::Step)(value::Int)\n    return value + other\nend")
+            @test list_errors(answer) == ["(::Step)(Int)", "find_size()"] && contains(answer, "\"test\": \"test_step()\"")
+            @test contains(ask("explain", "test_step"), "test_step() can not run, because (::Step)(Int) has an error")
+            @test list_errors(set("function find_size()\n    return 1\nend")) == ["(::Step)(Int)", "grow(Any)", "start_growth(Int)"]
+        end
+        with_new_server(mktempdir(); seed = 7) do send
+            is_good((code, answer)) = code == 0 && !contains(answer, "a fault in the server")
+            @test is_good(send("set", "main"; input = program))
+            @test is_good(send("branch", "growth", "main"))
+            @test is_good(send("set", "growth"; input = wrong_size * "\n" * growth))
+            # The definitions that a merged one uses, and the code that stays in the store.
+            for name in ("grow", "start_growth")
+                @test is_good(send("branch", "with $name", "main"))
+                @test is_good(send("merge", "growth", "with $name", "--only", name))
+            end
+            @test is_good(send("collect"))
         end
     end
 

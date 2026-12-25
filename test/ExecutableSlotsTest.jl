@@ -108,6 +108,8 @@ const SOURCES = [
     ("a constructor", "", "print_kinds(Any[Small(1), Other(\"a\"), 2])", "small\nother\nanother\n"),
     ("a part of a tuple", "", "println(Any[(Small(1), \"a\"), 2][1])", "(<1>, \"a\")\n"),
     ("a part of a tuple with names", "", "println(Any[(a = Small(1),), 2][1])", "(a = <1>,)\n"),
+    ("the parts of a tuple with names that `map` makes", "", "values = Any[map(number -> Small(number), (a = 1, b = 2)), 2]\n    println(values[1])\n    println(name_kind(values[1][:b]))",
+     "(a = <1>, b = <2>)\nsmall\n"),
     ("a field and an element of a field", """
         struct Outer
             small::Small
@@ -316,6 +318,42 @@ const SOURCES = [
             return "type"
         end
         """, "values = Any[Small(1), 2]\n    println(name_kind(typeof(values[1])))\n    println(typeof(values[1]))", "type\nSmall\n"),
+    ("the type of a value that a type parameter gives", """
+        abstract type Part end
+
+        struct Big{T} <: Part
+            value::T
+        end
+
+        function name_kind(value::UnionAll)::String
+            return "union of all"
+        end
+
+        @noinline function get_first(kind::Type{T}) where {T}
+            return subtypes(T)[1]
+        end
+        """, "kinds = Any[Part, 2]\n    println(name_kind(get_first(kinds[1])))", "union of all\n"),
+    ("the value in the braces of a `Val`", """
+        function name_kind(value::Symbol)::String
+            return "symbol"
+        end
+
+        @noinline function get_value(value::Val{K}) where {K}
+            return K
+        end
+        """, "values = Any[Val(Symbol(string(\"a\", length(arguments)))), 2]\n    println(name_kind(get_value(values[1])))", "symbol\n"),
+    ("the question for a method with a written `Val` and an open value", """
+        function get_choice(::Val{K}, size::Int) where {K}
+            return K
+        end
+
+        function only_dark(::Val{:dark}, size::Int)
+            return size
+        end
+        """, "values = Any[1, \"a\"]\n    number = values[1]\n    text = values[2]\n    print(hasmethod(get_choice, Tuple{Val{:dark}, typeof(number)}), \" \", " *
+         "hasmethod(get_choice, Tuple{Val, typeof(number)}), \" \", hasmethod(name_kind, Tuple{Val{3}}))\n    println(\" \", hasmethod(only_dark, Tuple{Val{:light}, typeof(number)}), \" \", " *
+         "hasmethod(only_dark, Tuple{Val{:dark}, typeof(text)}), \" \", hasmethod(only_dark, Tuple{Val{:dark}, typeof(number)}))",
+     "true true true false false true\n"),
     ("the name of a field", """
         function name_kind(value::Symbol)::String
             return "symbol"
@@ -456,6 +494,69 @@ const SOURCES = [
         end
         """, "for value in Any[Plain(1, 1), Counted(2, 0)]\n        println(name_kind(propertynames(value)[1]), hasproperty(value, :count), hasproperty(value, :total))\n    end",
      "name part truefalse\nname total falsetrue\n"),
+    ("an array of a value whose type only the run knows", """
+        @noinline function name_kind(value::Vector{Small})::String
+            return string("small ones ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector{Int})::String
+            return string("numbers ", length(value))
+        end
+
+        @noinline function wrap(value)
+            return [value]
+        end
+        """, "values = Any[Small(1), 2]\n    println(name_kind(wrap(values[1])))\n    println(name_kind(wrap(values[2])))", "small ones 1\nnumbers 1\n"),
+    ("an array of items whose types only the run knows", """
+        abstract type Item
+        end
+
+        struct Label <: Item
+            number::Int
+        end
+
+        struct Sheet <: Item
+            number::Int
+        end
+
+        @noinline function name_kind(value::Vector{Label})::String
+            return string("labels ", length(value))
+        end
+
+        @noinline function name_kind(value::Vector{Sheet})::String
+            return string("sheets ", length(value))
+        end
+
+        @noinline function wrap(first::Item, second::Item)
+            return [first, second]
+        end
+        """, "items = Item[Label(1), Sheet(2)]\n    println(name_kind(wrap(items[1], items[1])))\n    println(name_kind(wrap(items[2], items[2])))", "labels 2\nsheets 2\n"),
+    ("the exception of a name and of a type that only the run knows", """
+        @noinline function name_kind(value::TypeError)::String
+            return string("type error of ", value.func)
+        end
+
+        @noinline function name_kind(value::FieldError)::String
+            return string("no field ", value.field)
+        end
+
+        @noinline function find_kind(value, name, type)
+            try
+                if value isa type
+                    return getfield(value, name)
+                end
+                return "another type"
+            catch exception
+                return exception
+            end
+        end
+        """, "values = Any[Small(1), Small, :number, :size, 2.5]\n    println(find_kind(values[1], values[3], values[2]))\n    println(name_kind(find_kind(values[1], values[4], values[2])))\n    println(name_kind(find_kind(values[1], values[5], values[2])))\n    println(name_kind(find_kind(values[1], values[3], values[5])))",
+     "1\nno field size\ntype error of getfield\ntype error of isa\n"),
+    ("the default value of an argument of a closure", """
+        @noinline function call_shorter(f, value)
+            return f(value)
+        end
+        """, "values = Any[(count, part = Small(count)) -> part, 2]\n    println(name_kind(call_shorter(values[1], 3)))\n    println(name_kind(values[1](3, 4)))", "small\nanother\n"),
     ("the arguments of the command line", """
         function name_kind(value::String)::String
             return "text"
@@ -466,8 +567,8 @@ const SOURCES = [
         end
         """, "values = Any[arguments, 2]\n    println(name_kind(values[1]), length(arguments))", "texts0\n")]
 
-# The library has the pairs, the sets and the dictionaries. An open call selects their methods too. The methods of `name_kind` say which value came out.
-const LIBRARY = string(join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]), "\n"), """
+# The library has the functions for each list, the pairs, the sets and the dictionaries. An open call selects their methods too. The methods of `name_kind` say which value came out.
+const LIBRARY = string(join(map(read_library_group, ["list.gl", "pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]), "\n"), """
     @noinline function name_kind(value::Pair)::String
         return "pair"
     end
@@ -479,8 +580,21 @@ const LIBRARY = string(join(map(read_library_group, ["pair.gl", "set.gl", "dicti
     @noinline function name_kind(value::Dict)::String
         return "dictionary"
     end
+
+    struct Steps <: AbstractVector{Int}
+        last::Int
+    end
+
+    function size(steps::Steps)
+        return (steps.last,)
+    end
+
+    @noinline function Base.getindex(steps::Steps, place::Int)::Int
+        return 2 * place
+    end
     """)
 const LIBRARY_SOURCES = [
+    ("an own list", "values = Any[Steps(3), 2]\n    for item in values[1]\n        print(item, \" \")\n    end\n    println(values[1][end], length(values[1]), values[1] == [2, 4, 6], values[1])", "2 4 6 63true[2, 4, 6]\n"),
     ("a pair of two open values", "values = Any[\"a\", 2]\n    pair = Any[values[1] => values[2], 2][1]\n    println(name_kind(pair), pair)", "pair\"a\" => 2\n"),
     ("an entry of a dictionary", "counts = Dict{Any,Any}()\n    counts[Any[\"a\", 2][1]] = Small(1)\n    values = Any[counts, 2]\n    for entry in counts\n" *
         "        push!(values, entry)\n        push!(values, entry.second)\n    end\n    println(name_kind(values[1]), name_kind(values[3]), name_kind(values[4]), length(values[1]), values[1][\"a\"])", "dictionarypairsmall1<1>\n"),
@@ -488,6 +602,7 @@ const LIBRARY_SOURCES = [
         "    for value in values(counts)\n        push!(items, value)\n    end\n    println(name_kind(items[3]))", "set[\"a\"]\nsmall\n"),
     ("the exception of a missing key", "values = Any[Dict{Any,Int}(), Small(4)]\n    try\n        println(values[1][values[2]])\n    catch exception\n" *
         "        println(name_kind(exception.key), exception isa KeyError)\n    end", "smalltrue\n"),
+    ("the names of an open tuple", "values = Any[(a = Small(1),), :a, :b]\n    println(haskey(values[1], values[2]), haskey(values[1], values[3]), name_kind(values[1][values[2]]))", "truefalsesmall\n"),
     ("a set", "keys = Set{Any}()\n    values = Any[keys, 2]\n    push!(values[1], Small(5))\n    println(name_kind(values[1]), Small(5) in values[1], 5 in values[1], values[1])\n" *
         "    for key in keys\n        println(name_kind(key))\n    end", "settruefalseSet(Any[<5>])\nsmall\n")]
 

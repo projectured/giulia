@@ -543,7 +543,7 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
     struct Shelf
         box::Box
     end
-    # The new value is a type, a type that stands for others, or a union, and each one selects its method.
+    # The new value is a type, a type that stands for others, a union, or a `Val`, and each one selects its method.
     mutable struct Choice
         kind::Any
     end
@@ -555,6 +555,13 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
     end
     function Base.setproperty!(choice::Choice, name::Symbol, kind::Union)
         setfield!(choice, :kind, "a union")
+    end
+    function Base.setproperty!(choice::Choice, name::Symbol, kind::Val)
+        setfield!(choice, :kind, "a Val")
+    end
+    # The name of the property stands in the braces of a `Val`. The check of the method alone does not know that it is a symbol, so the code says it.
+    @noinline function read_in_braces(value, name::Val{K}) where {K}
+        return getproperty(value, K::Symbol)
     end
     # `Box` and `Tray` without braces are open types, so only the run knows the struct.
     function read_box(box::Box)
@@ -752,13 +759,19 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
             return write_tray!(Tray(1))
         elseif text == "a type as the new value"
             shown = ""
-            for kind in Any[Int, Box, Union{Nothing,Int}, 4, Int]
+            for kind in Any[Int, Box, Union{Nothing,Int}, Val(:dark), Val(:light), 4, Int]
                 choice = Choice(0)
                 choice.kind = kind
                 shown = string(shown, choice.kind, " ")
                 get_open(choice).kind = "no type"
                 get_open(choice).kind = kind
                 shown = string(shown, choice.kind, " ")
+            end
+            return shown
+        elseif text == "a name in braces"
+            shown = tell(read_in_braces(make_json(), Val(:size)))
+            for value in Any[make_json(), Label(1, 2, 3, 4), Point(1, 2.0)]
+                shown = string(shown, tell(read_in_braces(value, Val(:size))), tell(read_in_braces(value, get_open(Val(:size)))))
             end
             return shown
         elseif text == "made type"
@@ -790,7 +803,7 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
 
 const OPEN_PROPERTY_CASES = ["read", "one type", "symbol", "abstract type", "union", "special method", "handed on", "no field", "no property", "own exception", "no property of a plain struct",
                              "nothing", "write", "new value", "wrong new value", "one type of values", "a method for each value", "no method wins", "type of the run",
-                             "no braces", "no braces of a field", "write no braces", "a type as the new value", "made type", "uses"]
+                             "no braces", "no braces of a field", "write no braces", "a type as the new value", "a name in braces", "made type", "uses"]
 
 # Uses that end the run for a plain field too.
 const OPEN_PROPERTY_ENDS = ["write to a fixed struct" => "Label is no `mutable struct`, so its field size can not change",

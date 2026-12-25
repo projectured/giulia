@@ -76,15 +76,26 @@ typedef struct {
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
 
-// The types in the braces of a type of the program, such as `Box{Int}`, and of a type that leaves the elements of an array open, such as `Vector{<:Item}`.
+// The names of the language in the place of a type number before the types in braces. No type has the number 0 or 1.
+enum { FAMILY_VECTOR, FAMILY_ABSTRACT_ARRAY };
+
+// The types in the braces of a type of the program, such as `Box{Int}`, of a type that leaves the elements of an array open, such as `Vector{<:Item}`, and of an abstract type of the
+// arrays, such as `AbstractVector{Item}`, which is `AbstractArray{Item,1}`.
 typedef struct {
-    int64_t family;                     // the type number of the name before the braces, or 0 for `Vector`
+    int64_t family;                     // the type number of the name before the braces, `FAMILY_VECTOR` or `FAMILY_ABSTRACT_ARRAY`
     int64_t count;
     struct {
         int64_t is_limit;               // 1 for `<:Item` and for a type parameter that the type leaves open, and 0 for the type itself
-        int64_t type;                   // the type number
+        int64_t type;                   // the type number, or the word of a value such as the `1` of `AbstractArray{Item,1}`
     } parts[];
 } BracesPart;
+
+// The words of the values in braces, which are larger than each type number and than each type with `TYPE_VALUE_MARK`. `compiler/Type.gl` has the same numbers. The 8 bytes of a `Val`
+// are such a word too, and also its key in a selection.
+#define PART_VALUE_SYMBOL_START (INT64_C(5) << 60)
+#define PART_VALUE_NUMBER_START (INT64_C(6) << 60)      // the number is in the lowest 59 bits
+#define PART_VALUE_BOOL_START (INT64_C(7) << 60)
+static inline bool is_part_value(int64_t word) { return word >= PART_VALUE_SYMBOL_START; }
 
 static inline const BracesPart *find_braces_part(const TypeDescription *description) {
     return description->braces_place ? (const BracesPart *)((const char *)description + description->braces_place) : NULL;
@@ -106,8 +117,17 @@ enum ValueKind {
     VALUE_FUNCTION,                     // a closure or a function with a name: as a struct, but the print shows no field
     VALUE_TUPLE,                        // a tuple in a field, in an array or as a result: as a struct whose type names its parts
     VALUE_OPEN_TUPLE,                   // a tuple in the place of an open type: the address of a `Tuple`
-    VALUE_NAMED_TUPLE                   // as `VALUE_TUPLE`, for a tuple whose parts have names
+    VALUE_NAMED_TUPLE,                  // as `VALUE_TUPLE`, for a tuple whose parts have names
+    VALUE_VAL                           // a `Val`: 8 bytes that hold a symbol, a whole number or a `Bool`; its part has the count 0, and then the type numbers of these three types
 };
+
+// The 8 bytes of a `Val`, which are also its key in a selection: the bit 62, 2 bits that say what stands in the braces, a 0, and 59 bits with the address of the symbol, the whole
+// number, or a 0 or 1. `compiler/Val.gl` has the same limit of the numbers.
+enum { VAL_SYMBOL = 5, VAL_NUMBER, VAL_BOOL };
+enum { VAL_KIND_PLACE = 60, VAL_VALUE_BITS = 59 };
+static inline int64_t get_val_kind(int64_t key) { return key >> VAL_KIND_PLACE; }
+static inline int64_t make_val_word(int64_t kind, int64_t value) { return kind << VAL_KIND_PLACE | (value & (((int64_t)1 << VAL_VALUE_BITS) - 1)); }
+static inline int64_t get_val_word(int64_t key) { return (int64_t)((uint64_t)key << 5) >> 5; }
 
 // Whether a value of a kind is the address of its data in each place. A value of another type lies in the place itself, and in the place of an
 // open type, it lies in a box.
@@ -680,8 +700,14 @@ typedef struct {
     // A call that no method takes uses this one. It gives the function that the code calls in place of a method, with the values of the call. This function
     // throws the `MethodError`. `kind` says what the number `first` is, and `count` is the count of the values, or -1 minus it when a value has a wrong type.
     char *(*refuse_call)(char **table, int64_t kind, int64_t first, int64_t count, int64_t called);
-    // The entries 181 to 186, 188 and 189 are empty.
-    void *entries_without_use[6];
+    // An array such as `Item[first, rest...]` uses this one. It makes an array of a type with the parts that `collect_tuple` gives to a tuple, and changes each one into the
+    // type of the elements. The type is 0 for `[first, rest...]`, where the values give it, and `empty` is the type of the array when no list has an element.
+    Array *(*collect_list)(char **table, int64_t type, int64_t empty, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types);
+    // A tuple with names such as `(; width = 3, options...)` uses this one. `names` has the symbol of each value that is no list. The number of a list is 1 and the count of its first parts that
+    // the new tuple does not get.
+    char *(*collect_names)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const Text *const *names, const int64_t *types);
+    // The entries 183 to 186, 188 and 189 are empty.
+    void *entries_without_use[4];
     // `new{typeof(a), typeof(b)}(a, b)` uses this one: `make_type` for `count` type parameters.
     int64_t (*make_computed_type)(char **table, const int64_t *form, const int64_t *types, int64_t count);
     void *empty_entries_before_questions[2];
@@ -776,8 +802,10 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_F
 // of a call that no method fits. `compiler/LlvmHelper.gl` has the same numbers.
 //
 // With the address of a text, the number `called` says what the text of `showerror` names: the slot of the block of the call, or minus the slot of the type of a called
-// value that has no method. For `REFUSED_CONVERSION` it is the slot of the type into which Julia can not change the value. It is 0 for the two others.
-enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION };
+// value that has no method. For `REFUSED_CONVERSION` it is the slot of the type into which Julia can not change the value. For `REFUSED_LIST` it is the
+// address of the open tuple with the values of the call, `first` is the slot of the block, and `count` is 1 for a function with the name `map`, and else 0. It is 0 for the two
+// others.
+enum RefusedCall { REFUSED_VALUE = 1, REFUSED_TEXT, REFUSED_SELECTION, REFUSED_CONVERSION, REFUSED_LIST };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -826,6 +854,7 @@ void allow_made_types(void);
 void refuse_made_types(const char *reason);
 void forget_known_types(void);
 bool has_made_types(void);
+bool has_unnamed_selection(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);

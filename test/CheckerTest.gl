@@ -366,15 +366,18 @@ function make_refused_type_case(text::String, slot::String, line::Int, type::Str
 end
 
 # A type that is refused in an argument, a keyword, a result, a field and each expression that names a type. `slot` is the slot of the method with
-# the type as its argument, or "" for a type that an argument can have. The bare type is no value here when `is_bare_value` is false.
+# the type as its argument, or "" for a type that an argument can have. The bare type is no value here when `is_bare_value` is false. `hasmethod` can ask for a `Val{:a}`.
 function find_wrong_refused_type(type::String, refused::String, slot::String, is_bare_value::Bool)::String
     cases = [make_refused_type_case(combine_texts(["function f(x::Int; y::", type, " = x)\n return 1\nend"]), "f(Int)", 1, refused),
              make_refused_type_case(combine_texts(["function f()::", type, "\n return 1\nend"]), "f()", 1, refused),
              make_refused_type_case(combine_texts(["struct Bag\n x::", type, "\nend"]), "Bag", 2, refused)]
     values = [combine_texts(["x isa ", type]), combine_texts(["x::", type]), combine_texts(["(y::", type, ") -> 1"]), combine_texts([type, "[]"]),
-              combine_texts(["hasmethod(f, Tuple{", type, "})"]), combine_texts(["invoke(f, Tuple{", type, "}, x)"]), combine_texts(["(1, x::", type, ")"])]
+              combine_texts(["invoke(f, Tuple{", type, "}, x)"]), combine_texts(["(1, x::", type, ")"])]
     if is_bare_value
         push!(values, type)
+    end
+    if type != "Val{:a}"
+        push!(values, combine_texts(["hasmethod(f, Tuple{", type, "})"]))
     end
     if slot != ""
         push!(cases, make_refused_type_case(combine_texts(["function f(x::", type, ")\n return 1\nend"]), slot, 1, refused))
@@ -387,7 +390,7 @@ end
 
 function test_checker_refuses_the_type_of_a_type_and_of_a_value()
     return combine_texts([find_wrong_refused_type("Type{Box}", "Type{Box}", "", true),
-                          find_wrong_refused_type("Val{:a}", "Val{:a}", "f(Val{:a})", true),
+                          find_wrong_refused_type("Val{:a}", "Val{:a}", "", true),
                           find_wrong_refused_type("Union{Nothing,Type{Box}}", "Type{Box}", "", false)]) == ""
 end
 
@@ -418,10 +421,22 @@ end
 
 function test_checker_refuses_a_value_of_a_refused_type()
     return find_first_wrong_case([
-        make_refused_type_case("function f(x)\n return Val(:a)\nend", "f(Any)", 2, "Val"),
-        make_refused_type_case("function f(x)\n return Val{:a}()\nend", "f(Any)", 2, "Val{:a}"),
-        make_refused_type_case("function f(x)\n return typeof(x) === Val{1}\nend", "f(Any)", 2, "Val{1}"),
-        make_refused_type_case("function f(x)\n return f(Val(:a))\nend", "f(Any)", 2, "Val")]) == ""
+        make_refused_type_case("function f(x)\n return Val\nend", "f(Any)", 2, "Val as a value"),
+        make_refused_type_case("function f(x)\n return typeof(x) === Val{1}\nend", "f(Any)", 2, "Val{1}")]) == ""
+end
+
+function test_checker_takes_a_val()
+    text = combine_texts(["function f(::Val{:dark})\n return 1\nend\nfunction f(::Val{K}, x) where {K}\n return K === x\nend\nfunction f(x::Union{Nothing,Val{3}}, y::Int, z::Int)\n return x\nend\n",
+                          "function g(name::Symbol, x)\n return f(Val(:dark)) == 1 && f(Val(name), x) && f(Val(x), x) && f(Val{true}(), x)\nend"])
+    return is_each_slot_valid(text)
+end
+
+function test_checker_refuses_a_wrong_val()
+    needs = "`Val` needs a symbol, a whole number or a `Bool`, "
+    return find_wrong_check_errors("function f(x::String)\n return Val(x)\nend", [SlotError("f(String)", 2, combine_texts([needs, "x gives String"]))]) == "" &&
+           find_wrong_check_errors("function f()\n return Val(288230376151711744)\nend",
+                                   [SlotError("f()", 2, "a whole number in a `Val` is from -288230376151711744 to 288230376151711743 here")]) == "" &&
+           find_errors_of_slot("function f()\n return [Val(:a)]\nend", "f()") != "" && find_errors_of_slot("function f(x::Val)\n return typeof(x)\nend", "f(Val)") != ""
 end
 
 # A call with a value of an open type can select a method with type parameters
@@ -1279,7 +1294,7 @@ function test_checker_refuses_an_open_value_without_a_test_with_isa()
     message = "Ptr{UInt8} needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"
     cases = [
         make_error_case("function f(x)\n return Ptr{UInt8}(x)\nend", "f(Any)", 2, "Ptr{UInt8} needs a value of an exact type, x gives Any; test it with `isa` first"),
-        make_error_case("function f(x)\n return [x]\nend", "f(Any)", 2, "an array takes the type of its values, x gives the open type Any; write `Any[]` and `push!`"),
+        make_valid_case("function f(x)\n return length([x])\nend"),
         make_valid_case("function f()\n return Union{Box,Circle}\nend"),
         make_error_case("function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return Ptr{UInt8}(x)\nend", "f(Bool)", 6, message),
         make_error_case("struct Wrong <: Box\n size::Int\nend", "Wrong", 1, "Box is a struct, so it can not be a supertype"),
@@ -1660,7 +1675,7 @@ end
 function test_checker_finds_the_errors_of_calls_of_own_methods()
     cases = [
         OwnMethodCase("return s[c]", "there is no getindex(Stack, Color); the methods for these values are getindex(Stack, Int)"),
-        OwnMethodCase("return length(c)", "length needs an array, c gives Color"),
+        OwnMethodCase("return length(c)", "length needs an array or a text, c gives Color"),
         OwnMethodCase("s[1] = 1.5", "there is no setindex!(Stack, Float64, Int); the methods for these values are setindex!(Stack, Int, Int)"),
         OwnMethodCase("return c + 1", "`+` needs two numbers, it gets Color and Int"),
         OwnMethodCase("return length(s; depth = 1)", "length(Stack) has no keyword depth"),
@@ -4758,12 +4773,12 @@ function test_checker_finds_the_errors_of_operators_on_structs_and_texts()
         StatementCase("y = isless(\"a\", \"b\")", order),
         StatementCase("y = s + s", "`+` needs two numbers, it gets State and State"),
         StatementCase("y = s[1]", index), StatementCase("s[1] = 2", index),
-        StatementCase("y = s[end]", "an `end` in an index needs an array or a text, s gives State"),
-        StatementCase("s[1, end - 1] = 2", "an `end` in an index needs an array or a text, s gives State"),
+        StatementCase("y = s[end]", "an `end` in an index needs an array, a text or a value with a method of `Base.lastindex`, s gives State"),
+        StatementCase("s[1, end - 1] = 2", "an `end` in an index needs an array, a text or a value with a method of `Base.lastindex`, s gives State"),
         StatementCase("y = \"a\"[1, end]", "an `end` with two or more indexes needs an array, the value gives String"),
         StatementCase("y = (1, 2)[end, 1]", "an `end` with two or more indexes needs an array, the value gives Tuple{Int,Int}"),
         StatementCase("y = x[end]", "an index needs an array or a text, x gives Int"),
-        StatementCase("y = length(s)", "length needs an array, s gives State"),
+        StatementCase("y = length(s)", "length needs an array or a text, s gives State"),
         StatementCase("y = s < s", "there is no method isless(State, State) for the order of two values; write `Base.isless`"),
         StatementCase("y = [s] < [s]", "`<` needs two numbers, it gets Vector{State} and Vector{State}")]) == ""
 end
@@ -4771,7 +4786,7 @@ end
 function test_checker_finds_the_errors_of_conversions_and_calls()
     return find_first_wrong_statement([
         StatementCase("y = Int(\"1\")", "Int needs a number or a character, the value gives String"),
-        StatementCase("y = String(copy(v))", "String needs Vector{UInt8}, copy gives Vector{Int}"),
+        StatementCase("y = String(copy(v))", "there is no method String(Vector{Int}); `String(value)` needs a method of the program, such as `function Base.String(name::Symbol)::String`, which the library has, and `string(value)` gives the text of each value"),
         StatementCase("error(1)", "error needs String, the value gives Int"), StatementCase("y = codeunit(v, 1)", "codeunit needs String, v gives Vector{Int}"),
         StatementCase("\"ab\"[1] = 'c'", "the characters of a text can not change; make a new text"),
         StatementCase("y = Char(\"a\")", "Char needs a number or a character, the value gives String"),

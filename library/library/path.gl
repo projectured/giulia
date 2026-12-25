@@ -16,15 +16,6 @@ function isdirpath₆₇₆₀(path::String)::Bool
     return name == "" || name == "." || name == ".."
 end
 
-# The bytes of a text from a place to a place. Both ends can be in the middle of a character.
-function copy_bytes₆₇₆₁(text::String, first::Int, last::Int)::String
-    bytes = UInt8[]
-    for index in first:last
-        push!(bytes, codeunit(text, index))
-    end
-    return String(copy(bytes))
-end
-
 # The folder of a name, and what comes after the last `/`. The folder has no `/` at its end, when it has another byte.
 function splitdir₆₇₆₂(path::String)::Tuple{String,String}
     separator = ncodeunits(path)

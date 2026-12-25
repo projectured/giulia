@@ -92,6 +92,15 @@ function haskey₇₁₄₃(dictionary::D, key::S)::Bool where {S, D<:StoredDict
     return find_key(dictionary, key) != 0
 end
 
+# The keys of a tuple with names are its names, and the places of its parts.
+function haskey₇₁₄₃(options::T, name::Symbol)::Bool where {T<:NamedTuple}
+    return isdefined(options, name)
+end
+
+function haskey₇₁₄₃(options::T, index::Int)::Bool where {T<:NamedTuple}
+    return isdefined(options, index)
+end
+
 # The most common call has a method of its own, which calls the hash and the search without a call between them.
 function Base.getindex(dictionary::Dict{K,V}, key::S)::V where {S, K, V}
     number = find_equal_key(dictionary.keys, dictionary.index, key, make_key_hash(hash(key)))
@@ -294,9 +303,9 @@ end
 #
 # The state of a loop has the number of the last entry, and the count of the new keys at the start. The loop can remove entries. After a new key, its next step throws.
 function Base.iterate(dictionary::D,
-                      state::Tuple{Int,Int} = (0,
-                                               dictionary.index.added))::Union{Nothing,Tuple{Pair{K,V},Tuple{Int,Int}}} where {K,
-        V, D<:StoredDict{K,V}}
+                      state::S = (0,
+                                  dictionary.index.added))::Union{Nothing,Tuple{Pair{K,V},Tuple{Int,Int}}} where {K,
+        V, D<:StoredDict{K,V}, S<:Tuple}
     number = find_next_key(dictionary.index, state[1], state[2])
     if number == 0
         return nothing
@@ -361,7 +370,7 @@ function Base.in(entry::Pair{A,B}, dictionary::D)::Bool where {A, B, D<:StoredDi
 end
 
 function Base.iterate(values::ValueIterator{D},
-                      state::Tuple{Int,Int} = (0, values.dict.index.added)) where {D<:StoredDict}
+                      state::S = (0, values.dict.index.added)) where {D<:StoredDict, S<:Tuple}
     number = find_next_key(values.dict.index, state[1], state[2])
     if number == 0
         return nothing

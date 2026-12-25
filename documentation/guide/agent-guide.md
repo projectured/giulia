@@ -104,8 +104,8 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - Write `x = x + 1` and not `x += 1`. Compare two values at a time.
 - `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the sign, also when you wrote the name. Write `UInt8(x & 255)` and not `x % UInt8`.
 - `f ∘ g` and `x |> f` need a method of the program, such as the one of `|>` in the library. Write `f(x)` and not `x |> f`: it is faster, and the compiler knows its type.
-- `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `resize!`, `empty!` and `sort!` of an array come from the library. Write `for place in eachindex(items)` for the places of an array. `eachindex(items)` has no other place.
-- `Dict{K,V}()`, `Set{T}()`, `IdDict{K,V}()` and `IdSet{T}()` come from the library, with the functions of Julia. They keep the order of the new keys. A loop can remove keys, and after a new key its next step throws. There is no `Dict("a" => 1)` and no `Dict(k => v for …)` yet: write `Dict(["a" => 1])`, or fill it in a loop.
+- `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `filter!`, `argmax`, `first`, `last`, `append!`, `pushfirst!`, `reverse`, `resize!`, `empty!` and `sort!` of an array come from the library, and so do `something` and `==(x)`. Write `for place in eachindex(items)` for the places of an array. `eachindex(items)` has no other place.
+- `Dict{K,V}()`, `Set{T}()`, `IdDict{K,V}()` and `IdSet{T}()` come from the library, with the functions of Julia. They keep the order of the new keys. A loop can remove keys, and after a new key its next step throws. `Dict("a" => 1)` takes one entry. For more entries, write `Dict(["a" => 1, "b" => 2])`, or fill it in a loop, because there is no `Dict(k => v for …)` yet.
 - Give each argument its type, also in a closure: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then works as in
   Julia, but the compiler can not find a wrong type, so the error comes only when a test runs.
 - A function that calls itself needs a written result type: `function count(x::Int)::Int`.
@@ -116,9 +116,10 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - A struct and a method can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. A call of such a method needs a
   value of an exact type for now. With a value of the type `Any`, the compiler refuses the call, so write the type: `get_first(values::Vector{Int})`.
 - There are no comprehensions, broadcasts, macros, modules and `using`.
-- Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`, and no `values[2:end]`. A loop is `for value in values`,
-  `for index in 1:length(values)` or `while`. There is no `append!`, `sum`, `any`, `map`, `in`, `sort` and `enumerate`.
-- Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. A text has `ncodeunits` and no `length`.
+- Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`. `values[2:end]` makes a new array with the library. A loop is `for value in values`,
+  `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` or `while`. There is no `sum`, `map` and `sort`.
+- Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. `ncodeunits(text)` is the count of its bytes, and `length(text)` is the count of its characters.
+  `String(name)` of a symbol comes from the library.
 - Read a number with `parse(Int, text)`, which throws for a wrong text, or with `tryparse(Int, text)`, which gives `nothing` then. Both also take the other types of numbers, and no `base`.
 - `print` and `println` write numbers, `Bool`s, characters, symbols, texts and `nothing`, and no array, tuple or struct. A call is a statement of its own, and there is no `println(stderr, …)`.
   In a test, the answer of `set` does not show the text. `explain` shows it for a test that does not pass, and `evaluate` for each call.

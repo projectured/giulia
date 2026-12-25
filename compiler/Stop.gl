@@ -95,7 +95,7 @@ function plan_stop!(plan::StopPlan, number::Int, message::String)
     elseif stop.target == STOP_NOT_YET
         # The error of a value can be that of the call around it: no method takes a value of its type. The index before a `=` is no call, but a part of the assignment.
         place = length(path) - 1
-        while place >= 2 && (path[place].kind == NODE_KEYWORD || is_pair(path[place]) && path[place - 1].name == NAME_WITH ||
+        while place >= 2 && (path[place].kind == NODE_KEYWORD || is_joined_list(path[place]) || is_joined_list(path[place - 1]) || is_pair(path[place]) && path[place - 1].name == NAME_WITH ||
                              path[place].kind == NODE_INDEX && path[place - 1].kind == NODE_ASSIGNMENT && path[place - 1].children[1] === path[place])
             place = place - 1
         end
@@ -230,17 +230,23 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
             end
         end
     elseif kind == NODE_FOR
-        push!(parts, get_loop_values(node))
+        parts = copy(list_loop_values(node))
+    elseif kind == NODE_LAST_INDEX && length(node.children) > 0 && node.children[1].kind == NODE_CALL
+        push!(parts, node.children[1])
     elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
         push!(parts, node.children[1])
-    elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_SPLAT_TUPLE || kind == NODE_ARRAY ||
+    elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_SPLAT_TUPLE || kind == NODE_ARRAY || kind == NODE_LIST_ARRAY ||
            kind == NODE_TYPED_ARRAY || kind == NODE_JOINED_TEXT
         add_arguments!(parts, node, 1)
-    elseif kind == NODE_VALUE_CALL
+    elseif kind == NODE_SPLAT_NAMED_TUPLE
+        for source in list_named_sources(node)
+            push!(parts, get_argument(source))
+        end
+    elseif kind == NODE_VALUE_CALL || kind == NODE_LIST_CALL
         add_arguments!(parts, node, 1)
     elseif kind == NODE_C_CALL
         add_arguments!(parts, node, 4)
-    elseif kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR || node.name == NAME_ISA)
+    elseif kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR || node.name == NAME_ISA && !tests_open_type(node))
         push!(parts, node.children[1])
     elseif kind == NODE_CALL && (node.name == NAME_REINTERPRET || node.name == NAME_ROUND && length(node.children) == 2 && node.children[1].type == NAME_DATA_TYPE)
         push!(parts, node.children[2])
@@ -284,8 +290,8 @@ function place_parameter_stops!(checker::FunctionChecker)
     program = checker.program
     names = program.names
     method = ask_tree(program, get_general_slot(names, get_positional_slot(names, checker.slot)))
-    if has_slot_start(names, checker.slot, DEFAULT_SLOT_START)
-        method = ask_tree(program, find_default_method(program, get_general_slot(names, get_positional_slot(names, checker.slot))))
+    if is_counted_method(names, checker.slot)
+        method = ask_tree(program, find_counted_method(program, get_general_slot(names, get_positional_slot(names, checker.slot))))
     end
     if method.kind != NODE_FUNCTION
         return
@@ -346,7 +352,7 @@ function plan_parameter_stops!(plan::StopPlan, path::Vector{Node}, result::Int):
     end
     # The `return` of a made function has the name `nothing`, and the method that it calls changes the value.
     if node.kind == NODE_RETURN && length(node.children) > 0 && result != 0 && node.name != NAME_NOTHING
-        changed = make_node(NODE_TYPED_VALUE, 1, [node.children[1], make_node(NODE_NAME, result, Node[])])
+        changed = make_node(NODE_TYPED_VALUE, CHANGED_VALUE, [node.children[1], make_node(NODE_NAME, result, Node[])])
         changed.number = node.number
         node.children[1] = changed
     end
@@ -377,7 +383,7 @@ end
 function names_run_type(names::TextTable, parent::Node, node::Node)
     if node.kind == NODE_NAME && (parent.kind == NODE_EMPTY_ARRAY || parent.kind == NODE_INDEX)
         return parent.children[1] === node
-    elseif node.kind == NODE_NAME && (parent.kind == NODE_TYPED_VALUE || parent.kind == NODE_CALL && parent.name == NAME_ISA)
+    elseif node.kind == NODE_NAME && parent.kind == NODE_TYPED_VALUE
         return parent.children[2] === node
     elseif node.kind == NODE_NAME && parent.kind == NODE_ASSIGNMENT
         return parent.children[2] === node
@@ -385,17 +391,17 @@ function names_run_type(names::TextTable, parent::Node, node::Node)
         return true                          # the `Tuple{T}` of a `hasmethod`, because a `NODE_INVOKE` with a type parameter there stops as a whole
     elseif node.kind == NODE_NAME && parent.kind == NODE_CALL
         # The other functions of the language read the type itself, as `sizeof(T)` does, and not its value.
-        return parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
+        return parent.name == NAME_ISA || parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
                parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
     elseif node.kind == NODE_NAME
         return parent.kind == NODE_RETURN
     end
-    return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name))
+    return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name) || is_val_in_braces(names, node.name))
 end
 
 # Whether a type in braces can be that of a struct.
 function is_struct_name(names::TextTable, type::Int)
-    return has_braces(names, type) && !is_union_type(names, type) && !holds_tuples(names, type) && !is_address_type(names, type) && get_type_family(names, type) != NAME_VECTOR &&
+    return has_braces(names, type) && !is_union_type(names, type) && !holds_tuples(names, type) && !is_address_type(names, type) && !is_family_name(get_type_family(names, type)) &&
            describe_unchecked_type(names, type) == ""
 end
 
@@ -451,6 +457,9 @@ end
 # The stop for an error of a node, with the exception of Julia where the types of its parts say that Julia throws one.
 function make_error_stop(checker::FunctionChecker, stopped::Node, message::String)
     node = get_field_use(checker.program.names, stopped)
+    if node.kind == NODE_LAST_INDEX && length(node.children) > 0 && node.children[1].kind == NODE_CALL
+        node = node.children[1]              # the error of an `end` that calls `lastindex` is that of the call
+    end
     program = checker.program
     names = program.names
     stop = make_node(NODE_STOP, get_number!(names, message), Node[])
@@ -572,13 +581,17 @@ function lacks_taken_part(names::TextTable, node::Node)
     if node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_TUPLE
         type = node.children[2].type
     elseif node.kind == NODE_FOR && node.name == 0
-        type = find_pass_type(names, get_loop_values(node).type)
+        type = find_pass_type(names, node)
     end
     return type != 0 && is_tuple_type(names, type) && length(get_part_types(names, type)) < length(list_given_places(node))
 end
 
-# The type of the value of each pass of a loop over an array or a tuple, or 0 for other values.
-function find_pass_type(names::TextTable, type::Int)
+# The type of the value of each pass of a loop over an array, a tuple, an `enumerate` or a `zip`, or 0 for other values.
+function find_pass_type(names::TextTable, loop::Node)
+    if has_joined_values(loop)
+        return get_joined_pass(loop).type
+    end
+    type = get_loop_values(loop).type
     if type != 0 && is_vector_type(names, type)
         return get_element_type(names, type)
     elseif type != 0 && holds_tuples(names, type) && length(list_tuple_types(names, type)) > 0
@@ -612,7 +625,7 @@ end
 # name, with a space in it.
 function make_stopped_loop(names::TextTable, loop::Node, stop::Node)
     name = get_number!(names, combine_texts(["pass ", make_number_text(loop.number)]))
-    count = length(get_part_types(names, find_pass_type(names, get_loop_values(loop).type)))
+    count = length(get_part_types(names, find_pass_type(names, loop)))
     stop.target = STOP_INDEX
     stop.children = [make_node(NODE_NAME, name, Node[]), make_node(NODE_INTEGER, count + 1, Node[])]
     block = make_node(NODE_BLOCK, 0, [stop])
@@ -720,11 +733,11 @@ function make_refused_slot!(program::Program, node::Node, target::Int)
         return make_selection_slot(names, METHODS_SLOT_START, get_slot!(names, NAME_SETINDEX, list_changed_types(node)))
     elseif node.kind == NODE_FOR
         name = NAME_ITERATE
-        values = [get_loop_values(node)]
+        values = list_loop_values(node)
     elseif node.kind == NODE_INDEX
         name = NAME_GETINDEX
     elseif node.kind == NODE_LAST_INDEX
-        name = get_number!(names, "lastindex")
+        name = NAME_LASTINDEX
     elseif node.kind == NODE_VALUE_CALL
         name = NAME_DECLARE
     elseif node.name >= NAME_LESS && node.name <= NAME_GREATER_EQUAL
@@ -795,8 +808,10 @@ function has_no_method(checker::FunctionChecker, node::Node)
     elseif node.kind == NODE_LAST_INDEX
         return length(node.children) > 0 && lacks_methods(program, node.children[1].type)
     elseif node.kind == NODE_FOR
-        values = get_loop_values(node)
-        return values.type != 0 && lacks_methods(program, values.type) && !has_possible_method(program, get_slot!(names, NAME_ITERATE, [values.type]))
+        # A `zip` asks for the elements of its lists one after the other, so an empty list hides the next one.
+        values = list_loop_values(node)
+        return length(values) == 1 && values[1].type != 0 && lacks_methods(program, values[1].type) &&
+               !has_possible_method(program, get_slot!(names, NAME_ITERATE, [values[1].type]))
     elseif node.kind == NODE_VALUE_CALL
         # A call of a type makes a value of it, so a type is no value without a method.
         type = node.children[1].type
@@ -887,10 +902,10 @@ function lacks_methods(program::Program, type::Int)
 end
 
 # Whether Julia has methods for each type below a supertype of a type of the program. So `Money(1) + 1` with `Money <: Number` finds the method of Julia for two
-# numbers, which throws another exception, and `length(Money(1))` is 1.
+# numbers, which throws another exception, and `length(Money(1))` is 1. `length(row)` with `Row <: AbstractVector{Int}` calls the `size` of the program.
 function has_methods_above(program::Program, type::Int)
     for supertype in find_supertypes(program, type)
-        if is_language_supertype(supertype) || supertype == NAME_FUNCTION_TYPE || supertype == NAME_IO
+        if is_language_supertype(supertype) || supertype == NAME_ABSTRACT_ARRAY || supertype == NAME_FUNCTION_TYPE || supertype == NAME_IO
             return true
         end
     end
@@ -972,7 +987,7 @@ const OWN_GROUP = 4
 function get_conversion_group(program::Program, type::Int)
     if is_subtype(program, type, NAME_NUMBER) || is_subtype(program, type, NAME_ABSTRACT_CHAR)
         return NUMBER_GROUP
-    elseif is_vector_type(program.names, type)
+    elseif is_vector_type(program.names, type) || is_subtype(program, type, NAME_ABSTRACT_ARRAY)
         return ARRAY_GROUP
     elseif is_subtype(program, type, NAME_ABSTRACT_STRING)
         return TEXT_GROUP
@@ -1209,18 +1224,33 @@ end
 
 # End the run at a place where Julia does something that the language does not have yet. No `catch` takes this end.
 function write_limit_stop!(writer::LlvmWriter, reason::String)
-    address = add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, reason), " to i64"])
+    write_limit_text_stop!(writer, write_constant_text!(writer, reason))
+end
+
+# The same with a pointer to the text of the reason, which the code can select.
+function write_limit_text_stop!(writer::LlvmWriter, reason::String)
+    address = add_value!(writer, ["ptrtoint ptr ", reason, " to i64"])
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_NOT_YET), ", i64 ", address, ", i64 0)"])
     add_line!(writer, ["unreachable"])
+end
+
+# The object that an `end` asks for its last index, which is also the first value of a call of `lastindex`, or the node itself when it is no `end`.
+function get_object_of_end(node::Node)
+    if node.kind != NODE_LAST_INDEX
+        return node
+    elseif node.children[1].kind == NODE_CALL
+        return node.children[1].children[1]
+    end
+    return node.children[1]
 end
 
 # The name of the index with an `end` that asks for the first part of a stop, or 0. A stop for `[1, 2][end] = "a"` has the object, the new element and the index as its parts.
 # The name of an index is its number, so that of an index around the stop is below the number of the stop.
 function find_indexed_name(stop::Node)
     for index in 2:length(stop.children)
-        last = find_last_index(stop.children[index])
-        if last.kind == NODE_LAST_INDEX && last.children[1].kind == NODE_NONE && last.children[1].name > stop.number
-            return last.children[1].name
+        object = get_object_of_end(find_last_index(stop.children[index]))
+        if object.kind == NODE_NONE && object.name > stop.number
+            return object.name
         end
     end
     return 0

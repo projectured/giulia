@@ -919,15 +919,15 @@ end
     end
 end
 
-# The compiler has no layout for `Val{1}` yet. The written result type of the method, or its body without a result, says what the call gives without a look at the arguments.
+# The compiler has no layout for `Vector{Val{1}}`, which is the type of no value here. The written result type of the method, or its body without a result, says what the call gives without a look at the arguments.
 @testset "a call of a method with an argument that has no layout is blocked by the method, in both servers" begin
     refused = "is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
-    forms = [("count_down(value::Val{1}, count::Int)::Bool", "count == 0 || count_down(value, count - 1)", "count_down(Val(1), 1)", "Val{1}"),
-             ("measure(value::Val{1})::Int", "1", "measure(Val(1)) == 1", "Val{1}"),
-             ("measure(value::Val{1})", "", "measure(Val(1)) === nothing", "Val{1}"),
-             ("measure(value::Val{1}, count::Int = 1)::Int", "count", "measure(Val(1)) == 1", "Val{1}"),
-             ("measure(value::Val{1}; count::Int = 1)::Int", "count", "measure(Val(1); count = 2) == 2", "Val{1}"),
-             ("measure(value::Val{1}, other::T)::Int where {T}", "1", "measure(Val(1), 2) == 1", "Val{1}"),
+    forms = [("count_down(values::Vector{Val{1}}, count::Int)::Bool", "count == 0 || count_down(values, count - 1)", "count_down(Val[], 1)", "Val{1}"),
+             ("measure(values::Vector{Val{1}})::Int", "1", "measure(Val[]) == 1", "Val{1}"),
+             ("measure(values::Vector{Val{1}})", "", "measure(Val[]) === nothing", "Val{1}"),
+             ("measure(values::Vector{Val{1}}, count::Int = 1)::Int", "count", "measure(Val[]) == 1", "Val{1}"),
+             ("measure(values::Vector{Val{1}}; count::Int = 1)::Int", "count", "measure(Val[]; count = 2) == 2", "Val{1}"),
+             ("measure(values::Vector{Val{1}}, other::T)::Int where {T}", "1", "measure(Val[], 2) == 1", "Val{1}"),
              # Each method of `isequal` with two values gives a `Bool`, and an argument without a layout still blocks the call.
              ("Base.isequal(box::Box, type::Type{Int})::Bool", "false", "!isequal(Box(1), Int)", "Type{Int}")]
     for (head, value, call, type) in forms
