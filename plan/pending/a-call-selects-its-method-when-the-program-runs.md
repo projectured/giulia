@@ -3151,6 +3151,10 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - *After the JSON editor:* `Type` as a value, `K{Int}` with a variable, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
 - [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a
   struct with only its default constructor, and for a type of numbers.
+  - *Proposal of the assistant on 2026-12-25: after the JSON editor.* The converter found 6 methods of the 950 of a key press that call a type in a variable, and each one has a spelling without this step. Four make a cell, with one method
+    for each cell type, as in step 4.4. Two copy a document with `base(arguments...)`, where the converter writes `make_from_values(::Type{<:TextLeaf}, values::Vector{Any})` beside the constructors of each document, and one makes an empty
+    document with `T()`. One method stands in two of these groups. A probe with 507 calls of such methods gives the results of stock Julia.
+  - *`base(arguments...)` also needs a call with a list,* which no function of the language has yet ([the values of Julia](the-language-gets-the-values-of-julia.md)). So it needs both.
 - [ ] **Step 4.7: a union as a value, before step 4.3.** The owner decided on 2026-12-25 to add this step and to do it before `Val`. *Done when* `Union{Nothing,Int}` as a value gives the results of stock Julia in the text and in the run:
   the value itself, `typeof`, `===`, `<:` on both sides, `value isa T` with such a `T`, the print, and the selection of `f(::Type{T}) where {T}`, `f(::Type{<:Item})` and `f(::Type)`.
   - *Why:* each constructor of a document checks its fields against a declared type, which is often a union: `_check_constructed_field(document, :selection, cell, _get_cell_layout_value_type(Union{Nothing,Reference}))`. The converter counted
