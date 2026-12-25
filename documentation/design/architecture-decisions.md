@@ -5304,3 +5304,18 @@ A `build` wrote such an executable and said that all is good. A test failed for 
 - **Not here:** a `collect` that changes no row of a program that stays. Then the memory of a program can read each later state, and the checks of a write and of a copy can go. It is a change of `collect` and of the lines.
 - **What it costs:** 0.19 ms for a request that makes or finds machine code, to open the second connection and prepare its statements, with a store of 112 MB. It was measured with the C library alone, on 2026-12-25.
 - **Shown by:** [CollectBesideRunTest.jl](../../test/CollectBesideRunTest.jl), which stops a request before its write until a `collect` ended.
+
+## 231. `String(value)` calls a method for each value that is no text and no bytes
+
+**Built** on 2026-12-25 for the JSON window of the editor ([Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl), [OpenOperation.h](../../runtime/OpenOperation.h),
+[library/conversion.gl](../../library/library/conversion.gl)). **The owner** approved on 2026-12-25 that the values other than bytes call methods of the library. The points below are proposals of the assistant.
+[language.md](../package/compiler/language.md#the-methods-of-string) has the rules for a program.
+
+- **The problem:** the language had only `String(copy(bytes))`. The editor calls `String` with a symbol, with a text and with a list of characters, often with a value of an open type.
+- **`String(text)` is a part of the language,** and gives the text itself with no call. The run already did this for a value of an open type, so both ways agree.
+- **A method takes only a type whose values are no text and no bytes:** a symbol, a number, a character, and an array of them that is no `Vector{UInt8}`. So no method changes what the language does, and
+  the compiler needs no rule for a method that competes with the language.
+- **For an open type, the run looks at the value first.** A text is the result. For bytes it ends the run, because `String(bytes)` empties the array in Julia. For each other value it selects a method.
+- **Rejected:** `String(name)` of a symbol in the language, as `Symbol(text)` is. The list of characters needs a method in each case, and the method for a symbol is one line with `string(name)`.
+- **Rejected:** a method for each type, as `item in items` allows. Then a program could give `String(text)` another meaning.
+- **Shown by:** [ConversionTest.jl](../../test/ConversionTest.jl), which compares each kind of value with stock Julia, with known and with open types.

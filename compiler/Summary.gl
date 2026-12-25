@@ -2349,7 +2349,9 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         return add_choice_steps!(facts, checker, node)
     elseif name == NAME_STRING
         bytes = node.children[1]
-        if bytes.name == NAME_COPY
+        if bytes.type == NAME_STRING
+            return add_value_steps!(facts, checker, bytes)
+        elseif bytes.name == NAME_COPY
             # `String(copy(bytes))` makes the text directly from `bytes`.
             add_value_steps!(facts, checker, bytes.children[1])
         else

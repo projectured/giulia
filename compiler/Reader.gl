@@ -542,9 +542,13 @@ function check_language_method!(reading::Reading, node::Node)
         end
     end
     name = get_method_name(names, node.name)
-    if !has_own_place && !needs_program_method(node.name, count) && !is_shown_name(node.name) && !writes_to_path(node)
+    if !has_own_place && !needs_program_method(node.name, count) && !is_shown_name(node.name) && !writes_to_path(node) && !makes_text(node)
+        advice = ""
+        if node.name == NAME_STRING
+            advice = "; a method of `String` can also take a symbol, a number, a character, or an array of them that is no array of bytes"
+        end
         add_error!(reading, node.line, combine_texts(["the method of `", name, "` needs an argument that takes only structs and abstract types of the program, or ",
-            "`Function`, so that a call with only types of the language keeps its meaning"]))
+            "`Function`, so that a call with only types of the language keeps its meaning", advice]))
     end
     if node.name >= FIRST_SIGN && node.name <= LAST_SIGN && count != 0 && !is_operator_count(node.name, count)
         needed = "two arguments"
@@ -657,6 +661,31 @@ function writes_to_path(node::Node)
     arguments = node.children[1].children
     return node.name == NAME_WRITE && length(arguments) > 0 && arguments[1].kind == NODE_TYPED_NAME && arguments[1].children[1].kind == NODE_NAME &&
            arguments[1].children[1].name == NAME_STRING
+end
+
+# Whether a method is one of `String` that makes a text from a value of the language, such as `Base.String(name::Symbol)`. The language makes a text only from bytes, and
+# the `String` of a text is the text itself, so a call with another value has no meaning in the language. The library has the methods.
+function makes_text(node::Node)
+    arguments = node.children[1].children
+    if node.name != NAME_STRING || length(arguments) != 1 || arguments[1].kind != NODE_TYPED_NAME
+        return false
+    end
+    type = arguments[1].children[1]
+    if type.kind == NODE_PARAMETERS && type.name == NAME_VECTOR && length(type.children) == 1
+        return is_part_of_text(type.children[1]) && type.children[1].name != NAME_UINT8
+    end
+    return is_part_of_text(type)
+end
+
+function is_part_of_text(type::Node)
+    return type.kind == NODE_NAME && (type.name == NAME_SYMBOL || type.name == NAME_CHAR || is_number_type(type.name))
+end
+
+# Whether only a method of the program can take a call of a function of the language with values of the types `types`: a call of `needs_program_method`, or
+# `String(value)` of a value that is no text and no array of bytes. A value of an open type can be such a value.
+function needs_method_for(names::TextTable, name::Int, types::Vector{Int})
+    return needs_program_method(name, length(types)) ||
+           name == NAME_STRING && length(types) == 1 && types[1] != 0 && types[1] != NAME_STRING && types[1] != get_vector_type(names, NAME_UINT8)
 end
 
 # Whether a name is one of the comparisons that a program can write methods of: `==`, `!=`, `<`, `<=`, `>` and `>=`.

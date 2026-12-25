@@ -2820,11 +2820,12 @@ end
 
 # Find the method for a call of the function `name` of the language with values of the types `types`: one of the program, or one that the language has as a
 # tree. The node then calls it, and the result is the type of the call. When only the types of the language are in the call, no method of the
-# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f` and `item in items` are always calls of a method of the program.
+# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f`, `item in items` and `String(name)` of a symbol are always calls of a
+# method of the program.
 function find_method_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    is_own = has_own_type(names, types) || needs_program_method(name, length(types))
+    is_own = has_own_type(names, types) || needs_method_for(names, name, types)
     if has_number(types, 0) && (is_own || has_open_value(checker, types))
         return 0
     elseif has_number(types, 0)
@@ -4376,11 +4377,17 @@ end
 
 # A type as a function changes a number or a character into this type, as in Julia: a character is its code point here. `String` takes
 # bytes, and `Symbol` a text.
-# `String(copy(bytes))` makes a text.
+# `String(copy(bytes))` makes a text, and `String(text)` is the text itself.
 function find_conversion_type!(checker::FunctionChecker, node::Node, type::Int)
     names = checker.program.names
     value = node.children[1]
-    if node.name == NAME_STRING
+    if node.name == NAME_STRING && (type == 0 || type == NAME_STRING)
+        return NAME_STRING
+    elseif node.name == NAME_STRING && type != get_vector_type(names, NAME_UINT8)
+        add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, NAME_STRING, [type])),
+            "; `String(value)` needs a method of the program, such as `function Base.String(name::Symbol)::String`, which the library has, and `string(value)` gives the text of each value"]))
+        return NAME_STRING
+    elseif node.name == NAME_STRING
         if value.kind != NODE_CALL || value.name != NAME_COPY && !calls_method(value)
             add_check_error!(checker, node, "write `String(copy(bytes))`, because `String(bytes)` empties the array in Julia")
         else

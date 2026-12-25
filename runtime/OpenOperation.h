@@ -1161,13 +1161,22 @@ _Noreturn static RARE void refuse_change(char **table, int64_t type, const Opera
     refuse_values(table, 0, 1, (const char *const *)&operand->value);
 }
 
+static bool is_array_of(char **table, const Operand *operand, int64_t kind) {
+    return operand->kind == VALUE_ARRAY && find_julia_part((const TypeDescription *)table[operand->part->count])->kind == kind;
+}
+
+// Whether `T(x)` is a `String(x)` that only a method of the program can take: the language makes a text only from a text and from bytes.
+static bool needs_text_method(char **table, const Operand *operand, int64_t place) {
+    return place == TYPE_STRING && operand->kind != VALUE_TEXT && !is_array_of(table, operand, VALUE_UINT8);
+}
+
 // `T(x)` for a type of numbers, for `Bool`, `Char`, `Symbol` and `String`. `place` is the place of the type in `types`.
 static char *compute_change(char **table, const Operand *operand, int64_t place, const int64_t *types) {
     int64_t type = types[place], kind = operand->kind;
     if (place == TYPE_STRING) {
         if (kind == VALUE_TEXT) return operand->value;
-        bool holds_bytes = kind == VALUE_ARRAY && find_julia_part((const TypeDescription *)table[operand->part->count])->kind == VALUE_UINT8;
-        refuse_change(table, type, operand, kind == VALUE_SYMBOL || holds_bytes || is_struct_below(table, operand, types[TYPE_ABSTRACT_STRING]));
+        refuse_change(table, type, operand, kind == VALUE_SYMBOL || is_array_of(table, operand, VALUE_UINT8) || is_array_of(table, operand, VALUE_CHAR) ||
+                      is_struct_below(table, operand, types[TYPE_ABSTRACT_STRING]));
     }
     if (place == TYPE_SYMBOL) {
         if (kind == VALUE_SYMBOL) return operand->value;
@@ -1234,7 +1243,7 @@ static char *compute_operation(char **table, int64_t operation, char *first_valu
     bool has_method = operation < OPERATION_WITHOUT_METHOD;
     operation %= OPERATION_WITHOUT_METHOD;
     Operand first = read_operand(table, first_value);
-    if (has_method && can_have_method(&first)) return NULL;
+    if (has_method && (can_have_method(&first) || (operation == OPERATION_CHANGE && needs_text_method(table, &first, (int64_t)second_value)))) return NULL;
     if (operation == OPERATION_CHANGE) return compute_change(table, &first, (int64_t)second_value, types);
     if (operation == OPERATION_OTHER_COUNT) return refuse_count(table, (int64_t)second_value, (int64_t)third_value, &first, types);
     if (!second_value) return compute_one_value(table, operation, &first, types);

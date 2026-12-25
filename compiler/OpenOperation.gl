@@ -169,10 +169,10 @@ function can_have_methods(program::Program, types::Vector{Int})
 end
 
 # Whether a method of the program can take the values of a call of a function of the language. The language gives `==(x)`, `isequal(x)`, `f ∘ g`,
-# `x |> f` and `item in items` no meaning, so there a method can take a value of each type.
+# `x |> f`, `item in items` and `String(name)` of a symbol no meaning, so there a method can take a value of a type of the language too.
 function can_select_method(program::Program, call::Int)
     types = get_selecting_types(program.names, call)
-    return can_have_methods(program, types) || needs_program_method(find_function_name(program, call), length(types))
+    return can_have_methods(program, types) || needs_method_for(program.names, find_function_name(program, call), types)
 end
 
 # The type of the result of an operation of the language on one value of an exact type, or 0 when it has none. `name` is the function.

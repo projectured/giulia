@@ -2253,7 +2253,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_language_call!(writer, node)
     elseif is_number_type(node.name) || node.name == NAME_CHAR
         return write_conversion!(writer, node)
-    elseif is_address_type(writer.checker.program.names, node.name)
+    elseif is_address_type(writer.checker.program.names, node.name) || node.name == NAME_STRING && node.children[1].type == NAME_STRING
         return write_value!(writer, node.children[1])
     elseif node.name == NAME_TASK || node.name == NAME_CONDITION
         return write_task_call!(writer, node)

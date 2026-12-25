@@ -2138,8 +2138,12 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
 
 564 methods of the editor run from a key press in a JSON document to the new picture, and Giulia refuses 212 of them. The report of the converter for the thin chain names them. This part has two groups, in this order:
 
-- [ ] **Group 1, only code of the library:** `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)`, `something` with `Some`, `prevpow` and `codepoint`. It opens about 15 of the 212 methods.
-- [ ] **Group 2, a change of the compiler for each one:** `String(value)` as a call of methods, `enumerate(items)` and `zip(a, b)` behind the `in` of a `for`, `>>`, `string(number; base = 16)` and `round(x; digits = 6)`.
+- [x] **Group 1, only code of the library:** `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)`, `something` with `Some`, `prevpow` and `codepoint`. It opens about 15 of the 212 methods.
+- [ ] **Group 2, a change of the compiler for each one:**
+  - [x] `String(value)` as a call of methods ([decision 231](../../documentation/design/architecture-decisions.md#231-stringvalue-calls-a-method-for-each-value-that-is-no-text-and-no-bytes)). `String(text)` is a part of the
+    language, because the run already gave the text for a value of an open type.
+  - [ ] `enumerate(items)` and `zip(a, b)` behind the `in` of a `for`.
+  - [ ] `>>`, `string(number; base = 16)` and `round(x; digits = 6)`.
 
 **What the first drafts found,** with stock Julia beside them:
 
