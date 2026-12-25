@@ -51,6 +51,8 @@ typedef struct {
     int64_t count, taken[CHOICE_LIMIT], ways[CHOICE_LIMIT];
 } TypeChoices;
 
+static bool holds_val(char **table, int64_t type);
+
 _Noreturn static RARE void stop_match(char **table, const char *reason) {
     snprintf(fault_text, sizeof fault_text, "%s is not in the language yet", reason);
     stop(table, FAULT_NOT_YET, 0, 0);
@@ -284,7 +286,7 @@ static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type
     if (*form == TYPE_FORM_PARAMETER) {
         TypeSet held = *type;
         if (held.count) held.types[0] = get_stored_type(held.types[0]);
-        if (held.count && find_julia_part(read_member(match, held.types[0]))->kind == VALUE_VAL) stop_match(match->table, "a type parameter that is the type of a `Val`");
+        if (held.count && holds_val(match->table, llabs(held.types[0]))) stop_match(match->table, "a type parameter that is the type of a `Val`");
         add_lower_type(match, form[1], &held);
         match->value_counts[form[1]]++;
         return true;

@@ -180,3 +180,28 @@ end
     end
     @test find_call_differences(VAL_METHODS * questions, calls) == []
 end
+
+@testset "a type parameter is never the type of a `Val`, as `Val{:dark}` in Julia" begin
+    definitions = """
+        struct Holder{T}
+            value::T
+        end
+        function compare_types(value::T, other::T) where {T}
+            return "equal types"
+        end
+        function compare_types(value, other)
+            return "others"
+        end
+        function count_items(items::Vector{T}, value::T) where {T}
+            return length(items)
+        end
+        """
+    for call in ("compare_types(Val(:dark), Val(:light))", "compare_types((Val(:dark), 1), (Val(:light), 1))", "Holder(Val(:dark))", "Holder((Val(3), 1))")
+        text, _ = make_call_program(VAL_METHODS * definitions, ["string($call)"])
+        @test [message for (_, _, message) in find_errors(ask_about(text))] ==
+              ["a type parameter that is the type of a `Val`, as `T` of `f(x::T)`, is not in the language yet; write `x::Val` or `x` in the method"]
+    end
+    # In braces, the type is `Val` itself.
+    calls = ["string(count_items(Val[Val(:dark), Val(3)], Val(:light)))", "string(Holder{Val}(Val(:dark)).value === Val(:dark))", "compare_types(Val(:dark), 1)"]
+    @test find_call_differences(VAL_METHODS * definitions, calls) == []
+end

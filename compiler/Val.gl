@@ -60,6 +60,11 @@ function put_value_parts!(node::Node, names::TextTable, value_parameters::Vector
     end
 end
 
+# Whether a node is such a value: `%part(Val{K}(), 1)`.
+function is_val_part(names::TextTable, node::Node)
+    return node.kind == NODE_CALL && node.name == NAME_PART && is_val_call(names, node.children[1]) && has_braces(names, node.children[1].name)
+end
+
 # Make the name of a value in braces the literal of this value: `:dark`, `3` or `true`.
 function make_value_literal!(names::TextTable, node::Node)
     requires(is_type_value(names, node.name))
@@ -287,6 +292,8 @@ bad:
 end
 
 const VAL_TYPE_ERROR = "`typeof` of a `Val` is not in the language yet; a method with `::Val{K}` gets the value in its braces as `K`"
+
+const TYPE_OF_VAL_ERROR = "a type parameter that is the type of a `Val`, as `T` of `f(x::T)`, is not in the language yet; write `x::Val` or `x` in the method"
 
 # Whether a value of an open type can have a type in Julia that its description does not name: a tuple, and a `Val`, whose type has the value in its braces.
 function hides_type(program::Program, type::Int)
