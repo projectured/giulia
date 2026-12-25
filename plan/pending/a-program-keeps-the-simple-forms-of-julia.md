@@ -193,7 +193,7 @@ tree and the text alone, as it finds `1_000` today. One new kind of note holds t
 | `for i in 1:3, j in 1:2` | The inner loop starts behind the head of the outer one, and not in its block. | `,` at the inner loop |
 | `for i = 1:3` | The sign between the name and the values. | `=` at the loop |
 | `0x1f` | The text of a call `UInt8(31)` starts with a digit. | the digits, as for `1_000` |
-| `2x` | No sign stands between the two values of the product. | an empty sign at the product |
+| `2x` | No sign stands between the number and the value of the product. | a space at the product, because an empty text is no note |
 | `a ≤ b` | The sign between the two values. | `≤` at the comparison |
 | `:+` | The text of the symbol starts with a `:`. Today only `Symbol("+")` is right. | `:` at the symbol |
 | `"""text"""` above a definition or a field | A text stands in the line before it. | the written text, in its own kind |
@@ -243,6 +243,12 @@ need the same function, so the branch that lands second takes the one of the oth
 
 **The numbers with another base.** The smallest type with a place for each digit counts, also for a 0 at the start: `0x01f` is `UInt16(31)`. A number with bit 64, such as `0xffffffffffffffff`, is
 `reinterpret(UInt64, -1)`, because no `Int` holds it. More than 64 bits stay refused, and so does `0x1p3`. A constant holds no call, so `const MASK = 0xff` is refused as `const MASK = UInt8(255)` is today.
+
+**The product without a sign.** Only a number stands before a name or a bracket: `2x`, `2(x + 1)`, `-2f(x)`, `items[2end]`. Julia reads `- 2x` and `!2x` as `(-2) * x` and `(!2) * x`, so both stay refused, as
+`2true`, `(a)b` and `"a"b` do. When a new name would go on with the number, as in `2e1`, the printer writes `2(e1)`.
+
+**Faults of `main` that the comparison found,** and that this step corrects: `try break catch` and `2._1` are errors in Julia; `(a == b...,)` is `a == (b...)` there; and a task with a block in an index has no
+text that Julia can read, because a `begin` is the first index there.
 
 **What an edit costs.** The key of the code comes from the tree without its notes, so an edit of the form alone compiles nothing. The content of the definition has the form, so the history shows the edit and a merge keeps it.
 

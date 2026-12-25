@@ -19,6 +19,7 @@ const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with on
 const SYMBOL_FORM = "a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)`"
 const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in first:step:last`, as `for name in values`, as `for (name, other) in values`, or with `while`"
 const REST_FORM = "write a list in a tuple with a `,`, as in `(steps..., step)` or `(steps...,)`"
+const LIST_FORM = "`...` takes only the last value of a comparison, of `&&`, of `||` and of `->`; write the list before it in parentheses, as in `((a || b)...,)`"
 const NAMED_TUPLE_FORM = "each part of a tuple with names has a name, as in `(width = 3, height = 4)`, or is a variable, as in `(; width, height)`"
 const NAMES_FROM_VALUE_FORM = "`...` and `=>` in a tuple with names are not in the language yet; write each part, as in `(width = 3, height = 4)`"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
@@ -40,7 +41,8 @@ const METHOD_FORM = "write a method of a function of the language as `function B
 const INDEX_FORM = "write the parts of an index with a `,` between them, as in `table[row, column]`, and an array with the type of its elements as `T[]` or as `T[a, b]`"
 const CLOSURE_FORM = "write a function inside another one as `argument -> value`, as `function (argument)` or as `function name(argument)`, with an `end` for the last two"
 const NAMELESS_RESULT = "Julia gives a function without a name no result type; write the type behind the value, as in `return value::Type`"
-const PRODUCT_FORM = "write `*` between a number or a text and the value after it"
+const PRODUCT_FORM = "write `*` between these two values; only a number stands directly before a name or a bracket, as in `2x`"
+const ASYNC_IN_INDEX = "a task with a block can not stand in an index, because `begin` is the first index there; give the task to a variable first"
 const ASYNC_FORM = "write a task as `@async value` or as `@async begin … end`, with one value or one block"
 const LOCK_FORM = "`@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block"
 const SYNC_FORM = "`@sync` is not in the language yet; keep the tasks in an array, and write `wait(task)` for each one"
@@ -857,8 +859,26 @@ function finish_part!(parser::Parser, start::Token, part::Node)::Node
     if !is_sign(get_token(parser), NAME_DOTS)
         return part
     end
+    is_list = is_whole_list(part, parser.tokens[parser.place - 1].last)
     take_token!(parser)
+    if !is_list
+        return finish_other(parser, start, LIST_FORM)
+    end
     return finish_node(parser, start, NODE_SPLAT, 0, [part])
+end
+
+# Whether a `...` behind the byte `last` takes a whole value. It takes only the `b` of `a == b...`, of `a || b...` and of `a -> b...`. A value in parentheses ends before the
+# bracket.
+function is_whole_list(value::Node, last::Int)::Bool
+    if value.last != last
+        return true
+    elseif value.kind == NODE_CLOSURE
+        block = value.children[3]
+        return length(block.children) == 0 || block.last != last
+    elseif value.kind != NODE_CALL || value.name != NAME_NOT && get_rank(value.name) == 0
+        return true
+    end
+    return (value.name == NAME_NOT || get_rank(value.name) >= RANK_RANGE) && is_whole_list(value.children[length(value.children)], last)
 end
 
 function finish_tuple(parser::Parser, start::Token, parts::Vector{Node})::Node
@@ -1115,6 +1135,9 @@ function parse_prefix!(parser::Parser)::Node
         skip_new_lines!(parser)
         exponent = parse_operation!(parser, RANK_POWER)
         value = finish_node(parser, value_start, NODE_CALL, NAME_POWER, [value, exponent])
+    elseif is_product_without_sign(parser.text, value) && value.children[1].first == value_start.first
+        # Julia reads `- 2x` and `!2x` as `(-2) * x` and `(!2) * x`.
+        return finish_other(parser, start, PRODUCT_FORM)
     end
     return finish_node(parser, start, NODE_CALL, start.name, [value])
 end
@@ -1777,7 +1800,11 @@ function parse_macro_call!(parser::Parser)::Node
         text = get_text(parser.names, name.name)
     end
     if text == "async"
-        return parse_async!(parser)
+        task = parse_async!(parser)
+        if parser.is_in_index && task.kind == NODE_CALL && !has_short_statement(task.children[1].children[3])
+            return finish_other(parser, start, ASYNC_IN_INDEX)
+        end
+        return task
     end
     skip_statement!(parser)
     if text == "lock"
@@ -2072,7 +2099,7 @@ function make_based_number(parser::Parser, token::Token)
     base = get_base(parser.text, token.first)
     digits = read_based_digits(parser.text, base, token.first + 2, token.last)
     width = find_number_width(base, digits)
-    if length(digits) == 0 || width > 64 || peek_byte(parser.text, token.last + 1) == 46 && peek_byte(parser.text, token.last + 2) != 46
+    if length(digits) == 0 || width > 64 || base == 16 && peek_byte(parser.text, token.last + 1) == 46 && peek_byte(parser.text, token.last + 2) != 46
         return finish_other(parser, token, NUMBER_FORM)
     end
     number = 0
@@ -2552,11 +2579,17 @@ function get_letter_size(text::String, place::Int, last::Int)
     return size
 end
 
-# A value directly after a number, a text or a bracket is a product in Julia, as in `2x`, `2true` and `2@async f(x)`. A text directly after `true` is an error there.
+# A value directly after a number, a text or a bracket is a product in Julia, as in `2x`, `2true` and `2@async f(x)`. A text directly after `true` is an error there. Giulia
+# has only the product of a number and a value that starts with a name or a bracket. The value takes a power: `2x^2` is `2 * x^2`.
 function parse_product!(parser::Parser, start::Token, number::Node)::Node
     token = get_token(parser)
-    if is_adjacent(parser) && (token.kind == TOKEN_NAME || token.kind == TOKEN_TEXT || is_sign(token, NAME_LEFT_PARENTHESIS) || is_sign(token, NAME_AT) ||
+    is_end = parser.is_in_index && is_keyword(token, NAME_END)
+    if is_adjacent(parser) && (token.kind == TOKEN_NAME || token.kind == TOKEN_TEXT || token.kind == TOKEN_OTHER_NUMBER || is_end || is_sign(token, NAME_LEFT_PARENTHESIS) || is_sign(token, NAME_AT) ||
        is_keyword(token, NAME_TRUE) || is_keyword(token, NAME_FALSE))
+        if is_number(parser.text, number) && (token.kind == TOKEN_NAME || is_sign(token, NAME_LEFT_PARENTHESIS) || is_end)
+            value = parse_operation!(parser, RANK_POWER)
+            return finish_node(parser, start, NODE_CALL, NAME_TIMES, [number, value])
+        end
         parse_typed!(parser)
         return finish_other(parser, start, PRODUCT_FORM)
     end

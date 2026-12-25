@@ -303,7 +303,9 @@ function read_number!(lexer::Lexer)
         if peek(lexer, 0) == 46 && peek(lexer, 1) != 46
             kind = TOKEN_OTHER_NUMBER
             lexer.place = lexer.place + 1
-            skip_digits!(lexer)
+            if is_digit(peek(lexer, 0))
+                skip_digits!(lexer)
+            end
         end
         if is_byte_in(peek(lexer, 0), "eEf")
             distance = 1

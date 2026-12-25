@@ -655,6 +655,24 @@ function test_printer_keeps_a_number_with_another_base()
     return find_wrong_pair(pairs) == ""
 end
 
+# The value takes a power, and the product stays whole beside each other operator.
+function test_printer_keeps_a_product_without_a_sign()
+    pairs = FormPair[]
+    texts = [FormPair("2y", "2 * y"), FormPair("-2y", "-2 * y"), FormPair("1.5e3y", "1.5e3 * y"), FormPair("0x1f(y)", "UInt8(31) * y"), FormPair("1_000y", "1_000 * y"),
+             FormPair("2y ^ 2", "2 * y ^ 2"), FormPair("(2y) ^ 2", "(2 * y) ^ 2"), FormPair("2 ^ 3y", "2 ^ (3 * y)"), FormPair("2y ^ 3y", "2 * y ^ (3 * y)"), FormPair("1 / 2y", "1 / (2 * y)"),
+             FormPair("2y / 3y", "(2 * y) / (3 * y)"), FormPair("1 - 2y * y", "1 - 2 * y * y"), FormPair("-(2y)", "-(2 * y)"), FormPair("!(2y)", "!(2 * y)"), FormPair("1 - -2y", "1 - -2 * y"),
+             FormPair("1 < 2 < 2y", "1 < 2 && 2 < 2 * y"), FormPair("(2y) | 1", "(2 * y) | 1"), FormPair("2(y + 1)", "2 * (y + 1)"), FormPair("2(3)", "2 * 3"), FormPair("2(3y)", "2 * (3 * y)"),
+             FormPair("2(-y)", "2 * (-y)"), FormPair("2f(y)", "2 * f(y)"), FormPair("2y.size[1](y)", "2 * y.size[1](y)"), FormPair("2(y, 1)", "2 * (y, 1)"), FormPair("y[2end]", "y[2 * end]"),
+             FormPair("(2y).size", "(2 * y).size"), FormPair("(2y)[1]", "(2 * y)[1]"), FormPair("(2y)(1)", "(2 * y)(1)"), FormPair("f(2y; z = 3y)", "f(2 * y; z = 3 * y)"), FormPair("\"a\$(2y)\"", "\"a\$(2 * y)\""),
+             FormPair("2(e1)", "2 * e1"), FormPair("2e", "2 * e"), FormPair("2ee1", "2 * ee1"), FormPair("2(f0)", "2 * f0"), FormPair("2(_1)", "2 * _1"), FormPair("2_a", "2 * _a"), FormPair("0(x1)", "0 * x1"),
+             FormPair("10x1", "10 * x1"), FormPair("0(b)", "0 * b"), FormPair("0y", "0 * y"), FormPair("2.0e", "2.0 * e"), FormPair("1.5(E3)", "1.5 * E3")]
+    for text in texts
+        push!(pairs, FormPair(wrap_statement(combine_texts(["x = ", text.short])), wrap_statement(combine_texts(["x = ", text.long]))))
+    end
+    push!(pairs, FormPair(wrap_statement("x += 2y"), wrap_statement("x = x + 2 * y")))
+    return find_wrong_pair(pairs) == ""
+end
+
 function test_printer_keeps_the_head_of_a_loop()
     pairs = FormPair[]
     for sign in ["in", "="]

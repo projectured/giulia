@@ -61,6 +61,7 @@ end
 const NODE_CHAIN = 1001
 const NODE_CHAIN_PART = 1002
 const NODE_DIGITS = 1003                     # a number with another base, such as `0x1f`, whose digits are in its note
+const NODE_PRODUCT = 1004                    # a product without a sign, such as `2x`; `name` is `*`
 
 # A tree with one node for each chain, and with each value that runs one time in the place where the text has it.
 function make_written_tree(printer::Printer, node::Node)::Node
@@ -76,7 +77,11 @@ function make_written_tree(printer::Printer, node::Node)::Node
         for child in node.children
             push!(children, make_written_tree(printer, child))
         end
-        return Node(node.kind, node.name, children, node.first, node.last, node.line, node.number, node.type, node.target)
+        kind = node.kind
+        if kind == NODE_CALL && node.name == NAME_TIMES && find_note(printer, node, NOTE_FORM) == " "
+            kind = NODE_PRODUCT
+        end
+        return Node(kind, node.name, children, node.first, node.last, node.line, node.number, node.type, node.target)
     end
     push!(children, make_written_tree(printer, node.children[1].children[1]))
     rest = node
@@ -1003,6 +1008,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_call!(printer, node, rest)
     elseif node.kind == NODE_CHAIN
         print_chain!(printer, node, rest)
+    elseif node.kind == NODE_PRODUCT
+        print_product!(printer, node, rest)
     elseif node.kind == NODE_INVOKE
         parts = [make_node(NODE_NAME, node.children[1].name, Node[]), node.children[2]]
         for value in node.children[1].children
@@ -1071,12 +1078,13 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         # `-1` is a number, and `-(1)` is the minus before a number.
         value = node.children[1]
         print!(printer, "-")
-        print_value!(printer, value, takes_rest(value) || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(value), rest)
+        print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(value), rest)
     elseif is_operation(node)
         print_operation!(printer, node, rest)
     elseif node.name == NAME_NOT
         print!(printer, "!")
-        print_value!(printer, node.children[1], takes_rest(node.children[1]) || starts_with_comparison(node.children[1]), rest)
+        value = node.children[1]
+        print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || starts_with_comparison(value), rest)
     elseif node.name == NAME_ASYNC
         print_async!(printer, node.children[1], rest)
     elseif is_vector_type(printer.names, node.name)
@@ -1256,6 +1264,36 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
         right = right.children[2]
     end
     print_next_value!(printer, right, needs_parentheses(node, right, false), rest, " ", column)
+end
+
+# Print a product without a sign, as `2x` or `2(x + 1)`.
+function print_product!(printer::Printer, node::Node, rest::Int)
+    first = length(printer.bytes) + 1
+    print_value!(printer, node.children[1], false, 0)
+    number = get_text_part(make_text(printer.bytes), first, length(printer.bytes))
+    print_value!(printer, node.children[2], !can_follow_number(printer, number, node.children[2]), rest)
+end
+
+# Whether a value can stand directly behind a number without parentheses. It starts with a name or with a bracket, and no letter of the name goes on with the number, as in
+# `2e1` and `0x1`.
+function can_follow_number(printer::Printer, number::String, value::Node)
+    start = value
+    while start.kind == NODE_FIELD || start.kind == NODE_INDEX || start.kind == NODE_VALUE_CALL || start.kind == NODE_CALL && start.name == NAME_POWER
+        start = start.children[1]
+    end
+    if start.kind == NODE_TUPLE || start.kind == NODE_SPLAT_TUPLE || start.kind == NODE_NAMED_TUPLE || start.kind == NODE_LAST_INDEX
+        return get_base(number, 1) == 10 || start.kind != NODE_LAST_INDEX
+    elseif start.kind != NODE_NAME && start.kind != NODE_PARAMETERS && start.kind != NODE_CALL || is_operation(start)
+        return false
+    end
+    name = get_printed_name(printer.names, start.name)
+    letter = get_byte(name, 1)
+    if !is_name_start(letter) || get_base(number, 1) != 10
+        return false
+    elseif is_byte_in(letter, "_eEf") && is_digit(peek_byte(name, 2))
+        return false
+    end
+    return !is_byte_in(letter, "xob") || number != "0" && number != "-0" && number != "+0"
 end
 
 # Print a chain of comparisons, as `low <= x < high`.
@@ -1510,7 +1548,10 @@ end
 # Whether a value of an operation is in parentheses. The operators of bits always need them beside another operator, because
 # few people know their order.
 function needs_parentheses(node::Node, value::Node, is_left::Bool)
-    if !is_operation(value)
+    if value.kind == NODE_PRODUCT
+        # Each operator but `^` leaves a product without a sign whole.
+        return is_bit_operator(node.name) || node.name == NAME_POWER && is_left
+    elseif !is_operation(value)
         return takes_rest(value)
     elseif is_bit_operator(node.name) || is_bit_operator(value.name)
         return value.name != node.name || !is_left

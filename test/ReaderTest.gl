@@ -578,15 +578,14 @@ end
 
 function test_reader_refuses_a_bad_number()
     return are_refused([
-        make_refused_return("0X10", "write `*`"), make_refused_return("0b2", "decimal digits"), make_refused_return("0o8", "decimal digits"), make_refused_return("0x", "decimal digits"),
+        make_refused_return("0b2", "decimal digits"), make_refused_return("0o8", "decimal digits"), make_refused_return("0x", "decimal digits"),
         make_refused_return("0x1g", "decimal digits"), make_refused_return("0x1_", "decimal digits"), make_refused_return("0x1__2", "decimal digits"), make_refused_return("0x1f.a", "decimal digits"),
-        make_refused_return("0x1p3", "decimal digits"), make_refused_return("+0x10", "two values"), make_refused_return("0x1f(2)", "write `*`"), make_refused_return("(0x1f)(2)", "write `*`"),
+        make_refused_return("0x1p3", "decimal digits"), make_refused_return("+0x10", "two values"), make_refused_return("(0x1f)(2)", "write `*`"),
         make_refused_return("0x1ffffffffffffffff", "up to 64 bits"), make_refused_return("0x00000000000000001", "up to 64 bits"), make_refused_return("0o2000000000000000000000", "up to 64 bits"),
         make_refused_return("0b10000000000000000000000000000000000000000000000000000000000000000", "up to 64 bits"),
         make_refused_return("1e309", "does not fit into a `Float64`"), make_refused_return("-1e309", "does not fit into a `Float64`"),
         make_refused_return("1f39", "does not fit into a `Float32`"),
-        make_refused_return("1e1_0", "write `*`"), make_refused_return("1.5e", "write `*`"),
-        make_refused_return("1.5F0", "write `*`"), make_refused_return("2.0a", "write `*`"),
+        make_refused_return("0b1.5", "write `*`"), make_refused_return("2._1", "a digit after the point"),
         make_refused_return("1.+a", "a digit after the point"),
         make_refused_return("1.5.a", "no point right after"), make_refused_return("1e5.a", "no point right after"),
         make_refused_return("-1.5f0.a", "no point right after"), make_refused_return("1.5.", "no point right after"),
@@ -630,7 +629,8 @@ end
 
 function test_reader_refuses_a_bad_form_of_a_value()
     return are_refused([
-        make_refused_return("2a", ""), make_refused_return("a .+ a", ""),
+        make_refused_return("a .+ a", ""), make_refused_return("- 2a", "write `*`"), make_refused_return("!2a", "write `*`"), make_refused_return("2(a)a", "write `*`"),
+        make_refused_return("2 a", "is missing between two statements"),
         make_refused_return("f{}(a)", ""), make_refused_return("true(1)", "write `*`"), make_refused_return("2true", "write `*`"),
         make_refused_return("0true", "write `*`"),
         make_refused_return("1.5false", "write `*`"), make_refused_return("(5)(a)", "write `*`"),
@@ -1696,7 +1696,21 @@ function test_reader_refuses_a_value_directly_after_a_bracket()
     for value in ["+(x, 1)g(x)", "==(x, 1)g(x)", "-(x)g(x)", "(x)g(x)"]
         push!(texts, combine_texts(["function f(x)\n if ", value, "\n end\n return x\nend"]))
     end
-    return are_rejected(texts, 2, "write `*` between a number or a text and the value after it")
+    return are_rejected(texts, 2, "write `*` between these two values")
+end
+
+# In Julia, the `...` of `a == b...` takes only the `b`, and a `begin` in an index is the first index, also in a call there.
+function test_reader_refuses_a_list_or_a_task_that_julia_reads_in_another_way()
+    cases = [make_refused_return("a[f(@async while b; f(1); end)]", "can not stand in an index"), make_refused_return("a[@async if b; f(1); end]", "can not stand in an index")]
+    for value in ["a == b...,", "a < 1 < b..., 1", "1, a || b...", "a && b...,", "a -> b...,", "1 + a -> b...,", "2a -> b...,", "a <: b...,", "!a == b...,"]
+        push!(cases, make_refused_return(combine_texts(["(", value, ")"]), "`...` takes only the last value"))
+    end
+    return are_refused(cases)
+end
+
+function test_reader_takes_a_list_after_a_whole_value()
+    return are_read(["f(a, b) = ((a == b)..., (a || b)..., (a -> b)..., !a..., a + b..., (a) - (b)..., 2a..., f(a -> b)..., function (a) return a end..., a[1]..., -a...)",
+                     "f(a) = a[f(@async f(1))]", "f(a) = a[f(@async(f(1)))]"])
 end
 
 function test_reader_refuses_a_constant_in_parentheses()

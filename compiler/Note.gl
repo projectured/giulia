@@ -8,7 +8,8 @@ const NOTE_DIGITS = 4                        # an integer that is not written in
 const NOTE_TEXT = 5                          # a text in `"""…"""`, or a text or a character with a letter by its number, such as `"\x41"`, with its
                                              # quotes (`get_written_text`)
 const NOTE_FORM = 6                          # the short form of a construct, by its sign: `=` for a method without `function` and `end`, and for an update such as `x += 1`;
-                                             # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`; at a loop, `=` for `for i = 1:3`, and a `,` before
+                                             # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`; a space for a product
+                                             # without a sign, such as `2x`; at a loop, `=` for `for i = 1:3`, and a `,` before
                                              # it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`
 
 struct Note
@@ -67,6 +68,8 @@ function read_spellings!(reader::NoteReader, node::Node)
         push!(reader.notes, Note(node.number, NOTE_FORM, "="))
     elseif is_chain(node)
         push!(reader.notes, Note(node.number, NOTE_FORM, "<"))
+    elseif is_product_without_sign(reader.text, node)
+        push!(reader.notes, Note(node.number, NOTE_FORM, " "))
     elseif node.kind == NODE_FOR && get_loop_form(reader.text, node) != ""
         push!(reader.notes, Note(node.number, NOTE_FORM, get_loop_form(reader.text, node)))
     end
@@ -78,6 +81,20 @@ end
 # Whether the call of a type stands for a number with another base, such as `0x1f`. Its text starts with a digit.
 function is_based_number(text::String, node::Node)
     return node.kind == NODE_CALL && get_rank(node.name) == 0 && is_digit(get_byte(text, node.first))
+end
+
+# Whether a product has no `*`, as `2x` or `2(x + 1)`. The value stands directly behind the number.
+function is_product_without_sign(text::String, node::Node)
+    if node.kind != NODE_CALL || node.name != NAME_TIMES || length(node.children) != 2 || !is_number(text, node.children[1])
+        return false
+    end
+    next = get_byte(text, node.children[1].last + 1)
+    return next == 40 || is_name_start(next)
+end
+
+# Whether a node is a number, also with another base.
+function is_number(text::String, node::Node)
+    return node.kind == NODE_INTEGER || node.kind == NODE_FLOAT || is_based_number(text, node)
 end
 
 # The form of the head of a loop: the `,` before it when it starts with no `for`, and its `=`.
