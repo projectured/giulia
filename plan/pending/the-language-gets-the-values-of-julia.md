@@ -2147,11 +2147,16 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
   - [x] `>>`, `string(number; base = 16)` and `round(x; digits = 6)`. The two calls with keywords become calls of functions that the language has
     as text, so a value of an open type works too ([decision 240](../../documentation/design/architecture-decisions.md#240-stringx-base-pad-and-roundx-digits-call-functions-that-the-language-has-as-text)).
 
+- [ ] **The next group of the library:** `item in items` with a tuple, as in `mode in (:light, :dark)`. About 430 lines of the editor have it. It needs [the tuples of each length](../../documentation/package/compiler/language.md#tuples-of-each-length)
+  for a call with an open type, and a converter of the editor has a draft of 9 lines.
+
 **What the first drafts found,** with stock Julia beside them:
 
 - **`enumerate` and `zip` as code of the library are too slow, and too weak.** A pass of the loop costs 325 ns, and about 3 ns in stock Julia. A loop over a list with an open type is refused, because `iterate` gives `Any` for it. As forms
   of the loop, as `eachindex(items)` is one, they need no tuple for each pass.
 - **As a form of the loop, `enumerate` costs nothing:** a pass over 10,000 numbers takes 0.04 ns, as with a count in the text. A pass of `zip` takes 0.4 ns, because LLVM does not join the passes of a loop with two ends.
+- **`>>` costs nothing, and the calls with keywords cost some nanoseconds more than in Julia:** `string(x; base = 16)` needs 36 ns and 10 ns in Julia, `round(x; digits = 2)` 12 ns and 7 ns, and `round(x; digits = 6)` 23 ns and 8 ns.
+  The editor uses them for short labels.
 - **Names inside each other,** as in `for (i, (a, b)) in enumerate(pairs)`, are not in the language. About 35 of the 422 loops of the editor use them. They are no part of this group.
 - **A method for `Tuple{}` beside one for each tuple** makes a call with an open type an error. So `first`, `last` and `argmax` of a tuple have one method, which asks for the length.
 - **`something` has no written type of the result.** With `::T`, a tuple at a place with an open type stopped the run. So the result of a call with an open type is `Any`, and the call needs 30 to 60 ns.
