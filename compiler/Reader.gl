@@ -23,6 +23,7 @@ mutable struct Reading
     error_messages::Vector{String}
     printed::Vector{Int}                     # the definitions whose text is their print: a struct with methods inside it, and these methods
     type_parameters::Vector{Int}             # those that the types see at a place of the text
+    value_parameters::Vector{Int}            # those of them that stand for the value in a `Val`, such as `K` of `f(::Val{K}) where {K}`
 end
 
 # What gave a variable its value, up to a place of the text. The name of a local function gets only one.
@@ -81,7 +82,7 @@ function read_definitions(text::String, names::TextTable)
 end
 
 function read_definitions(text::String, names::TextTable, is_stored::Bool)
-    reading = Reading(text, names, "", Definition[], Int[], String[], Int[], Int[])
+    reading = Reading(text, names, "", Definition[], Int[], String[], Int[], Int[], Int[])
     lexer = read_tokens(text, names)
     parser = make_parser(text, names, lexer.tokens)
     has_fault = false
@@ -456,11 +457,17 @@ function check_definition!(reading::Reading, node::Node)
         return
     end
     outer = reading.type_parameters
+    outer_values = reading.value_parameters
     reading.type_parameters = Int[]
+    reading.value_parameters = Int[]
+    if node.kind == NODE_FUNCTION
+        collect_val_names!(reading.value_parameters, node.children[1])
+    end
     remove_count_parameters!(reading.names, node)
     check_type_parameters!(reading, node)
     check_definition_parts!(reading, node)
     reading.type_parameters = outer
+    reading.value_parameters = outer_values
 end
 
 function check_definition_parts!(reading::Reading, node::Node)
@@ -1076,6 +1083,9 @@ function check_type!(reading::Reading, node::Node)
     node.name = get_c_meaning(node.name)
     if node.kind == NODE_NAME && can_be_type_name(node.name) && !is_repeated_form(reading.names, node)
         check_name!(reading, node.name, node.line)
+        if is_value_parameter(reading, node.name)
+            add_code_error!(reading, node, describe_value_parameter(reading.names, node.name))
+        end
         return
     end
     type = 0
@@ -2411,6 +2421,9 @@ function check_question_types!(reader::PathReader, node::Node, form::String, ass
     for member in node.children[2].children
         if member.kind == NODE_CALL && member.name == NAME_TYPEOF
             check_type_of_variable!(reader, member, form, assigned)
+        elseif node.name == NAME_HASMETHOD && names_val_variable(reader, member)
+            make_val_member!(member)
+            check_expression!(reader, member.children[1], assigned)
         else
             check_inner_type!(reader, member)
         end

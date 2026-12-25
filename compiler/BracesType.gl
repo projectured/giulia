@@ -63,8 +63,12 @@ end
 
 # Whether a name is that of a struct or of an abstract type with type parameters.
 function takes_type_parts(program::Program, name::Int)
-    kind = ask_tree_kind(program, name)
-    return (kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE) && ends_with_type_parameters(ask(program, ASK_TREE, name))
+    text = ask(program, ASK_TREE, name)
+    if text == ""
+        return false
+    end
+    kind = get_byte(text, 1)
+    return (kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE) && ends_with_type_parameters(text)
 end
 
 # The type parameters that a type takes in its braces: those of its definition, and one for `Vector`.
@@ -74,7 +78,25 @@ function list_type_parameters(program::Program, name::Int)
     elseif !takes_type_parts(program, name)
         return Node[]
     end
-    return get_type_parameters(ask_tree(program, name))
+    text = ask(program, ASK_TREE, name)
+    return read_tree!(TextReader(text, find_type_parameter_list(text)), program.names).children
+end
+
+# The place of the list of the type parameters in the text of the tree of a struct or of an abstract type, which `ends_with_type_parameters` accepts. The search goes from the end of
+# the text to the start of the last child, so it reads no field: an end closes a node, and the 0 behind the name of a node opens it. The list has no name.
+function find_type_parameter_list(text::String)
+    depth = 1
+    place = ncodeunits(text) - 2
+    while depth > 0
+        byte = get_byte(text, place)
+        if byte == NODE_END
+            depth = depth + 1
+        elseif byte == 0
+            depth = depth - 1
+        end
+        place = place - 1
+    end
+    return place
 end
 
 # Whether a type leaves a type parameter open, such as `Box` and `Box{<:Item}`.
@@ -87,6 +109,27 @@ function leaves_part_open(program::Program, type::Int)
     end
     parts = get_type_arguments(names, type)
     return has_limit(names, parts) || length(parts) < length(list_type_parameters(program, get_type_family(names, type)))
+end
+
+# Whether a type gives only its first types in braces, without a limit, such as `Pair{Int}` for a `Pair{S,T}`. Julia prints it in this way. It is no such type when the limit of an open type
+# parameter names one that has its type: for `struct Row{S,T<:Vector{S}}`, Julia prints `Row{Int}` as `Row{Int64, T} where T<:Vector{Int64}`.
+function gives_first_types(program::Program, type::Int)
+    names = program.names
+    if !has_braces(names, type) || !leaves_part_open(program, type)
+        return false
+    end
+    parts = get_type_arguments(names, type)
+    parameters = list_type_parameters(program, get_type_family(names, type))
+    if has_limit(names, parts)
+        return false
+    end
+    for index in (length(parts) + 1):length(parameters)
+        limit = parameters[index].children[1].name
+        if replace_parameters(names, limit, parameters, parts) != limit
+            return false
+        end
+    end
+    return true
 end
 
 # A type with an unknown type at each open place, such as `Box{#1 {Item}}` for `Box{<:Item}`. A type is below another one when this type is.
@@ -137,10 +180,15 @@ function names_type_in_tree(node::Node)
     return node.name != 0 && (node.kind == NODE_NAME || is_named_call(node) || node.kind == NODE_SUPERTYPE)
 end
 
-# Put the types into each type of a tree.
+# Put the types into each type of a tree. A type parameter that stands for the value in a `Val` becomes the literal of this value.
 function replace_tree_parameters!(names::TextTable, node::Node, parameters::Vector{Node}, types::Vector{Int})
     if names_type_in_tree(node)
-        node.name = replace_parameters(names, node.name, parameters, types)
+        name = replace_parameters(names, node.name, parameters, types)
+        is_value = name != node.name && node.kind == NODE_NAME && is_type_value(names, name)
+        node.name = name
+        if is_value
+            make_value_literal!(names, node)
+        end
     end
     for child in node.children
         replace_tree_parameters!(names, child, parameters, types)
@@ -190,7 +238,7 @@ function find_type_above(program::Program, type::Int, name::Int)::Int
         push!(visited, current)
         if is_plain_type(current) || is_language_supertype(current)
             current = get_language_supertype(current)
-        elseif is_type_of_type(names, current)
+        elseif is_selecting_type(names, current)
             current = get_stored_type(program, current)
         else
             current = ask_supertype(program, current)
@@ -226,23 +274,25 @@ end
 
 # ---------------------------------------------------------------------------------------------------------- the types of a type as a value
 
-# The type that a type has as a value, as `typeof` gives it: `Union` for a union, and `UnionAll` for a type that stands for others, such as `NamedTuple`, `Vector`, and
+# The type that a type has as a value, as `typeof` gives it: `Union` for a union, and `UnionAll` for a type that stands for others, such as `NamedTuple`, `Type`, `Vector`, and
 # `Box` for each `Box{T}`. `get_type_place` of `runtime/MadeType.h` has the same answer.
 function get_type_of_type(program::Program, type::Int)
     if is_union_type(program.names, type)
         return NAME_UNION
-    elseif type == NAME_NAMED_TUPLE || type == NAME_TYPE_TYPE || leaves_part_open(program, type)
+    elseif type == NAME_NAMED_TUPLE || type == NAME_TYPE_TYPE || type == NAME_VAL || leaves_part_open(program, type)
         return NAME_UNION_ALL
     end
     return NAME_DATA_TYPE
 end
 
 # The type of the value that an argument of a type holds: `DataType` for `Type{Label}`, `UnionAll` for `Type{Box}`, `Union` for `Type{Union{Int,String}}`, and the open type `Type` for `Type{<:Item}`, because
-# its value can have both types. Each other type is itself.
+# its value can have both types. It is `Val` for `Val{:dark}`. Each other type is itself.
 function get_stored_type(program::Program, type::Int)::Int
     names = program.names
-    if !has_type_of_type_member(names, type)
+    if !has_selecting_member(names, type)
         return type
+    elseif is_val_in_braces(names, type)
+        return NAME_VAL
     elseif is_union_type(names, type)
         stored_types = Int[]
         for member in get_member_types(names, type)
@@ -259,7 +309,7 @@ end
 
 # The same for each type of a list.
 function list_stored_types(program::Program, types::Vector{Int})
-    if !has_type_of_type(program.names, types)
+    if !has_selecting_type(program.names, types)
         return types
     end
     stored_types = Int[]
@@ -536,6 +586,9 @@ end
 # definition finds only what is wrong for each type.
 function put_unknown_types!(names::TextTable, tree::Node)
     parameters = get_type_parameters(tree)
+    if tree.kind == NODE_FUNCTION
+        put_value_parts!(tree, names, list_value_parameters(names, tree, parameters))
+    end
     replace_tree_parameters!(names, tree, parameters, list_unknown_types(names, parameters))
 end
 

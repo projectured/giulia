@@ -169,10 +169,16 @@ end
 # and so on, so without a limit the list of its exact codes has no end.
 const TYPE_DEPTH_LIMIT = 5
 
-# Whether an exact slot has a type above the limit. The answer depends only on the type, so an edit at another place never changes it. The type of a closure names the
-# types of its method.
-function has_deep_type(names::TextTable, slot::Int)
+# In the slot of an exact code, the mark of a type parameter that is the type of a `Val`, as `T` of `f(x::T)` for `f(Val(:dark))`. In Julia, `T` is then `Val{:dark}`.
+const TYPE_OF_VAL_MARK = "Val{?}"
+
+# Whether each call of an exact slot is an error, because the slot has a type above the limit or the type of a `Val`. The answer depends only on the type, so an edit at another
+# place never changes it. The type of a closure names the types of its method.
+function has_refused_type(names::TextTable, slot::Int)
     text = get_exact_part(names, slot)
+    if find_part(text, TYPE_OF_VAL_MARK, 1) != 0
+        return true
+    end
     depth = 0
     for index in 1:ncodeunits(text)
         byte = get_byte(text, index)
@@ -189,12 +195,14 @@ function has_deep_type(names::TextTable, slot::Int)
     return false
 end
 
-# The result type of an exact code with a type above the limit: the error of each call of it, or `NO_FUNCTION` when an edit took the type parameters or the method away.
-function compute_deep_result_type(program::Program, slot::Int)
+# The result type of such an exact code: the error of each call of it, or `NO_FUNCTION` when an edit took the type parameters or the method away.
+function compute_refused_result_type(program::Program, slot::Int)
     names = program.names
     parameters = ask_signature(program, get_positional_slot(names, get_general_slot(names, slot))).parameters
     if length(parameters) != length(get_exact_types(names, slot))
         return NO_FUNCTION
+    elseif find_part(get_exact_part(names, slot), TYPE_OF_VAL_MARK, 1) != 0
+        return make_call_error([TYPE_OF_VAL_ERROR])
     end
     return make_call_error(["a call of ", describe_exact_slot(program, slot), ", which has more than ", make_number_text(TYPE_DEPTH_LIMIT), " types inside each other,", NOT_IN_RUN_YET])
 end
@@ -231,6 +239,7 @@ end
 # value of the keyword (`make_small_code_tree`). In the body, a type parameter is an unknown type, and the
 # check refuses each use of it there.
 function put_open_types!(names::TextTable, tree::Node, parameters::Vector{Node})
+    put_value_parts!(tree, names, list_value_parameters(names, tree, parameters))
     for argument in tree.children[1].children
         if argument.kind != NODE_KEYWORD
             type = argument.children[1]
@@ -570,7 +579,7 @@ function find_called_slot(program::Program, method::Int, name::Int, types::Vecto
         # A method with a type that the checker refuses is the obstacle of a call that does not fit it. No type parameter has a type then.
         found = make_zeros(length(signature.parameters))
     end
-    if !has_slot_start(names, method, NEW_SLOT_START) || has_number(found, 0)
+    if !has_slot_start(names, method, NEW_SLOT_START) || has_number(found, 0) || has_number(found, get_number!(names, TYPE_OF_VAL_MARK))
         return make_exact_slot(names, method, found)
     end
     return find_default_constructor(program, make_braces_type(names, find_function_name(program, get_inner_slot(names, method)), found))
@@ -662,12 +671,13 @@ mutable struct TypeMatch
     is_general::Bool                         # whether the types are those of a general call
     is_at_value::Bool                        # whether the search looks at the type of one value of a general call, and not at a limit or at a part that repeats
     closed_count::Int                        # how many limits of unknown types and values that are types the search closed until now
+    value_places::Vector{Int}                # the type parameters whose type is only that of the values
 end
 
 function make_match(program::Program, signature::MethodSignature, single_types::Vector{Int})
     count = length(signature.parameters)
     return TypeMatch(program, signature.parameters, make_zeros(count), make_zeros(count), Int[], Int[], make_zeros(count), make_zeros(count), single_types, Int[], Int[], 0,
-                     false, false, 0)
+                     false, false, 0, Int[])
 end
 
 # The type of each type parameter of a method for a call with some types, or an empty list when the call does not fit the method. A 0 stands for a type parameter
@@ -692,6 +702,9 @@ function find_parameter_types(program::Program, types::Vector{Int}, signature::M
         match.choice_counts = choice_counts
         match.is_general = is_general
         if fit_arguments!(match, types, signature.types)
+            if !is_general
+                mark_val_types!(match)
+            end
             return match.equal_types
         end
         while length(choices) > 0 && choices[length(choices)] == choice_counts[length(choices)]
@@ -702,6 +715,16 @@ function find_parameter_types(program::Program, types::Vector{Int}, signature::M
             return Int[]
         end
         choices[length(choices)] = choices[length(choices)] + 1
+    end
+end
+
+# Mark each type parameter that is the type of a `Val`, or of a tuple with one. It is `Val` itself when it stands in braces, as in `Vector{Val}`.
+function mark_val_types!(match::TypeMatch)
+    names = match.program.names
+    for place in match.value_places
+        if holds_val(names, match.equal_types[place])
+            match.equal_types[place] = get_number!(names, TYPE_OF_VAL_MARK)
+        end
     end
 end
 
@@ -742,6 +765,9 @@ function close_parameter!(match::TypeMatch, place::Int, method_types::Vector{Int
     lower = match.lower_types[place]
     if type == 0
         type = lower
+        if lower != 0
+            push!(match.value_places, place)
+        end
     elseif lower != 0 && !is_subtype(program, lower, type)
         return false
     end
@@ -1088,7 +1114,7 @@ end
 # A copy that a test can change.
 function copy_match(match::TypeMatch)
     return TypeMatch(match.program, match.parameters, copy(match.lower_types), copy(match.equal_types), copy(match.upper_places), copy(match.upper_types),
-                     copy(match.value_counts), copy(match.largest_counts), match.single_types, Int[], Int[], 0, match.is_general, false, 0)
+                     copy(match.value_counts), copy(match.largest_counts), match.single_types, Int[], Int[], 0, match.is_general, false, 0, Int[])
 end
 
 # A type with a limit again at each place that `fill_open_parts` filled: `Box{<:Item}` for `Box{#1 {Item}}`, and `Item` for `#1 {Item}` itself. A type in braces is
@@ -1214,8 +1240,8 @@ function close_value_type(program::Program, type::Int, place::Int)::Int
     names = program.names
     if type == NAME_TUPLE || is_repeated_part(names, type)
         return type                          # its parts can have more than one type in one value
-    elseif type == NAME_TYPE_TYPE
-        # A value of the type `Type` is one type, so it fits the `Type{T}` of a method.
+    elseif type == NAME_TYPE_TYPE || type == NAME_VAL
+        # A value of the type `Type` is one type, so it fits the `Type{T}` of a method. A `Val` has one value in its braces, so it fits the `Val{K}` of a method.
         return make_braces_type(names, type, [make_unknown_type(names, combine_texts(["+", make_number_text(place), ".1"]), NAME_ANY)])
     elseif grows_with_parts(names, type)
         parts = Int[]
@@ -1481,7 +1507,7 @@ function find_compared_signature(program::Program, method::Int)
         push!(types, NAME_ANY)
     end
     name = get_type_family(names, find_function_name(program, get_inner_slot(names, method)))
-    parameters = get_type_parameters(ask_tree(program, name))
+    parameters = list_type_parameters(program, name)
     return MethodSignature(add_called_type(names, types, make_braces_type(names, name, list_node_names(parameters))), parameters)
 end
 

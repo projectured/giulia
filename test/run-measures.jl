@@ -13,7 +13,7 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `closures`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
+# `closures`, `open-calls`, `open-properties`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, and stops when the job has fewer. Run `times` in a job with 8
 # cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
@@ -549,6 +549,41 @@ function measure_open_calls()
     end
 end
 
+"The functions that read a property of an open type."
+const OPEN_USE_COUNT = 1000
+
+"The structs with an own `getproperty`."
+const OWN_PROPERTY_COUNT = 100
+
+"""
+A program as an editor, whose documents say with an own `getproperty` what their fields give: `OWN_PROPERTY_COUNT` structs with type parameters have one, and `OPEN_USE_COUNT` functions read a property of a value of one of 10
+abstract types. No own method can take a value of these types.
+"""
+function make_open_property_program()
+    field(index) = "    part_$index::Vector{Union{Nothing,T}}\n"
+    document(index) = "struct Document$index{T} <: Document\n$(join(field(place) for place in 1:10))end\n"
+    method(index) = "function Base.getproperty(document::Document$index, name::Symbol)\n    return getfield(document, name)\nend\n"
+    item(index) = "abstract type Item$index end\nstruct Label$index <: Item$index\n    size::Int\nend\n"
+    use(index) = "function read_$index(item::Item$(index % 10))\n    return item.size === $index\nend\n"
+    return "abstract type Document end\n" * join(document(index) for index in 0:OWN_PROPERTY_COUNT) * join(method(index) for index in 1:OWN_PROPERTY_COUNT) * join(item(index) for index in 0:9) *
+           join(use(index) for index in 1:OPEN_USE_COUNT)
+end
+
+"Change which struct has an own `getproperty`, many times. The answer about each open use stays, so no function with such a use is checked again."
+function measure_open_properties()
+    with_counted_server(; program = make_open_property_program()) do server
+        # Each edit adds a method that no program before it had.
+        method(index) = "struct Page$index{T} <: Document\n    part::T\nend\nfunction Base.getproperty(page::Page$index, name::Symbol)\n    return getfield(page, name)\nend\n"
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            answer = measure_run!(() -> send_edit(server.folder, "set"; input = method(index)), samples, server, index, warm_count)
+            occursin("\"errors\": []", answer) || push!(CHECK_FAILURES, "an own `getproperty` has an error: $(first(answer, 500))")
+        end
+        return make_request_results("a new own `getproperty` beside $OPEN_USE_COUNT open uses that it can not take", samples)
+    end
+end
+
 """
 The memory in kB that a process has alone, from `smaps_rollup`: the clean pages of files, which the system can drop, and the other pages. A page of a
 library that no other process maps counts as clean memory of this process alone.
@@ -1062,7 +1097,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-properties" => [measure_open_properties], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],

@@ -116,7 +116,7 @@ end
 const COMPILER_PARTS = [
     "the reader" => (["Text", "TextTable", "FixedNames", "Token", "Node", "FloatBits", "Note", "Parser", "JuliaNames", "Reader"],
                      ["TestProgramTest", "NamesTest", "PrinterTest", "ReaderComparisonTest"]),
-    "the type parameters" => (["TypeParameter", "BracesType", "TypeMatch", "GeneralCheck", "Stop", "ExactMessage"], ["TestProgramTest", "BinderTest", "StopTest"]),
+    "the type parameters" => (["TypeParameter", "Val", "BracesType", "TypeMatch", "GeneralCheck", "Stop", "ExactMessage"], ["TestProgramTest", "BinderTest", "StopTest"]),
     "the printer" => (["Printer", "ShownText", "SavedText"], ["SaveTest", "TestProgramTest", "PrinterTest", "QueryTest"]),
     "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "TestProgramTest", "BinderTest"]),
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),

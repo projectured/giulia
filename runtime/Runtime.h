@@ -90,7 +90,8 @@ typedef struct {
     } parts[];
 } BracesPart;
 
-// The words of the values in braces, which are larger than each type number and than each type with `TYPE_VALUE_MARK`. `compiler/Type.gl` has the same numbers.
+// The words of the values in braces, which are larger than each type number and than each type with `TYPE_VALUE_MARK`. `compiler/Type.gl` has the same numbers. The 8 bytes of a `Val`
+// are such a word too, and also its key in a selection.
 #define PART_VALUE_SYMBOL_START (INT64_C(5) << 60)
 #define PART_VALUE_NUMBER_START (INT64_C(6) << 60)      // the number is in the lowest 59 bits
 #define PART_VALUE_BOOL_START (INT64_C(7) << 60)
@@ -116,8 +117,17 @@ enum ValueKind {
     VALUE_FUNCTION,                     // a closure or a function with a name: as a struct, but the print shows no field
     VALUE_TUPLE,                        // a tuple in a field, in an array or as a result: as a struct whose type names its parts
     VALUE_OPEN_TUPLE,                   // a tuple in the place of an open type: the address of a `Tuple`
-    VALUE_NAMED_TUPLE                   // as `VALUE_TUPLE`, for a tuple whose parts have names
+    VALUE_NAMED_TUPLE,                  // as `VALUE_TUPLE`, for a tuple whose parts have names
+    VALUE_VAL                           // a `Val`: 8 bytes that hold a symbol, a whole number or a `Bool`; its part has the count 0, and then the type numbers of these three types
 };
+
+// The 8 bytes of a `Val`, which are also its key in a selection: the bit 62, 2 bits that say what stands in the braces, a 0, and 59 bits with the address of the symbol, the whole
+// number, or a 0 or 1. `compiler/Val.gl` has the same limit of the numbers.
+enum { VAL_SYMBOL = 5, VAL_NUMBER, VAL_BOOL };
+enum { VAL_KIND_PLACE = 60, VAL_VALUE_BITS = 59 };
+static inline int64_t get_val_kind(int64_t key) { return key >> VAL_KIND_PLACE; }
+static inline int64_t make_val_word(int64_t kind, int64_t value) { return kind << VAL_KIND_PLACE | (value & (((int64_t)1 << VAL_VALUE_BITS) - 1)); }
+static inline int64_t get_val_word(int64_t key) { return (int64_t)((uint64_t)key << 5) >> 5; }
 
 // Whether a value of a kind is the address of its data in each place. A value of another type lies in the place itself, and in the place of an
 // open type, it lies in a box.
@@ -572,8 +582,9 @@ typedef struct {
     // name, and `value` is a value of an open type. `find_field` gives the address of the field in the value, and `read_field` gives the value of
     // the field as a value of an open type. `write_field` writes the value `new_value` of an open type, and changes it into the type of the field as
     // `convert` of Julia does, with the `types` of `convert_value`. It gives the value that the field then has. A value without the field throws a `FieldError`.
+    // With `takes_part`, `read_field` gives the part of a tuple with names, as `take_named_part` does.
     char *(*find_field)(char **table, int64_t slot, char *value);
-    char *(*read_field)(char **table, int64_t slot, char *value);
+    char *(*read_field)(char **table, int64_t slot, char *value, int64_t takes_part);
     char *(*write_field)(char **table, int64_t slot, char *value, char *new_value, const int64_t *types);
     // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
@@ -678,7 +689,7 @@ typedef struct {
     int64_t (*compute_open_hash)(char **table, char *value, int64_t seed, const int64_t *types);
     // A use such as `item.size` whose struct can have an own `getproperty` or `setproperty!` uses these three. `list` is the slot of its block
     // `properties getproperty(Item, Symbol) where {.size}`, and `name` the symbol of a name that is a value, as a value of an open type, or NULL. Without a `new_value`,
-    // `take_property` gives the field of a plain struct as a value of an open type. With one, it writes the field and gives the value that the field then has.
+    // `take_property` gives the field of a plain struct, or the part of a tuple with names, as a value of an open type. With one, it writes the field and gives the value that the field then has.
     // `property_method` is NULL then. Else it is the entry of the own method, and `property_name` the second value for it.
     char *(*take_property)(char **table, int64_t list, char *value, char *name, char *new_value, const int64_t *types);
     char *property_method;
@@ -844,6 +855,7 @@ void allow_made_types(void);
 void refuse_made_types(const char *reason);
 void forget_known_types(void);
 bool has_made_types(void);
+bool has_unnamed_selection(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);

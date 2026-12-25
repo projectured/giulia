@@ -334,6 +334,11 @@ function keys₇₁₅₃(dictionary::D)::KeySet{K,D} where {K, V, D<:AbstractDi
     return KeySet{K,D}(dictionary)
 end
 
+# The names of a tuple with names, as a tuple.
+function keys₇₁₅₃(options::T) where {T<:NamedTuple}
+    return propertynames(options)
+end
+
 function values₇₁₅₄(dictionary::D)::ValueIterator{D} where {D<:AbstractDict}
     return ValueIterator{D}(dictionary)
 end

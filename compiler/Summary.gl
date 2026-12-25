@@ -1558,6 +1558,9 @@ function add_read_box!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     if type == NAME_NAMED_TUPLE
         add_make!(facts, checker, NAME_GETFIELD, node)
     elseif type != 0 && node.type != 0 && find_field_struct(program, type) == 0 && !is_exact_type(program, node.type)
+        if node.type == NAME_ANY && can_meet(program, type, NAME_NAMED_TUPLE)
+            add_make!(facts, checker, NAME_GETFIELD, node)
+        end
         for field_type in list_open_field_types(program, node.name, type)
             # A field with the type of an open type parameter, as `value::T` of `box::Box`, can have each type that needs a box.
             opened = open_filled_type(program.names, field_type)
@@ -2169,6 +2172,11 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             add_box!(facts, checker, get_held_type(checker, node.target), node.type, node)
         elseif node.target == 0 && node.type == NAME_DATA_TYPE && is_run_type(checker, node.name)
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+        elseif node.target == 0 && node.type == NAME_TYPE_TYPE && is_run_type(checker, node.name)
+            # The run process makes the box of the value, because the type of the value is `DataType`, `UnionAll` or `Union`.
+            add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+            add_make!(facts, checker, node.type, node)
+            return add_new_value!(facts, 0, node)
         end
         if !can_hold_object(program, node.type)
             return 0
@@ -2673,6 +2681,15 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         end
         return 0
+    elseif is_val_call(program.names, node)
+        for child in node.children
+            add_value_steps!(facts, checker, child)
+            if child.type != 0 && child.type != NAME_SYMBOL && child.type != NAME_BOOL && !is_literal(child)
+                # The code puts the value into a place of an open type before it reads the 8 bytes.
+                add_make!(facts, checker, child.type, node)
+            end
+        end
+        return 0
     elseif is_vector_type(program.names, name)
         # `Vector{T}(undef, count)`
         add_value_steps!(facts, checker, node.children[1])
@@ -2864,6 +2881,10 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     add_operation_throws!(facts, checker, node)
     if name == NAME_UNSAFE_STRING
         # The text has a copy of the bytes. A value of `unsafe_load` is a plain value, which is no object.
+        add_make!(facts, checker, name, node)
+        return add_new_value!(facts, 0, node)
+    elseif name == NAME_GET_TYPE_WITHOUT_BRACES && node.type == NAME_TYPE_TYPE
+        # The run process makes the box of the value.
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)
     elseif name == NAME_TRYPARSE

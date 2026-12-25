@@ -128,16 +128,16 @@ const TYPE_PARAMETER_PROGRAM = """
         return Box{T}(other)
     end
 
-    function draw(::Val{K}, theme::Val{:dark}, places::Val{-1}, flag::Val{true}, any::Val, type::Type, box::Box, items::Vector) where {K}
-        values = Vector{K}[]
-        push!(values, K[])
+    function draw(::Val{K}, theme::Val{:dark}, places::Val{-1}, flag::Val{true}, any::Val, type::Type, box::Box, items::Vector{T}) where {K, T}
+        values = Vector{T}[]
+        push!(values, T[])
         name = K
-        kind = Box{Vector{K}}
-        draw(Val(:dark), Val{:dark}(), Val{K}(), Val{12}(), Couple{K,Item}(name; size = 3), kind)
-        is_known = hasmethod(draw, Tuple{Box{K}, Type{Int}, Val{:dark}, Val{K}, Vector{<:K}})
-        first = invoke(draw, Tuple{Val{K},Vector{<:K}}, kind, (values, name)::Tuple{Vector,Type{K}})
-        return Couple{K,Item}(1) do value::Box{K}
-            return K(value)
+        kind = Box{Vector{T}}
+        draw(Val(:dark), Val{:dark}(), Val{K}(), Val{12}(), Couple{T,Item}(name; size = 3), kind)
+        is_known = hasmethod(draw, Tuple{Box{T}, Type{Int}, Val{:dark}, Val{K}, Vector{<:T}})
+        first = invoke(draw, Tuple{Val{K},Vector{<:T}}, kind, (values, name)::Tuple{Vector,Type{T}})
+        return Couple{T,Item}(1) do value::Box{T}
+            return T(value)
         end
     end
 

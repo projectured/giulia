@@ -902,7 +902,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_PARAMETERS
         print_name!(printer, node.name)
         print!(printer, "{")
-        print_list!(printer, node.children, 1, rest + 1)
+        print_list!(printer, list_written_parts(node.children), 1, rest + 1)
         print!(printer, "}")
     elseif node.kind == NODE_C_CALL
         print_c_call!(printer, node, rest)

@@ -45,7 +45,7 @@ typedef struct {
     bool is_signed, is_float;
     int8_t type;                        // an `enum LanguageType`
 } NumberKind;
-static const NumberKind number_kinds[VALUE_NAMED_TUPLE + 1] = {
+static const NumberKind number_kinds[VALUE_VAL + 1] = {
     [VALUE_INT] = {64, true, false, TYPE_INT},        [VALUE_UINT8] = {8, false, false, TYPE_UINT8},     [VALUE_INT32] = {32, true, false, TYPE_INT32},
     [VALUE_UINT32] = {32, false, false, TYPE_UINT32}, [VALUE_UINT64] = {64, false, false, TYPE_UINT64},  [VALUE_INT8] = {8, true, false, TYPE_INT8},
     [VALUE_INT16] = {16, true, false, TYPE_INT16},    [VALUE_UINT16] = {16, false, false, TYPE_UINT16},  [VALUE_FLOAT64] = {64, true, true, TYPE_FLOAT64},
@@ -812,7 +812,7 @@ static char *convert_value(char **table, int64_t type, char *value, const int64_
 // Whether an element of an array or a field has no value yet: 0 or 1, or -1 for a type whose values always have one. The first address in the value says it.
 static int find_undefined(char **table, int64_t type, const char *place) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    if (holds_address(part) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE) return *(char *const *)place == NULL;
+    if (holds_address(part) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE || part->kind == VALUE_VAL) return *(char *const *)place == NULL;
     if (!has_inline_parts(part->kind)) return -1;
     for (int64_t index = 0; index < part->count; index++) {
         int found = find_undefined(table, part->fields[2 * index + 1], place + part->fields[2 * index]);

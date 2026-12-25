@@ -42,7 +42,7 @@ function compute_selection(program::Program, slot::Int)
     if is_in_place
         push!(texts, get_text(names, make_selection_slot(names, LANGUAGE_SLOT_START, slot)))
     end
-    if has_type_of_types(types) && selects_by_types(program, find_possible_methods(program, slot))
+    if has_selecting_value(types) && selects_by_types(program, find_possible_methods(program, slot))
         push!(texts, get_text(names, make_selection_slot(names, SELECT_SLOT_START, slot)))
     end
     return join_texts(texts, "\n")
@@ -58,9 +58,9 @@ function ask_selected_methods(program::Program, slot::Int)
     return lines
 end
 
-# Whether only the run knows the method of a call with values of the type `DataType` and without values of open types. `types` are those of the values before the `;`.
+# Whether only the run knows the method of a call with values of the types `DataType` and `Val` and without values of open types. `types` are those of the values before the `;`.
 function is_selected_by_type(program::Program, slot::Int, types::Vector{Int})
-    if !has_type_of_types(types)
+    if !has_selecting_value(types)
         return false
     end
     call = get_positional_slot(program.names, slot)
@@ -76,8 +76,9 @@ end
 function selects_by_types(program::Program, methods::Vector{Int})
     names = program.names
     for method in methods
-        # The slot of a method with a `Type{T}` has the text `Type` too, so the method of any other slot needs no look at its signature.
-        if find_part(get_text(names, method), "Type", 1) != 0 && has_type_of_type(names, ask_signature(program, get_positional_slot(names, method)).types)
+        # The slot of a method with a `Type{T}` or a `Val{T}` has the text `Type` or `Val` too, so the method of any other slot needs no look at its signature.
+        text = get_text(names, method)
+        if (find_part(text, "Type", 1) != 0 || find_part(text, "Val", 1) != 0) && has_selecting_type(names, ask_signature(program, get_positional_slot(names, method)).types)
             return true
         end
     end

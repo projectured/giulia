@@ -383,7 +383,7 @@ end
 function names_run_type(names::TextTable, parent::Node, node::Node)
     if node.kind == NODE_NAME && (parent.kind == NODE_EMPTY_ARRAY || parent.kind == NODE_INDEX)
         return parent.children[1] === node
-    elseif node.kind == NODE_NAME && (parent.kind == NODE_TYPED_VALUE || parent.kind == NODE_CALL && parent.name == NAME_ISA)
+    elseif node.kind == NODE_NAME && parent.kind == NODE_TYPED_VALUE
         return parent.children[2] === node
     elseif node.kind == NODE_NAME && parent.kind == NODE_ASSIGNMENT
         return parent.children[2] === node
@@ -391,12 +391,12 @@ function names_run_type(names::TextTable, parent::Node, node::Node)
         return true                          # the `Tuple{T}` of a `hasmethod`, because a `NODE_INVOKE` with a type parameter there stops as a whole
     elseif node.kind == NODE_NAME && parent.kind == NODE_CALL
         # The other functions of the language read the type itself, as `sizeof(T)` does, and not its value.
-        return parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
+        return parent.name == NAME_ISA || parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL || parent.name == NAME_SUBTYPE || asks_type(parent.name) || parent.name == NAME_SUBTYPES ||
                parent.name > LAST_FUNCTION && !has_braces(names, parent.name)
     elseif node.kind == NODE_NAME
         return parent.kind == NODE_RETURN
     end
-    return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name))
+    return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name) || is_val_in_braces(names, node.name))
 end
 
 # Whether a type in braces can be that of a struct.
@@ -1224,7 +1224,12 @@ end
 
 # End the run at a place where Julia does something that the language does not have yet. No `catch` takes this end.
 function write_limit_stop!(writer::LlvmWriter, reason::String)
-    address = add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, reason), " to i64"])
+    write_limit_text_stop!(writer, write_constant_text!(writer, reason))
+end
+
+# The same with a pointer to the text of the reason, which the code can select.
+function write_limit_text_stop!(writer::LlvmWriter, reason::String)
+    address = add_value!(writer, ["ptrtoint ptr ", reason, " to i64"])
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_NOT_YET), ", i64 ", address, ", i64 0)"])
     add_line!(writer, ["unreachable"])
 end

@@ -15,6 +15,7 @@
 #   a type that the run makes, such as `Held{typeof(x)}`, and for an array `Vector{T}`       `read_forms!`, and for an array `has_run_types`
 #   an array of values whose types only the run knows, such as `[value]`                     the code names the open type of the array: `read_code!`
 #   a type as a value that only the run knows, such as `fieldtype(typeof(x), name)`          the code names `Type`: `list_inner_types`
+#   the value in the braces of a `Val` that only the run knows                               the code names `Val`: `list_inner_types`
 #   a value of a type from a list of types, such as `make_value(subtypes(Shape)[1])`         the list names its types: `read_type_list!`
 #   the result of a closure or of a function that is a value                                 the code of its slot `called f(Any)` names the type: `add_called_entries!`
 
@@ -128,12 +129,14 @@ end
 # The types that stand in a type: the elements of an array, the parts of a tuple, the types of a union, what an address points to, the types in braces, and the type above it, which
 # can have braces of its own. A method with type parameters takes such a type out of the type of a value: `make_list(kind::Kind{T}) where {T}` makes a `Vector{T}(undef, 1)`,
 # and its element is a `T` that no code made before. `Type` stands for `DataType`, `UnionAll` and `Union`: the run process makes the box of a type that only the run knows, as in
-# `fieldtype(typeof(value), name)`, and the code then names only `Type`.
+# `fieldtype(typeof(value), name)`, and the code then names only `Type`. In the same way, a method with `::Val{K}` gets the value in the braces as `K`, and the code names only `Val`.
 function list_inner_types(program::Program, type::Int)
     names = program.names
     inner = Int[]
     if type == NAME_TYPE_TYPE
         return [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION]
+    elseif type == NAME_VAL
+        return [NAME_SYMBOL, NAME_INT, NAME_BOOL]
     elseif type == NAME_ANY || type == NAME_VECTOR || type == NAME_TUPLE || type == NAME_NAMED_TUPLE || is_plain_type(type) || is_language_supertype(type) || is_function_type(names, type)
         return inner
     elseif is_union_type(names, type)

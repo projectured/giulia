@@ -69,6 +69,7 @@ const VALUE_FUNCTION = 22                    # a closure or a function with a na
 const VALUE_TUPLE = 23                       # a tuple in a field, in an array or as a result: its parts are those of a struct that can not change
 const VALUE_OPEN_TUPLE = 24                  # a tuple in the place of an open type, with the types of its parts in it
 const VALUE_NAMED_TUPLE = 25                 # as `VALUE_TUPLE`, for a tuple with names: the names follow the fields
+const VALUE_VAL = 26                         # a `Val`: the type numbers of `Symbol`, `Int` and `Bool` follow the count 0
 
 # Whether a slot is that of a type, such as `type State`.
 function is_type_slot(names::TextTable, slot::Int)
@@ -296,10 +297,10 @@ function add_braces!(program::Program, type::Int, slots::Vector{Int}, words::Vec
     end
 end
 
-# The word for a value in braces in the place of a type number: the number of the dimensions, such as the `1` of `AbstractArray{Int,1}`.
+# The text of the word for a value in braces in the place of a type number: the number of the dimensions, such as the `1` of `AbstractArray{Int,1}`.
 function make_value_word(names::TextTable, part::Int)
     requires(is_type_value(names, part))
-    return make_number_text(PART_VALUE_NUMBER_START + read_number_text(get_text(names, part)))
+    return make_number_text(make_val_word(names, part))
 end
 
 # The call behind each entry `called …` of a type: each code of a closure, and for a function with a name and for a struct with methods of its call one call
@@ -399,7 +400,7 @@ end
 # type number of the type itself, the number with which `objectid` starts for the type, and then for an array the type number of its
 # elements, or for a struct and a tuple the count of its shown fields and, for each one, its offset and the type number of its type. A task then has the
 # same two words for each other field that a program can read. A tuple with names then has the type number of `Symbol`, whether only the run knows the
-# type of a part, and a text with the names, such as `width,height`. It holds no other
+# type of a part, and a text with the names, such as `width,height`. A `Val` has the count 0 and the type numbers of `Symbol`, `Int` and `Bool`. It holds no other
 # name: the print reads the names of the types in the names of the program. The type numbers are slots that it adds to `slots`, so a code that reaches a type reaches each type that the print of its values can meet. `slots` starts with the slot of the type itself.
 function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_type::String)
     names = program.names
@@ -438,6 +439,11 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_t
         push!(part, "3")
     else
         push!(part, "0")
+        if kind == VALUE_VAL
+            for held_type in [NAME_SYMBOL, NAME_INT, NAME_BOOL]
+                push!(part, add_type_slot!(names, slots, held_type))
+            end
+        end
     end
     return part
 end
@@ -496,6 +502,8 @@ function get_value_kind(program::Program, type::Int)
         return VALUE_NOTHING
     elseif is_type_of_types(type)
         return VALUE_DATA_TYPE
+    elseif type == NAME_VAL
+        return VALUE_VAL
     elseif is_address_type(program.names, type)
         return VALUE_POINTER
     elseif is_vector_type(program.names, type)
@@ -726,15 +734,17 @@ function is_bits_type(checker::FunctionChecker, type::Int)::Bool
     names = program.names
     if is_shared_type(names, type) || is_open_type(program, type) || type == NAME_SYMBOL || is_type_of_types(type) || is_pointer_type(program, type)
         return false
-    elseif is_plain_or_address(names, type)
+    elseif is_plain_or_address(names, type) || type == NAME_VAL
         return true
     end
     layout = get_layout!(checker, type)
     if !is_layout_valid(layout)
         return false
     end
+    # A field with the written type `Val` can hold each `Val`, so Julia has a pointer there. A tuple and a closure have the type of their value.
+    is_written = !holds_tuples(names, type) && !is_closure_type(names, type)
     for field_type in layout.field_types
-        if !is_bits_type(checker, field_type)
+        if is_written && holds_val(names, field_type) || !is_bits_type(checker, field_type)
             return false
         end
     end

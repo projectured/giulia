@@ -5,7 +5,8 @@
 > Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
 > Step 3, the names as values, is done since 2026-12-24. [Section 16](#16-the-design-of-step-3) has its design.
 > Step 5, the lists, came before step 4. It is done, and on `main` since 2026-12-25 with the commit f9a81ffd. [Section 17](#17-the-design-of-step-5) has its design, whose five main points the owner approved on 2026-12-24.
-> Step 4, the own `getproperty`, has a design since 2026-12-25, and its code is in work. [Section 19](#19-the-design-of-step-4) has it. The owner approved it on the same day, with the start of part 1. Step 6, the proof, comes last.
+> Step 4, the own `getproperty`, has its code on `main` since 2026-12-25, with the commit 83a85a973. [Section 19](#19-the-design-of-step-4) has its design, which the owner approved on the same day. Its large proof and its measures of times wait until the JSON editor runs. Step 6, the proof, comes last.
+> A part of a tuple with names that only the run knows is read by its name since 2026-12-25, for nine tests of the JSON editor. [Section 20](#20-the-design-of-a-part-of-a-tuple-with-names) has the design. Its part 1 is built, and two questions wait for the owner.
 > The steps of this plan come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > Fields without a value, as `new()` leaves them, have a design since 2026-12-24. [Section 18](#18-the-design-of-the-fields-without-a-value) has it. The owner approved it on the same day. Its code starts when step 3 is on `main`.
 
@@ -1113,7 +1114,9 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
 - [ ] **Part 5: the proof and the cost.** Random programs with own methods of the four forms, against stock Julia. Random edits that add, change and delete them, against an empty store. Faults put in on purpose must be found. Then
   the measures, and the documents.
   Done on 2026-12-25: `test/PropertyComparison.jl` and the kind `properties` of `test/run-comparisons.jl`. `OwnPropertyTest.jl` runs 12 programs, and 12 edits of each of 3 programs. Open: the large run, the faults put in on purpose, the measures.
-  **The land comes before the large proof.** On 2026-12-25, the owner asked to work only on the path to the JSON editor. The assistant proposes from this: the land needs the near files, 20 rounds of `properties`, the seed and the exact measures. The faults put in on purpose and the
+  **It is on `main` since 2026-12-25,** in the commit 83a85a973, with `dictionaries`, `union-as-a-value`, `closure-text-once`, `fault-126` and `first-check`. All 32 jobs of GitHub were green at the first try. The programs of the measures 2 and 3 are on the
+  local branch `open-property-scripts`, until the measures are done.
+  **The land came before the large proof.** On 2026-12-25, the owner asked to work only on the path to the JSON editor. The assistant proposes from this: the land needs the near files, 20 rounds of `properties`, the seed and the exact measures. The faults put in on purpose and the
   measures of times come after it.
   Facts from the work, by the assistant:
   - **The known structs made the compiler 1.55 % slower,** because `has_own_property` read the text of the layout again at each use of a field. The commit 38f36e1c2 of the fourth shared entry looks into the layouts that the checker already has. The
@@ -1149,6 +1152,9 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - **The checks before the land, on 2026-12-25:** 68 near files with 17,201 checks, 88 random rounds of `properties`, `queries` and `field-renames` without a difference, and a seed of 5,038 functions that stays equal in the second clone. An early run
     of all tests at GitHub had one red job, the reader with the seed 7010, and the last merge of `dictionaries` has its repair.
   - **A known limit of the lists:** when a merge gives the names of two fields of a struct to each other, no name is lost, so the answer has no `open_uses`. An open use `x.size` then reads the other field, and its tests run again.
+  - **After the repair of fault 130,** the session that searches for faults made 184 random edits with merges near it, and found nothing.
+  - **A limit that this session reported, not checked yet:** for `struct L{T} v::Vector{T} end`, the use `x.v` holds the field when the argument is `x::L{T} where {T}`, but it is an open use when the argument is `x::L`. After a new name of `v`, the
+    method with `x::L` has an error, and the answer has no `open_uses`. Each value of `L` has this field, so the use can hold it.
 
 ### What this step needs, and what needs it
 
@@ -1193,3 +1199,97 @@ The owner agreed to these four recommendations of the assistant on 2026-12-25:
 | 2 | Does an open use get the code for its name in this step, or later? | In this step. It is 8.5 ns in place of 26.4 ns, and Julia needs 9.6 ns (first look; the exact times are 8.3, 25.3 and 9.4 ns). |
 | 3 | Is a name that the struct does not have, and for which its method never gives a value, an error at the edit? | Yes, as for a plain struct. |
 | 4 | When does the code start: before or after `types-that-select`? | Do not wait. The session that coordinates the lands proposed this order on 2026-12-25: each branch merges only `main`, a trial merge after each part shows the files that conflict, and the branch that is ready first lands first. The other one then merges `main` and makes its seed. |
+
+## 20. The design of a part of a tuple with names
+
+**State: part 1 is approved and built.** The owner approved it with `keys(value)` on 2026-12-25. The rest is a proposal of the assistant from the same day, and the two questions wait. [Decision 252](../../documentation/design/architecture-decisions.md#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names) replaces the fourth point of
+[decision 164](../../documentation/design/architecture-decisions.md#164-a-tuple-with-names-has-the-type-of-julia).
+
+### The problem
+
+A function of the editor gets a struct in one call and a tuple with names in another one, and reads the same name of both. Two tests of the key press in a JSON document need it:
+
+```julia
+struct Gather
+    by_key::Dict{Any,Any}
+end
+find_entry(layout, key) = get(layout.by_key, key, nothing)
+get_children(iomap) = iomap.child_iomaps
+
+find_entry(Gather(entries), key)                 # Giulia and Julia: the entry
+find_entry((spans = [], by_key = entries), key)  # Julia: the entry. Giulia: the run ends
+get_children((child_iomaps = ["a", "b"],))       # Julia: ["a", "b"]. Giulia: the edit is refused, because no struct has a field `child_iomaps`
+```
+
+Giulia asks for the test `layout isa NamedTuple`. The converter can not write it: the text of the editor has one read for both values.
+
+**Why the rule of today is so.** The type of `item.width` with `item::Any` comes from the fields `width` of the structs of the program. A part of a tuple can have each type, so the result can be a value of a type that the code does
+not expect. Decision 164 rejected the type `Any` for these uses, "because a tuple is rare there and a field of a struct is not".
+
+**What changed since then.** Part 3 of step 4 gives a use the type `Any` when a struct with an own `getproperty` can be the value. For a value of the type `Any`, one such struct in the whole program is enough. So today, the first own
+`getproperty` of a program changes the type of each such use.
+
+### The design
+
+1. **The run gives the part.** When the value is a tuple with names, `value.name` gives the part with this name, with the type that it has. The search exists already: `take_named_part` of `runtime/Machine.c`.
+2. **The other functions with a name do the same:** `getproperty(value, name)` and `getfield(value, name)` give the part, `hasproperty(value, name)` and `isdefined(value, name)` say whether there is one, and `propertynames(value)` gives the names.
+   Today, each of them ends the run for such a value. So four texts of errors go away: "test it with `isa NamedTuple` before the use of its part", and "takes no tuple in the place of an open type" for a tuple with names in three functions. For a
+   tuple without names, they stay.
+3. **A name that the tuple does not have ends the run without a `catch`,** with the names that it has, as for a value of the type `NamedTuple` today. Julia throws a `FieldError` that holds the type of the tuple, and the run can not make this type yet.
+4. **A write `value.name = x` ends the run,** as today. In Julia, it throws too, because a tuple does not change.
+5. **A value whose type leaves no place for a tuple keeps its rules.** With `item::Item`, for an abstract type `Item` of the program, the type of `item.width` comes from the structs below `Item`, and a name that none of them has is an error at the edit.
+6. **The lists stay the same.** `uses` and `rename` of the field `Gather.by_key` list `layout.by_key` as an open use, as they do today. A part of a tuple has no number, so it has no list.
+
+### The questions
+
+**Question 1: which type has the use when a struct of the program also has the field?** For example `layout.by_key` above, in a program without an own `getproperty`.
+
+| | A: always `Any` (proposed) | B: the type of the field, as today |
+|---|---|---|
+| A part of the type of the field | gives the part | gives the part |
+| A part of another type | gives the part, as in Julia | **the run ends with an error, and Julia gives a value** |
+| `layout.size + 1`, where each field `size` is an `Int` | the run selects the operation, so it is slower | direct, as today |
+| The first own `getproperty` in the program | changes no type | changes the type of each such use to `Any`, as today |
+
+A is the rule of Julia, and it needs no reason that a user must learn. A program that needs the speed writes the type: `layout.size::Int`, or an abstract type for the argument.
+
+**Question 2: what does the edit say about a name that no struct has?** For example `iomap.child_iomaps` above, or a wrong name such as `label.widht` with `label::Any`. Today, it is an error, which also finds the wrong name.
+
+| | A: a warning (proposed) | B: an error, unless the text of the program has a tuple with a part of this name |
+|---|---|---|
+| `iomap.child_iomaps` | runs | runs, because the text has `(child_iomaps = …,)` |
+| The wrong name `label.widht` | a warning at the edit, and the end of the run | an error at the edit |
+| A tuple whose text is in no function of the program, as in a test that comes later | runs | an error until this text comes |
+| The work of the compiler | none | a new list of the names in all tuples of the program, which each edit keeps up to date |
+
+In a program with an own `getproperty`, the edit says nothing about such a name today, because the method can take each name. Both answers keep this. So the editor gets no warning here, and the question is about other programs.
+
+### What it reaches, and what it costs
+
+- **The editor: question 1 changes no use there.** The program of the key press has 38 own methods of `getproperty` (counted in the converted text of 2026-12-25, 16:00). So each use on a value of the type `Any`
+  has the type `Any` already, and A costs nothing.
+- **A program without an own `getproperty`** pays for A. Not measured yet. The measures, after the land of step 4: how many uses of the compiler, of the server, of the library and of the test programs get another type, the exact instructions of the
+  compiler before and after, and the time of `item.size + 1` in a loop with `item::Any`.
+
+### The parts
+
+**Only part 1 belongs to the way to the JSON editor.** It depends on neither question. On 2026-12-25, the owner asked to work only on this way, so parts 2 and 3 and the two questions wait until the JSON editor runs.
+
+1. *(done 2026-12-25, on the local branch `tuple-part-by-name`)* The run gives the part and answers the questions of point 2, for a use that has the type `Any` already. The two programs of the editor are tests, with the same results as in stock Julia. As small programs, they have no own `getproperty`, so
+   each test gets one struct with such a method, as the editor has.
+   `isdefined(value, name)` is not in this part: the local branch `named-tuple-forms` builds it, also for a value of the type `Any`. So this part lands after that branch.
+   **`keys(value)` of a tuple with names is in this part too,** a proposal after a request of 2026-12-25 from the session that converts the editor. 6 of the 127 tests of the key press need it, as in `for name in keys(changes)` with
+   `changes = (; replacements...)`. It is one method, `keys(items::NamedTuple) = propertynames(items)`, and gives the names as in Julia. The tests are a known tuple, a tuple from the keywords of a call, one without parts, and one from a
+   list of `Any`.
+   Facts from the work, by the assistant:
+   - **The use says whether it takes a part.** `read_field` has a new argument, and `take_called_field` a new form. Without this, a use of the type `Union{Nothing,Int}` would get a value of another type.
+   - **The facts had to change.** A part always gets a box, so a use of the type `Any` can make a value also when no field of this name needs a box. The check of the memory facts found this.
+   - **Fault 153: an instance ended with a crash.** The server did not send the names of `NamedTuple` and of `Tuple` for a value that an earlier request made. So `value.size` and `getfield(value, name)` ended with "crashed" and
+     no reason, in place of a message such as "a value of Tuple{Int64, Int64} has no field size". `main` has this fault too, at b547c0922. The instance keeps its variables after it. `can_have_layout` of [Code.gl](../../server/Code.gl) has the repair, and `FieldNameServerTest.jl` the test.
+   - **The converted text of the editor, counted by the session that converts it, on dc6c8c0b0, 2026-12-25:** 117 of the 127 tests of the key press and 237 of 254 checks pass, and no test gives another value than Julia. The two uses
+     `value.name` of the editor work, so they have the type `Any` there. The 6 tests with `keys(changes)` still wait, for a list `CellList{Int}` as a value, which another branch builds. Giulia accepts their function with
+     `keys(changes)` now, but no test runs it yet.
+   - **Question 1 shows itself soon.** When a new name leaves only one struct with the field `size`, the use gets the type of this field. A test that reads the same name from a tuple then ends its run. In the editor this can not
+     happen, because of its own `getproperty` methods.
+2. The types of question 1, the message of question 2, and the measures.
+3. The random programs of `test/PropertyComparison.jl` get tuples with names, and structs with type parameters. The documents say what the two answers change.
