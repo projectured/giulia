@@ -37,6 +37,7 @@ digraph plan_map_quality {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  SX1 [label="Smaller executables 1 ·\nthe probe of six programs\n(in work)", group=SX];
   S1 [label="Same answers 1 · the probe\n(in work)", group=S];
   WH7 [label="Without a search 7 · \nthe open arenas\n(the probe in work)", group=WH];
   R3 [label="Restrictions 3 · a function\nas an argument\n(in work)", group=R];
@@ -46,7 +47,6 @@ digraph plan_map_quality {
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   LO1 [label="Loop over an array 1 ·\nthe probe of ten loops\n(can start now)", group=LO];
-  SX1 [label="Smaller executables 1 ·\nthe probe of six programs\n(can start now)", group=SX];
   CP4 [label="All processors 4 · one list\nfor the compile processes\n(can start now)", group=CP];
   PF3 [label="Profile 3 · the memory\n(can start now)", group=PF];
 

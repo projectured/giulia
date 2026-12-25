@@ -24,7 +24,6 @@ Nobody works on these steps, and they wait for no other step:
 | the profile also names the functions that take the memory, with `--memory` | [a profile names the functions](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md), step 3 |
 | the compile processes take their work from one list in place of fixed shares | [the check of a program uses all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md), step 4 |
 | the probe of ten loops, with the compiler of today and with four changed ones, against stock Julia | [a loop over an array is as fast as in Julia](../../plan/pending/a-loop-over-an-array-is-as-fast-as-in-julia.md), step 1 |
-| the probe that counts what a build can leave out of six programs, with and without the dictionaries | [smaller executables](../../plan/pending/an-executable-has-only-the-methods-that-its-values-can-reach.md), step 1 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
@@ -164,7 +163,8 @@ those of `main`.
 | on `main` | Tests of Julia 1 | The probe is done: it cuts 4,892 checks out of 27 test files of Julia, and it gives a sample of 710 to Giulia with the text as it is. 15 pass, and the reader or the compiler refuses 694. The most frequent reasons are `let`, the short function `f(x) = x`, and code at the top level. The folder `comparison/`, which step 2 needs, is on `main` now. The owner decides about the start of step 2. |
 | `facts-proof` | Facts 12 | Done on the branch: the proof and the measures. They found a fault: the summary of a method did not name a scoped value that a task keeps. The repair is on the branch too. |
 | `function-argument-sets` | Restrictions 3 | Built on the branch: a function that comes in as an argument must keep the set too. Its last checks run. |
-| no branch yet | Same answers 1 | In work: the probe that makes one program in 20 new stores with other random numbers, and lists each answer that differs. |
+| `names-all-probe` | Same answers 1 | In work: the probe that makes one program in 20 new stores with other random numbers, and lists each answer that differs. |
+| no branch yet | Smaller executables 1 | In work: the probe that counts what a build can leave out of six programs, with and without the dictionaries. |
 | on `main` | Less garbage 1 | Done: two functions of the compiler make less garbage, so the check of a program searches less often for free memory. The probe of five more changes waits for the owner. |
 | on `main` | Limits of the tests 1 | Done: one test file has a limit, and one job at GitHub has a limit of 10 minutes. The limit for the sum of all test files is gone, because each new part of the language broke it. |
 | on `main` | E3 | Done: a test with tasks has a clock of its own, `rand` gives the numbers of Julia from a seed that the test knows, each test has a temporary folder, and a test runs again only when a file that it read changed. A file can stay open, with `open`, `read`, `peek`, `write` and `seek` of Julia. Step 4, the processes, comes next. |
