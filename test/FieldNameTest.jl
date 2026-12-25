@@ -669,7 +669,7 @@ const WRONG_BODIES = [
     "setfield!(sheet, :depth, 5.0)\nreturn 0" => ["Sheet has no field depth"],
     "setfield!((a = 1,), :a, 5)\nreturn 0" => ["the parts of a tuple can not change; make a new tuple"],
     "return hasfield(label, :size)" => ["`hasfield` needs a type, label gives Label"],
-    "return hasfield(value, :size)" => ["`hasfield` needs a type, value gives Any; test it with `isa DataType` first"],
+    "return hasfield(value, :size)" => ["`hasfield` needs a type, value gives Any; test it with `isa Type` first"],
     "return fieldtype(Label, :depth)" => ["Label has no field depth"],
     "return fieldtype(BoundsError, :a)" => ["the fields of BoundsError can have other types in Julia"],
     "return fieldcount(Item)" => ["`fieldcount` needs the type of a struct, Item does not have a definite number of fields"],

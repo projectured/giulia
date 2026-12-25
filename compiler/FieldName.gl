@@ -118,7 +118,7 @@ function check_type_value!(checker::FunctionChecker, node::Node, asked::Node, ty
     if type != 0 && !is_subtype(checker.program, type, NAME_TYPE_TYPE)
         advice = ""
         if is_open_type(checker.program, type)
-            advice = "; test it with `isa DataType` first"
+            advice = "; test it with `isa Type` first"
         end
         user = get_text(checker.program.names, node.name)
         add_check_error!(checker, node, combine_texts(["`", user, "` needs a type, ", describe_value(checker, asked), " gives ", get_text(checker.program.names, type), advice]))

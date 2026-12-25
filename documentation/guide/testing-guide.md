@@ -510,7 +510,8 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
 - **What a round of `language` checks beside the results:** each method that makes no value declares it, and each other one declares its bytes when the compiler knows them, so a run ends when a method made
   more. The machine code of each method takes memory only where this fact says so. Stock Julia checks after each call of a method that the result and the objects of the arguments hold only what the
   summary says, that nothing else refers to a fresh result, and that no more calls wait inside the call than its depth. A call that stops for two methods without a winner where Julia finds one
-  counts as a `no_winner`, and one that needs an operation that only Julia has as `limited`. Both are no difference.
+  counts as a `no_winner`, and one that needs an operation that only Julia has as `limited`. Both are no difference. An instance also stops a call that needs a type which the code of its run does not name,
+  because its program can change. This stop counts as `limited` too, and the call then runs in an executable, which makes the type. A difference there counts.
 - **The checks of the memory:** each process of Giulia in the comparison, also the server, runs with [the settings of the tests](../package/runtime/memory.md#the-settings-of-the-tests).
 - **The definitions of other folders:** it takes the random programs and the rules of the comparisons out of the files of `test/` by their names ([Definition.jl](../../comparison/Definition.jl)), and the checks of the conditions in stock Julia from
   `src/ConditionChecks.jl`. When a branch deletes one of these definitions or gives it another name, `NamesTest` fails and says
