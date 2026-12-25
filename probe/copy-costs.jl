@@ -9,10 +9,10 @@ load_helpers("NewServerUse")
 
 const FUNCTION_COUNT = length(ARGS) > 0 ? parse(Int, ARGS[1]) : 10_000
 const BRANCH_COUNT = 9
-# One `set` brings so many functions.
-const PART_SIZE = 1000
+const GROUP_SIZE = 100                       # functions in a group, because an edit reads all things of its group
 
 make_work(index, number) = "function work_$index(x::Int)\n    return x + $number\nend\n"
+make_group(number) = "# group part_$number.gl\n\n" * join((make_work(index, index) for index in (GROUP_SIZE * (number - 1) + 1):(GROUP_SIZE * number)), "\n")
 get_median(values) = sort(values)[cld(length(values), 2)]
 
 mktempdir() do folder
@@ -25,7 +25,7 @@ mktempdir() do folder
         read_number(query) = only(only(run_store_query(folder, query)))
         count_rows() = read_number("SELECT COUNT(*) FROM changes")
         ask("set", "main"; input = make_work(0, 0)), ask("branch", "large", "main"), ask("set", "main"; input = make_work(0, 1)), ask("set", "large"; input = make_work(0, 2))
-        time = sum(first -> ask("set", "large"; input = join((make_work(index, index) for index in first:min(FUNCTION_COUNT, first + PART_SIZE - 1)), "\n")), 1:PART_SIZE:FUNCTION_COUNT)
+        time = ask("set", "large"; input = join((make_group(number) for number in 1:(FUNCTION_COUNT ÷ GROUP_SIZE)), "\n"))
         println("$FUNCTION_COUNT functions in $(round(time / 1000; digits = 1)) s, ", count_rows(), " rows of changes")
         foreach(index -> (ask("branch", "one-$index", "large"), ask("branch", "two-$index", "large")), 1:BRANCH_COUNT)
         ask("set", "large"; input = make_work(1, 0))
