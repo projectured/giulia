@@ -3,7 +3,7 @@
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
-const PART_LIBRARY = join(map(read_library_group, ["number.gl", "list.gl", "array.gl", "function.gl", "text.gl", "character.gl", "substring.gl"]), "\n")
+const PART_LIBRARY = join(map(read_library_group, ["number.gl", "list.gl", "array.gl", "function.gl", "text.gl", "character.gl", "type.gl", "substring.gl"]), "\n")
 
 const PART_PROGRAM = """
     function open_value(value)::Any

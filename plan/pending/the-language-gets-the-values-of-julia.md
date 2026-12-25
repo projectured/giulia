@@ -1963,7 +1963,7 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
   - *Limits that stay.* `first, second = items` does not call an own `iterate`. A loop over `Union{Nothing,Stack}` needs a test with `isa` when `iterate` has a state.
 - [ ] **4.2.3: the ranges as values.** `UnitRange`, `StepRange`, `OneTo` and their abstract types, `first:last` and `first:step:last` as calls of the library, `eachindex` as a value, and `items[a:b]`, `items[2:end]` and
   `text[a:b]`, which make a copy.
-- [ ] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. A function of the library for texts takes an `AbstractString` where the one of Julia does.
+- [ ] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. The struct and `split` with a character are built ([group 4](#what-the-functions-for-the-json-window-found)). A function of the library for texts takes an `AbstractString` where the one of Julia does.
 - [ ] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other.
 - [ ] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`.
 - [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**
@@ -2219,7 +2219,7 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
 
 ### What the functions for the JSON window found
 
-564 methods of the editor run from a key press in a JSON document to the new picture, and Giulia refuses 212 of them. The report of the converter for the thin chain names them. This part has three groups, in this order:
+564 methods of the editor run from a key press in a JSON document to the new picture, and Giulia refuses 212 of them. The report of the converter for the thin chain names them. This part has four groups, in this order:
 
 - [x] **Group 1, only code of the library:** `append!`, `first`, `last`, `reverse`, `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)`, `something` with `Some`, `prevpow` and `codepoint`. It opens about 15 of the 212 methods.
 - [x] **Group 2, a change of the compiler for each one:**
@@ -2230,6 +2230,8 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
   - [x] `>>`, `string(number; base = 16)` and `round(x; digits = 6)`. The two calls with keywords become calls of functions that the language has
     as text, so a value of an open type works too ([decision 240](../../documentation/design/architecture-decisions.md#240-stringx-base-pad-and-roundx-digits-call-functions-that-the-language-has-as-text)).
 - [x] **Group 3, only code of the library:** `item in items` and `any(test, items)` for a tuple with or without names, and `all(test, items)` for a list or such a tuple. About 240 lines in the folder `source` of the editor have a form such as `name in (:left, :right)`.
+- [x] **Group 4, only code of the library:** `split` with `SubString{String}` (a part of [part 4.2.4](#the-parts-of-steps-4-and-5)), `eltype`, `zero`, `typemax`, `typemin`, `ceil(Int, x)`, `floor(Int, x)`, `minimum`, and `map` of a tuple. The key press uses each one
+  but `typemin` and `floor(Int, x)`, which stand beside the others.
 
 **What the first drafts found,** with stock Julia beside them:
 
@@ -2247,5 +2249,9 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
   tuple then needs memory. 15 of the 16 ns are the search of the three symbols in the table of the process. `name === :left || …` needs the same time, and stock Julia needs 2 to 5 ns.
 - **`map` of a tuple with names is not built.** The language has no form for a tuple whose names only the run knows, so it needs a change of the compiler. `get_stored_value` of the editor has the only
   such call in the methods of the key press. A count in stock Julia, made by the session of the converter on 2026-12-25, showed 6,031 calls of `get_stored_value` for one key press, and none with a named tuple.
+- **A function that takes a type has one method for each type.** `zero(::Type{T}) where {T<:Number}` with the body `T(0)` is right when the compiler knows `T`. When only the run knows it, `T(0)` is not in the language yet
+  ([step 4 of the calls](a-call-selects-its-method-when-the-program-runs.md)). With `zero(::Type{Int})` and `zero(::Type{Float64})`, the run selects the method.
+- **`eltype(value)` does not call `eltype(typeof(value))`** as in Julia, because a call with an open type then calls itself and has no known result. Each kind of value has a method of its own.
+- **Three uses of the key press need more than the library:** `map` of a tuple with names, `eltype(colors) <: ThemeColor` with a type that a call gives, and `sizehint!` of an `IdDict`.
 - **`all` asks with `test(item) || return false`.** With `!test(item)`, a test that gives no `Bool` threw the `MethodError` of `!`, and Julia throws a `TypeError`.
 - **`findfirst` counts with `1:length(items)`,** because `eachindex(items)` needs an array of an exact type, also in the code that runs for each type.

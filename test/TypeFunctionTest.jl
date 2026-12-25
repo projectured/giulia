@@ -3,7 +3,7 @@
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
-const TYPE_LIBRARY = join(map(read_library_group, ["number.gl", "list.gl", "array.gl", "function.gl", "text.gl", "character.gl"]), "\n")
+const TYPE_LIBRARY = join(map(read_library_group, ["number.gl", "list.gl", "array.gl", "function.gl", "text.gl", "character.gl", "type.gl"]), "\n")
 
 const TYPE_PROGRAM = """
     abstract type Shape end

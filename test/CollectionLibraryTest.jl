@@ -1,5 +1,5 @@
 # The functions of the library for the items of arrays and tuples, for a comparison that waits for a value, and for a value that can be `nothing`: `append!`, `first`, `last`, `reverse`,
-# `pushfirst!`, `isassigned`, `filter!`, `argmax`, `==(x)` and `something`, `all`, and `in` and `any` for a tuple. The JSON window of ProjecturEd calls them, often with values of open types.
+# `pushfirst!`, `isassigned`, `filter!`, `argmax`, `minimum`, `==(x)` and `something`, `all`, and `in`, `any` and `map` for a tuple. The JSON window of ProjecturEd calls them, often with values of open types.
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
@@ -358,7 +358,7 @@ const COLLECTION_PROGRAM = """
     function run_maps(text::String)
         numbers = read_numbers(text)
         parts = String[string(map(number -> number + 1, (numbers...,))), string(map(item -> item, make_items(make_open, numbers, Any[]) |> items -> (items...,)))]
-        append!(parts, [string(map(string, (1, "a", nothing))), string(map(item -> item isa Int, (1, 2.5))), string(map(string, ())), string(map(Int, (1.0, 2, true))), try_call(() -> map(Int, (1.5, 2)))])
+        append!(parts, [string(map(value -> string(value), (1, "a", nothing))), string(map(item -> item isa Int, (1, 2.5))), string(map(value -> string(value), ())), string(map(item -> Int(item), (1.0, 2, true))), try_call(() -> map(item -> Int(item), (1.5, 2)))])
         width, height = map(number -> 2 * number, (length(numbers), 4))
         push!(parts, string(width, height, map(make_step, (length(numbers), 1)) isa Tuple{Step,Step}))
         return join_texts(parts, "; ")
