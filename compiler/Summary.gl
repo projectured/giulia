@@ -2369,6 +2369,14 @@ function add_shown_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     return value
 end
 
+# The test that a side of `S <: T` or of `value isa T` is a type, which throws for each other value.
+function add_type_side_steps!(facts::LocalFacts, checker::FunctionChecker, side::Node, node::Node)
+    if needs_type_test(checker.program, side)
+        add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+        add_type_test_step!(facts, checker, side.type, NAME_TYPE_TYPE, node.name, node)
+    end
+end
+
 # An `invoke` throws a `TypeError` for a value that has not its written type, before it calls the method.
 function add_invoke_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     call = node.children[1]
@@ -2478,9 +2486,20 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         elseif (name == NAME_IDENTICAL || name == NAME_NOT_IDENTICAL) && node.children[1].type != 0 && node.children[2].type != 0 &&
                compares_open_values(program, node.children[1].type, node.children[2].type)
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+        elseif name == NAME_ISA && tests_open_type(node)
+            if node.children[2].type != 0
+                add_type_side_steps!(facts, checker, node.children[2], node)
+                add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+                if node.children[1].type != 0 && !is_exact_type(program, node.children[1].type)
+                    add_box!(facts, checker, node.children[1].type, NAME_ANY, node.children[1])
+                end
+            end
         elseif name == NAME_ISA
             add_type_test_step!(facts, checker, node.children[1].type, node.children[2].name, NAME_ISA, node)
         elseif name == NAME_SUBTYPE && node.type != 0 && needs_type_of_question(checker, node)
+            for side in node.children
+                add_type_side_steps!(facts, checker, side, node)
+            end
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         end
         return 0

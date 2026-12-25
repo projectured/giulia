@@ -1905,7 +1905,7 @@ function set_test_types!(checker::FunctionChecker, node::Node, is_true::Bool)
     elseif node.name == NAME_AND && is_true || node.name == NAME_OR && !is_true
         set_test_types!(checker, node.children[1], is_true)
         set_test_types!(checker, node.children[2], is_true)
-    elseif node.name == NAME_ISA
+    elseif node.name == NAME_ISA && !tests_open_type(node)
         set_tested_type!(checker, node.children[1], node.children[2].name, is_true)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
         is_same = is_true == (node.name == NAME_IDENTICAL)
@@ -1949,7 +1949,7 @@ function can_hold(checker::FunctionChecker, node::Node, is_true::Bool)::Bool
         return can_hold(checker, node.children[1], is_true) && can_hold(checker, node.children[2], is_true)
     elseif node.name == NAME_AND || node.name == NAME_OR
         return can_hold(checker, node.children[1], is_true) || can_hold(checker, node.children[2], is_true)
-    elseif node.name == NAME_ISA
+    elseif node.name == NAME_ISA && !tests_open_type(node)
         return can_have_tested_type(checker, node.children[1], node.children[2].name, is_true)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
         is_same = is_true == (node.name == NAME_IDENTICAL)
@@ -3143,9 +3143,7 @@ function find_operation_type!(checker::FunctionChecker, node::Node)
     if node.name == NAME_AND || node.name == NAME_OR
         return find_choice_type!(checker, node)
     elseif node.name == NAME_ISA
-        type = find_value_type!(checker, node.children[1])
-        find_type!(checker, node.children[2].name, node.children[2])
-        return NAME_BOOL
+        return find_type_test_type!(checker, node)
     elseif node.name == NAME_SUBTYPE
         return find_subtype_test_type!(checker, node)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL

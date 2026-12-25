@@ -322,6 +322,9 @@ end
 # `x isa T`. The compiler knows the answer when `x` has an exact type. Otherwise the code reads the number of the type before the value, or before a
 # part of a tuple.
 function write_isa!(writer::LlvmWriter, node::Node)
+    if tests_open_type(node)
+        return write_open_type_test!(writer, node)
+    end
     program = writer.checker.program
     value_node = node.children[1]
     value = write_value!(writer, value_node)

@@ -287,8 +287,11 @@ function scan_node!(scan::ClosureScan, node::Node)
     elseif node.kind == NODE_EMPTY_ARRAY || is_condition(node)
         return
     elseif node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_ISA
-        # The second child is a type.
         scan_node!(scan, node.children[1])
+        # The second child is a type in the text, or a value.
+        if node.children[2].kind != NODE_NAME || find_scan_variable(scan, node.children[2].name) != 0
+            scan_node!(scan, node.children[2])
+        end
         return
     elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD
         for member in node.children[2].children

@@ -1280,6 +1280,11 @@ function is_side_statement(node::Node)
     return is_condition(node) || node.kind == NODE_DECLARES || node.kind == NODE_KEEPS
 end
 
+# Whether the right side of `value isa T` is a value, whose type only the run knows: a variable, a call, a field or an index. Each other form is a type in the text.
+function stands_for_value(reader::PathReader, node::Node)
+    return node.kind == NODE_NAME && has_number(reader.variables, node.name) || node.kind == NODE_CALL || node.kind == NODE_FIELD || node.kind == NODE_INDEX
+end
+
 # Check a type that Julia reads inside a function, where a variable with its name hides it.
 function check_inner_type!(reader::PathReader, node::Node)
     check_written_names!(reader, node)
@@ -1872,7 +1877,7 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     count = length(node.children)
     for index in 1:count
         child = node.children[index]
-        if node.name == NAME_ISA && index == 2
+        if node.name == NAME_ISA && index == 2 && !stands_for_value(reader, child)
             check_inner_type!(reader, child)
         elseif child.kind == NODE_KEYWORD
             if child.name != 0
