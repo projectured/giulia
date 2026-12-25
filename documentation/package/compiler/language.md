@@ -125,6 +125,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 | `Box{Int}(3)`, `T(value)`, `T[]`, `x isa Box{T}` | a type with braces, and a type parameter, in the body of a method |
 | `Box(3)` | a call without braces. The values give the types of the type parameters, so it makes a `Box{Int}`. |
 | `new{T}(value)` | the call that makes the object in an inner method of a struct with type parameters |
+| `new{typeof(a), T}(a, b)` | the same with the type of a variable. For a variable of an open type, such as `a::Any`, the run finds the type, and the value has an open type such as `Pair2` for the checker. |
 | `function Box{T}(size::Int) where {T}` … `end` | a method of a type in braces. `Box{Int}(3)` can call it, and `Box(3)` can not. `new(value)` means `new{T}(value)` there. |
 | `const Cell = Box{Any}` | a name for a type. `Bin{String}` is `Slot{Int,String}` for `const Bin = Slot{Int}`. A call such as `Numbers(undef, 3)` needs the type itself, and not a name for `Vector{Int}` |
 | `Type{Item}`, `Type{T}`, `Val{:dark}`, `Val{3}`, `Val{true}`, `Val{K}` | types that only the reader, the printer, the store, the merge and the queries know. The checker refuses them until part 4 of step 4 of the plan. |
@@ -1771,7 +1772,9 @@ reach the method.
 | ``write each type in the braces here, and not a limit such as `<:Item` `` | `<:Item` in the braces of a supertype or of a call |
 | ``only a method that starts with `function` has a `where`; …`` | a `where` of a closure or of a local function |
 | ``a type has no `where` of its own: …`` | `Vector{Point{T}} where {T}` in the place of a type |
-| `` `new{T}` takes no keyword`` | `new{T}(value; size = 1)` |
+| `` `new{T}` takes no keyword`` and `` `new` takes no keyword`` | `new{T}(value; size = 1)` and `new{typeof(value)}(value; size = 1)` |
+| ``write each type in the braces of `new` as a type or as `typeof` of a variable, as in `new{T, typeof(value)}(value)` `` | `new{typeof(1)}(1)`, `new{string(value)}(value)` |
+| ``only `new` takes `typeof` of a variable in its braces, as in `new{typeof(value)}(value)` `` | `Box{typeof(value)}(value)` |
 | ``an `if` is a statement and gives no value`` | an `if` in the place of a value |
 | ``a `try` is a statement and gives no value`` | a `try` in the place of a value |
 | ``a `try` needs a `catch` or a `finally` `` | a `try` with neither, which Julia does not read either |

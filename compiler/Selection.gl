@@ -173,8 +173,8 @@ function has_inner_method(program::Program, name::Int)
     return false
 end
 
-# Whether the text of a tree has a call of `new`, or of `new{T}`. The checker asks this for each call of a struct, so it makes no tree. After the kind of
-# a node comes its name with a zero byte.
+# Whether the text of a tree has a call of `new`, of `new{T}`, or of `new{typeof(a)}`. The checker asks this for each call of a struct, so it makes no tree. After the
+# kind of a node comes its name with a zero byte.
 function has_call_of_new(text::String)
     place = 1
     while place <= ncodeunits(text)
@@ -185,7 +185,7 @@ function has_call_of_new(text::String)
             while get_byte(text, place) != 0
                 place = place + 1
             end
-            if kind == NODE_CALL && place >= first + 3 && get_byte(text, first) == 110 && get_byte(text, first + 1) == 101 && get_byte(text, first + 2) == 119 &&
+            if (kind == NODE_CALL || kind == NODE_PARAMETERS) && place >= first + 3 && get_byte(text, first) == 110 && get_byte(text, first + 1) == 101 && get_byte(text, first + 2) == 119 &&
                (place == first + 3 || get_byte(text, first + 3) == 123)
                 return true
             end
@@ -237,9 +237,9 @@ function get_shown_method(names::TextTable, method::Int)
     return method
 end
 
-# Whether a tree calls `new`, or `new{T}`.
+# Whether a tree calls `new`, `new{T}` or `new{typeof(a)}`.
 function calls_new(names::TextTable, node::Node)::Bool
-    if node.kind == NODE_CALL && is_name_of_new(names, node.name)
+    if (node.kind == NODE_CALL || node.kind == NODE_PARAMETERS) && is_name_of_new(names, node.name)
         return true
     end
     for child in node.children
@@ -250,10 +250,17 @@ function calls_new(names::TextTable, node::Node)::Bool
     return false
 end
 
+# Whether a node is a call such as `new{typeof(a), T}(a, b)`.
+function calls_computed_new(node::Node)
+    return node.kind == NODE_VALUE_CALL && node.children[1].kind == NODE_PARAMETERS
+end
+
 # The least number of values that a call of `new` in a tree gives, or `count` when none gives fewer.
 function count_new_values(names::TextTable, node::Node, count::Int)::Int
     if node.kind == NODE_CALL && is_name_of_new(names, node.name) && length(node.children) < count
         count = length(node.children)
+    elseif calls_computed_new(node) && length(node.children) - 1 < count
+        count = length(node.children) - 1
     end
     for child in node.children
         count = count_new_values(names, child, count)

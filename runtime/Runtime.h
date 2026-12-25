@@ -677,8 +677,11 @@ typedef struct {
     // A call that no method takes uses this one. It gives the function that the code calls in place of a method, with the values of the call. This function
     // throws the `MethodError`. `kind` says what the number `first` is, and `count` is the count of the values, or -1 minus it when a value has a wrong type.
     char *(*refuse_call)(char **table, int64_t kind, int64_t first, int64_t count, int64_t called);
-    // The entries 181 to 189 are empty.
-    void *entries_without_use[9];
+    // The entries 181 to 186, 188 and 189 are empty.
+    void *entries_without_use[6];
+    // `new{typeof(a), typeof(b)}(a, b)` uses this one: `make_type` for `count` type parameters.
+    int64_t (*make_computed_type)(char **table, const int64_t *form, const int64_t *types, int64_t count);
+    void *empty_entries_before_questions[2];
     // The questions about a type that only the run knows, such as `supertype(T)`, use the next one. `runtime/TypeQuestion.h` describes it.
     int64_t (*ask_type)(char **table, int64_t question, const char *asked, const char *other);
     // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`.

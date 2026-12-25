@@ -3040,17 +3040,23 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
 
 - [ ] **Step 4.1: `new` with types that the run computes.** *Done when* a struct with the constructor `Pair2(a, b) = new{typeof(a), typeof(b)}(a, b)` gives the same value and the same type as stock Julia, with exact values and
   with values of an open type, and each place of the text (the printer, the uses, a new name, a merge) knows the form.
-  - *What stands in the braces:* a written type, the name of a type parameter, or `typeof` of a value. Each other computed type stays an error, as the design says.
-  - *A node of its own:* `new{typeof(a), T}` is a `NODE_COMPUTED_TYPE` with the name `new` and a child for each type, and the call is a `NODE_VALUE_CALL` of it. So a variable in the braces is a name in the tree, and a new name
-    of the variable changes it. *Rejected:* the text `new{typeof(a)}` as a name, as `new{T}` is one, because no name of a variable may hide in a text.
-  - *With exact types there is no new code:* where the checker knows the type of each value, `new{typeof(a)}(a)` is `new{Int}(a)`.
-  - *With an open value,* the code writes the type of the value into a list, and the form of the type names the places of this list, as the form `Vector{T}` names the types of a selection in a general code. So the run process needs no new entry.
+  - *What stands in the braces:* a written type, the name of a type parameter, or `typeof` of a variable. Each other computed type stays an error, as the design says, and only `new` takes `typeof` there.
+  - *No new kind of node:* the parser makes a `NODE_VALUE_CALL` of a `NODE_PARAMETERS` for `new{typeof(a), T}(a, b)`, and the tree keeps it. So a variable in the braces is a name in the tree, and a new name of the variable
+    changes it. *Rejected:* the text `new{typeof(a)}` as a name, as `new{T}` is one, because no name of a variable may hide in a text. *Also rejected:* a kind of its own, because the two kinds together already say the form.
+  - *With exact types there is no new code:* where the checker knows the type of each variable, `new{typeof(a)}(a)` is `new{Int}(a)`.
+  - *With an open value,* the code writes the type of the value into a list, and the form of the type names the places of this list, as the form `Vector{T}` names the types of a selection in a general code. For the checker, the type
+    in the braces is an unknown type such as `#typeof:a {Any}`, and a message shows it as `typeof(a)`.
+  - *The run process has one new entry,* `make_computed_type`, which takes the count of the types. The entry of the general codes reads 8 types, and 96 of the 605 documents of the editor have more than 8 fields (33 at most).
   - *The type for the checker* is the open type of all values that it can be: `Pair2`, or `Pair2{Int}` when only the second type is open.
 - [ ] **Step 4.2: a type that selects.** *Done when* random methods with `Type{…}` at their arguments select the same method as stock Julia, with a type in the text and with a type that only the run knows.
   - *The type of a type in the text is `Type{Label}` in the slot of a call,* and each place that holds the value has the type `DataType`, as now. So `f(Label)` asks for the selection of `f(Type{Label})`, and a method `f(type::DataType)` keeps
-    its one code.
+    its one code. The functions of the language get `DataType`, as now.
+  - *A variable of the type `DataType` leaves the selection to the run only when it must:* the selection of `f(DataType)` says that the call is open, when a method with a `Type{…}` can take the value. The call is then `select f(Type)`. The
+    answer is part of the question for the selection, so a new method of `f` checks a caller again only when this answer changes.
   - *A type parameter gets the type itself:* `f(::Type{T}) where {T}` has the exact code `f(Type) where {Label}` for `f(Label)`. A type parameter that is the type of the argument gets `DataType`, as in Julia: `f(x::T) where {T}` for `f(Label)`.
-  - *In the run,* the key of a selection has the number of the type itself with a mark, but only at a place where a method of the function has a `Type{…}`. So a function without such a method makes no row for each type.
+  - *In the body,* an argument with the type `Type{Label}` has the type `DataType`, and one with the type `Type{<:Item}` the open type `Type`, because its value can also be a type without its braces.
+  - *In the run,* the key of a selection has the number of the type itself with a mark, but only when a method of the function has a `Type{…}`. So a function without such a method makes no row for each type. The match reads such a number as a
+    type with the name `Type` and one type in its braces, below `DataType` and `Type`. *Rejected:* a type `Type{Label}` with a number and a description of its own, because a run whose program can change makes no type.
   - *`Type{…}` is the type of an argument, and also a part of a union there,* and the type behind `isa`. As the type of a field, of an element, of a variable and of a result it stays refused, because the editor has none.
 - [ ] **Step 4.3: `Val`.** *Done when* each form in the table gives the result of stock Julia, with a symbol in the text and with a symbol that only the run knows.
   - `Val` is a struct of the language without fields: `struct Val{x} end`, and `Val(x)` makes a `Val{x}()`. Its parameter is a symbol, a whole number or a `Bool`.

@@ -303,6 +303,9 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
         node.name = 0
     end
     node.target = 0
+    if calls_computed_new(node)
+        return find_computed_new_type!(checker, node)
+    end
     type = get_checked_type(checker, node.children[1], find_value_type!(checker, node.children[1]))
     function_name = 0
     if type != 0 && is_function_type(names, type) && !is_closure_type(names, type)

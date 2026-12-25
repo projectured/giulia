@@ -533,6 +533,8 @@ function describe_value(value)
         end
         check(!(family in (:Union, :Tuple, :NTuple, :NamedTuple, :Type)) && (family !== :Ptr || length(args) == 2) && (family !== :Val || length(args) == 1))
         check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
+        # `new{typeof(a), T}(a, b)`.
+        any(part -> Meta.isexpr(part, :call), args[1].args) && return join_parts("call", describe_computed_type(args[1]), map(describe_value, args[2:end])...)
         return describe_call(describe_type(args[1]), args[2:end]; has_keywords = !(family in (:Ptr, :new)))
     elseif !(args[1] isa Symbol) || args[1] === :end                     # `end` is a value in an index
         check(!is_named_tuple_type(args[1]) && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
@@ -633,12 +635,20 @@ end
 
 function describe_question_types(args)
     check(args[2] isa Symbol && Meta.isexpr(args[3], :curly) && args[3].args[1] === :Tuple)
-    members = map(args[3].args[2:end]) do member
-        Meta.isexpr(member, :call) && member.args[1] === :typeof || return describe_type(member)
-        check(length(member.args) == 2 && member.args[2] isa Symbol)
-        return join_parts("typeof", describe_variable(member.args[2]))
-    end
-    return join_parts("curly", "Tuple", members...)
+    return join_parts("curly", "Tuple", map(describe_type_or_typeof, args[3].args[2:end])...)
+end
+
+"The braces of `new{typeof(a), T}(a, b)`. Only `new` takes `typeof` of a variable there, and no value such as `1`."
+function describe_computed_type(type)
+    check(type.args[1] === :new && !any(part -> part isa Union{Int,Bool} || is_symbol(part), type.args))
+    return join_parts("curly", "new", map(describe_type_or_typeof, type.args[2:end])...)
+end
+
+"A written type, or `typeof(x)` of a variable."
+function describe_type_or_typeof(type)
+    Meta.isexpr(type, :call) && type.args[1] === :typeof || return describe_type(type)
+    check(length(type.args) == 2 && type.args[2] isa Symbol)
+    return join_parts("typeof", describe_variable(type.args[2]))
 end
 
 function describe_c_call(args)

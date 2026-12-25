@@ -3491,31 +3491,40 @@ static int64_t is_given(char **table, const TouchedValue *entry, const int64_t *
 // The types that the last forms gave. A general code in a loop makes the same types again, and then the run process reads no form.
 typedef struct {
     const int64_t *form;
-    int64_t type, types[PARAMETER_LIMIT];
+    int64_t type, count, room, *types;
 } FoundType;
 
 enum { FOUND_TYPE_COUNT = 1 << 8 };
 static FoundType found_types[FOUND_TYPE_COUNT];
 
-static int64_t make_type(char **table, const int64_t *form, const int64_t *types) {
+// `new{typeof(a), typeof(b)}(a, b)` gives the types of a struct with any number of type parameters.
+static int64_t make_computed_type(char **table, const int64_t *form, const int64_t *types, int64_t count) {
     uint64_t hash = (uint64_t)form;
-    for (int64_t index = 0; index < PARAMETER_LIMIT; index++) hash = hash * 31 + types[index];
+    for (int64_t index = 0; index < count; index++) hash = hash * 31 + types[index];
     FoundType *found = &found_types[hash * 0x9E3779B97F4A7C15 >> 56];
-    bool is_same = found->form == form;
-    for (int64_t index = 0; index < PARAMETER_LIMIT; index++) is_same &= found->types[index] == types[index];
+    bool is_same = found->form == form && found->count == count;
+    for (int64_t index = 0; is_same && index < count; index++) is_same = found->types[index] == types[index];
     if (!is_same) {
-        int64_t type = read_made_type(table, form, types);
-        *found = (FoundType){.form = form, .type = type};
-        memcpy(found->types, types, sizeof found->types);
+        int64_t type = read_made_type(table, form, types, count);
+        if (found->room < count) {
+            found->types = reallocate(found->types, count * sizeof *types);
+            found->room = count;
+        }
+        found->form = form;
+        found->type = type;
+        found->count = count;
+        memcpy(found->types, types, count * sizeof *types);
     }
     return found->type;
 }
+
+static int64_t make_type(char **table, const int64_t *form, const int64_t *types) { return make_computed_type(table, form, types, PARAMETER_LIMIT); }
 
 // The next use of a form reads the types of the program again, because the program changed.
 void forget_known_types(void) {
     free(known_types);
     known_types = NULL;
-    memset(found_types, 0, sizeof found_types);
+    for (int64_t index = 0; index < FOUND_TYPE_COUNT; index++) found_types[index].form = NULL;
 }
 #include "ShownValue.h"
 #include "TypeQuestion.h"
@@ -3538,6 +3547,7 @@ _Static_assert(offsetof(Machine, touched_values) == 136 * sizeof(void *) && offs
                "the code of a condition of a struct reads the wrong place");
 _Static_assert(offsetof(Machine, is_subtype) == 140 * sizeof(void *), "the test of a value for a type in braces reads the wrong place");
 _Static_assert(offsetof(Machine, make_type) == 163 * sizeof(void *), "the code of a method with type parameters reads the wrong place");
+_Static_assert(offsetof(Machine, make_computed_type) == 186 * sizeof(void *), "the code of `new{typeof(a)}(a)` calls `make_computed_type` at the wrong place");
 _Static_assert(offsetof(Machine, take_called_field) == 158 * sizeof(void *), "the code calls `take_called_field` at the wrong place");
 _Static_assert(offsetof(Machine, ask_type) == 189 * sizeof(void *), "the code calls `ask_type` at the wrong place");
 _Static_assert(offsetof(Machine, list_types) == 190 * sizeof(void *), "the code calls `list_types` at the wrong place");
@@ -3616,6 +3626,7 @@ MAKE_ENTRY(list_field_names, "");
 MAKE_ENTRY(ask_type, "");
 MAKE_ENTRY(list_types, "");
 MAKE_ENTRY(make_type, "");
+MAKE_ENTRY(make_computed_type, "");
 MAKE_ENTRY(make_struct, "");
 MAKE_ENTRY(make_array, "");
 MAKE_ENTRY(collect_values, "");
@@ -3665,7 +3676,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .compute_open_hash = enter_compute_open_hash, .convert_value = enter_convert_value,
                      .print_parts = enter_print_parts,
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
-                     .is_subtype = enter_is_subtype, .make_type = enter_make_type, .make_struct = enter_make_struct, .make_array = enter_make_array,
+                     .is_subtype = enter_is_subtype, .make_type = enter_make_type, .make_computed_type = enter_make_computed_type, .make_struct = enter_make_struct, .make_array = enter_make_array,
                      .collect_values = enter_collect_values, .iterate_value = enter_iterate_value,
                      .parse_number = enter_parse_number,
                      .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers, .call_system = enter_call_system,

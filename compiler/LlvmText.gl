@@ -2609,7 +2609,7 @@ function write_call!(writer::LlvmWriter, node::Node)
     checker = writer.checker
     types = Int[]
     if makes_run_struct(checker, node)
-        return write_run_struct!(writer, node)
+        return write_run_struct!(writer, node, "")
     elseif node.target == 0
         types = get_layout!(checker, node.type).field_types
     else
@@ -2732,7 +2732,9 @@ end
 # The call of a value: of a function with a name, whose call is the second child, of a closure whose slot the node targets, or of a value whose
 # code the run finds. The function gives its value, or for the last two, a null address when it has none.
 function write_value_call!(writer::LlvmWriter, node::Node)
-    if node.name != 0
+    if calls_computed_new(node)
+        return write_computed_new!(writer, node)
+    elseif node.name != 0
         write_value!(writer, node.children[1])
         return write_passed_value!(writer, node.children[2])
     elseif node.target != 0

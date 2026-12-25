@@ -829,10 +829,21 @@ end
 # The type of a value is the address of its description. A value of an open type has the number of its type before it. A tuple of an open type has a type
 # that no description names, so it stops the run.
 function write_typeof!(writer::LlvmWriter, node::Node)::String
+    value_type = node.children[1].type
+    if !is_open_type(writer.checker.program, value_type)
+        write_value!(writer, node.children[1])
+        return write_type_value!(writer, value_type)
+    end
+    entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", write_type_of!(writer, node)])
+    return add_value!(writer, ["load ptr, ptr ", entry])
+end
+
+# The number of the type that `typeof(value)` gives.
+function write_type_of!(writer::LlvmWriter, node::Node)::String
     value_node = node.children[1]
     value = write_value!(writer, value_node)
     if !is_open_type(writer.checker.program, value_node.type)
-        return write_type_value!(writer, value_node.type)
+        return get_type_number!(writer, value_node.type)
     end
     type = write_value_type_number!(writer, value)
     if can_be_open_tuple(writer.checker.program, value_node.type)
@@ -846,8 +857,7 @@ function write_typeof!(writer::LlvmWriter, node::Node)::String
         write_error_throw!(writer, write_constant_text!(writer, TUPLE_TYPE_ERROR))
         add_label!(writer, "no_tuple", number)
     end
-    entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", type])
-    return add_value!(writer, ["load ptr, ptr ", entry])
+    return type
 end
 
 # `hash(x, seed)` of a whole number or of a `Bool`. The number has the 64 bits of its value, so two equal numbers of different types have one hash.
