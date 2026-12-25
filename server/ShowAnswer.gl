@@ -332,8 +332,12 @@ end
 # tree of `==`, so the calls are named here.
 function list_selected_slots(program::Program, call::Int)::Vector{Int}
     names = program.names
-    slots = find_possible_codes(program, call)
+    slots = Int[]
+    if is_property_call(program, call)
+        slots = list_property_codes(program, call)
+    end
     for method in find_possible_methods(program, call)
+        push!(slots, find_call_code(program, method, call))
         if !is_method_code(names, method)
             push!(slots, method)
         end
