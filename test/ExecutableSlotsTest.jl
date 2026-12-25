@@ -606,6 +606,40 @@ const ENDS = """
         end
     end
 
+    @testset "the error of an index that is no number has the text of the index" begin
+        level = """
+            struct Level
+                size::Int
+                name::String
+            end
+            """
+        show = """
+            function Base.show(io::IO, level::Level)
+                print(io, "level ", level.size)
+            end
+            """
+        body = """
+            places = Any[1, Level(2, "b"), "a", :a, (1, Level(3, "c"))]
+                place = places[length(arguments) + 1]
+                items = [5, 6]
+                % """
+        uses = ["an element" => "println(items[place])", "an element of an open value" => "holders = Any[items]\n    println(holders[1][place])", "a written element" => "items[place] = 5\n    println(items[1])"]
+        texts = ["" => ["Level(2, \"b\") of type Level", "\"a\" of type String", ":a of type Symbol", "(1, Level(3, \"c\")) of type Tuple{Int64, Level}"],
+                 show => ["level 2 of type Level", "\"a\" of type String", ":a of type Symbol", "(1, level 3) of type Tuple{Int64, Level}"]]
+        mktempdir() do folder
+            with_new_server(folder) do send
+                for (number, ((name, use), (own, ends))) in enumerate(Iterators.product(uses, texts))
+                    _, path = build_main(send, folder, "index$number", make_program(level * own, replace(body, "%" => use)))
+                    @test (name, run_file(path)) == (name, (0, "5\n", ""))
+                    for (count, text) in enumerate(ends)
+                        code, output, reason = run_file(path, fill("a", count)...)
+                        @test (name, code, output, first(split(reason, "\nindex$number: made from"))) == (name, 1, "", "index$number: invalid index: $text")
+                    end
+                end
+            end
+        end
+    end
+
     @testset "an exception that ends a run has its text also when the file has no function for the text of each value" begin
         ends = [(0, "0\n", ""), (1, "", "a division by zero, or the smallest number divided by -1"), (1, "", "the index 2 is outside, the number of elements is 1"), (1, "", "the stack is full"),
                 (1, "", "the number 1004 does not fit into the type"), (1, "", "the task"), (1, "", "stop at <6>"), (1, "", "\"a text\"")]

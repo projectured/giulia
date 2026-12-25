@@ -1174,12 +1174,6 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     elseif takes_field_name(name) && length(values) >= 2 && values[2].kind == NODE_SYMBOL
         values[2].kind = NODE_FIELD_NAME
-    elseif name == NAME_WITH || name == NAME_IO_CONTEXT
-        for value in values
-            if value.kind == NODE_CALL && value.name == NAME_PAIR && length(value.children) == 2
-                value.kind = NODE_PAIR
-            end
-        end
     end
     return finish_node(parser, start, kind, name, values)
 end
