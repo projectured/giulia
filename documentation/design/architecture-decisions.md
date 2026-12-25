@@ -922,7 +922,8 @@ Julia with many random arguments.
 - **Rejected:** the caller fills in the values, because each caller then depends on them. **Rejected:** a list of names and values for each call, because each call must then look for names.
 - **Cost:** one small code for each set. In projectured, 1,016 functions have 1,620 sets in 4,950 calls.
 - **A default value of an argument before the `;`** gives the made slot `default f(Int)` for each count of values that a call can give. Its code
-  computes the default values and calls the function with all values, so the call selects its method as in Julia. It is never copied into a
+  computes the default values and calls the function with all values, so the call selects its method as in Julia. The text of no definition
+  has this call, so the lists of callers name the callers of the slot as those of the selected method. The code is never copied into a
   caller. [Selection.gl](../../compiler/Selection.gl) makes its tree, and `list_call_methods` adds it to the methods of a call.
   A keyword that the call gives keeps the type of its value in this slot, so a wrong type is an error of the edit, and a number needs no memory. Only a closure has the type `Function` there,
   and a value that holds one the type `Any` (`hide_closure_type`). **Rejected:** the type of the closure, because the check of this slot then waits for the method of the closure, which waits for this

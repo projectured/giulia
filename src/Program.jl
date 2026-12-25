@@ -255,6 +255,18 @@ function find_callers(checks::Dict{String,Check}, slots::Vector{String})
     return Dict(slot => find_calling_definitions(checks, direct_callers, slot, code_slots[slot]) for slot in slots)
 end
 
+"""
+Whether a caller of the method in `slot` is a slot of default values of the same function. The last call of its code selects a method for all values, which can be another one than the
+method with the default values. The text of no definition has this call, so the callers of the slot are the callers of the selected method.
+"""
+has_selecting_call(slot::String, caller::String) = startswith(caller, Compiler.DEFAULT_SLOT_START) && get_family_name(String(chopprefix(caller, Compiler.DEFAULT_SLOT_START))) == get_family_name(slot)
+
+"The name of the function in a slot, without the types in its braces: `Box{` for `Box{Int}(Any)`."
+function get_family_name(slot::String)
+    name = first(split(slot, '('; limit = 2))
+    return occursin('{', name) ? name[1:findfirst('{', name)] : name
+end
+
 "The definitions that call one of the slots of the function in `slot`. The small code before the body of the function itself calls the body, and the text has no such call."
 function find_calling_definitions(checks::Dict{String,Check}, direct_callers::Dict{String,Set{String}}, slot::String, waiting::Vector{String})
     found, seen = Set{String}(), Set{String}()
@@ -263,7 +275,7 @@ function find_calling_definitions(checks::Dict{String,Check}, direct_callers::Di
             caller in seen && continue
             push!(seen, caller)
             (; definition, has_body) = checks[caller]::FunctionCheck
-            if definition === nothing
+            if definition === nothing || has_selecting_call(slot, caller)
                 has_made_tree(caller) && push!(waiting, caller)
             elseif definition != slot || has_body
                 push!(found, definition)

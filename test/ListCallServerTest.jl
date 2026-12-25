@@ -22,12 +22,14 @@ const VALUE_CALLS = [
     "function call(f)\n    return f((1, 2)...)\nend\n\nfunction test_call()\n    return call(pair) == 12\nend\n",
     "function test_call()\n    add = (a, b) -> a * 10 + b\n    return add((1, 2)...) == 12\nend\n",
     "function call(items::Vector{Int}, options::NamedTuple)\n    return string(pair(items...), draw(\"a\"; options...))\nend\n\nfunction test_call()\n    return call([1, 2], (size = 3,)) == \"12a3\"\nend\n",
-    "struct Crate{T}\n    value::T\n    count::Int\nend\n\nfunction Crate{T}(items...; more::T = 1) where {T}\n    return Crate(more, length(items) + 10)\nend\n\n" *
-    "function get_open(value)::Any\n    return value\nend\n\nfunction test_call()\n    return Crate{Int}(get_open(1)).count == 11\nend\n",
-    # A call for which the code throws a `MethodError` needs no code of a method that fits it. After an edit that keeps `test_call()`, the server in Giulia does not name
-    # it as a caller of the removed `own(String)`, so this program is the last one.
+    # A call for which the code throws a `MethodError` needs no code of a method that fits it. The next program removes `own(String)`, whose code of default values does not
+    # call it, and keeps its caller `test_call()`.
     "function own(x::Int, others...; size = 1)\n    return size + length(others)\nend\n\nfunction own(text::String = \"a\")\n    return 0\nend\n\n" *
-    "function test_call()\n    return own([1, 2]...; size = 7) == 8\nend\n"]
+    "function test_call()\n    return own([1, 2]...; size = 7) == 8\nend\n",
+    "function own(x::Int, others...; size = 1)\n    return size + length(others)\nend\n\nfunction own(texts::String...)\n    return 0\nend\n\n" *
+    "function test_call()\n    return own([1, 2]...; size = 7) == 8\nend\n",
+    "struct Crate{T}\n    value::T\n    count::Int\nend\n\nfunction Crate{T}(items...; more::T = 1) where {T}\n    return Crate(more, length(items) + 10)\nend\n\n" *
+    "function get_open(value)::Any\n    return value\nend\n\nfunction test_call()\n    return Crate{Int}(get_open(1)).count == 11\nend\n"]
 
 # The method `show_it` with a wrong call, and the message of the edit.
 const WRONG_CALLS = [
@@ -193,6 +195,17 @@ read_errors(answer) = [String(match[1]) => replace(match[2], "\\\"" => "\"") for
             answer = set_program(ask, "function show_it(items::Vector{Int}, options::NamedTuple)\n    return string(pair(items...), draw(\"a\"; options...))\nend\n")
             @test read_errors(answer) == []
             @test read_errors(ask("delete", "pair(Any, Any)", "--all")) == ["show_it(Vector{Int}, NamedTuple)" => "pair has no method"]
+        end
+
+        # `with_both_servers` compares each answer, so both servers name the same callers.
+        @testset "the callers of a method with default values" begin
+            find_callers(slot, answer) = [String(match[1]) for match in eachmatch(Regex("\"slot\": \"\\Q$slot\\E\"[^}]*\\}[^}]*\"callers\": \\[([^\\]]*)\\]"), answer)]
+            answer = set_program(ask, "function wrap(text::String = \"a\")\n    return 0\nend\n\nfunction wrap_all(items)\n    return wrap(items...; size = 7)\nend\n")
+            @test read_errors(answer) == ["wrap_all(Any)" => "wrap() has no keyword size"]
+            # `wrap()` selects a method for `"a"`, which is not in the text of `wrap(String)`.
+            @test find_callers("wrap(Any, Any)", ask("set"; input = "function wrap(x, y = 3; size = 4)\n    return size\nend\n")) == [""]
+            # The code before the body of the method called the body.
+            @test find_callers("wrap(Any, Any)", ask("set"; input = "function wrap(x, y = 3)\n    return \"b\"\nend\n")) == [""]
         end
 
         # Julia makes a tuple with the same names. Only the name of the function says so, and the tests run again after another name.

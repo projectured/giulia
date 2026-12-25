@@ -162,9 +162,21 @@ function add_called_code!(slots::Vector{Int}, program::Program, answer::Int, met
     end
 end
 
+# Whether a caller of a method is a slot of default values of the same function. The last call of its code selects a method for all values, which can be another one than the
+# method with the default values. The text of no definition has this call, so the callers of the slot are the callers of the selected method.
+function has_selecting_call(program::Program, method::Int, caller::Int)
+    names = program.names
+    return has_slot_start(names, caller, DEFAULT_SLOT_START) &&
+           get_list_name(names, find_function_name(program, get_inner_slot(names, caller))) == get_list_name(names, find_function_name(program, method))
+end
+
 # Note that the code of a slot calls one of the slots of a method. The code of a slot that the compiler makes from a definition does what the text of this
 # definition says. Only the small code before the body of the method itself calls the body, and the text has no such call.
 function note_caller!(callers::MethodCallers, program::Program, caller::Int)
+    if has_selecting_call(program, callers.method, caller)
+        add_number!(callers.slots, caller)
+        return
+    end
     definition = find_made_method(program, caller)
     if definition == 0 && !is_made_slot(program.names, caller)
         definition = caller
