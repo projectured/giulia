@@ -48,7 +48,7 @@ function print_definition(names::TextTable, tree::Node, notes::Vector{Note})
 end
 
 function print_definition_tree!(printer::Printer, tree::Node)
-    printer.has_lines = has_closure(tree) || has_note(printer, NOTE_TEXT)
+    printer.has_lines = has_node_kind(tree, NODE_CLOSURE) || has_note(printer, NOTE_TEXT)
     print_statement!(printer, tree)
 end
 
@@ -242,15 +242,7 @@ function print_statement!(printer::Printer, node::Node)
     elseif node.kind == NODE_TRY
         print_try!(printer, node)
     elseif node.kind == NODE_FOR
-        print!(printer, "for ")
-        if node.name == 0
-            print_type_list!(printer, node.children[3].children, 4)
-        else
-            print_name!(printer, node.name)
-        end
-        print!(printer, " in ")
-        values = node.children[1]
-        print_value!(printer, values, is_operation(values) && get_rank(values.name) < RANK_PIPE, 0)
+        print_loop_head!(printer, node)
         print_body!(printer, node, node.children[2])
     else
         print_simple_statement!(printer, node, 0)
@@ -771,6 +763,41 @@ function get_next_column(printer::Printer)
     return column
 end
 
+# Print `for name in values`.
+function print_loop_head!(printer::Printer, node::Node)
+    print!(printer, "for ")
+    if node.name == 0
+        print_type_list!(printer, node.children[3].children, 4)
+    else
+        print_name!(printer, node.name)
+    end
+    print!(printer, " in ")
+    values = node.children[1]
+    print_value!(printer, values, is_operation(values) && get_rank(values.name) < RANK_PIPE, 0)
+end
+
+# Print a list from a rule: the type before the `[`, the element, and each `for` and each `if`, which can start a new line.
+function print_list_rule!(printer::Printer, node::Node, rest::Int)
+    if node.children[1].kind != NODE_NONE
+        print_name!(printer, node.children[1].name)
+    end
+    print!(printer, "[")
+    column = get_next_column(printer)
+    value = get_added_element(node.children[2]).children[1]
+    print_first_value!(printer, value, ends_with_async(printer, value), 0, "", column)
+    part = node.children[2]
+    while part.kind != NODE_ADD
+        inner = part.children[2].children[1]
+        size = 0
+        if inner.kind == NODE_ADD
+            size = rest + 1
+        end
+        print_next_value!(printer, part, false, size, " ", column)
+        part = inner
+    end
+    print!(printer, "]")
+end
+
 # Print values with a `,` between them. An `@async` that a `,` follows is in parentheses, because Julia takes the values after the `,` as a part of it.
 function print_list!(printer::Printer, nodes::Vector{Node}, first::Int, rest::Int)
     column = get_next_column(printer)
@@ -876,6 +903,13 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_EMPTY_ARRAY
         print_name!(printer, node.children[1].name)
         print!(printer, "[]")
+    elseif node.kind == NODE_LIST_RULE
+        print_list_rule!(printer, node, rest)
+    elseif node.kind == NODE_FOR
+        print_loop_head!(printer, node)      # in a list from a rule
+    elseif node.kind == NODE_IF && !is_guard(node)
+        print!(printer, "if ")
+        print_value!(printer, node.children[1], false, rest)
     elseif node.kind == NODE_LIST || node.kind == NODE_TUPLE || node.kind == NODE_SPLAT_TUPLE
         print_type_list!(printer, node.children, rest)
     elseif node.kind == NODE_SPLAT
@@ -1372,7 +1406,7 @@ end
 
 # Whether a field, an index, a call or a type can follow a value without parentheses.
 function can_have_suffix(node::Node)
-    return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
+    return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE || node.kind == NODE_LIST_RULE ||
            node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE ||
            node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && !takes_rest(node) && node.name != NAME_NOT
 end

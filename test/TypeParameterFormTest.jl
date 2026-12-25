@@ -1028,7 +1028,9 @@ const STOP_BODIES = [
     "count = call_system(:close, V)", "count = call_system(:open, \"a\", V, N)",
     "number = hash(V)", "number = hash(N, UInt64(V))", "number = hash([N, V], UInt64(N))", "test = isequal(N, V)", "test = isequal([N, V], [N])", "test = isequal((V, N), (N, 1))",
     "next = iterate([N, V])", "next = iterate([1, 2], V)", "next = iterate((N, 2), V)", "for item in Walk(V)\n  count = item\n end", "for item in Walk(N)\n  count = V\n end",
-    "for item in Walk(N)\n  count = N\n  if item == 3\n   count = V\n  end\n end"]
+    "for item in Walk(N)\n  count = N\n  if item == 3\n   count = V\n  end\n end",
+    "items = [x + V for x in [N, 2]]", "items = [x for x in [N, V]]", "items = [x for x in [N, 2] if x == V]", "items = [x + y for x in [N, 2] for y in [N, V]]", "items = Int[V for x in [N, 2]]",
+    "items = Any[N, [x for x in [V]], N]", "count = length([x for x in N:V])"]
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.

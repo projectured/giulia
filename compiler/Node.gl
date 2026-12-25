@@ -75,6 +75,9 @@ const NODE_FIELD_NAME = 58                   # a symbol in the text that names a
                                              # `NODE_FIELD`
 const NODE_SPLAT_TUPLE = 59                  # a tuple with the elements of a list, such as `(steps..., step)`: its children are values and `NODE_SPLAT`
 const NODE_SPLAT = 60                        # `steps...`: its child is the list
+const NODE_LIST_RULE = 62                    # `Item[f(x) for x in items if test]`: the type before the `[` or a `NODE_NONE`, and the outermost loop. The block of a loop holds the next loop, an `if`
+                                             # or the `NODE_ADD`. In a checked function, `target` is the hidden variable that holds the list.
+const NODE_ADD = 63                          # a statement: a pass of such a list adds the value that is its child; `target` is the variable of the list
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -89,6 +92,16 @@ mutable struct Node
     number::Int
     type::Int
     target::Int
+end
+
+# The statement that adds the elements of a list from a rule. In a tree with a stop, the stop can have its place, and then the result is the stop.
+function get_added_element(loop::Node)::Node
+    node = loop
+    while (node.kind == NODE_FOR || node.kind == NODE_IF) && node.children[2].kind == NODE_BLOCK && length(node.children[2].children) > 0
+        # The block of a loop and that of an `if` are the second child.
+        node = node.children[2].children[1]
+    end
+    return node
 end
 
 function make_node(kind::Int, name::Int, children::Vector{Node})
@@ -422,13 +435,13 @@ function is_value_method(node::Node)
     return node.kind == NODE_FUNCTION && node.name == NAME_DECLARE
 end
 
-# Whether a closure is in a node.
-function has_closure(node::Node)::Bool
-    if node.kind == NODE_CLOSURE
+# Whether a node of a kind is in a node.
+function has_node_kind(node::Node, kind::Int)::Bool
+    if node.kind == kind
         return true
     end
     for child in node.children
-        if has_closure(child)
+        if has_node_kind(child, kind)
             return true
         end
     end

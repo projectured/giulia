@@ -1161,17 +1161,22 @@ end
 # The value changes into the type of the elements before the array grows, as in Julia.
 function write_push!(writer::LlvmWriter, node::Node)
     array = write_value!(writer, node.children[1])
-    element_type = get_element_type(writer.checker.program.names, node.children[1].type)
-    value = write_placed!(writer, node, write_value!(writer, node.children[2]), node.children[2].type, element_type)
+    write_added_element!(writer, node, array, node.children[1].type, node.children[2])
+    return "zeroinitializer"
+end
+
+# Add the element that `added` gives to the end of an array of the type `array_type`. `node` is the call or the statement that does it.
+function write_added_element!(writer::LlvmWriter, node::Node, array::String, array_type::Int, added::Node)
+    element_type = get_element_type(writer.checker.program.names, array_type)
+    value = write_placed!(writer, node, write_value!(writer, added), added.type, element_type)
     type = get_llvm_type!(writer.checker, element_type)
     place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ADD_ELEMENT), "(ptr %table, ptr ", array, ", i64 ", get_size(type), ")"])
     elements = add_value!(writer, ["load ptr, ptr ", array])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
     add_line!(writer, ["store ", type, " ", value, ", ptr ", address])
     if writer.is_traced
-        note_write!(writer, node.children[1].type, array, add_value!(writer, ["add i64 ", place, ", 1"]))
+        note_write!(writer, array_type, array, add_value!(writer, ["add i64 ", place, ", 1"]))
     end
-    return "zeroinitializer"
 end
 
 # Julia reads the element before it takes it out of the array, so an element without a value stays in it. The code clears the place of an address, because the

@@ -319,6 +319,7 @@ end
 | a field | `value.field` |
 | a field by its name | `getfield(value, name)`, `setfield!(value, name, other)`, `isdefined(value, name)`, `hasfield(T, name)`, `fieldtype(T, name)`, `fieldnames(T)`, `fieldcount(T)` ([below](#the-functions-that-find-a-field-by-its-name)) |
 | an array | `T[]`, `[a, b]`, `T[a, b]`, `values[index]` with an index of each type of whole numbers, `length`, `push!`, `pop!`, `popfirst!`, `copy`. `==` and `!=` of two arrays compare the lengths, and then each pair of elements with `==`, so `[1] == [1.0]` is `true`. `===` asks if they are the same array. `T[a, b]` is an array with the type `T` of its elements, also when `T` is an open type such as `Any`, and it [changes each number into `T`](#two-kinds-of-numbers). |
+| a list from a rule | `[f(x) for x in items if test]` and `T[f(x) for x in items]`, with one `for` or more, one after the other ([below](#a-list-from-a-rule)) |
 | the last index | `end` in an index, as in `values[end]` and `values[end - 1]`: the count of the elements of an array, the first byte of the last character of a text, and the count of the parts of a tuple. For a value of the program, it is a call of [`lastindex`](#the-last-index-of-a-value-of-the-program) |
 | a new array | `Vector{T}(undef, count)`, with `count` elements without a value ([below](#the-cases-where-the-result-of-julia-needs-care)) |
 | a text | `codeunit`, `ncodeunits`, `==`, `String(copy(bytes))`, `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
@@ -384,6 +385,28 @@ unsafe_store!(rows, Row(row.count + Cint(1), row.next), 2)
 
 `fix_address!` and `free_address!` are not functions of stock Julia. The file that gives a program to stock Julia defines them there, and
 they only keep the value alive ([decision 93](../../design/architecture-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
+
+## A list from a rule
+
+`[x * x for x in items if x > 1]` makes an array with one element for each pass of its loops. The compiler makes the loops themselves, and no closure.
+
+```julia
+[string(x) for x in items]                      # a `Vector{String}`
+Any[x for x in items if x !== nothing]          # the written type of the elements
+[(x, y) for x in items for y in 1:x if y != 2]  # the second loop runs for each pass of the first one
+```
+
+- **Each loop is a `for`** with each form of values that a `for` takes, and with `(a, b)` for the parts of an element. Behind each one can stand an `if`. A `,` between two loops makes a matrix in Julia, and the language refuses it.
+- **The variables of the loops are new ones.** A variable around the list with the same name keeps its value. The values of the first loop see the variables around the list, so `[x + 1 for x in x]` reads the outer `x`, and the values of
+  each other loop see the variables of the loops before it.
+- **Before the `[` stands a type or nothing.** With a type, each element changes into it, as in `T[a, b]`. Without one, the compiler must know the exact type of the element. For another element, such as a value of the type `Any`, the
+  message asks for the type. Julia then takes the nearest type of the elements that the run gives.
+- **Without a type before the `[`, a test with `isa` behind the `if` says nothing about the type of the element,** because an empty list has the same type as a full one: in Julia, `[x for x in items if x isa Int]` is an `Any[]` for an
+  empty `Vector{Any}`. With `Int[…]`, the test says it.
+- **One difference from Julia remains for an empty list without a written type.** Julia then takes the type that its compiler finds for the element, which can be wider than the exact one, as for an element that reads a variable which gets
+  its value at two places.
+- **Do not change the length of the values while the list reads them.** In `[pop!(items) for item in items]`, Julia makes the array of the result before the first pass, with the length that `items` has there. The loop here reads the
+  length in each pass, as each other `for` does.
 
 ## Two kinds of numbers
 
@@ -1942,6 +1965,10 @@ reach the method.
 | ``the field label of Sheet has the type Union{Nothing,Label}, and a union is no value in the language`` | `fieldtype(Sheet, :label)` |
 | ``no part of the tuple has the name depth, its names are width,height`` | the reason of a run that ended at `options.depth` or at `getfield(size, name)` |
 | ``a part with the type Tuple{Int,Any} in the type of a tuple with names is not in the language yet; …`` | `@NamedTuple{pair::Tuple{Int,Any}}`, `@NamedTuple{size::NamedTuple}` |
+| ``a list from a rule takes the type of its elements, x gives the open type Any; …`` | `[x for x in items]` with elements whose exact type only the run knows; `Any[x for x in items]` has the type |
+| ``a `,` between two loops of a list makes a matrix, …`` | `[x + y for x in items, y in others]` |
+| ``only a type can stand before the `[` of a list from a rule, …`` | `items.values[x for x in others]` |
+| ``no pass of this list gives an element; …`` | `[x for x in ()]` without a type before the `[` |
 | ``each part of a tuple goes to a variable, a field or an element, …`` | another form on the left side, such as `a, (b, c) = value` |
 | ``write the number of the parts as a number from 0 to 100, …`` | `NTuple{Int}`, `NTuple{101,Int}` |
 | ``get_pair() gives Tuple{Int,String}, which has no part 3`` | a written index outside of a tuple |
@@ -1985,6 +2012,7 @@ reach the method.
 | ``a local function has one method, and g has one before this one`` | a second method of a local function |
 | ``g is a local function here, so it gets no other value`` | an assignment to the name of a local function |
 | ``a has a value before this place, so a local function needs another name`` | a local function with the name of a variable that has a value |
+| ``a condition and a `declares` hold no list from a rule; …`` | `requires length([x for x in items if x > 0]) > 0`; write a function, and call it there |
 | ``a condition and a `declares` hold no closure; …`` | a closure in a `requires`, a `provides` or a `declares` |
 | ``… needs a value of an exact type, … gives …; test it with `isa` first`` | a use of a value of an open type without a test |
 | ``a type is `Int`, `UInt8`, …`` | another type |
@@ -2057,6 +2085,7 @@ Each of them has a plan:
 - The count of `Vector{T}(undef, count)` can be so large that the array has no room. The run then ends at its memory limit, where Julia throws an `OutOfMemoryError`.
 - `end` with two or more indexes, which only an own method of `Base.getindex` or `Base.setindex!` takes, needs a method of `lastindex` for the object, or an array whose type the compiler knows. In `items[own, end]`, it is 1, because an array has one
   element in each dimension after the first, as in Julia. In `items[end, own]`, it is the count of the elements.
+- A list from a rule without brackets, as in `sum(x * x for x in items)`, is not in the language yet. Write the brackets: `sum([x * x for x in items])`.
 - `end` in an index in a closure in the same index is not in the language.
 - A text has no `length`, and a character is no value of a call of C and of `reinterpret`.
 - A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator, a number and a

@@ -1355,6 +1355,51 @@ function make_smallest_value(generator, variables, type)
 end
 
 """
+A list from a rule, such as `T[f(x) for x in items if test]`, sometimes with a second loop. Without the type before the `[`, each loop has a pass and there is no `if`, because Julia gives an
+empty list the type that its compiler finds for the element. A loop gets a copy of an array: Julia counts the elements before the first pass, and the rule can change an array of the program.
+"""
+function make_list_rule(generator, variables, type, depth)
+    element = get_element(type)
+    is_written = !is_exact(element) || has_chance(generator, 0.6)
+    rule_variables = copy(variables)
+    loops = ""
+    for _ in 1:choose(generator, (1, 1, 1, 2))
+        generator.count += 1
+        shadowed = sort!([name for (name, other) in variables if !has_parameter(other)])
+        name = !isempty(shadowed) && has_chance(generator, 0.2) ? choose(generator, shadowed) : "i$(generator.count)"
+        loops *= " $(make_rule_loop!(generator, rule_variables, name, is_written, depth))"
+        is_written && has_chance(generator, 0.4) && (loops *= " if $(open_value(generator, make_value(generator, rule_variables, "Bool", depth)))")
+    end
+    return is_written ? "$element[$(make_placed_value(generator, rule_variables, element, depth))$loops]" : "[$(make_value(generator, rule_variables, element, depth))$loops]"
+end
+
+"The head of one loop of a list from a rule, whose variable it adds. The first values see the variables around it."
+function make_rule_loop!(generator, rule_variables, name, can_be_empty, depth)
+    kind = choose(generator, 1:4)
+    if kind == 1
+        last = can_be_empty ? "($(make_value(generator, rule_variables, "Int", depth)) & 3)" : string(choose(generator, 1:3))
+        rule_variables[name] = "Int"
+        return "for $name in 1:$last"
+    elseif kind == 2
+        text = "string($(can_be_empty ? "" : "\"a\", ")$(make_value(generator, rule_variables, "Char", depth)))"
+        rule_variables[name] = "Char"
+        return "for $name in $text"
+    end
+    arrays = filter(type -> is_array(type) && !has_parameter(type) && is_exact(get_element(type)), generator.types)
+    isempty(arrays) && push!(arrays, "Vector{Int}")
+    array_type = choose(generator, arrays)
+    type = get_element(array_type)
+    source = can_be_empty ? "copy($(make_value(generator, rule_variables, array_type, depth)))" : "[$(join((make_value(generator, rule_variables, type, depth) for _ in 1:choose(generator, 1:3)), ", "))]"
+    if is_tuple(type) && has_chance(generator, 0.7) && !isempty(get_parts(type))
+        names = ["$(name)_$place" for place in eachindex(get_parts(type))]
+        merge!(rule_variables, Dict(zip(names, get_parts(type))))
+        return "for $(write_tuple(names)) in $source"
+    end
+    rule_variables[name] = type
+    return "for $name in $source"
+end
+
+"""
 A value for a field, an element or a written result, which change a number into their type. Sometimes it is a number of another type, and most often
 this number fits. The value can have an open type.
 """
@@ -1488,6 +1533,7 @@ function make_value(generator, variables, type, depth)
         # The element type of numbers of two types is the type of their sum.
         element in REAL_TYPES && !isempty(SMALLER_TYPES[element]) &&
             push!(choices, () -> "[$(join(shuffle(generator.random, [part(element), part(choose(generator, SMALLER_TYPES[element]))]), ", "))]")
+        has_parameter(type) || append!(choices, fill(() -> make_list_rule(generator, variables, type, depth - 1), 2))
     elseif is_parameter(type)
         push!(choices, () -> make_parameter_value(generator, variables, type), () -> "$type[$(part(type)), $(part(type))][$(choose(generator, (1, 2, "end")))]")
     elseif is_tuple(type)
