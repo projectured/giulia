@@ -5086,20 +5086,6 @@ end
 - **Shown by:** [EmptyFieldTest.jl](../../test/EmptyFieldTest.jl), also with a search for free memory at each new value and with a cell that has the form of `ReactiveCell`; the tests of the checker in [CheckerTest.gl](../../test/CheckerTest.gl); and
   the comparisons `language`, `memory` and `proof`, whose random structs have a `new` that leaves fields empty.
 
-## 207. A read and a write say their kind of memory
-
-**Built in [LlvmHelper.gl](../../compiler/LlvmHelper.gl)** and at each place of the compiler that writes a read or a write of an array or of a field, by
-[the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md#239-the-probe-of-the-notes-about-writes-and-reads). **The owner approved it on 2026-12-24,** after the probe. The points
-below: proposals of the assistant. [machine-code.md](../package/compiler/machine-code.md#the-kinds-of-the-memory) has the kinds.
-
-- **Four kinds:** the header of an array, an element, a field of an object, and the mark of a function. LLVM then knows that a write of an element does not change the length of an array.
-- **Why:** a loop read the length and the address of the elements again after each write. `Fannkuch` needs 12 % fewer instructions, `Bodies` 4 % and `Quicksort` 3.5 %.
-- **The rule that it needs:** a piece of memory changes its kind only behind a call that LLVM does not know, or behind an instruction that LLVM sees as a write of all of the memory. Today only the search gives memory back.
-- **Rejected: more kinds,** for numbers, floats and addresses in elements and in fields. No program of the measure got fewer instructions.
-- **Rejected: a kind for each place of the memory.** A value that the code does not know well, such as the memory of C or a box, has none. Such a place can touch each kind, so it is always right.
-- **Limit:** a wrong kind gives a wrong result without a fault. So the test names the kind of each read and write of each form. Three wrong kinds, put in by hand, failed in both parts of the test.
-- **Shown by:** [MemoryKindTest.jl](../../test/MemoryKindTest.jl): the kinds in the text for LLVM, and a program that writes an object with one name and reads it with another one, against stock Julia.
-
 ## 210. One function without machine code takes the result only from the tests that reach it
 
 **Built** in step 3 of [the plan](../../plan/done/a-command-tells-the-truth-beside-another-one.md) ([Code.gl](../../server/Code.gl), [TestRun.gl](../../server/TestRun.gl), [Code.jl](../../src/Code.jl)). **The owner** approved the
@@ -5185,7 +5171,8 @@ ordered this part on 2026-12-24. The points below are proposals of the assistant
 - **The function of `list_argument_types` is one that the compiler knows,** and the place is a number in the text, because the slot needs both.
 - **A type that is no value ends the run,** and no question gives a wrong answer for it: `Box` without its braces in a list, a union, and a type parameter of a method. The same holds where Julia has a type that the language does not have, as in
   `supertype(Vector{Int})`.
-- **One answer of the values stays wrong:** `NamedTuple isa DataType` is `true`, because the language has no type `UnionAll`. The questions about a type have the answer of Julia for `NamedTuple`.
+- **`isbitstype(T)`** came on 2026-12-25 by an order of the owner, for a test of the cells of the editor. `isbitstype(typeof(value))` is `isbits(value)`. In Julia, the type of a closure names the type of the value in each of its
+  variables. Here, the type of a closure does not say it for a variable of an open type, so the question has no right answer for such a closure. It is an error of the edit, or ends the run.
 - **Rejected:** a constant list in the code of each caller. Then each new type compiles the callers of `subtypes`.
 - **Rejected:** a search in the program table by the run process. It would find types that the program does not have any more, and the record of a test could not say what it read.
 - **Shown by:** [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), which compares each question for 60 types with stock Julia, for a type in the text, for `typeof` of a value and for a type of the run.
@@ -5254,8 +5241,52 @@ of `giulia merge … --only` names what a merged definition uses and the target 
 - **It stands above `DataType` as `AbstractChar` stands above `Char`.** So the selection of a method, `isa`, a union, a limit of a type parameter and the change of a value in a place need no rule of their own.
 - **It is no other name for `DataType`.** Then `f(kind::Type)` and `f(kind::DataType)` would be one method, and Julia has two. And `Type{Int}`, which selects a method by the type, needs a type above it later.
 - **A place of the type `Type` holds a box,** as each place of an open type does. The value in it is the address of the description, as in a place of the type `DataType`.
-- **`Type` is no value.** In Julia it is a `UnionAll`, so `Type isa DataType` is `false`, and the language has no type for such values. The check refuses the name as a value, as it does for `Vector`. When only the run knows
+- **`Type` is no value.** The check refuses the name as a value, as it does for `Vector`. When only the run knows
   the struct, `fieldtype` of such a field ends the run. For this, the description of `Type` has the kind of a union with the one member `DataType`.
-- **The functions that find fields take a value of the type `Type`,** because each such value is a `DataType` in the language.
+- **The functions that find fields take a value of the type `Type`,** because each such value is a type.
 - **Rejected:** a place of the type `Type` that holds the address of the description without a box. Each function of the run process that reads an open value would need a second form for this one type.
 - **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl), which compares each place and each use with stock Julia, and the comparison `prints`, whose random structs and arrays have places of this type.
+
+## 229. `NamedTuple` as a value has the type `UnionAll`
+
+**Built** on 2026-12-25 for the fault that [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#9-questions-about-types) names
+([Type.gl](../../compiler/Type.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl), [TypeQuestion.h](../../runtime/TypeQuestion.h)). **The owner** ordered the type for the value `NamedTuple` on 2026-12-25. The points below are
+proposals of the assistant. [language.md](../package/compiler/language.md#a-type-as-a-value) has the rules for a program.
+
+- **The problem:** `NamedTuple isa DataType` was `true`, `DataType[NamedTuple]` was no error, and `pick(NamedTuple)` selected the method for a `DataType`. Julia has another answer for each.
+- **`UnionAll` stands below `Type`, beside `DataType`.** So the selection of a method, `isa`, a union and a place of the type `Type` need no rule of their own.
+- **A value has the same form as a `DataType`:** the address of the description. Only the number of the type before the value in a box is another one. So the print, the hash and the functions that take a type read both in one way.
+- **One function says which of the two types a type has,** `get_type_of_type` in the compiler, and `is_type_of_many` in the run process. A later step can give `Vector` and `Box` this type there.
+- **`fieldtype(T, name)` has the type `Type`** when only the run knows the type of the field. The run process makes the box with the right type. The field `expected` of a `TypeError` has the type `Type`, as in Julia.
+- **The description of `Type` names both types,** as the one of a union names its members. A mark in it says that `Type` is no union, because `Type` is not below `Union{DataType,UnionAll}`.
+- **A type parameter as a value keeps the type `DataType` in a general code.** The run ends before such a code can use a type parameter that stands for `NamedTuple`, so no value has a wrong type.
+- **Rejected:** `NamedTuple` as no value, as `Vector` is. The editor has places of the type `NamedTuple`, and `fieldtype` of such a field must give it.
+- **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl), which compares each use with stock Julia, and the random comparisons `prints` and `type-parameters`, whose programs have values of this type.
+
+## 230. A request keeps its state of the store, and writes code and results beside it
+
+**Built** in [Store.gl](../../server/Store.gl), [Code.gl](../../server/Code.gl), [TestRun.gl](../../server/TestRun.gl) and [Explanation.gl](../../server/Explanation.gl). **The owner** chose it on 2026-12-25 for the
+repair of a fault that the adversarial tests found. **The form is a proposal.**
+
+A request loads a program in parts, when the compiler asks for them. `collect` gives the programs that stay other lines, so the memory of a program can read only the states of the store before the `collect`. A request
+that wrote its machine code in the middle of its work got the newest state with it. When a `collect` ended before, a field that the run finds by its name was gone, and a type had its long number as its name.
+A `build` wrote such an executable and said that all is good. A test failed for this reason, and the store kept the result.
+
+- **One open transaction holds the state.** SQLite gives each reader in its mode WAL the state of its first read, and others write meanwhile. `collect` waits for no request, and no request waits for `collect`.
+- **A second connection writes what belongs to no program:** texts, slots, machine code and results. Their rows name texts and not programs, so they are right in each state. A connection of SQLite can not write in an
+  older state, so one connection is not enough.
+- **A number in the memory never names another row.** `collect` deletes no text and no slot. Only the start of a server with other computed tables deletes texts, no request runs then, and the number of a deleted text
+  is never used again. So the rows of the second connection name what the request means.
+- **After its first write, the second connection also reads these tables.** The request must see what it wrote, and the places of the blocks must fit the newest code file, because `collect` can write a new one.
+- **A long request keeps its state as long as before.** The log of SQLite can not become smaller than the oldest state that a request reads. A test, `explain` and `evaluate` have a limit for their time, and a request whose
+  program runs with `giulia run` ends its state before it waits.
+- **A test reads the sources of the server.** A query of these tables on the first connection gives no error and does not see what the request wrote. So the test refuses it, and also a transaction that another file than
+  `Store.gl` begins or ends.
+- **A write of a program takes the newest state,** because it moves a branch. It asks in its transaction whether the memory can still read the store, as before.
+- **Kept results go away one time.** The comment at the table `results` is a part of the number of the computed tables, so a store of an older version makes these tables again.
+- **Rejected:** the request asks after each write of machine code whether a `collect` ended, and begins again. Each command needs the check at the right places, and one that is not there gives a wrong answer
+  without a sign. A request that ran code with an effect can not begin again.
+- **Rejected:** `collect` waits until no request runs. A program that runs and a test without an end hold it for ever.
+- **Not here:** a `collect` that changes no row of a program that stays. Then the memory of a program can read each later state, and the checks of a write and of a copy can go. It is a change of `collect` and of the lines.
+- **What it costs:** 0.19 ms for a request that makes or finds machine code, to open the second connection and prepare its statements, with a store of 112 MB. It was measured with the C library alone, on 2026-12-25.
+- **Shown by:** [CollectBesideRunTest.jl](../../test/CollectBesideRunTest.jl), which stops a request before its write until a `collect` ended.

@@ -1599,6 +1599,9 @@ function add_field_call_steps!(facts::LocalFacts, checker::FunctionChecker, node
     if node.name == NAME_FIELDTYPE && (type == 0 || !has_symbol)
         add_throw!(facts, checker, NAME_FIELD_ERROR, node)
     end
+    if node.name == NAME_FIELDTYPE && node.type == NAME_TYPE_TYPE
+        add_make!(facts, checker, node.name, node)
+    end
     if can_hold_object(program, node.type)
         return add_new_value!(facts, 0, node)
     end
@@ -2374,7 +2377,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         elseif name == NAME_ISA
             add_type_test_step!(facts, checker, node.children[1].type, node.children[2].name, NAME_ISA, node)
-        elseif name == NAME_SUBTYPE && node.type != 0 && needs_type_of_question(program, node)
+        elseif name == NAME_SUBTYPE && node.type != 0 && needs_type_of_question(checker, node)
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         end
         return 0
@@ -2563,7 +2566,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         add_step!(facts, STEP_RUN_READ, 0, name, node)
     end
     if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0 ||
-       tests_type(name) && needs_type_of_run(checker, name, node.children[1].type) || asks_type(name) && node.type != 0 && needs_type_of_question(checker.program, node)
+       tests_type(name) && needs_type_of_run(checker, name, node.children[1].type) || asks_type(name) && node.type != 0 && needs_type_of_question(checker, node)
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
     end
     add_operation_throws!(facts, checker, node)

@@ -320,7 +320,7 @@ A list of types is the entry of a slot that only the run process reads, as the b
 
 The list starts with the count of its types. Each type has two numbers:
 
-- the slot of the type; below 0 for a type that is no value of the language, such as `Box`; and 0 for a type with a type parameter of a method. The run ends when it reaches one of the last two.
+- the slot of the type; below 0 for a type that an array of the type `Vector{DataType}` can not hold, such as `Box` or `NamedTuple`; and 0 for a type with a type parameter of a method. The run ends when it reaches one of the last two.
 - the slot of the list below it, when it is an abstract type without braces or a family of abstract types such as `Holder`, and else 0.
 
 A caller holds only the number of the slot. So a new struct below `Item` compiles the list `below Item` again, and no caller. For a type that only the run knows, the code names the slot `below Any`. The process then goes from list
@@ -604,35 +604,6 @@ A read of an element whose type has such an address checks it: `values[index]`, 
 one comparison and one jump that the processor predicts. It costs 2.1 % more bytes of machine code for the compiler itself, and 6.6 % more instructions for a program
 that does little else than to read structs from an array ([decision 153](../../design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)). A search for free memory, the print, the comparison of two runs and the
 content of an argument know the address 0 too.
-
-## The kinds of the memory
-
-A read or a write in the text for LLVM can name the kind of the memory that it touches, as `!tbaa` metadata at the end of its line. Memory of one kind never lies in memory of another kind. So LLVM keeps the length of an
-array and the address of its elements in registers while a loop writes elements:
-
-```julia
-while low < high
-    swapped = work[low]
-    work[low] = work[high]          # these two writes can not change the length of `work`
-    work[high] = swapped
-    low = low + 1
-    high = high - 1
-end
-```
-
-| Kind | What has it |
-|---|---|
-| header | the three numbers of an array: the address of its elements, their count, and the room |
-| element | an element of an array |
-| field | a field of an object, also one that the run finds by its name |
-| mark | the byte that says that a function ran |
-
-- **A place without a kind can touch each kind.** The variables of a function, the boxes, the parts of a tuple, the words of the machine, the number of the type before a value and the memory of C have none. So a place that the
-  compiler forgets costs speed, and a wrong kind gives wrong results.
-- **A piece of memory changes its kind only behind a call that LLVM does not know.** A function takes new memory with its own code, but only a search gives memory back, and the run process does the search. A way to give memory
-  back in the code of a function needs an instruction that LLVM sees as a write of all of the memory.
-- **`LLVM_ATTRIBUTES`** in `compiler/LlvmHelper.gl` has the names of the kinds, and the constants `HEADER_KIND`, `ELEMENT_KIND`, `FIELD_KIND` and `MARK_KIND` are the ends of the lines
-  ([decision 207](../../design/architecture-decisions.md#207-a-read-and-a-write-say-their-kind-of-memory)).
 
 ## Fields without a value
 
