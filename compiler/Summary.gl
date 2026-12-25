@@ -2181,12 +2181,12 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return add_value_call_steps!(facts, checker, node)
     elseif kind == NODE_TYPED_VALUE
         value = add_value_steps!(facts, checker, node.children[1])
-        if node.name == 1
+        if node.name == CHANGED_VALUE
             value = place_value!(facts, checker, value, node.children[1].type, NAME_ANY, node)
             add_run_change!(facts, checker, node)
             add_make!(facts, checker, node.type, node)
             return value
-        elseif !is_subtype(program, node.children[1].type, node.children[2].name)
+        elseif node.name != PLACED_VALUE && !is_subtype(program, node.children[1].type, node.children[2].name)
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)
             add_type_test_step!(facts, checker, node.children[1].type, node.children[2].name, NAME_DECLARE, node)
         end

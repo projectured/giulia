@@ -680,6 +680,26 @@ function test_printer_keeps_each_form_of_a_closure()
     return print_text(make_closure_program()) == make_closure_program()
 end
 
+# The line of a `do` takes no default value, so a long closure with one stays in the parentheses.
+function test_printer_keeps_the_default_values_of_a_closure()
+    text = make_lines([
+        "function f(items::Vector{Int}, size::Int)",
+        "    function add(a::Int, b::Int = size)::Int  # the size",
+        "        total = a + b",
+        "        return total",
+        "    end",
+        "    short(a, b::Type = Any, c = add(1)) = b",
+        "    give = (a = 1) -> a",
+        "    each((a = 1, b::Int = 2) -> a + b, items)",
+        "    return map(function (a, b = size + 1)",
+        "        total = a + b",
+        "        return total",
+        "    end, items)",
+        "end"])
+    return print_text(text) == text && print_text("function f()\n each( function(a,b=2) c=a; return c end,1 )\nend") ==
+           "function f()\n    each(function (a, b = 2)\n        c = a\n        return c\n    end, 1)\nend\n"
+end
+
 function test_printer_keeps_each_form_of_a_tuple()
     return print_text(make_tuple_program()) == make_tuple_program()
 end

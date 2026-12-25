@@ -346,7 +346,7 @@ function plan_parameter_stops!(plan::StopPlan, path::Vector{Node}, result::Int):
     end
     # The `return` of a made function has the name `nothing`, and the method that it calls changes the value.
     if node.kind == NODE_RETURN && length(node.children) > 0 && result != 0 && node.name != NAME_NOTHING
-        changed = make_node(NODE_TYPED_VALUE, 1, [node.children[1], make_node(NODE_NAME, result, Node[])])
+        changed = make_node(NODE_TYPED_VALUE, CHANGED_VALUE, [node.children[1], make_node(NODE_NAME, result, Node[])])
         changed.number = node.number
         node.children[1] = changed
     end

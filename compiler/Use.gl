@@ -186,8 +186,17 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
     elseif node.kind == NODE_FIELD || node.kind == NODE_FIELD_NAME
         push!(uses, make_use(node, USE_FIELD))
     elseif node.kind == NODE_CLOSURE
+        # A default value sees the arguments before it.
+        seen = copy(variables)
         for argument in node.children[1].children
-            add_type_uses!(uses, names, get_argument(argument).children[1], variables)
+            typed = get_argument(argument)
+            add_type_uses!(uses, names, typed.children[1], variables)
+            if has_default_value(typed)
+                collect_block_uses!(uses, names, typed.children[2], seen)
+            end
+            if typed.name != 0
+                push!(seen, typed.name)
+            end
         end
         if node.children[2].kind != NODE_NONE
             add_type_uses!(uses, names, node.children[2], variables)

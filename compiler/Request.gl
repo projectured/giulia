@@ -307,6 +307,11 @@ end
 function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector{Int})
     if node.kind == NODE_CLOSURE
         before = copy(states)
+        for argument in node.children[1].children
+            if has_default_value(argument)
+                mark_used_variables!(states, argument.children[2], variables)
+            end
+        end
         mark_used_variables!(states, node.children[3], variables)
         for argument in node.children[1].children
             place = find_number_place(variables, argument.name)
