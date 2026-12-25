@@ -1495,6 +1495,8 @@ giulia tasks work --end 1
 - **A fault that is no exception,** such as a full memory or a limit of the language, ends the run today. In a task that the running request started, it still ends the request. In each other task it ends only this task, its `finally` does not run, and the
   task is in `failed_tasks`.
 - **A program writes into one pipe for the whole process.** So its text is in `output` when a request runs, and in `task_output` else.
+  The text stays in the pipe until the run looks at it, and the backup shares the pipe. So the instance empties the pipe right before each request, before the `fork`. Else a text from before the request comes into its `output`, and a
+  text that a failed request took is gone for the backup.
 - **`used_outside`** of section 10 is in the answer of a request that failed: what the tasks did outside after the copy. A note of each call that has an effect outside lies in memory that the process shares with its backup: the name of
   the call, its first text, and the task. The last 20 uses stay, with the count of all. The same list serves [the plan of the copy](an-agent-works-on-a-copy-of-a-live-program.md#34-the-outside-of-a-copy) later.
 
@@ -1571,3 +1573,5 @@ The limits are proposals of the assistant, and nobody measured them yet.
 
 - **The stacks between two requests.** The first task has the stack of the run, and `call_function` sets its state at each start. The design needs a start that keeps the other tasks. Part 1 begins with this change, because each other part stands on it.
 - **The interfaces of step 4.** The commands are not on `main` yet. Their list of the programs that run and their two pipes are for each process, and the backup has both. Part 3 looks at them again with the session that builds them.
+- **The number of a process is not safe in a backup.** The system can give it to another program after the first process took the end of the old one. So code that ends a program in a backup sends the signal through the open file of the program
+  (`pidfd_send_signal`), as `:kill` does. `end_programs` uses the number, and an instance does not call it today.
