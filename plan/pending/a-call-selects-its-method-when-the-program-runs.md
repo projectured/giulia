@@ -3146,6 +3146,8 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
       3 cell types and 156 calls gives the results of stock Julia. A type in a variable with braces behind it belongs to step 4.5, because its main use is the call.
     - *`get_type_without_braces(T)`* gives `Box` for `Box{Int}`. The name `get_type_family` of the table is a function of the compiler, which is a program of the language, so the language can not have it. A tuple type, a `Ptr{T}` and a
       union have no answer yet.
+    - *A call of a type in an untyped variable,* such as `type(value)`, ends the run until step 4.5 gives it. Before, it threw a `MethodError` that a `catch` takes, and Julia makes the struct.
+    - *Cost for the compiler* against step 4.3: 0.38 % more instructions for the fixed source, 0.00 % for its own source, and 0.04 % fewer for a round over its own source.
   - *After the JSON editor:* `Type` as a value, `K{Int}` with a variable, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
 - [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a
   struct with only its default constructor, and for a type of numbers.

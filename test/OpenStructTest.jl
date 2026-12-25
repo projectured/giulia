@@ -77,6 +77,9 @@ const OPEN_STRUCTS = """
     function take_data(type::DataType)
         return "data"
     end
+    function call_value(called, value)
+        return called(value)
+    end
     function catch_call(run)
         try
             return run()
@@ -214,6 +217,9 @@ end
             "get_type_without_braces(hide(Tuple{Int,Int})::Type)" => "`get_type_without_braces` takes no Tuple{Int64, Int64} yet",
             "get_type_without_braces(hide(Ptr{Int})::Type)" => "`get_type_without_braces` takes no Ptr{Int64} yet",
             "get_type_without_braces(hide(Union{Int,String})::Type)" => "`get_type_without_braces` takes no union, as in Julia",
+            # No `catch` takes this end, because Julia makes the struct.
+            "catch_call(() -> call_value(Label, 1))" => "Giulia has no call of a type that only the run knows yet, and Julia has one",
+            "catch_call(() -> call_value(hide(Box), 1))" => "Giulia has no call of a type that only the run knows yet, and Julia has one",
             "supertype(hide(Vector)::Type)" => "`supertype` takes no Vector, because the type above it in Julia is a `DenseVector`, which is no value in the language",
             "supertype(hide(Two)::Type)" => "`supertype` takes no Two, because the type above it in Julia is AbstractPair with the type parameters of Two, which is no value in the language"]
     text, runs = make_call_program(OPEN_STRUCTS, ["string($(first(pair)))" for pair in ends])
