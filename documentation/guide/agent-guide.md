@@ -117,7 +117,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
   value of an exact type for now. With a value of the type `Any`, the compiler refuses the call, so write the type: `get_first(values::Vector{Int})`.
 - There are no dictionaries, comprehensions, broadcasts, macros, modules and `using`.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`, and no `values[2:end]`. A loop is `for value in values`,
-  `for index in 1:length(values)` or `while`. There is no `sum`, `map`, `sort`, `zip` and `enumerate`.
+  `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` or `while`. There is no `sum`, `map` and `sort`.
 - Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. A text has `ncodeunits` and no `length`.
   `String(name)` of a symbol comes from the library.
 - Read a number with `parse(Int, text)`, which throws for a wrong text, or with `tryparse(Int, text)`, which gives `nothing` then. Both also take the other types of numbers, and no `base`.

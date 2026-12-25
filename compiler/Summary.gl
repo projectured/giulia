@@ -1699,12 +1699,19 @@ end
 # A `for` over a range or over a text has a last pass, so it has no step of its own. A `for` over an array has a step with the array and with the last step of
 # its body, because the body can give the array more elements.
 function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    if has_joined_values(node)
+        add_joined_start_steps!(facts, checker, node)
+    end
     if has_iteration(node)
         add_iteration_steps!(facts, checker, node)
         return
     end
-    values = node.children[1]
+    values = get_walk(node)
     type = get_pass_type(checker, values)
+    variable = node.target
+    if has_joined_values(node)
+        variable = node.children[1].target
+    end
     loop = 0
     is_repeated = facts.is_repeated
     if is_range(values)
@@ -1715,7 +1722,7 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         if length(values.children) == 3 && (values.children[2].kind != NODE_INTEGER || values.children[2].name == 0)
             add_throw!(facts, checker, NAME_ARGUMENT_ERROR, values)
         end
-        add_pass_steps!(facts, checker, 0, type, node.target, node)
+        add_pass_steps!(facts, checker, 0, type, variable, node)
     else
         array = add_value_steps!(facts, checker, values)
         facts.is_repeated = true
@@ -1725,14 +1732,17 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
             loop = length(facts.kinds)
         end
         add_walk_step!(facts, checker, values.type, node)
-        add_pass_steps!(facts, checker, array, type, node.target, node)
+        add_pass_steps!(facts, checker, array, type, variable, node)
         add_undefined_throws!(facts, checker, values.type, values)
-        if node.name == 0
+        if node.name == 0 && !has_joined_values(node)
             add_loop_part_steps!(facts, checker, node, type)
         end
         if values.type != 0 && holds_tuples(checker.program.names, values.type)
             add_chosen_part_step!(facts, checker, values.type, node)
         end
+    end
+    if has_joined_values(node)
+        add_joined_pass_steps!(facts, checker, node)
     end
     add_block_steps!(facts, checker, node.children[2])
     facts.is_repeated = is_repeated

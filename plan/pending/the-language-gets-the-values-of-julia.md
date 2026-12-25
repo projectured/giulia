@@ -2142,13 +2142,16 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
 - [ ] **Group 2, a change of the compiler for each one:**
   - [x] `String(value)` as a call of methods ([decision 231](../../documentation/design/architecture-decisions.md#231-stringvalue-calls-a-method-for-each-value-that-is-no-text-and-no-bytes)). `String(text)` is a part of the
     language, because the run already gave the text for a value of an open type.
-  - [ ] `enumerate(items)` and `zip(a, b)` behind the `in` of a `for`.
+  - [x] `enumerate(items)` and `zip(a, b)` behind the `in` of a `for` ([decision 232](../../documentation/design/architecture-decisions.md#232-enumerateitems-and-zipitems-others-are-forms-of-the-for-loop)).
+    `enumerate` takes each value that a `for` takes. `zip` takes arrays and tuples behind its first list.
   - [ ] `>>`, `string(number; base = 16)` and `round(x; digits = 6)`.
 
 **What the first drafts found,** with stock Julia beside them:
 
 - **`enumerate` and `zip` as code of the library are too slow, and too weak.** A pass of the loop costs 325 ns, and about 3 ns in stock Julia. A loop over a list with an open type is refused, because `iterate` gives `Any` for it. As forms
   of the loop, as `eachindex(items)` is one, they need no tuple for each pass.
+- **As a form of the loop, `enumerate` costs nothing:** a pass over 10,000 numbers takes 0.04 ns, as with a count in the text. A pass of `zip` takes 0.4 ns, because LLVM does not join the passes of a loop with two ends.
+- **Names inside each other,** as in `for (i, (a, b)) in enumerate(pairs)`, are not in the language. About 35 of the 422 loops of the editor use them. They are no part of this group.
 - **A method for `Tuple{}` beside one for each tuple** makes a call with an open type an error. So `first`, `last` and `argmax` of a tuple have one method, which asks for the length.
 - **`something` has no written type of the result.** With `::T`, a tuple at a place with an open type stopped the run. So the result of a call with an open type is `Any`, and the call needs 30 to 60 ns.
 - **A struct for `==(x)` alone is faster** than one struct that holds the operator, because a call of a function in a field is a call that the run selects. So the library has `EqualTo` and no `Fix2`. The other comparisons with one value

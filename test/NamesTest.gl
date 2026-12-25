@@ -195,6 +195,8 @@ function test_names_have_their_texts()
         NamedText(NAME_ISMUTABLE, "ismutable"),
         NamedText(NAME_ISBITS, "isbits"),
         NamedText(NAME_EACHINDEX, "eachindex"),
+        NamedText(NAME_ENUMERATE, "enumerate"),
+        NamedText(NAME_ZIP, "zip"),
         NamedText(NAME_HASMETHOD, "hasmethod"),
         NamedText(NAME_INVOKE, "invoke"),
         NamedText(NAME_GETFIELD, "getfield"),

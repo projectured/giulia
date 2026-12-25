@@ -1502,7 +1502,10 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
             check_variable_name!(reader.reading, node.name, node.line)
         end
         values = node.children[1]
-        if is_index_list(values) || is_range(values) && values.name == NAME_COLON && length(values.children) >= 2
+        if is_joined_call(values) && values.name == NAME_ENUMERATE
+            values = values.children[1]
+        end
+        if is_joined_call(values) && values === node.children[1] || is_index_list(values) || is_range(values) && values.name == NAME_COLON && length(values.children) >= 2
             for value in values.children
                 check_expression!(reader, value, assigned)
             end
@@ -2075,6 +2078,17 @@ end
 
 const EACHINDEX_FORM = "`eachindex(items)` with one array stands only behind the `in` of a `for`, because a range is no value yet; the places of an array go from 1 to `length(items)`"
 
+const ENUMERATE_FORM = "`enumerate(items)` with one value stands only behind the `in` of a `for`, as in `for (index, item) in enumerate(items)`; it is no value yet"
+const ZIP_FORM = "`zip(items, others)` with two values or more stands only behind the `in` of a `for`, as in `for (item, other) in zip(items, others)`; it is no value yet"
+
+# What the language says about an `enumerate` or a `zip` at another place, or with other values.
+function get_joined_form(name::Int)
+    if name == NAME_ENUMERATE
+        return ENUMERATE_FORM
+    end
+    return ZIP_FORM
+end
+
 function check_called_name!(reader::PathReader, node::Node, name::String)
     check_used_name!(reader.reading, node.name, node.line)
     check_condition_name!(reader.reading, node.name, node.line)
@@ -2088,6 +2102,8 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         add_code_error!(reader.reading, node, "write `object[index]` for `getindex`, and `object[index] = value` for `setindex!`")
     elseif node.name == NAME_EACHINDEX
         add_code_error!(reader.reading, node, EACHINDEX_FORM)
+    elseif node.name == NAME_ENUMERATE || node.name == NAME_ZIP
+        add_code_error!(reader.reading, node, get_joined_form(node.name))
     elseif node.name == NAME_SCOPED_VALUE
         add_code_error!(reader.reading, node, SCOPED_VALUE_FORM)
     elseif node.name == NAME_NAMED_TUPLE

@@ -187,8 +187,8 @@ function find_common_type(parts::Vector{Int})
     return parts[1]
 end
 
-# The type of the variable of a `for` over the values of a node, which have the type `type`.
-function find_loop_type!(checker::FunctionChecker, values::Node, type::Int)
+# The type of the elements that a `for` over the values of a node gets one after the other. The values have the type `type`. An error names the value `shown`.
+function find_loop_type!(checker::FunctionChecker, values::Node, shown::Node, type::Int)
     names = checker.program.names
     if lists_open_names(values)
         return NAME_SYMBOL
@@ -199,7 +199,7 @@ function find_loop_type!(checker::FunctionChecker, values::Node, type::Int)
     elseif gives_open_elements(checker.program, type)
         return find_open_element_type(checker.program, type)
     elseif type == 0 || !is_tuple_type(names, type)
-        return find_element_of_type!(checker, values, type, "`for`", true)
+        return find_element_of_type!(checker, shown, type, "`for`", true)
     end
     return find_chosen_type(checker, get_part_types(names, type))
 end

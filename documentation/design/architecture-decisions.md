@@ -5319,3 +5319,20 @@ A `build` wrote such an executable and said that all is good. A test failed for 
 - **Rejected:** `String(name)` of a symbol in the language, as `Symbol(text)` is. The list of characters needs a method in each case, and the method for a symbol is one line with `string(name)`.
 - **Rejected:** a method for each type, as `item in items` allows. Then a program could give `String(text)` another meaning.
 - **Shown by:** [ConversionTest.jl](../../test/ConversionTest.jl), which compares each kind of value with stock Julia, with known and with open types.
+
+## 232. `enumerate(items)` and `zip(items, others)` are forms of the `for` loop
+
+**Built** on 2026-12-25 for the JSON window of the editor ([JoinedLoop.gl](../../compiler/JoinedLoop.gl)). **The owner** approved on 2026-12-25 that `enumerate` is a form of the loop. The points below are proposals of the assistant.
+[language.md](../package/compiler/language.md#the-count-and-the-element-and-two-lists-together) has the rules for a program.
+
+- **The problem:** the editor has 422 loops over `enumerate` or `zip`, and Giulia had none of the two. As code of the library with `iterate`, a pass costs 325 ns, and about 3 ns in stock Julia. A list with an open type was refused there.
+- **The checker writes the loop as a plain one with a hidden count,** as [decision 205](#205-a-loop-over-a-value-of-the-program-calls-iterate-and-each-other-loop-stays-as-it-is) does with the calls of `iterate`. Each pass makes the tuple `(count, element)` from hidden variables, and LLVM takes it away. So each kind of loop
+  gets the form: an array, a text, a tuple, a range, a value of an open type and a struct with `iterate`.
+- **`zip` goes through its first list,** and reads each other list at the place of the count, after a test of its length. So the lists behind the first one are arrays and tuples. A text has no place for a count, and a struct needs a second
+  walk with its own state.
+- **The facts are those of the plain loop.** The test of the length stands right before the read, so the read of a `zip` throws no `BoundsError`.
+- **Both names belong to the language now,** as `eachindex` does, and a program can not define them.
+- **Rejected:** a value for `enumerate(items)`, as in Julia. It needs a struct with a type parameter in the library and `iterate` with a tuple in each pass, which is the slow way above. It can come beside the form when a program needs the
+  value.
+- **Rejected:** a rewrite in the reader. The reader knows no types, so it can not know that a struct needs `iterate`, and the text of a method would get another form.
+- **Shown by:** [JoinedLoopTest.jl](../../test/JoinedLoopTest.jl), which compares each kind of list with stock Julia, with known and with open types.

@@ -2087,12 +2087,14 @@ function cut_statement!(checker::FunctionChecker, node::Node, kept::Vector{Node}
         push!(kept, node)
         cut_block!(checker, node.children[2])
         return !is_endless(node)
-    elseif node.kind == NODE_FOR && is_empty_tuple_type(checker.program.names, get_loop_values(node).type)
-        push!(kept, cut_value!(checker, get_loop_values(node)))
+    elseif node.kind == NODE_FOR && has_empty_list(checker, node)
+        for value in list_loop_values(node)
+            push!(kept, cut_value!(checker, value))
+        end
         return true
     elseif node.kind == NODE_FOR
         push!(kept, node)
-        set_loop_values!(node, cut_value!(checker, get_loop_values(node)))
+        node.children[1] = cut_value!(checker, node.children[1])
         if has_iteration(node) && !has_passes(node)
             node.children[2].children = Node[]
         end
@@ -2124,10 +2126,20 @@ end
 
 # The values of a `for` belong to the scope around the loop.
 function check_for!(checker::FunctionChecker, node::Node)
-    remove_iteration!(node)
-    values = node.children[1]
+    remove_loop_parts!(node)
     forget_assigned_types!(checker, node.children[2])
     before = copy(checker.now_types)
+    if is_joined_call(node.children[1])
+        check_joined_loop!(checker, node)
+    else
+        check_walk!(checker, node, node.children[1])
+    end
+    restore_types!(checker, before)
+end
+
+# Check what a loop goes through, and its passes. An error about it names the value `shown` of the text.
+function check_walk!(checker::FunctionChecker, node::Node, shown::Node)
+    values = get_walk(node)
     type = NAME_INT
     if values.kind == NODE_CALL && values.name == NAME_COLON
         for value in values.children
@@ -2139,17 +2151,14 @@ function check_for!(checker::FunctionChecker, node::Node)
         found = get_checked_type(checker, values, find_value_type!(checker, values))
         if calls_iterate(checker.program, found)
             check_iteration!(checker, node, found)
-            restore_types!(checker, before)
             return
         elseif is_empty_tuple_type(checker.program.names, found)
             skip_scope!(checker, node, node.children[2], 0)
-            restore_types!(checker, before)
             return
         end
-        type = find_loop_type!(checker, values, found)
+        type = find_loop_type!(checker, values, shown, found)
     end
-    check_loop_body!(checker, node, type)
-    restore_types!(checker, before)
+    check_passes!(checker, node, type)
 end
 
 # The type of the elements of an array, or `Char` for a text when the user takes one, or 0 after an error.
@@ -2562,6 +2571,9 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         return 0
     elseif node.name == NAME_EACHINDEX
         add_check_error!(checker, node, EACHINDEX_FORM)
+        return 0
+    elseif node.name == NAME_ENUMERATE || node.name == NAME_ZIP
+        add_check_error!(checker, node, get_joined_form(node.name))
         return 0
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         name = get_text(program.names, node.name)

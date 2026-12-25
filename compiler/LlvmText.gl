@@ -1970,8 +1970,15 @@ function write_loop_body!(writer::LlvmWriter, block::Node, loop_end::String, ste
     pop!(writer.loop_steps)
 end
 
-# Start the pass of a `for`: its scope makes its boxes, and the variable of the loop gets its value, which has a type of its own.
-function write_loop_variable!(writer::LlvmWriter, node::Node, value::String, type::Int)
+# Start the pass of a `for`: its scope makes its boxes, and the variable of the loop gets its value, which has a type of its own. A `zip` can end the loop here, at the label
+# `loop_end`.
+function write_loop_variable!(writer::LlvmWriter, node::Node, element::String, element_type::Int, loop_end::String)
+    value = element
+    type = element_type
+    if has_joined_values(node)
+        value = write_joined_pass!(writer, node, element, element_type, loop_end)
+        type = get_joined_pass(node).type
+    end
     write_boxes!(writer, node.number)
     write_store_variable!(writer, node.target, write_converted!(writer, value, type, writer.checker.variable_types[node.target]))
     if node.name == 0
@@ -1980,7 +1987,10 @@ function write_loop_variable!(writer::LlvmWriter, node::Node, value::String, typ
 end
 
 function write_for!(writer::LlvmWriter, node::Node)
-    values = node.children[1]
+    values = get_walk(node)
+    if has_joined_values(node)
+        write_joined_start!(writer, node)
+    end
     if has_iteration(node)
         write_iteration!(writer, node)
     elseif is_range(values)
@@ -2004,7 +2014,7 @@ end
 # With a step, the loop counts its passes from 0, and the number of a pass is the first one and the count times the step. `last` is then the count
 # before the last pass, as a number without a sign.
 function write_range_loop!(writer::LlvmWriter, node::Node)
-    values = node.children[1]
+    values = get_walk(node)
     first = "1"
     step = ""
     last = ""
@@ -2051,7 +2061,7 @@ function write_range_loop!(writer::LlvmWriter, node::Node)
         moved = add_value!(writer, ["mul i64 ", value, ", ", step])
         value = add_value!(writer, ["add i64 ", first, ", ", moved])
     end
-    write_loop_variable!(writer, node, value, NAME_INT)
+    write_loop_variable!(writer, node, value, NAME_INT, combine_texts(["end", number]))
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
     passed = add_value!(writer, ["load i64, ptr ", counter])
@@ -2070,7 +2080,7 @@ end
 # blocks of `CHECK_PASSES` passes, and the value `left` at its head counts the passes that the block has left, as in a `while` loop. It checks after
 # a block when more characters follow.
 function write_text_loop!(writer::LlvmWriter, node::Node)
-    text = write_value!(writer, node.children[1])
+    text = write_value!(writer, get_walk(node))
     number = make_label_number!(writer)
     next_left = make_value_name!(writer)
     counter = get_variable(node.target + 1)
@@ -2088,7 +2098,7 @@ function write_text_loop!(writer::LlvmWriter, node::Node)
     result = add_value!(writer, ["call {i32, i64} ", use_helper!(writer, HELPER_NEXT_CHARACTER), "(ptr ", text, ", i64 ", index, ")"])
     character = add_value!(writer, ["extractvalue {i32, i64} ", result, ", 0"])
     size = add_value!(writer, ["extractvalue {i32, i64} ", result, ", 1"])
-    write_loop_variable!(writer, node, character, NAME_CHAR)
+    write_loop_variable!(writer, node, character, NAME_CHAR, combine_texts(["end", number]))
     next = add_value!(writer, ["add i64 ", index, ", ", size])
     add_line!(writer, ["store i64 ", next, ", ptr ", counter])
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
@@ -2107,8 +2117,9 @@ end
 # The loop reads the length of the array before each pass, because the array can grow in the loop. It runs in blocks of `CHECK_PASSES` passes,
 # as a loop over numbers does.
 function write_array_loop!(writer::LlvmWriter, node::Node)
-    values = write_value!(writer, node.children[1])
-    array_type = node.children[1].type
+    walk = get_walk(node)
+    values = write_value!(writer, walk)
+    array_type = walk.type
     element_type = find_item_type(writer.checker.program.names, array_type)
     number = make_label_number!(writer)
     counter = get_variable(node.target + 1)
@@ -2128,7 +2139,7 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
     add_label!(writer, "body", number)
     element = ""
     if is_open_type(writer.checker.program, array_type)
-        note_node!(writer, node.children[1])
+        note_node!(writer, walk)
         element = write_open_element!(writer, values, index, element_type)
     else
         type = get_llvm_type!(writer.checker, element_type)
@@ -2136,11 +2147,11 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
         address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", index])
         element = add_value!(writer, ["load ", type, ", ptr ", address, ELEMENT_KIND])
         if can_be_undefined(writer.checker, element_type)
-            note_node!(writer, node.children[1])
+            note_node!(writer, walk)
             write_defined_check!(writer, element, element_type)
         end
     end
-    write_loop_variable!(writer, node, element, element_type)
+    write_loop_variable!(writer, node, element, element_type, combine_texts(["end", number]))
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
     passed = add_value!(writer, ["load i64, ptr ", counter])
