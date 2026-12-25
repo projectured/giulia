@@ -49,6 +49,11 @@ function write_general_method(program::Program, slot::Int)
     checker = check_general_method(program, slot, ask_tree(program, slot))
     if program.needed != 0 && length(program.circle) == 0
         return ""
+    elseif program.needed != 0 && has_number(program.circle, checker.obstacle) && has_type_parameters(ask_tree(program, checker.obstacle))
+        # This method waits for a selection that waits for it, or for another method with type parameters that does. No other check says so: a method without type
+        # parameters says it itself, and an exact code as the obstacle blocks nothing.
+        checker.obstacle = 0
+        add_circle_error!(checker)
     end
     type = NAME_ANY
     if length(checker.error_nodes) > 0 || checker.obstacle != 0

@@ -754,6 +754,129 @@ make_filled_functions(index, type, name, parameters) = """
     end
 end
 
+# A closure holds its variables as a struct holds its fields, so a place without a value has the address 0 in the first variable that is behind an address.
+@testset "an element or a field with the type of a closure can be without a value" begin
+    text = """
+        struct Held{T}
+            value::T
+        end
+        mutable struct Keeper{T}
+            action::T
+            function Keeper{T}() where {T}
+                return new{T}()
+            end
+        end
+        function hide(value)::Any
+            return value
+        end
+        function make_joiner(text::String)
+            return x -> string(x, text)
+        end
+        function make_lister(list::Vector{Any})
+            return x -> string(x, length(list))
+        end
+        function make_counter()
+            count = 0
+            return x -> begin
+                count = count + x
+                return count
+            end
+        end
+        function make_adder(size::Int)
+            return x -> x + size
+        end
+        function read_element(action::T) where {T}
+            try
+                return string(Vector{T}(undef, 2)[1](1))
+            catch exception
+                return string(exception isa UndefRefError)
+            end
+        end
+        function read_held(action::T) where {T}
+            try
+                return string(Vector{Held{T}}(undef, 2)[1].value(1))
+            catch exception
+                return string(exception isa UndefRefError)
+            end
+        end
+        function read_field(action::T) where {T}
+            try
+                return string(Keeper{T}().action(1))
+            catch exception
+                return string(exception isa UndefRefError)
+            end
+        end
+        function read_each(action::T) where {T}
+            try
+                for value in Vector{T}(undef, 1)
+                    return string(value(1))
+                end
+            catch exception
+                return string(exception isa UndefRefError)
+            end
+            return "no element"
+        end
+        function read_filled(action::T) where {T}
+            keeper = Keeper{T}()
+            keeper.action = action
+            values = Vector{T}(undef, 2)
+            values[2] = action
+            return string(isdefined(keeper, :action), " ", keeper.action(1), " ", values[2](1))
+        end
+        function has_field(action::T) where {T}
+            return string(isdefined(Keeper{T}(), :action))
+        end
+        function has_nothing(action::T) where {T}
+            try
+                return string(Vector{Union{Nothing,T}}(undef, 2)[1] === nothing)
+            catch exception
+                return string(exception isa UndefRefError)
+            end
+        end
+        """
+    actions = ["make_joiner(\"a\")", "make_lister(Any[1])", "make_counter()"]
+    readers = ["read_element", "read_held", "read_field", "read_each", "read_filled", "has_field", "has_nothing"]
+    # A closure that holds only numbers has a value in each place, as in Julia.
+    calls = [["$reader($action)" for reader in readers for action in actions]; "has_field(make_adder(1))"; "read_filled(make_adder(1))"; "has_nothing(make_adder(1))"]
+    @test find_call_differences(text, calls) == []
+    @test find_call_differences(text, [replace(call, r"\((.*)\)$" => s"(hide(\1))") for call in calls]) == []
+end
+
+# A tuple with names in the place of an open type has the number of the type of each part. A part such as `Tuple{Any,Int}` is no type of a value, so it has no number.
+const NAMED_PARTS = ["T", "Tuple{Item,T}", "Tuple{T,Int}", "Tuple{Vararg{T}}", "Tuple{Tuple{T,Int},Int}", "Vector{Tuple{T,Int}}", "Row{Tuple{T,Int}}", "@NamedTuple{c::Tuple{T,Int}}", "Tuple{@NamedTuple{c::T},T}", "Union{Nothing,T}", "Tuple{Row{T},Int}"]
+const ELEMENT_VALUES = ["Int" => "[1]", "Any" => "Any[1]", "Union{Nothing,Int}" => "Union{Nothing,Int}[1]", "Tuple{Int,Any}" => "Tuple{Int,Any}[(1, 2)]", "Tuple{Int,Int}" => "[(1, 2)]"]
+
+@testset "a general code refuses the same types of the parts of a tuple with names as an exact code" begin
+    head = """
+        abstract type Item
+        end
+        struct Row{T}
+            named::@NamedTuple{a::Int8, b::T}
+        end
+        struct Holder{T}
+            named::T
+        end
+        function hide(value)::Any
+            return value
+        end
+        """
+    general = join("""
+        function make_array_$index(values::Vector{T})::Any where {T}
+            return Vector{@NamedTuple{a::Int8, b::$part}}(undef, 2)
+        end
+        function make_struct_$index(values::Vector{T})::Any where {T}
+            return Vector{Holder{@NamedTuple{a::Int8, b::$part}}}(undef, 2)
+        end
+        """ for (index, part) in enumerate(NAMED_PARTS))
+    calls = [(name, index, type, value) for name in ("make_array", "make_struct") for index in eachindex(NAMED_PARTS) for (type, value) in ELEMENT_VALUES]
+    text, runs = make_call_program(head * general, ["string(length($(name)_$index(hide($value))))" for (name, index, _, value) in calls])
+    refused = [contains(result.text, "in the type of a tuple with names is not in the language yet") for result in run_calls(compile_program(text), runs)]
+    exact = join("function exact_$number()\n return Vector{@NamedTuple{a::Int8, b::$(replace(NAMED_PARTS[index], r"\bT\b" => type))}}(undef, 2)\nend\n" for (number, (_, index, type, _)) in enumerate(calls))
+    errors = Set(slot for (slot, _, message) in find_errors(ask_about(head * exact)) if contains(message, "in the type of a tuple with names is not in the language yet"))
+    @test refused == ["exact_$number()" in errors for number in eachindex(calls)]
+    @test 10 < count(refused) < length(calls) - 10
+end
+
 # The name of `Two{T,T}` is two times as long as that of `T`, so a type that holds itself again in each step fills the memory with its name.
 @testset "the names of the types that a run makes have a limit" begin
     text, runs = make_call_program("""

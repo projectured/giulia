@@ -129,8 +129,14 @@ function compute_field(program::Program, name::Int)
     names = program.names
     text = get_text(names, name)
     place = ncodeunits(text)
-    # The name of a type has no parenthesis, but that of a field can have one.
-    while get_byte(text, place) != 40
+    depth = 0
+    # The name of a field can have a parenthesis, so the search goes back from the end. A type has one only in its braces: `Holder{Closure {1, f(Int)}}`.
+    while depth > 0 || get_byte(text, place) != 40
+        if get_byte(text, place) == 125
+            depth = depth + 1
+        elseif get_byte(text, place) == 123
+            depth = depth - 1
+        end
         place = place - 1
     end
     if place == 1
