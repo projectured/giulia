@@ -873,7 +873,7 @@ mean it.
 
 ## 55. A struct can say what its fields give
 
-**Built in [OwnProperty.gl](../../compiler/OwnProperty.gl) for a use whose struct the compiler knows. The open uses are planned** in the same plan. **The owner.** A struct can have its own `getproperty` and `setproperty!`, as in Julia. If it has a field with the name, the use still holds the number of this
+**Built in [OwnProperty.gl](../../compiler/OwnProperty.gl) for a use whose struct the compiler knows, and in [OpenProperty.gl](../../compiler/OpenProperty.gl) for each other one.** **The owner.** A struct can have its own `getproperty` and `setproperty!`, as in Julia. If it has a field with the name, the use still holds the number of this
 field. If not, the use stays open.
 
 - **Why:** a field of a document of projectured holds a cell, and `document.title` gives what the cell holds.
@@ -883,8 +883,10 @@ field. If not, the use stays open.
 - **Rejected: only a copy of the machine code.** The check of the method does not know the name then, so each result has the type `Any`, and the read looks for the field when the program runs.
 - **Rejected: the name as a type parameter,** `Val{:title}`. The number of the field has no place in a type, so a new name would compile each user again.
 - **A name that the struct does not have is an error at the edit when the method can never give a value for it.** The owner, 2026-12-25.
-- **Until the open uses call the method, such a use ends the run with the name of the struct.** The owner agreed on 2026-12-25. A read of the field itself would be a silent difference to Julia. No `catch` takes this end, because it is a limit of the
-  language. The compiler accepts the function, because the value can be one of another struct.
+- **An open use calls the code for its name too.** The owner approved this on 2026-12-25. The run selects one of the codes for this name, one for each struct, and keeps the result in the table of selections. So the read needs less time than the
+  same one in Julia.
+- **Rejected: the ordinary code of the method for each open use.** It gets the name as a value, and needed three times the time of the code for the name.
+- **The result of an open use has the type `Any`.** Each struct can say something else about the name, and a method that uses a property of another object could not have a type of its own else.
 - **Shown by:** [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl) with stock Julia, and [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) for the store.
 
 ## 56. The library is our own code, and only its hard parts are copies
@@ -1689,7 +1691,7 @@ this type:
 
 | Type | The number |
 | --- | --- |
-| text | the hash of its bytes, as the text table of the compiler computes it, so two texts with the same bytes have the same number |
+| text | a hash of its bytes, so two texts with the same bytes have the same number. A step mixes 16 bytes with one product of 128 bits, as `wyhash` does |
 | array, struct that can change | the next number of the run at the first ask, in the 31 low bits of the 4 bytes after the number of the type |
 | number, `Bool`, address of C | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
 | struct that can not change | its type number ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)), mixed with the number of each field, so two such structs with the same fields have the same number |
@@ -1701,6 +1703,8 @@ this type:
 - **Why a counter in the machine:** each run of a traced run has a machine of its own, so both runs give the same numbers to the same values. After
   2^31 - 1 numbers the counter starts again at 1. This does no harm, because an `IdDict` compares the values too.
 - **Why the hash of a text in LLVM:** the helper only reads, so a constant text in the block of the code, which can not change, gets a number too.
+- **Why 16 bytes in one step:** with one product for each byte, the hash took half of the time of a look up in a dictionary with short texts
+  ([measure 8](../../plan/pending/the-program-gets-its-memory-back.md#12-the-proof-and-the-measures)).
 - **Where it differs from stock Julia:** the numbers themselves, which
   [section 4 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#4-what-the-language-gets) allows.
 - **Shown by:** the function `run_object_ids` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which stock Julia runs too. It asks 17
@@ -5198,18 +5202,57 @@ ordered this part on 2026-12-24. The points below are proposals of the assistant
 on 2026-12-24, and ordered the build. The other points are proposals of the assistant. [library.md](../package/library/library.md#the-sets) has the rules for a program.
 
 - **`IdSet{T}` is ordinary code of the library,** so the compiler and the run process have no rule for it. It needs `===`, `objectid`, and own methods with type parameters for `push!`, `in`, `length` and `==`.
-- **The search works with hashes and numbers only.** `find_place(index, key_hash, last)` gives the next place whose key has the hash. Only the comparison of the two keys with `===` stands in the methods of the set, and only it has open types when the run
-  knows the type of the key. `Set`, `IdDict` and `Dict` can use the same index.
-- **The search goes on behind its last place.** So many keys with one hash cost each search one pass and not one pass for each key.
+- **The search works with hashes and numbers only.** Only the comparison of the two keys has open types, when the run knows the type of the key. `Set`, `IdDict` and `Dict` use the same index.
+- **A place holds the tag of a key:** its number in the low bits, and the high bits of its hash. The count of the places says how many bits are low, and no number of a key needs more. So a search reads the places and the keys, and no list of hashes. The list of the hashes
+  is for a growth and for a remove, which then need no `hash` of a key. In the measure, a look up in a dictionary with 10,000 texts needed 14.8 ns with tags and 18.8 ns without them.
+- **A search is one pass over the places** up to an empty one, so many keys with one hash cost each search one pass and not one pass for each key.
 - **`push!` asks for the type of the key first,** with `key::T`. So a wrong key gives a `TypeError`, as in Julia, and changes nothing.
 - **A program can not make a set from an array and an index,** because both structs have only an inner constructor without values.
-- **The index has no count and no mark for a removed key.** No function of this part removes a key, so the count is the length of the array. The functions that remove a key bring both.
+- **A removed key leaves a gap,** whose hash is 0, and the index counts the keys and all new keys ([decision 224](#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key)).
 - **Rejected:** a table with a type parameter that holds the keys too. Each step of its search then has open types when only the run knows the type of the key. In [the probe](../../probe/identity-set.jl), a `push!` or an `in` needed 132 to 144 ns
   with it and 68 to 72 ns with the index, where stock Julia needed 30 to 36 ns.
 - **Rejected:** a table with keys of the type `Any`. It takes a key of another type, and `==` of two sets gave a wrong answer.
 - **Cost for a program without a set:** each function has the same machine code as before, but a call of `push!`, `in`, `length` or `==` with a value of an open type has one method more in its list. An executable with exact types only keeps its size,
   283,681 bytes in the measure. One with the four calls on open values takes the code of the set too, although it never makes a set: 303,841 bytes in place of 295,201. This holds for each own method of a function of the language, and not only for a set.
 - **Shown by:** [SetLibraryTest.jl](../../test/SetLibraryTest.jl), against the `IdSet` of stock Julia.
+
+## 223. A pair is a struct of the library, and the language only takes it apart
+
+**Built** on 2026-12-25, as the open rest of part 3 of step 4 of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#loops-pairs-and-hash) ([pair.gl](../../library/library/pair.gl)). **The owner** approved with the plan that
+`Pair{A,B}` is a struct and that `a => b` is a call of a function, and ordered the build on 2026-12-25. The points below are proposals of the assistant. [language.md](../package/compiler/language.md#pairs) has the rules for a program.
+
+- **`=>` is one more sign without a meaning,** as `∘`, `|>` and `in` are ([decision 189](#189-two-signs-are-operators-without-a-meaning-in-the-language)). So its method, `==`, `isequal`, `hash`, `isless` and the print of a pair are ordinary code of the library.
+- **The compiler and the run process know `Pair` for two things only:** `a, b = pair` with `for (a, b) in pairs`, and an array such as `[1 => 2]`, whose print does not show its type. Julia does both with `iterate` and `typeinfo_implicit`. An own `iterate` gives `Any` for both
+  parts, because its result has one type for each step. So the code reads the two fields.
+- **They know it by its name and its form:** a struct that can not change, with the name `Pair`, two type parameters, and two fields of these types. A program without the library can write this struct itself. A mutable `Dict` or `IdDict` with two type parameters has the
+  same rule for the print of an array.
+- **`DEPTH => 1` in a `with` and `:limit => true` in an `IOContext` are parts of the call,** with a kind of node of their own. So a scoped value and an output with keys need no library, and make no pair.
+- **Rejected:** a type of the language, as a tuple is. Each function of the compiler with a rule for each kind of type would need one more, and a program could write no method for a pair.
+- **Rejected:** a pair that is a tuple with two parts. `(1 => 2) == (1, 2)` is `false` in Julia, and the two print in different ways.
+- **Shown by:** [PairTest.jl](../../test/PairTest.jl), against the pairs of stock Julia.
+
+## 224. A dictionary holds two lists and the index of the sets, and a loop ends at a new key
+
+**Built** on 2026-12-25, as part 4.2 of step 4 of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#dictionaries) ([dictionary.gl](../../library/library/dictionary.gl), [set.gl](../../library/library/set.gl)). **The owner** decided the order of the
+entries, that a loop can remove entries and ends with an exception after a new key, and that a struct with its own `==` needs its own `hash`, approved the design with the plan, and ordered the build on 2026-12-25. The other points are proposals of the assistant.
+[library.md](../package/library/library.md#the-dictionaries) has the rules for a program.
+
+- **`Dict{K,V}` and `IdDict{K,V}` are ordinary code of the library:** a list of the keys, a list of the values, and the `KeyIndex` of [decision 218](#218-a-set-holds-its-keys-and-an-index-without-a-type-parameter-holds-their-hashes). `Set` and `IdSet` have the first list and the index.
+- **A remove makes a gap and moves nothing.** The hash of the key becomes 0, and its place in the table goes away with a shift of the places behind it. So the table never fills with marks of old keys. A gap at the end of the lists goes away at once.
+- **A new key closes the gaps** when the table of the places is full. The hashes, the keys and the values then move in one call, and no method of the program runs. The table keeps its size when a quarter of the lists or more was gaps, and else it becomes two times as large.
+- **The index counts all new keys,** and the state of a loop is the last place and this count. A step after a new key throws. The count and not the place decides, so the exception does not depend on the size of the dictionary.
+- **A search ends before the first change,** and it reads the lists again after each `isequal`, because an own `isequal` can throw or change the same dictionary.
+- **A comparison asks `===` first and then `isequal`,** as in Julia.
+- **The methods take `D<:StoredDict{K,V}`,** so a call has one method for both kinds. They read the lists by number and not with a `for` over the dictionary, so the general code can run them.
+- **A program can give the structs its own constructors,** such as `function Set(basket::Basket)`. A function can not have the name of a type of Julia, because in Julia such a function changes the type. But when the program has a struct with this name, as from the library, the
+  function is a method of the struct. The reader sees one text and not the program, so the binder and the checker decide this. The server also stores and saves each constructor without `new` as a definition behind the struct.
+- **Rejected:** a table that holds the entries, as in Julia. A remove in a loop then can show an entry two times, and the order changes at each growth.
+- **`dictionary[key]` of a `Dict` has a method of its own,** which calls the hash and the search directly. The method for both kinds of dictionaries has one call more, and needed 1.23 times the time of Julia in place of 1.12.
+- **Limit: a removed key or value stays alive** until its gap closes, because an array has no way to empty one element. Julia has `Base._unsetindex!` for this.
+- **Cost for a program without a dictionary:** a program with exact types only keeps its code. An executable leaves out each method that no value of the program can reach. So a program that calls `length`, `push!` or `==` with a value of an open type, or prints one, gets at most
+  3,520 bytes more from the library, the dictionaries included. [The plan](../../plan/pending/the-program-gets-its-memory-back.md#the-size-of-a-program-that-makes-no-dictionary) has the table.
+- **Shown by:** [DictionaryTest.jl](../../test/DictionaryTest.jl), 10,080 random series of edits, also in loops, against a model with the same order in stock Julia, with exact code and with general code, and [DictionaryUseTest.jl](../../test/DictionaryUseTest.jl), against the
+  dictionaries of stock Julia.
 
 ## Open decisions
 
@@ -5287,14 +5330,14 @@ proposals of the assistant. [language.md](../package/compiler/language.md#a-type
 - **The problem:** `NamedTuple isa DataType` was `true`, `DataType[NamedTuple]` was no error, and `pick(NamedTuple)` selected the method for a `DataType`. Julia has another answer for each.
 - **`UnionAll` stands below `Type`, beside `DataType`.** So the selection of a method, `isa`, a union and a place of the type `Type` need no rule of their own.
 - **A value has the same form as a `DataType`:** the address of the description. Only the number of the type before the value in a box is another one. So the print, the hash and the functions that take a type read both in one way.
-- **One function says which of the two types a type has,** `get_type_of_type` in the compiler, and `is_type_of_many` in the run process.
+- **One function says which of these types a type has,** `get_type_of_type` in the compiler, and `get_type_place` in the run process.
 - **`Vector`, and a type of the program without its type parameters, are values of this type too.** Part 4 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-steps-of-part-4)
   added them, because the editor has methods such as `get_kind(::Type{<:Cell}) = Cell`. Such a type has a description already, for `isa` and for the selection. The description also says now whether the type is a struct and
   whether its values can change.
 - **`Box{<:Item}` and `Pair{Int}` stay no value.** In Julia, each is a `UnionAll` with its own form, and the editor has none as a value.
 - **`supertype(Box)` has an answer only when the type above has all its types in braces, or none.** Julia compares two types without their type parameters by the names of these parameters, and the language does not keep them.
 - **`fieldtype(T, name)` has the type `Type`** when only the run knows the type of the field. The run process makes the box with the right type. The field `expected` of a `TypeError` has the type `Type`, as in Julia.
-- **The description of `Type` names both types,** as the one of a union names its members. A mark in it says that `Type` is no union, because `Type` is not below `Union{DataType,UnionAll}`.
+- **The description of `Type` names each of these types,** as the one of a union names its members. A mark in it says that `Type` is no union, because `Type` is not below `Union{DataType,UnionAll}`.
 - **A type parameter as a value keeps the type `DataType` in a general code.** The run ends before such a code can use a type parameter that stands for `NamedTuple`, so no value has a wrong type.
 - **Rejected:** `NamedTuple` as no value, as `Type` is. The editor has places of the type `NamedTuple`, and `fieldtype` of such a field must give it.
 - **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl) and [OpenStructTest.jl](../../test/OpenStructTest.jl), which compare each use with stock Julia, and the random comparisons `prints` and `type-parameters`, whose programs have values of this type.
@@ -5326,6 +5369,26 @@ A `build` wrote such an executable and said that all is good. A test failed for 
 - **Not here:** a `collect` that changes no row of a program that stays. Then the memory of a program can read each later state, and the checks of a write and of a copy can go. It is a change of `collect` and of the lines.
 - **What it costs:** 0.19 ms for a request that makes or finds machine code, to open the second connection and prepare its statements, with a store of 112 MB. It was measured with the C library alone, on 2026-12-25.
 - **Shown by:** [CollectBesideRunTest.jl](../../test/CollectBesideRunTest.jl), which stops a request before its write until a `collect` ended.
+
+## 245. A union as a value has the type `Union`
+
+**Built** in [BracesType.gl](../../compiler/BracesType.gl), [Checker.gl](../../compiler/Checker.gl) and [MadeType.h](../../runtime/MadeType.h). **The owner** decided on 2026-12-25 that the language gets a union as a value before `Val`.
+**The form is a proposal.**
+
+The constructor of a document of the editor checks each field against its declared type, which is often a union, as in `check_field(document, :selection, Union{Nothing,Reference})`. So such a type must be a value.
+
+- **`Union` stands below `Type`, beside `DataType` and `UnionAll`.** `Union{Nothing,Int} isa Union` is `true`, and `pick(::Union)` wins against `pick(::Type{T}) where {T}`, as in Julia. `Union` itself is a `DataType`.
+- **A value has the form of each type as a value:** the address of the description. A union had a description before, for `isa`, for a field and for the selection, so there is no new form in the memory.
+- **A union has one form in the language,** so `===` compares two addresses: `Union{Int,Nothing} === Union{Nothing,Int}`.
+- **The three types have one order,** `DataType`, `UnionAll` and `Union`: in the names of the compiler, in the description of `Type`, in the list of the types of the exceptions, and before the methods of a block that selects by a type.
+- **`Union{Nothing,T}` has the type `Type` in a general code,** because it is `Nothing` when `T` is. The run process makes the union and the box.
+- **A union with a member that is no value,** such as `Union{Nothing,Box{<:Item}}`, is refused as a value, as this member alone.
+- **A union with a member below another one,** such as `Union{Label,Item}`, is refused as a value, and the text of the error gives the type to write. Julia leaves out the member and has the type `Item`.
+  When the run makes such a union, the run ends. So no program gets a type that Julia does not have.
+- **`nameof` and `supertype` of a union** are an error of the edit, or end the run. In Julia, they throw a `MethodError`.
+- **Not here:** the parts `type.a` and `type.b` of a union, `Base.uniontypes(type)`, and a union of two types that only the run knows. One method of the editor uses the first and the last one.
+- **Rejected:** a union as a value with the type `DataType`. A method for a `DataType` would then take it, and Julia selects another one.
+- **Shown by:** [UnionValueTest.jl](../../test/UnionValueTest.jl), which compares each use with stock Julia.
 
 ## 250. A closure has one code for each count of values that a call can give
 

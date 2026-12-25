@@ -372,11 +372,12 @@ end
 
 # In `value isa T`, the right side can be a value: an argument, a variable, a field, a call or an index. The answer for each value and each type is the one of Julia.
 const TESTED_VALUES = ["1", "2.5", "UInt8(3)", "true", "'a'", "\"text\"", ":name", "nothing", "Label(1)", "Sheet(2)", "Empty()", "Box{Int}(1)", "Box{Any}(1)", "Box{Label}(Label(1))", "Held{Int}(1)",
-                       "Slot{Int}(1)", "[1, 2]", "Any[1]", "Item[Label(1)]", "(1, 2)", "(1, \"a\")", "(get_open(1), 2)", "()", "(a = 1, b = \"b\")", "Label", "Item", "Box{Int}", "NamedTuple", "width",
+                       "Slot{Int}(1)", "[1, 2]", "Any[1]", "Item[Label(1)]", "(1, 2)", "(1, \"a\")", "(get_open(1), 2)", "()", "(a = 1, b = \"b\")", "Label", "Item", "Box{Int}", "NamedTuple", "Union{Nothing,Int}", "width",
                        "ErrorException(\"e\")", "C_NULL"]
 const TESTED_TYPES = ["Any", "Int", "Float64", "UInt8", "Bool", "Char", "String", "Symbol", "Nothing", "Number", "Integer", "Real", "AbstractString", "Function", "Exception", "Item", "Shape", "Label",
                       "Sheet", "Empty", "Box", "Box{Int}", "Box{Any}", "Box{Label}", "Held", "Held{Int}", "Holder", "Holder{Int}", "Slot{Int}", "Vector", "Vector{Int}", "Vector{Any}", "Vector{Item}",
-                      "Tuple", "Tuple{Int,Int}", "Tuple{Int,String}", "Tuple{Any,Int}", "Tuple{}", "NamedTuple", "@NamedTuple{a::Int,b::String}", "DataType", "UnionAll", "typeof(width)"]
+                      "Tuple", "Tuple{Int,Int}", "Tuple{Int,String}", "Tuple{Any,Int}", "Tuple{}", "NamedTuple", "@NamedTuple{a::Int,b::String}", "DataType", "UnionAll", "typeof(width)",
+                      "Union", "Union{Nothing,Int}", "Union{Label,Sheet}", "Union{Nothing,Item}", "Union{Int,String,Symbol}", "Union{Nothing,Box{Int}}", "Union{DataType,Function}"]
 const OPEN_TEST_PROGRAM = TYPE_QUESTION_PROGRAM * """
     struct Declared
         name::Symbol
@@ -794,7 +795,7 @@ const TYPE_LIST_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
 
 @testset "a list of types ends the run when it needs what the language does not have" begin
     describe_family(name) = "$name has the type `UnionAll`, so an array of the type `Vector{DataType}` can not hold it"
-    ends = ["union" => "Union{Label, Sheet} is no value in the language, so no array can hold it", "open type" => describe_family("Box"),
+    ends = ["union" => "Union{Label, Sheet} has the type `Union`, so an array of the type `Vector{DataType}` can not hold it", "open type" => describe_family("Box"),
             "type parameter" => "a method has a type with a type parameter at this place, which is no value in the language",
             "names" => describe_family("NamedTuple"),
             "struct" => "$(NEEDS_ABSTRACT_TYPE)Label is no abstract type; test it with `isabstracttype` first",

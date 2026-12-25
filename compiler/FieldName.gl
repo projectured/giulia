@@ -61,6 +61,9 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
     if asks_value_fields(node.name)
         user = combine_texts(["`", get_text(names, node.name), "`"])
         is_good = get_checked_type(checker, node.children[1], check_known_type!(checker, node.children[1], user)) != 0
+        if is_good && lists_properties(node.name) && (length(node.children) > get_argument_count(node.name) || asks_own_properties(checker, node.name, node.children[1].type))
+            return find_property_list_type!(checker, node)
+        end
     else
         is_good = check_asked_type!(checker, node)
     end
@@ -228,13 +231,10 @@ function check_asked_name!(checker::FunctionChecker, node::Node, type::Int, is_k
         end
         if place < 0
             return false
-        elseif place != 0 && node.name == NAME_FIELDTYPE && is_union_type(names, layout.field_types[place])
-            add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type ",
-                get_text(names, layout.field_types[place]), ", and a union is no value in the language"]))
-            return false
-        elseif place != 0 && node.name == NAME_FIELDTYPE && layout.field_types[place] == NAME_TYPE_TYPE
-            add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type Type, ",
-                "and the type Type as a value", NOT_CHECKED_YET]))
+        elseif place != 0 && node.name == NAME_FIELDTYPE && stands_only_in_text(program, layout.field_types[place])
+            field_type = get_text(names, layout.field_types[place])
+            add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type ", field_type,
+                ", and the type ", field_type, " as a value", NOT_CHECKED_YET]))
             return false
         end
     end
@@ -311,6 +311,8 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
             type = 0
         elseif node.name == NAME_GETPROPERTY && has_own_property(checker, node.name, type)
             return find_property_type!(checker, node, type, 0)
+        elseif node.name == NAME_GETPROPERTY && selects_property(checker, node.name, type)
+            return find_open_property_type!(checker, node, type, 0)
         end
         return find_symbol_field_type!(checker, node, type)
     end
@@ -324,6 +326,8 @@ function find_getfield_type!(checker::FunctionChecker, node::Node)
         return 0
     elseif node.name == NAME_GETPROPERTY && has_own_property(checker, node.name, type)
         return find_named_property_type!(checker, node, type, 0)
+    elseif node.name == NAME_GETPROPERTY && selects_property(checker, node.name, type)
+        return find_open_property_type!(checker, node, type, 0)
     elseif is_named_tuple_type(names, type)
         parts = get_part_types(names, type)
         if length(parts) == 0
@@ -393,11 +397,14 @@ function find_setfield_type!(checker::FunctionChecker, node::Node)
         is_good = false
     end
     field_type = 0
-    if is_good && node.name == NAME_SETPROPERTY && has_own_property(checker, node.name, type) && takes_new_value(checker, type, found)
-        if name.kind == NODE_FIELD_NAME
-            return find_property_type!(checker, node, type, found)
-        elseif name_type == 0 || !check_name_value!(checker, node, name_type)
+    is_selected = is_good && node.name == NAME_SETPROPERTY && selects_property(checker, node.name, type)
+    if is_selected || is_good && node.name == NAME_SETPROPERTY && has_own_property(checker, node.name, type) && takes_new_value(checker, type, found)
+        if name.kind != NODE_FIELD_NAME && (name_type == 0 || !check_name_value!(checker, node, name_type))
             return 0
+        elseif is_selected
+            return find_open_property_type!(checker, node, type, found)
+        elseif name.kind == NODE_FIELD_NAME
+            return find_property_type!(checker, node, type, found)
         end
         return find_named_property_type!(checker, node, type, found)
     end
@@ -497,7 +504,6 @@ end
 # How the run process gives the field of `getfield` or of `getproperty`. `runtime/Machine.c` has the same numbers.
 const CALLED_FIELD_VALUE = 0                 # as a value of an open type
 const CALLED_FIELD_ADDRESS = 1
-const CALLED_PROPERTY = 2                    # added for a `getproperty`, which ends the run for a struct with an own method
 
 # `getfield(value, name)`, and `getproperty(value, name)` with a name that is a value. A symbol in the text reads the field of a known struct, or the part of a tuple. For
 # each other name, the run process finds the field or the part.
@@ -529,9 +535,6 @@ function write_getfield!(writer::LlvmWriter, node::Node)
     form = CALLED_FIELD_VALUE
     if is_exact
         form = CALLED_FIELD_ADDRESS
-    end
-    if node.name == NAME_GETPROPERTY
-        form = form + CALLED_PROPERTY
     end
     field = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_TAKE_CALLED_FIELD), "(ptr %table, i64 ", name.slot, ", ptr ", object, ", i64 ", name.symbol, ", i64 ",
         make_number_text(form), ")"])
@@ -821,7 +824,7 @@ function write_names_loop!(writer::LlvmWriter, node::Node)
     add_label!(writer, "end", number)
 end
 
-# Whether the values of a loop are the names of the fields of a type that only the run knows.
+# Whether the values of a loop are the names of the fields of a type that only the run knows. An own method of `propertynames` can give another value than a tuple.
 function lists_open_names(values::Node)
-    return values.kind == NODE_CALL && (values.name == NAME_FIELDNAMES || values.name == NAME_PROPERTYNAMES) && values.type == NAME_ANY
+    return values.kind == NODE_CALL && (values.name == NAME_FIELDNAMES || values.name == NAME_PROPERTYNAMES) && values.type == NAME_ANY && !calls_method(values)
 end

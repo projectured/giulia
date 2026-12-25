@@ -234,7 +234,7 @@ function print_statement!(printer::Printer, node::Node)
         print_end!(printer)
     elseif node.kind == NODE_WHILE
         print!(printer, "while ")
-        print_value!(printer, node.children[1], false, 0)
+        print_tested_value!(printer, node.children[1])
         print_body!(printer, node, node.children[2])
     elseif node.kind == NODE_TRY
         print_try!(printer, node)
@@ -613,9 +613,14 @@ function print_try!(printer::Printer, node::Node)
     print_end!(printer)
 end
 
+# Print the value behind `if`, `elseif` and `while`. A pair is in parentheses there, because Julia reads none without them.
+function print_tested_value!(printer::Printer, value::Node)
+    print_value!(printer, value, is_operation(value) && get_rank(value.name) == RANK_PAIR, 0)
+end
+
 function print_branch!(printer::Printer, node::Node, keyword::String)
     print!(printer, keyword)
-    print_value!(printer, node.children[1], false, 0)
+    print_tested_value!(printer, node.children[1])
     end_node_line!(printer, node)
     print_block!(printer, node.children[2])
     else_block = node.children[3]
@@ -887,7 +892,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, "}")
     elseif node.kind == NODE_C_CALL
         print_c_call!(printer, node, rest)
-    elseif node.kind == NODE_CALL
+    elseif node.kind == NODE_CALL || node.kind == NODE_PAIR
         print_call!(printer, node, rest)
     elseif node.kind == NODE_INVOKE
         parts = [make_node(NODE_NAME, node.children[1].name, Node[]), node.children[2]]
@@ -1336,7 +1341,7 @@ end
 
 # Whether a node has an operator between two values, or a `-` before one. A call of `div` or `rem` has its sign only between two values.
 function is_operation(node::Node)
-    if node.kind != NODE_CALL || get_rank(node.name) == 0 || is_test_call(node)
+    if node.kind != NODE_CALL && node.kind != NODE_PAIR || get_rank(node.name) == 0 || is_test_call(node)
         return false
     end
     return get_function_sign(node.name) == node.name || length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD

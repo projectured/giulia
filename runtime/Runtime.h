@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 // A function that runs seldom. It has small code, and its callers do not hold it.
 #define RARE __attribute__((noinline, cold))
@@ -58,7 +59,7 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
 // place and the size of each part. Only `isa`, a call with values of open types, a write into a field that the run finds, `===` and the walk over a
 // tuple read what follows the places. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT` or `DESCRIPTION_UNION`. The second one
-// is a union, `Any` or `Type`: it has the type numbers of its members in the place of the supertypes, `Any` has a 0 there, and `Type` has `DataType`. `DESCRIPTION_TUPLE` is the kind
+// is a union, `Any` or `Type`: it has the type numbers of its members in the place of the supertypes, `Any` has a 0 there, and `Type` has `DataType`, `UnionAll` and `Union`. `DESCRIPTION_TUPLE` is the kind
 // of two descriptions only, those of the slots `type Tuple` and `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
 // `DESCRIPTION_TASK` is `Task`, a struct whose stack keeps values alive too. `DESCRIPTION_REPEATED` is a type such as `Tuple{Int,Vararg{String}}`, which no value
 // has: the types of its parts are in the place of the supertypes, and the last one is that of each part from there on. The description of `Tuple` has the type number of
@@ -126,7 +127,7 @@ typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
     int64_t seed;                       // the number with which `objectid` starts for the type; for a struct that can change 1 when it can not change in Julia, and else 0
-    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll` and `Type`;
+    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll`, `Union` and `Type`;
                                         // for a struct that leaves a type parameter open, an `OpenStruct`
     int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
                                         // for a tuple with names also the type number of `Symbol`, whether only the run
@@ -162,17 +163,6 @@ static inline bool has_one_value(char *const *table, int64_t type) {
     if (!has_inline_parts(part->kind)) return false;
     for (int64_t index = 0; index < part->count; index++)
         if (!has_one_value(table, part->fields[2 * index + 1])) return false;
-    return true;
-}
-
-// Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
-static inline bool is_implicit_type(char *const *table, int64_t type) {
-    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    if (part->kind == VALUE_ARRAY) return is_implicit_type(table, part->count);
-    if (part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE)
-        return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT || has_one_value(table, type);
-    for (int64_t index = 0; index < part->count; index++)
-        if (!is_implicit_type(table, part->fields[2 * index + 1])) return false;
     return true;
 }
 
@@ -672,11 +662,18 @@ typedef struct {
     // A loop over a value of an open type, and `a, b = value`, use this one. It gives the next element of the value, or NULL after the last one. `place` starts with a 0. The run
     // throws when the value does not have its element `needed`, which is 0 in a loop. `types` is that of the operations.
     char *(*iterate_value)(char **table, char *value, int64_t *place, int64_t needed, const int64_t *types);
-    // The entries 171, 172 and 174 to 178 are empty.
+    // The entries 171, 172, 177 and 178 are empty.
     void *more_empty_entries[2];
     // `hash` of a value of an open type, which `test_operation` does not leave to a method of the program. For an array or a tuple, it is the start for the tree of the elements.
     int64_t (*compute_open_hash)(char **table, char *value, int64_t seed, const int64_t *types);
-    void *last_empty_entries[5];
+    // A use such as `item.size` whose struct can have an own `getproperty` or `setproperty!` uses these three. `list` is the slot of its block
+    // `properties getproperty(Item, Symbol) where {.size}`, and `name` the symbol of a name that is a value, as a value of an open type, or NULL. Without a `new_value`,
+    // `take_property` gives the field of a plain struct as a value of an open type. With one, it writes the field and gives the value that the field then has.
+    // `property_method` is NULL then. Else it is the entry of the own method, and `property_name` the second value for it.
+    char *(*take_property)(char **table, int64_t list, char *value, char *name, char *new_value, const int64_t *types);
+    char *property_method;
+    char *property_name;
+    void *last_empty_entries[2];
     // A tuple such as `(steps..., step)` uses this one. It makes a tuple in the place of an open type from `count` values of open types. A value whose place in
     // `are_lists` has a 1 gives its elements, and each other value is one part. `types` is that of the operations.
     char *(*collect_tuple)(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const int64_t *types);
@@ -702,6 +699,29 @@ typedef struct {
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
     void (*switch_task)(char **table, TaskRecord *next);
 } Machine;
+
+// Whether a type is a `Pair{A,B}`, a `Dict{K,V}` or an `IdDict{K,V}` of the library, by its name. The first two fields of a pair have its two types, and those of a dictionary
+// are the array of its keys and the array of its values.
+static inline bool is_entry_type(char *const *table, int64_t type, const JuliaPart *part) {
+    if ((part->kind != VALUE_STRUCT && part->kind != VALUE_MUTABLE_STRUCT) || part->count < 2) return false;
+    Text *const *names = ((const Machine *)table[0])->names;
+    const Text *name = names ? names[type] : NULL;
+    if (!name) return false;
+    if (part->kind == VALUE_STRUCT) return name->count > 5 && memcmp(name->bytes, "Pair{", 5) == 0;
+    return name->count > 7 && (memcmp(name->bytes, "Dict{", 5) == 0 || memcmp(name->bytes, "IdDict{", 7) == 0);
+}
+
+// Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
+static inline bool is_implicit_type(char *const *table, int64_t type) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    if (part->kind == VALUE_ARRAY) return is_implicit_type(table, part->count);
+    if (is_entry_type(table, type, part)) return is_implicit_type(table, part->fields[1]) && is_implicit_type(table, part->fields[3]);
+    if (part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE)
+        return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT || has_one_value(table, type);
+    for (int64_t index = 0; index < part->count; index++)
+        if (!is_implicit_type(table, part->fields[2 * index + 1])) return false;
+    return true;
+}
 
 // `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, for the three before
 // `FAULT_SYMBOL`, for `FAULT_DECLARES`, for `FAULT_TEXT_BOUNDS`, for `FAULT_ARGUMENT`, for `FAULT_UNDEFINED` and for `FAULT_FIELD_BOUNDS`. The code and the machine give these numbers to `stop`:

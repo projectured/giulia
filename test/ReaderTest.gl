@@ -102,6 +102,17 @@ function test_reader_refuses_a_constant_with_a_taken_name()
         RefusedText("const eval = 1", 1, "a constant can not have the name")])
 end
 
+# A method can have such a name when the program has a struct with it, which the reader does not know.
+function test_reader_refuses_the_line_of_a_function_with_a_name_of_julia()
+    for name in ["Set", "eval", "include"]
+        if !is_rejected(combine_texts(["function ", name, " end"]), 1, combine_texts(["a function can not have the name ", name, ", because Julia uses it"])) ||
+           has_error_on_line(combine_texts(["function ", name, "(x::Basket)\n return x\nend"]), 1)
+            return false
+        end
+    end
+    return true
+end
+
 function test_reader_takes_constants_of_floats()
     return is_read("const A = -1.5e3\nconst B = 1.5f0")
 end
@@ -407,8 +418,8 @@ end
 
 # A name means the same as in Julia
 
-function test_reader_refuses_a_function_with_a_name_of_julia()
-    for name in ["+", "eval", "include", "Int", "Vector", "Int32", "Cint"]
+function test_reader_refuses_a_function_with_a_name_of_the_language()
+    for name in ["+", "Int", "Vector", "Int32", "Cint"]
         if !has_error_on_line(combine_texts(["function ", name, "(x::Int)\n return 1\nend"]), 1)
             return false
         end

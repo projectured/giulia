@@ -819,13 +819,19 @@ const OWN_PROPERTY_STORE_PROGRAM = """
     end
 end
 
-@testset "an own `getproperty` repeats the tests that read the field where only the run knows the struct" begin
+@testset "an own `getproperty` changes the tests that use the property where only the run knows the struct" begin
     with_both_servers() do ask
         program = OWN_PROPERTY_STORE_PROGRAM * "    function get_size(value)\n        return value.size\n    end\n    function test_open()\n        return get_size(Label(3)) === 3\n    end\n"
         @test contains(ask("set"; input = program), "\"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 4,")
-        answer = ask("set"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return getfield(label, name)\nend\n")
-        @test find_broken_tests(answer) == ["test_open"]
-        @test contains(answer, "Label has an own `getproperty`, which the language does not call yet for the use of size where only the run knows the struct; test the value with `isa Label` first")
+        get_method(body) = "function Base.getproperty(label::Label, name::Symbol)\n    return $body\nend\n"
+        @test sort(find_broken_tests(ask("set"; input = get_method("getfield(label, name) + 1")))) == ["test_label", "test_open"]
+        # The report has the name of the property, which the code of the method gets as no value.
+        @test contains(ask("explain", "test_open"), "\"call\": \"getproperty(Label(3), :size)\", \"place\": \"result\", \"before\": \"3\", \"now\": \"4\"")
+        # A method with an error blocks each test that can reach it.
+        @test contains(ask("set"; input = get_method("unknown(label)")), "{\"test\": \"test_open()\", \"error_in\": \"getproperty(Label, Symbol)\"}")
+        @test find_broken_tests(ask("set"; input = get_method("getfield(label, name)"))) == []
+        @test sort(find_broken_tests(ask("set"; input = get_method("name")))) == ["test_label", "test_open"]
+        # Without the method, the field itself is the value again.
         @test find_broken_tests(ask("delete", "getproperty(Label, Symbol)")) == []
         # An own `setproperty!` does not change what a read gives.
         @test find_broken_tests(ask("set"; input = "function Base.setproperty!(label::Label, name::Symbol, value)\n    return value\nend\n")) == []
@@ -921,18 +927,18 @@ end
             @test evaluate("label = Any[Label(4)][1]", "label.size") == ["Label(4)", "4"]
             send("set", "main"; input = "function Base.getproperty(label::Label, name::Symbol)\n    return 5\nend\n")
             @test ask_json(send, "update", "a")["code"] == 0
-            @test startswith(ask_json(send, "evaluate", "a", "label.size")["reason"], "Label has an own `getproperty`, which the language does not call yet for the use of size")
+            @test evaluate("label.size", "getproperty(Any[label][1], Symbol(\"none\"))") == ["5", "5"]
             send("stop", "a")
             @test first(send("set", "main"; input = """
                 function find_size(arguments::Vector{String})::Int
                     document = Document(Cell("abc"), Cell(1))
                     document.height = arguments[1]
-                    return ncodeunits(document.height::String) + ncodeunits(document.title::String)
+                    return ncodeunits(document.height::String) + ncodeunits(document.title::String) + ncodeunits(Any[document][1].title::String)
                 end
                 """)) == 0
             path = joinpath(folder, "find-size")
             @test first(send("build", "main", "find_size(Vector{String})", path)) == 0
-            @test run(ignorestatus(`$path abcd`)).exitcode == 7
+            @test run(ignorestatus(`$path abcd`)).exitcode == 10
         end
     end
 end
@@ -964,5 +970,122 @@ const BRACES_PROGRAM = """
             @test first(send("set", "main"; input = "struct Card\n    size::Int\nend\n")) == 0
             @test evaluate("c", "hide(Holder{Card}(Card(3))).value.size") == "3"
         end
+    end
+end
+
+# Structs whose own methods hand a name on: `Barrier` to a value of an open type, `Frame` to a `Label` in a function with the name as its argument, and `Wrapper` over a `Frame`. `Closed` hands no name on, and `Mixed` only
+# each name but `size`.
+const HANDED_NAME_PROGRAM = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+        width::Int
+    end
+    struct Icon
+        size::Int
+    end
+    struct Barrier <: Item
+        inner::Any
+        depth::Int
+    end
+    function Base.getproperty(barrier::Barrier, name::Symbol)
+        if hasfield(Barrier, name)
+            return getfield(barrier, name)
+        end
+        return getproperty(getfield(barrier, :inner), name)
+    end
+    function Base.propertynames(barrier::Barrier)
+        names = Symbol[]
+        for name in propertynames(getfield(barrier, :inner))
+            push!(names, name)
+        end
+        return names
+    end
+    struct Frame
+        label::Label
+    end
+    function find_value(label::Label, name::Symbol)
+        return getproperty(label, name)
+    end
+    function Base.getproperty(frame::Frame, name::Symbol)::Any
+        if name === :label
+            return getfield(frame, :label)
+        end
+        return find_value(getfield(frame, :label), name)
+    end
+    struct Wrapper
+        frame::Frame
+    end
+    function Base.getproperty(wrapper::Wrapper, name::Symbol)
+        return getproperty(getfield(wrapper, :frame), name)
+    end
+    function Base.hasproperty(wrapper::Wrapper, name::Symbol)
+        return hasproperty(getfield(getfield(wrapper, :frame), :label), name)
+    end
+    struct Closed
+        label::Label
+    end
+    function Base.getproperty(closed::Closed, name::Symbol)
+        return string("the name ", name)
+    end
+    struct Mixed
+        label::Label
+    end
+    function Base.getproperty(mixed::Mixed, name::Symbol)
+        if name === :size
+            return 0
+        end
+        return getproperty(getfield(mixed, :label), name)
+    end
+    function get_barrier_size(barrier::Barrier)
+        return barrier.size
+    end
+    function get_frame_size(frame::Frame)
+        return frame.size
+    end
+    function get_wrapper_size(wrapper::Wrapper)
+        return getproperty(wrapper, :size)
+    end
+    function get_closed_size(closed::Closed)
+        return closed.size
+    end
+    function get_mixed_size(mixed::Mixed)
+        return mixed.size
+    end
+    function get_mixed_width(mixed::Mixed)
+        return mixed.width
+    end
+    function has_barrier_size(barrier::Barrier)
+        return hasproperty(barrier, :size)
+    end
+    function has_wrapper_size(wrapper::Wrapper)
+        return hasproperty(wrapper, :size)
+    end
+    # A `Frame` has no list of its own, so `hasproperty` finds only its field, and `hasfield` never asks an own method.
+    function has_no_size(frame::Frame, barrier::Barrier)
+        return hasproperty(frame, :size) || hasfield(typeof(barrier), :size) || isdefined(barrier, :size)
+    end
+    function test_sizes()
+        label = Label(1, 2)
+        return get_barrier_size(Barrier(label, 3)) + get_frame_size(Frame(label)) + get_wrapper_size(Wrapper(Frame(label))) == 3
+    end
+    """
+
+@testset "the uses of a name that a struct hands on" begin
+    with_both_servers() do ask
+        ask("set"; input = HANDED_NAME_PROGRAM)
+        find_slots(reference) = first.(find_listed_uses(ask("uses", reference), "open_uses"))
+        @test find_slots("Label.size") == ["get_barrier_size(Barrier)", "get_frame_size(Frame)", "get_wrapper_size(Wrapper)", "has_barrier_size(Barrier)", "has_wrapper_size(Wrapper)"]
+        # The open value in a `Barrier` can be an `Icon`, and the other structs have a `Label`.
+        @test find_slots("Icon.size") == ["get_barrier_size(Barrier)", "has_barrier_size(Barrier)"]
+        @test find_slots("Label.width") == ["get_mixed_width(Mixed)"]
+        # A struct without this field can still say what the name means, and a `Barrier` can hold such a value too.
+        @test find_slots("Closed.size") == ["get_barrier_size(Barrier)", "get_closed_size(Closed)", "has_barrier_size(Barrier)"]
+        answer = ask("rename", "Icon.size", "height")
+        @test contains(answer, "\"open_uses\": [{\"field\": \"Icon.size\", \"definitions\": [{\"slot\": \"get_barrier_size(Barrier)\", \"lines\": [\"return barrier.size\"], \"tests\": 0}, ")
+        # The text of each use still has the name from before, and the compiler finds the two uses whose struct it knows.
+        answer = ask("rename", "Label.size", "height")
+        @test contains(answer, "\"slot\": \"get_barrier_size(Barrier)\"") && contains(answer, "\"test\": \"test_sizes()\"")
+        @test all(slot -> contains(answer, "\"slot\": \"$slot\""), ("get_frame_size(Frame)", "get_wrapper_size(Wrapper)"))
     end
 end

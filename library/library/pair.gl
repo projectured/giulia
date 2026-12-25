@@ -1,0 +1,83 @@
+# `Pair{A,B}`, the two values of `a => b`. The compiler knows the struct by its name and its form: `a, b = pair` and `for (a, b) in pairs` take its two fields.
+
+struct Pair₇₀₈₃{A, B}
+    first₇₀₈₇::A
+    second₇₀₈₈::B
+end
+
+function Base.:(=>)(first::A, second::B)::Pair{A,B} where {A, B}
+    return Pair{A,B}(first, second)
+end
+
+function Base.:(==)(one::Pair{A,B}, other::Pair{C,D})::Bool where {A, B, C, D}
+    return one.first == other.first && one.second == other.second
+end
+
+function Base.isequal(one::Pair{A,B}, other::Pair{C,D})::Bool where {A, B, C, D}
+    return isequal(one.first, other.first) && isequal(one.second, other.second)
+end
+
+function Base.hash(pair::Pair{A,B}, seed::UInt64)::UInt64 where {A, B}
+    return hash(pair.second, hash(pair.first, xor(seed, UInt64(8536498174521397711))))
+end
+
+# The first values decide the order of two pairs, and the second values decide it when these are equal.
+function Base.isless(one::Pair{A,B}, other::Pair{C,D})::Bool where {A, B, C, D}
+    if isequal(one.first, other.first)
+        return isless(one.second, other.second)
+    end
+    return isless(one.first, other.first)
+end
+
+# `1 => 2`, or `Pair{Any, Int64}(1, 2)` when the values do not show the types of the pair and the text around it does not say them.
+function Base.show(io::IO, pair::Pair{A,B})::Nothing where {A, B}
+    if !is_shown_with_arrow(io, pair)
+        print(io, typeof(pair))
+        show(io, (pair.first, pair.second))
+        return nothing
+    end
+    is_known = Base.get(io, :typeinfo, Any) == typeof(pair)
+    show_side(add_side_type(io, is_known, pair.first, A[]), pair.first)
+    if Base.get(io, :compact, false) === true
+        print(io, "=>")
+    else
+        print(io, " => ")
+    end
+    show_side(add_side_type(io, is_known, pair.second, B[]), pair.second)
+    return nothing
+end
+
+# The output for one value of a pair, whose type `T` the reader of the text knows or does not know. A `Bool` and a `Float32` are short also as `Union{Nothing,Bool}`.
+function add_side_type₇₀₈₄(io::IO, is_known::Bool, value::S, items::Vector{T})::IOContext where {S,
+        T}
+    if is_known && isconcretetype(T)
+        type = T
+        return IOContext(io, :typeinfo => type)
+    elseif is_known && T <: Union{Nothing,Bool} && value isa Bool
+        return IOContext(io, :typeinfo => Bool)
+    elseif is_known && T <: Union{Nothing,Float32} && value isa Float32
+        return IOContext(io, :typeinfo => Float32)
+    end
+    return IOContext(io, :typeinfo => Any)
+end
+
+function is_shown_with_arrow₇₀₈₅(io::IO, pair::Pair{A,B})::Bool where {A, B}
+    return isconcretetype(A) && isconcretetype(B) || Base.get(io, :typeinfo, Any) == typeof(pair)
+end
+
+# One value of a pair. A pair with an arrow and an operator have parentheses.
+function show_side₇₀₈₆(io::IO, value::S)::Nothing where {S}
+    show(io, value)
+    return nothing
+end
+
+function show_side₇₀₈₆(io::IO, pair::Pair{A,B})::Nothing where {A, B}
+    if is_shown_with_arrow(io, pair)
+        print(io, "(")
+        show(io, pair)
+        print(io, ")")
+    else
+        show(io, pair)
+    end
+    return nothing
+end

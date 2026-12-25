@@ -90,6 +90,29 @@ const GET_METHODS = """
     end
     """
 
+# `propertynames` gives the names of the fields when no own method takes the value, and `hasproperty` looks into what `propertynames` gives, as in Julia. A call has these methods only when an own method can take the value. In
+# the first one, `propertynames(value)` is the function of the language itself (`asks_own_properties`).
+const PROPERTYNAMES_METHODS = """
+    function propertynames(value::Any)::Any
+        return propertynames(value)
+    end
+
+    function propertynames(value::Any, private::Bool)::Any
+        return propertynames(value)
+    end
+    """
+
+const HASPROPERTY_METHODS = """
+    function hasproperty(value::Any, name::Symbol)::Bool
+        for other in propertynames(value)
+            if other === name
+                return true
+            end
+        end
+        return false
+    end
+    """
+
 # The text with the methods that the language has of a function, or "".
 function get_language_text(names::TextTable, name::Int)
     if name == NAME_WRITE
@@ -98,6 +121,10 @@ function get_language_text(names::TextTable, name::Int)
         return TAKE_METHODS
     elseif name == NAME_GET
         return GET_METHODS
+    elseif name == NAME_PROPERTYNAMES
+        return PROPERTYNAMES_METHODS
+    elseif name == NAME_HASPROPERTY
+        return HASPROPERTY_METHODS
     elseif is_shown_name(name) || is_print_helper(names, name)
         return PRINT_FUNCTIONS
     end

@@ -55,6 +55,8 @@ function compute_selection_code(program::Program, slot::Int)
     names = program.names
     if has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START)
         return compute_methods_block(program, slot)
+    elseif has_slot_start(names, slot, PROPERTIES_SLOT_START)
+        return compute_property_block(program, slot)
     elseif is_type_list_slot(names, slot)
         return compute_type_list(program, slot)
     elseif has_slot_start(names, slot, SELECT_SLOT_START)
@@ -156,11 +158,14 @@ end
 # Direct code first tests the types for which the compiler knows the method.
 function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_direct::Bool)
     names = program.names
+    call = get_inner_slot(names, slot)
+    if is_property_call(program, call)
+        return compute_property_code(program, slot, is_traced, is_direct)
+    end
     result = find_known_result_type(program, slot)
     if result == 0
         return ""
     end
-    call = get_inner_slot(names, slot)
     is_operation = find_call_operation(program, call) != 0
     # The tree of a comparison has an error, which each call shows. So no program that runs has such a call. A method that misses a keyword has code, which throws.
     if is_operation && find_tree_error(program, call, slot) != ""
@@ -296,7 +301,7 @@ function write_value_key!(writer::LlvmWriter, type::Int, argument::String, key::
     add_line!(writer, ["store i64 ", number, ", ptr ", key])
     is_type = ""
     if takes_types
-        for type_of_types in [NAME_DATA_TYPE, NAME_UNION_ALL]
+        for type_of_types in NAME_DATA_TYPE:NAME_UNION
             if can_meet(program, stored_type, type_of_types)
                 has_type = add_value!(writer, ["icmp eq i64 ", number, ", \$", make_number_text(add_slot!(checker, get_type_slot(names, type_of_types)))])
                 if is_type == ""
@@ -358,8 +363,7 @@ function write_slot_callers(checker::FunctionChecker)
             # The call `a == b` of `isequal`.
             result = get_llvm_type!(checker, find_known_result_type(checker.program, slot))
             caller = write_method_caller(result, make_number_text(index), ["ptr", "ptr"])
-        elseif !has_slot_start(names, slot, METHODS_SLOT_START) && !has_slot_start(names, slot, HAS_SLOT_START) && !has_slot_start(names, slot, TYPE_SLOT_START) &&
-               !has_slot_start(names, slot, ENDED_SLOT_START)
+        elseif !is_block_slot(names, slot) && !has_slot_start(names, slot, TYPE_SLOT_START) && !has_slot_start(names, slot, ENDED_SLOT_START)
             caller = write_direct_caller(checker, slot)
         end
         push!(callers, caller)
@@ -601,17 +605,20 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
     names = program.names
     method = get_inner_slot(names, slot)
     result = find_known_result_type(program, method)
-    if result == 0
+    if program.needed != 0
         return ""
     end
     is_boxed = has_slot_start(names, slot, BOXED_SLOT_START)
-    types = list_stored_types(program, get_method_types(program, method))
+    types = Int[]
+    if result != 0
+        types = list_stored_types(program, get_method_types(program, method))
+    end
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
     target = make_number_text(add_slot!(checker, method))
     write_slot_mark!(writer)
-    if !can_have_call(checker, types, result)
-        # The entry calls the method all the same, so the error of the type reaches each function that can select it.
+    if result == 0 || !can_have_call(checker, types, result)
+        # The entry calls the method all the same, so the error of the method or of the type reaches each function that can select it.
         add_line!(writer, ["unreachable"])
         return write_slot_module(program, slot, checker, writer, "void", String[], [""], is_traced)
     end
@@ -1105,8 +1112,9 @@ function compute_methods_block(program::Program, slot::Int)
     if takes_types
         count = count + TYPES_MARK
         words[1] = make_number_text(count)
-        push!(words, add_type_word!(checker, NAME_DATA_TYPE))
-        push!(words, add_type_word!(checker, NAME_UNION_ALL))
+        for type_of_types in NAME_DATA_TYPE:NAME_UNION
+            push!(words, add_type_word!(checker, type_of_types))
+        end
     end
     for index in 1:length(methods)
         method = methods[index]

@@ -171,7 +171,7 @@ function check_made_type!(reader::PathReader, type::Node)
         return
     elseif type.name == NAME_NAMED_TUPLE
         add_code_error!(reading, type, NAMED_TUPLES_ARE)
-    elseif type.name == NAME_NEW || type.name > NAME_PTR && type.name <= NAME_TYPE_TYPE
+    elseif type.name == NAME_NEW || type.name == NAME_UNION || type.name > NAME_PTR && type.name <= NAME_TYPE_TYPE
         add_code_error!(reading, type, NOT_IN_LANGUAGE)
     end
     check_inner_type!(reader, type)
