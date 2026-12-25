@@ -367,11 +367,11 @@ static void find_part_steps(const OldSearch *search, int64_t node, const char *p
     }
 }
 
-// Notes the way to an old value of a type, when its struct has fewer than `WAY_LIMIT` ways and none that differs only in the index of an array. The steps lead from the
+// Notes the way to an old value of a type, when its struct has fewer than `TYPE_WAY_LIMIT` ways and none that differs only in the index of an array. The steps lead from the
 // value whose parts the walk sees to the old one.
 static void add_way(OldSearch *search, const PartStep *step, int64_t type) {
     OldValues *values = find_old_values_of(search->report, type);
-    if (!values || values->way_count == WAY_LIMIT) return;
+    if (!values || values->way_count == TYPE_WAY_LIMIT) return;
     uint64_t pattern = step ? step->pattern : search->pattern;
     for (int64_t index = 0; index < values->way_count; index++)
         if (values->patterns[index] == pattern) return;

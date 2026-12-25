@@ -949,7 +949,7 @@ typedef struct {
 } OldTypes;
 
 // The values that can not stay. A way leads from a start to one of them. Its parts are in the order from the old value to the start.
-enum { WAY_LIMIT = 10 };                // the ways for each type
+enum { TYPE_WAY_LIMIT = 10 };                // the ways for each type
 enum WayStart {
     START_VARIABLE,                     // `number` is the place of the variable in `OldTypes`
     START_SCOPED_VALUE,                 // the slot of the scoped value that a `with` gave
@@ -971,8 +971,8 @@ typedef struct {
 } Way;
 typedef struct {
     int64_t type, count, way_count;
-    uint64_t patterns[WAY_LIMIT];       // the hash of each way without the indexes of arrays
-    Way ways[WAY_LIMIT];
+    uint64_t patterns[TYPE_WAY_LIMIT];       // the hash of each way without the indexes of arrays
+    Way ways[TYPE_WAY_LIMIT];
 } OldValues;
 typedef struct {
     int64_t count;
