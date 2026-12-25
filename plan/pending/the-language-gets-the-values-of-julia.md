@@ -1913,7 +1913,7 @@ these parts: 10 "a range as a value", 8 "a list from a rule", 8 `AbstractArray`,
 
 **The form of a number in braces,** agreed with the session "Giulia type parameters" on 2026-12-25. In the text, it is a name whose text is the literal, as for `Val{3}` on `main`. In the list of the parts of a description, it is
 one word: bit 62 is set, bits 60 and 61 hold the kind, and bits 0 to 58 hold the value. `PART_VALUE_NUMBER_START` is `6 << 60` and takes an `Int` from -2^58 to 2^58 - 1, whose sign a read gives back from bit 58.
-`PART_VALUE_BOOL_START` is `7 << 60`, `PART_VALUE_SYMBOL_START` is `5 << 60`, `PART_VALUE_NUMBER_LIMIT` is 2^58, and `is_part_value(word)` tests bit 62. They stand in `compiler/Type.gl` and in `runtime/Runtime.h`,
+`PART_VALUE_BOOL_START` is `7 << 60`, `PART_VALUE_SYMBOL_START` is `5 << 60`, `PART_VALUE_NUMBER_LIMIT` is 2^58, and `is_part_value(word)` tests that the word is not below `PART_VALUE_SYMBOL_START`. A type as a value has `TYPE_VALUE_MARK`, which is bit 62 alone. They stand in `compiler/Type.gl` and in `runtime/Runtime.h`,
 and the session that lands first defines them. A type number is smaller than 2^32, so the hash and the comparison of a type take the word as they take a type number. `AbstractArray{Int,0x01}` is refused,
 because Julia makes another type with a `UInt8`.
 

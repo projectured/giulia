@@ -172,6 +172,69 @@ end
     @test find_differences(program, ["run_names" => "", "run_supertypes" => "", "run_below" => "", "run_made" => "a"]) == []
 end
 
+@testset "a type as an argument selects a method that names an abstract type of the arrays" begin
+    types = ["AbstractArray{Int,1}", "AbstractArray{Int,2}", "AbstractArray{Int,3}", "AbstractVector{Any}", "AbstractVector{Label}", "AbstractMatrix{String}", "Track{Int}", "Track{Label}", "Steps", "Series{Int}",
+             "Grid{Int}", "Grid{String}", "Block{Any}", "Block{Int}", "Vector{Int}", "Vector{Any}", "Vector{AbstractVector{Int}}", "Int", "Label", "Track", "Series", "Vector"]
+    program = ARRAY_TYPE_PROGRAM * """
+        function show_type(type::DataType)::String
+            return string(type)
+        end
+        function name_family(::Type{<:AbstractVector})
+            return "vector"
+        end
+        function name_family(::Type{<:AbstractMatrix{Int}})
+            return "matrix of Int"
+        end
+        function name_family(::Type{<:AbstractArray{T,3}}) where {T}
+            return string("three dimensions of ", typeof(T[]))
+        end
+        function name_family(::Type{AbstractVector{Int}})
+            return "the type itself"
+        end
+        function name_family(::Type{T}) where {T}
+            return string("another type ", show_type(T))
+        end
+        function find_element(::Type{<:AbstractVector{T}}) where {T}
+            return typeof(T[])
+        end
+        function find_element(::Type{T}) where {T<:AbstractMatrix}
+            return T
+        end
+        function find_element(type)
+            return "none"
+        end
+        # A type and an array in one call: the word of the 1 in `AbstractArray{T,1}` stands beside the types.
+        function fits(::Type{T}, items::AbstractVector{T}) where {T}
+            return string("elements of ", show_type(T))
+        end
+        function fits(::Type{A}, items::A) where {A<:AbstractVector}
+            return string("an array of ", show_type(A))
+        end
+        function fits(type, items)
+            return "no"
+        end
+        function run_types(text::String)
+            shown = text
+            for type in Any[$(join(types, ", "))]
+                shown = string(shown, name_family(type), ", ", find_element(type), "; ")
+            end
+            return string(shown, $(join(("name_family($type), find_element($type)" for type in types), ", ")))
+        end
+        function run_pairs(text::String)
+            shown = text
+            for type in Any[Int, String, Any, Label, Vector{Int}, Track{Int}, Steps, AbstractVector{Int}]
+                for items in Any[[1], ["a"], Any[1], Track{Int}([4]), Steps(2), [[1]], Grid{Int}([1], 1), 3]
+                    shown = string(shown, fits(type, items), "; ")
+                end
+            end
+            return string(shown, fits(Int, [1]), fits(Vector{Int}, [1]), fits(Int, Steps(2)), fits(Steps, Steps(2)), fits(String, Steps(2)))
+        end
+        """
+    for is_direct in (false, true)
+        @test find_differences(compile_program(program; is_direct), program, ["run_types" => "", "run_pairs" => ""]) == []
+    end
+end
+
 const LIST_METHODS = """
     function size(items::Track{T}) where {T}
         return (length(items.values),)
