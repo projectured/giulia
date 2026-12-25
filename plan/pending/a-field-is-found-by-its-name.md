@@ -5,7 +5,8 @@
 > Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
 > Step 3, the names as values, is done since 2026-12-24. [Section 16](#16-the-design-of-step-3) has its design.
 > Step 5, the lists, came before step 4. It is done, and on `main` since 2026-12-25 with the commit f9a81ffd. [Section 17](#17-the-design-of-step-5) has its design, whose five main points the owner approved on 2026-12-24.
-> They come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
+> Step 4, the own `getproperty`, has a design since 2026-12-25, and no code. [Section 19](#19-the-design-of-step-4) has it, with four questions for the owner. Step 6, the proof, comes last.
+> The steps of this plan come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > Fields without a value, as `new()` leaves them, have a design since 2026-12-24. [Section 18](#18-the-design-of-the-fields-without-a-value) has it. The owner approved it on the same day. Its code starts when step 3 is on `main`.
 
 ## 1. The goal
@@ -91,6 +92,7 @@ first number has the structs and the names in a fixed order, which the processor
 - **A read by a name is 0.04 to 0.4 of the time of Julia,** but for one case: with cells, a fixed order and a known struct, it is 0.8.
 - **A result in a box** costs about 1 ns more. It is needed when the caller does not know that the field holds an `Int`.
 - **General code of `getproperty`,** which gets the name as a value, needs 1 to 2 ns more than the code for one name. So a program is not slow when the exact code does not exist yet.
+  This does not hold in the real run process: [section 19](#an-open-use) has its times.
 - **The first read** for a struct and a name needs 3 ns, because the structs of the probe have only three fields.
 - **The own `getproperty` costs only its mark.** The machine code of `x.size` has the same two reads and one write of a byte, which says that the test used the method. This is the cost of each
   function that the compiler copies into its caller.
@@ -167,10 +169,9 @@ get_entries_cell(object::JsonObject) = getfield(object, :entries)  # the cell
 ```
 
 - **The two last lines hold the number of the field `entries`.** `getfield` never calls the method.
-- **The compiler puts a copy of the method into the caller,** as it does with each small function, and the name is known in the copy. So `object.entries` becomes one read
-  of the field and one read of the cell. A method that is too large for a copy gets one machine code for each name that the text of the program or its tests use.
-  This is the rule of plan B for type parameters, with a name in place of a type. The codes for the names in the text come with step 4 of this plan. Those for the names that only a test uses come
-  with step 5 of plan B, after the JSON editor. Until then, such a use runs the general code, which gets the name as a value.
+- **The method gets one code for each name that the text of the program uses,** and the name is known in this code. This is the rule of plan B for type parameters, with a name in place of a type. The compiler
+  puts a copy of a small code into the caller, as it does with each small function. So `object.entries` becomes one read of the field and one read of the cell.
+  A name that only a test uses, as a value, runs the general code. Codes for such names can come with step 5 of plan B, after the JSON editor.
 - **An open use** finds the method when it runs. Its row then names the method, and the code for this name.
 - **A method that compares the name,** as in `name === :selection`, needs the name of now. After a new name, the compiler looks at the functions with such a use again. When their
   code stays equal, nothing compiles and no test runs.
@@ -249,7 +250,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   [the plan of the macros](the-macros-are-a-program-of-their-own.md), which starts after the JSON editor runs.
 - [ ] **Step 4: the own `getproperty`.** Section 7.
   *Done when* each rule of section 7 has a test that compares with stock Julia, and the machine code of `object.entries` has no call.
-  *Needs* step 4 of plan B.
+  *Needs* the exact and the general codes of step 4 of plan B, which are on `main`. [Section 19](#19-the-design-of-step-4) has the design and its five parts. The code waits for the word of the owner.
 - [x] **Step 5: the lists.** Done on 2026-12-25. Sections 8 and 17, for `rename`, `set`, `merge` and `uses`.
   *Done when* for 1,000 random new names, each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts.
   It came before step 4, which waits for the general code of plan B. The step landed in one commit with the fields without a value, and the comparison `field-renames` was green there. Its new measure, a new name of a field with 1,000 open uses,
@@ -866,3 +867,190 @@ Written on 2026-12-24, with parts 1 to 3.
 
 *Done when* a cell with the form of `ReactiveCell` runs in Giulia and gives the results of Julia: it starts without a value, gets one at its first computation, and answers `isdefined` before and after. It has a fixed type in place of `T`
 when the type parameters are not on `main` yet.
+
+## 19. The design of step 4
+
+Written on 2026-12-25 by the assistant, before the code. The owner asked for the design on this day, and gave no order for the code. Each point is a proposal of the assistant inside decisions 7 to 9 of
+[section 2](#2-what-is-decided). [The questions for the owner](#the-questions-for-the-owner) has the points where another choice is good too.
+
+### The problem
+
+A document of the editor keeps each field in a cell, and `document.title` must give what the cell holds. In Julia, the struct says this with its own `getproperty`. Giulia refuses such a method today, and the converter gives
+the field another name. About 1,300 types of the loaded editor have such a method. A count in the text of its 934 source files:
+
+| What | Count |
+|---|---|
+| structs that `@document` makes, with 2,716 fields | 613, and 2 of them have type parameters |
+| structs of `@cell_struct`, `@content_view` and `@theme` | 12, 20 and 42, with 28 fields of cells and 689 fields of themes |
+| uses `x.name`, for each kind of struct | 38,712, with 1,493 different names |
+| writes `x.name = value`, and forms such as `x.name += value` | 1,002 and 95 |
+| `getproperty(x, name)` with a name that is a value / with a symbol | 247 / 11 |
+| `setproperty!`, in the same way | 37 / 1 |
+| `hasproperty`, in the same way | 5 / 66 |
+| `propertynames` | 8 |
+
+The own methods have four forms. All of them read `getfield(x, name)`, and none has a closure or gives `name` another value:
+
+- one cell for each field: `getfield(object, name)[]`;
+- the same with an exception for one name: `name === :selection ? unwrap_selection(getfield(object, name)[]) : getfield(object, name)[]`;
+- a struct that hands on each name that it does not have: `hasfield(T, name) && return getfield(x, name)`, and then `getproperty(inner, name)`;
+- a view that makes a new value from the name, such as a path.
+
+### The rules of Julia
+
+From a run of stock Julia 1.14.0-beta2 on 2026-12-25. Each rule gets a test.
+
+- `x.title` and `getproperty(x, :title)` call the own method. So does `x.size += 1`, which calls both methods.
+- The value of `(x.size = 5)` is 5, and not the result of the own `setproperty!`. The call `setproperty!(x, :size, 5)` gives this result.
+- The most special method wins, so a struct can get its method from an abstract type above it. `where {T}` works.
+- The name argument must have the type `Symbol`. An own `getproperty(x::Label, name)` is ambiguous with the method of Julia, and each use throws a `MethodError`. The same holds for `setproperty!` and `hasproperty`.
+- Without an own `propertynames`, `propertynames` and `hasproperty` give the fields only, also when the struct has an own `getproperty`. With one, `hasproperty(x, name)` is `name in propertynames(x)`.
+- `getfield`, `isdefined`, `fieldnames` and `show` never use the own method.
+- Without an own method, `setproperty!(x, :size, 2.0)` changes the number to the type of the field and gives 2. `setfield!` does not.
+- `propertynames` of a number, `nothing`, a `String` and an array is `()`.
+
+### One code for each name
+
+**The compiler makes a code of the own method for each name that a use has.** It is a made slot, as an exact code for a type is, and it has a start of its own:
+
+| Use | Slot |
+|---|---|
+| `object.entries`, and `entries` is a field of `JsonObject` with the number `k3f9a2m7qd` | `named ~k3f9a2m7qd getproperty(JsonObject, Symbol)` |
+| `iomap.grid`, and `grid` is no field of the struct | `named grid getproperty(FaultCatchingIoMap, Symbol)` |
+
+- **Its tree is the tree of the method with the name put in.** Beside the object, `name` becomes the field with its number: `getfield(object, name)` is then a direct read. The same holds for `setfield!`, `isdefined`, `hasfield` and `fieldtype`.
+  At each other place, `name` becomes a symbol with the name of now.
+- **The code that never runs goes away.** `name === :selection` compares two known symbols, and `hasfield(T, name)` has a known answer. So the check decides them, as it decides `T === Int` in an exact code. For `document.title`, only
+  `getfield(object, :title)[]` stays, and the type of the result is that of the cell of `title`.
+- **The first argument gets the exact struct,** also when the method is for an abstract type or has type parameters.
+- **A method that gives `name` another value, or uses it in a closure,** keeps only its ordinary code.
+- **Only a name of the text makes such a code.** For `getproperty(x, name)` with a name that is a value, the ordinary code of the method runs.
+
+**Rejected:** only the copy of [decision 18](../../documentation/design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers), as section 7 said at first. This copy is one of the machine code. The check of the
+method does not know the name, so the result has the type `Any`, and the read looks for the field when the program runs.
+
+**Rejected:** the name as a type parameter, `Val{:title}`. The number of the field has no place in a type, so a new name would give another type and compile each user.
+
+### A copy in a copy
+
+`object.entries` has two small functions inside each other: the code of `getproperty` for this name, and `getindex` of the cell. By decision 18, a call in a copy goes through the table. So the machine code
+of `object.entries` would have one call, and "Done when" of this step does not hold.
+
+**The proposal: a caller also copies the small functions that a code for one name calls.** This is the only exception from decision 18. The reason against copies in copies was an edit that compiled nearly all
+of 10,000 small functions again. Here the exception covers only the functions that a property method calls.
+
+- **What it costs:** an edit of a small `getindex(Cell)` compiles each reader of such a property again. The `getindex` of the `ReactiveCell` in the editor is too large for a copy, so it stays a call, and its edit compiles
+  one function.
+- An edit of the own `getproperty` compiles its readers, as section 9 says.
+
+### A use with a known struct
+
+- **An own method counts for a struct when the call `getproperty(Label, Symbol)` selects one.** The answer of the layout has a flag for it, beside the one for a condition. Each use of a field reads this answer already, so a
+  program without own methods asks nothing more. The first own method of a struct checks the users of this struct again.
+- **`label.size` with an own method** calls the code for this name, or holds a copy of it. The database holds the number of the field, as decision 8 says.
+- **`x::Union{Nothing,Label}`** first compares the type, and then runs the code for this name. `nothing` gives the `FieldError`, as now.
+- **`label.size = value`** calls the code of `setproperty!` for this name. The own method gets the value without a change of its type, and the expression has this value.
+- **A name that the struct does not have** stays open in the database (decision 9). The code for this name says what occurs. When this code can never give a value, the use has an error at the edit: "Label has no field
+  depth, and its `getproperty` gives no value for this name". A plain struct gives an error there too.
+- **A use whose field is deleted** has an error until an agent writes it again, also when the own method would take the name. This is the rule of [section 15](#15-the-design-of-step-2): the use would mean another thing.
+
+### An open use
+
+**The first look at the times,** on 2026-12-25 at 08:23, with other jobs on the machine. Each number is the time of one read, from 20 million reads of 16 objects. In an open form, the objects have 4 structs. The exact run comes later.
+
+| Form | Giulia | Julia, own `getproperty` |
+|---|---|---|
+| known struct, the two reads written out | 0.57 ns | 1.35 ns |
+| known struct, a copy in a copy | 0.55 ns | |
+| known struct, a copy with a call of `getindex` | 1.70 ns | |
+| known struct, the ordinary code, which gets the name as a value | 16.7 ns | |
+| open, the ordinary code | 26.4 ns | 9.6 ns |
+| open, the ordinary code with a test of the name | 33.3 ns | |
+| open, a call that selects the code for this name, which calls `getindex` | 8.5 ns | |
+| the same with a copy of `getindex` | 7.9 ns | |
+| open, a plain field without a cell, as on `main` | 12.5 ns | 10.0 ns |
+
+So the ordinary code needs about three times the time of Julia. [Section 3](#3-what-the-measures-showed) said 1 to 2 ns more for this code, from a C program. This does not hold in the real run process.
+
+**The proposal: an open use calls the code for its name too.**
+
+- **An open use stays as it is when no own method can take a value of its type.** Its code is then equal to the one of now.
+- **Else it selects its code when it runs,** as a call with open values does. The run looks into three lists, in this order, and keeps the result as a row of the table of selections:
+  1. the codes for this name, one for each struct that has an own method and a field with this name;
+  2. the ordinary codes of all own methods, one list for the whole program. A struct that hands on a name comes to this list;
+  3. the fields of a plain struct, as now.
+- **The number of codes has a limit.** Each field has at most one code to read it and one to write it, and known and open uses share them. For the editor this is at most 3,433 small codes to read. A list for each name with all
+  1,300 own methods would have about 1.9 million entries, so the second list is a list of its own.
+- **A struct with type parameters** has a code for a name only for its exact types that the program makes. Its other values run the ordinary general code. In the editor, 2 of 613 documents have type parameters.
+- **The type of the result** is the join of the types that all these codes and fields give, as for a call that selects its method. The search stops at the first `Any`. In the editor it is `Any` for most names.
+- **A new struct** changes only the lists. The functions with an open use compile again only when the type of the result changes. The first own method that an open use can meet gives this use its new form, so these functions compile one time.
+- **An open write** has the same three lists, with `setproperty!`.
+
+**Rejected:** the ordinary code for each open use in this step, and the codes for a name later, with step 5 of plan B. It needs less work. But 44 % of the uses in the editor are open, and each one would be about three times
+slower than in Julia. Section 7 waits with the codes for names that only a test uses. This stays: a name that is a value runs the ordinary code.
+
+### The four functions with a name
+
+- **`getproperty(x, name)`, `setproperty!(x, name, value)`, `hasproperty(x, name)` and `propertynames(x)`** become names of the language. Without an own method, they mean `getfield`, a write with a change of the number,
+  `hasfield` and `fieldnames`, with the rules of [section 16](#16-the-design-of-step-3).
+- **A symbol in the text of these calls is a use of the field,** as `getfield(label, :size)` is.
+- **An own method needs a type of the program as its first argument,** and `::Symbol` for the name. Each other form is refused, and the message gives the reason of Julia.
+- **With an own `propertynames`,** `hasproperty` compares the name with each part of its result.
+
+### `rename`, `uses` and the record of a test
+
+- **A use that holds a number needs nothing.** A new name of the field changes no text. The code for this name is made again only when its method uses `name` as a value, as `name === :selection` does. When it stays equal, nothing compiles.
+- **A name that a struct hands on** is an open use in the lists. `iomap.grid` is in `open_uses` of each field `grid` that a value behind it can have. When the compiler can not know the inner struct, it is in the list of each field `grid`.
+- **A symbol in an own method,** such as `:selection`, is in `texts`. Each own property method sets the mark for the texts, so a new name of `selection` always lists it. This matters, because the comparison is silently `false` after the new name.
+- **The record of a test** has a row `found entries(JsonObject)` for an open use, as now. Its key also says which own method the use found. So a first own method, or a deleted one, repeats these tests.
+- **The report of a failed test, an instance, an executable and a traced run** show the own method with its name and its line, and not the made slot.
+
+### What a read costs, with limits
+
+The limits are proposals. The run is alone on the machine, with the rule of measure 3 in [section 18](#18-the-design-of-the-fields-without-a-value).
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | `object.entries` with a known struct, against the two reads written out | the same, and at most 0.1 ns for the mark of the method, as the owner accepted for measure 4 |
+| 2 | an open use with cells, 4 and 20 structs | the time of Julia |
+| 3 | an open use of a plain struct, in a program where other structs have own methods | 1 ns more than without them |
+| 4 | the compile of the compiler by itself, which has no own property | 1 % more instructions |
+| 5 | the first build of a program with 1,000 structs of cells, against the same program with `getfield(x, :title)[]` in each use | 10 % more instructions |
+| 6 | an edit of one own `getproperty`, and one of a small `getindex(Cell)`, with 1,000 readers | no limit, the report has the numbers |
+
+### The parts
+
+Their number is fixed. Each part ends with its test files green in both servers, and one commit.
+
+- [ ] **Part 1: the text and the four functions.** The new names, the rules for a definition, and the meaning without own methods. Until part 2, an own method is still refused.
+- [ ] **Part 2: a known struct.** The flag of the struct, the code for one name, the branches that go away, the copy in a copy, reads and writes, unions, and the error for a missing name.
+  *Done when* the machine code of `object.entries` has no call, and `document.title` with a test of `:selection` has the code of a method without this test.
+- [ ] **Part 3: an open use.** The three lists, the ordinary code for a name that is a value, the record of a test, the report, an instance, an executable and a traced run. Measures 2 and 3 are done here.
+- [ ] **Part 4: the lists.** `rename`, `set`, `merge` and `uses` with a name that a struct hands on, and own methods of `hasproperty` and `propertynames`.
+- [ ] **Part 5: the proof and the cost.** Random programs with own methods of the four forms, against stock Julia. Random edits that add, change and delete them, against an empty store. Faults put in on purpose must be found. Then
+  the measures, and the documents.
+
+### What this step needs, and what needs it
+
+- **It can start now.** It needs only the exact and the general codes of step 4 of plan B, and they are on `main` since 351dcde57. It does not need the types and symbols that select a method.
+- **It changes the same files as the branch `types-that-select`:** the checker, the layout and the code of a method. So the two do not run at the same time without a merge after each part.
+- **The land needs a new seed,** because the four names change the numbers of the names.
+- **The first test of the editor that waits,** "a struct of untracked cells" in `UntrackedCellTest.jl`, needs two things: this step, and a type without its parameters as a value, which plan B has. Neither half needs the other one, so
+  each can come first. The test passes only with both.
+- **The converter** can then keep the names of the fields. Today it gives such a field another name.
+- **The documents of the editor** also need `new{typeof(a)}(...)`, which plan B has.
+
+### Not in this step
+
+- `(; title, size) = x`. The editor has 2 such places in 934 files.
+- `getproperty` with three arguments, and `getproperty` of a type, as in `Label.name`.
+- A `maintains` for a struct with an own `getproperty` or `setproperty!`. It is refused with a message. The editor has none.
+
+### The questions for the owner
+
+| | Question | Recommendation of the assistant |
+|---|---|---|
+| 1 | Can the code for one name hold a copy in a copy, against decision 18? | Yes. Without it, each read of a small cell needs 1.1 ns more. |
+| 2 | Does an open use get the code for its name in this step, or later? | In this step. It is 8.5 ns in place of 26.4 ns, and Julia needs 9.6 ns. |
+| 3 | Is a name that the struct does not have, and for which its method never gives a value, an error at the edit? | Yes, as for a plain struct. |
+| 4 | When does the code start: before or after `types-that-select`? | The coordinator can propose the order. No part of the design depends on it. |
