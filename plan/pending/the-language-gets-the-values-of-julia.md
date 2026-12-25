@@ -705,7 +705,7 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
   [The design](#the-design-of-part-62) of 2026-12-23 has two halves, 6.2a and 6.2b, and only the second one needs part 3 of the type parameters. The owner approved it on the same day.
 - [x] **Part 6.3: named tuples.** Done on 2026-12-23 ([how it is built](#how-part-63-is-built)). *Done when* each rule above has a test that compares with
   stock Julia. *Needs* part 6.1.
-- [ ] **Part 6.4: `map`, `haskey` and an index with a symbol for a tuple with names** ([the design](#the-design-of-part-64)). *Done when* each form has a test that compares with stock Julia, also in an executable.
+- [x] **Part 6.4: `map`, `haskey` and an index with a symbol for a tuple with names** ([the design](#the-design-of-part-64)). *Done when* each form has a test that compares with stock Julia, also in an executable.
 
 #### How part 6.1 is built
 
@@ -1102,7 +1102,9 @@ JSON editor need these forms: `make_output_path_cells` and `_with_path_cells`. T
   `ConditionChecks.jl` gives them, and `ListArgumentTest` breaks a declaration of such a method in the language and in stock Julia.
 - [x] **The comparisons `compiler`, `language`, `library`, `printer` and `reader` stopped at their start on GitHub,** because each one loads a part of the helpers, and the new forms of a call with a list were not in this part.
 - [x] **`SelfCompileTest` went over its limit of 4,500 MB.** Its first test kept the program of the whole language, about 300 MB, during the second one. Now it frees this program.
-- [ ] **6.4, step 2:** the near test files, the seed and the measures.
+- [x] **6.4, step 2:** the near test files, the seed and the measures. The seed has 5,241 functions in 5,097,499 bytes. The exact run at 796bf6853 has 29 rows outside of their step. Two are better, and 27 are worse. Ten of these
+  are 2 to 5 % worse, because the source of the compiler is 3.5 % longer with 105 functions more. The largest one is the first build of the compiler, with 4.7 %. Each executable has one page of 4,096 bytes more, 1.3 %. For the
+  same old source, the compiler needs 0.4 % more instructions. The owner chose on 2026-12-25 that this entry can land with rows up to 5 % worse.
   A server saved the library with the two methods `haskey`, so `giulia load` takes the commit. The merge with the branch `own-lists-ranges` got a new save, because both branches gave new numbers. This branch also brought the function `map`
   of the library for a tuple without names, so the tests of `map` use it in place of a definition of their own.
 

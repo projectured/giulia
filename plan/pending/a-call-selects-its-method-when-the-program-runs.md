@@ -3176,23 +3176,27 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
       `supertype(CellList{Int})` gives `AbstractList{Int}`.
     - *A crash that this comparison found:* `get_type_without_braces(T)` with `AbstractVector{Int}` as `T` ended the process with signal 11, because the name of the abstract types of the arrays has no description at its number. The run
       ends with a message now.
-  - *After the JSON editor:* `Type` as a value, `K{Int}` with a variable, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
+    - *Each executable grew by 32,768 bytes,* 10 to 12 %, because the text of a `MethodError` can have `Val{:dark}`, and the print of a symbol brought its tables of 26,896 bytes along. The run process reads the small tables of the print in the
+      language now, 3,648 bytes, so an executable grows by 8,192 bytes. A comparison of the old and the new functions with 150.9 million texts has no difference.
+    - *Known limit: a kept type after an edit of the type parameters* (fault 162). An instance keeps `kept = CellList`, an edit gives the struct `CellList` one type parameter more or less, and `giulia update` accepts it. Then `kept == CellList`
+      is `false`, and a call with `kept` selects another method than one with `CellList`. `main` has this fault for a struct that gets its first type parameter. A type with only its first types in braces adds two forms of it. The owner
+      decided on 2026-12-26 that this work lands with the known fault.
+  - *After the JSON editor:* the repair of fault 162, `Type` as a value, `K{Int}` with a variable, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
 - [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a
   struct with only its default constructor, and for a type of numbers.
   - *Proposal of the assistant on 2026-12-25: after the JSON editor.* The converter found 6 methods of the 950 of a key press that call a type in a variable, and each one has a spelling without this step. Four make a cell, with one method
     for each cell type, as in step 4.4. Two copy a document with `base(arguments...)`, where the converter writes `make_from_values(::Type{<:TextLeaf}, values::Vector{Any})` beside the constructors of each document, and one makes an empty
     document with `T()`. One method stands in two of these groups. A probe with 507 calls of such methods gives the results of stock Julia.
   - *`base(arguments...)` also needs a call with a list,* `f(items...)`. The session "Giulia plain tuples" built it on a branch of its own, which lands before this step ([the values of Julia](the-language-gets-the-values-of-julia.md)).
-- [ ] **Step 4.7: a union as a value, before step 4.3.** The owner decided on 2026-12-25 to add this step and to do it before `Val`. *Done when* `Union{Nothing,Int}` as a value gives the results of stock Julia in the text and in the run:
+- [x] **Step 4.7: a union as a value, before step 4.3.** The owner decided on 2026-12-25 to add this step and to do it before `Val`. *Done when* `Union{Nothing,Int}` as a value gives the results of stock Julia in the text and in the run:
   the value itself, `typeof`, `===`, `<:` on both sides, `value isa T` with such a `T`, the print, and the selection of `f(::Type{T}) where {T}`, `f(::Type{<:Item})` and `f(::Type)`.
   - *Why:* each constructor of a document checks its fields against a declared type, which is often a union: `_check_constructed_field(document, :selection, cell, _get_cell_layout_value_type(Union{Nothing,Reference}))`. The converter counted
     the definitions that one key press in a JSON document needs: 23 of the 127 structs wait for this form alone. 213 methods of the whole editor name a union, a computed type or a type without its braces as a value.
     Only 2 of the 556 methods of the key press wait for `Val`.
   - *One method of the editor* reads the parts `T.a` and `T.b` of a union and makes a union of two types that only the run knows (`_get_cell_layout_value_type(T::Union)` in `DocumentMacro.jl`). `Base.uniontypes(T)` and `x isa Union` stand
     in the help tree, in the list of the domains and in the memory graph, which no key press needs.
-  - *State on 2026-12-25, 17:30:* the code, [decision 245](../../documentation/design/architecture-decisions.md#245-a-union-as-a-value-has-the-type-union), the language document and `test/UnionValueTest.jl` are done on the local branch
-    `union-as-a-value`, on top of `fourth-shared-entry`. The near files are green, and UnionValueTest compares about 1,600 calls with stock Julia. *Next:* merge `main` after the land of the fourth entry, make the seed, count the
-    instructions of the compiler, and ask the owner for the land.
+  - *Built* with [decision 245](../../documentation/design/architecture-decisions.md#245-a-union-as-a-value-has-the-type-union), the language document and `test/UnionValueTest.jl`, which compares about 1,600 calls with stock Julia. It is
+    on `main` since 2026-12-25.
   - *A union with a member below another one,* such as `Union{Item,Label}` with `Label <: Item`, is refused as a value, in the text and in the run. Julia leaves out the
     member below, and Giulia does not do this yet. The message gives the type to write.
   - *`Union` is a plain type now,* right behind `UnionAll` in the list of the fixed names, so `Any`, `Vector` and `Ptr` have the next numbers. A block that selects by a type has three numbers before its methods.

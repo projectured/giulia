@@ -276,8 +276,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
 | `make-character-tables.jl` | writes the tables of characters of `library/character.gl` from the functions of Julia ([library.md](../package/library/library.md#the-tables-of-characters)) |
-| `make-symbol-text.jl` | writes `runtime/SymbolText.h`, the tables of the print of a symbol, from the parser of the version of Julia that the tests compare with, and checks the list of operators against it |
-| `make-character-classes.jl` | writes `compiler/CharacterClass.gl`, the same tables for the print in the language, from `runtime/SymbolText.h` |
+| `make-symbol-text.jl` | writes the tables of the print of a symbol, `runtime/SymbolText.h` for the run process and `compiler/CharacterClass.gl` for the print in the language, from the parser of the version of Julia that the tests compare with, and checks the list of operators against it |
 
 **A signal of a test goes only to a process that the test started.** A script can lose its parent before it starts. Then `$PPID` is the service manager of the user, and a
 `kill` of it ends each job and each program of the user. So a script looks for a mark of its test in the environment of the process first, as `stop_parent` in

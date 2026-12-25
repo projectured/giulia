@@ -5414,6 +5414,8 @@ for a program.
 - **The record of a test has the text of a symbol,** because its address is another one in the next process. A test that selects by a symbol with other characters than letters, digits, `_` and `!` runs at each request.
 - **Rejected:** a type with a number and a description for each `Val{:dark}`, as Julia has. Most calls of `Val` in the editor have a symbol that only the run knows, and a run whose program can change makes no type.
 - **Rejected:** a number that needs more than 59 bits, in a place of its own. The editor has no such number.
+- **Cost for an executable:** the run process writes a `Val{:dark}` in the text of a `MethodError`, so each executable has the print of a symbol, also when its program has no `Val`: 8,192 more bytes with the code of the selection.
+  The print in the language and the run process have the same small tables of the characters, 3,648 bytes. **Rejected:** a table with each range and each operator, which has 26,896 bytes.
 - **Shown by:** [ValTest.jl](../../test/ValTest.jl), which compares each form with stock Julia, with a value in the text and with one that only the run knows. `compare_val_selections` does this for random
   methods and calls, also in the random comparison `type-parameters`.
 
