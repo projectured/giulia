@@ -91,7 +91,7 @@ $ store/giulia set agent-a --from 5 < example/cart.gl
 | **People read and run the result** | A git branch follows the program, with a commit for each change. `giulia build` makes one file that runs on Linux without Giulia. |
 
 **The language** has structs, abstract types, methods, closures, tuples, keyword arguments, exceptions, texts, arrays, numbers with the results of Julia, and calls of C
-libraries. A Julia program that the compiler accepts gives the result of stock Julia, but for a few cases. LLVM makes the machine code.
+libraries. The library adds dictionaries, sets, files, and tools for tasks on one thread. A Julia program that the compiler accepts gives the result of stock Julia, but for a few cases. LLVM makes the machine code.
 [The language of today](documentation/package/compiler/language.md) lists each form and each of these cases.
 
 **The system is written in its own language.** The compiler and the server are programs of Giulia, and you need no Julia to use them.
@@ -154,7 +154,7 @@ Read ~/giulia/documentation/guide/agent-guide.md before you read or change code.
 Work in a branch of your own. Merge it into `main` only when all tests pass.
 ```
 
-[The guide for an agent](documentation/guide/agent-guide.md) has the cycle, the commands and the limits of the language, in 8 KB.
+[The guide for an agent](documentation/guide/agent-guide.md) has the cycle, the commands and the limits of the language.
 
 **2. Allow the command.** An agent program that asks before each command needs a rule for `store/giulia`, and one to read the guide. For Claude Code, this is a part of
 `.claude/settings.json`:
@@ -208,7 +208,7 @@ The agents with text files had no Julia session that stays open. Such a session 
 
 You can not move a usual Julia project to Giulia today, because the compiler accepts only a part of the language. These parts are planned:
 
-- **The language:** type parameters, dictionaries, macros, tasks, files, processes and threads. The library is still small.
+- **The language:** macros, processes, threads, and a part of the type parameters. The library is still small.
 - **Live programs:** a program that runs keeps its data when a struct changes.
 - **Teams:** two stores share programs and the results of tests.
 - **Updates:** a store takes a new version of Giulia.

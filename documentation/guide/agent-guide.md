@@ -126,6 +126,11 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - The library has `isempty`, `startswith`, `endswith`, `occursin`, `join`, `repeat`, `lowercase`, `uppercase`, `lpad` and `rpad` for texts, and `max`, `min`, `clamp`, `abs`, `sign`,
   `mod`, `floor` and `ceil` for numbers. When `store/giulia list agent-a` shows no group `library/text.gl`, two commands bring it. Here `<giulia>` is the clone of Giulia, which has this guide:
   `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`.
+- `split(text, ',')` takes one character, and no text. It gives parts of the type `SubString{String}`. A function for a `String` takes no part, so write `lowercase(String(part))`. There is no `strip` and no `replace`.
+- Files work as in Julia, with the library: `read(path, String)`, `readlines(path)`, `write(path, text)`, `readdir(path)`, `isfile(path)`, `isdir(path)`, `mkpath(path)`, `cp`, `mv` and `rm`, and
+  `joinpath`, `dirname`, `basename` and `splitext` for the names. `open(path, "w") do file` … `end` keeps a file open for `println(file, text)`, and `open(path)` for `readline(file)` and `eof(file)`. There is no `cd`.
+- A test has an empty folder of its own, and `mktempdir()` gives a new folder in it. A change of a file in another place ends the test. A test can read each file of the machine, and it runs again when
+  this file changes ([the files of a test](../package/library/library.md#the-files-of-a-test)).
 - Tasks work as in Julia, on one thread: `task = @async load(path)`, `wait(task)`, `fetch(task)::Shop`, `yield()` and `sleep(0.5)`. A test has a clock of its own, so a `sleep` in it takes no time. The library has `ReentrantLock`, `Event`, `Timer` and
   `Channel(8)`. A `fetch` and a `take!` give the type `Any`, so write the type that you need. There is no `Channel{Int}(8)`, `@lock`, `@sync` and `@spawn`: write `lock(owned) do` … `end`, and
   a `wait` for each task.
