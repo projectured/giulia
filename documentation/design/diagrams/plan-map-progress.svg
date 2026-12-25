@@ -620,7 +620,7 @@
 <title>P4</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M604.8,-1499.2C604.8,-1499.2 524.4,-1499.2 524.4,-1499.2 518.4,-1499.2 512.4,-1493.2 512.4,-1487.2 512.4,-1487.2 512.4,-1468 512.4,-1468 512.4,-1462 518.4,-1456 524.4,-1456 524.4,-1456 604.8,-1456 604.8,-1456 610.8,-1456 616.8,-1462 616.8,-1468 616.8,-1468 616.8,-1487.2 616.8,-1487.2 616.8,-1493.2 610.8,-1499.2 604.8,-1499.2"/>
 <text xml:space="preserve" text-anchor="middle" x="564.6" y="-1487.22" font-family="Helvetica,sans-Serif" font-size="10.00">4 · JSON editor</text>
-<text xml:space="preserve" text-anchor="middle" x="564.6" y="-1474.47" font-family="Helvetica,sans-Serif" font-size="10.00">100 of 127 tests</text>
+<text xml:space="preserve" text-anchor="middle" x="564.6" y="-1474.47" font-family="Helvetica,sans-Serif" font-size="10.00">105 of 127 tests</text>
 <text xml:space="preserve" text-anchor="middle" x="564.6" y="-1461.72" font-family="Helvetica,sans-Serif" font-size="10.00">of a key press</text>
 </g>
 <!-- P3&#45;&gt;P4 -->
@@ -2057,8 +2057,9 @@
 <g id="node154" class="node">
 <title>A4</title>
 <path fill="#eeeeee" stroke="#777777" d="M604.8,-1759.2C604.8,-1759.2 524.4,-1759.2 524.4,-1759.2 518.4,-1759.2 512.4,-1753.2 512.4,-1747.2 512.4,-1747.2 512.4,-1728 512.4,-1728 512.4,-1722 518.4,-1716 524.4,-1716 524.4,-1716 604.8,-1716 604.8,-1716 610.8,-1716 616.8,-1722 616.8,-1728 616.8,-1728 616.8,-1747.2 616.8,-1747.2 616.8,-1753.2 610.8,-1759.2 604.8,-1759.2"/>
-<text xml:space="preserve" text-anchor="middle" x="564.6" y="-1740.85" font-family="Helvetica,sans-Serif" font-size="10.00">4 · texts, print</text>
-<text xml:space="preserve" text-anchor="middle" x="564.6" y="-1728.1" font-family="Helvetica,sans-Serif" font-size="10.00">2 of 5 parts done</text>
+<text xml:space="preserve" text-anchor="middle" x="564.6" y="-1747.22" font-family="Helvetica,sans-Serif" font-size="10.00">4 · texts, print</text>
+<text xml:space="preserve" text-anchor="middle" x="564.6" y="-1734.47" font-family="Helvetica,sans-Serif" font-size="10.00">2 of 5 parts done</text>
+<text xml:space="preserve" text-anchor="middle" x="564.6" y="-1721.72" font-family="Helvetica,sans-Serif" font-size="10.00">(ranges done too)</text>
 </g>
 <!-- A4&#45;&gt;A5 -->
 <g id="edge52" class="edge">
