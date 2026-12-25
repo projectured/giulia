@@ -241,6 +241,9 @@ need the same function, so the branch that lands second takes the one of the oth
 - **`@inbounds begin` … `end`** waits for step 3, because its block can give a value. In each fourth file of the packages, 39 of the 1,124 places with `@inbounds` have this form.
 - **A `@nospecialize` alone in its line** has no node, so it stays refused with its own message.
 
+**The numbers with another base.** The smallest type with a place for each digit counts, also for a 0 at the start: `0x01f` is `UInt16(31)`. A number with bit 64, such as `0xffffffffffffffff`, is
+`reinterpret(UInt64, -1)`, because no `Int` holds it. More than 64 bits stay refused, and so does `0x1p3`. A constant holds no call, so `const MASK = 0xff` is refused as `const MASK = UInt8(255)` is today.
+
 **What an edit costs.** The key of the code comes from the tree without its notes, so an edit of the form alone compiles nothing. The content of the definition has the form, so the history shows the edit and a merge keeps it.
 
 **The tests of step 1**

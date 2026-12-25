@@ -4,7 +4,7 @@
 const NOTE_ABOVE = 1                         # the comment in the lines before a definition, a field or a statement
 const NOTE_BEHIND = 2                        # the comment in its line, which is the line of the head when it has a block; or behind `else`
 const NOTE_LAST = 3                          # the comment in the last lines of a block or of a struct
-const NOTE_DIGITS = 4                        # an integer that is not written in the usual way, such as `1_000`
+const NOTE_DIGITS = 4                        # an integer that is not written in the usual way, such as `1_000`; or the call `UInt8(31)` for `0x1f`
 const NOTE_TEXT = 5                          # a text in `"""…"""`, or a text or a character with a letter by its number, such as `"\x41"`, with its
                                              # quotes (`get_written_text`)
 const NOTE_FORM = 6                          # the short form of a construct, by its sign: `=` for a method without `function` and `end`, and for an update such as `x += 1`;
@@ -54,6 +54,9 @@ function read_spellings!(reader::NoteReader, node::Node)
         if digits != make_number_text(node.name)
             push!(reader.notes, Note(node.number, NOTE_DIGITS, digits))
         end
+    elseif is_based_number(reader.text, node)
+        push!(reader.notes, Note(node.number, NOTE_DIGITS, get_text_part(reader.text, node.first, node.last)))
+        return
     elseif node.kind == NODE_TEXT || node.kind == NODE_CHARACTER
         if is_long_text(reader.text, node.first, node.last) || has_numbered_letter(reader.text, node.first, node.last)
             push!(reader.notes, Note(node.number, NOTE_TEXT, get_written_text(reader.text, node.first, node.last)))
@@ -70,6 +73,11 @@ function read_spellings!(reader::NoteReader, node::Node)
     for child in node.children
         read_spellings!(reader, child)
     end
+end
+
+# Whether the call of a type stands for a number with another base, such as `0x1f`. Its text starts with a digit.
+function is_based_number(text::String, node::Node)
+    return node.kind == NODE_CALL && get_rank(node.name) == 0 && is_digit(get_byte(text, node.first))
 end
 
 # The form of the head of a loop: the `,` before it when it starts with no `for`, and its `=`.

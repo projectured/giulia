@@ -48,7 +48,7 @@ const SPAWN_FORM = "`@spawn` is not in the language yet; `@async value` starts a
 const DOLLAR_FORM = "a `\$` before a value is not in the language; for an `@async`, give the value a variable of its own before it"
 const PLACE_FORM = "only a variable, a field or an element can get a value, as `name = value`"
 const ASSIGNMENT_GIVES_NO_VALUE = "an assignment is a statement and gives no value"
-const NUMBER_FORM = "write a number with decimal digits, such as `16` or `1.5`"
+const NUMBER_FORM = "write a number with decimal digits, such as `16` or `1.5`, or a whole number of up to 64 bits as `0x1f`, `0b101` or `0o17`"
 
 # The start of the name of a variable that a short form makes. No text can name it, because a name has no space.
 const KEPT_NAME_START = "kept "
@@ -940,7 +940,7 @@ end
 # The first use of a value that a short form uses two times, but that runs one time. A name, a type and a literal stand two times in the tree. Each other value goes
 # into a variable that no text can name.
 function keep_value!(parser::Parser, value::Node)
-    if value.kind == NODE_NAME || value.kind == NODE_PARAMETERS || is_literal(value)
+    if value.kind == NODE_NAME || value.kind == NODE_PARAMETERS || is_literal(value) || is_based_number(parser.text, value)
         return value
     end
     parser.kept_count = parser.kept_count + 1
@@ -1059,7 +1059,7 @@ function parse_prefix!(parser::Parser)::Node
         # `+` alone is the function, as in `reduce(+, items)`.
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
     elseif start.name == NAME_MINUS || start.name == NAME_PLUS
-        if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER) && is_adjacent(parser) && !is_sign(peek_token(parser), NAME_POWER)
+        if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) == 10) && is_adjacent(parser) && !is_sign(peek_token(parser), NAME_POWER)
             take_token!(parser)
             if next.kind == TOKEN_OTHER_NUMBER
                 return parse_value_types!(parser, start, parse_product!(parser, start, make_float(parser, start)))
@@ -1327,7 +1327,7 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
     for argument in arguments
         push!(values, argument)
     end
-    if called.kind == NODE_INTEGER || called.kind == NODE_FLOAT || called.kind == NODE_BOOL
+    if called.kind == NODE_INTEGER || called.kind == NODE_FLOAT || called.kind == NODE_BOOL || is_based_number(parser.text, called)
         return finish_other(parser, start, PRODUCT_FORM)
     elseif name == NAME_SCOPED_VALUE && length(arguments) == 1 && arguments[1].kind == NODE_TYPED_VALUE
         # In the tree, a value with a type is the first value of `ScopedValue{Int}(0)`, so `ScopedValue(0::Int)` can not have the same tree.
@@ -1643,6 +1643,9 @@ function parse_value!(parser::Parser)::Node
         return parse_product!(parser, start, make_integer(parser, start))
     elseif start.kind == TOKEN_OTHER_NUMBER
         take_token!(parser)
+        if get_base(parser.text, start.first) != 10
+            return parse_product!(parser, start, make_based_number(parser, start))
+        end
         return parse_product!(parser, start, make_float(parser, start))
     elseif start.kind == TOKEN_TEXT
         take_token!(parser)
@@ -2064,16 +2067,85 @@ function make_integer(parser::Parser, start::Token)
     return node
 end
 
-# The float that ends before the next token, with its text as Julia reads it. A sign can be before its digits. A number with the base 16, 8 or
-# 2 is not in the language, and a float that does not fit is an error, as in Julia.
+# The number with the base 16, 8 or 2 that a token holds, such as `0x1f`. Its tree is that of `UInt8(31)`.
+function make_based_number(parser::Parser, token::Token)
+    base = get_base(parser.text, token.first)
+    digits = read_based_digits(parser.text, base, token.first + 2, token.last)
+    width = find_number_width(base, digits)
+    if length(digits) == 0 || width > 64 || peek_byte(parser.text, token.last + 1) == 46 && peek_byte(parser.text, token.last + 2) != 46
+        return finish_other(parser, token, NUMBER_FORM)
+    end
+    number = 0
+    for digit in digits
+        number = number * base + digit
+    end
+    type = get_number!(parser.names, combine_texts(["UInt", make_number_text(width)]))
+    value = finish_node(parser, token, NODE_INTEGER, number, Node[])
+    if number < 0
+        # An `Int` holds these 64 bits only as a negative number.
+        return finish_node(parser, token, NODE_CALL, NAME_REINTERPRET, [finish_node(parser, token, NODE_NAME, type, Node[]), value])
+    end
+    return finish_node(parser, token, NODE_CALL, type, [value])
+end
+
+# The base of a number that starts at a place with `0x`, `0o` or `0b`, or 10 for each other text.
+function get_base(text::String, first::Int)
+    mark = peek_byte(text, first + 1)
+    if get_byte(text, first) != 48
+        return 10
+    elseif mark == 120
+        return 16
+    elseif mark == 111
+        return 8
+    elseif mark == 98
+        return 2
+    end
+    return 10
+end
+
+# The digits of a number with a base. A `_` can stand before a digit. The list is empty when the text has another form.
+function read_based_digits(text::String, base::Int, first::Int, last::Int)
+    digits = Int[]
+    for index in first:last
+        byte = get_byte(text, index)
+        digit = read_digit_value(byte)
+        if digit >= 0 && digit < base
+            push!(digits, digit)
+        elseif byte != 95 || index == last || get_byte(text, index + 1) == 95
+            return Int[]
+        end
+    end
+    return digits
+end
+
+# The count of the bits of the smallest unsigned type that has a place for each digit, also for a 0 at the start. The first octal digit needs only the places of its own bits,
+# so `0o377` has 8 bits.
+function find_number_width(base::Int, digits::Vector{Int})
+    size = length(digits)
+    if base == 16
+        size = 4 * length(digits)
+    elseif base == 8 && length(digits) > 0
+        size = 3 * (length(digits) - 1)
+        rest = digits[1]
+        while rest > 0
+            size = size + 1
+            rest = rest >> 1
+        end
+    end
+    width = 8
+    while width < size
+        width = width * 2
+    end
+    return width
+end
+
+# The float that ends before the next token, with its text as Julia reads it. A sign can be before its digits. A float that does not fit is an error, as
+# in Julia.
 function make_float(parser::Parser, start::Token)
     node = finish_node(parser, start, NODE_FLOAT, 0, Node[])
     first = node.first
     if get_byte(parser.text, first) == 45 || get_byte(parser.text, first) == 43
         first = first + 1
-    end
-    if get_byte(parser.text, first) == 48 && is_byte_in(peek_byte(parser.text, first + 1), "xbo")
-        return finish_other(parser, start, NUMBER_FORM)
     end
     width = 64
     type = "Float64"

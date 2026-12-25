@@ -578,8 +578,11 @@ end
 
 function test_reader_refuses_a_bad_number()
     return are_refused([
-        make_refused_return("0x10", "decimal digits"), make_refused_return("0b1", "decimal digits"),
-        make_refused_return("0x1p3", "decimal digits"), make_refused_return("-0x10", "decimal digits"),
+        make_refused_return("0X10", "write `*`"), make_refused_return("0b2", "decimal digits"), make_refused_return("0o8", "decimal digits"), make_refused_return("0x", "decimal digits"),
+        make_refused_return("0x1g", "decimal digits"), make_refused_return("0x1_", "decimal digits"), make_refused_return("0x1__2", "decimal digits"), make_refused_return("0x1f.a", "decimal digits"),
+        make_refused_return("0x1p3", "decimal digits"), make_refused_return("+0x10", "two values"), make_refused_return("0x1f(2)", "write `*`"), make_refused_return("(0x1f)(2)", "write `*`"),
+        make_refused_return("0x1ffffffffffffffff", "up to 64 bits"), make_refused_return("0x00000000000000001", "up to 64 bits"), make_refused_return("0o2000000000000000000000", "up to 64 bits"),
+        make_refused_return("0b10000000000000000000000000000000000000000000000000000000000000000", "up to 64 bits"),
         make_refused_return("1e309", "does not fit into a `Float64`"), make_refused_return("-1e309", "does not fit into a `Float64`"),
         make_refused_return("1f39", "does not fit into a `Float32`"),
         make_refused_return("1e1_0", "write `*`"), make_refused_return("1.5e", "write `*`"),
@@ -1644,7 +1647,7 @@ end
 # A text with an error gives each error with its line
 
 function test_reader_gives_each_error_with_its_line()
-    return has_error_lines("# a comment\nstruct A\n x::Dict{}\nend\n\nfunction f()\n return 0x10\nend\n", [3, 7])
+    return has_error_lines("# a comment\nstruct A\n x::Dict{}\nend\n\nfunction f()\n return 0x1p3\nend\n", [3, 7])
 end
 
 function test_reader_gives_the_line_of_a_bad_statement()

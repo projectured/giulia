@@ -50,7 +50,7 @@ end
 function print_definition_tree!(printer::Printer, tree::Node)
     printer.has_lines = has_closure(tree) || has_note(printer, NOTE_TEXT)
     written_tree = tree
-    if has_note(printer, NOTE_FORM)
+    if has_note(printer, NOTE_FORM) || has_note(printer, NOTE_DIGITS)
         written_tree = make_written_tree(printer, tree)
     end
     print_statement!(printer, written_tree)
@@ -60,6 +60,7 @@ end
 # `NODE_CHAIN_PART` for each operator with the value behind it.
 const NODE_CHAIN = 1001
 const NODE_CHAIN_PART = 1002
+const NODE_DIGITS = 1003                     # a number with another base, such as `0x1f`, whose digits are in its note
 
 # A tree with one node for each chain, and with each value that runs one time in the place where the text has it.
 function make_written_tree(printer::Printer, node::Node)::Node
@@ -67,6 +68,9 @@ function make_written_tree(printer::Printer, node::Node)::Node
         return make_written_tree(printer, node.children[2])
     end
     children = Node[]
+    if node.kind == NODE_CALL && find_note(printer, node, NOTE_DIGITS) != ""
+        return Node(NODE_DIGITS, 0, children, node.first, node.last, node.line, node.number, 0, 0)
+    end
     is_in_chain = node.kind == NODE_CALL && node.name == NAME_AND && find_note(printer, node, NOTE_FORM) == "<"
     if !is_in_chain
         for child in node.children
@@ -923,6 +927,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         else
             print!(printer, digits)
         end
+    elseif node.kind == NODE_DIGITS
+        print!(printer, find_note(printer, node, NOTE_DIGITS))
     elseif node.kind == NODE_FLOAT
         print!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_CHARACTER

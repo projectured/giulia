@@ -632,6 +632,29 @@ function test_printer_keeps_the_short_form_of_an_update()
     return find_wrong_pair(pairs) == ""
 end
 
+# The count of the digits gives the type, also of the zeros at the start. An octal number also needs a type that holds it.
+function test_printer_keeps_a_number_with_another_base()
+    pairs = FormPair[]
+    numbers = [FormPair("0x1f", "UInt8(31)"), FormPair("0xFf", "UInt8(255)"), FormPair("0x01f", "UInt16(31)"), FormPair("0xffff", "UInt16(65535)"), FormPair("0x1_0000", "UInt32(65536)"),
+               FormPair("0x_ffffffff", "UInt32(4294967295)"), FormPair("0x100000000", "UInt64(4294967296)"), FormPair("0x7fffffffffffffff", "UInt64(9223372036854775807)"),
+               FormPair("0x8000000000000000", "reinterpret(UInt64, -9223372036854775808)"), FormPair("0xffffffffffffffff", "reinterpret(UInt64, -1)"),
+               FormPair("0b0", "UInt8(0)"), FormPair("0b11111111", "UInt8(255)"), FormPair("0b000000001", "UInt16(1)"), FormPair("0b10000000000000000", "UInt32(65536)"),
+               FormPair("0o0", "UInt8(0)"), FormPair("0o377", "UInt8(255)"), FormPair("0o400", "UInt16(256)"), FormPair("0o0377", "UInt16(255)"), FormPair("0o177777", "UInt16(65535)"),
+               FormPair("0o200000", "UInt32(65536)"), FormPair("0o37777777777", "UInt32(4294967295)"), FormPair("0o40000000000", "UInt64(4294967296)"),
+               FormPair("0o1777777777777777777777", "reinterpret(UInt64, -1)")]
+    for number in numbers
+        for place in ["VALUE", "-VALUE", "VALUE ^ 2", "-(VALUE ^ VALUE)", "(-VALUE) ^ 2", "f(VALUE; z = VALUE)", "x[VALUE] + VALUE * 2", "(VALUE)::UInt8", "(VALUE)[1]", "(VALUE).size", "\"a\$(VALUE)\""]
+            short = combine_texts(["x = ", replace_text(place, "VALUE", number.short)])
+            long = combine_texts(["x = ", replace_text(place, "VALUE", number.long)])
+            push!(pairs, FormPair(wrap_statement(short), wrap_statement(long)))
+        end
+        # The number in the middle of a chain stands two times in the tree.
+        push!(pairs, FormPair(wrap_statement(combine_texts(["x = 1 < ", number.short, " < 0x2"])),
+                              wrap_statement(combine_texts(["x = 1 < ", number.long, " && ", number.long, " < UInt8(2)"]))))
+    end
+    return find_wrong_pair(pairs) == ""
+end
+
 function test_printer_keeps_the_head_of_a_loop()
     pairs = FormPair[]
     for sign in ["in", "="]

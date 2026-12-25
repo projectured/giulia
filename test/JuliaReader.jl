@@ -91,7 +91,7 @@ end
 
 "The first use of a value that runs one time: a name, a type or a literal, or the assignment of the value to a variable that no text can name."
 function keep_value(value)
-    (value isa Symbol && !(value in (:end, :begin)) || is_literal(value) || value isa QuoteNode || Meta.isexpr(value, :curly)) && return value
+    (value isa Symbol && !(value in (:end, :begin)) || is_literal(value) || value isa Union{Unsigned,QuoteNode} || Meta.isexpr(value, :curly)) && return value
     return Expr(:(=), Symbol("kept ", KEPT_COUNT[] += 1), value)
 end
 
@@ -535,6 +535,8 @@ is_symbol(value) = value isa QuoteNode && value.value isa Symbol
 
 function describe_value(value)
     value isa Union{Int,Bool,String,Float64,Float32,Char} && return repr(value)
+    # `0x1f` is `UInt8(31)`. A number that no `Int` holds is there with its bits.
+    value isa Union{UInt8,UInt16,UInt32,UInt64} && return value <= typemax(Int) ? join_parts(typeof(value), Int(value)) : join_parts("reinterpret", typeof(value), reinterpret(Int, value))
     is_symbol(value) && return repr(value.value)
     # In the tree of Julia, `end` stands only in an index.
     value === :end && return "(end)"
