@@ -56,6 +56,32 @@ const KINDS = """
     end
     """
 
+# No code names `Dot` to make a value of it: only the list of the types below `Shape`, and the methods that a call compares with it.
+const LISTED_TYPES = """
+    abstract type Shape
+    end
+
+    struct Dot <: Shape
+        number::Int
+    end
+
+    @noinline function make_value(kind::Type{T}) where {T}
+        return Vector{T}(undef, 1)[1]
+    end
+
+    @noinline function name_slowly(value)::String
+        return "another"
+    end
+
+    @noinline function name_slowly(value::Dot)::String
+        text = "dot"
+        for index in 1:2
+            text = string(text, " ", index)
+        end
+        return text
+    end
+    """
+
 # Each program makes a value only in one way, and an open call then needs a method for this value: the name, the definitions, the start function, and the output.
 # A program with a missing source ends with the error of the run process.
 const SOURCES = [
@@ -336,6 +362,46 @@ const SOURCES = [
         end
         """, "values = Any[Slip(1, (a = 1,)), 2]\n    println(name_kind(get_kind(values[1], :size)))\n    println(name_kind(get_kind(values[1], :place)))",
      "a type\na type that stands for others\n"),
+    ("an element without a value whose type comes from a list of the types below another one", LISTED_TYPES,
+     "println(name_slowly(make_value(subtypes(Shape)[1])))", "dot 1 2\n"),
+    ("a type from the list below a type that only the run knows", LISTED_TYPES,
+     "types = Any[Shape, 2]\n    println(name_slowly(make_value(subtypes(types[1]::DataType)[1])))", "dot 1 2\n"),
+    ("a field of a type from a list", LISTED_TYPES * """
+        abstract type Holder
+        end
+
+        struct Pocket <: Holder
+            dot::Dot
+        end
+
+        function get_part(value, name::Symbol)
+            return getfield(value, name)
+        end
+        """, "println(name_slowly(get_part(make_value(subtypes(Holder)[1]), :dot)))", "dot 1 2\n"),
+    ("a type from the list of the types that the methods of a function take", LISTED_TYPES * """
+        function count_dots(value::Dot)::Int
+            return value.number
+        end
+        """, "println(name_slowly(make_value(list_argument_types(count_dots, 1)[1])))", "dot 1 2\n"),
+    ("a struct with the types of its values", """
+        struct Couple{A,B}
+            first::A
+            second::B
+
+            function Couple(first, second)
+                return new{typeof(first),typeof(second)}(first, second)
+            end
+        end
+
+        @noinline function name_kind(value::Couple{Int,Small})::String
+            return "a number and a small one"
+        end
+
+        @noinline function name_kind(value::Couple{Small,Int})::String
+            return "a small one and a number"
+        end
+        """, "values = Any[Small(1), 2]\n    println(name_kind(Couple(values[1], values[2])))\n    println(name_kind(Couple(values[2], values[1])))",
+     "a small one and a number\na number and a small one\n"),
     ("the arguments of the command line", """
         function name_kind(value::String)::String
             return "text"

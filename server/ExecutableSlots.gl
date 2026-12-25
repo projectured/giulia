@@ -14,6 +14,7 @@
 #   an element of an array, a part of a tuple, a `T` in the braces of another type           `add_inner_types!`
 #   a type that the run makes, such as `Held{typeof(x)}`, and for an array `Vector{T}`       `read_forms!`, and for an array `has_run_types`
 #   a type as a value that only the run knows, such as `fieldtype(typeof(x), name)`          the code names `Type`: `list_inner_types`
+#   a value of a type from a list of types, such as `make_value(subtypes(Shape)[1])`         the list names its types: `read_type_list!`
 #   the result of a closure or of a function that is a value                                 the code of its slot `called f(Any)` names the type: `add_called_entries!`
 
 # The slots of an executable: `reached` holds all of them, with the slots that the run starts with in front, and `ended` those that stand for the values whose text can be in the
@@ -362,6 +363,21 @@ function read_forms!(program::Program, needs::SlotNeeds, slot::Int, direct::Vect
     return
 end
 
+# A list of types, such as `below Shape` for `subtypes(Shape)`. A method such as `make_value(kind::Type{T}) where {T}` can get a type from it, and `Vector{T}(undef, 1)` then has a value of
+# this type, which no code names. The list of an abstract type names the list below each abstract type in it, because `subtypes` can also get such a type.
+function read_type_list!(program::Program, needs::SlotNeeds, slot::Int, direct::Vector{Int})
+    names = program.names
+    push!(needs.named, slot)
+    for named in direct
+        if is_type_slot(names, named)
+            push!(needs.made, get_slot_type(names, named))
+        elseif is_type_list_slot(names, named)
+            push!(needs.kept, named)
+        end
+    end
+    return
+end
+
 # Whether only the run knows the types of a code: that of a method with type parameters for all types, or of a closure in it.
 function has_run_types(program::Program, slot::Int)
     method = slot
@@ -401,8 +417,10 @@ function find_slot_needs(program::Program, slot::Int, direct::Vector{Int})
                 push!(needs.named, named)
             end
         end
-    elseif has_slot_start(names, slot, HAS_SLOT_START) || is_type_list_slot(names, slot)
+    elseif has_slot_start(names, slot, HAS_SLOT_START)
         push!(needs.named, slot)
+    elseif is_type_list_slot(names, slot)
+        read_type_list!(program, needs, slot, direct)
     elseif has_slot_start(names, slot, FORMS_SLOT_START)
         read_forms!(program, needs, slot, direct)
     else
