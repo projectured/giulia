@@ -3,6 +3,7 @@
 > **Status (2026-12-25):** approved by the owner on 2026-12-25 ("I approve the plan"), with both parts, the check of the index and the kinds of memory, and with the order of
 > [section 5](#5-the-steps). The proposals of section 2 are the assistant's, and the owner approved them with the plan. The owner asked for step 1 on 2026-12-25 ("yes, start the probe"), and it is done:
 > [section 12](#12-the-probe-step-1-2026-12-25) has the table and the proposed choice. A table from a quiet machine is open. Step 2 is not started, because the work for the JSON editor comes first.
+> The owner approved the land of this table and of the files of the probe on 2026-12-25, after the kinds of memory of the branch `write-notes-again` are on `main`.
 > The start of each step and each land need a word of the owner.
 
 ## 1. The goal
