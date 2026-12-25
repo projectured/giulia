@@ -15,16 +15,27 @@ const MESSAGE_END = " ⏎ "
 list_reasons(row::TestRow) = unique(map(read_reason, split(row.message, MESSAGE_END)))
 
 const SHORT_FUNCTION = "write the function with `function`, `return` and `end`"
+const TYPE_WITH_PARAMETERS = "a name with type parameters for a type, as `Pairs{T} = Vector{Pair{T}}`"
 
 # One message of Giulia can stand for more than one missing form. The code in it says which one: the start of the message, the code, and the reason.
 const REASONS_BY_CODE = [
     (r"^(write each field as|the top level holds only)", r"^[^=]*\)[^=]*=(?!=)", SHORT_FUNCTION),
+    (r"^the top level holds only", r"^[^\s=(]*\(.*(\)\s*(=|wh)|…$)", SHORT_FUNCTION),
+    (r"^the top level holds only", r"^\w+\{[^()]*\} = ", TYPE_WITH_PARAMETERS),
+    (r"^the top level holds only", r"^macro\b", "a definition of a macro"),
+    (r"^the top level holds only", r"^@generated\b", "the macro @generated"),
+    (r"^the top level holds only", r"^@enum\b", "the macro @enum"),
+    (r"^the top level holds only", r"^[\w.]*@\w+", "a mark or a macro before a method"),
+    (r"^the top level holds only", r"^((bare)?module|using|import|export|public)\b", "a module, or a name from one"),
+    (r"^the top level holds only", r"^typegroup\b", "`typegroup`"),
+    (r"^the top level holds only", r"^primitive\b", "`primitive type`"),
+    (r"^the top level holds only", r"", "code that runs at the top level"),
     (r"^write each field as", r"^const ", "a `const` field"),
     (r"^write each field as", r"^@atomic\b", "an `@atomic` field"),
     (r"^write each field as", r"=", "a default value of a field"),
     (r"^write each argument as", r"\.\.\.$", "a variable number of arguments"),
     (r"^write each argument as", r"^\(", "a tuple in the place of an argument"),
-    (r"^only a variable, a field or an element", r"^\w+\{", "a name with type parameters for a type, as `Pairs{T} = Vector{Pair{T}}`"),
+    (r"^only a variable, a field or an element", r"^\w+\{", TYPE_WITH_PARAMETERS),
     (r"^only a variable, a field or an element", r"^\w+::", "a variable with a written type"),
     (r"^`Val` takes", r"", "a value as a type parameter"),
     (r"^write the type of the elements before", r"", "an array `[]` without the type of its elements")]

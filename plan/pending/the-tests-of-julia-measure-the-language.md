@@ -25,6 +25,7 @@ The plan adds no feature to the language. A plan of the language takes a reason 
 | 1 | The tests are those of stock Julia. Only the ones for the language count, and only those that do not depend on the implementation of Julia. | the owner, 2026-12-24 |
 | 2 | There are two numbers, and nobody adds them: the language comes first, and the functions of `Base` are a later step. | the owner, 2026-12-24: "Yes two numbers" |
 | 3 | Giulia gets the text of Julia as it is, and not the text that the converter writes. | the owner, 2026-12-24: "the text as it is" |
+| 4 | The top level of a program of Giulia keeps only definitions. The checks that need code there stay in the number as refused, and the tool does not wrap this code into a function. | the owner, 2026-12-25: "Ok, agreed", after a proposal of the assistant |
 
 The other decisions are proposals of the assistant. The owner approved them on 2026-12-24.
 
@@ -347,13 +348,21 @@ step 1.
 | Checks that have it | Checks with no other reason | Reason | Plan |
 |---|---|---|---|
 | 843 | 576 | `let` | simple forms, step 3 |
-| 807 | 303 | a short function `f(x) = x` | simple forms, step 1 |
-| 564 | 132 | code at the top level | a decision against it |
+| 812 | 305 | a short function `f(x) = x` | simple forms, step 1 |
 | 281 | 169 | a type with its own `where` | none |
 | 280 | 18 | a last value without `return` | simple forms, step 2 |
 | 248 | 49 | an operator as a value in parentheses, such as `(<:)` | none |
 | 237 | 137 | `missing` | the library, when the editor needs it |
 | 213 | 0 | an `@atomic` field | the tasks, step 5 |
+| 168 | 0 | a definition of a macro | the macros, step 2 |
+| 109 | 42 | a module, or a name from one | none |
+| 90 | 0 | `typegroup` | none |
+| 75 | 51 | `@enum` | none |
+| 74 | 15 | code that runs at the top level | a decision against it |
+
+**Code that runs at the top level stops few checks.** Giulia has one message for each text at the top level that is no definition of today, and the report splits it by its code. Only 74 checks have a variable, a `let` or
+another block there. The tool puts the statements of a check into its function, so only a variable that a definition reads stays outside. A tool could write such a definition as a function inside
+of the check. The owner decided against it (decision 4): it helps at most 15 checks, and most of them test what `global` does.
 
 **Two runs of one commit gave the same report and the same record,** byte for byte. A full run needed 6 min 43 s to 8 min 30 s with 2 cores, while other jobs used the machine, and 2.6 GB. The start of the server and the library need
 2 minutes of it, stock Julia 3 to 4, and Giulia 2.
