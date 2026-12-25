@@ -84,12 +84,13 @@ end
 
 # The abstract type of the language whose own method in Julia stops for two values, or 0 when the tree of the language does the same as Julia. `==` of two types
 # below `Number` and `<` below `Real` need a promotion that no program can write, and `==` below `AbstractString` and `AbstractChar` reads the characters of a value.
-# `hash` reads the parts of a value below `Real` and the characters of a text. `isequal` asks a value below `Real` for its sign when one of the two is a float.
+# `hash` reads the parts of a value below `Real` and the characters of a text. `isequal` asks a value below `Real` for its sign when one of the two is a float. The three
+# functions read the elements of a value below `AbstractArray`.
 function find_stopping_supertype(program::Program, name::Int, types::Vector{Int})::Int
     supertypes = Int[]
     if name == NAME_HASH
-        for supertype in [NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR]
-            if is_subtype(program, types[1], supertype)
+        for supertype in [NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_ABSTRACT_ARRAY]
+            if is_subtype(program, types[1], supertype) && (supertype != NAME_ABSTRACT_ARRAY || has_own_type(program.names, types))
                 return supertype
             end
         end
@@ -105,6 +106,9 @@ function find_stopping_supertype(program::Program, name::Int, types::Vector{Int}
         end
     elseif name == NAME_LESS || name == NAME_LESS_EQUAL
         push!(supertypes, NAME_REAL)
+    end
+    if (name == NAME_EQUAL || name == NAME_ISEQUAL) && has_own_type(program.names, types)
+        push!(supertypes, NAME_ABSTRACT_ARRAY)
     end
     for supertype in supertypes
         if is_subtype(program, types[1], supertype) && is_subtype(program, types[2], supertype)
@@ -127,6 +131,11 @@ function find_own_equality(program::Program, type::Int)::Int
         end
     end
     return 0
+end
+
+# Whether Julia has a method of a function for two values below `AbstractArray`, or for one of them and a number.
+function compares_arrays(name::Int)
+    return name == NAME_ISEQUAL || name == NAME_ISLESS || name >= FIRST_SIGN && is_operator(name) && !needs_program_method(name, 2)
 end
 
 # The abstract type of the language next above a type of the program, or 0 without one.

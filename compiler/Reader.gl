@@ -10,7 +10,7 @@ mutable struct Definition
     notes::Vector{Note}                      # its comments, and the spelling of its numbers
 end
 
-const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{T}`, `Nothing`, `DataType`, `Any`, `Vector{T}`, `Tuple{A,B}`, `NTuple{4,T}`, `Tuple{Vararg{T}}`, `Tuple`, `@NamedTuple{a::A}`, `NamedTuple`, `Union{A,B}`, `Type{T}`, `Val{:name}`, or the name of a struct or of an abstract type, which can have types in braces, such as `Box{Int}` and `Box{<:Item}`"
+const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{T}`, `Nothing`, `DataType`, `Any`, `Vector{T}`, `AbstractVector{T}`, `Tuple{A,B}`, `NTuple{4,T}`, `Tuple{Vararg{T}}`, `Tuple`, `@NamedTuple{a::A}`, `NamedTuple`, `Union{A,B}`, `Type{T}`, `Val{:name}`, or the name of a struct or of an abstract type, which can have types in braces, such as `Box{Int}` and `Box{<:Item}`"
 const NEW_ARRAY_FORM = "write `Vector{T}(undef, count)` for an array with `count` elements, and `T[]` for an empty array"
 
 # The result of `read_definitions`. The definitions hold only when there is no error.
@@ -524,7 +524,8 @@ function check_maintained_type!(reading::Reading, node::Node)
 end
 
 # A method of a function of the language accepts only structs and abstract types of the program, or functions, at one place or more. So no edit changes what a
-# call means whose values are all of types of the language, such as `1 + 2` or `values[1]`. A comparison with one value, such as `==(x)`, has no meaning in the
+# call means whose values are all of types of the language, such as `1 + 2` or `values[1]`. Each function that is a value comes from a program, and the language has an operation
+# for none. An `AbstractVector{T}` counts too for the functions of `keeps_method_of_arrays`. A comparison with one value, such as `==(x)`, has no meaning in the
 # language, and `f ∘ g`, `x |> f`, `item in items` and `write(path, text)` have none either, so a method of them can accept each type.
 function check_language_method!(reading::Reading, node::Node)
     if node.name == NAME_DECLARE
@@ -534,17 +535,25 @@ function check_language_method!(reading::Reading, node::Node)
     names = reading.names
     parameters = get_type_parameters(node)
     has_own_place = false
+    accepted = [NAME_FUNCTION_TYPE]
+    if keeps_method_of_arrays(node.name)
+        push!(accepted, NAME_ABSTRACT_ARRAY)
+    end
     count = 0
     for argument in node.children[1].children
         if argument.kind != NODE_KEYWORD
             count = count + 1
-            has_own_place = has_own_place || argument.kind == NODE_TYPED_NAME && is_written_own_type(names, argument.children[1], parameters, true)
+            has_own_place = has_own_place || argument.kind == NODE_TYPED_NAME && is_written_own_type(names, argument.children[1], parameters, accepted)
         end
     end
     name = get_method_name(names, node.name)
     if !has_own_place && !needs_program_method(node.name, count) && !is_shown_name(node.name) && !writes_to_path(node)
+        others = "`Function`"
+        if length(accepted) > 1
+            others = "`Function` or an `AbstractVector{T}`"
+        end
         add_error!(reading, node.line, combine_texts(["the method of `", name, "` needs an argument that takes only structs and abstract types of the program, or ",
-            "`Function`, so that a call with only types of the language keeps its meaning"]))
+            others, ", so that a call with only types of the language keeps its meaning"]))
     end
     if node.name >= FIRST_SIGN && node.name <= LAST_SIGN && count != 0 && !is_operator_count(node.name, count)
         needed = "two arguments"
@@ -562,11 +571,17 @@ function check_language_method!(reading::Reading, node::Node)
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has two arguments, as in `", name, "(io::IO, label::Label)`"]))
     elseif is_shown_name(node.name)
         shown = node.children[1].children[2]
-        if shown.kind != NODE_TYPED_NAME || !is_written_own_type(names, shown.children[1], parameters, false)
+        if shown.kind != NODE_TYPED_NAME || !is_written_own_type(names, shown.children[1], parameters, Int[])
             add_error!(reading, node.line, combine_texts(["the second argument of a method of `", name, "` needs a struct or an abstract type of the program, so that ",
                 "each value of the language has one print"]))
         end
     end
+end
+
+# Whether the language computes a function for each array, also when a method of the program takes an `AbstractVector{T}` there. So such a method gets only the structs below this
+# type, and no edit changes what `length([1, 2])` means. An element of `push!` and `setindex!` can be a struct of the program, and the program then has the choice.
+function keeps_method_of_arrays(name::Int)
+    return name == NAME_LENGTH || name == NAME_GETINDEX || name == NAME_COPY || name == NAME_ITERATE || name == NAME_EQUAL || name == NAME_ISEQUAL || name == NAME_HASH
 end
 
 # Whether the arguments of a method of `hash` are a value and a seed. In Julia, `hash(x)` calls `hash(x, seed)`, so a method with one argument gives a value two hashes. A
@@ -584,7 +599,7 @@ function check_value_method!(reading::Reading, node::Node)
     if called.kind == NODE_TYPED_NAME
         type = called.children[1]
     end
-    if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || type.name == NAME_UNION || !is_written_own_type(reading.names, type, Node[], false) ||
+    if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || type.name == NAME_UNION || !is_written_own_type(reading.names, type, Node[], Int[]) ||
        has_named_node(get_type_parameters(node), type.name)
         add_error!(reading, node.line, "a method of the call of a value needs a struct or an abstract type of the program as the type of the value")
     end
@@ -600,22 +615,22 @@ function has_named_node(nodes::Vector{Node}, name::Int)
 end
 
 # Whether a written type is a struct or an abstract type of the program, also with braces, or a union of such types. A type parameter is one when its limit
-# is. With `accepts_function`, `Function` counts as one, because each function that is a value comes from a program, and the language has an operation for none.
-function is_written_own_type(names::TextTable, type::Node, parameters::Vector{Node}, accepts_function::Bool)::Bool
+# is. A name of the language in `accepted` counts as one.
+function is_written_own_type(names::TextTable, type::Node, parameters::Vector{Node}, accepted::Vector{Int})::Bool
     if type.kind == NODE_NAME
         for parameter in parameters
             if parameter.name == type.name
-                return is_written_own_type(names, parameter.children[1], parameters, accepts_function)
+                return is_written_own_type(names, parameter.children[1], parameters, accepted)
             end
         end
-        return is_own_type(names, type.name) || accepts_function && type.name == NAME_FUNCTION_TYPE
+        return is_own_type(names, type.name) || has_number(accepted, get_type_name(names, type.name))
     elseif type.kind != NODE_PARAMETERS
         return false
     elseif type.name != NAME_UNION
-        return is_own_type(names, type.name)
+        return is_own_type(names, type.name) || has_number(accepted, get_type_name(names, type.name))
     end
     for member in type.children
-        if !is_written_own_type(names, member, parameters, accepts_function)
+        if !is_written_own_type(names, member, parameters, accepted)
             return false
         end
     end

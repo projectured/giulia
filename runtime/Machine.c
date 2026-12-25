@@ -2221,18 +2221,27 @@ static bool fits_braces(char **table, const BracesPart *braces, const BracesPart
     return true;
 }
 
+// The same for all types in the braces of an array type with elements of a type, or of a type below it. `Vector{Int}` is `Vector` and below `AbstractArray{Int,1}`.
+static bool fits_array_braces(char **table, bool is_limit, int64_t element, const BracesPart *other, TypeReads *reads) {
+    if (other->family != FAMILY_VECTOR && other->family != FAMILY_ABSTRACT_ARRAY) return false;
+    if (!fits_part(table, is_limit, element, other->parts[0].is_limit, other->parts[0].type, reads)) return false;
+    return other->count == 1 || fits_part(table, false, PART_VALUE_NUMBER_START + 1, other->parts[1].is_limit, other->parts[1].type, reads);
+}
+
 // Whether a type is a union with members. `Any` and `Type` have the description of a union too, with one type in the list: a 0, and `DataType`. A value of the type
 // `Type` can only be a `DataType`, but `Type` itself is not below `DataType`.
 static bool has_members(const TypeDescription *description) { return description->kind == DESCRIPTION_UNION && description->places[description->place_count] > 1; }
 
 // Whether each value of the type `type` is also a value of the type `other`, as `is_subtype` of `compiler/Subtype.gl` says. Each type in braces has a
-// description, so the types can be unions and types that leave a part open.
+// description, so the types can be unions and types that leave a part open. A value in braces has none, and only the limit `Any` takes it.
 static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *reads) {
     if (type == other) return true;
+    if (is_part_value(other)) return false;
     check_stack();
     const TypeDescription *other_description = read_type(table, other, reads);
     const int64_t *other_above = other_description->places + other_description->place_count;
     if (other_description->kind == DESCRIPTION_UNION && other_above[1] == 0) return true;
+    if (is_part_value(type)) return false;
     const TypeDescription *description = read_type(table, type, reads);
     const int64_t *above = description->places + description->place_count;
     if (has_members(description)) {
@@ -2256,9 +2265,9 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
     if (part->kind == VALUE_NAMED_TUPLE && other_part->kind == VALUE_NAMED_TUPLE) return is_named_tuple_below(table, part, other_part, reads);
     const BracesPart *other_braces = find_braces_part(other_description);
     if (!other_braces) return false;
-    if (description->kind == DESCRIPTION_ARRAY)
-        return other_braces->family == 0 && fits_part(table, false, part->count, other_braces->parts[0].is_limit, other_braces->parts[0].type, reads);
+    if (description->kind == DESCRIPTION_ARRAY) return fits_array_braces(table, false, part->count, other_braces, reads);
     const BracesPart *braces = find_braces_part(description);
+    if (braces && braces->family == FAMILY_VECTOR) return fits_array_braces(table, braces->parts[0].is_limit, braces->parts[0].type, other_braces, reads);
     if (braces && braces->family == other_braces->family) return fits_braces(table, braces, other_braces, reads);
     for (int64_t index = 1; index <= above[0]; index++) {
         // The name alone, such as `AbstractBox`, stands behind the type with its braces.
@@ -2270,12 +2279,19 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
 
 static bool is_subtype(char **table, int64_t type, int64_t other) { return is_type_below(table, type, other, NULL); }
 
-// Whether a type leaves a part in its braces open. Only then can a type be below it that does not have it in the list of its supertypes.
+// Whether a type leaves a part in its braces open.
 static bool has_open_part(const TypeDescription *description) {
     const BracesPart *braces = find_braces_part(description);
     for (int64_t index = 0; braces && index < braces->count; index++)
         if (braces->parts[index].is_limit) return true;
     return false;
+}
+
+// Whether a type can be below another one that is not in the list of its supertypes: the other one leaves a part open, or it is an abstract type of the arrays, which the
+// description of an array does not list.
+static bool needs_braces(const TypeDescription *description) {
+    const BracesPart *braces = find_braces_part(description);
+    return braces && (braces->family == FAMILY_ABSTRACT_ARRAY || has_open_part(description));
 }
 
 // Whether a value of the type `type` is of a type that a method accepts: the type itself or one above it. The supertypes follow the places
@@ -2288,7 +2304,7 @@ static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int
         for (int64_t place = 1; place <= supertypes[0]; place++) {
             if (supertypes[place] == accepted[index]) return true;
         }
-        if (has_open_part((const TypeDescription *)table[accepted[index]]) && is_type_below(table, type, accepted[index], reads)) return true;
+        if (needs_braces((const TypeDescription *)table[accepted[index]]) && is_type_below(table, type, accepted[index], reads)) return true;
     }
     return false;
 }

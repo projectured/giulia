@@ -93,10 +93,13 @@ function get_printed_name(names::TextTable, name::Int)::String
         return get_printed_tuple_type(names, name)
     elseif has_braces(names, name)
         parts = String[]
-        for part in get_type_arguments(names, name)
+        for part in get_written_arguments(names, name)
             push!(parts, get_printed_name(names, part))
         end
-        return combine_texts([get_printed_name(names, get_type_family(names, name)), "{", join_texts(parts, ","), "}"])
+        if length(parts) == 0
+            return text                      # `AbstractVector`, which has the braces of `AbstractArray{<:Any,1}`
+        end
+        return combine_texts([get_printed_name(names, get_written_family(names, name)), "{", join_texts(parts, ","), "}"])
     elseif is_thing_number(text) || is_argument_mark(text) || is_parameter_mark(text)
         return combine_texts(["var\"", text, "\""])
     end

@@ -75,15 +75,25 @@ typedef struct {
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
 
-// The types in the braces of a type of the program, such as `Box{Int}`, and of a type that leaves the elements of an array open, such as `Vector{<:Item}`.
+// The names of the language in the place of a type number before the types in braces. No type has the number 0 or 1.
+enum { FAMILY_VECTOR, FAMILY_ABSTRACT_ARRAY };
+
+// The types in the braces of a type of the program, such as `Box{Int}`, of a type that leaves the elements of an array open, such as `Vector{<:Item}`, and of an abstract type of the
+// arrays, such as `AbstractVector{Item}`, which is `AbstractArray{Item,1}`.
 typedef struct {
-    int64_t family;                     // the type number of the name before the braces, or 0 for `Vector`
+    int64_t family;                     // the type number of the name before the braces, `FAMILY_VECTOR` or `FAMILY_ABSTRACT_ARRAY`
     int64_t count;
     struct {
         int64_t is_limit;               // 1 for `<:Item` and for a type parameter that the type leaves open, and 0 for the type itself
-        int64_t type;                   // the type number
+        int64_t type;                   // the type number, or the word of a value such as the `1` of `AbstractArray{Item,1}`
     } parts[];
 } BracesPart;
+
+// The words of the values in braces, which are larger than each type number. `compiler/Type.gl` has the same numbers.
+#define PART_VALUE_SYMBOL_START (INT64_C(5) << 60)
+#define PART_VALUE_NUMBER_START (INT64_C(6) << 60)      // the number is in the lowest 59 bits
+#define PART_VALUE_BOOL_START (INT64_C(7) << 60)
+static inline bool is_part_value(int64_t word) { return word >= INT64_C(1) << 62; }
 
 static inline const BracesPart *find_braces_part(const TypeDescription *description) {
     return description->braces_place ? (const BracesPart *)((const char *)description + description->braces_place) : NULL;

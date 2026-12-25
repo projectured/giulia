@@ -89,7 +89,7 @@ function calls_iterate(program::Program, type::Int)
     if type == 0 || !is_own_type(program.names, type)
         return false
     elseif is_open_type(program, type)
-        for supertype in [NAME_NUMBER, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR]
+        for supertype in [NAME_NUMBER, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_ABSTRACT_ARRAY]
             if is_subtype(program, type, supertype)
                 return false
             end

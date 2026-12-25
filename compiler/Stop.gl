@@ -393,7 +393,7 @@ end
 
 # Whether a type in braces can be that of a struct.
 function is_struct_name(names::TextTable, type::Int)
-    return has_braces(names, type) && !is_union_type(names, type) && !holds_tuples(names, type) && !is_address_type(names, type) && get_type_family(names, type) != NAME_VECTOR &&
+    return has_braces(names, type) && !is_union_type(names, type) && !holds_tuples(names, type) && !is_address_type(names, type) && !is_family_name(get_type_family(names, type)) &&
            describe_unchecked_type(names, type) == ""
 end
 
@@ -760,10 +760,10 @@ function lacks_methods(program::Program, type::Int)
 end
 
 # Whether Julia has methods for each type below a supertype of a type of the program. So `Money(1) + 1` with `Money <: Number` finds the method of Julia for two
-# numbers, which throws another exception, and `length(Money(1))` is 1.
+# numbers, which throws another exception, and `length(Money(1))` is 1. `length(row)` with `Row <: AbstractVector{Int}` calls the `size` of the program.
 function has_methods_above(program::Program, type::Int)
     for supertype in find_supertypes(program, type)
-        if is_language_supertype(supertype) || supertype == NAME_FUNCTION_TYPE || supertype == NAME_IO
+        if is_language_supertype(supertype) || supertype == NAME_ABSTRACT_ARRAY || supertype == NAME_FUNCTION_TYPE || supertype == NAME_IO
             return true
         end
     end
@@ -824,7 +824,7 @@ const OWN_GROUP = 4
 function get_conversion_group(program::Program, type::Int)
     if is_subtype(program, type, NAME_NUMBER) || is_subtype(program, type, NAME_ABSTRACT_CHAR)
         return NUMBER_GROUP
-    elseif is_vector_type(program.names, type)
+    elseif is_vector_type(program.names, type) || is_subtype(program, type, NAME_ABSTRACT_ARRAY)
         return ARRAY_GROUP
     elseif is_subtype(program, type, NAME_ABSTRACT_STRING)
         return TEXT_GROUP

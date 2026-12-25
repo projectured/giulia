@@ -748,7 +748,8 @@ function check_open_places!(checker::FunctionChecker, tree::Node)
         type = checker.argument_types[index]
         if type != 0
             for member in get_member_types(names, type)
-                if is_own_type(names, member) && find_supertype_of_language(program, member) != 0
+                is_own_array = !is_array_type(names, member) && is_subtype(program, member, NAME_ABSTRACT_ARRAY)
+                if is_own_type(names, member) && find_supertype_of_language(program, member) != 0 || is_own_array && compares_arrays(tree.name)
                     below = member
                 end
             end
@@ -764,9 +765,13 @@ function check_open_places!(checker::FunctionChecker, tree::Node)
         end
         argument = tree.children[1].children[index]
         type = checker.argument_types[index]
-        if type != 0 && is_open_type(program, type) && (is_union_type(names, type) || !is_own_type(names, type))
+        if type != 0 && is_open_type(program, type) && !is_abstract_array_type(names, type) && (is_union_type(names, type) || !is_own_type(names, type))
+            supertype = find_supertype_of_language(program, below)
+            if supertype == 0
+                supertype = NAME_ABSTRACT_ARRAY
+            end
             add_check_error!(checker, argument, combine_texts(["Julia has methods of `", get_method_name(names, tree.name), "` for the types below ",
-                get_text(names, find_supertype_of_language(program, below)), ", and ", get_text(names, below), " is one, so the argument ",
+                get_text(names, supertype), ", and ", get_text(names, below), " is one, so the argument ",
                 get_text(names, get_argument(argument).name), " needs an exact type or an abstract type of the program, it has ", get_text(names, type)]))
         end
     end
@@ -1001,7 +1006,7 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
         return type
     elseif has_braces(names, type)
         return find_braces_type!(checker, type, node)
-    elseif type == NAME_VECTOR || is_unknown_type(names, type)
+    elseif type == NAME_VECTOR || type == NAME_ABSTRACT_ARRAY || is_unknown_type(names, type)
         return type
     elseif !is_function_type(names, type) && !has_layout(program, type) && !is_abstract_type(program, type)
         if is_type_name(ask_tree(program, type))
@@ -1023,12 +1028,12 @@ function find_braces_type!(checker::FunctionChecker, type::Int, node::Node)::Int
     names = program.names
     for part in get_type_arguments(names, type)
         part_type = get_part_type(names, part)
-        if find_type!(checker, part_type, node) == 0 || !check_inner_union!(checker, part_type, node)
+        if !is_type_value(names, part) && (find_type!(checker, part_type, node) == 0 || !check_inner_union!(checker, part_type, node))
             return 0
         end
     end
     name = get_type_family(names, type)
-    if name == NAME_VECTOR
+    if name == NAME_VECTOR || name == NAME_ABSTRACT_ARRAY
         return type
     elseif find_type!(checker, name, node) == 0
         return 0
@@ -1081,7 +1086,7 @@ function can_have_values(checker::FunctionChecker, type::Int)::Bool
             end
         end
         return true
-    elseif get_type_name(names, type) == NAME_VECTOR || is_unknown_type(names, type)
+    elseif get_type_name(names, type) == NAME_VECTOR || get_type_name(names, type) == NAME_ABSTRACT_ARRAY || is_unknown_type(names, type)
         return has_type(checker.program, type)
     end
     return has_type(checker.program, type) && is_layout_valid(get_layout!(checker, type))

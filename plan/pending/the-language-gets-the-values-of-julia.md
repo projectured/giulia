@@ -1910,8 +1910,15 @@ because Julia makes another type with a `UInt8`.
 
 **The steps.** The number is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
 
-- [ ] **4.2.1: the array types of the language.** `AbstractArray{T,N}`, `AbstractVector{T}` and `AbstractMatrix{T}`, `Vector{T} <: AbstractVector{T}`, the number in braces for them, the addition to rule P1, and an own
-  struct below `AbstractVector{T}`.
+- [x] **4.2.1: the array types of the language.** `AbstractArray{T,N}`, `AbstractVector{T}` and `AbstractMatrix{T}`, `Vector{T} <: AbstractVector{T}`, the number in braces for them, the addition to rule P1, and an own
+  struct below `AbstractVector{T}`. Built on 2026-12-25. What came out:
+  - *The type above an array is implicit.* No description of a `Vector{T}` lists `AbstractVector{T}`, so a program without these types has the same descriptions as before.
+  - *The addition to rule P1 holds for seven functions:* `length`, `getindex`, `copy`, `iterate`, `==`, `isequal` and `hash`. `push!` and `setindex!` take an element of the program, so the method would win there.
+  - *An operation that Julia computes from `size` and `getindex` ends the run* when the program has no method, and no `catch` takes this end. Step 4.2.2 brings the methods.
+  - *One fault of `main` came out:* `loses_surely` said that `f(::Score)` can not win against `f(::AbstractVector{T}) where {T}` with `struct Score <: AbstractVector{Int}`. The same holds for each struct without type parameters below a
+    type with braces. It compares only the names now.
+  - *The comparison:* 4 rounds of `type-parameters`, with 6,000 random types, 90,000 tests of the run and 957 selections in the run, have no difference from stock Julia.
+  - *`AbstractArray{T,N}` with a type parameter `N`* is refused. It comes with the general form of decision 236.
 - [ ] **4.2.2: the library for own lists.** `length`, `iterate`, `==`, `in`, `isempty`, `first`, `last`, `collect`, `end` in an index, and the print `[1, 2]`.
 - [ ] **4.2.3: the ranges as values.** `UnitRange`, `StepRange`, `OneTo` and their abstract types, `first:last` and `first:step:last` as calls of the library, `eachindex` as a value, and `items[a:b]`, `items[2:end]` and
   `text[a:b]`, which make a copy.
