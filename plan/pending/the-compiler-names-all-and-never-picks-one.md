@@ -107,7 +107,12 @@ no order. The lines of a function have an order, so "the first call of the funct
 
 - **Rejected:** one error for the group. An error belongs to one definition and one line, so this needs a new form of an error.
 
-All other choices are proposals of the assistant. The owner approved them with the plan on 2026-12-22.
+**C. A call is an error when a type parameter can get two types only because of the order of the numbers** (fault 89, point 1 of section 3.4). The owner, 2026-12-25: "yes, make it an error that names both
+types".
+
+- **Rejected:** the order of stock Julia. It comes from the names of the types, so a rename can change the result of a run.
+
+All other choices are proposals of the assistant. The owner approved the proposals 1 to 6 with the plan on 2026-12-22.
 
 | | Proposal | Rejected |
 |---|---|---|
@@ -194,7 +199,8 @@ giulia show main show_area
 
 ### 3.4 Five reasons that the rule does not fit
 
-At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here, and the owner decides. The proposals are those of the assistant.
+At these places the compiler does not choose between reasons that an answer can name. So "name all" gives no answer here, and the owner decides. The proposals are those of the assistant. Point 1 is decided
+(decision C of section 2), and the points 2 to 5 are open.
 
 **1. The type that a type parameter gets (fault 89).** This is the worst one, because the run itself gives another value. Two computers can get different results from one program. A kept result of a
 test is then not the one that another store would get, and [GAR-RESULT-OF-JULIA](../../documentation/rule/architecture-invariants.md#gar-result-of-julia) does not hold.
@@ -211,10 +217,10 @@ end
 Stock Julia gives `Box` for both orders in which a program writes the union. In Giulia the test passed in 13 of 20 stores and failed in 7. `equal_union!` of `TypeMatch.gl` gives `T` the first member of the
 union that fits, and the members have the order of the long numbers. The compiler can not take the first name in place of this, because it does not know the names, and a rename must change no answer.
 
-- *Proposal:* the call is an error when two choices give a type parameter two types. The error names both: `get_first(…) can give T the type Box and the type Ring`. This is the rule of section 2: name all,
+- **Decided (C):** the call is an error when two choices give a type parameter two types. The error names both: `get_first(…) can give T the type Box and the type Ring`. This is the rule of section 2: name all,
   and never pick one. Stock Julia then runs a program that Giulia refuses, so `language.md` needs one more line in its list of differences. The error is only for a choice between the members of the
   union of the call, because only their order comes from the numbers. `f([1])` with `f(x::Union{T,Vector{S}}) where {T,S}` stays as it is: the members of the method have a fixed order.
-- *Other way:* the order of stock Julia, a proposal of the coordinator. Each program then runs as in Julia. But this order comes from the names of the types. So a rename of `Box` can change the result of
+- *Rejected:* the order of stock Julia. Each program then runs as in Julia. But this order comes from the names of the types. So a rename of `Box` can change the result of
   a run, and each kept answer must know the names that it used.
 - *The cost:* `find_parameter_types` of `TypeMatch.gl` must look for a second fit after the first one, and the checker and the run need the text of the error. Only a method with two such members in one
   union pays for it. `main` has no error for this case today. Some tests have a method with two such members (`TypeParameterFormTest.jl`), but no call in them has this choice.
