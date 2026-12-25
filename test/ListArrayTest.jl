@@ -154,7 +154,7 @@ const LIST_ARRAY_CALLS = [
     "Union{Int,String}[[1, 2]..., \"a\"]", "Vector{Int}[[[1], [2]]..., [3]]", "Tuple{Int,Int}[[(1, 2)]..., (3, 4)]",
     "gather()", "gather(1)", "gather(1, 2)", "gather(1, 2.5)", "gather(\"a\", \"b\")", "gather([1], [2])", "gather(nothing)", "gather('a', 'b')", "gather(:a, :b)", "gather_behind(1, [2, 3])",
     "gather_behind(1, Int[])", "gather_behind(1, [2.5])", "gather_behind(\"a\", [\"b\"])", "copy_numbers([1, 2])", "copy_numbers(Int[])", "add_number(1, [2, 3])", "add_number(1, Int[])",
-    "add_last(1, [2.5])", "add_last(1, Float64[])", "[(1, 2)...]", "[(1 => 2)...]", "[(1 => \"a\")..., 3]", "[hide(1 => 2)..., 3]", "[(1, 2.5)...]", "[()...]", "[1, ()...]", "[(\"a\",)..., \"b\"]", "[5...]", "[\"ab\"...]", "[hide([1, 2])...]", "[hide((1, 2))..., 3]",
+    "add_last(1, [2.5])", "add_last(1, Float64[])", "[(1, 2)...]", "[(1, 2.5)...]", "[()...]", "[1, ()...]", "[(\"a\",)..., \"b\"]", "[5...]", "[\"ab\"...]", "[hide([1, 2])...]", "[hide((1, 2))..., 3]",
     "collect_same(1, 2, 3)", "collect_same(\"a\")", "double([1, 2])", "double(String[])", "double([(1, 2)])", "copy_same([\"a\"])", "copy_same(String[])", "nest([1], [[2]])", "nest([1], (5,))",
     "collect_in_order(2)", "collect_in_order(\"a\")", "add_later([1, 2])"]
 const LIST_ARRAY_VALUES = [
@@ -165,6 +165,12 @@ const LIST_ARRAY_VALUES = [
 @testset "an array with the elements of a list" begin
     calls = [["show_array($call)" for call in LIST_ARRAY_CALLS]; ["string($call)" for call in LIST_ARRAY_VALUES]]
     @test find_call_differences(LIST_ARRAYS, calls) == []
+end
+
+@testset "an array with the two values of a pair" begin
+    arrays = ["[(1 => 2)...]", "Any[(1 => \"a\")..., 3]", "[hide(1 => 2)..., 3]", "Int[0, (1 => 2)...]", "collect_all(1 => 2.5)", "gather((1 => 2)..., (3 => 4)...)"]
+    text, runs = make_call_program(LIST_ARRAYS, ["show_array($array)" for array in arrays])
+    @test find_differences(text, runs; known_text = PAIR_TEXT) == []
 end
 
 const LIST_ARRAY_ERRORS = [

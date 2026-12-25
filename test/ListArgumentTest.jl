@@ -148,8 +148,8 @@ make_runs(calls) = join("function run_$index(text::String)::String\n    try\n   
                         for (index, call) in enumerate(calls))
 
 "The calls of a list whose value or exception is another one in stock Julia."
-function find_call_differences(methods, calls)
-    differences = find_differences(VALUES_START * methods * make_runs(calls), ["run_$index" => "" for index in eachindex(calls)])
+function find_call_differences(methods, calls; known_text = "")
+    differences = find_differences(VALUES_START * methods * make_runs(calls), ["run_$index" => "" for index in eachindex(calls)]; known_text)
     return [(calls[parse(Int, chopprefix(name, "run_"))], expected, result) for ((name, _), expected, result) in differences]
 end
 
@@ -278,7 +278,7 @@ const SPREAD_METHODS = """
 
 const SPREAD_CALLS = [
     "pair((1, 2)...)", "pair((1,)...)", "pair(()...)", "pair(1, (2,)...)", "pair((1,)..., 2)", "pair((1,)..., (\"a\",)...)", "pair(()..., 1, ()..., 2)", "pair(5...)", "pair('a'..., 6...)",
-    "pair((hide(1), 2)...)", "pair((hide(1),)...)", "pair((hide(\"a\"),)...)", "pair((x = 1, y = 2)...)", "pair((1 => 2)...)", "pair((1 => \"a\")...)", "pair(hide(1 => 2)...)", "gather(3, (1 => 2)..., hide(4 => 5)...)",
+    "pair((hide(1), 2)...)", "pair((hide(1),)...)", "pair((hide(\"a\"),)...)", "pair((x = 1, y = 2)...)",
     "gather((1, 2)...)", "gather(1, (2, 3)..., 4)", "gather((\"a\", hide(2))..., 5)", "fill_three((1,)...)", "fill_three((1, 2)...)", "fill_three((1, 2)..., 4)",
     "draw((1,)...)", "draw((1,)...; k = 2)", "draw((1, 2)...; m = 3, k = \"a\")", "draw(1, (4,)...; m = hide(3))", "draw(1, (4,)...; m = hide(\"a\"))", "draw((1,)..., k = 2)", "list_order()",
     "same((1, 2)...)", "same((hide(1), hide(2))...)", "same((hide(1), hide(\"a\"))...)",
@@ -289,6 +289,8 @@ const SPREAD_CALLS = [
 
 @testset "a call with a list whose count the compiler knows" begin
     @test find_call_differences(SPREAD_METHODS, SPREAD_CALLS) == []
+    pairs = ["pair((1 => 2)...)", "pair((1 => \"a\")...)", "pair(hide(1 => 2)...)", "gather(3, (1 => 2)..., hide(4 => 5)...)"]
+    @test find_call_differences(SPREAD_METHODS, pairs; known_text = PAIR_TEXT) == []
 end
 
 const SPREAD_ERRORS = [

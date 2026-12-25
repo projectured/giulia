@@ -1258,9 +1258,9 @@ calls. With `cells::T...` and `where {T}`, it also has an exact code for each `T
   name that the method does not have throws the `MethodError` of Julia.
 - **`function draw(text; options...)`** gets the keywords without an own name as one named tuple. In Julia, `typeof(options)` is `Base.Pairs`, and here it is a named tuple. This is a limit.
 
-- [ ] **Part 5:** a variable number of arguments, and a call with a list. *Done when* each rule has a test that compares with stock Julia, and 10,000 calls with lists of different types leave the memory of the process
+- [x] **Part 5:** a variable number of arguments, and a call with a list. *Done when* each rule has a test that compares with stock Julia, and 10,000 calls with lists of different types leave the memory of the process
   as it was after 100 calls. *Needs* part 6.2a of step 2. On 2026-12-25 the owner said "Yes to both" to the proposal to do parts 5 and 6 before part 6.2b ([how part 5 is built](#how-part-5-is-built)).
-- [ ] **Part 6:** keywords from a value. *Done when* each rule has a test that compares with stock Julia, and a new keyword compiles no caller. *Needs* part 6.3 of step 2, and step 3 of
+- [x] **Part 6:** keywords from a value ([how part 6 is built](#how-part-6-is-built)). *Done when* each rule has a test that compares with stock Julia, and a new keyword compiles no caller. *Needs* part 6.3 of step 2, and step 3 of
   [the operations](an-operation-is-a-call-of-a-function.md#7-a-call-with-keywords).
 
 #### How part 5 is built
@@ -1343,11 +1343,28 @@ other ones it is a variable with a written tuple with names, such as `styles = (
 
 The steps of part 6:
 
-- [ ] **6, step 1:** the text of the three forms, `(; options...)`, `draw(text; options...)` and `function draw(text; options...)`, in the parser, the reader and the printer. The checker refuses them with a message.
-- [ ] **6, step 2:** a tuple with names from lists, with known and with other names.
-- [ ] **6, step 3:** the call with keywords from a value.
-- [ ] **6, step 4:** the definition with `options...`.
-- [ ] **6, step 5:** the random programs, the measure, the documents, and the decision.
+- [x] **6, step 1:** the text of the three forms, `(; options...)`, `draw(text; options...)` and `function draw(text; options...)`, in the parser, the reader and the printer. Done on 2026-12-25. All steps were written before the first test, so
+  the checker never refused these forms.
+- [x] **6, step 2:** a tuple with names from lists, with known and with other names. Done on 2026-12-25.
+- [x] **6, step 3:** the call with keywords from a value. Done on 2026-12-25. Two points came out in the tests. A method without keywords never comes back for a list of keywords that is not empty, so its result type says this. And in
+  `draw(items...; size = 3)`, where only the run knows the count of `items`, the method for one count can have other keywords than the method for another count. The call is an error only when each method throws, and else the one method gets
+  its keywords as a list and throws when it runs.
+- [x] **6, step 4:** the definition with `options...`. Done on 2026-12-25. The constructors of `SyntaxLeaf` in the editor have this form, and a struct `Leaf` with the same three constructors gives what stock Julia gives.
+- [x] **6, step 5:** the random programs, the measure, the documents, and decision 249. Done on 2026-12-25. The new comparison `keyword-lists` made 6,900 calls in 24 rounds, and each one gives what stock Julia gives. The random programs of the
+  language have lists of keywords too. A call needs these times, as the best of three runs with a million calls:
+
+  | The call | Giulia |
+  | --- | ---: |
+  | with two written keywords | 1.2 ns |
+  | with a list whose two names the compiler knows | 27 ns |
+  | with a list of 2 names that only the run knows, for a method with 2 keywords | 0.9 to 1.4 us |
+  | the same list for a method with 10 keywords | 2.6 us |
+  | a method that gives its `options...` to another method, with 2 names | 1.3 us |
+  | through two such methods | 1.6 us |
+  | a method that only keeps the names in `options...` | 0.06 us |
+
+  With 2 keywords, the tuple with the marks needs 0.17 us, each read of a part 0.08 us and the mark 0.07 us. Julia compiles a code for each list of names, so the same loops need under 1 ns there. The call becomes faster only when
+  the key press of the editor shows that this time matters. Then the first step is to give the values of the keywords to the small code without a tuple.
 
 ## 15. The design of steps 4 and 5
 
