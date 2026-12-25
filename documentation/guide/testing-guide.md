@@ -468,8 +468,8 @@ The last line of a comparison has its memory: the most memory of a process, the 
 the system ended. The system ends a process when the memory is full, and the command then runs it again, at most two times. So a number over 0 there says that the kind
 needs fewer processes at the same time, also when no round has a fault. A runner of GitHub has 16 GB for up to 4 processes.
 
-`conditions` and `again` need a job with 8 GB, also with `--processes 1`: a test that fills the memory has 4 GB before the run process stops it. One process used 3,978 MB, and the job 4.1 GB. In a job with
-4 GB the system ends the process at each try. `questions`, `reports`, `harmless` and `instances` need 4.6 to 6.5 GB for one process (`MEMORY_OF_KINDS` in [run-comparisons.jl](../../test/run-comparisons.jl)).
+Two rounds of `conditions` used 1,343 MB in a process, so a job with 5 GB is enough for a few rounds. But a random edit can make a test that fills the memory, and such a test has 4 GB before the run process
+stops it. So many rounds of `conditions` or `again` need a job with 8 GB, also with `--processes 1`. `questions`, `reports`, `harmless` and `instances` need 4.6 to 6.5 GB for one process (`MEMORY_OF_KINDS` in [run-comparisons.jl](../../test/run-comparisons.jl)).
 
 ## The comparison with stock Julia by commands
 
