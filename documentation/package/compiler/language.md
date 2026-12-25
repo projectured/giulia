@@ -140,6 +140,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
   the first one.
 - **The compiler checks a method two times.** The check of the definition says what is wrong for each type, such as a field that `Box{T}` does not have. The check of the code for exact types finds the
   places where these types do not fit. Such a place is no error: the run stops there with the exception of Julia, and each definition that leads to it gets a warning.
+  With a tuple as the value, `value[3]` and `a, b = value` throw a `BoundsError` when the tuple has too few parts, and `value + 1` throws a `MethodError`. Before the exception, `a` gets its part, as in Julia.
   The default value of a keyword can be such a place. The call then computes each default value, and stops with a `MethodError`, as in Julia.
 - **An own method of an operation** can have type parameters. The argument that makes it a method of the program is then a type such as `Box{T}`, or a type parameter with a limit such as
   `T<:Item`. `function Base.length(x::T) where {T}` is an error, because it takes each value.
@@ -1026,10 +1027,11 @@ A tuple is a list of values that can not change, and each part has its own type.
 - **One printed form.** The printer writes `a, b = b, a` and `a, b = f()` without parentheses, and each other tuple with them, such as `return (a, b)`. One place alone has parentheses: `(a,) = f()`.
 - **Not in the language yet:** `...` on the left side of `=`, names in names on the left side, and an argument of a method that is taken apart. A call selects no method by the types in a tuple that only the run knows: `use(value)` with `value::Any` is refused when a method of `use` has a
   tuple type at this place. With a keyword, as in `use(value; size = 2)`, only the methods that have a keyword count. `typeof` of such a tuple is refused too, and `typeof` of a value of an open
-  type stops the run when the value is a tuple.
+  type ends the run when the value is a tuple. No `catch` takes this end.
 - **A keyword and a written type of an `invoke` take a tuple.** `add(1; pair = value)` with `pair::Tuple{Int,Int}`, and `invoke(use, Tuple{Tuple{Int,Int}}, value)`, test the count and each part when the
   program runs, and throw a `TypeError` for another value.
-- **Three small differences from Julia.** `a, b = "xy"` is refused, and Julia gives the two characters. A loop over `()` is refused, because it never runs. `Tuple{Union{Int,Nothing}}` is not below
+- **A loop over `()` runs zero times.** The compiler knows this from the type, so the body gets no check and no code, as each other [code that never runs](#the-types).
+- **Two small differences from Julia.** `a, b = "xy"` is refused, and Julia gives the two characters. `Tuple{Union{Int,Nothing}}` is not below
   `Union{Tuple{Int},Tuple{Nothing}}`.
 - **A program can throw a tuple.** A run that `throw((1, "a"))` ends has the exception `Tuple{Int64, String}` in the answer, and `throw((width = 1,))` gives `@NamedTuple{width::Int64}`.
 
@@ -1058,7 +1060,7 @@ end
 
 - **These types are open types.** `Tuple{Int,Int}` is below `Tuple{Vararg{Int}}`, and each tuple type is below `Tuple`. A tuple with names is not below `Tuple`, as in Julia.
 - **One type has one text.** `Tuple{Vararg{Any}}` is `Tuple`, and `Tuple{Vararg{Int,2}}` is `Tuple{Int,Int}`.
-- **A list in a tuple is a tuple, a tuple with names, or an array.** The code computes all values from left to right, and then it reads the lists. So `(items..., push!(items, 2))` has the new element, as in Julia.
+- **A list in a tuple is a tuple, a tuple with names, an array, a text, a character or a number.** A text gives its characters, and a character or a number is one element, as in Julia. The code computes all values from left to right, and then it reads the lists. So `(items..., push!(items, 2))` has the new element, as in Julia.
 - **When the text gives the count of each list,** the result is a tuple with a known number of parts. So `(pair..., 'c')` with `pair::Tuple{Int,String}` has the type `Tuple{Int,String,Char}`.
 - **Else the parts from the first such list on have one type together:** the type that is above all others, or `Any`. `(steps..., walk)` with `steps::Tuple{Vararg{Step}}` and a struct `Walk <: Step` has the
   type `Tuple{Vararg{Step}}`. With a `String` in the place of `walk`, the type is `Tuple`.
@@ -1069,8 +1071,8 @@ end
   `catch` takes this end.
 - **A method can have the type `Tuple`,** as `pick(steps::Tuple)`, beside `pick(options::NamedTuple)` and `pick(value)`.
 - **`==` of two such tuples** needs one exact type for all parts, as in `Tuple{Vararg{Int}}`. It is an operation with values of open types, so an own `==` that calls it needs a written result type. `===` takes each tuple.
-- **Not in the language yet:** a call that selects its method by the types in such a tuple, `typeof(steps)`, and a type parameter whose value is the type of such a tuple. `(name..., 1)` with a text or a number `name` is
-  refused, and Julia takes the characters of the text, or the number as one element.
+- **Not in the language yet:** a call that selects its method by the types in such a tuple, `typeof(steps)`, and a type parameter whose value is the type of such a tuple. `(name..., 1)` with another value `name`, such as a struct with its own
+  `iterate`, is refused, or ends the run when only the run knows the value.
 
 ## Tuples with names
 
@@ -1101,7 +1103,7 @@ The parts of a tuple can have names. The type has the names and the types of the
 - **`(; b = 1, a = 2)` prints as `(b = 1, a = 2)`,** and `(; b, a)` keeps its form. The type prints as `@NamedTuple{width::Int,height::Int}`.
 - **Not in the language yet:** `(; options...)`, `(; name => value)`, `(; width, height) = size`, `size[:width]`, a call of the type, `NamedTuple{(:width,),Tuple{Int}}`, and a part of a written type
   with the type `NamedTuple` or with a tuple type which is not exact, such as `Tuple{Int,Any}`. A call selects no method by the types in a tuple with names that only the run knows, but it
-  selects by the type `NamedTuple`. `typeof` of such a tuple is refused, and `typeof` of a value of an open type stops the run when the value is one.
+  selects by the type `NamedTuple`. `typeof` of such a tuple is refused, and `typeof` of a value of an open type ends the run when the value is one.
   In an `invoke` and a `hasmethod`, `typeof(options)` with `options::NamedTuple` selects as a call with this value does.
 
 ## Scoped values
@@ -1855,7 +1857,7 @@ reach the method.
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
 | ``` `eachindex(items)` with one array stands only behind the `in` of a `for`, …``` | another use of `eachindex`, such as `places = eachindex(items)` |
 | ``` write a list in a tuple with a `,`, …``` | `(items...)`, which has no `,` |
-| ``` `...` in a tuple needs a tuple or an array, …``` | `(name..., 1)`, where `name` is a text or a number |
+| ``` `...` in a tuple needs a tuple, an array, a text, a character or a number, …``` | `(name..., 1)`, where `name` is a symbol, `nothing` or a struct |
 | ``` `...` before the `=` is not in the language yet; …``` | `a, rest... = items` |
 | ``each part of a tuple with names has a name, as in `(width = 3, height = 4)`, …`` | `(width = 3, 4)`, `(; f(x))` |
 | ``` `...` and `=>` in a tuple with names are not in the language yet; …``` | `(; options...)`, `(; name => value)` |

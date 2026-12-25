@@ -827,7 +827,7 @@ function write_question!(writer::LlvmWriter, node::Node)::String
 end
 
 # The type of a value is the address of its description. A value of an open type has the number of its type before it. A tuple of an open type has a type
-# that no description names, so it stops the run.
+# that no description names, so the run stops there, and no `catch` takes this stop.
 function write_typeof!(writer::LlvmWriter, node::Node)::String
     value_node = node.children[1]
     value = write_value!(writer, value_node)
@@ -843,7 +843,7 @@ function write_typeof!(writer::LlvmWriter, node::Node)::String
         add_line!(writer, ["br i1 ", is_tuple, ", label %is_tuple", number, ", label %no_tuple", number])
         add_label!(writer, "is_tuple", number)
         note_node!(writer, node)
-        write_error_throw!(writer, write_constant_text!(writer, TUPLE_TYPE_ERROR))
+        write_limit_stop!(writer, TUPLE_TYPE_LIMIT)
         add_label!(writer, "no_tuple", number)
     end
     entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", type])

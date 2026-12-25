@@ -171,7 +171,7 @@
 #   169    holds_value(table, type, value)               whether a value of an open type is one of a type
 #   170    iterate_value(table, value, place, needed, types)   gives the next element of a value of an open type, or null after the last one
 # A tuple such as `(steps..., step)` uses the next one:
-#   179    collect_tuple(table, type, count, values, are_lists)   gives an open tuple with the values and with the elements of each value that is a list
+#   179    collect_tuple(table, type, count, values, are_lists, types)   gives an open tuple with the values and with the elements of each value that is a list
 # A call that no method takes uses the last one:
 #   180    refuse_call(table, kind, first, count, called)   gives the function that the code calls with the values, and that throws the `MethodError`
 # The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 181 to 189 are empty.
@@ -244,7 +244,7 @@ const FAULT_LANGUAGE_LIMIT = 31              # what Julia allows and Giulia does
                                              # the address of a called value whose method depends on the types in a tuple; and 0
 const FAULT_NULL_ADDRESS = 32                # `unsafe_string` of the null address
 const FAULT_WAIT = 33                        # each task waits for another one, so none can go on
-const FAULT_NOT_YET = 34                     # an exact code came to a place where Julia does something that the language does not have yet: the address of the text of the reason
+const FAULT_NOT_YET = 34                     # the run came to a place where Julia does something that the language does not have yet: the address of the text of the reason
 const FAULT_MAINTAINS = 35                   # a condition of a struct that is false: the slot of the method that broke it, and the slot of the condition
                                              # times `CONDITION_PLACE_UNIT`, and the address of the value
 const FAULT_NO_NUMBER = 36                   # a text that is no number of the type of a `parse`: 0 and 0, because the machine has the text
@@ -751,8 +751,8 @@ function write_helper(helper::Int)::String
         return combine_texts(["define internal ptr @iterate_value(ptr %table, ptr %value, ptr %place, i64 %needed, ptr %types) alwaysinline #0 {\n", read_machine(ITERATE_VALUE_PLACE),
             "  %element = call ptr %f(ptr %table, ptr %value, ptr %place, i64 %needed, ptr %types)\n  ret ptr %element\n}\n"])
     elseif helper == HELPER_COLLECT_TUPLE
-        return combine_texts(["define internal ptr @collect_tuple(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks) alwaysinline #0 {\n",
-            read_machine(COLLECT_TUPLE_PLACE), "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks)\n  ret ptr %tuple\n}\n"])
+        return combine_texts(["define internal ptr @collect_tuple(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks, ptr %types) alwaysinline #0 {\n",
+            read_machine(COLLECT_TUPLE_PLACE), "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values, ptr %marks, ptr %types)\n  ret ptr %tuple\n}\n"])
     elseif helper == HELPER_REFUSE_CALL
         return combine_texts(["define internal ptr @refuse_call(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called) alwaysinline #0 {\n",
             read_machine(REFUSE_CALL_PLACE), "  %refused = call ptr %f(ptr %table, i64 %kind, i64 %first, i64 %count, i64 %called)\n  ret ptr %refused\n}\n"])

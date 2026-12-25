@@ -1320,7 +1320,7 @@ function add_operation_throws!(facts::LocalFacts, checker::FunctionChecker, node
         add_conversion_throws!(facts, checker, node.children[2].type, node.type, node)
     elseif name == NAME_HASMETHOD && node.target != 0
         add_throw!(facts, checker, NAME_METHOD_ERROR, node)
-    elseif name == NAME_ERROR || name == NAME_TYPEOF && can_be_open_tuple(checker.program, node.children[1].type)
+    elseif name == NAME_ERROR
         add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
     elseif name == NAME_THROW
         add_throw!(facts, checker, node.children[1].type, node)
@@ -1944,7 +1944,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     kind = node.kind
     if kind == NODE_STOP
         for part in node.children
-            if part.kind != NODE_NONE        # the object of an index, for its `end`
+            if part.kind == NODE_ASSIGNMENT  # the variables before the missing part of a tuple
+                add_assignment_steps!(facts, checker, part)
+            elseif part.kind != NODE_NONE    # the object of an index, for its `end`
                 add_value_steps!(facts, checker, part)
             end
         end
@@ -1954,6 +1956,8 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)
         elseif node.target == STOP_FIELD
             add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+        elseif node.target == STOP_INDEX
+            add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
         end
         return 0
     end
@@ -2131,12 +2135,14 @@ function add_splat_tuple_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     values = Int[]
     for part in node.children
         value = add_value_steps!(facts, checker, get_argument(part))
-        if part.kind == NODE_SPLAT && value != 0
+        if gives_elements(part) && get_argument(part).type == NAME_STRING
+            value = 0                        # a character holds nothing of its text
+        elseif gives_elements(part) && value != 0
             list = value
             value = make_value!(facts)
             add_step!(facts, STEP_LOAD, value, list, node)
-        elseif part.kind != NODE_SPLAT && is_open
-            value = place_value!(facts, checker, value, part.type, NAME_ANY, part)
+        elseif !gives_elements(part) && is_open
+            value = place_value!(facts, checker, value, get_argument(part).type, NAME_ANY, get_argument(part))
         end
         push!(values, value)
     end
@@ -2144,7 +2150,7 @@ function add_splat_tuple_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
         add_make!(facts, checker, node.type, node)
         for part in node.children
-            if part.kind == NODE_SPLAT
+            if gives_elements(part)
                 add_undefined_throws!(facts, checker, part.children[1].type, node)
             end
         end
