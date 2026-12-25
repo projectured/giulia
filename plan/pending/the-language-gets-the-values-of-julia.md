@@ -1015,6 +1015,17 @@ the branch of the type parameters, as its session says.
     The files of small programs are two or three pages of 4,096 bytes larger, 3.5 % to 5.2 %. The instructions of the compiled programs changed by at most 1.9 %, in `TextWork`.
     `CompilerRounds` as a file has 1,152 bytes more than the compiler as a file, so it grew by the same share, and the memory of its work grew by 0.4 %, or 2.2 % beside own-show.
     **The owner, 2026-12-24:** "Yes", to the question about these rows and the files of small programs, for the common land and push, and "Yes" to a second question about the two rows of `CompilerRounds`.
+- [x] **Short tuples, fault 46:** `typeof` of a tuple that only the run knows ends the run, and no `catch` takes this end. Before this step, it threw an `ErrorException`, so a program with a `catch` went on with a wrong
+  value. The adversarial test `TypeOfTupleStopsTheRun` passes.
+- [x] **Short tuples, fault 41:** a loop over `()` runs zero times. The check goes over it as over each other code that never runs, and takes it out of the tree. The adversarial test `LoopOverEmptyTuple` passes.
+- [x] **Short tuples, fault 42:** in an exact code, `value[3]`, `a, b = value` and `for (a, b) in values` throw the `BoundsError` of Julia for a tuple with too few parts. The stop holds the assignment without the missing
+  parts, so the variables before them have their values in a `catch`. The first pass of a loop stops, and a loop without a pass runs zero times.
+- [x] **Short tuples, fault 43:** in an exact code, an operator such as `value + 1`, `value < 1`, `-value` or `value ÷ 2` throws the `MethodError` of Julia for a tuple. `value < other` with two tuples, or with an `other`
+  that only the run knows, still ends the run as "not in the language yet", because Julia compares two tuples.
+- [x] **Short tuples, fault 30:** `(value..., 1)` takes a number, a character and a text, also when only the run knows the value.
+  - **The owner, 2026-12-24:** "Yes", to the question about these five repairs on one branch before 6.2b.
+  - **Shown by** `ShortTupleTest`: 37 methods with six tuples each, and 14 lists behind `...`, beside stock Julia, also with a search for free memory at each new value.
+  - **What stays:** a tuple in a place of another type, such as a field of the type `String`, still ends the run in an exact code, where Julia throws the `MethodError` of `convert`.
 - [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
 - [ ] **6.2b, step 2:** `typeof`, a type parameter whose value is a tuple, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
 

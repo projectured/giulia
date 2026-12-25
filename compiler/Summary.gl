@@ -2089,12 +2089,14 @@ function add_splat_tuple_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     values = Int[]
     for part in node.children
         value = add_value_steps!(facts, checker, get_argument(part))
-        if part.kind == NODE_SPLAT && value != 0
+        if gives_elements(part) && get_argument(part).type == NAME_STRING
+            value = 0                        # a character holds nothing of its text
+        elseif gives_elements(part) && value != 0
             list = value
             value = make_value!(facts)
             add_step!(facts, STEP_LOAD, value, list, node)
-        elseif part.kind != NODE_SPLAT && is_open
-            value = place_value!(facts, checker, value, part.type, NAME_ANY, part)
+        elseif !gives_elements(part) && is_open
+            value = place_value!(facts, checker, value, get_argument(part).type, NAME_ANY, get_argument(part))
         end
         push!(values, value)
     end
@@ -2102,7 +2104,7 @@ function add_splat_tuple_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
         add_make!(facts, checker, node.type, node)
         for part in node.children
-            if part.kind == NODE_SPLAT
+            if gives_elements(part)
                 add_undefined_throws!(facts, checker, part.children[1].type, node)
             end
         end

@@ -4835,7 +4835,7 @@ end
 - **The code computes the four values,** and gives them to `collect_tuple` of the machine, with a mark at each list. The function counts the parts, takes the memory one time, and copies each part.
 - **The lists are read after the last value,** as in Julia. So `(items..., push!(items, 2))` has the new element.
 - **When the checker knows each count, there is no call.** `(pair..., 3)` is then a tuple with a known number of parts, whose code reads the parts of `pair`.
-- **A list is a tuple, a tuple with names, or an array.** For another type that the checker knows, the edit is refused. For another value of the type `Any`, the run ends with the reason, until `iterate` is in the language.
+- **A list is a tuple, a tuple with names, an array, a text, a character or a number.** The walk over the lists reads the characters of a text itself, so no list needs a copy. For another type that the checker knows, the edit is refused. For another value of the type `Any`, the run ends with the reason, until `iterate` is in the language.
 - **Rejected: the function that gives the next element of each value,** which a loop over a value of an open type needs. It gives each element as a value of its own, and it finds a part of a tuple from the start. A tuple
   with 1,000 parts would then need about 500,000 steps for each new part.
 - **Shown by:** the calls `fail_steps`, `fail_known_steps`, `fail_order` and `run_memory` of [OpenTupleTest.jl](../../test/OpenTupleTest.jl).

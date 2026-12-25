@@ -111,3 +111,38 @@ end
         """
     @test find_differences(text, ["run_two" => "", "run_pairs" => "", "run_second" => ""]) == []
 end
+
+# The lists behind `...` in a tuple. A number and a character have one element, and a text has its characters.
+const SPLAT_VALUES = ["5", "'a'", "'é'", "2.5", "true", "UInt8(3)", "Float32(1.5)", "\"aé€b\"", "\"\"", "[1, 2]", "Any[1, 'b', \"c\"]", "(1, \"a\")", "()", "(size = 7,)"]
+
+@testset "the elements of a number, a character and a text in a tuple" begin
+    text, calls = SHORT_TUPLES * """
+        function join_exact(value::T) where {T}
+            return (0, value..., 1, value...)
+        end
+        function join_open(value)
+            return (hide(2)..., value..., 1, value...)
+        end
+        function wrap(value)
+            return (value...,)
+        end
+        function run_written(text::String)
+            count, letter = ncodeunits(text), 'é'
+            return string((count..., letter..., text..., 1.5...), wrap(count) == (count,))
+        end
+        """, ["run_written" => "", "run_written" => "aé€𝄞"]
+    for (index, value) in enumerate(SPLAT_VALUES)
+        text *= """
+            function run_$index(text::String)
+                return string(join_exact($value), " ", join_open(hide($value)), " ", wrap($value), " ", (hide($value)..., 1) isa Tuple{Vararg{Int}})
+            end
+            """
+        push!(calls, "run_$index" => "")
+    end
+    program = compile_program(text)
+    @test find_differences(program, text, calls) == []
+    # A search for free memory at each new value finds each value that the tuple needs.
+    withenv("GIULIA_SEARCH_EACH" => "1") do
+        @test find_differences(program, text, calls) == []
+    end
+end
