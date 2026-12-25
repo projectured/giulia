@@ -1830,12 +1830,14 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
         check_question!(reader, node, assigned)
         return
     elseif node.name == NAME_WITH
+        mark_pairs!(node)
         check_with!(reader, node, assigned)
         return
     elseif node.name == NAME_DISABLE_SIGINT
         check_disable_sigint!(reader, node, assigned)
         return
     elseif node.name == NAME_IO_CONTEXT
+        mark_pairs!(node)
         check_context!(reader, node, assigned)
         return
     elseif node.name == NAME_INVOKE
@@ -1993,7 +1995,17 @@ function check_disable_sigint!(reader::PathReader, node::Node, assigned::Vector{
     end
 end
 
-# Whether a node is a pair of a `with` or of an `IOContext`, which is a part of the call and no value.
+# Give each pair of a `with` or of an `IOContext` its own kind, because it is a part of the call and no value. A variable can have one of these names too, and a pair in the
+# call of its value is a value. Only the reader knows the variables, so the parser gives no pair this kind.
+function mark_pairs!(node::Node)
+    for child in node.children
+        if child.kind == NODE_CALL && child.name == NAME_PAIR && length(child.children) == 2
+            child.kind = NODE_PAIR
+        end
+    end
+end
+
+# Whether a node is a pair of a `with` or of an `IOContext`.
 function is_pair(node::Node)
     return node.kind == NODE_PAIR
 end
