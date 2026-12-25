@@ -174,8 +174,15 @@ function compare_uses(checked)
                                        program.contents[other].definition.name == program.contents[method].definition.name, definitions)
         can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing")
         selects_in_run(user) = reaches(user, "select $(program.contents[method].definition.name)(", startswith)
-        # The own check of a method with type parameters does not know the method for a value of the type `T`, so each use that can call the method is one.
-        has_type_parameters(user) = contains(get_definition_text(program, user), ") where {")
+        # The own check of a method with type parameters does not know the method for a value of the type `T`, so each use that can call the method is one. The condition of a struct
+        # has the type parameters of the struct.
+        function has_type_parameters(user)
+            text = get_definition_text(program, user)
+            condition = match(r"^maintains\(var\"(~\w+)\","m, text)
+            condition === nothing && return contains(text, ") where {")
+            holder = String(condition[1])
+            return haskey(program.contents, holder) && contains(get_definition_text(program, holder), r"^(mutable )?struct var\"~\w+\"\{"m)
+        end
         is_expected(user) = !is_valid(checked.checks[Giulia.find_definition_slot(program, user)]) || has_type_parameters(user) ||
                             is_only_method && (can_have_dead_code(user) || selects_in_run(user))
         all(is_expected, others) ||
@@ -204,7 +211,8 @@ function find_asked_types(checked, name)
     get_text(number) = program.names.texts[number]
     asked = Dict{String,Vector{String}}()
     for question in program.questions
-        question.kind == Compiler.ASK_BODY || continue
+        # An edit can leave a code that nothing calls now, and the checks do not have it.
+        question.kind == Compiler.ASK_BODY && haskey(checked.checks, get_text(question.name)) || continue
         fields = [get_text(program.questions[number].name) for number in question.reads[1:2:end] if program.questions[number].kind == Compiler.ASK_FIELD]
         types = [text[ncodeunits(name)+2:end-1] for text in fields if startswith(text, "$name(")]
         definition = isempty(types) ? 0 : Compiler.find_code_definition(program, question.name)

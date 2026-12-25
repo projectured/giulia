@@ -166,6 +166,7 @@ end
 function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Node}, slot::Int, own_type::Int)
     error_count = length(checker.error_nodes)
     warning_count = length(checker.warning_nodes)
+    blocked_count = length(checker.blocked_nodes)
     field_count = length(checker.field_nodes)
     never_count = length(checker.never_calls)
     closure_count = length(checker.closures)
@@ -176,6 +177,8 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
         cut_texts!(checker.error_messages, error_count)
         cut_numbers!(checker.warning_nodes, warning_count)
         cut_texts!(checker.warning_messages, warning_count)
+        cut_numbers!(checker.blocked_nodes, blocked_count)
+        cut_numbers!(checker.blocking_codes, blocked_count)
         cut_numbers!(checker.field_nodes, field_count)
         cut_numbers!(checker.field_names, field_count)
         while length(checker.never_calls) > never_count
@@ -223,6 +226,8 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     inner.error_messages = checker.error_messages
     inner.warning_nodes = checker.warning_nodes
     inner.warning_messages = checker.warning_messages
+    inner.blocked_nodes = checker.blocked_nodes
+    inner.blocking_codes = checker.blocking_codes
     inner.field_nodes = checker.field_nodes
     inner.field_names = checker.field_names
     inner.obstacle = checker.obstacle

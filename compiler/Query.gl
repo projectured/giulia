@@ -266,12 +266,9 @@ function find_code_calls(program::Program, slot::Int)
     lists = [make_zeros(count_nodes(tree))]
     checker = check_definition(program, slot, tree)
     note_called_slots!(lists, checker, checker.called_slots, tree)
-    if checker.obstacle != 0
-        # A call that selects its method in the run has the slot of the selection. The general code that blocks it is in the list of the calls without a node.
-        code = find_run_code(program, checker.obstacle)
-        if is_general_code(program.names, code) && (has_number(checker.called_slots, code) || has_number(checker.value_slots, code))
-            note_call!(lists, checker.obstacle_node, code)
-        end
+    # A call that selects its method in the run has the slot of the selection, and the general code that blocks it is a call too.
+    for index in 1:length(checker.blocked_nodes)
+        note_call!(lists, checker.blocked_nodes[index], checker.blocking_codes[index])
     end
     steps = copy(checker.struct_steps)
     for closure in checker.closures
