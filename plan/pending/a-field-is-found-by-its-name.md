@@ -1284,8 +1284,8 @@ In a program with an own `getproperty`, the edit says nothing about such a name 
    Facts from the work, by the assistant:
    - **The use says whether it takes a part.** `read_field` has a new argument, and `take_called_field` a new form. Without this, a use of the type `Union{Nothing,Int}` would get a value of another type.
    - **The facts had to change.** A part always gets a box, so a use of the type `Any` can make a value also when no field of this name needs a box. The check of the memory facts found this.
-   - **An instance ended with a crash.** The server did not send the names of `NamedTuple` and of `Tuple` for a value that an earlier request made, so `value.size` ended with "crashed" and no reason. For `(1, 2)`, this is an
-     older fault: the message "a value of Tuple{Int64, Int64} has no field size" never came there. `can_have_layout` of [Code.gl](../../server/Code.gl) has the repair, and `FieldNameServerTest.jl` the test.
+   - **Fault 153: an instance ended with a crash.** The server did not send the names of `NamedTuple` and of `Tuple` for a value that an earlier request made. So `value.size` and `getfield(value, name)` ended with "crashed" and
+     no reason, in place of a message such as "a value of Tuple{Int64, Int64} has no field size". `main` has this fault too, at b547c0922. The instance keeps its variables after it. `can_have_layout` of [Code.gl](../../server/Code.gl) has the repair, and `FieldNameServerTest.jl` the test.
    - **Question 1 shows itself soon.** When a new name leaves only one struct with the field `size`, the use gets the type of this field. A test that reads the same name from a tuple then ends its run. In the editor this can not
      happen, because of its own `getproperty` methods.
 2. The types of question 1, the message of question 2, and the measures.
