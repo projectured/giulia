@@ -217,15 +217,19 @@ that is a value. A third one, a type that only the run knows, comes with a later
 - **A step starts again when an answer is missing.** The questions about results and calls do not call each other: the first one without an answer goes into `program.needed`, and the function that asks must find it and start again. So each step keeps its finds apart until it has all
   answers. No program of the tests reaches this case, because the check for errors before it asks the same questions.
 
-**The numbers of 2026-12-25,** the builder of `main` and the new one, on the same machine one after the other. The results of all runs are equal, 1,428 of the 120 programs and 254 of the other rows. The first two rows and the compiler have the same sizes with the rule for the braces too:
+**The numbers of 2026-12-25,** the builder of `main` (5d3e31b6d) and the new one (ca2ea2919), on the same machine one after the other. The results of all 554 runs of these programs are equal, and no file is larger:
 
 | With the library of `main` | Bytes of the file | Functions | The first build | A repeated build |
 |---|---|---|---|---|
-| the `print` of section 5 | 329,185 → 320,481 | 123 → 86 | 208 → 177 ms | 53 → 36 ms |
-| `push!`, `length` and `==` | 302,305 → 294,689 | 69 → 40 | 80 → 30 ms | 21 → 14 ms |
-| 20 random programs, the mean | 450,724 → 418,103 | 381 → 321 | 577 → 487 ms | 150 → 108 ms |
-| 120 random programs with the seeds 72000 and 73000, the mean | 440,938 → 403,366 | 355 → 286 | | |
-| the compiler as a program | 2,957,537 → 2,935,329 | 2,844 → 2,804 | 11.5 → 10.2 s | 636 → 481 ms |
+| a function that gives 0 | 290,907 in both | 1 | 20 → 12 ms | 6 → 7 ms |
+| the `print` of section 5 | 333,601 → 324,833 | 124 → 87 | 295 → 210 ms | 43 → 35 ms |
+| `push!`, `length` and `==` | 306,401 → 298,785 | 69 → 40 | 87 → 48 ms | 21 → 15 ms |
+| the program of section 1 | 333,729 → 324,961 | 125 → 88 | 59 → 61 ms | 42 → 36 ms |
+| 5 random programs, the mean | 426,619 → 406,484 | 330 → 290 | 544 → 524 ms | 125 → 90 ms |
+| 40 random programs with the seed 74000, the mean | 428,407 → 403,819 | 324 → 274 | 533 → 441 ms | not measured |
+| the compiler as a program | 2,986,401 → 2,964,193 | 2,876 → 2,836 | 14.4 → 14.1 s | 561 → 555 ms |
+
+On the `main` before (4dcc9c27e), 120 random programs with the seeds 72000 and 73000 went from 440,938 to 403,366 bytes and from 355 to 286 functions in the mean, and their 1,428 runs are equal too.
 
 The times have a noise of about 17 %: the compiler without a library has the same functions with both builders, and its times differ by this much.
 
