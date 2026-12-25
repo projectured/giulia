@@ -1,56 +1,56 @@
 # The dictionaries `Dict{K,V}` and `IdDict{K,V}`. A `Dict` asks `isequal` whether two keys are one, and an `IdDict` asks `===`. The entries have the order in which
 # the program put their keys in. A new value for a key keeps the place of the key.
 
-abstract type AbstractDict₇₁₃₇{K, V} end
+abstract type AbstractDict₇₁₃₉{K, V} end
 
 # A dictionary that holds its keys, its values and an index.
-abstract type StoredDict₇₁₃₈{K, V} <: AbstractDict{K,V} end
+abstract type StoredDict₇₁₄₀{K, V} <: AbstractDict{K,V} end
 
-mutable struct Dict₇₁₃₉{K, V} <: StoredDict{K,V}
-    keys₇₁₅₈::Vector{K}
-    values₇₁₅₉::Vector{V}
-    index₇₁₆₀::KeyIndex
+mutable struct Dict₇₁₄₁{K, V} <: StoredDict{K,V}
+    keys₇₁₆₀::Vector{K}
+    values₇₁₆₁::Vector{V}
+    index₇₁₆₂::KeyIndex
 
-    function Dict₇₁₃₉{K,V}() where {K, V}
+    function Dict₇₁₄₁{K,V}() where {K, V}
         return new(K[], V[], KeyIndex())
     end
 end
 
-function Dict₇₁₃₉()
+function Dict₇₁₄₁()
     return Dict{Any,Any}()
 end
 
-function Dict₇₁₃₉{K,V}(entries::I) where {K, V, I}
+function Dict₇₁₄₁{K,V}(entries::I) where {K, V, I}
     return merge!(Dict{K,V}(), entries)
 end
 
-function Dict₇₁₃₉(entries::Vector{Pair{K,V}}) where {K, V}
+function Dict₇₁₄₁(entries::Vector{Pair{K,V}}) where {K, V}
     return Dict{K,V}(entries)
 end
 
-function Dict₇₁₃₉(entries::Vector{Tuple{K,V}}) where {K, V}
+function Dict₇₁₄₁(entries::Vector{Tuple{K,V}}) where {K, V}
     return Dict{K,V}(entries)
 end
 
-function Dict₇₁₃₉(entries::D) where {K, V, D<:AbstractDict{K,V}}
+function Dict₇₁₄₁(entries::D) where {K, V, D<:AbstractDict{K,V}}
     return Dict{K,V}(entries)
 end
 
-mutable struct IdDict₇₁₄₀{K, V} <: StoredDict{K,V}
-    keys₇₁₆₁::Vector{K}
-    values₇₁₆₂::Vector{V}
-    index₇₁₆₃::KeyIndex
+mutable struct IdDict₇₁₄₂{K, V} <: StoredDict{K,V}
+    keys₇₁₆₃::Vector{K}
+    values₇₁₆₄::Vector{V}
+    index₇₁₆₅::KeyIndex
 
-    function IdDict₇₁₄₀{K,V}() where {K, V}
+    function IdDict₇₁₄₂{K,V}() where {K, V}
         return new(K[], V[], KeyIndex())
     end
 end
 
-function IdDict₇₁₄₀()
+function IdDict₇₁₄₂()
     return IdDict{Any,Any}()
 end
 
-function IdDict₇₁₄₀{K,V}(entries::I) where {K, V, I}
+function IdDict₇₁₄₂{K,V}(entries::I) where {K, V, I}
     return merge!(IdDict{K,V}(), entries)
 end
 
@@ -64,16 +64,25 @@ function isempty₆(dictionary::D)::Bool where {D<:AbstractDict}
 end
 
 # The number of a key, or 0.
-function find_key₇₁₀₉(dictionary::Dict{K,V}, key::S)::Int where {S, K, V}
+function find_key₇₁₁₁(dictionary::Dict{K,V}, key::S)::Int where {S, K, V}
     return find_equal_key(dictionary.keys, dictionary.index, key, make_key_hash(hash(key)))
 end
 
-function find_key₇₁₀₉(dictionary::IdDict{K,V}, key::S)::Int where {S, K, V}
+function find_key₇₁₁₁(dictionary::IdDict{K,V}, key::S)::Int where {S, K, V}
     return find_same_key(dictionary.keys, dictionary.index, key)
 end
 
-function haskey₇₁₄₁(dictionary::D, key::S)::Bool where {S, D<:StoredDict}
+function haskey₇₁₄₃(dictionary::D, key::S)::Bool where {S, D<:StoredDict}
     return find_key(dictionary, key) != 0
+end
+
+# The most common call has a method of its own, which calls the hash and the search without a call between them.
+function Base.getindex(dictionary::Dict{K,V}, key::S)::V where {S, K, V}
+    number = find_equal_key(dictionary.keys, dictionary.index, key, make_key_hash(hash(key)))
+    if number == 0
+        throw(KeyError(key))
+    end
+    return dictionary.values[number]
 end
 
 function Base.getindex(dictionary::D, key::S)::V where {S, K, V, D<:StoredDict{K,V}}
@@ -102,7 +111,7 @@ function get₅₇₉₃(make::Function, dictionary::D, key::S) where {S, D<:Sto
 end
 
 # Put an entry behind the others, whose key the dictionary does not have.
-function add_entry!₇₁₄₂(dictionary::D, key::K, value::V, key_hash::UInt32) where {K, V,
+function add_entry!₇₁₄₄(dictionary::D, key::K, value::V, key_hash::UInt32) where {K, V,
         D<:StoredDict{K,V}}
     if is_full(dictionary.index)
         close_gaps!(dictionary.keys, dictionary.index.hashes)
@@ -116,7 +125,7 @@ function add_entry!₇₁₄₂(dictionary::D, key::K, value::V, key_hash::UInt3
 end
 
 # A number changes into the type of the keys or of the values, as in an array. When the dictionary has an equal key, the new one takes its place, as in Julia.
-function put_entry!₇₁₄₃(dictionary::Dict{K,V}, key::K, value::V) where {K, V}
+function put_entry!₇₁₄₅(dictionary::Dict{K,V}, key::K, value::V) where {K, V}
     key_hash = make_key_hash(hash(key))
     number = find_equal_key(dictionary.keys, dictionary.index, key, key_hash)
     if number == 0
@@ -128,7 +137,7 @@ function put_entry!₇₁₄₃(dictionary::Dict{K,V}, key::K, value::V) where {
     return nothing
 end
 
-function put_entry!₇₁₄₃(dictionary::IdDict{K,V}, key::K, value::V) where {K, V}
+function put_entry!₇₁₄₅(dictionary::IdDict{K,V}, key::K, value::V) where {K, V}
     number = find_same_key(dictionary.keys, dictionary.index, key)
     if number == 0
         add_entry!(dictionary, key, value, make_key_hash(objectid(key)))
@@ -139,11 +148,11 @@ function put_entry!₇₁₄₃(dictionary::IdDict{K,V}, key::K, value::V) where
 end
 
 # A key of the type of the keys. An `IdDict` changes no key, because the changed number would be another one.
-function take_key₇₁₄₄(dictionary::Dict{K,V}, key::S)::K where {S, K, V}
+function take_key₇₁₄₆(dictionary::Dict{K,V}, key::S)::K where {S, K, V}
     return make_key(dictionary.keys, key)
 end
 
-function take_key₇₁₄₄(dictionary::IdDict{K,V}, key::S)::K where {S, K, V}
+function take_key₇₁₄₆(dictionary::IdDict{K,V}, key::S)::K where {S, K, V}
     return key::K
 end
 
@@ -153,7 +162,7 @@ function Base.setindex!(dictionary::D, value::W, key::S)::D where {S, W, D<:Stor
     return dictionary
 end
 
-function get!₇₁₄₅(dictionary::D, key::S, default::W)::V where {S, W, K, V, D<:StoredDict{K,V}}
+function get!₇₁₄₇(dictionary::D, key::S, default::W)::V where {S, W, K, V, D<:StoredDict{K,V}}
     new_key = take_key(dictionary, key)
     number = find_key(dictionary, new_key)
     if number != 0
@@ -165,7 +174,7 @@ function get!₇₁₄₅(dictionary::D, key::S, default::W)::V where {S, W, K, 
 end
 
 # `make` can change the dictionary, so the entry finds its place only after the call.
-function get!₇₁₄₅(make::Function, dictionary::D, key::S)::V where {S, K, V, D<:StoredDict{K,V}}
+function get!₇₁₄₇(make::Function, dictionary::D, key::S)::V where {S, K, V, D<:StoredDict{K,V}}
     new_key = take_key(dictionary, key)
     number = find_key(dictionary, new_key)
     if number != 0
@@ -183,7 +192,7 @@ function Base.push!(dictionary::D, entry::Pair{A,B})::D where {A, B, D<:StoredDi
 end
 
 # Take the entry with a number out of a dictionary.
-function remove_entry!₇₁₄₆(dictionary::D, number::Int) where {D<:StoredDict}
+function remove_entry!₇₁₄₈(dictionary::D, number::Int) where {D<:StoredDict}
     remove_key_hash!(dictionary.index, number)
     while ends_with_gap(dictionary.index)
         pop!(dictionary.keys)
@@ -193,7 +202,7 @@ function remove_entry!₇₁₄₆(dictionary::D, number::Int) where {D<:StoredD
     return nothing
 end
 
-function delete!₇₁₁₂(dictionary::D, key::S)::D where {S, D<:StoredDict}
+function delete!₇₁₁₄(dictionary::D, key::S)::D where {S, D<:StoredDict}
     number = find_key(dictionary, key)
     if number != 0
         remove_entry!(dictionary, number)
@@ -223,7 +232,7 @@ function Base.pop!(dictionary::D, key::S, default) where {S, D<:StoredDict}
 end
 
 # The entry with a number.
-function get_entry₇₁₄₇(keys::Vector{K}, values::Vector{V}, number::Int)::Pair{K,V} where {K, V}
+function get_entry₇₁₄₉(keys::Vector{K}, values::Vector{V}, number::Int)::Pair{K,V} where {K, V}
     return Pair{K,V}(keys[number], values[number])
 end
 
@@ -253,7 +262,7 @@ function Base.copy(dictionary::IdDict{K,V})::IdDict{K,V} where {K, V}
     return copy_entries!(IdDict{K,V}(), dictionary)
 end
 
-function copy_entries!₇₁₄₈(copied::D, dictionary::D)::D where {D<:StoredDict}
+function copy_entries!₇₁₅₀(copied::D, dictionary::D)::D where {D<:StoredDict}
     copied.keys = copy(dictionary.keys)
     copied.values = copy(dictionary.values)
     copied.index = copy_index(dictionary.index)
@@ -275,31 +284,31 @@ function Base.iterate(dictionary::D,
 end
 
 # The keys of a dictionary as a set, and its values. Both show each later change of the dictionary.
-struct KeySet₇₁₄₉{K, D<:AbstractDict{K}} <: IndexedSet{K}
-    dict₇₁₆₄::D
+struct KeySet₇₁₅₁{K, D<:AbstractDict{K}} <: IndexedSet{K}
+    dict₇₁₆₆::D
 end
 
-function get_keys₇₁₀₇(keys::KeySet{K,D})::Vector{K} where {K, D<:StoredDict{K}}
+function get_keys₇₁₀₉(keys::KeySet{K,D})::Vector{K} where {K, D<:StoredDict{K}}
     return keys.dict.keys
 end
 
-function get_index₇₁₀₈(keys::KeySet{K,D})::KeyIndex where {K, D<:StoredDict{K}}
+function get_index₇₁₁₀(keys::KeySet{K,D})::KeyIndex where {K, D<:StoredDict{K}}
     return keys.dict.index
 end
 
-struct ValueIterator₇₁₅₀{D<:AbstractDict}
-    dict₇₁₆₅::D
+struct ValueIterator₇₁₅₂{D<:AbstractDict}
+    dict₇₁₆₇::D
 end
 
-function keys₇₁₅₁(dictionary::D)::KeySet{K,D} where {K, V, D<:AbstractDict{K,V}}
+function keys₇₁₅₃(dictionary::D)::KeySet{K,D} where {K, V, D<:AbstractDict{K,V}}
     return KeySet{K,D}(dictionary)
 end
 
-function values₇₁₅₂(dictionary::D)::ValueIterator{D} where {D<:AbstractDict}
+function values₇₁₅₄(dictionary::D)::ValueIterator{D} where {D<:AbstractDict}
     return ValueIterator{D}(dictionary)
 end
 
-function filter₇₁₂₂(test::F, keys::KeySet{K,D})::Set{K} where {F, K, D<:StoredDict{K}}
+function filter₇₁₂₄(test::F, keys::KeySet{K,D})::Set{K} where {F, K, D<:StoredDict{K}}
     return filter!(test, copy_keys(keys))
 end
 
@@ -340,11 +349,11 @@ function Base.iterate(values::ValueIterator{D},
 end
 
 # The entries in an array, and the keys, and the values.
-function collect₇₁₂₃(dictionary::D)::Vector{Pair{K,V}} where {K, V, D<:StoredDict{K,V}}
+function collect₇₁₂₅(dictionary::D)::Vector{Pair{K,V}} where {K, V, D<:StoredDict{K,V}}
     return collect_entries(dictionary.keys, dictionary.values, dictionary.index)
 end
 
-function collect_entries₇₁₅₃(keys::Vector{K}, values::Vector{V},
+function collect_entries₇₁₅₅(keys::Vector{K}, values::Vector{V},
                              index::KeyIndex)::Vector{Pair{K,V}} where {K, V}
     collected = Pair{K,V}[]
     for number in 1:length(keys)
@@ -355,26 +364,26 @@ function collect_entries₇₁₅₃(keys::Vector{K}, values::Vector{V},
     return collected
 end
 
-function collect₇₁₂₃(values::ValueIterator{D}) where {D<:StoredDict}
+function collect₇₁₂₅(values::ValueIterator{D}) where {D<:StoredDict}
     return collect_items(values.dict.values, values.dict.index)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- two dictionaries
 #
 # Put each entry into a dictionary. The entries can be another dictionary, or an array with pairs or with tuples of two parts.
-function merge!₇₁₅₄(dictionary::D, entries::I)::D where {D<:StoredDict, I}
+function merge!₇₁₅₆(dictionary::D, entries::I)::D where {D<:StoredDict, I}
     for (key, value) in entries
         dictionary[key] = value
     end
     return dictionary
 end
 
-function merge!₇₁₅₄(dictionary::D, other::E)::D where {D<:StoredDict, E<:StoredDict}
+function merge!₇₁₅₆(dictionary::D, other::E)::D where {D<:StoredDict, E<:StoredDict}
     return merge!(dictionary, collect(other))
 end
 
 # `combine` gives the value for a key that both have, from the two values.
-function merge!₇₁₅₄(combine::F, dictionary::D, entries::I)::D where {F<:Function, D<:StoredDict, I}
+function merge!₇₁₅₆(combine::F, dictionary::D, entries::I)::D where {F<:Function, D<:StoredDict, I}
     for (key, value) in entries
         number = find_key(dictionary, key)
         if number == 0
@@ -386,21 +395,21 @@ function merge!₇₁₅₄(combine::F, dictionary::D, entries::I)::D where {F<:
     return dictionary
 end
 
-function merge!₇₁₅₄(combine::F, dictionary::D, other::E)::D where {F<:Function, D<:StoredDict,
+function merge!₇₁₅₆(combine::F, dictionary::D, other::E)::D where {F<:Function, D<:StoredDict,
         E<:StoredDict}
     return merge!(combine, dictionary, collect(other))
 end
 
-function merge₇₁₅₅(first::D, other::D)::D where {D<:StoredDict}
+function merge₇₁₅₇(first::D, other::D)::D where {D<:StoredDict}
     return merge!(copy(first), other)
 end
 
-function merge₇₁₅₅(combine::F, first::D, other::D)::D where {F<:Function, D<:StoredDict}
+function merge₇₁₅₇(combine::F, first::D, other::D)::D where {F<:Function, D<:StoredDict}
     return merge!(combine, copy(first), other)
 end
 
 # Remove each entry for which the test gives `false`. The test gets a pair.
-function filter!₇₁₂₁(test::F, dictionary::D)::D where {F, D<:StoredDict}
+function filter!₇₁₂₃(test::F, dictionary::D)::D where {F, D<:StoredDict}
     added = dictionary.index.added
     number = find_next_key(dictionary.index, 0, added)
     while number != 0
@@ -413,7 +422,7 @@ function filter!₇₁₂₁(test::F, dictionary::D)::D where {F, D<:StoredDict}
     return dictionary
 end
 
-function filter₇₁₂₂(test::F, dictionary::D)::D where {F, D<:StoredDict}
+function filter₇₁₂₄(test::F, dictionary::D)::D where {F, D<:StoredDict}
     return filter!(test, copy(dictionary))
 end
 
@@ -435,7 +444,7 @@ function Base.isequal(first::IdDict{K,V}, second::IdDict{L,W})::Bool where {K, V
 end
 
 # Whether each entry of the first dictionary stands in the second one, with a value that `isequal` or `==` finds equal.
-function has_same_entries₇₁₅₆(first::D, second::E, asks_isequal::Bool)::Bool where {D<:StoredDict,
+function has_same_entries₇₁₅₈(first::D, second::E, asks_isequal::Bool)::Bool where {D<:StoredDict,
         E<:StoredDict}
     if length(first) != length(second)
         return false
@@ -487,7 +496,7 @@ function Base.show(io::IO, dictionary::D)::Nothing where {D<:StoredDict}
 end
 
 # With the key `:limit`, only the first ten entries.
-function show_entries₇₁₅₇(io::IOContext, keys::Vector{K}, values::Vector{V},
+function show_entries₇₁₅₉(io::IOContext, keys::Vector{K}, values::Vector{V},
                           index::KeyIndex)::Nothing where {K, V}
     type = Pair{K,V}
     inner = IOContext(io, :typeinfo => type)

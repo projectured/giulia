@@ -1656,7 +1656,7 @@ this type:
 
 | Type | The number |
 | --- | --- |
-| text | the hash of its bytes, as the text table of the compiler computes it, so two texts with the same bytes have the same number |
+| text | a hash of its bytes, so two texts with the same bytes have the same number. A step mixes 16 bytes with one product of 128 bits, as `wyhash` does |
 | array, struct that can change | the next number of the run at the first ask, in the 31 low bits of the 4 bytes after the number of the type |
 | number, `Bool`, address of C | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
 | struct that can not change | its type number ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)), mixed with the number of each field, so two such structs with the same fields have the same number |
@@ -1668,6 +1668,8 @@ this type:
 - **Why a counter in the machine:** each run of a traced run has a machine of its own, so both runs give the same numbers to the same values. After
   2^31 - 1 numbers the counter starts again at 1. This does no harm, because an `IdDict` compares the values too.
 - **Why the hash of a text in LLVM:** the helper only reads, so a constant text in the block of the code, which can not change, gets a number too.
+- **Why 16 bytes in one step:** with one product for each byte, the hash took half of the time of a look up in a dictionary with short texts
+  ([measure 8](../../plan/pending/the-program-gets-its-memory-back.md#12-the-proof-and-the-measures)).
 - **Where it differs from stock Julia:** the numbers themselves, which
   [section 4 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#4-what-the-language-gets) allows.
 - **Shown by:** the function `run_object_ids` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which stock Julia runs too. It asks 17
@@ -5118,9 +5120,10 @@ ordered this part on 2026-12-24. The points below are proposals of the assistant
 on 2026-12-24, and ordered the build. The other points are proposals of the assistant. [library.md](../package/library/library.md#the-sets) has the rules for a program.
 
 - **`IdSet{T}` is ordinary code of the library,** so the compiler and the run process have no rule for it. It needs `===`, `objectid`, and own methods with type parameters for `push!`, `in`, `length` and `==`.
-- **The search works with hashes and numbers only.** `find_place(index, key_hash, last)` gives the next place whose key has the hash. Only the comparison of the two keys with `===` stands in the methods of the set, and only it has open types when the run
-  knows the type of the key. `Set`, `IdDict` and `Dict` can use the same index.
-- **The search goes on behind its last place.** So many keys with one hash cost each search one pass and not one pass for each key.
+- **The search works with hashes and numbers only.** Only the comparison of the two keys has open types, when the run knows the type of the key. `Set`, `IdDict` and `Dict` use the same index.
+- **A place holds the tag of a key:** its number in the low bits, and the high bits of its hash. The count of the places says how many bits are low, and no number of a key needs more. So a search reads the places and the keys, and no list of hashes. The list of the hashes
+  is for a growth and for a remove, which then need no `hash` of a key. In the measure, a look up in a dictionary with 10,000 texts needed 14.8 ns with tags and 18.8 ns without them.
+- **A search is one pass over the places** up to an empty one, so many keys with one hash cost each search one pass and not one pass for each key.
 - **`push!` asks for the type of the key first,** with `key::T`. So a wrong key gives a `TypeError`, as in Julia, and changes nothing.
 - **A program can not make a set from an array and an index,** because both structs have only an inner constructor without values.
 - **A removed key leaves a gap,** whose hash is 0, and the index counts the keys and all new keys ([decision 224](#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key)).
@@ -5162,6 +5165,7 @@ entries, that a loop can remove entries and ends with an exception after a new k
 - **A program can give the structs its own constructors,** such as `function Set(basket::Basket)`. A function can not have the name of a type of Julia, because in Julia such a function changes the type. But when the program has a struct with this name, as from the library, the
   function is a method of the struct. The reader sees one text and not the program, so the binder and the checker decide this. The server also stores and saves each constructor without `new` as a definition behind the struct.
 - **Rejected:** a table that holds the entries, as in Julia. A remove in a loop then can show an entry two times, and the order changes at each growth.
+- **`dictionary[key]` of a `Dict` has a method of its own,** which calls the hash and the search directly. The method for both kinds of dictionaries has one call more, and needed 1.23 times the time of Julia in place of 1.12.
 - **Limit: a removed key or value stays alive** until its gap closes, because an array has no way to empty one element. Julia has `Base._unsetindex!` for this.
 - **Cost for a program without a dictionary:** a program with exact types only keeps its code. One that calls `length`, `in`, `push!`, `==`, `hash`, `copy`, `pop!` or an index with a value of an open type, or prints one, takes the code of these methods, also when it never makes
   a set or a dictionary: 28 to 42 kB of machine code in the measure. [The plan](../../plan/pending/the-program-gets-its-memory-back.md#the-size-of-a-program-that-makes-no-dictionary) has the table and a way out.

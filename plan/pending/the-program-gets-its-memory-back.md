@@ -620,7 +620,7 @@ shows. Without a setting, a search starts as section 5 says.
 
     - A move copies the 8 bytes before a value, so the number stays. The machine keeps the counter, so each run of a traced run counts from 1, and
       the two runs give the same numbers. After 2^31 - 1 numbers the counter starts again at 1.
-    - The hash of a text is the hash of the text table of the compiler. The mix is the last step of SplitMix64.
+    - The hash of a text is the hash of the text table of the compiler, and since part 4.2 of step 4 one that mixes 16 bytes in a step. The mix is the last step of SplitMix64.
     - *Done when* a function of [LanguageProgram.gl](../../test/LanguageProgram.gl) gives the same answers as stock Julia to these questions: does
       a value keep its number while the searches move it, do two arrays with the same elements differ, do two texts with the same bytes agree, do
       `1` and `UInt64(1)` differ, do two structs that can not change with the same fields agree; and all test files pass with the three settings.
@@ -1369,6 +1369,16 @@ dictionaries come into programs that do not use them. The numbers are the bytes 
 | `value[index]` and `value[index] = item` | 4,624 | 4,624 | 45,959 |
 | `hash`, `copy` and `pop!` | 6,153 | 6,673 | 40,251 |
 
+The whole files of three programs, in bytes, as `giulia build` writes them. The number of the functions is in parentheses:
+
+| The program | Without a library | With the library before part 4.2 | With all of part 4.2 | Growth by part 4.2 |
+|---|---|---|---|---|
+| the towers of Hanoi, exact types only | 283,736 | 283,736 | 283,736 | 0 |
+| a `print` of a value of an open type | 319,777 (84) | 329,185 (123) | 370,145 (262) | 12 % |
+| `push!`, `length` and `==` with values of an open type | 293,985 (38) | 302,305 (69) | 412,129 (398) | 36 % |
+
+With `--small`, the three files have 250,968, 337,377 and 379,361 bytes with all of part 4.2, and 250,968, 296,417 and 269,537 bytes before it. So the growth is the same in bytes, 41 to 110 kB, and the file of a program with exact types only does not change.
+
 **Which open calls reach which methods:**
 
 | The call | What it reaches |
@@ -1539,11 +1549,15 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **The general code of the type parameters has all that the set needs.** Each test passes with keys of an exact type, of an abstract type and of the type `Any`, also when only the run knows the type parameter of the set.
     - **The size of a program:** an executable with exact types only keeps its size. One that calls `==`, `in`, `push!` and `length` with open values takes 31 functions of the set, about 8.6 KB, although it makes no set. The same holds for each own method of a
       function of the language. A build that leaves out the methods of a type that the program never makes would repair it for all of them, and it is no part of this plan.
-    - **Two different keys with one hash:** among the whole numbers from 1 to 200,000 there are 8 pairs, and the test has four of them.
+    - **Two different keys with one hash:** among the whole numbers from 1 to 200,000 there are 6 pairs, and the test has four of them.
     - **What the editor needs next:** outside of the cells, `IdSet{T}(items)` stands at 7 places of its sources, in three of them with a generator. A search of the session of the converter found this. It is a part of part 4.2.
   - [ ] **Part 4.2: `Dict`, `IdDict`, `Set` and the rest of `IdSet`,** built on 2026-12-25 on the branch `dictionaries` as [decision 224](../../documentation/design/architecture-decisions.md#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key)
     says. **Open before the land:** measure 8 on a quiet machine, and the word of the owner about [the size of a program](#the-size-of-a-program-that-makes-no-dictionary). What the work decided and found, all proposals of the assistant:
     - **10,080 random series of edits, also in loops,** give the results of a model with the same order in stock Julia, with exact code and with general code. The model is written for the test, because the `Dict` of Julia has another order.
+    - **Measure 8 holds in a first run** beside other work, with [dictionary.jl](../../probe/dictionary.jl): look up 13.8 ns against 12.2 ns of Julia, 1.13 times; delete and put 39.5 ns against 26.9 ns, 1.47 times; memory 289 kB against 273 kB, 1.06 times. The first form
+      needed 21 ns for a look up. Three changes brought it down: the hash of a text mixes 16 bytes in a step and not 1 (2 to 4 ns), a place holds a part of the hash, so a search does not read the list of the hashes (3 ns), and `dictionary[key]` calls the search directly (1.5 ns).
+      The hash is a part of the compiler and of the run process, so each program that uses the hash of a text gets it.
+    - **The first form of the new hash was wrong,** and a test found it: the length of a text and its first letter changed the same low bits, so `"10"` and `"101"` had one hash. The length is now a product. No two of about 600,000 texts have one hash.
     - **A remove shifts the places behind it.** A mark for a removed key in the table is not necessary, so many removes make no search slower.
     - **The methods read the lists by number.** A `for` over the dictionary in a method with type parameters does not run in the general code ([above](#a-loop-over-a-value-about-which-the-text-says-nothing)).
     - **A program can write its own `function Set(items::Basket)`.** The reader refused it, because Julia uses the name. The server saves each constructor without `new` as such a function, so the text of the saved library without its numbers was refused too. Now the program
