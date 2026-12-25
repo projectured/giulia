@@ -307,6 +307,10 @@ The type of a closure is the slot of its method and its number in the text there
 
 - **The check of the method checks each closure in place,** with the types that the variables have there. `ASK_CLOSURE` gives the slot of the code of one closure
   and its variables, so the code of a closure reads only its own part of the tree and this answer.
+- **A pass of the check ends when no closure changed.** The checks of a method and of a closure run again until the variables and the closures that they knew at
+  the start stay the same. Each checked closure keeps one text with its slot, its result type and its layout, which its check writes at its end, and two passes
+  compare these texts. So a pass makes no text of a closure that it did not check. A number that grows with each change is not enough: a closure that changes
+  and changes back in one pass would then cost one more pass.
 - **A variable that can get another value after the closure was made** lies in a box, a value of the type `Shared {Int}` that can change. The function
   and its closures hold the box. The compiler finds these variables in the text alone, so the check of a body starts with them, and a function without
   such a variable has no box. The function makes the box of a variable at the start of the block that the variable belongs to: the function, a pass of
@@ -2472,6 +2476,9 @@ finds each of them, one after the other, and then starts the computation again.
   summary of each method that they call. With one start for each missing answer, a computation that reads n answers starts n times, and each start
   reads up to n answers. For the cycles of the compiler this is 1,141 starts with up to 650,000 small steps each. With `ask_each`, a computation
   starts one time for each round of names.
+- **The local facts of a method** ask for the closures of the method together: the check of its body gives their types before a step asks for the layout or
+  the slot of one. After an edit of a test with 50 closures, this computation starts 2 times and not 51 times. So the facts read the answer about a
+  closure also when no step needs it. This answer is a part of the answer about the body, so it changes only when the body changes.
 - **Only when the names do not come from the answers:** a computation that continues after a missing answer can ask a question that the real
   computation never asks. So `ask_each` gets its names before it asks, and `ask` alone names one question, as before.
 - **The chain stays:** `open` has the questions that wait for each other, so the loop sees a circle as before. The other questions that a

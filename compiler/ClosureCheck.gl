@@ -14,7 +14,7 @@ function find_checked_closure(checker::FunctionChecker, type::Int)::CheckedClosu
             return closure
         end
     end
-    return CheckedClosure(0, 0, 0, 0, make_function_layout(), false, Int[], StructStep[])
+    return CheckedClosure(0, 0, 0, 0, make_function_layout(), false, Int[], StructStep[], "")
 end
 
 # The text of a closure for the comparison of two passes of the check.
@@ -27,13 +27,24 @@ function describe_closure(program::Program, closure::CheckedClosure)
     return make_text(bytes)
 end
 
-# The text of the first `count` closures, which a pass of the check knew at its start. When one of them changed, the next pass sees the new one.
-function describe_closures(checker::FunctionChecker, count::Int)
+# The texts of the closures that the check knows now. A pass of the check compares them with those at its end.
+function list_closure_texts(checker::FunctionChecker)
     texts = String[]
-    for index in 1:count
-        push!(texts, describe_closure(checker.program, checker.closures[index]))
+    for closure in checker.closures
+        push!(texts, closure.text)
     end
-    return join_texts(texts, "\n")
+    return texts
+end
+
+# Whether the check changed one of the closures that a pass knew at its start, whose texts are `texts`. Then the next pass sees the new one.
+# The check of a closure writes its text only at its end. So a pass inside this check sees no change of the closure around it.
+function has_changed_closure(checker::FunctionChecker, texts::Vector{String})
+    for index in 1:length(texts)
+        if checker.closures[index].text != texts[index]
+            return true
+        end
+    end
+    return false
 end
 
 # The answers about the closures of a method, for `ASK_CLOSURE`. A closure in code that never runs has the answer "".
@@ -161,6 +172,7 @@ function find_closure_type!(checker::FunctionChecker, node::Node)
     closure.is_open = false
     closure.called_slots = inner.called_slots
     closure.struct_steps = inner.struct_steps
+    closure.text = describe_closure(program, closure)
     return type
 end
 
@@ -172,10 +184,9 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
     blocked_count = length(checker.blocked_nodes)
     field_count = length(checker.field_nodes)
     never_count = length(checker.never_calls)
-    closure_count = length(checker.closures)
-    before = describe_closures(checker, closure_count)
+    before = list_closure_texts(checker)
     inner = check_closure_once!(checker, node, values, slot, own_type, Int[])
-    while has_grown_type(inner) || before != describe_closures(checker, closure_count)
+    while has_grown_type(inner) || has_changed_closure(checker, before)
         cut_numbers!(checker.error_nodes, error_count)
         cut_texts!(checker.error_messages, error_count)
         cut_numbers!(checker.warning_nodes, warning_count)
@@ -187,8 +198,7 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
         while length(checker.never_calls) > never_count
             pop!(checker.never_calls)
         end
-        closure_count = length(checker.closures)
-        before = describe_closures(checker, closure_count)
+        before = list_closure_texts(checker)
         inner = check_closure_once!(checker, node, values, slot, own_type, list_named_types(inner))
     end
     argument_count = length(node.children[1].children)

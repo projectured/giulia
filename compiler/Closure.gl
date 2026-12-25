@@ -156,6 +156,7 @@ mutable struct CheckedClosure
     is_open::Bool                            # the check of its block runs now, so only a written result type is known
     called_slots::Vector{Int}                # the slots that the calls in its block have as their targets
     struct_steps::Vector{StructStep}         # the steps of its block that can break the condition of a struct
+    text::String                             # its slot, result type and layout at the end of its last check, for the comparison of two passes
 end
 
 # ----------------------------------------------------------------------------------------------------------------- the variables of a closure

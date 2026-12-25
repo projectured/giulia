@@ -1358,17 +1358,17 @@ The times come from six runs at a load average of 10 to 16, and those of the ind
 ### The size of a program that makes no dictionary
 
 **The answer: [the smaller executables](an-executable-has-only-the-methods-that-its-values-can-reach.md) solve this question.** Their builder leaves out each method that no value of the program can reach. Measured on 2026-12-25 on the branch `dictionaries` with this builder, against
-`main` (5d3e31b6d) without the dictionaries, with the library in both:
+`main` (26a20f31f) without the dictionaries, with the library in both. The builder is the one that keeps the text of a wrong index (b9be9e030):
 
 | The program | `main` | With the dictionaries and the new builder | A repeated build |
 |---|---|---|---|
-| exact types only | 291,928 | 291,928 | the same |
-| a `print` of a value of an open type | 333,601 | 327,649 | 43 → 38 ms |
-| `push!`, `length` and `==` with values of an open type | 306,401 | 301,601 | 21 → 18 ms |
-| 40 random programs, the mean | 428,407 (324 functions) | 406,873 (281 functions) | 5 of them: 125 → 94 ms |
-| the compiler as a program | 2,986,401 | 2,974,305 | 561 → 487 ms |
+| exact types only | 296,024 | 296,024 | the same |
+| a `print` of a value of an open type | 341,793 | 331,745 | 43 → 38 ms |
+| `push!`, `length` and `==` with values of an open type | 310,497 | 305,697 | 21 → 18 ms |
+| 40 random programs, the mean | 433,180 (324 functions) | 419,345 (292 functions) | 5 of them: 125 → 94 ms |
+| the compiler as a program | 3,071,649 | 3,059,617 | 561 → 487 ms |
 
-The outputs of the 480 runs of the random programs and of 37 other runs are equal. None of the 40 files is larger. Two of 5 other random programs are 0.3 % larger. Against a build without a library, the two programs with an open type have 3,520 bytes more, and the program with exact types has 0 more. The goal of the plan of the smaller executables is at most 4,096.
+The outputs of the 480 runs of the random programs are equal. Four of the 40 files are larger, by at most 0.8 %. The cause is not measured; the descriptions of the new types alone have 3,520 bytes. The times are those of the builder before b9be9e030, against `main` 5d3e31b6d. Against a build without a library, the two programs with an open type have 3,520 bytes more, and the program with exact types has 0 more. The goal of the plan of the smaller executables is at most 4,096.
 The times show only a direction: the time of the compiler without a library, an equal build, was 533 ms in one run and 481 ms in the other.
 
 **The state before this builder,** measured on 2026-12-25 on the branch `dictionaries`. An executable took each method that one of its calls can reach. A call with a value of an open type reaches each method that takes such a value, also when the program never makes one. So the sets and the
