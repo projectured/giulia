@@ -155,7 +155,7 @@ function has_unchecked_type(program::Program, method::Int)
     names = program.names
     for type in get_method_types(program, method)
         if describe_unchecked_type(names, type) != "" &&
-           (has_slot_start(names, method, NEW_SLOT_START) || describe_unchecked_argument(names, find_function_name(program, method), type) != "")
+           (has_slot_start(names, method, NEW_SLOT_START) || describe_unchecked_argument(names, find_method_name(program, method), type) != "")
             return true
         end
     end
@@ -385,6 +385,14 @@ const REST_SLOT_START = "rest "
 # Whether the compiler makes the method in a slot for a number of values: `default f(Int)` or `rest f(Int, Vararg{Cell,2})`.
 function is_counted_method(names::TextTable, slot::Int)
     return has_slot_start(names, slot, DEFAULT_SLOT_START) || has_slot_start(names, slot, REST_SLOT_START)
+end
+
+# The name of the function of a method, also of a made one: `Box{Int}` for `rest Box{Int}(Vararg{Cell,2})`.
+function find_method_name(program::Program, method::Int)
+    if is_counted_method(program.names, method)
+        return find_function_name(program, get_inner_slot(program.names, method))
+    end
+    return find_function_name(program, method)
 end
 
 # The method that a slot of the two kinds comes from, or 0.

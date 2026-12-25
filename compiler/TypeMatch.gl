@@ -476,7 +476,7 @@ function ask_signature(program::Program, method::Int)::MethodSignature
     if definition != 0
         text = ask(program, ASK_SIGNATURE, definition)
     end
-    name = find_function_name(program, method)
+    name = find_method_name(program, method)
     if text == ""
         return MethodSignature(add_called_type(names, get_method_types(program, method), name), Node[])
     end
