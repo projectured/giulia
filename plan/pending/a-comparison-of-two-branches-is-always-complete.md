@@ -120,6 +120,8 @@ They are proposals of the assistant.
 | the new comparison `reached`, 9 rounds with 326 calls | each function of a random program gives the same result in a program that has only the definitions that it reaches |
 | the comparisons `queries` 3 rounds, `store` 2, `forms` 2, `small-merges` 3, `program-merges` 2, `binder` 1 | the work for the parts and the correction in `merge` changed no other answer |
 
+After the merge of `main` with the end of the general codes (4d6c58bf1), these checks ran again: six test files, 60 rounds of `queries` with the seeds 5000 to 5059, 4 rounds of `reached` and 3 of `servers`. All pass.
+
 The plan asked the comparison `queries` for the check of the forms. It uses the server in Julia, which does not have them, so the check is in `servers`.
 
 ### 6.3 A fault in `merge --with-used`
