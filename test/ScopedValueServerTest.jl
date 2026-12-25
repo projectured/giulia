@@ -105,6 +105,48 @@ end
     end
 end
 
+# A call of `count_box!` can leave the object of a scoped value in the counter, and the compiler knows this from the list of the scoped values.
+@testset "a new scoped value with an object can break the declaration of another method" begin
+    with_new_server(mktempdir()) do send
+        "The errors of an answer, without its warnings."
+        find_messages(answer) = [match[1] => match[2] for match in eachmatch(r"\"slot\": \"([^\"]*)\", \"line\": \d+, \"message\": \"([^\"]*)\"", match(r"\"errors\": \[.*?\], \"blocked_count\""s, last(answer)).match)]
+        set(text) = find_messages(send("set", "main"; input = text))
+        @test set("""
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            mutable struct Counter
+                total::Int
+                items::Vector{Int}
+            end
+            function describe(shape::Box)
+                return shape.size
+            end
+            function count_shape!(shape::Shape, counter::Counter)
+                declares(writes, counter)
+                counter.total = counter.total + describe(shape)
+            end
+            function count_box!(box::Box, counter::Counter)
+                count_shape!(box, counter)
+            end
+            function count_twice(box::Box)
+                declares(reads_only)
+                counter = Counter(0, Int[])
+                count_box!(box, counter)
+                count_box!(box, counter)
+                return counter.total
+            end
+            """) == []
+        @test set("const CURRENT = ScopedValue(1)") == []
+        refused = "count_twice(Box)" => "count_box!(Box, Counter) can change an object of a scoped value, and the method declares `reads_only`"
+        @test set("const CURRENT = ScopedValue{Union{Counter, Nothing}}(nothing)") == [refused, refused]
+        @test set("const CURRENT = ScopedValue(\"a\")") == []
+        @test set("const OTHER = ScopedValue{Union{Counter, Nothing}}(nothing)") == [refused, refused]
+        @test find_messages(send("delete", "main", "OTHER")) == []
+    end
+end
+
 const SCOPED_STEP_PROGRAM = """
     struct State
         position::Int

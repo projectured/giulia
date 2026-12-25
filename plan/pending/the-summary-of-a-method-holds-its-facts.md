@@ -2374,7 +2374,7 @@ The first programs with the four forms found two faults, which `main` has too (3
 rejected alternative. A summary now knows 30 arguments in place of 31, and the 31st place belongs to the scoped values. Two results get more exact: a method that only reads the object of a scoped value has `reads_only`,
 and one that changes it has a `no` in place of an unknown, with the text `an object of a scoped value` in `changes`.
 
-A summary also names the scoped values that the method can reach, and a new task reaches all of them. Without the names, a method that gives its own new array with a `with`, and whose callee changes this array, has a
+A summary also names the scoped values that the method can reach. Without the names, a method that gives its own new array with a `with`, and whose callee changes this array, has a
 `no`: the compiler can not say that the `with` hides the value of the caller. This `no` would refuse a true `declares(reads_only)`. With the names, the fact of this method is `yes`.
 
 **The random programs.** Each program has each of the four forms with the chance 0.4: its methods, its types, and random statements with it, such as a `try` around random statements or a `with` whose block is random.
@@ -2386,6 +2386,35 @@ have two scoped values with objects. A wrong rule in the compiler, where each `w
 rounds have no difference, and `comparison/compare.jl language` has none. Before the merge, `language` with 4 rounds, `scopes` with 6, `tasks` with 4, `memory` with 2 and `structs` with 4 had none. The check of each
 definition of the compiler takes 1.05 s, the local facts 0.33 s and the summaries 1.84 s, the median of 3 rounds on a machine with other work. This is 2.06 times the time of the check, and the limit is 3 times. After step 10
 it was 2.0 times.
+
+**The rule refused true declarations, and `NewServerTest` found it** in the shared trial of 2026-12-25. `count_shape!(shape::Shape, counter::Counter)` declares `writes, counter` and calls a method that only the run selects. Its caller
+was refused with a true `declares(writes, counter)`, and so was a method with its own new counter and `declares(reads_only)`:
+
+```julia
+function count_all(box::Box)::Int
+    declares(reads_only)                     # true, and the compiler said: can change an object of a scoped value
+    counter = Counter(0)
+    return count_box!(box, counter)          # calls count_shape!(box, counter)
+end
+```
+
+The compiler does not know what `count_shape!` puts into the counter, so after the call the counter can hold the object of a scoped value. The solution then counted this object as one that the same call changes. Three repairs,
+proposals of the assistant, with their reasons in [decision 159](../../documentation/design/architecture-decisions.md):
+
+- What a call itself puts into an object does not count for its own changes, but in a loop. This also makes the facts about arguments more exact: a method that gives a `mutable` argument and its own counter one time to `count_shape!`
+  is known to keep `reads_only`.
+- A second call, or a loop, can find the object there, so the first repair does not help it. The new input `ASK_SCOPED_VALUES` lists the scoped values of the program, and a method whose calls the compiler does not know reaches
+  only those with an object that a write can change. So a program without such a scoped value has no refused declaration.
+- **Fault 86, which `main` has too:** the steps in a loop that calls `iterate` had no mark that they repeat. So the compiler said that a call makes 16 bytes when the loop makes a value of 16 bytes in each pass. Now it says
+  that no number is known.
+
+**The cost,** for the source of the compiler with 2,992 methods, counted in instructions before and after the repair: the summaries need 41.59 G in place of 41.02 G (1.4 % more) and 395 MB in place of 384 MB. The check of the
+definitions (10.20 G) and the local facts (3.54 G) stay the same.
+
+**The checks:** the callers above are tests now, with one call, with two calls and in each kind of loop, in a program with and without such a scoped value. 150 new random object programs have no difference.
+
+**What stays:** in a program with such a scoped value, a second call of `count_box!` with the own counter is refused with `declares(reads_only)`. The method can really change the object of the scoped value there.
+A direct second call of `count_shape!` is accepted as a promise, by the rule of [decision 123](../../documentation/design/architecture-decisions.md) for a call of a method that declares.
 
 **A limit that this part found.** At the safety level 2, the run compares the content of the arguments at the start and at the end of a method that declares `reads_only` or `writes`. It does not look at the scoped values.
 So the run ends for the call `run_action(Action(() -> rename!(item)))` below, whose value changes an object of the argument, and not for `run_action(Action(rename_current!))`, whose value changes the object of `CURRENT`:

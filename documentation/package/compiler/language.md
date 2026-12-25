@@ -1132,7 +1132,7 @@ end
 - **An edit of the first value** also reaches a program that runs, and runs only the tests again that read the first value.
 - **The facts of a method:** a read makes the fact "the same result each time" a no, because the result depends on more than the arguments. At the safety level 2, a run ends at a read inside
   of a method that declares `same_result`. So a method that keeps `same_result` can not read a scoped value. The objects that the scoped values have, such as an array, count as the objects of one more
-  argument: a method that changes one can not keep `reads_only`, and a method that only reads them can. An object that the method itself makes and gives with a `with` is none of them. A `with` breaks `exact_types` only when a scoped value has an open type and its new value gets a box, such as a number that the method computes for `Union{Int, Nothing}`.
+  argument: a method that changes one can not keep `reads_only`, and a method that only reads them can. An object that the method itself makes and gives with a `with` is none of them. A method with a `declares` whose calls the compiler does not know can put the object of a scoped value into an argument that it changes. So after such a call, a second change of this argument counts as one of the scoped value, when the program has a scoped value with an object that can change. A `with` breaks `exact_types` only when a scoped value has an open type and its new value gets a box, such as a number that the method computes for `Union{Int, Nothing}`.
 
 The reasons are in [decision 159](../../design/architecture-decisions.md#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set).
 

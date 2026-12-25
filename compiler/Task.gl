@@ -310,7 +310,9 @@ function add_new_task_steps!(facts::LocalFacts, checker::FunctionChecker, node::
         add_step!(facts, STEP_HOLD, task, held, node)
     end
     # The task keeps the scoped values that are active here.
-    add_step!(facts, STEP_HOLD, task, add_scoped_value!(facts, ALL_SCOPED_VALUES, node), node)
+    for scoped in list_scoped_values(checker.program, true)
+        add_step!(facts, STEP_HOLD, task, add_scoped_value!(facts, scoped, node), node)
+    end
     if node.name == NAME_ASYNC
         keep_in_task!(facts, task, node)
     end

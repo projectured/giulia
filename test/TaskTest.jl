@@ -2209,8 +2209,8 @@ const KEPT_BY_TASKS = """
     read_fresh(name) = (Compiler.read_fact_value(get_answer(program, Compiler.ASK_FRESH_RESULT, get_slot(name))), describe_cause(get_slot(name), Compiler.FACT_FRESH_RESULT))
     keeps(name) = "a task can keep what `$name` gives it"
     @test read_keep("make_task") == (no, [], "the result can be or hold an object of an argument")
-    # The new task holds the job through its closure, so what keeps the task also reaches the parts of the job. It also holds the scoped values of its maker.
-    @test read_keep("run_job") == (no, [task => first | first_parts | new_values | Compiler.get_scoped_bits()], keeps("@async"))
+    # The new task holds the job through its closure, so what keeps the task also reaches the parts of the job.
+    @test read_keep("run_job") == (no, [task => first | first_parts | new_values], keeps("@async"))
     @test read_keep("plan!") == (no, [task => first | second], keeps("schedule"))
     @test read_keep("call_plan!") == (no, [task => first | second], "calls plan!(Task, Job)")
     @test read_keep("wake!") == (no, [task => second | first_parts], keeps("notify"))
