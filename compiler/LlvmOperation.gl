@@ -384,6 +384,12 @@ end
 # a struct that can change by its address, and a struct that can not change by its fields. A value of an open type is the same as a value of
 # the type `T` when it is a `T` with the same contents. The run process compares two values of open types by the descriptions of their types.
 function write_identity!(writer::LlvmWriter, node::Node)::String
+    if node.children[1].kind == NODE_SYMBOL && node.children[2].kind == NODE_SYMBOL
+        if node.children[1].name == node.children[2].name
+            return "true"
+        end
+        return "false"
+    end
     left = write_value!(writer, node.children[1])
     right = write_value!(writer, node.children[2])
     return write_pair_identity!(writer, left, right, node.children[1].type, node.children[2].type)

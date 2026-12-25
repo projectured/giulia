@@ -533,8 +533,8 @@ function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeC
     end
     pairs = list_lost_pairs!(comparison, known)
     flags = 0
-    # A value of `DataType` names the description of a type, which can be another one after the update.
-    if has_changes && has_number(known.types, NAME_DATA_TYPE)
+    # A value of `DataType` or `UnionAll` names the description of a type, which can be another one after the update.
+    if has_changes && has_type_of_types(known.types)
         flags = UPDATE_HAS_NEW_TYPES
     end
     if length(lost) > 0

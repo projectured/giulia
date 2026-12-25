@@ -282,7 +282,7 @@ function write_value_key!(writer::LlvmWriter, type::Int, argument::String, key::
     checker = writer.checker
     program = checker.program
     names = program.names
-    stored_type = get_stored_type(names, type)
+    stored_type = get_stored_type(program, type)
     is_open = is_open_type(program, stored_type)
     if takes_types && is_type_of_types(stored_type)
         value = add_value!(writer, ["load i64, ptr ", argument])
@@ -541,7 +541,7 @@ end
 function write_direct_call!(writer::LlvmWriter, method::Int, result::Int)
     checker = writer.checker
     program = checker.program
-    types = list_stored_types(program.names, get_method_types(program, method))
+    types = list_stored_types(program, get_method_types(program, method))
     method_result = find_known_result_type(program, method)
     if !can_have_call(checker, types, method_result)
         add_line!(writer, ["unreachable"])
@@ -576,7 +576,7 @@ end
 # The caller of a method of direct code, for a method that is too large for a copy, or "" for a method that no value can call.
 function write_direct_caller(checker::FunctionChecker, method::Int)
     method_result = find_known_result_type(checker.program, method)
-    types = list_stored_types(checker.program.names, get_method_types(checker.program, method))
+    types = list_stored_types(checker.program, get_method_types(checker.program, method))
     if !can_have_call(checker, types, method_result)
         return ""
     end
@@ -605,7 +605,7 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
         return ""
     end
     is_boxed = has_slot_start(names, slot, BOXED_SLOT_START)
-    types = list_stored_types(names, get_method_types(program, method))
+    types = list_stored_types(program, get_method_types(program, method))
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
     target = make_number_text(add_slot!(checker, method))

@@ -689,7 +689,7 @@ function check_function_once!(checker::FunctionChecker)
         return
     end
     check_default_methods!(checker, tree)
-    if takes_methods(tree.name)
+    if takes_methods(tree.name) && !is_property_name(tree.name)
         check_open_places!(checker, tree)
     end
     body = tree.children[3]
@@ -998,7 +998,7 @@ function find_argument_type!(checker::FunctionChecker, type::Int, argument::Node
             return 0
         end
     end
-    return get_stored_type(names, type)
+    return get_stored_type(checker.program, type)
 end
 
 # The type with a name, or 0 when no value of it can exist.
@@ -1961,7 +1961,13 @@ function can_hold(checker::FunctionChecker, node::Node, is_true::Bool)::Bool
             type = get_named_type(checker, node.children[1])
             other = get_named_type(checker, node.children[2])
             return is_run_type(checker, type) || is_run_type(checker, other) || is_same == (type == other)
+        elseif runs_exact_code(checker) && node.children[1].kind == NODE_SYMBOL && node.children[2].kind == NODE_SYMBOL
+            # In the code of a property method for one name, the name is a symbol.
+            return is_same == (node.children[1].name == node.children[2].name)
         end
+    elseif node.name == NAME_HASFIELD && runs_exact_code(checker) && node.children[2].kind == NODE_FIELD_NAME && node.type == NAME_BOOL &&
+           get_asked_type(checker.program, node) != 0
+        return is_true == (node.children[2].target != 0)
     elseif (node.name == NAME_SUBTYPE || tests_kind_of_type(node.name)) && runs_exact_code(checker) && node.type == NAME_BOOL
         answer = find_type_answer(checker, node)
         return answer == ANSWER_OF_RUN || is_true == (answer == ANSWER_YES)
@@ -2081,6 +2087,25 @@ function cut_statements!(checker::FunctionChecker, block::Node, kept::Vector{Nod
     return true
 end
 
+# Whether a condition only compares symbols of the text or asks for a field with a written name, so that it has no effect. An own `getproperty` tests its name so.
+function is_name_test(node::Node)::Bool
+    if node.kind != NODE_CALL
+        return false
+    elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
+        return node.children[1].kind == NODE_SYMBOL && node.children[2].kind == NODE_SYMBOL
+    elseif node.name == NAME_HASFIELD
+        return node.children[1].kind == NODE_NAME && node.children[2].kind == NODE_FIELD_NAME
+    elseif node.name == NAME_NOT || node.name == NAME_AND || node.name == NAME_OR
+        for child in node.children
+            if !is_name_test(child)
+                return false
+            end
+        end
+        return true
+    end
+    return false
+end
+
 # When the types decide the condition of an `if`, the condition is a statement of its own, because it can have effects, and the statements of the
 # branch that runs come after it.
 function cut_statement!(checker::FunctionChecker, node::Node, kept::Vector{Node})::Bool
@@ -2089,7 +2114,9 @@ function cut_statement!(checker::FunctionChecker, node::Node, kept::Vector{Node}
         can_be_false = can_hold(checker, node.children[1], false)
         node.children[1] = cut_value!(checker, node.children[1])
         if !can_be_true || !can_be_false
-            push!(kept, node.children[1])
+            if !is_name_test(node.children[1])
+                push!(kept, node.children[1])
+            end
             if can_be_true
                 return cut_statements!(checker, node.children[2], kept)
             end
@@ -2249,8 +2276,28 @@ function check_place_value!(checker::FunctionChecker, node::Node, place::Node, t
         return
     end
     names = checker.program.names
-    field_type = find_value_type!(checker, place)
-    if place.kind == NODE_FIELD
+    if place.kind == NODE_FIELD || is_property_place(place)
+        place.target = 0
+        object_type = get_checked_type(checker, place.children[1], find_value_type!(checker, place.children[1]))
+        found = -1
+        if has_own_property(checker, NAME_SETPROPERTY, object_type)
+            found = find_given_type!(checker, node, type, part)
+            if takes_new_value(checker, object_type, found)
+                if place.kind == NODE_FIELD
+                    change_to_property_call!(place, NAME_SETPROPERTY)
+                end
+                keep_call_type!(place, find_property_type!(checker, place, object_type, found))
+                return
+            end
+        end
+        if place.kind == NODE_CALL
+            change_to_field!(place)
+        end
+        place.type = find_field_of_type!(checker, place, object_type)
+        field_type = place.type
+        if checker.has_unknown_types && field_type != 0 && names_unknown_type(names, field_type)
+            field_type = 0
+        end
         struct_type = 0
         if field_type != 0 && place.children[1].type == NAME_NAMED_TUPLE
             add_check_error!(checker, node, "the parts of a tuple can not change; make a new tuple")
@@ -2264,8 +2311,13 @@ function check_place_value!(checker::FunctionChecker, node::Node, place::Node, t
         elseif field_type != 0 && struct_type == NAME_TASK
             add_check_error!(checker, node, "a program can only read the fields of a Task; `schedule(task, exception; error = true)` ends its wait with an exception")
         end
-        check_new_value!(checker, node, combine_texts(["field ", get_text(names, place.name)]), field_type, find_given_type!(checker, node, type, part), part)
+        if found == -1
+            found = find_given_type!(checker, node, type, part)
+        end
+        check_new_value!(checker, node, combine_texts(["field ", get_text(names, place.name)]), field_type, found, part)
+        return
     end
+    find_value_type!(checker, place)
 end
 
 # The type of what a place gets, as `check_place_value!` takes it.
@@ -2571,11 +2623,11 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     elseif stands_for_type(program, node.name)
         if find_type!(checker, node.name, node) == 0
             return 0
-        elseif leaves_part_open(program, node.name) || node.name == NAME_TYPE_TYPE && !has_made_keywords(checker)
+        elseif has_braces(program.names, node.name) && leaves_part_open(program, node.name) || node.name == NAME_TYPE_TYPE && !has_made_keywords(checker)
             add_check_error!(checker, node, combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET]))
             return 0
         end
-        return get_type_of_type(node.name)
+        return get_type_of_type(program, node.name)
     end
     if is_value_function(node.name)
         return find_function_value_type!(checker, node)
@@ -3383,7 +3435,12 @@ end
 
 function find_field_type!(checker::FunctionChecker, node::Node)
     object = node.children[1]
-    return find_field_of_type!(checker, node, get_checked_type(checker, object, find_value_type!(checker, object)))
+    type = get_checked_type(checker, object, find_value_type!(checker, object))
+    if has_own_property(checker, NAME_GETPROPERTY, type)
+        change_to_property_call!(node, NAME_GETPROPERTY)
+        return find_property_type!(checker, node, type, 0)
+    end
+    return find_field_of_type!(checker, node, type)
 end
 
 # The type of the field that a node names in a value of a type, which is 0 when the value has an error. An open use has only a name: the number of a field says
@@ -3522,7 +3579,7 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
         return find_shown_error_type!(checker, node)
     elseif is_print_name(node.name)
         return find_print_type!(checker, node)
-    elseif takes_methods(node.name)
+    elseif takes_methods(node.name) && !is_property_name(node.name)
         return find_language_method_type!(checker, node)
     elseif is_task_name(node.name)
         return find_task_call_type!(checker, node)

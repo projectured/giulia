@@ -16,11 +16,13 @@ mutable struct Layout
     is_abstract::Bool                        # the layout of an abstract type, of a set of restrictions, of a name for a type or of a scoped value,
                                              # which only holds the errors
     has_condition::Bool                      # the program has a `maintains` for the struct
+    has_getproperty::Bool                    # the program has a method of `getproperty` that takes the struct
+    has_setproperty::Bool                    # the same for `setproperty!`
     filled_count::Int                        # how many of the first fields always have a value: the least number of values that a `new` of the struct gives
 end
 
 function make_layout(is_mutable::Bool)
-    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", is_mutable, false, false, 0)
+    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", is_mutable, false, false, false, false, 0)
 end
 
 function is_layout_valid(layout::Layout)
@@ -58,6 +60,8 @@ function compute_layout(program::Program, name::Int)
     layout = make_layout(tree.kind == NODE_MUTABLE_STRUCT)
     layout.is_abstract = !is_struct(tree)
     layout.has_condition = is_struct(tree) && find_condition_method(program, name) != 0
+    layout.has_getproperty = is_struct(tree) && has_property_method(program, NAME_GETPROPERTY, name)
+    layout.has_setproperty = is_struct(tree) && has_property_method(program, NAME_SETPROPERTY, name)
     if is_type_name(tree)
         meaning = find_type_meaning(program, name, ask_type_names(program), Int[])
         if meaning == 0
@@ -429,6 +433,8 @@ function write_layout(program::Program, layout::Layout)
     append_flag!(bytes, layout.has_data)
     append_flag!(bytes, layout.is_abstract)
     append_flag!(bytes, layout.has_condition)
+    append_flag!(bytes, layout.has_getproperty)
+    append_flag!(bytes, layout.has_setproperty)
     append_number_field!(bytes, layout.filled_count)
     append_number_field!(bytes, length(layout.field_names))
     for index in 1:length(layout.field_names)
@@ -547,6 +553,8 @@ function read_layout_part!(reader::TextReader, program::Program)
     layout.has_data = read_number_field!(reader) == 1
     layout.is_abstract = read_number_field!(reader) == 1
     layout.has_condition = read_number_field!(reader) == 1
+    layout.has_getproperty = read_number_field!(reader) == 1
+    layout.has_setproperty = read_number_field!(reader) == 1
     layout.filled_count = read_number_field!(reader)
     count = read_number_field!(reader)
     for index in 1:count

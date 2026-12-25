@@ -34,7 +34,16 @@ function compute_copy(program::Program, slot::Int)
     if setting != ""
         limit = read_integer(setting, 1, ncodeunits(setting))
     end
-    if tree.kind != NODE_FUNCTION || number_nodes!(tree, 1) - count_unchecked_nodes(program, tree) - count_made_nodes(program, tree) > limit + 1
+    if tree.kind != NODE_FUNCTION
+        return ""
+    elseif find_slot_name(program.names, slot) != 0 && count_nodes(tree) > limit
+        # The check cuts the code for other names out of the tree, as that behind `name === :selection`.
+        check_function(program, slot, tree)
+        if program.needed != 0
+            return ""
+        end
+    end
+    if number_nodes!(tree, 1) - count_unchecked_nodes(program, tree) - count_made_nodes(program, tree) > limit + 1
         return ""
     end
     # The run finds the calls that an exception leaves by the places of their frames, so a method with a record in its frame has no copies.
@@ -138,8 +147,8 @@ function compute_code(program::Program, slot::Int)
     return write_code(program, writer.slots, finish_module!(writer))
 end
 
-# Add a copy of each small function that the first function calls, a caller of each other one, and the helpers. Return the text for LLVM,
-# or "" when an answer is not known yet. The callers come after the copies, because a copy can call a slot that the first function only names.
+# Add a copy of each small function that the first function calls, a caller of each other one, and the helpers. The copy of an own `getproperty` for one
+# name gets copies of the small functions that it calls too: the caller writes only `object.name`. Return the text for LLVM, or "" when an answer is not known yet. The callers come after the copies, because a copy can call a slot that the first function only names.
 function finish_module!(writer::ModuleWriter)
     requires(length(writer.callers) == length(writer.slots))
     provides(result -> result != "" || writer.program.needed != 0)
@@ -150,15 +159,24 @@ function finish_module!(writer::ModuleWriter)
             push!(called, place)
         end
     end
+    direct_count = length(called)
     copied = Int[]
-    for place in called
-        copy_text = ask(program, ASK_COPY, writer.slots[place])
+    index = 1
+    while index <= length(called)
+        place = called[index]
+        slot = writer.slots[place]
+        copy_text = ask(program, ASK_COPY, slot)
         if program.needed != 0
             return ""
         elseif copy_text != ""
-            add_function!(writer, read_function_answer(program, copy_text), place, "define internal ", COPY_ATTRIBUTES)
+            answer = read_function_answer(program, copy_text)
+            add_function!(writer, answer, place, "define internal ", COPY_ATTRIBUTES)
             push!(copied, place)
+            if index <= direct_count && find_slot_name(program.names, slot) != 0
+                add_called_places!(called, writer, answer)
+            end
         end
+        index = index + 1
     end
     for place in 2:length(writer.slots)
         if !has_number(copied, place)
@@ -167,6 +185,16 @@ function finish_module!(writer::ModuleWriter)
     end
     add_helpers!(writer)
     return combine_texts([make_text(writer.constants), make_text(writer.bytes)])
+end
+
+# Add the places of the functions that a copy calls to a list without them.
+function add_called_places!(places::Vector{Int}, writer::ModuleWriter, answer::FunctionAnswer)
+    for index in 1:length(answer.called_slots)
+        place = find_number_place(writer.slots, answer.called_slots[index])
+        if place > 1 && answer.code.callers[index] != "" && !has_number(places, place)
+            push!(places, place)
+        end
+    end
 end
 
 # The code of a function for a traced run. It calls each function through the table.
