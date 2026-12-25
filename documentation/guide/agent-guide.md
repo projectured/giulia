@@ -112,6 +112,9 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - The top level holds only structs, abstract types, functions and constants. A constant is a number, a `Bool`, a character, a symbol or a text, and no computed value.
 - These work as in Julia: tuples and `a, b = pair`, tuples with names, keywords and default values, `items::Int...` in a method and `f(items...)` in a call, abstract types, methods, closures, `try` … `catch` … `finally`, `throw` and
   `error`, and `1.5 + 1`.
+- `draw(text; options...)` takes the keywords from a tuple with names. In a method, `options...` as the last keyword takes each other keyword, and the body can only hand it on, as in the same call.
+- `Val(:dark)` selects a method with the argument `::Val{:dark}`. The value is a symbol, a whole number or a `Bool`.
+- A type is a value, also `Box` without its braces and `Union{Nothing,Int}`. A field or an argument that holds each of them has the type `Type`.
 - A struct can be a function, as in Julia: with `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. A command names it `"(::AtLeast)(Int)"`.
 - A struct and a method can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. With a value of the type `Any`,
   the call selects the method when the program runs. The compiler refuses a few of these calls, and its error says so.
