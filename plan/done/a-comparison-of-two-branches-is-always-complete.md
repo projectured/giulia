@@ -1,6 +1,6 @@
 # A comparison of two branches is always complete
 
-> **Status (2026-12-25):** steps 1 to 3 are built on the branch `compare-forms`, and their checks pass (section 6). The seed, the exact measures and the land are open (step 4).
+> **Status (2026-12-25):** done. All four steps are done, and section 6 says what the work found.
 > The owner decided on 2026-12-23 how `compare` selects the form of its answer, and approved the plan on 2026-12-25: "Implement the plan".
 
 ## 1. The problem
@@ -24,7 +24,7 @@ In the 38 answers that are too large, the median is 122 changed definitions, and
 
 **These sizes are estimates.** A script read the definitions from the files of git and wrote the JSON of each form. The server did not make these answers. Section 6.4 has the sizes from the server, and they agree.
 
-**The agents had this problem too.** In [the comparison with text files](../done/the-tools-of-an-agent-are-functions.md#1015-the-design-of-the-comparison-in-a-large-program), task 2 asks which change moved the
+**The agents had this problem too.** In [the comparison with text files](the-tools-of-an-agent-are-functions.md#1015-the-design-of-the-comparison-in-a-large-program), task 2 asks which change moved the
 total of an invoice. The whole answer of `compare` had 22 KB. The agents with text files asked git for the names of the changed files first, and then read the changes of 5 to 9 files. They read less than half of
 the text: 17,780 characters against 39,644, as medians.
 
@@ -92,7 +92,7 @@ constants, the structs and the methods that a definition uses.
 - [x] **Step 1: the three forms,** with `--names` and `--counts`, in [QueryAnswer.gl](../../server/QueryAnswer.gl).
 - [x] **Step 2: names and `--in`** for `compare`, in [QueryPart.gl](../../server/QueryPart.gl).
 - [x] **Step 3: `--reached-by`** for `compare`, `list` and `uses`.
-- [ ] **Step 4: the land.** The exact measures, a new seed as the last commit, and `.github/land.sh` with the comparisons `servers`, `store`, `queries`, `small-merges` and `reached`.
+- [x] **Step 4: the land,** with the exact measures (section 6.5). The branch lands in a shared entry with the identifiers of the stores, so both have one seed, and the last checks run on the joined commit.
   The order: the end of the general codes lands first, because it changes the lists of uses too. Then the merge of `main`, 60 rounds of `queries` (seeds 5000 to 5059) and `reached` once more, the measures, the seed and the land.
 
 The first three steps changed the documents and the help text with the code: [the command reference](../../documentation/guide/command-reference.md#a-comparison-of-two-branches), the guide for agents,
@@ -122,6 +122,9 @@ They are proposals of the assistant.
 | the comparisons `queries` 3 rounds, `store` 2, `forms` 2, `small-merges` 3, `program-merges` 2, `binder` 1 | the work for the parts and the correction in `merge` changed no other answer |
 
 After the merge of `main` with the end of the general codes (4d6c58bf1), these checks ran again: six test files, 60 rounds of `queries` with the seeds 5000 to 5059, 4 rounds of `reached` and 3 of `servers`. All pass.
+
+After the merge of `main` with the shared entry of repairs (a18ba6662), eight test files with 2,775 checks ran, and 8 rounds each of `servers` and `reached` with the seeds 1000 to 1007. All pass. Before that, `servers` with the seeds
+3000 to 3007 found two differences in the answers of edits. `main` gives both for the same commands, so they are not from this work. They have the numbers 107 (the callers of a changed result) and 108 (the open uses in the answer of a `delete`).
 
 The plan asked the comparison `queries` for the check of the forms. It uses the server in Julia, which does not have them, so the check is in `servers`.
 
@@ -155,7 +158,7 @@ goes on and writes the 100 names. The table has the instructions of the request.
 |---|---|---|
 | the record on `main` | 23.34 million | |
 | the first version | 26.83 million | +15.0 % |
-| the last version | 22.68 million | -2.8 % |
+| the last version | 22.68 million | -2.9 % |
 
 - **The check of the contents.** The names need to know if a definition has another text, or if only a name in it means another thing. The first version printed both texts for this. A content is the text with numbers in place of names, so
   it is enough to look at the first difference of the two contents. When the names or the signs there are different, the texts are different too. Only when they are the same, or when there is a space, `compare` prints the two texts.
@@ -163,6 +166,9 @@ goes on and writes the 100 names. The table has the instructions of the request.
   "changed" when the name got one, and the lines say "bound". [CompareTest.jl](../../test/CompareTest.jl) found it. The second form printed the texts for each difference in a name, and the row was 6.6 % worse. The comparison `servers`
   counts the "bound" definitions now, about one in each round.
 - **The search for a name of Julia.** The reader looks for each function name in the list of all names of Julia. In a content, the name is the number of a thing, which is never in the list. The reader now asks this first, so each read of a
-  content is cheaper, and not only in `compare`. A `load` of one more commit needs 8.7 % less than its record.
+  content is cheaper, and not only in `compare`. A `load` of one more commit needs 8.7 % less than its record,
+  one of ten commits 10.3 % less, and one into an empty store 1.2 % less.
 - **`list --in`** made a copy of the numbers of all definitions, 0.9 % of its instructions. It reads each group in turn now.
 - A first repair kept the change that the pass for the lines found. It saved nothing, because the printer keeps its texts, so it is not in the code.
+- **The other rows.** No row is more than 2 % worse than on `main`. `list main position` is 0.7 % over its record. `show main wrap` is 3.0 % and `show main wrap State work_1` 3.9 % over the record, but `main` and the other
+  branches of the day have the same values, so this work is not the cause.

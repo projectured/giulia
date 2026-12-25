@@ -5192,7 +5192,7 @@ on 2026-12-24, and ordered the build. The other points are proposals of the assi
 
 ## 225. A comparison of two branches is complete in the form that fits
 
-**Built** on 2026-12-25 ([the plan](../../plan/pending/a-comparison-of-two-branches-is-always-complete.md), [QueryAnswer.gl](../../server/QueryAnswer.gl), [QueryPart.gl](../../server/QueryPart.gl)).
+**Built** on 2026-12-25 ([the plan](../../plan/done/a-comparison-of-two-branches-is-always-complete.md), [QueryAnswer.gl](../../server/QueryAnswer.gl), [QueryPart.gl](../../server/QueryPart.gl)).
 **The owner** decided on 2026-12-23 that the size of the answer selects its form and that an option can name the form, and approved the plan with the three ways to select a part on 2026-12-25. The other points are proposals of
 the assistant. [command-reference.md](../guide/command-reference.md#a-comparison-of-two-branches) has the forms.
 
