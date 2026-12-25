@@ -96,15 +96,26 @@ function read_old_result_type(bound::BoundProgram, slot::Int)
     return read_result_type(bound.program, read_old_answer(bound.program, ASK_FUNCTION, slot))
 end
 
-# As `find_default_method`, for the methods before the edit. `slot` has no keywords.
-function find_old_default_method(program::Program, slot::Int)
+# The tree in a slot before the edit, or a `NODE_NONE`.
+function read_old_tree(program::Program, slot::Int)
+    text = read_old_answer(program, ASK_TREE, slot)
+    if text == ""
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    return read_tree!(TextReader(text, 1), program.names)
+end
+
+# As `find_made_method`, for the methods before the edit. Only the method of a slot of default values depends on the other methods of the function.
+function find_old_made_method(program::Program, slot::Int)
     names = program.names
-    call = get_inner_slot(names, slot)
+    if !has_slot_start(names, slot, DEFAULT_SLOT_START)
+        return find_made_method(program, slot)
+    end
+    call = get_inner_slot(names, get_general_slot(names, get_positional_slot(names, slot)))
     types = get_slot_types(names, call)
     name = find_function_name(program, call)
     for method in read_lines(program, read_old_answer(program, ASK_METHODS, get_list_name(names, name)))
-        text = read_old_answer(program, ASK_TREE, method)
-        if text != "" && has_first_types(program, method, name, types) && count_required_arguments(names, read_tree!(TextReader(text, 1), names)) <= length(types)
+        if has_first_types(program, method, name, types) && count_required_arguments(names, read_old_tree(program, method)) <= length(types)
             return method
         end
     end
@@ -115,24 +126,38 @@ end
 # method does not have, does not call the method, so the search from the method to its callers does not find it.
 function add_old_code_slots!(slots::Vector{Int}, program::Program, method::Int)
     names = program.names
-    if find_question_text!(program, ASK_TREE, method) == read_old_answer(program, ASK_TREE, method)
+    old_tree = read_old_answer(program, ASK_TREE, method)
+    if old_tree == "" || find_question_text!(program, ASK_TREE, method) == old_tree
         return
     end
     methods = get_question!(program, ASK_METHODS, get_list_name(names, find_function_name(program, method)))
     for read in [get_question!(program, ASK_TREE, method), methods]
         for reader in list_stored_readers(program, read)
             slot = load_name!(program, div(reader, KIND_ROOM))
-            if rem(reader, KIND_ROOM) == ASK_TREE && slot != method && !is_closure_slot(names, slot) && read_old_answer(program, ASK_TREE, slot) != ""
-                if has_slot_start(names, slot, DEFAULT_SLOT_START)
-                    made_method = find_old_default_method(program, get_general_slot(names, get_positional_slot(names, slot)))
-                else
-                    made_method = find_made_method(program, slot)
-                end
-                if made_method == method
-                    add_number!(slots, slot)
-                end
+            if rem(reader, KIND_ROOM) == ASK_TREE && slot != method && !is_closure_slot(names, slot) && read_old_answer(program, ASK_TREE, slot) != "" &&
+               find_old_made_method(program, slot) == method
+                add_number!(slots, slot)
             end
         end
+    end
+end
+
+# As `note_caller!`, for a caller before the edit. Its text had a call of the method itself only when its slot had the code of the body.
+function note_old_caller!(callers::MethodCallers, program::Program, caller::Int)
+    names = program.names
+    if has_selecting_call(program, callers.method, caller)
+        add_number!(callers.slots, caller)
+        return
+    end
+    definition = find_old_made_method(program, caller)
+    if definition == 0 && !is_made_slot(names, caller)
+        definition = caller
+    end
+    call = get_positional_slot(names, caller)
+    if definition == 0 && has_made_tree(names, caller)
+        add_number!(callers.slots, caller)
+    elseif definition != 0 && (definition != callers.method || get_general_slot(names, call) == definition && has_body_code(names, caller, read_old_tree(program, call)))
+        add_number!(callers.definitions, definition)
     end
 end
 
@@ -155,7 +180,7 @@ function list_old_calling_definitions(bound::BoundProgram, slot::Int)
     place = 1
     while place <= length(callers.slots)
         for caller in list_old_callers(bound, callers.slots[place])
-            note_caller!(callers, bound.program, caller)
+            note_old_caller!(callers, bound.program, caller)
         end
         place = place + 1
     end

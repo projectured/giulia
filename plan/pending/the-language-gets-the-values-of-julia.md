@@ -1086,9 +1086,12 @@ JSON editor need these forms: `make_output_path_cells` and `_with_path_cells`. T
     fault for a constructor `Crate{T}(items...; more::T = 1)`. Each such call has a way that throws a `MethodError`, and the block of this error listed the methods that fit the call. The compiler made no code for these
     methods, because no run selects from this block. Two places made the list with different rules. Now `list_block_methods` is the one list of the methods of a block. The block of a call that only throws is
     `methods refused f(T)`, and its list is empty. The alternative, a result type for each listed method, was rejected: it compiles code that no run can reach.
-  - **Fault 154:** an edit removed a method of default values, and a caller `f(items...; size = 7)` stayed, where this method does not have the keyword. The server in Giulia then gave no caller beside the removed method. The code of
-    such a slot `default f(; size::Int)` only throws, so it does not call the method. After the edit the methods of the function do not have the method any more. Now the server also takes the made slots from the answers
-    before the edit.
+  - **Fault 154:** the list `callers` of a changed method was different in the two servers, in three cases. The search reads the program after the edit, but a caller before the edit needs the trees from before it.
+    - An edit removed a method of default values, and a caller `f(items...; size = 7)` stayed, where this method does not have the keyword. The server in Giulia gave no caller. The code of the slot `default f(; size::Int)` only
+      throws, so it does not call the method. Now the search also takes the made slots from the answers before the edit.
+    - An edit changed the keywords of a method. The server in Giulia gave the method as its own caller, because its slot had the code before the body before the edit, and has the code of the body after it.
+    - A new method `f(x, y = 3; size = 4)` stood beside `f(text = "a")`. The server in Giulia gave `f(String)` as a caller, from a slot `default f(; size::Int)` that no function calls any more. Now both servers have one rule:
+      the last call in the code of default values selects a method, and the text of no definition has this call. So the callers of the slot are the callers of the selected method.
   - **Five limits stay, each one with its message.**
     1. The language does not know that Julia prefers `Frame{Int,String}(items...)` to the constructor that the struct `Frame{A,B}` makes for two values.
     2. A constructor with a type parameter takes no list whose count only the run knows, as each other method with one.

@@ -197,6 +197,17 @@ read_errors(answer) = [String(match[1]) => replace(match[2], "\\\"" => "\"") for
             @test read_errors(ask("delete", "pair(Any, Any)", "--all")) == ["show_it(Vector{Int}, NamedTuple)" => "pair has no method"]
         end
 
+        # `with_both_servers` compares each answer, so both servers name the same callers.
+        @testset "the callers of a method with default values" begin
+            find_callers(slot, answer) = [String(match[1]) for match in eachmatch(Regex("\"slot\": \"\\Q$slot\\E\"[^}]*\\}[^}]*\"callers\": \\[([^\\]]*)\\]"), answer)]
+            answer = set_program(ask, "function wrap(text::String = \"a\")\n    return 0\nend\n\nfunction wrap_all(items)\n    return wrap(items...; size = 7)\nend\n")
+            @test read_errors(answer) == ["wrap_all(Any)" => "wrap() has no keyword size"]
+            # `wrap()` selects a method for `"a"`, which is not in the text of `wrap(String)`.
+            @test find_callers("wrap(Any, Any)", ask("set"; input = "function wrap(x, y = 3; size = 4)\n    return size\nend\n")) == [""]
+            # The code before the body of the method called the body.
+            @test find_callers("wrap(Any, Any)", ask("set"; input = "function wrap(x, y = 3)\n    return \"b\"\nend\n")) == [""]
+        end
+
         # Julia makes a tuple with the same names. Only the name of the function says so, and the tests run again after another name.
         @testset "map of a tuple with names whose type only the run knows" begin
             limit = ("stopped", "`map` needs a tuple whose names the compiler knows")
