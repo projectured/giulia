@@ -571,9 +571,7 @@ const TYPE_LIST_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
         return 1
     end
     function use_list(text::String)
-        if text == "family"
-            return length(subtypes(Shape))
-        elseif text == "union"
+        if text == "union"
             return length(list_argument_types(measure, 1))
         elseif text == "open type"
             return length(list_argument_types(measure, 2))
@@ -602,10 +600,10 @@ const TYPE_LIST_LIMIT_PROGRAM = TYPE_QUESTION_PROGRAM * """
     """
 
 @testset "a list of types ends the run when it needs what the language does not have" begin
-    describe_family(name) = "$name is no value in the language, so no array can hold it"
-    ends = ["family" => describe_family("Holder"), "union" => describe_family("Union{Label, Sheet}"), "open type" => describe_family("Box"),
+    describe_family(name) = "$name has the type `UnionAll`, so an array of the type `Vector{DataType}` can not hold it"
+    ends = ["union" => "Union{Label, Sheet} is no value in the language, so no array can hold it", "open type" => describe_family("Box"),
             "type parameter" => "a method has a type with a type parameter at this place, which is no value in the language",
-            "names" => "NamedTuple has the type `UnionAll`, so an array of the type `Vector{DataType}` can not hold it",
+            "names" => describe_family("NamedTuple"),
             "struct" => "$(NEEDS_ABSTRACT_TYPE)Label is no abstract type; test it with `isabstracttype` first",
             "language" => "$(NEEDS_ABSTRACT_TYPE)Signed is a type of the language, and Julia has other types below it",
             "any" => "$(NEEDS_ABSTRACT_TYPE)AbstractString is a type of the language, and Julia has other types below it",

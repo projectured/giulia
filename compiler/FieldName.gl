@@ -77,7 +77,7 @@ function find_field_call_type!(checker::FunctionChecker, node::Node)
     if !is_good
         return 0
     elseif node.name == NAME_FIELDTYPE && type != 0 && node.children[2].kind == NODE_FIELD_NAME
-        return get_type_of_type(get_layout!(checker, type).field_types[node.children[2].target])
+        return get_type_of_type(checker.program, get_layout!(checker, type).field_types[node.children[2].target])
     elseif node.name == NAME_FIELDTYPE
         # Only the run knows whether the type of the field is a `DataType`.
         return NAME_TYPE_TYPE
@@ -147,6 +147,8 @@ function describe_asked_fault(program::Program, name::Int, type::Int)
         return combine_texts([user, " takes no ", text, ", because Julia has other fields there than the language"])
     elseif is_function_type(names, type)
         return combine_texts([user, " takes no type of a function"])
+    elseif name != NAME_ISDEFINED && leaves_part_open(program, type) && get_definition_kind(program, type) != NODE_ABSTRACT_TYPE
+        return combine_texts([user, " takes no ", text, " without a type for each type parameter yet"])
     elseif name == NAME_HASFIELD || name == NAME_ISDEFINED
         return ""
     elseif is_open_type(program, type) && name == NAME_FIELDTYPE

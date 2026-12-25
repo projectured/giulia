@@ -119,11 +119,15 @@ static inline bool has_inline_parts(int64_t kind) {
     return kind == VALUE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE;
 }
 
+// The definition behind a type such as `Box` without all its types in braces, whose kind is `VALUE_OPEN` as that of an abstract type. `Vector` is a struct that can change.
+enum OpenStruct { OPEN_STRUCT = 2, OPEN_MUTABLE_STRUCT };
+
 typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
     int64_t seed;                       // the number with which `objectid` starts for the type; for a struct that can change 1 when it can not change in Julia, and else 0
-    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll` and `Type`
+    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll` and `Type`;
+                                        // for a struct that leaves a type parameter open, an `OpenStruct`
     int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
                                         // for a tuple with names also the type number of `Symbol`, whether only the run
                                         // knows the type of a part, and a `Text` with the names

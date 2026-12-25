@@ -894,7 +894,9 @@ function test_checker_finds_the_errors_of_the_values_of_a_type_in_braces()
         make_type_error_case("function f(value)\n return Box{Int}()\nend", "f(Any)", 2, "Box{Int} has 1 fields, it gets 0 values"),
         make_type_error_case("function f(value)\n return Box{Int}(3).size\nend", "f(Any)", 2, "Box{Int} has no field size"),
         make_type_error_case("function f(value)\n return Box{Int}(\"a\")\nend", "f(Any)", 2, "field value needs Int, the value gives String"),
-        make_type_error_case("function f(value)\n return Vector\nend", "f(Any)", 2, combine_texts(["the type Vector as a value", make_not_yet_text()])),
+        make_type_error_case("function f(value)\n return Box{<:Item}\nend", "f(Any)", 2, combine_texts(["the type Box{<:Item} as a value", make_not_yet_text()])),
+        make_valid_type_case("function f(value)\n return Vector\nend"),
+        make_valid_type_case("function f(value)\n return Box\nend"),
         make_valid_type_case("function f(value)\n return value isa Vector{<:Item}\nend")]) == ""
 end
 

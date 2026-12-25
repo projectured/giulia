@@ -3080,7 +3080,7 @@ a type is not kept, and it runs again at each request.
 
 ### The steps of part 4
 
-Written on 2026-12-25, before the code. It follows "Types and symbols that select a method" above. The number of the steps is fixed: six. The owner said on that day to start this part, and that the rest of
+Written on 2026-12-25, before the code. It follows "Types and symbols that select a method" above. The number of the steps is fixed: six, and step 4.7, which the owner added on the same day. The owner said on that day to start this part, and that the rest of
 step 3.6 waits until after the JSON editor. Each point here is a decision of the assistant.
 
 **What the editor needs,** counted in its text on 2026-12-25 without the code that the macros make. The converter counts the methods that wait for a form.
@@ -3125,11 +3125,26 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - *Refused:* `Val{…}` as the type of a field, of an element, of a variable and of a result, `Val{:dark}` and `typeof` of a `Val` as a value, and `Val` of a value of another type. The editor has none of these.
 - [ ] **Step 4.4: a type without its braces as a value.** `Vector`, `Box`, `Type` and `NamedTuple` as values have the type `UnionAll`, as in Julia (fault 54). `K{Int}` gives the type `Box{Int}` when the variable `K` is `Box`, and
   `get_type_family(Box{Int})` gives `Box`. *Done when* the questions about a type, `isa`, `===` and the print give the results of stock Julia for these values.
+  - *The first part, before step 4.3:* `Box`, `AbstractBox` and `Vector` as values, because the cells of the editor need them for `_get_cell_kind(::Type{<:ReactiveCell}) = ReactiveCell`. `NamedTuple` came with fault 54
+    ([decision 229](../../documentation/design/architecture-decisions.md#229-namedtuple-as-a-value-has-the-type-unionall)).
+  - *No new form of a value:* such a type has a description already, for `isa` and for the selection, and the value is its address. The description says now also whether the type is a struct and whether its values can change.
+  - *`supertype(Box)` with a type above that leaves a type parameter open too* ends the run or is an error of the edit, because Julia compares two such types by the names of their type parameters. The editor reads the types above a document type
+    without its types in braces in two places, `is_domain_placeholder` and `_format_help_supertypes`, and there `Base.unwrap_unionall` comes before `supertype`. So this question belongs to the second part.
+  - *The fields of `Box`* (`fieldnames`, `fieldcount`, `hasfield`, `fieldtype`) are refused, because the type of a field can be a type parameter there. The macro that declares the views of a document
+    asks `fieldnames` of a document type without its types in braces (`_find_child_view_fields`), so the names and the count belong to the second part.
+  - *The second part, after step 4.3:* `Type` as a value, `K{Int}` with a variable, `get_type_family`, `fieldnames`, `fieldcount` and `hasfield` of `Box`, and the types above `Box`.
 - [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a
   struct with only its default constructor, and for a type of numbers.
-- [ ] **Step 4.6: the proof.** The forms of steps 4.1 to 4.5 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
+- [ ] **Step 4.7: a union as a value, before step 4.3.** The owner decided on 2026-12-25 to add this step and to do it before `Val`. *Done when* `Union{Nothing,Int}` as a value gives the results of stock Julia in the text and in the run:
+  the value itself, `typeof`, `===`, `<:` on both sides, `value isa T` with such a `T`, the print, and the selection of `f(::Type{T}) where {T}`, `f(::Type{<:Item})` and `f(::Type)`.
+  - *Why:* each constructor of a document checks its fields against a declared type, which is often a union: `_check_constructed_field(document, :selection, cell, _get_cell_layout_value_type(Union{Nothing,Reference}))`. The converter counted
+    the definitions that one key press in a JSON document needs: 23 of the 127 structs wait for this form alone. 213 methods of the whole editor name a union, a computed type or a type without its braces as a value.
+    Only 2 of the 556 methods of the key press wait for `Val`.
+  - *One method of the editor* reads the parts `T.a` and `T.b` of a union and makes a union of two types that only the run knows (`_get_cell_layout_value_type(T::Union)` in `DocumentMacro.jl`). `Base.uniontypes(T)` and `x isa Union` stand
+    in the help tree, in the list of the domains and in the memory graph, which no key press needs.
+- [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
-**What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, a union as a value, and `where` in the
+**What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
 type of a value stay out. The exact code in place of the general code (the rest of step 3.6) comes after the JSON editor.
 
 ### Not in step 4
