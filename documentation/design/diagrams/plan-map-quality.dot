@@ -35,10 +35,11 @@ digraph plan_map_quality {
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
   S1 [label="Same answers 1 · the probe\n(done on a branch)", group=S];
   SX1 [label="Smaller executables 1 ·\nthe probe of six programs\n(done on a branch)", group=SX];
-  F12 [label="Facts 12 · proof\n(done on a branch)", group=F];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  CP2 [label="All processors 2 · the probe\nof the divided check\n(in work)", group=CP];
+  F12 [label="Facts 12 · proof\n(the last measures are open)", group=F];
   TL3 [label="Limits of the tests 3 · the\nprobe of equal functions\n(in work)", group=TL];
   SX2 [label="Smaller executables 2 · the\nbuild leaves out methods\n(in work)", group=SX];
   JT2 [label="Tests of Julia 2 · the\nnumber of the language\n(in work)", group=JT];
@@ -64,7 +65,6 @@ digraph plan_map_quality {
   TL2 [label="Limits of the tests 2 · at\nmost 20 jobs at GitHub", group=TL];
   TL4 [label="Limits of the tests 4 · equal\nfunctions compile one time", group=TL];
   TL5 [label="Limits of the tests 5 ·\nseven days of use", group=TL];
-  CP2 [label="All processors 2 · the probe\nof the divided check\n(after two lands)", group=CP];
   SF2 [label="Simple forms 2 · the last\nvalue is the result", group=SF];
   SF3 [label="Simple forms 3 · a block\nwith a value", group=SF];
   SF4 [label="Simple forms 4 · a const\nfield, and the proof", group=SF];

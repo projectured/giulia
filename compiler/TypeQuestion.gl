@@ -1,5 +1,5 @@
-# The questions about types: `nameof(T)`, `nameof(f)`, `supertype(T)`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)` and
-# `S <: T`. Each answer is the one of Julia.
+# The questions about types: `nameof(T)`, `nameof(f)`, `supertype(T)`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)`,
+# `isbitstype(T)` and `S <: T`. Each answer is the one of Julia.
 #
 # The compiler has the answer about a type that it knows: one in the text, or `typeof` of a value with an exact type. For each other type, the run process reads the
 # description of the type. A name of a type of the program always comes from the run process, which has the names of now. So no block of code holds such a name, and a new
@@ -30,7 +30,11 @@ function find_type_question_type!(checker::FunctionChecker, node::Node)
     elseif !check_type_value!(checker, node, node.children[1], type)
         return 0
     end
-    fault = describe_question_fault(program, node.name, get_question_type(program, node.children[1]))
+    asked_type = get_question_type(program, node.children[1])
+    fault = describe_question_fault(program, node.name, asked_type)
+    if node.name == NAME_ISBITSTYPE && asked_type != 0 && has_open_variable(checker, asked_type)
+        fault = OPEN_VARIABLE_FAULT
+    end
     if fault != ""
         add_check_error!(checker, node, fault)
         return 0
@@ -86,13 +90,38 @@ function describe_question_fault(program::Program, name::Int, type::Int)
     return ""
 end
 
+# `runtime/TypeQuestion.h` has the same text for a type that only the run knows.
+const OPEN_VARIABLE_FAULT = "`isbitstype` takes no type of a closure that uses a variable of an open type, because Julia has another type for each value; ask the value with `isbits`"
+
+# Whether a type is that of a closure with a variable of an open type, or has such a type in it. In Julia, the type of the closure then names the type of the value in the variable.
+# A variable with a tuple such as `Tuple{Int,Any}` counts too.
+function has_open_variable(checker::FunctionChecker, type::Int)::Bool
+    program = checker.program
+    names = program.names
+    if is_shared_type(names, type) || is_open_type(program, type) || type == NAME_SYMBOL || is_type_of_types(type) || is_pointer_type(program, type) || is_plain_or_address(names, type)
+        return false
+    end
+    layout = get_layout!(checker, type)
+    if !is_layout_valid(layout)
+        return false
+    elseif is_closure_type(names, type) && needs_type_of_run(checker, NAME_ISBITS, type)
+        return true
+    end
+    for field_type in layout.field_types
+        if has_open_variable(checker, field_type)
+            return true
+        end
+    end
+    return false
+end
+
 # The type that Julia has right above a type, when it is no value of the language, or "".
 function find_other_supertype(names::TextTable, type::Int)
     if is_vector_type(names, type)
         return "a `DenseVector`"
     elseif is_address_type(names, type)
         return "a `Ref`"
-    elseif type == NAME_DATA_TYPE
+    elseif is_type_of_types(type)
         return "`Type`"
     elseif type == NAME_IO_CONTEXT
         return "`Base.AbstractPipe`"
@@ -154,7 +183,7 @@ end
 # The type that a question asks about: that in the text, or that of the value in a `typeof`. It is 0 when only the run knows it, and for a type with a type parameter: in the own
 # check of a method each exact code knows the type, and in a general code only the run does.
 function get_question_type(program::Program, asked::Node)
-    if asked.kind == NODE_NAME && asked.target == 0 && asked.type == NAME_DATA_TYPE && !names_unknown_type(program.names, asked.name)
+    if is_named_type(asked) && !names_unknown_type(program.names, asked.name)
         return asked.name
     elseif asked.kind == NODE_CALL && asked.name == NAME_TYPEOF && length(asked.children) == 1 && asked.children[1].type != 0 &&
            is_exact_type(program, asked.children[1].type)
@@ -176,19 +205,21 @@ function make_type_answer(is_true::Bool)
 end
 
 # Whether the code asks the run process about a type that only the run knows.
-function needs_type_of_question(program::Program, node::Node)
+function needs_type_of_question(checker::FunctionChecker, node::Node)
+    program = checker.program
     asked = node.children[1]
     if node.name == NAME_NAMEOF && is_subtype(program, asked.type, NAME_FUNCTION_TYPE)
         return asked.type == NAME_FUNCTION_TYPE
     elseif node.name == NAME_NAMEOF || node.name == NAME_SUPERTYPE
         return get_question_type(program, asked) == 0
     end
-    return find_type_answer(program, node) == ANSWER_OF_RUN
+    return find_type_answer(checker, node) == ANSWER_OF_RUN
 end
 
 # The answer to `S <: T` or to a test such as `isabstracttype(T)`, whose check found no error.
-function find_type_answer(program::Program, node::Node)
+function find_type_answer(checker::FunctionChecker, node::Node)
     requires(node.name == NAME_SUBTYPE || tests_kind_of_type(node.name))
+    program = checker.program
     type = get_question_type(program, node.children[1])
     if node.name == NAME_SUBTYPE
         other = get_question_type(program, node.children[2])
@@ -204,6 +235,8 @@ function find_type_answer(program::Program, node::Node)
         return make_type_answer(has_abstract_definition(program, type))
     elseif node.name == NAME_ISCONCRETETYPE
         return make_type_answer(is_concrete_type(program, type))
+    elseif node.name == NAME_ISBITSTYPE
+        return make_type_answer(is_bits_type(checker, type))
     elseif node.name == NAME_ISSTRUCTTYPE
         return make_type_answer(!has_abstract_definition(program, type) && !is_real_type(type) && type != NAME_CHAR && !is_address_type(program.names, type))
     end
@@ -280,6 +313,8 @@ const TYPE_QUESTION_ABSTRACT = 5
 const TYPE_QUESTION_CONCRETE = 6
 const TYPE_QUESTION_STRUCT = 7
 const TYPE_QUESTION_MUTABLE = 8
+const TYPE_QUESTION_VALUE = 9                # the type as a value of the type `Type`, which is `other`
+const TYPE_QUESTION_BITS = 10
 
 function write_type_question_call!(writer::LlvmWriter, node::Node)::String
     requires(asks_type(node.name))
@@ -306,9 +341,9 @@ function write_type_question_call!(writer::LlvmWriter, node::Node)::String
     return add_value!(writer, ["inttoptr i64 ", supertype, " to ptr"])
 end
 
-# `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)` or `ismutabletype(T)`.
+# `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)` or `isbitstype(T)`.
 function write_type_bool!(writer::LlvmWriter, node::Node)
-    answer = find_type_answer(writer.checker.program, node)
+    answer = find_type_answer(writer.checker, node)
     if answer != ANSWER_OF_RUN
         for asked in node.children
             write_unread_side!(writer, asked)
@@ -324,6 +359,8 @@ function write_type_bool!(writer::LlvmWriter, node::Node)
         question = TYPE_QUESTION_CONCRETE
     elseif node.name == NAME_ISSTRUCTTYPE
         question = TYPE_QUESTION_STRUCT
+    elseif node.name == NAME_ISBITSTYPE
+        question = TYPE_QUESTION_BITS
     end
     value = write_side!(writer, node.children[1])
     other = "null"
@@ -339,9 +376,20 @@ function write_type_answer!(writer::LlvmWriter, node::Node, question::Int, type:
     return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ASK_TYPE), "(ptr %table, i64 ", make_number_text(question), ", ptr ", type, ", ptr ", other, ")"])
 end
 
-# A type that a question asks about, as a value. The type in the text can be a union, which is no value elsewhere.
+# A type that a question asks about, as the address of its description. The type in the text can be a union, which is no value elsewhere. A value of an open type, such
+# as `Type`, holds this address in a box.
 function write_side!(writer::LlvmWriter, asked::Node)
-    return write_converted!(writer, write_value!(writer, asked), asked.type, NAME_DATA_TYPE)
+    value = write_value!(writer, asked)
+    if is_type_of_types(asked.type)
+        return value
+    end
+    return write_converted!(writer, value, asked.type, NAME_DATA_TYPE)
+end
+
+# The address of a description that only the run knows, as a value of the type `Type`. The run process makes its box, because the type of the value is `DataType` or `UnionAll`.
+function write_open_type_value!(writer::LlvmWriter, node::Node, type::String)::String
+    box = write_type_answer!(writer, node, TYPE_QUESTION_VALUE, type, write_type_value!(writer, NAME_TYPE_TYPE))
+    return add_value!(writer, ["inttoptr i64 ", box, " to ptr"])
 end
 
 # The type of a function which is a value.
@@ -410,7 +458,7 @@ function compute_type_list(program::Program, slot::Int)
             push!(words, "i64 0")
         else
             sign = ""
-            if stands_only_in_text(program, type)
+            if stands_only_in_text(program, type) || get_type_of_type(type) != NAME_DATA_TYPE
                 sign = "-"
             end
             if has_slot_start(names, slot, BELOW_SLOT_START) && !has_braces(names, type) && is_own_abstract_type(program, type)

@@ -1,5 +1,5 @@
 # The functions `ismutable` and `isbits` ask for the type of a value. The code has the answer for a value of an exact type, and the run process finds it for a value
-# of an open type. Both answers are the ones of stock Julia.
+# of an open type. Both answers are the ones of stock Julia. `isbitstype` of the type of a value gives the answer of `isbits`.
 
 load_helpers("LanguageRun", "LanguageText", "NewServerUse", "OpenStep")
 
@@ -159,6 +159,43 @@ ask_value(value, has_type) = "push!(texts, string(ismutable($value), \" \", isbi
     found, right = (split(chopsuffix(answers, "; "), "; ") for answers in (results.text, expected[2]))
     @test length(found) == length(right) == length(values)
     @test [(value, answer, julia_answer) for (value, answer, julia_answer) in zip(values, found, right) if answer != julia_answer] == []
+end
+
+# `typeof` takes no tuple whose type only the run knows, and `isbitstype` takes no closure with a variable of an open type.
+const OPEN_CLOSURES = ["make_reader(@NamedTuple{a}[(a = 1,)][1])", "make_reader(1)", "make_reader(\"a\")", "make_reader(Count(1))", "make_reader((1, 'a'))", "make_reader((1, \"a\"))", "make_pair_reader((1, 2))",
+                       "make_pair_reader((1, :a))", "make_reader(make_adder(1))", "make_reader(make_reader(\"a\"))"]
+const TYPED_VALUES = filter(value -> !startswith(value, r"\(|@NamedTuple") && !endswith(value, ").x") && !(value in OPEN_CLOSURES), ASKED_VALUES)
+# The language does not take the type of a function as the value of a type parameter.
+const FUNCTION_VALUES = ["double", "length", "+", "x -> x", "make_adder(1)", "make_text_reader(\"a\")", "make_type_reader(Int)", "make_counter()"]
+const VALUE_BITS_PROGRAM = """
+    $(VALUE_TYPE_PROGRAM)@noinline function ask_open_bits(value)::String
+        return string(isbitstype(typeof(value)), " ", isbits(value))
+    end
+    @noinline function ask_same_bits(value::T)::String where {T}
+        return string(isbitstype(T), " ", isbitstype(typeof(value)), " ", isbits(value))
+    end
+    """
+
+"The statement that adds what `isbitstype` says about the type of a value, in the functions of `ask_value`."
+ask_bits(value) = "push!(texts, string(isbitstype(typeof($value)), \" \", isbits($value), \", \", ask_open_bits($value), $(value in FUNCTION_VALUES ? "" : "\", \", ask_same_bits($value), ")\"; \"))"
+
+@testset "`isbitstype` of the type of a value gives the answer of `isbits`" begin
+    text = "$(VALUE_BITS_PROGRAM)function run_values(text::String)::String\ntexts = String[]\n$(join(ask_bits.(TYPED_VALUES), "\n"))\nreturn combine_texts(texts)\nend\n"
+    results, expected = only(run_calls(compile_program(text), ["run_values" => ""])), run_in_julia(define_in_julia(text; is_interpreted = true), "run_values", "")
+    @test results.outcome == Giulia.passed == expected[1]
+    found, right = (split(chopsuffix(answers, "; "), "; ") for answers in (results.text, expected[2]))
+    @test length(found) == length(right) == length(TYPED_VALUES)
+    @test [(value, answer, julia_answer) for (value, answer, julia_answer) in zip(TYPED_VALUES, found, right) if answer != julia_answer] == []
+    @test all(answer -> length(unique(split(answer, r",? "))) == 1, found)
+end
+
+@testset "`isbitstype` takes no type of a closure that Julia names by the value of a variable" begin
+    closure_text = VALUE_BITS_PROGRAM * join(("function run_$index(text::String)::String\nreturn ask_open_bits($value)\nend\n" for (index, value) in enumerate(OPEN_CLOSURES))) *
+                   "function run_same(text::String)::String\nreturn ask_same_bits(Holder(make_reader(1)))\nend\n"
+    results = run_calls(compile_program(closure_text), [["run_$index" => "" for index in eachindex(OPEN_CLOSURES)]; "run_same" => ""])
+    @test [name => result.text for (name, result) in zip([OPEN_CLOSURES; "run_same"], results) if (result.outcome, result.text) != (Giulia.stopped, Compiler.OPEN_VARIABLE_FAULT)] == []
+    messages = [message for value in OPEN_CLOSURES for (_, _, message) in find_errors(ask_about("$(VALUE_BITS_PROGRAM)function f()\nreturn isbitstype(typeof($value))\nend\n"))]
+    @test messages == fill(Compiler.OPEN_VARIABLE_FAULT, length(OPEN_CLOSURES))
 end
 
 # The use that makes the fact "exact types" a no, for the body of a method with these arguments, or "" when the method has exact types.

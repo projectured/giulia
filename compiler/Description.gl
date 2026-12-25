@@ -183,6 +183,7 @@ function compute_description(program::Program, slot::Int)
         push!(supertypes, "i64 0")
     elseif type == NAME_TYPE_TYPE
         push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, NAME_DATA_TYPE)]))
+        push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, NAME_UNION_ALL)]))
     elseif is_union_type(names, type)
         for member in get_member_types(names, type)
             push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, member)]))
@@ -377,6 +378,8 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_t
             end
             add_text_words!(part, join_part_names(names, type))
         end
+    elseif type == NAME_UNION_ALL || type == NAME_TYPE_TYPE
+        push!(part, "1")
     else
         push!(part, "0")
     end
@@ -435,7 +438,7 @@ function get_value_kind(program::Program, type::Int)
         return place
     elseif type == NAME_NOTHING_TYPE
         return VALUE_NOTHING
-    elseif type == NAME_DATA_TYPE
+    elseif is_type_of_types(type)
         return VALUE_DATA_TYPE
     elseif is_address_type(program.names, type)
         return VALUE_POINTER
@@ -655,7 +658,7 @@ end
 function is_bits_type(checker::FunctionChecker, type::Int)::Bool
     program = checker.program
     names = program.names
-    if is_shared_type(names, type) || is_open_type(program, type) || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_pointer_type(program, type)
+    if is_shared_type(names, type) || is_open_type(program, type) || type == NAME_SYMBOL || is_type_of_types(type) || is_pointer_type(program, type)
         return false
     elseif is_plain_or_address(names, type)
         return true
