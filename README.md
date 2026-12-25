@@ -222,6 +222,7 @@ work, and [the map of the plans](documentation/requirement/plan-map.md) shows th
 | You want to | Read |
 | --- | --- |
 | understand the ideas | [concepts.md](documentation/design/concepts.md) |
+| look up a word | [the glossary](documentation/design/concepts.md#the-words) |
 | look up a command, or a form of the language | [command-reference.md](documentation/guide/command-reference.md), [language.md](documentation/package/compiler/language.md) |
 | know how an agent works with Giulia, and why so | [agent-tools.md](documentation/design/agent-tools.md) |
 | know how the system is built | [system-anatomy.md](documentation/design/system-anatomy.md) |
