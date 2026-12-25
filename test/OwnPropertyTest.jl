@@ -503,6 +503,26 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
     @noinline function make_box(value::T) where {T}
         return Box(value, 3)
     end
+    mutable struct Tray{T}
+        value::T
+    end
+    function Base.setproperty!(tray::Tray, name::Symbol, value)
+        return setfield!(tray, :value, value)
+    end
+    struct Holder
+        box::Box
+    end
+    # `Box` and `Tray` without braces are open types, so only the run knows the struct.
+    function read_box(box::Box)
+        return string(box.count)
+    end
+    function read_held_box(holder::Holder)
+        return string(holder.box.count)
+    end
+    function write_tray!(tray::Tray)
+        tray.value = 5
+        return "written"
+    end
     function make_json()
         return JsonObject(Cell("a"), Cell(1))
     end
@@ -565,7 +585,13 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
                 sheet.rate = 1.5
                 return "written"
             end
-            if text == "type of the run"
+            if text == "no braces"
+                return read_box(make_box("a"))
+            elseif text == "no braces of a field"
+                return read_held_box(Holder(make_box("a")))
+            elseif text == "write no braces"
+                return write_tray!(Tray(1))
+            elseif text == "type of the run"
                 # No code of the program has the type `Box{Bare}`.
                 return string(get_open(make_box(get_open(Bare()))).double)
             end
@@ -585,7 +611,8 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
             "symbol" => ("JsonObject", "getproperty", "size"), "name" => ("JsonObject", "getproperty", "size"), "handed on" => ("Barrier", "getproperty", "size"),
             "no field" => ("Bare", "getproperty", "size"), "write" => ("JsonObject", "setproperty!", "size"), "write name" => ("JsonObject", "setproperty!", "size"),
             "one type of values" => ("Sheet", "setproperty!", "rate"), "made type" => ("Box{String}", "getproperty", "double"),
-            "type of the run" => ("Box{Bare}", "getproperty", "double")]
+            "type of the run" => ("Box{Bare}", "getproperty", "double"), "no braces" => ("Box{String}", "getproperty", "count"),
+            "no braces of a field" => ("Box{String}", "getproperty", "count"), "write no braces" => ("Tray{Int64}", "setproperty!", "value")]
     results = run_calls(program, ["run_open" => first(pair) for pair in ends])
     @test [first(pair) => (result.outcome, result.text) for (pair, result) in zip(ends, results)] == [name => (Giulia.stopped, describe_end(parts...)) for (name, parts) in ends]
     result = only(run_calls(program, ["run_open" => "other new value"]))
