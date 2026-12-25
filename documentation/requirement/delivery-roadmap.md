@@ -105,8 +105,8 @@ rounds and the runs with faults, and a difference opens an issue. The limits of 
 ## The next goal
 
 **The tests of the cells of the projectured editor run in Giulia.** A cell holds a value or a computation. When a value changes, each cell that read it computes again, and the
-whole editor stands on this. On 2026-12-25, 86 of the 88 tests of the cells run in Giulia with the converted editor ([the plan of the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md)).
-The last two wait for `isbitstype(T)`, for an own `getproperty`, and for a type without its parameters as a value. The seven forms of Julia that the tests needed first are all on `main`:
+whole editor stands on this. This goal is reached since 2026-12-25: 87 of the 88 tests of the cells run in Giulia with the converted editor ([the plan of the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md)).
+The last one waits for an own `getproperty` and for a type without its parameters as a value. The seven forms of Julia that the tests needed first are all on `main`:
 
 | Form | Plan | State on 2026-12-25 |
 | --- | --- | --- |
