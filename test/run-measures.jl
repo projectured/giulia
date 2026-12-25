@@ -485,7 +485,7 @@ function measure_quiet_edits()
     end
 end
 
-"The groups of closures in the function of `measure_closures`, and the closures in each group."
+# The groups of closures in the test of `measure_closures`, and the closures in each group.
 const CLOSURE_GROUP_COUNT, CLOSURE_COUNT = 10, 10
 
 """
