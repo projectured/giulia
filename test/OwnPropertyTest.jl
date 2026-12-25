@@ -612,7 +612,7 @@ const OPEN_PROPERTY_PROGRAM = OWN_PROPERTY_PROGRAM * """
             "no field" => ("Bare", "getproperty", "size"), "write" => ("JsonObject", "setproperty!", "size"), "write name" => ("JsonObject", "setproperty!", "size"),
             "one type of values" => ("Sheet", "setproperty!", "rate"), "made type" => ("Box{String}", "getproperty", "double"),
             "type of the run" => ("Box{Bare}", "getproperty", "double"), "no braces" => ("Box{String}", "getproperty", "count"),
-            "no braces of a field" => ("Box{String}", "getproperty", "count"), "write no braces" => ("Tray{Int}", "setproperty!", "value")]
+            "no braces of a field" => ("Box{String}", "getproperty", "count"), "write no braces" => ("Tray{Int64}", "setproperty!", "value")]
     results = run_calls(program, ["run_open" => first(pair) for pair in ends])
     @test [first(pair) => (result.outcome, result.text) for (pair, result) in zip(ends, results)] == [name => (Giulia.stopped, describe_end(parts...)) for (name, parts) in ends]
     result = only(run_calls(program, ["run_open" => "other new value"]))
