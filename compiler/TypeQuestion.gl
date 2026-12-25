@@ -128,12 +128,12 @@ function needs_type_test(program::Program, side::Node)
     return !is_subtype(program, side.type, NAME_TYPE_TYPE)
 end
 
-# Whether a type is no value of the language, so it can stand only in the text: a type with a limit or with too few types in its braces, `Type`, or a union with such a
-# member or with a member below another one, also inside of a tuple type.
+# Whether a type is no value of the language, so it can stand only in the text: a type with a limit in its braces, `Type`, or a union with such a member or with a member below another
+# one, also inside of a tuple type. `Pair{Int}` for a `Pair{S,T}` is a value (`gives_first_types`).
 function stands_only_in_text(program::Program, type::Int)
     names = program.names
     for member in get_member_types(names, type)
-        if member == NAME_TYPE_TYPE || has_braces(names, member) && leaves_part_open(program, member)
+        if member == NAME_TYPE_TYPE || has_braces(names, member) && leaves_part_open(program, member) && !gives_first_types(program, member)
             return true
         end
     end
@@ -364,11 +364,12 @@ function get_direct_supertype(program::Program, type::Int)
     if holds_tuples(program.names, type)
         return NAME_ANY
     elseif leaves_part_open(program, type)
-        supertypes = list_described_supertypes(program, type)
-        if length(supertypes) == 0
-            return NAME_ANY
+        for supertype in list_described_supertypes(program, type)
+            if supertype != get_type_name(program.names, type)
+                return supertype
+            end
         end
-        return supertypes[1]
+        return NAME_ANY
     end
     for supertype in find_supertypes(program, type)
         if !leaves_part_open(program, supertype)

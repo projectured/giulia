@@ -778,9 +778,12 @@ static Text *write_made_name(char **table, const MadeType *type) {
     } else if (is_tuple || type->is_open_tuple) {
         append_tuple_name(&bytes, names, parts, type->is_open_tuple);
     } else {
-        // As in the compiler, the type parameters at the end that are open for each type are not written, and `Box` alone has none.
+        // As in the compiler, the type parameters at the end that are open for each type are not written, and `Box` alone has none. `Pair{T}` and `Pair{T,<:Item}` are one type in the run
+        // when `Item` is the limit in the definition. It has the name of the first one, because only that one is a value.
         int64_t count = parts->count;
-        while (type->kind == VALUE_OPEN && !has_members && count > 0 && parts->items[count - 1].is_open && has_text(names[parts->items[count - 1].type], "Any")) count--;
+        const BracesPart *limits = type->family > FAMILY_ABSTRACT_ARRAY ? find_braces_part((const TypeDescription *)table[type->family]) : NULL;
+        while (type->kind == VALUE_OPEN && !has_members && count > 0 && parts->items[count - 1].is_open &&
+               (has_text(names[parts->items[count - 1].type], "Any") || (limits && limits->parts[count - 1].type == parts->items[count - 1].type))) count--;
         const char *family = has_members ? "Union" : "Vector";
         if (type->family == FAMILY_ABSTRACT_ARRAY) {
             // `AbstractArray{Int64, 1}` is `AbstractVector{Int64}`, and `AbstractArray{<:Any, 2}` is `AbstractMatrix`.

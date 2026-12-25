@@ -67,11 +67,13 @@ static int64_t find_supertype(char **table, int64_t type, int64_t any_type) {
         stop_field(table, "`supertype` takes no %s, because the type above it in Julia is %s, which is no value in the language", name_type(table, type), missing);
     refuse_backtrace(table, type, "supertype");
     if (has_members(description)) stop_field(table, "`supertype` takes no union, as in Julia");
+    // The first type of the list for `Pair{Int}` is its name `Pair`.
+    int64_t first = 1 + (supertypes[0] && supertypes[1] == find_type_family(table, type));
     // Two types that leave a type parameter open are the same in Julia only when their type parameters have the same names.
-    if (is_type_of_many(table, type) && supertypes[0] && is_type_of_many(table, supertypes[1]))
+    if (is_type_of_many(table, type) && supertypes[0] >= first && is_type_of_many(table, supertypes[first]))
         stop_field(table, "`supertype` takes no %s, because the type above it in Julia is %s with the type parameters of %s, which is no value in the language", name_type(table, type),
-                   name_type(table, supertypes[1]), name_type(table, type));
-    if (is_open_struct(part) && supertypes[0]) return (int64_t)table[supertypes[1]];
+                   name_type(table, supertypes[first]), name_type(table, type));
+    if (is_open_struct(part) && supertypes[0] >= first) return (int64_t)table[supertypes[first]];
     bool has_supertypes = description->kind != DESCRIPTION_UNION && description->kind != DESCRIPTION_REPEATED && description->kind != DESCRIPTION_TUPLE &&
                           part->kind != VALUE_NAMED_TUPLE;
     for (int64_t place = 1; has_supertypes && place <= supertypes[0]; place++)
@@ -86,10 +88,10 @@ static int64_t find_type_without_braces(char **table, int64_t type, int64_t arra
     if (part->kind == VALUE_ARRAY || is_open_array(table, type)) return (int64_t)table[array_type];
     refuse_backtrace(table, type, "get_type_without_braces");
     if (has_members(description)) stop_field(table, "`get_type_without_braces` takes no union, as in Julia");
-    if (is_type_of_types(table, type) || part->kind == VALUE_POINTER || part->kind == VALUE_VAL || part->kind == VALUE_TUPLE || part->kind == VALUE_OPEN_TUPLE || description->kind == DESCRIPTION_REPEATED ||
-        has_part_names(part))
-        stop_field(table, "`get_type_without_braces` takes no %s yet", name_type(table, type));
     const int64_t family = find_type_family(table, type);
+    if (is_type_of_types(table, type) || part->kind == VALUE_POINTER || part->kind == VALUE_VAL || part->kind == VALUE_TUPLE || part->kind == VALUE_OPEN_TUPLE || description->kind == DESCRIPTION_REPEATED ||
+        has_part_names(part) || family == FAMILY_ABSTRACT_ARRAY)
+        stop_field(table, "`get_type_without_braces` takes no %s yet", name_type(table, type));
     return (int64_t)table[family ? family : type];
 }
 

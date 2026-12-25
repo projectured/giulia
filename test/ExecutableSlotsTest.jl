@@ -354,6 +354,17 @@ const SOURCES = [
          "hasmethod(get_choice, Tuple{Val, typeof(number)}), \" \", hasmethod(name_kind, Tuple{Val{3}}))\n    println(\" \", hasmethod(only_dark, Tuple{Val{:light}, typeof(number)}), \" \", " *
          "hasmethod(only_dark, Tuple{Val{:dark}, typeof(text)}), \" \", hasmethod(only_dark, Tuple{Val{:dark}, typeof(number)}))",
      "true true true false false true\n"),
+    ("a type with only its first types in braces as a value", """
+        struct Two{S,T}
+            first::S
+            second::T
+        end
+
+        function check_type(value, type::Type)
+            return value isa type
+        end
+        """, "values = Any[Two(1, \"a\"), Two{Int}]\n    println(check_type(values[1], values[2]), \" \", check_type(values[1], Two{String}), \" \", check_type(values[1], Union{Nothing,Two{Int}}), \" \", values[2])",
+     "true false true Two{Int64}\n"),
     ("the name of a field", """
         function name_kind(value::Symbol)::String
             return "symbol"

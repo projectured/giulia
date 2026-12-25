@@ -3166,6 +3166,12 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     - *Two files that only GitHub runs* had an old text about `Val`: `TestProgramTest` expected that `hasmethod(f, Tuple{Val{:a}})` is refused, and the fixed text of `ReaderProgramTest` used the `K` of `Val{K}` as a type. Both have
       the rule of step 4.3 now. A branch that changes the checker or the reader runs these two files before its land.
     - *Cost for the compiler* against step 4.3: 0.38 % more instructions for the fixed source, 0.00 % for its own source, and 0.04 % fewer for a round over its own source.
+    - *A type with only its first types in braces,* such as `CellList{Int}` for a `CellList{T,C}`, is a value too. The owner decided it on 2026-12-25, because 6 tests of a key press in the JSON editor stop at it: a document checks its
+      fields against such types. Decision 229 said that the editor has none, and that was wrong. The value is the address of the description that `isa` uses, so only the check changed (`gives_first_types`). Refused are a type with a limit in
+      its braces, and one whose open type parameter has a limit that names a given type. A comparison with stock Julia has 1,072 calls. The run now skips the name `CellList` in the types above `CellList{Int}`, so
+      `supertype(CellList{Int})` gives `AbstractList{Int}`.
+    - *A crash that this comparison found:* `get_type_without_braces(T)` with `AbstractVector{Int}` as `T` ended the process with signal 11, because the name of the abstract types of the arrays has no description at its number. The run
+      ends with a message now.
   - *After the JSON editor:* `Type` as a value, `K{Int}` with a variable, `fieldnames`, `fieldcount` and `hasfield` of `Box`, the types above `Box`, and `string(T)`, `typeof(T)` and `Any[T]` in a general code.
 - [ ] **Step 4.5: a type as a function.** `T(value)`, `type(value)` for a variable, and a type as an argument that is called, as in `map(Label, texts)`. *Done when* each one gives the result of stock Julia for a struct with own methods, for a
   struct with only its default constructor, and for a type of numbers.

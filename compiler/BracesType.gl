@@ -89,6 +89,27 @@ function leaves_part_open(program::Program, type::Int)
     return has_limit(names, parts) || length(parts) < length(list_type_parameters(program, get_type_family(names, type)))
 end
 
+# Whether a type gives only its first types in braces, without a limit, such as `Pair{Int}` for a `Pair{S,T}`. Julia prints it in this way. It is no such type when the limit of an open type
+# parameter names one that has its type: for `struct Row{S,T<:Vector{S}}`, Julia prints `Row{Int}` as `Row{Int64, T} where T<:Vector{Int64}`.
+function gives_first_types(program::Program, type::Int)
+    names = program.names
+    if !has_braces(names, type) || !leaves_part_open(program, type)
+        return false
+    end
+    parts = get_type_arguments(names, type)
+    parameters = list_type_parameters(program, get_type_family(names, type))
+    if has_limit(names, parts)
+        return false
+    end
+    for index in (length(parts) + 1):length(parameters)
+        limit = parameters[index].children[1].name
+        if replace_parameters(names, limit, parameters, parts) != limit
+            return false
+        end
+    end
+    return true
+end
+
 # A type with an unknown type at each open place, such as `Box{#1 {Item}}` for `Box{<:Item}`. A type is below another one when this type is.
 function fill_open_parts(program::Program, type::Int)::Int
     names = program.names

@@ -5422,7 +5422,11 @@ proposals of the assistant. [language.md](../package/compiler/language.md#a-type
 - **`Vector`, and a type of the program without its type parameters, are values of this type too.** Part 4 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-steps-of-part-4)
   added them, because the editor has methods such as `get_kind(::Type{<:Cell}) = Cell`. Such a type has a description already, for `isa` and for the selection. The description also says now whether the type is a struct and
   whether its values can change.
-- **`Box{<:Item}` and `Pair{Int}` stay no value.** In Julia, each is a `UnionAll` with its own form, and the editor has none as a value.
+- **A type with only its first types in braces is a value too,** such as `Pair{Int}` for a `Pair{S,T}`. **The owner** decided it on 2026-12-25, because the documents of the editor check their fields against
+  such types, as in `check_field(document, :items, CellVector{Int})`. It has its description from `isa` and from the selection.
+- **A type with a limit in its braces stays no value,** such as `Box{<:Item}`. For `struct Pair{S,T<:Item}`, Julia says that `Pair{Int} == Pair{Int,<:Item}` is `true` and `===` is `false`, and the language compares two addresses.
+  `Row{Int}` for a `struct Row{S,T<:Vector{S}}` stays no value either: Julia gives its `T` a new limit, and prints `Row{Int64, T} where T<:Vector{Int64}`.
+- **In a general code, `Pair{T}` and `Pair{T,<:Item}` are one type,** which the run makes. It has the name `Pair{Label}`, because only the first one is a value.
 - **`supertype(Box)` has an answer only when the type above has all its types in braces, or none.** Julia compares two types without their type parameters by the names of these parameters, and the language does not keep them.
 - **`fieldtype(T, name)` has the type `Type`** when only the run knows the type of the field. The run process makes the box with the right type. The field `expected` of a `TypeError` has the type `Type`, as in Julia.
 - **The description of `Type` names each of these types,** as the one of a union names its members. A mark in it says that `Type` is no union, because `Type` is not below `Union{DataType,UnionAll}`.
