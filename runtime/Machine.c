@@ -2820,6 +2820,13 @@ static bool has_own_method(const Text *fields, const char *method) {
     return false;
 }
 
+// Whether the names of the fields of a type can end with the line of an own method. The answer is also true for a last field with such an end in its name.
+static bool can_have_own_method(const Text *fields) {
+    static const char READ[] = "getproperty", WRITE[] = "setproperty!";
+    const char *end = fields->bytes + fields->count;
+    return fields->count >= (int64_t)sizeof WRITE && (memcmp(end - strlen(READ), READ, strlen(READ)) == 0 || memcmp(end - strlen(WRITE), WRITE, strlen(WRITE)) == 0);
+}
+
 // Looks for the name in the names of the fields of a type: one in each line, with its mark, in the order of the description.
 static int64_t find_field_entry(const TypeDescription *description, const Text *fields, const Text *name) {
     const JuliaPart *part = find_julia_part(description);
@@ -3160,6 +3167,8 @@ static const char *write_called_field(char **table, int64_t slot, char *value, c
 //
 // A use such as `item.size` whose struct can have an own `getproperty` calls `take_property`. It looks one time for the struct of the value and for the name, and one row keeps what it found:
 // the field of a plain struct, or the entry of an own method. So a plain field costs one search, as in `find_field_part`.
+// The key of a plain struct has the slot of the use, the struct, and a name that is a value. The key of a struct with own methods has the addresses of the two blocks in place of the slot, because
+// an edit of a method changes them, and the type of a new value.
 
 // The words of the block `properties getproperty(Item, Symbol) where {.size}`, which `compiler/OpenProperty.gl` writes: the slot `field size`, the slot of the block of the own methods, and the slot
 // of the type `Symbol`. A struct with a code of its method for this name has two words after the count: the slot of its type, and the slot of the entry of the code.
@@ -3224,21 +3233,31 @@ static RARE FoundProperty find_property(char **table, int64_t list_slot, const i
 
 static char *take_property(char **table, int64_t list_slot, char *value, char *name, char *new_value, const int64_t *language_types) {
     Machine *machine = get_machine(table);
-    const int64_t *list = (const int64_t *)table[list_slot], *methods = (const int64_t *)table[list[PROPERTY_METHODS]];
+    const int64_t *list = (const int64_t *)table[list_slot];
     const Text *symbol = name ? *(const Text **)name : NULL, *field_name = symbol ? symbol : machine->names[list[PROPERTY_FIELD]];
-    int64_t type = get_type(value), count = new_value ? 3 : 2;
-    int64_t types[3] = {type, list[PROPERTY_SYMBOL], new_value ? get_new_type(methods, new_value) : 0};
-    int64_t key[5] = {(int64_t)list, (int64_t)methods, (int64_t)table[type], symbol ? (int64_t)symbol : 1};
-    if (new_value) key[4] = is_type_value(types[2]) ? types[2] : (int64_t)table[types[2]];
-    const int64_t *fields = (const int64_t *)get_field_names(table, type);
-    const Selection *row = selection_room ? find_selection_row(table, fields, key, count + 2) : NULL;
+    int64_t type = get_type(value), count = new_value ? 3 : 2, types[3] = {type, list[PROPERTY_SYMBOL], 0}, key[5], size = 0;
+    const Text *fields = get_field_names(table, type);
+    if (can_have_own_method(fields)) {
+        const int64_t *methods = (const int64_t *)table[list[PROPERTY_METHODS]];
+        key[size++] = (int64_t)list;
+        key[size++] = (int64_t)methods;
+        if (new_value) {
+            types[2] = get_new_type(methods, new_value);
+            key[size++] = is_type_value(types[2]) ? types[2] : (int64_t)table[types[2]];
+        }
+    } else {
+        key[size++] = list_slot;
+    }
+    key[size++] = (int64_t)table[type];
+    if (symbol) key[size++] = (int64_t)symbol;
+    const Selection *row = selection_room ? find_selection_row(table, (const int64_t *)fields, key, size) : NULL;
     FoundProperty found;
     if (row && row->methods) {
         found = (FoundProperty){row->entry, row->selected};
     } else {
         found = find_property(table, list_slot, types, count, symbol, field_name);
-        memcpy(make_key_room(count + 2), key, (count + 2) * sizeof *key);
-        if (found.entry != NO_WINNER) add_selection_row(fields, count + 2, found.entry, found.selected, &selection_reads);
+        memcpy(make_key_room(size), key, size * sizeof *key);
+        if (found.entry != NO_WINNER) add_selection_row((const int64_t *)fields, size, found.entry, found.selected, &selection_reads);
     }
     if (found.entry < 0) {
         bool needs_name = found.entry == NO_WINNER || -found.entry % 2;

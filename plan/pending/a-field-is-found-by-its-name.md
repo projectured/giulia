@@ -1077,6 +1077,16 @@ Their number is fixed; the parts 2b and 2c came later, with the word of the owne
   - **A write looks into the first list only when one method takes each new value of its type,** as for a known struct. When no method takes the value, the entry writes the field, as Julia does. This also ends the limit of part 2c for a known struct.
   - **The values that an own method gets need a true condition,** as at each call. So the caller checks them when a struct with an own method comes to the use. A plain struct has no check there,
     because a method can use the fields of a struct while its condition is broken.
+  - **The first own method of a program changes the type of its open uses to `Any`,** such as that of `exception.msg` with an exception of an open type. A program that needs the type writes it: `(exception::ErrorException).msg`.
+    Julia knows no other type there either.
+  - **A test is blocked when an open use in it can reach an own method with an error,** as for each other call that selects its method. The entry of such a method names it, also without code of its own, so both servers find the way.
+  - **A report shows the name of the property,** as in `getproperty(Label(3), :size)`. The code for one name gets no value for the name, so the server puts the name into the text of the call.
+  - **A write to a struct that can not change, and a part of a named tuple,** still end the run in an open use. A plain field has the same limits.
+  - **A plain struct has a key of 2 words in the table of selections,** as in a program without own methods, and a struct with own methods has one of 3 or 4 words. The last line of the names of its fields says which one it is. With one long key for
+    all, a plain field cost 2.8 ns more.
+  - **Measure 2** (2026-12-25, a machine with other jobs): an open read of a cell needs 9.45 ns for 4 structs and 10.7 ns for 20 structs. Stock Julia needs 9.46 ns and 44.1 ns.
+  - **Measure 3** (the same structs, with and without own methods, two rounds): a plain read of an `Int` needs 13.6 to 13.7 ns against 12.7 ns for 4 structs, and 14.8 to 15.1 ns against 13.9 to 14.0 ns for 20 structs. A field of the type `Any` needs
+    10.9 to 11.0 ns against 10.2 to 10.6 ns, and a write is equal. So the difference is 0.4 to 1.2 ns, at the limit of 1 ns. Part 5 repeats it on a machine without other jobs.
   - **The record of a test keeps the row `found size(JsonObject)`.** The answer of `ASK_FIELD` for an exact type, which is its key, also names the own methods that the type selects.
 - [ ] **Part 4: the lists.** `rename`, `set`, `merge` and `uses` with a name that a struct hands on, and own methods of `hasproperty` and `propertynames`.
 - [ ] **Part 5: the proof and the cost.** Random programs with own methods of the four forms, against stock Julia. Random edits that add, change and delete them, against an empty store. Faults put in on purpose must be found. Then

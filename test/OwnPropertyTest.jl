@@ -682,6 +682,40 @@ const OPEN_PROPERTY_ENDS = ["write to a fixed struct" => "Label is no `mutable s
     @test [(result.outcome, result.text) for result in results] == [(Giulia.stopped, last(pair)) for pair in OPEN_PROPERTY_ENDS]
 end
 
+# The two open uses of the JSON editor: `get_iomap_projection` with an abstract type, and `_project_output_cell` with an open value from a cell.
+const EDITOR_PROPERTY_PROGRAM = TEXT_FUNCTIONS * """
+    abstract type IoMap end
+    mutable struct Cell
+        value::Any
+    end
+    struct SimpleIoMap <: IoMap
+        projection::Cell
+        output::Cell
+    end
+    function Base.getindex(cell::Cell)
+        return cell.value
+    end
+    function Base.getproperty(object::SimpleIoMap, name::Symbol)
+        return getfield(object, name)[]
+    end
+    function get_iomap_projection(iomap::IoMap)
+        return iomap.projection
+    end
+    function project_output(child::Cell)
+        return child[].output
+    end
+    function run_editor(text::String)
+        iomap = SimpleIoMap(Cell(1), Cell("a"))
+        return string(get_iomap_projection(iomap) == 1, project_output(Cell(iomap)) == "a")
+    end
+    """
+
+@testset "the two open uses of the JSON editor" begin
+    program = compile_program(EDITOR_PROPERTY_PROGRAM)
+    @test find_differences(program, EDITOR_PROPERTY_PROGRAM, ["run_editor" => ""]) == []
+    @test only(run_calls(program, ["run_editor" => ""])).text == "truetrue"
+end
+
 # A struct with a condition in an open use, and as the new value or a part of the object that an own method gets. The conditions are no part of Julia.
 const OPEN_PROPERTY_CONDITION_PROGRAM = OWN_PROPERTY_PROGRAM * """
     mutable struct Span <: Item
