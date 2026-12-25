@@ -2125,8 +2125,8 @@ assistant in "The design of part 5" of the plan.
 - **Rejected:** a list of the exact types below each meet. The store has no question for it, and such a question would check each caller again
   at each new struct.
 - **Rejected:** the word "note". A note is a comment beside the tree, and `note` is a field of the answer of an instance.
-- **Cost:** each check of a call with values of open types compares each pair of methods that can fit it. A call with more than 64 lists of
-  meets gets no warning for the later ones.
+- **Cost:** each check of a call with values of open types compares each pair of methods that can fit it, and the comparison of a pair ends at the first place
+  where their types do not meet. A call with more than 64 lists of meets gets no warning for the later ones.
 - **Shown by:** the test "a warning names the types for which a call with open values fits two methods without a winner" of
   [CheckerTest.jl](../../test/CheckerTest.jl), and the test "an edit gives a warning for a call that fits two methods without a winner, and the
   program runs" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
@@ -5111,6 +5111,20 @@ ordered this part on 2026-12-24. The points below are proposals of the assistant
 - **Rejected:** a search in the program table by the run process. It would find types that the program does not have any more, and the record of a test could not say what it read.
 - **Shown by:** [TypeQuestionTest.jl](../../test/TypeQuestionTest.jl), which compares each question for 60 types with stock Julia, for a type in the text, for `typeof` of a value and for a type of the run.
   [TypeQuestionServerTest.jl](../../test/TypeQuestionServerTest.jl) counts the blocks and the tests of each edit in both servers, and asks in an instance and in an executable. The comparison `prints` asks about pairs of random types.
+
+## 226. A search for callers computes the slots of an open call once
+
+**Built** ([ShowAnswer.gl](../../server/ShowAnswer.gl)). **The owner** ordered it on 2026-12-25. An answer about the errors of a program names the functions that can not run. The search for them goes from each function with an
+error to its callers, and asks for each call with values of open types whether it can call this function. The search keeps the slots that each such call can call.
+
+- **Why:** the search asks for the same call again for each function that can not run, and each list compares the types of the call with those of each method. The measure is the first load of a converted editor
+  with 11,873 definitions and 10,042 errors, one run on one core. It needed 644 G instructions, and 142 G with the kept slots and with the early end of the comparison of two methods
+  ([decision 112](#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)). The answers are the same byte for byte.
+- **The kept slots live only during one search.** They depend only on the program and on the call, and no definition changes during the search. So no edit must drop them.
+- **Rejected: a question with an answer in the store.** Each new method would then write the lists of all open calls of its function, and only a program with errors reads them.
+- **Rejected: a comparison of the name of the function before the list.** It saves less, and it is wrong for a type in braces: a call of `Box{Int}` can select a method of `Box{T}`, whose slot has another name.
+- **Shown by:** the tests of the functions that an error stops, in [OperationServerTest.jl](../../test/OperationServerTest.jl), [TypeParameterServerTest.jl](../../test/TypeParameterServerTest.jl) and
+  [NewServerTest.jl](../../test/NewServerTest.jl), the comparison `proof`, and the row "a new method of a function with 300 methods that have an error" of [record.tsv](../../measure/record.tsv).
 
 ## Open decisions
 
