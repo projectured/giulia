@@ -10,6 +10,7 @@
 > Part 4.1, the small forms and the types above the types of the language, is done, with [how it is built](#how-part-41-is-built).
 > Part 5.1, the library with the functions for texts and numbers, is done, with [what it found](#what-part-51-found).
 > The first half of part 5.2 is done too: 40 functions for arrays, for functions that take a function, and for the order, compared in stock Julia ([what it found](#what-the-first-half-of-part-52-found)).
+> Parts 4.2 and 4.3 have a design since 2026-12-25, with four answers of the owner, and they are in work on the branch `ranges-and-lists` ([the design](#the-design-of-parts-42-and-43)).
 
 ## 1. The goal
 
@@ -1398,8 +1399,10 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   that is open. Done on 2026-12-22 ([how it is built](#how-part-41-is-built)).
 - [ ] **Part 4.2: ranges, parts of a text, and `AbstractVector{T}`.** *Done when* each rule has a test that compares with stock Julia. *Needs* part 3 of
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
+  In work since 2026-12-25 on the branch `ranges-and-lists`, with [its design](#the-design-of-parts-42-and-43).
 - [ ] **Part 4.3: lists from a rule, `enumerate`, `zip` and `pairs`.** *Done when* 1,000 random lists give the elements and the type of stock Julia, but for the limit above. *Needs* part 3 of the type parameters, part 2 of
   [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts), and part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4).
+  In work since 2026-12-25 on the branch `ranges-and-lists`, with [its design](#the-design-of-parts-42-and-43). `enumerate` and `zip` as forms of a `for` come from another session.
 - [x] **Part 4.4: print.** *(done, on `main` since 37738e65, 2026-12-24)* *Done when* the print of 10,000 random values with own `show` methods equals that of stock Julia, and a new name repeats exactly the tests that printed it. *Needs* step 3 of
   [the print of plain values](../done/a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures. [Its design](#the-design-of-part-44) is of
   2026-12-23, and the owner approved it on this day.
@@ -1890,6 +1893,86 @@ test programs had a helper with the name `show`, which is now `tell`.
 
 **Not in this part:** `show(io, MIME"text/plain"(), x)`, which 6 methods of the editor have and which needs the type parameters; `println(stderr, …)` and files, which plan E brings; `IOBuffer(text)` to read from; the methods that Julia proposes in the text of a
 `MethodError`, where Giulia writes only the first line; and the places in files in the text of `catch_backtrace()`, because a function of Giulia has no file and no line.
+
+### The design of parts 4.2 and 4.3
+
+Written on 2026-12-25, before the code. It follows [Ranges and parts of a text](#ranges-and-parts-of-a-text) and [Lists from a rule](#lists-from-a-rule) above. **The owner answered four questions on this day:**
+decisions 234, 235, 236 and 238. Decision 237 and all other points are proposals of the assistant, which the owner approved with the eight steps on the same day.
+
+**What the thin chain needs.** In [the list of the converter](https://github.com/projectured/projectured-julia/blob/main/tool/converter/editor-thin-chain.md) of 2026-12-25, 28 refused methods have a reason of
+these parts: 10 "a range as a value", 8 "a list from a rule", 8 `AbstractArray`, 2 `pairs`, 1 `zip` and 1 `view`. A method can have more than one. 10 of them need nothing more than part 4.2. About 12 also need
+`Dict`, `Set`, `Pair`, `f(items...)` or `String(…)`, which other plans bring.
+
+| | Decision | Rejected | Source |
+|---|---|---|---|
+| 234 | An own list type gets `length`, `iterate`, `==`, `in`, `isempty`, `first`, `last`, `collect` and the print `[1, 2]` from methods of the library for `AbstractVector{T}`, when it has `size` and `getindex`, as in Julia. Rule P1 of [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided) gets one addition: a method can take an abstract type of the language, such as `AbstractVector{T}` or `AbstractString`, when the method of the language wins for each type of the language below it. So `length([1, 2])` keeps the method of the language, and only an own list reaches the library. | A rule of the compiler for each of these functions. Each one then needs code in the compiler, and an agent can not change it as a function of the library. | the owner, 2026-12-25: "Agreed, it's A" |
+| 235 | A loop over a value calls `iterate`, and each pass keeps its tuple `(element, state)` in memory, because `Union{Nothing,Tuple{Int,Int}}` is an open type. A value that is `nothing` or one exact type is to stay in registers with a flag, in all places of the language. This is a plan of its own after parts 4.2 and 4.3, which do not wait for it. Their results stay the same when it lands. | A counted loop for an exact type below `AbstractVector` without an own `iterate`. It helps no part of a text and no generator, and no range either: `iterate(1:3)` gives `(1, 1)` in Julia, so a range needs an own `iterate`. Also rejected: the cost as it is, without a plan. | the owner, 2026-12-25: "Yes" to the general rule and to its order. The session "Giulia text and number" measured 325 ns for each pass of an `enumerate` of the library with `iterate`, against about 3 ns in stock Julia. |
+| 236 | A whole number or a `Bool` is a type parameter, as in Julia. `AbstractVector{T}` is a name for `AbstractArray{T,1}`, and `AbstractMatrix{T}` for `AbstractArray{T,2}`. Part 4.2 builds it for these array types of the language. The general form for an own struct, such as `struct Grid{T,N}`, belongs to [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), with `Val`. | Only `AbstractVector{T}` with one parameter. The matrices and a real `view` would then change the model of a type later. | the owner, 2026-12-25: "I agree", and on the same day "yes, keep the number in the braces", against the version without the number until the matrices: it is the form of Julia, and the matrices, a real `view` and own structs use the same form; the border: the coordinator, the same day |
+| 237 | The range types of Julia are structs and abstract types of the library: `UnitRange{T} <: AbstractUnitRange{T} <: OrdinalRange{T,T} <: AbstractRange{T} <: AbstractVector{T}`, `StepRange{T,S} <: OrdinalRange{T,S}`, and `OneTo{T} <: AbstractUnitRange{T}`. `eachindex(items)` as a value gives a `OneTo`. | `UnitRange` and `StepRange` directly below `AbstractVector{Int}`, and `eachindex` as a `UnitRange`. `string(eachindex(items))` then gives `1:3` where Julia gives `Base.OneTo(3)`, and `supertype` differs. | a proposal of the assistant: the rule that each accepted program gives the result of stock Julia decides it |
+| 238 | A real `view`, as in Julia: a struct `SubArray` of the library, which holds the array and the places. Its type has `1` and `true` in its braces, so it comes after the general form of decision 236. Until then, `view` and `@view` are refused with a message. The JSON editor reads a `view` only inside one call, as in `any(==('\n'), view(chars, a:b))`, so the converter writes `chars[a:b]` there. | `view` as a copy. A write through it then does not change the array, and `typeof` is wrong. | the owner, 2026-12-25: "I agree, it's A"; the uses in the JSON editor: the session "Giulia converter 2" |
+
+**The form of a number in braces,** agreed with the session "Giulia type parameters" on 2026-12-25. In the text, it is a name whose text is the literal, as for `Val{3}` on `main`. In the list of the parts of a description, it is
+one word: bit 62 is set, bits 60 and 61 hold the kind, and bits 0 to 58 hold the value. `PART_VALUE_NUMBER_START` is `6 << 60` and takes an `Int` from -2^58 to 2^58 - 1, whose sign a read gives back from bit 58.
+`PART_VALUE_BOOL_START` is `7 << 60`, `PART_VALUE_SYMBOL_START` is `5 << 60`, `PART_VALUE_NUMBER_LIMIT` is 2^58, and `is_part_value(word)` tests bit 62. They stand in `compiler/Type.gl` and in `runtime/Runtime.h`,
+and the session that lands first defines them. A type number is smaller than 2^32, so the hash and the comparison of a type take the word as they take a type number. `AbstractArray{Int,0x01}` is refused,
+because Julia makes another type with a `UInt8`.
+
+**The borders with other sessions,** from the coordinator and the sessions, 2026-12-25:
+
+- **"Giulia text and number"** (branch `window-functions`) builds `enumerate` and `zip` as forms of a `for`, `first`, `last`, `append!` and `reverse` for a `Vector{T}` and a tuple, and `String(value)` as a call of
+  methods of the library. These parts add the methods for `AbstractVector{T}` and for the ranges beside them, `first(items, count)` of an array, and `enumerate` and `zip` as values and in a list from a rule.
+- **"Giulia values"** (branch `dictionaries`) builds `pairs` of a dictionary. These parts build `pairs` of a named tuple.
+- **"Giulia plain tuples"** builds `f(items...)`.
+- **"Giulia compatibility"** reads `for i = 1:3` and `for i in a, j in b`. One function reads one head of a loop, `x in items`, `x = items` or `(a, b) in pairs`, and stops before a `,` or a second `for`. Its caller
+  decides what follows: in a `for` statement, a `,` is a loop in a loop, and in a list from a rule it makes a matrix, which part 4.5 brings. The session that lands second takes the function of the other one.
+  This function is `parse_loop_head!` of `compiler/Parser.gl` on the branch `simple-spellings` (8f320dfe2, 2026-12-25). It gives a `NODE_FOR` with a `NODE_NONE` in the place of the block.
+- **"Giulia operation functions"** (branch `json-editor-forms`) builds `[x]` where only the run knows the type of `x`. Step 4.3.1 calls its function that makes a list with the type of a value.
+
+**The steps.** The number is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
+
+**The order from 2026-12-25 on.** The user wants the JSON editor first, so the coordinator asked for the forms of its 27 methods first. The order is 4.2.3, 4.3.1, 4.3.2 for one `for` with an `if`, 4.3.4 for these forms, 4.2.4,
+and then the rest. Own lists and ranges can land as one entry before the lists from a rule. The methods need these forms: a `UnitRange{Int}` as a field, as an argument and as the element type of an array; `first:last` as a value;
+`steps[2:end]`; `for taken in (step.lazy ? (0:depth) : (depth:-1:0))`; `Int[… for … if …]` and `Cell[… for …]`; and a rule without brackets as the argument of `minimum`, `Dict` and `Set`. Only `make_text_block` needs a part of a
+text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
+
+- [x] **4.2.1: the array types of the language.** `AbstractArray{T,N}`, `AbstractVector{T}` and `AbstractMatrix{T}`, `Vector{T} <: AbstractVector{T}`, the number in braces for them, the addition to rule P1, and an own
+  struct below `AbstractVector{T}`. Built on 2026-12-25. What came out:
+  - *The type above an array is implicit.* No description of a `Vector{T}` lists `AbstractVector{T}`, so a program without these types has the same descriptions as before.
+  - *The addition to rule P1 holds for seven functions:* `length`, `getindex`, `copy`, `iterate`, `==`, `isequal` and `hash`. `push!` and `setindex!` take an element of the program, so the method would win there.
+  - *An operation that Julia computes from `size` and `getindex` ends the run* when the program has no method, and no `catch` takes this end. Step 4.2.2 brings the methods.
+  - *One fault of `main` came out:* `loses_surely` said that `f(::Score)` can not win against `f(::AbstractVector{T}) where {T}` with `struct Score <: AbstractVector{Int}`. The same holds for each struct without type parameters below a
+    type with braces. It compares only the names now.
+  - *The comparison:* 4 rounds of `type-parameters`, with 6,000 random types, 90,000 tests of the run and 957 selections in the run, have no difference from stock Julia.
+  - *`AbstractArray{T,N}` with a type parameter `N`* is refused. It comes with the general form of decision 236.
+- [x] **4.2.2: the library for own lists.** `length`, `iterate`, `==`, `in`, `isempty`, `first`, `last`, `collect`, `end` in an index, and the print `[1, 2]`.
+  - *A loop over a value whose type only the run knows.* `iterate(value)` and `iterate(value, state)` take such a value, as an operation of the run (`OPERATION_ITERATE`, `compute_iterate`). The loop looks one
+    time at the value: it walks through a value of the language, and it calls `iterate` for each other value (`write_mixed_iteration!`). `nothing`, a symbol and a type throw the `MethodError` of Julia. `IterateTest`
+    compares 37 values, and 37 values with 12 states each, with stock Julia.
+  - *Measured, 3,000,000 passes over a `Vector{Int}` in a method with `items::AbstractVector{Int}`:* 15 ns for each pass with no own `iterate`, 17 to 19 ns with one, and 84 ns when each pass calls `iterate`. An own list needs 116 to
+    138 ns there, and 8 ns in a method with `items::A` and `A<:AbstractVector{Int}`. `probe/library-of-arrays/OpenLoopTest.jl` measures it: give its path to `test/runtests.jl`.
+  - *The print `[4, 5]` of an own list* is a part of the language (`show_array`, `count_items`, `read_item` and `show_item` in `LanguagePrint.gl`), because rule P1 refuses `Base.show(io, items::AbstractVector)`. The
+    type before the `[` follows the rules of Julia: `Track(Int32[1])` prints `Int32[1]`, and a list in an `AbstractVector{Int32}[…]` omits it. `AbstractArrayTest` compares 28 values, each one with its exact type and as an `Any`, with stock
+    Julia. The answer to an agent (`Print.c`) still shows the struct, because it runs no code of the program.
+  - *`end` in an index* is a call of `lastindex` for a value of the program and for each open value that a method of `lastindex` can take. `grid[end, 1]` calls `lastindex(grid, 1)`. The language keeps the last index of
+    an array, a text and a tuple itself, also when only the run knows the type. `lastindex` is a function of the library and no fixed name of the language, so a program without the library can write it. This is a decision
+    of the assistant, and `in` of a `for` is built in the same way.
+  - *The library group [list.gl](../../library/library/list.gl)* has `size`, `length`, `firstindex`, `lastindex`, `iterate`, `collect`, `copy`, `==`, `isequal` and `hash` for each list. `isempty`, `in`, `first`, `last`,
+    `reverse`, `any`, `foreach`, `findfirst`, `argmax` and the second list of `append!` took a `Vector{T}`, and they take each list now. Each method has the form `items::A` with `A<:AbstractVector`, because
+    `items::AbstractVector{T}` gives no exact code. A `hash` of an own list is the hash of the array with its elements, so two equal lists have one hash.
+  - *The comparison:* [ListLibraryTest.jl](../../test/ListLibraryTest.jl) runs 12 kinds of lists with 15 texts of numbers, with exact and with open types, and compares each result with stock Julia.
+  - *Limits that stay.* `first, second = items` does not call an own `iterate`. A loop over `Union{Nothing,Stack}` needs a test with `isa` when `iterate` has a state.
+- [ ] **4.2.3: the ranges as values.** `UnitRange`, `StepRange`, `OneTo` and their abstract types, `first:last` and `first:step:last` as calls of the library, `eachindex` as a value, and `items[a:b]`, `items[2:end]` and
+  `text[a:b]`, which make a copy.
+- [ ] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. A function of the library for texts takes an `AbstractString` where the one of Julia does.
+- [ ] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other.
+- [ ] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`.
+- [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**
+- [ ] **4.3.4: the comparison.** 1,000 random lists from a rule give the elements and the type of stock Julia, but for the limit of an empty list of an open type.
+  - *The cases that the random lists must reach,* because Julia widens the type of a list with `promote_typejoin` and not with `typejoin` alone: `Nothing` with `Int` gives `Union{Nothing,Int}`, `Int` with `Float64` gives
+    `Real`, two structs give their nearest common abstract type, `Box{Int}` with `Box{String}` gives `Box`, and `Tuple{Int}` with `Tuple{String}` gives `Tuple{Any}`.
+
+**Later points, outside of these parts:** a real `view` (decision 238); the number in braces of an own struct (decision 236); [the plan of decision 235](a-value-that-can-be-nothing-stays-in-registers.md); `Type{T}` as an argument, for
+`IndexStyle(::Type{<:ImmutableList})` and `collect(T, items)`, with part 4 of the type parameters; the matrices and `[… for x in a, y in b]` with part 4.5.
 
 ### How part 4.1 is built
 

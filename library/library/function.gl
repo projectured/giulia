@@ -9,8 +9,8 @@ function identity₆₈₇₂(value)
     return value
 end
 
-# Whether the test is `true` for an item of the array. The items after the first one of them get no test.
-function any₆₈₇₃(test::F, items::Vector{T})::Bool where {F, T}
+# Whether the test is `true` for an item of the list. The items after the first one of them get no test.
+function any₆₈₇₃(test::F, items::A)::Bool where {F, A<:AbstractVector}
     for item in items
         if test(item)
             return true
@@ -19,7 +19,7 @@ function any₆₈₇₃(test::F, items::Vector{T})::Bool where {F, T}
     return false
 end
 
-function foreach₆₈₇₄(action::F, items::Vector{T})::Nothing where {F, T}
+function foreach₆₈₇₄(action::F, items::A)::Nothing where {F, A<:AbstractVector}
     for item in items
         action(item)
     end
@@ -27,7 +27,7 @@ function foreach₆₈₇₄(action::F, items::Vector{T})::Nothing where {F, T}
 end
 
 # The place of the first item for which the test is `true`, or `nothing`.
-function findfirst₆₈₇₅(test::F, items::Vector{T})::Union{Nothing,Int} where {F<:Function, T}
+function findfirst₆₈₇₅(test::F, items::A)::Union{Nothing,Int} where {F<:Function, A<:AbstractVector}
     for place in 1:length(items)
         if test(items[place])
             return place
@@ -49,7 +49,7 @@ function filter!₇₀₈₉(test::F, items::Vector{T})::Vector{T} where {F, T}
 end
 
 # The item for which the function gives the largest value, and the first one of them.
-function argmax₇₀₉₀(measure::F, items::Vector{T})::T where {F, T}
+function argmax₇₀₉₀(measure::F, items::A)::T where {F, T, A<:AbstractVector{T}}
     if length(items) == 0
         throw(ArgumentError("reducing over an empty collection is not allowed"))
     end
@@ -106,8 +106,8 @@ function any₆₈₇₃(test::F, items::I)::Bool where {F, I<:Union{NamedTuple,
     return false
 end
 
-# Whether the test is `true` for each item of the array. The items after the first one without it get no test.
-function all₇₀₉₈(test::F, items::Vector{T})::Bool where {F, T}
+# Whether the test is `true` for each item of the list. The items after the first one without it get no test.
+function all₇₀₉₈(test::F, items::A)::Bool where {F, A<:AbstractVector}
     for item in items
         test(item) || return false
     end

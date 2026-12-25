@@ -1,11 +1,11 @@
-# Functions for arrays, with the names and the results of Julia.
+# Functions for arrays, with the names and the results of Julia. A function that only reads takes each list (`list.gl`).
 
-function isempty₆(items::Vector{T}) where {T}
+function isempty₆(items::A)::Bool where {A<:AbstractVector}
     return length(items) == 0
 end
 
-# Whether an item of the array is equal to a value. The compiler must know the type of the value.
-function Base.in(item::X, items::Vector{T})::Bool where {X, T}
+# Whether an item of the list is equal to a value.
+function Base.in(item::X, items::A)::Bool where {X, A<:AbstractVector}
     for other in items
         if other == item
             return true
@@ -32,7 +32,7 @@ function empty!₆₈₇₁(items::Vector{T}) where {T}
 end
 
 # Add the items of another collection at the end. The other array can be the same one, so its count comes before the first change.
-function append!₇₀₈₂(items::Vector{T}, others::Vector{S})::Vector{T} where {T, S}
+function append!₇₀₈₂(items::Vector{T}, others::A)::Vector{T} where {T, A<:AbstractVector}
     for place in 1:length(others)
         push!(items, others[place])
     end
@@ -48,7 +48,7 @@ function append!₇₀₈₂(items::Vector{T}, others::Tuple)::Vector{T} where {
     return append!(items, converted)
 end
 
-function first₇₀₈₃(items::Vector{T})::T where {T}
+function first₇₀₈₃(items::A)::T where {T, A<:AbstractVector{T}}
     return items[1]
 end
 
@@ -59,7 +59,7 @@ function first₇₀₈₃(items::I) where {I<:Tuple}
     return items[1]
 end
 
-function last₇₀₈₄(items::Vector{T})::T where {T}
+function last₇₀₈₄(items::A)::T where {T, A<:AbstractVector{T}}
     return items[length(items)]
 end
 
@@ -71,7 +71,7 @@ function last₇₀₈₄(items::I) where {I<:Tuple}
 end
 
 # A new array with the items from the last one to the first one.
-function reverse₇₀₈₅(items::Vector{T})::Vector{T} where {T}
+function reverse₇₀₈₅(items::A)::Vector{T} where {T, A<:AbstractVector{T}}
     count = length(items)
     result = Vector{T}(undef, count)
     for place in 1:count

@@ -277,6 +277,8 @@ other calls go through the table, also those in the copy.
   compiled nearly all of them again, and the server used more than 3 GB of memory.
 - **Rejected for now:** two kinds of code, a quick one after an edit and a fast one later. It keeps each edit
   local, but the proof must then cover both.
+- **One exception, approved by the owner on 2026-12-25:** a caller also copies the small functions that the code of an own `getproperty` or `setproperty!` for one name calls ([decision 55](#55-a-struct-can-say-what-its-fields-give)).
+  Without it, each `document.title` has a call of the `getindex` of its cell.
 - **`@noinline` before a method** says that no caller holds a copy of it, as in Julia. It is a part of the content of the method, so an agent sees it, and a new one gives the
   callers new code. The owner approved it with the design of the weak references on 2026-12-22. A test needs it: it makes values in a function that ends, and
   a copy of this function in the test could keep their addresses in the frame of the test.
@@ -865,16 +867,25 @@ mean it.
   tuple of Julia. **Rejected: no such call.** Most loops of the editor over the fields of a value have this form.
 - **`setfield!` changes no number,** as in Julia. **Rejected: the change of `x.size = 1.0`.** The program would then get another result than in Julia.
 - **Where Julia has other fields than the language, the functions refuse the type:** a `Task`, a `Base.Condition`, and for `fieldtype` an exception of the language.
-- **Shown by:** [FieldNameTest.jl](../../test/FieldNameTest.jl) with stock Julia, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) for the store and each kind of run, and the random comparisons `language` and `proof`.
+- **`getfield(x, 1)` and `isdefined(x, 1)` take the number of a field,** as in Julia. **The owner, 2026-12-25.** A number in the text beside its struct is the use of the field at this place. For another one, a wrong number throws the `BoundsError` of
+  Julia. The record of a test keeps the names of all fields, whose text has their order.
+- **Shown by:** [FieldNameTest.jl](../../test/FieldNameTest.jl) and [FieldNumberTest.jl](../../test/FieldNumberTest.jl) with stock Julia, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) for the store and each kind of run, and the random comparisons `language` and `proof`.
 
 ## 55. A struct can say what its fields give
 
-**Planned** in the same plan. **The owner.** A struct can have its own `getproperty` and `setproperty!`, as in Julia. If it has a field with the name, the use still holds the number of this
+**Built in [OwnProperty.gl](../../compiler/OwnProperty.gl) for a use whose struct the compiler knows. The open uses are planned** in the same plan. **The owner.** A struct can have its own `getproperty` and `setproperty!`, as in Julia. If it has a field with the name, the use still holds the number of this
 field. If not, the use stays open.
 
 - **Why:** a field of a document of projectured holds a cell, and `document.title` gives what the cell holds.
 - **Rejected:** no such methods. Most uses of a document then need a change.
-- **The way is a proposal:** the compiler puts a copy of the method into the caller, where the name is known. So the read needs no table. [field-read-costs.c](../../probe/field-read-costs.c) shows that only the mark of the method is added, 0.1 ns.
+- **The compiler makes a code of the method for each name that a use has,** as it makes an exact code for a type. The owner approved this way on 2026-12-25. The name is a constant in the code, so the type of the result is that of this name, and a
+  test such as `name === :selection` costs nothing. The caller holds a copy of the code, and the read needs no table.
+- **Rejected: only a copy of the machine code.** The check of the method does not know the name then, so each result has the type `Any`, and the read looks for the field when the program runs.
+- **Rejected: the name as a type parameter,** `Val{:title}`. The number of the field has no place in a type, so a new name would compile each user again.
+- **A name that the struct does not have is an error at the edit when the method can never give a value for it.** The owner, 2026-12-25.
+- **Until the open uses call the method, such a use ends the run with the name of the struct.** The owner agreed on 2026-12-25. A read of the field itself would be a silent difference to Julia. No `catch` takes this end, because it is a limit of the
+  language. The compiler accepts the function, because the value can be one of another struct.
+- **Shown by:** [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl) with stock Julia, and [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) for the store.
 
 ## 56. The library is our own code, and only its hard parts are copies
 
@@ -4989,6 +5000,8 @@ on 2026-12-24. The points below are proposals of the assistant. [language.md](..
 - **`Base.Condition` and `IOContext` are structs that can change only here,** and `ismutable` is `false` for both, as in Julia. The description of a type has a word for the start of `objectid`, which a struct that can change does not
   use. It is 1 for these two types.
 - **A tuple and a closure are walked by their values,** because Julia makes the type of a tuple and of a closure from the types of its values. The code tests each part whose type only the run knows.
+- **A struct counts with the types that the program wrote, and a closure in it by its values.** No program can write the type of a closure, so a field has it only from a type parameter, as `value::T` in `Box(() -> x)`. In Julia, this `T` names the
+  type of the value in `x`. Here it does not, so the walk goes on into the struct when a field has such a closure in it. **Rejected:** `false` for each struct with such a field. A cell of the editor that holds it then compares it in another way than in Julia.
 - **An open value makes the fact `exact_types` a no,** as in `objectid`, because the answer costs a call of the run process. No other fact changes: the functions read no field that can change, make no value and throw nothing.
 - **Rejected:** the answer from the form of the value in Giulia. Then `ismutable("a")` is `false`, and the same program takes another way in Julia.
 - **Shown by:** [ValueTypeTest.jl](../../test/ValueTypeTest.jl), which compares each kind of value with stock Julia: in the function that makes it, in a method with a type parameter, and in the place of an open type;
@@ -5198,6 +5211,36 @@ on 2026-12-24, and ordered the build. The other points are proposals of the assi
   283,681 bytes in the measure. One with the four calls on open values takes the code of the set too, although it never makes a set: 303,841 bytes in place of 295,201. This holds for each own method of a function of the language, and not only for a set.
 - **Shown by:** [SetLibraryTest.jl](../../test/SetLibraryTest.jl), against the `IdSet` of stock Julia.
 
+## 234. A method can take an abstract type of the arrays, and the language keeps its own arrays
+
+**Built** on 2026-12-25 in step 4.2.1 of [the plan of the values](../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-parts-42-and-43) ([Reader.gl](../../compiler/Reader.gl),
+[LanguageMethod.gl](../../compiler/LanguageMethod.gl), [OpenOperation.h](../../runtime/OpenOperation.h)). **The owner** decided it on 2026-12-25: an own list type gets `length`, `iterate`, `==` and the other functions from methods of the library for
+`AbstractVector{T}`. The other points are proposals of the assistant. [language.md](../package/compiler/language.md#the-own-methods-of-an-operation) has the rules for a program.
+
+- **This is an addition to [decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs).** A method of `length` can take an `AbstractVector{T}`, which also stands above each `Vector{T}`. The language computes `length([1, 2])` as before, also when only the run
+  knows the type, so no edit changes what this call means.
+- **Only seven functions have the addition:** `length`, `getindex`, `copy`, `iterate`, `==`, `isequal` and `hash`. The language computes each of them for each array, so the rule holds for every call. It has no `+` of two arrays, so a method of `+`
+  for `AbstractVector{T}` would be refused at the call `[1] + [2]`, where Julia takes it.
+- **`push!` and `setindex!` do not have it,** because an element can be a value of the program. `push!(shapes, circle)` asks the methods of the program, and a method for `AbstractVector{T}` would then win against the language.
+- **An operation without a method ends the run,** where Julia computes it from the `size` and the `getindex` of an own array type. No `catch` takes this end.
+- **The print `[4, 5]` of an own list belongs to the language** ([LanguagePrint.gl](../../compiler/LanguagePrint.gl)), and not to the library. A method `Base.show(io::IO, items::AbstractVector)` would also take the arrays of the language, and
+  `show` does not have the addition. The print calls the own `length` and `getindex` of the list. A program without an own list gets no code for it.
+- **Rejected:** a rule of the compiler for each function of an own array type. Each one needs code in the compiler, and an agent can not change it as a function of the library.
+- **Shown by:** [AbstractArrayTest.jl](../../test/AbstractArrayTest.jl).
+
+## 236. A whole number is a part of a type, first for the abstract types of the arrays
+
+**Built** on 2026-12-25 for `AbstractArray{T,N}`, in step 4.2.1 of [the plan of the values](../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-parts-42-and-43) ([Type.gl](../../compiler/Type.gl), [Description.gl](../../compiler/Description.gl),
+[TypeMatch.h](../../runtime/TypeMatch.h)). **The owner** decided on 2026-12-25 that a whole number or a `Bool` is a type parameter, as in Julia. The general form for an own struct, such as `struct Grid{T,N}`, belongs to
+[the type parameters](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4). The other points are proposals of the assistant. [language.md](../package/compiler/language.md#the-abstract-types-of-the-arrays) has the rules for a program.
+
+- **`AbstractArray{Int,1}` and `AbstractVector{Int}` are one type with one text,** `AbstractVector{Int}`, as Julia prints it. The rules of the types see `AbstractArray` with two parts, and only the prints see the short name.
+- **No description of an array lists the type above it.** The compiler and the run process find `AbstractVector{Int}` from the type of the elements. So a program without these types keeps its machine code and its descriptions.
+- **In a description, a number is one word that is larger than each type number:** bit 62 is set, bits 60 and 61 hold the kind of the value, and the other bits the value. So the hash and the comparison of types need no other form.
+- **Rejected:** `AbstractVector{T}` as a type of its own with one parameter. A matrix and a real `view` would then change the model of a type later.
+- **Rejected:** two more types in the description of each `Vector{T}`. Each array type of each program then needs two more descriptions.
+- **Shown by:** [AbstractArrayTest.jl](../../test/AbstractArrayTest.jl), and the comparison `type-parameters`, whose random types and methods have these types.
+
 ## Open decisions
 
 | Question | Used now |
@@ -5248,21 +5291,43 @@ of `giulia merge … --only` names what a merged definition uses and the target 
 - **Rejected:** a place of the type `Type` that holds the address of the description without a box. Each function of the run process that reads an open value would need a second form for this one type.
 - **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl), which compares each place and each use with stock Julia, and the comparison `prints`, whose random structs and arrays have places of this type.
 
+## 227. A type in the text of a call has the type `Type{Label}`, and only a function with such a method selects by a type in the run
+
+**Built** on 2026-12-25 in part 4 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-steps-of-part-4) ([Selection.gl](../../compiler/Selection.gl),
+[SelectionCode.gl](../../compiler/SelectionCode.gl), [TypeMatch.h](../../runtime/TypeMatch.h)). The points are proposals of the assistant. [language.md](../package/compiler/language.md#a-type-that-selects-a-method) has the rules
+for a program.
+
+- **Two types for one value.** `Label` in the call `f(Label)` has the type `Type{Label}` for the selection, and the type `DataType` in each place that holds it. For `NamedTuple` the second one is `UnionAll`
+  ([decision 229](#229-namedtuple-as-a-value-has-the-type-unionall)). So `Type{Label}` needs no layout and no description, and a method `f(kind::DataType)` keeps its one code for all types.
+- **A value of the type `DataType` leaves the selection to the run only when it must.** The same rule holds for `UnionAll` and `Type`. `DataType` is above `Type{Label}`, so the compiler can not select for `f(kind)` when `f` has a method with a `Type{…}`. The answer of
+  `ASK_SELECTION` for `f(DataType)` says so with one more line. So the first such method of `f` checks its callers again and runs their tests again, and each later one does not.
+- **The key of a value that is a type is the address of its description.** The code reads it from the value without a call and without a branch. Only the block of a function with a `Type{…}` asks for this key. Without this rule,
+  each function that takes a `DataType` would make a row for each type. The block also has the numbers of `DataType` and `UnionAll`, so the run finds which of the two the type has as a value, and selects `f(::UnionAll)` for `NamedTuple`.
+- **Rejected:** a type `Type{Label}` with a number and a description, as `Box{Int}` has. The run would make one for each type that reaches such a call, and a run whose program can change makes no type.
+- **Rejected:** `Type{Label}` as the type of a variable, a field or an element. The editor has none, and each place would need the change from `Type{Label}` to `DataType`.
+- **Shown by:** [TypeSelectionTest.jl](../../test/TypeSelectionTest.jl), which compares calls with a type in the text, with a `DataType` and with a value of the type `Any` with stock Julia, and random methods with `Type{…}` in the
+  comparison `type-parameters`.
+
 ## 229. `NamedTuple` as a value has the type `UnionAll`
 
 **Built** on 2026-12-25 for the fault that [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#9-questions-about-types) names
-([Type.gl](../../compiler/Type.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl), [TypeQuestion.h](../../runtime/TypeQuestion.h)). **The owner** ordered the type for the value `NamedTuple` on 2026-12-25. The points below are
+([BracesType.gl](../../compiler/BracesType.gl), [TypeQuestion.gl](../../compiler/TypeQuestion.gl), [TypeQuestion.h](../../runtime/TypeQuestion.h)). **The owner** ordered the type for the value `NamedTuple` on 2026-12-25. The points below are
 proposals of the assistant. [language.md](../package/compiler/language.md#a-type-as-a-value) has the rules for a program.
 
 - **The problem:** `NamedTuple isa DataType` was `true`, `DataType[NamedTuple]` was no error, and `pick(NamedTuple)` selected the method for a `DataType`. Julia has another answer for each.
 - **`UnionAll` stands below `Type`, beside `DataType`.** So the selection of a method, `isa`, a union and a place of the type `Type` need no rule of their own.
 - **A value has the same form as a `DataType`:** the address of the description. Only the number of the type before the value in a box is another one. So the print, the hash and the functions that take a type read both in one way.
-- **One function says which of the two types a type has,** `get_type_of_type` in the compiler, and `is_type_of_many` in the run process. A later step can give `Vector` and `Box` this type there.
+- **One function says which of the two types a type has,** `get_type_of_type` in the compiler, and `is_type_of_many` in the run process.
+- **`Vector`, and a type of the program without its type parameters, are values of this type too.** Part 4 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-steps-of-part-4)
+  added them, because the editor has methods such as `get_kind(::Type{<:Cell}) = Cell`. Such a type has a description already, for `isa` and for the selection. The description also says now whether the type is a struct and
+  whether its values can change.
+- **`Box{<:Item}` and `Pair{Int}` stay no value.** In Julia, each is a `UnionAll` with its own form, and the editor has none as a value.
+- **`supertype(Box)` has an answer only when the type above has all its types in braces, or none.** Julia compares two types without their type parameters by the names of these parameters, and the language does not keep them.
 - **`fieldtype(T, name)` has the type `Type`** when only the run knows the type of the field. The run process makes the box with the right type. The field `expected` of a `TypeError` has the type `Type`, as in Julia.
 - **The description of `Type` names both types,** as the one of a union names its members. A mark in it says that `Type` is no union, because `Type` is not below `Union{DataType,UnionAll}`.
 - **A type parameter as a value keeps the type `DataType` in a general code.** The run ends before such a code can use a type parameter that stands for `NamedTuple`, so no value has a wrong type.
-- **Rejected:** `NamedTuple` as no value, as `Vector` is. The editor has places of the type `NamedTuple`, and `fieldtype` of such a field must give it.
-- **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl), which compares each use with stock Julia, and the random comparisons `prints` and `type-parameters`, whose programs have values of this type.
+- **Rejected:** `NamedTuple` as no value, as `Type` is. The editor has places of the type `NamedTuple`, and `fieldtype` of such a field must give it.
+- **Shown by:** [TypeFieldTest.jl](../../test/TypeFieldTest.jl) and [OpenStructTest.jl](../../test/OpenStructTest.jl), which compare each use with stock Julia, and the random comparisons `prints` and `type-parameters`, whose programs have values of this type.
 
 ## 230. A request keeps its state of the store, and writes code and results beside it
 

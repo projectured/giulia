@@ -65,7 +65,9 @@ make_loop(values, names = "(index, item)", shown = "index, item") = "for $names 
         make_loop("enumerate(Any[count, \"a\", 2.5, nothing])", "(index, item)", "index, item isa Int, item isa String, item === nothing"),
         make_loop("enumerate(Union{Int,Nothing}[count, nothing, 4])", "(index, item)", "index, item === nothing"),
         make_loop("enumerate(Any[[count, 4]][1]::Vector{Int})"),
-        "for list in Any[[count, 4], \"ab\", (7, \"c\"), Any[1, \"b\"]]\n" * make_loop("enumerate(list)", "(index, item)", "index, item isa Int, item isa Char, item isa String") * "\nend",
+        # Only the run knows whether the loop walks through the value or calls `iterate` for it.
+        "for list in Any[[count, 4], Stack([count, 7]), \"ab\", Never(), (7, \"c\"), Any[1, \"b\"]]\n" * make_loop("enumerate(list)", "(index, item)", "index, item isa Int, item isa Char, item isa String") * "\nend",
+        "for list in Any[[count, 4, 6], Stack([count, 7, 8])]\nfor (index, item) in enumerate(list)\nif index == 1\ncontinue\nelseif index == 3\nbreak\nend\nall = string(all, index, item isa Int, \",\")\nend\nend",
         "for list in Union{Vector{Int},Vector{String}}[[count, 4], [\"ab\"]]\n" * make_loop("enumerate(list)", "(index, item)", "index, item isa Int") * "\nend",
         make_loop("enumerate(fieldnames(Holder))", "(index, item)", "index, string(item)"),
         make_loop("enumerate([(1, \"a\"), (count, \"b\")])", "(index, item)", "index, item[1], item[2]"),
@@ -117,7 +119,7 @@ end
         make_loop("zip(Never(), [4, 5])", "(index, item)", "item"),
         make_loop("zip(Any[count, \"a\"], Any[1.5, nothing, 4])", "(index, item)", "index isa Int, index isa String, item isa Float64, item === nothing"),
         make_loop("zip([1, 2, 3], Union{Int,Nothing}[count, nothing])", "(index, item)", "index, item === nothing"),
-        "for list in Any[[count, 4], \"ab\", (7, \"c\")]\n" * make_loop("zip(list, [5, 6])", "(index, item)", "index isa Int, index isa Char, item") * "\nend",
+        "for list in Any[[count, 4], Stack([count, 7, 8]), \"ab\", Never(), (7, \"c\")]\n" * make_loop("zip(list, [5, 6])", "(index, item)", "index isa Int, index isa Char, item") * "\nend",
         make_loop("zip(fieldnames(Holder), [count, 4])", "(index, item)", "string(index), item"),
         # The names of the loop.
         make_loop("zip([count, 5], [\"a\", \"b\"])", "pair", "pair[1], pair[2], pair isa Tuple{Int,String}"),

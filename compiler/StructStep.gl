@@ -165,9 +165,11 @@ end
 # the question about it asks for the check that runs now.
 function list_array_reads(checker::FunctionChecker, held::Vector{Vector{Int}}, value::Node)::Vector{Int}
     found = Int[]
-    node = get_field_use(value)
+    node = get_field_use(checker.program.names, value)
     if node.kind == NODE_NAME && node.target >= 1 && node.target <= length(held)
         return held[node.target]
+    elseif node.kind == NODE_NONE && node.name != 0
+        return list_array_reads(checker, held, find_indexed_object(checker.tree, node.name))
     elseif node.kind == NODE_TYPED_VALUE
         found = list_array_reads(checker, held, node.children[1])
     elseif node.kind == NODE_FIELD || node.kind == NODE_INDEX && !calls_method(node)
@@ -180,6 +182,20 @@ function list_array_reads(checker::FunctionChecker, held::Vector{Vector{Int}}, v
         return found
     end
     return Int[]
+end
+
+# The object of the index with a name, which a `NODE_NONE` in its `end` stands for, or the node itself when no index in it has this name. A stop keeps the object as its first part.
+function find_indexed_object(node::Node, name::Int)::Node
+    if node.kind == NODE_INDEX && node.name == name || node.kind == NODE_STOP && node.number == name && length(node.children) > 0
+        return node.children[1]
+    end
+    for child in node.children
+        found = find_indexed_object(child, name)
+        if !(found === child)
+            return found
+        end
+    end
+    return node
 end
 
 # The place of a read of a field in the list of the checker.
@@ -320,7 +336,7 @@ function add_struct_steps!(checker::FunctionChecker, held::Vector{Vector{Int}}, 
         end
     elseif node.kind == NODE_CALL && (node.name == NAME_PUSH || node.name == NAME_POP || node.name == NAME_POPFIRST)
         add_array_steps!(checker, BREAK_ARRAY, node, list_array_reads(checker, held, node.children[1]), 0)
-    elseif node.kind == NODE_CALL && node.name == NAME_SETFIELD && length(node.children) == 3
+    elseif node.kind == NODE_CALL && (node.name == NAME_SETFIELD || node.name == NAME_SETPROPERTY && !calls_method(node)) && length(node.children) == 3
         use = make_field_use(node)
         use.type = node.type
         for type in list_field_conditions(checker, use)

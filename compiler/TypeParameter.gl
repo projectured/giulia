@@ -2,7 +2,7 @@
 #
 # A type parameter is a part of its definition, as an argument is, and no thing. In a type it stands under its own name, such as `T` in `Vector{T}`.
 
-const VALUES_ARE = "`Val` takes a symbol, a whole number, `true`, `false` or a type parameter in its braces, as in `Val{:dark}`; no other type takes a value there"
+const VALUES_ARE = "`Val` takes a symbol, a whole number, `true`, `false` or a type parameter in its braces, as in `Val{:dark}`, and `AbstractArray{T,1}` the number of its dimensions; no other type takes a value there"
 const WHOLE_TYPE_ONLY = "write each type in the braces here, and not a limit such as `<:Item`"
 
 # Check the type parameters of a definition, and let the types of the definition see them. A limit sees the type parameters before it. A wrong type
@@ -93,7 +93,9 @@ function read_braces_type!(reading::Reading, node::Node)::Int
         return 0
     end
     text = get_text(names, family)
-    if length(parts) == 0 || is_family_name(family) && length(parts) != 1 || family == NAME_UNION || family == NAME_PTR
+    if family == NAME_ABSTRACT_ARRAY && (length(parts) == 1 || length(parts) == 2)
+        return read_abstract_array_type!(reading, parts)
+    elseif length(parts) == 0 || is_family_name(family) && length(parts) != 1 || family == NAME_UNION || family == NAME_PTR
         add_code_error!(reading, node, TYPES_ARE)
         return 0
     elseif !is_family_name(family) && is_language_name(family)
@@ -102,6 +104,23 @@ function read_braces_type!(reading::Reading, node::Node)::Int
     end
     check_name!(reading, family, node.line)
     return make_braces_type(names, family, read_type_parts!(reading, node))
+end
+
+const DIMENSIONS_ARE = "the number of the dimensions of an array is a whole number in the text, as in `AbstractArray{Int,1}`, which is `AbstractVector{Int}`; `AbstractArray{Int}` has each number of dimensions"
+
+# The type `AbstractArray{Int}` or `AbstractArray{Int,2}`, from what stands in its braces.
+function read_abstract_array_type!(reading::Reading, nodes::Vector{Node})
+    names = reading.names
+    parts = [read_type_part!(reading, nodes[1], false)]
+    if length(nodes) == 2
+        dimensions = nodes[2]
+        if dimensions.kind == NODE_INTEGER && dimensions.name >= 0 && dimensions.name < PART_VALUE_NUMBER_LIMIT
+            push!(parts, get_number!(names, make_number_text(dimensions.name)))
+        elseif !is_limit_node(dimensions) || dimensions.children[1].kind != NODE_NAME || dimensions.children[1].name != NAME_ANY
+            add_code_error!(reading, dimensions, DIMENSIONS_ARE)
+        end
+    end
+    return make_braces_type(names, NAME_ABSTRACT_ARRAY, parts)
 end
 
 # The parts in the braces of a type.
@@ -222,6 +241,25 @@ function describe_unchecked_type(names::TextTable, type::Int)::String
         return ""
     end
     return combine_texts(["the type ", get_text(names, type), NOT_CHECKED_YET])
+end
+
+# The same for the type of an argument of the function `name`. `Type{Label}` is such a type, and it can be a member of a union there. The functions of the language have
+# methods of Julia with such types, so a method of them has none yet.
+function describe_unchecked_argument(names::TextTable, name::Int, type::Int)
+    if !has_type_of_type_member(names, type) || !has_program_methods(name)
+        return describe_unchecked_type(names, type)
+    end
+    for member in get_member_types(names, type)
+        part = member
+        if is_type_of_type(names, member)
+            part = get_part_type(names, get_type_of_value(names, member))
+        end
+        message = describe_unchecked_type(names, part)
+        if message != ""
+            return message
+        end
+    end
+    return ""
 end
 
 # The type in braces, or the type of a limit or of a part that repeats in braces.
