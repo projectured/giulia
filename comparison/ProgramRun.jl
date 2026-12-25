@@ -81,9 +81,10 @@ const INSTANCE_NAME = "calls"
 """
 The start function of a program. Its first argument is the name of a function that gets a text and gives a text. The argument of the call is in a file, and the
 start function writes the processor time of the call in microseconds and the result into another one, because each of them can have any byte. When an exception
-ends the call, its type stands there in place of the result, and nothing for a tuple, because `typeof` of a tuple can end the run.
+ends the call, its type stands there in place of the result, and nothing for a tuple, because `typeof` of a tuple can end the run. A call of a function that always
+throws gives no value, so it is a statement.
 """
-write_start_function(names) = """
+write_start_function(names, has_value) = """
     const COMPARISON_LIBRARY = "libc.so.6"
 
     function start_comparison_run(arguments::Vector{String})::Int
@@ -91,7 +92,7 @@ write_start_function(names) = """
         start = ccall((:clock, COMPARISON_LIBRARY), Int, ())
         result = ""
         try
-            $(join(("if arguments[1] == \"$name\"\n            result = $name(text)\n        end" for name in names), "\n        "))
+            $(join(("if arguments[1] == \"$name\"\n            $(has_value(name) ? "result = " : "")$name(text)\n        end" for name in names), "\n        "))
         catch exception
             type = ""
             if !(exception isa Tuple) && !(exception isa NamedTuple)
@@ -140,8 +141,12 @@ end
 "Give the branch of the random programs the text of a program with a start function for some of its functions, and make the executable or the instance."
 function prepare_calls!(program::CompiledProgram, names)
     number = get_program_number()
-    text = "# group main.gl\n$(program.questions.text)\n$(write_start_function(names))"
-    number[] = read_program_number(send_edit("set", "program", "--from", number[], "--whole", "--all"; input = text))
+    has_value(name) = ask_program(program.questions, "results", "$name(String)") == "String"
+    text = "# group main.gl\n$(program.questions.text)\n$(write_start_function(names, has_value))"
+    answer = send_command("set", "program", "--from", number[], "--whole", "--all"; input = text)
+    # The branch keeps a program with an error too, so the next edit starts from it.
+    number[] = read_program_number(answer)
+    check_edit(answer)
     program.is_direct ? send_command("build", "program", "start_comparison_run(Vector{String})", EXECUTABLE_FILE) : start_instance!(program)
     program.called_names = names
     PREPARED_PROGRAM[] = program
