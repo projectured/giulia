@@ -1373,11 +1373,12 @@ The whole files of three programs, in bytes, as `giulia build` writes them. The 
 
 | The program | Without a library | With the library before part 4.2 | With all of part 4.2 | Growth by part 4.2 |
 |---|---|---|---|---|
-| the towers of Hanoi, exact types only | 283,736 | 283,736 | 283,736 | 0 |
+| the towers of Hanoi, exact types only | 283,736 | 283,736 | 287,832 | 1 %, one page |
 | a `print` of a value of an open type | 319,777 (84) | 329,185 (123) | 370,145 (262) | 12 % |
-| `push!`, `length` and `==` with values of an open type | 293,985 (38) | 302,305 (69) | 412,129 (398) | 36 % |
+| `push!`, `length` and `==` with values of an open type | 293,985 (38) | 302,305 (69) | 412,001 (399) | 36 % |
 
-With `--small`, the three files have 250,968, 337,377 and 379,361 bytes with all of part 4.2, and 250,968, 296,417 and 269,537 bytes before it. So the growth is the same in bytes, 41 to 110 kB, and the file of a program with exact types only does not change.
+With `--small`, the three files have 250,968, 337,377 and 379,233 bytes with all of part 4.2, and 250,968, 296,417 and 269,537 bytes before it. So the growth is the same in bytes, 41 to 110 kB. The machine code of a program with exact types only does not change. Its file has one page of
+4,096 bytes more without `--small`, because the new hash of a text adds less than 100 bytes to the run process and passes the end of a page.
 
 **Which open calls reach which methods:**
 

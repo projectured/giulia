@@ -2580,18 +2580,22 @@ static uint64_t read_text_part(const char *bytes, size_t size) {
 }
 
 // The hash of the bytes of a text. It gives the number of the helper `compute_text_hash` of the machine code, which says how the steps work.
-static uint64_t compute_text_hash(const Text *text) {
-    const char *bytes = text->bytes;
-    int64_t count = text->count;
-    uint64_t hash = ((uint64_t)count + 1) * 0x2d358dccaa6c78a5u;
-    if (count > 16) {
-        for (int64_t index = 0; index < count - 16; index += 16) hash = mix_text_parts(hash, read_text_part(bytes + index, 8), read_text_part(bytes + index + 8, 8));
-        return mix_text_parts(hash, read_text_part(bytes + count - 16, 8), read_text_part(bytes + count - 8, 8));
+__attribute__((noinline)) static uint64_t compute_text_hash(const Text *text) {
+    const char *bytes = text->bytes, *end = bytes + text->count;
+    uint64_t hash = ((uint64_t)text->count + 1) * 0x2d358dccaa6c78a5u, first = 0, second = 0;
+    if (text->count >= 8) {
+        for (; end - bytes > 16; bytes += 16) hash = mix_text_parts(hash, read_text_part(bytes, 8), read_text_part(bytes + 8, 8));
+        if (text->count > 16) bytes = end - 16;
+        first = read_text_part(bytes, 8);
+        second = read_text_part(end - 8, 8);
+    } else if (text->count >= 4) {
+        first = read_text_part(bytes, 4);
+        second = read_text_part(end - 4, 4);
+    } else if (text->count > 0) {
+        first = read_text_part(bytes, 1) | read_text_part(bytes + text->count / 2, 1) << 8;
+        second = read_text_part(end - 1, 1);
     }
-    if (count >= 8) return mix_text_parts(hash, read_text_part(bytes, 8), read_text_part(bytes + count - 8, 8));
-    if (count >= 4) return mix_text_parts(hash, read_text_part(bytes, 4), read_text_part(bytes + count - 4, 4));
-    if (count == 0) return mix_text_parts(hash, 0, 0);
-    return mix_text_parts(hash, read_text_part(bytes, 1) | read_text_part(bytes + count / 2, 1) << 8, read_text_part(bytes + count - 1, 1));
+    return mix_text_parts(hash, first, second);
 }
 
 // The last step of SplitMix64 on the bits of a value and a seed, as the helper `mix_object_id`.
