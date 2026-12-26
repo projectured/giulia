@@ -174,7 +174,9 @@ here can prove rule 1 for programs with errors before step 2 of that plan is on 
 - **P2. The computation has no effect outside of the program and gives the same result each time.** The compiler has both facts of each method.
   - The fact is *no*: the edit gives an error, and it names the cause, such as `print` or `time_ns`.
   - The fact is *unknown*, for example behind an open call: the constant counts as `declares(same_result)`. The run then ends at the first step that breaks it. This check exists for each `declares`, and it runs at the safety level 2, as in the tests.
-  - *Risk:* at the levels 0 and 1 an executable has no such check, as for each other `declares`.
+  - **Unknown is the normal case.** The session "Giulia converter 2" asked for the facts of 70 constants of the program (Giulia 8801078c9, converter 517909af3). 28 have no effect and the same result, for sure. For 42 the
+    compiler does not know it, because a call selects its method in the run. In 21 of them this call is the division of an open value in a color. The compiler found an effect in none. So a rule that refuses *unknown* would take only 28 of the 70 constants.
+  - *Risk:* at the levels 0 and 1 an executable has no such check, as for each other `declares`. This now concerns 42 of the 70 constants, and not a few.
 - **P3. The value can not change, and a write into it ends the run** with the name of the constant. No `catch` takes this end. After the computation, the run process moves the value into memory of its own and
   makes this memory read-only. Nothing else holds the value at this moment, so the move changes nothing that a program can see. `objectid` stays, because it does not come from the address. The run process
   handles the signal of such a write already, for a full stack.
@@ -347,7 +349,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
 
 **Step 6 removes the most special cases, but it stays at its place,** because it needs a step of another plan that is not started. When that step is on `main`, step 6 can come directly after step 1. No step between them needs step 6, and step 6 needs none of them.
 
-- [ ] **Step 1: the comparison `orders` and the numbers before.** It changes nothing in the compiler. It also counts the facts of the 73 computations, so P2 has its share of *yes*, *no* and *unknown*. *Done when* the comparison of section 10 runs 1,000 programs of the language of today, each difference has a known cause, the table of section 11 has its numbers, and the circles of the editor
+- [ ] **Step 1: the comparison `orders` and the numbers before.** It changes nothing in the compiler. The facts of the computations are counted already (P2). *Done when* the comparison of section 10 runs 1,000 programs of the language of today, each difference has a known cause, the table of section 11 has its numbers, and the circles of the editor
   are counted by size.
 - [ ] **Step 2: constants with a computed value** (P1 to P5). It changes the sentence "A constant has a literal value" of [GAR-NO-GLOBAL-STATE](../../documentation/rule/architecture-invariants.md#gar-no-global-state) into "The value of a constant never changes". *Done when* the 73 constants are constants in the text of the
   key press, each one is computed at most one time in a process, a draw needs no longer than with the form of the converter, and a test shows each error of P2, P3 and P5. *Needs* step 1.
@@ -416,5 +418,5 @@ The session "Giulia converter" asks them one at a time, in this order.
 
 - **A constant with a large list needs time at its first use,** so one key press can be slow. Measure 6 shows the slowest one.
 - **An open call to a method with an error blocks its caller.** P9 makes a few more calls open, so one error can block more functions.
-- **A computation that is only "unknown" can break its promise in an executable** at the levels 0 and 1. Then two runs can have two values. The tests run at the level 2 and find it there, if they reach the constant.
+- **A computation that is only "unknown" can break its promise in an executable** at the levels 0 and 1. These are 42 of 70 constants. Then two runs can have two values. The tests run at the level 2 and find it there, if they reach the constant.
 - **The numbers get old fast.** Between the two texts, 45 definitions of the simple forms became 19, because the converter and Giulia got new forms. Step 1 counts all of them again.
