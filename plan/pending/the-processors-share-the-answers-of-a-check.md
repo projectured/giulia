@@ -1,6 +1,6 @@
 # The processors share the answers of a check
 
-> **Status (2026-12-26): a proposal of the assistant.** The owner ordered the plan on 2026-12-26 and approved nothing of it yet. Nothing is built. Each number says if it is measured or calculated.
+> **Status (2026-12-26): a proposal of the assistant.** The owner ordered the plan on 2026-12-26 and decided question 1 of section 11 on the same day. No step is approved, and nothing is built. Each number says if it is measured or calculated.
 > A place with "open" waits for a run. Section 11 has the questions for the owner.
 
 ## 1. The answer in short
@@ -46,6 +46,8 @@ design A is memory, and the open arenas make this price smaller. [Section 4.1](#
 | 4 | The compile processes take their work from one shared list, the longest text first. | the owner, 2026-12-26, section 5.10 of [the plan of the check](the-check-of-a-program-uses-all-processors.md) |
 | 5 | The build of the open arenas waits until the JSON editor and the check on all processors are done. Then a new measurement comes before the decision. | the owner, 2026-12-25, [the plan of the memory without a search](a-part-of-a-program-runs-without-a-search.md) |
 | 6 | A check in copies of the process with the goal of 4 times faster is not possible. It needs a new reason before it comes back. | the owner, 2026-12-26, after [the probe](the-check-of-a-program-uses-all-processors.md#56-the-result-of-the-probe) |
+
+| 7 | The controlled common memory is only for the compiler and the server. Decision 3 stays for programs of users. | the owner, 2026-12-26, the answer to question 1 of section 11 |
 
 All other decisions of this plan are proposals of the assistant:
 
@@ -310,7 +312,7 @@ Today one process has one table with all answers. `ask` looks into the table, co
 | a race between two threads is a fault of the program | the same | no race is possible in the code in Giulia, because nothing common changes |
 
 **What the sentence of the owner changes for a program of a user: nothing in this plan.** A program can already ask for a controlled part, when [the closed arenas](a-part-of-a-program-runs-without-a-search.md) are built: data that one task at a time enters. A rule "only a controlled part is common" for each program would make a race between two tasks impossible. But the editor has 257 lines with locks and 51 with atomic values, on objects that
-all tasks see. They would need another form in Giulia than in Julia. So the assistant recommends the controlled part only for the compiler and the server (question 1 in section 11).
+all tasks see. They would need another form in Giulia than in Julia. So the controlled part is only for the compiler and the server (decision 7 of section 2).
 
 ### 4.1 What the open arenas change
 
@@ -489,7 +491,7 @@ Design C would cost each program with one thread the entry into the run process 
 
 ## 11. The questions for the owner
 
-1. **Does the controlled common part concern only the compiler and the server?** The assistant recommends yes. Programs of users then keep the decision of 2026-12-17: tasks as in Julia, with shared memory, in step 5 of the plan of the tasks.
+1. ~~**Does the controlled common part concern only the compiler and the server?**~~ Yes, the owner, 2026-12-26. Programs of users keep the decision of 2026-12-17: tasks as in Julia, with shared memory, in step 5 of the plan of the tasks.
 2. **Can step 1 start, and when?** It is a probe that never lands. The assistant recommends to start it after the JSON editor runs, because no step on the way to the editor needs it.
 
 ## 12. Not in this plan
