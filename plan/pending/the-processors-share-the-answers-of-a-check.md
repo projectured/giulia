@@ -1,6 +1,6 @@
 # The processors share the answers of a check
 
-> **Status (2026-12-26): a proposal of the assistant.** The owner ordered the plan on 2026-12-26 and decided questions 1 and 2 of section 11 on the same day. **Step 1, the probe, is approved: it starts after the JSON editor runs.** No other step is approved, and nothing is built. Each number says if it is measured or calculated.
+> **Status (2026-12-26): a proposal of the assistant.** The owner ordered the plan on 2026-12-26 and decided the three questions of section 11 on the same day. **Step 1, the probe, and step 5, the sorted rows, are approved: they start after the JSON editor runs.** No other step is approved, and nothing is built. Each number says if it is measured or calculated.
 > A place with "open" waits for a run. Section 11 has the questions for the owner.
 
 ## 1. The answer in short
@@ -49,6 +49,8 @@ design A is memory, and the open arenas make this price smaller. [Section 4.1](#
 
 | 7 | The controlled common memory is only for the compiler and the server. Decision 3 stays for programs of users. | the owner, 2026-12-26, the answer to question 1 of section 11 |
 | 8 | The probe of step 1 is built and runs after the JSON editor runs, on a local branch that never lands. | the owner, 2026-12-26, the answer to question 2 of section 11 |
+| 9 | The probe must measure the physical memory of all processes together, because copies can need much more of it than threads. | the owner, 2026-12-26 |
+| 10 | Step 5, the sorted rows of `readers`, is built after the JSON editor runs. | the owner, 2026-12-26, the answer to question 3 of section 11 |
 
 All other decisions of this plan are proposals of the assistant:
 
@@ -60,7 +62,8 @@ All other decisions of this plan are proposals of the assistant:
 | P4 | Nobody waits for an answer. When an answer is not there, a process computes it, also when another one computes it now. | A process waits for the other one. Two processes in the same circle of functions would then wait for each other. |
 | P5 | The common part holds no answer of a circle of functions. Each process finds the circles that it meets itself. | One list of open questions for all processes. |
 | P6 | The store gets its rows in the order of a walk over the records, and only the questions that a kept answer reads. | The order of the work, as today. It differs when an answer is taken. |
-| P7 | This plan does not wait for the open arenas. Step 1 measures the memory of the helpers and how much of it is garbage, and these numbers decide which of the two is built first. | The open arenas first in each case. They take less time away than the helpers (section 4.1). |
+| P7 | This plan does not wait for the open arenas. Step 1 measures the memory of the helpers and how much of it is garbage, and these numbers decide which of the two is built first. |
+| P8 | After the probe, the owner chooses between copies and threads, with the time and the physical memory of both side by side ([section 4.2](#42-the-physical-memory-of-copies-and-of-threads)). | The plan decides it alone from the time. | The open arenas first in each case. They take less time away than the helpers (section 4.1). |
 
 **The new reason for copies.** The old probe had two losses that this design does not have:
 
@@ -285,7 +288,7 @@ Today one process has one table with all answers. `ask` looks into the table, co
 | a worker is | a copy of the process | a thread of the process | a thread of the process |
 | start of 8 workers | about 3 ms each at 200 MB, 40 to 59 ms each at 1.3 GB (measured on other programs) | a copy of the program into each heap, because each worker changes it | less than 0.1 ms each |
 | the questions of the check of the key press with 8 processors, calculated | 2.0 s | as A at best | 1.3 s, and with the search for free memory on one thread 5.4 s |
-| memory of the check | about 2 times that of today (calculated, open) | as A | as today |
+| physical memory of the check, estimated ([section 4.2](#42-the-physical-memory-of-copies-and-of-threads)) | 1.4 to 4 times that of today | as A | as today |
 | search for free memory | each process alone, as today | each thread alone, but the run process must know many heaps | stops all threads |
 | the language | no change | no change | `@spawn`, locks and atomic values: step 5 of the plan of the tasks |
 | the run process | three small functions of C | about 60 variables of the process become variables of a thread, many heaps | the same variables, the stop of all threads, a search with many stacks |
@@ -353,6 +356,31 @@ What this means for the three designs:
 
 **The other idea is the closed arena:** memory that one task at a time enters, and into which each argument is copied. It does not fit the compiler, because a question reads a program of hundreds of MB. But a *mailbox* of that plan (P7), memory of a fixed size that carries copies between two arenas, is a near relative of the
 common part of design A. The common part differs in one thing: an answer stays there for all, and nobody takes it out.
+
+### 4.2 The physical memory of copies and of threads
+
+The owner, 2026-12-26: *"I'm worried that it will unnecessarily increase the amount of total physical memory consumption of the multiple processes whereas with threads this could be different."*
+
+**The worry is right.** Threads have one table of questions, and one search frees the garbage of all. So threads need about the memory of one process, which the probe measures in the run with one process. Copies need more, for three reasons:
+
+| What a helper has alone | Whole editor, each of 7 helpers (estimated) | What makes it smaller |
+|---|---|---|
+| its table of the questions that it met, 22 to 31 % of all in the simulation | about 0.1 GB | fewer helpers |
+| **its garbage until its first search** | **up to about 1 GB**, because a search starts after as many new bytes as live | a smaller limit, a helper that ends early, or the open arenas |
+| each page that it writes and that was common before | not known | the probe measures it |
+
+The answers themselves, about 0.3 GB, are one time in the common part. So the largest part is garbage, and not the answers or the tables. For all processes together at the end of the check of the whole editor:
+
+| Form | Physical memory (estimated) |
+|---|---|
+| one process today, and threads with one heap | 2.3 GB (measured for one process) |
+| 8 copies, each one searches as today | up to about 10 GB |
+| 8 copies, a helper ends after 256 MB of new memory and the request makes a new one | about 5 GB |
+| 8 copies with the open arenas | about 3.2 GB |
+
+**A helper that ends early** needs no search at all, because Linux takes its whole memory back. Its answers stay in the common part, and the new helper starts with the table of the request. The price is one `fork` for each new helper: about 3 ms for a process of 200 MB, but 40 to 59 ms for one of 1.3 GB. So the best limit is different for the two programs, and the probe tries three of them.
+
+**How the probe counts.** The sum of the memory that each process shows counts a common page many times, so it is wrong here. The probe uses `memory.peak` of the control group, which counts each page one time, and `Pss` and `Private_Dirty` of each process, which say what belongs to it alone. Each helper also reports its live values, so the rest is garbage.
 
 ## 5. Design A in detail
 
@@ -440,8 +468,8 @@ Helpers can not change a result, so the rule for their start can use the clock a
 | Work | State | What it means here |
 |---|---|---|
 | step 7 of [the plan of the memory without a search](a-part-of-a-program-runs-without-a-search.md): the open arenas | the design is approved, the build waits for the JSON editor and for this plan | Section 4.1. Both plans change [Question.gl](../../compiler/Question.gl) at the start and at the end of a computation, so they are not built at the same time. |
-| branch `less-live-memory`: 32 % less memory in the check | on its way to `main` with the next one | It changes [Question.gl](../../compiler/Question.gl) and [ProgramStore.gl](../../server/ProgramStore.gl), and keeps the form of a question and of a record. It can drop the text of an old answer, so a record in the common part holds the address of a text there, and never a number of a process. Step 1 starts from it. |
-| branch `one-compile-list`: the shared list for LLVM | built on top of `less-live-memory`, on its way to `main` | In the program it changes only [Code.gl](../../server/Code.gl). Step 4 starts from it. A compile process that ends with a fault gets a new one only while the request waits. While the request writes the store, the others do the rest of the list. |
+| branch `less-live-memory`: 32 % less memory in the check | on `main` since 2026-12-26 (101245b2a) | It changes [Question.gl](../../compiler/Question.gl) and [ProgramStore.gl](../../server/ProgramStore.gl), and keeps the form of a question and of a record. It can drop the text of an old answer, so a record in the common part holds the address of a text there, and never a number of a process. Step 1 starts from it. |
+| branch `one-compile-list`: the shared list for LLVM | on `main` with the same land | In the program it changes only [Code.gl](../../server/Code.gl). Step 4 starts from it. A compile process that ends with a fault gets a new one only while the request waits. While the request writes the store, the others do the rest of the list. |
 | branch `code-at-the-first-call`: a test makes only the machine code that it calls | a proposal | It takes most of LLVM away. Then most of the `set` uses one processor, and this plan is worth more. It changes the same place as step 4. If the owner approves both, one of them comes first and the other starts from it. |
 | step 5 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md): threads for programs | open | This plan does not need it, does not replace it, and takes no part of it. |
 | the JSON editor goes first | the order of the owner | No step of this plan is on the way to the JSON editor. |
@@ -450,14 +478,14 @@ Helpers can not change a result, so the rule for their start can use the clock a
 
 Five steps. Each one lands alone, after its own word of the owner. Step 1 does not land. Step 5 needs no other step and no thread, so it can come at any time, also first.
 
-- [ ] **Step 1: the probe.** Approved by the owner on 2026-12-26, for the time after the JSON editor runs. A changed server that never lands: the common part, helpers for the two checks, and the request that takes answers. Its store can have other numbers than today. It measures the time of the check with 1, 2, 4, 8 and 16 processes for both programs, the work done two times, and the memory of all processes together. For the memory it says how much is garbage, because the open arenas would take a large part of the garbage away.
-  *Done when* this plan has the numbers. **The plan stops and goes back to the owner when the two checks of the key press are less than 3 times faster with 8 processes,** or those of the whole editor less than 4 times. The calculation says 5.4 times and 6.9 times, or 3.6 times for the key press with slow common caches. **When all processes together need more than 2.5 times the memory of today,** the plan does not stop, but the open arenas come before step 3.
+- [ ] **Step 1: the probe.** Approved by the owner on 2026-12-26, for the time after the JSON editor runs. A changed server that never lands: the common part, helpers for the two checks, and the request that takes answers. Its store can have other numbers than today. It measures the time of the check with 1, 2, 4, 8 and 16 processes for both programs, the work done two times, and the memory of all processes together. The memory is as important as the time (decision 9): the probe counts it as section 4.2 says, for helpers that search as today, for helpers that search after 256 MB, and for helpers that end after 256 MB, 512 MB and 1 GB. Beside each number stands that of one process, which is about what threads would need.
+  *Done when* this plan has the numbers. **The plan stops and goes back to the owner when the two checks of the key press are less than 3 times faster with 8 processes,** or those of the whole editor less than 4 times. The calculation says 5.4 times and 6.9 times, or 3.6 times for the key press with slow common caches. **The same holds when no form of the helpers keeps all processes together below 2.5 times the memory of one process** and also reaches these times. In each case the owner chooses after the probe between copies, copies after the open arenas, and threads (P8).
 - [ ] **Step 2: the store does not depend on the order of the work.** The walk of section 5.2, point 5. It lands without helpers and is useful alone: a store then has no question that nobody reads. *Done when* a check that answers its questions in random orders gives a store and a code file with the same bytes, in 200 random programs, and the walk costs at most 0.1 s in the
   first `set` of the key press.
 - [ ] **Step 3: helpers for the check and for the plan of the tests.** *Done when* these parts of the key press need at most 4.5 s with 8 processors in place of 14.6 s, the bytes of the store and of the code file are the same with 1, 2, 4, 8 and 16 processes, and no exact measure of a small edit gets worse by more than 0.5 %.
 - [ ] **Step 4: the request writes the store while LLVM works.** Today it stores the program, then gives the slots their numbers, and then LLVM starts. With this step the numbers come first, in a transaction of their
   own, and the compile processes start before the request writes the program. The program is in the store before the tests run, as today. *Done when* the first `set` of the key press needs at most 16.5 s with 8 processors in place of 32 s, and a server that ends with signal 9 at random moments always leaves a store that is right.
-- [ ] **Step 5: the rows of `readers` go in sorted.** The request keeps the pairs of a check in a list, and writes them in the order of the table before the end of the transaction (section 3.6). It changes only `write_states!` and `store_record!` in [StoreWrite.gl](../../server/StoreWrite.gl). *Done when* the states of the
+- [ ] **Step 5: the rows of `readers` go in sorted.** Approved by the owner on 2026-12-26, for the time after the JSON editor runs. The land needs its own word. The request keeps the pairs of a check in a list, and writes them in the order of the table before the end of the transaction (section 3.6). It changes only `write_states!` and `store_record!` in [StoreWrite.gl](../../server/StoreWrite.gl). *Done when* the states of the
   whole editor need at least 7 s less on one processor (calculated: 9.2 s), the store has the same rows as before in the comparison of the stores, and no exact measure of an edit gets worse by more than 0.5 %.
 
 ## 8. The proof
@@ -494,7 +522,9 @@ Design C would cost each program with one thread the entry into the run process 
 
 1. ~~**Does the controlled common part concern only the compiler and the server?**~~ Yes, the owner, 2026-12-26. Programs of users keep the decision of 2026-12-17: tasks as in Julia, with shared memory, in step 5 of the plan of the tasks.
 2. ~~**Can step 1 start, and when?**~~ After the JSON editor runs, the owner, 2026-12-26.
-3. **Can step 5, the sorted rows of `readers`, be built after the JSON editor too?** It needs no other step and no thread. The assistant recommends yes: it saves about 9 s for the whole editor and 0.3 s for the key press.
+3. ~~**Can step 5, the sorted rows of `readers`, be built after the JSON editor too?**~~ Yes, the owner, 2026-12-26.
+
+No question is open now. The next one comes with the numbers of the probe: copies, copies after the open arenas, or threads?
 
 ## 12. Not in this plan
 
