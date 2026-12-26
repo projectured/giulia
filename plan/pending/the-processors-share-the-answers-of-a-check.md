@@ -329,7 +329,9 @@ The probe of step 1 is a changed server on the branch `processors-probe`, from `
 | wait for an answer that another process computes | 0 | 37 G | 37 G (13 %) |
 | all other work | 183 G | 253 G | 70 G (25 %) |
 
-In cycles, the search has 46 % with one process and 53 % with 8. In instructions its share is smaller, because each of its instructions is slow. The instructions do not depend on the load, so the control can stand beside them:
+In cycles, the search has 46 % with one process and 53 % with 8. In instructions its share is smaller, because each of its instructions is slow. **A calculation of time needs the share of the cycles.** The 44 % and 41 % of sections 3.3 and 4.1 are such shares, from samples of the cycles in an older state of the programs. With 46 %, 8 threads with one heap and a search on one thread are 1.9 times faster in place of 2.0.
+
+The instructions do not depend on the load, so the control can stand beside them:
 
 | Instructions of the parallel parts | 1 process | 1 process, early | 8 processes |
 |---|---|---|---|
