@@ -3207,6 +3207,24 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     editor. The library puts such a type into 2 more: `keys` of a dictionary of these dictionaries makes `KeySet{Int,Dict{Int,Dict{Symbol,…}}}` with 8.
   - **The cost:** nothing for a program without a method that calls itself with a larger type. With such a method, the count of the codes at the limits 5 and 8 is 5 and 8 for one call, 31 and 255 for two calls, and 121 and 3,280 for three.
     Two type parameters with three calls, of which one changes their places, give 682 and 43,690, which no normal program has. 255 codes need 1.1 s with one type parameter and 1.6 s with two, with their machine code.
+  - **Known limit: the count of the exact codes of a method has no bound** (fault 169). It grows with the power of the depth. The times are single runs of `set` with one method that calls itself with larger types:
+
+    | Limit | Such calls in the method | Exact codes | Time of `set` |
+    | --- | --- | --- | --- |
+    | 5 | 3 | 121 | 0.6 s |
+    | 5 | 6 | 1,555 | 19.9 s |
+    | 5 | 9 | 7,381 | more than 100 s |
+    | 8 | 2 | 255 | 0.7 s |
+    | 8 | 3 | 3,280 | 31.7 s |
+
+    With two arguments and four such calls, the limit 8 gives 65,025 codes, and the process of the request ends at 4.4 GB. Only this process ends: the branch and the store stay, and the next `set` works. So the fault is older than the
+    limit 8, which makes it easier to reach.
+    **The place of the time:** for the last row of the table, one process of the request works for the first 12 s on one processor. After that, processes make the machine code, and 91 % of the samples of the busiest one are in LLVM. The
+    compiler alone, which checks the same program from a file, needs 4.7 s. So most of the time belongs to the machine code of each exact code, and a smaller part to the server. No sample of the first 12 s was taken.
+  - **How far real programs are from it:** in the key press program of the editor with its library, `Dict{K,V}()` has the most exact codes, 27. 650 methods have about 1,400 exact codes together, and 3 of these have 6 types inside each
+    other. The compiler has no type parameters. The owner decided on 2026-12-26 that this work lands with the known fault.
+  - **For after the JSON editor, with the rest of step 3.6:** a call above a smaller depth goes to the general code of the method, and a method that calls itself gets a wider type, as in Julia. Only the second one bounds the count. Today a
+    call reaches a general code only when it selects its method in the run, and a general code still refuses some forms.
   - **For after the JSON editor:** a warning at the definition of a method with many exact codes, which names the count and the largest type.
 - [x] **Step 4.9: `===` of two structs with a field of an open type (fault 161).** The owner decided it on 2026-12-26: "yes, build 161 and land it with entry 6". *Done when* such a struct is a key of a dictionary with the
   results of stock Julia. The changes:

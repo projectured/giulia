@@ -4320,8 +4320,10 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
   part 3, with the general code.
 - **A call above 8 types inside each other stops the run,** because a method that calls itself with `Box(x)` else gives codes without an end. **The owner** set the 8 on 2026-12-25. The deepest written type of the JSON editor,
   `Dict{Symbol,Vector{Tuple{Float64,Vector{NTuple{4,Int}}}}}`, has 6, and `keys` of a dictionary of such dictionaries makes a type with 8. A method that calls itself with one larger type has 8 codes. With two such calls it has 255,
-  which need 1.1 to 1.7 s with their machine code. With three it has 3,280. **Rejected:** a limit for the count of the codes of a method, or the depth of the types in the fields of the program. An edit at another
-  place then changes which calls are right.
+  which need 1.1 to 1.7 s with their machine code. With three it has 3,280, and an edit with it needs about 32 s (fault 169). With two arguments and four such calls it has 65,025, and the process of the request ends without memory.
+  The store and the branch stay as they were. No program comes near this: in the key press program of the editor, a method has at most 27 exact codes. **The owner** accepted it on 2026-12-26.
+  **Rejected:** a limit for the count of the codes of a method, or the depth of the types in the fields of the program. An edit at another place then changes which calls are right. **Rejected:** the limit 5 only for a method that
+  calls itself directly, because two methods that call each other pass around it.
 - **Shown by:** [TypeParameterTest.jl](../../test/TypeParameterTest.jl) and the random comparison `type-parameters`, which compare random types, selections, constructors and equal methods with stock Julia, [StopTest.jl](../../test/StopTest.jl) for the
   stops and the warnings, [TypeParameterServerTest.jl](../../test/TypeParameterServerTest.jl) for the answers of both servers, and the random programs of
   [RandomTypeParameter.jl](../../test/RandomTypeParameter.jl).
