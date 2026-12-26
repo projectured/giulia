@@ -1277,6 +1277,8 @@ The parts of a tuple can have names. The type has the names and the types of the
 | --- | --- |
 | a tuple with names | `(width = 3, height = 4)`, `(width = 3,)` with one part, `(;)` with none |
 | a part from the variable or the field with its name | `(; width, height = 4, point.x)`, which is `(width = width, height = 4, x = point.x)` |
+| names that only the run knows | `NamedTuple{(name,)}((value,))` with a symbol in the variable `name`, and `NamedTuple{names}(values)`. `NamedTuple()` is `(;)` |
+| the parts of two tuples | `(; size..., options...)`, and `merge(size, options)` of the library |
 | the type | `@NamedTuple{width::Int, height::Int}`, `@NamedTuple{value}` with a part of the type `Any`, `@NamedTuple{}` |
 | a part | `size.width`, and by its place as a tuple without names: `size[2]` with an `Int` as in Julia, `size[end]`, `length(size)`, `a, b = size`, `for part in size` |
 | a part with a name that is a value | `size[name]` and `getfield(size, name)`, where `name` is a symbol. `size[:width]` is `size.width` |
@@ -1301,8 +1303,11 @@ The parts of a tuple can have names. The type has the names and the types of the
   two values, is an error of the call of `map`.
 - **A name that no part has** is an error of the edit when the compiler knows the type of the tuple and the name. Else it ends the run, and no `catch` takes it. Julia throws a `FieldError` there. Its field
   `type` is the type of a tuple that only the run knows, which the language does not have yet.
+- **`NamedTuple{names}(values)` has the type `NamedTuple`,** also when the text has the names. So the compiler gives `options.width` of it the type `Any`. `names` is a tuple of symbols. `values` is a list as for `(values...,)`,
+  such as a tuple or an array, or it is a tuple with names, which gives its parts with these names. Two equal names and another count of values throw the `ErrorException` of Julia. A name that is no symbol throws a
+  `TypeError`, whose field `func` is `typeassert` and not `NamedTuple`. A name with a `,` ends the run.
 - **`(; b = 1, a = 2)` prints as `(b = 1, a = 2)`,** and `(; b, a)` keeps its form. The type prints as `@NamedTuple{width::Int,height::Int}`.
-- **Not in the language yet:** `(; name => value)`, `(; width, height) = size`, `size[(:width, :height)]`, a call of the type, `NamedTuple{(:width,),Tuple{Int}}`, and a part of a written type
+- **Not in the language yet:** `(; name => value)`, `(; width, height) = size`, `size[(:width, :height)]`, `NamedTuple(values)`, `NamedTuple{(:width,),Tuple{Int}}`, and a part of a written type
   with the type `NamedTuple` or with a tuple type which is not exact, such as `Tuple{Int,Any}`. A call selects no method by the types in a tuple with names that only the run knows, but it
   selects by the type `NamedTuple`. `typeof` of such a tuple is refused, and `typeof` of a value of an open type ends the run when the value is one.
   In an `invoke` and a `hasmethod`, `typeof(options)` with `options::NamedTuple` selects as a call with this value does.
@@ -2256,7 +2261,11 @@ reach the method.
 | ``the call of `length` with keywords from a value is not in the language yet; …`` | `length(items; options...)` |
 | ``there are two parts with the name width`` | `(width = 3, width = 4)` |
 | ``write the type of a tuple with names as `@NamedTuple{width::Int, height::Int}`, …`` | `NamedTuple{(:width,),Tuple{Int}}` |
-| ``write a tuple with names as `(width = 3, height = 4)`; …`` | `NamedTuple(point)`, `@NamedTuple{width::Int}((3,))` |
+| ``write a tuple with names as `(width = 3, height = 4)`, …`` | `NamedTuple(point)`, `@NamedTuple{width::Int}((3,))` |
+| `` `NamedTuple{names}` needs one list with the values, …`` | `NamedTuple{names}(3, 4)` |
+| `` `NamedTuple{names}` needs a tuple of symbols, …`` | `NamedTuple{name}((3,))`, where `name` is a symbol. The names of one part are `(name,)` |
+| ``the list of `NamedTuple{names}` needs a tuple, a pair, …`` | `NamedTuple{(name,)}(nothing)` |
+| ``a part of a tuple with the name `a,b` is not in the language yet, …`` | the reason of a run that ended at a name with a `,` |
 | ``` `map` needs a tuple whose names the compiler knows, …``` | `map(f, options)` with `options::NamedTuple`. A run ends with the same text when only the run knows that the value has names |
 | `` `nameof` needs a type, label gives Label`` | a value in the place of a type, also for the other [questions about a type](#the-questions-about-a-type) and for `label <: Item` |
 | `` `nameof` has no name for a closure; …`` | `nameof(x -> x)` |

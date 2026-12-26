@@ -1,5 +1,5 @@
 # Compares calls with keywords from a value, as `f(1; a = 2, options...)`, with stock Julia. The functions have random keywords, and some of them take each other keyword. The names in a
-# list are known to the compiler, or only the run knows them. A method gives its number and all its values.
+# list are known to the compiler, or only the run knows them, or they are values in the code. A method gives its number and all its values.
 
 using Random
 
@@ -69,8 +69,20 @@ end
 "Some parts of a tuple with names or keywords of a call, each name one time."
 write_named(random, names) = ["$name = $(rand(random) < 0.2 ? "hide($value)" : value)" for name in names for value in (first(rand(random, KEYWORD_VALUES)),)]
 
-"A list with keywords: a written tuple with names, one that `map` makes from it, one whose names only the run knows, or one with a list in it."
+"A tuple whose names are values, such as `NamedTuple{(:a, hide(:b))}(Any[1, 2])`. A few tuples have two equal names or another count of values."
+function make_computed_names(random)
+    is_wrong = rand(random) < 0.05
+    names = is_wrong ? rand(random, KEYWORD_NAMES, 2) : shuffle(random, KEYWORD_NAMES)[1:rand(random, 0:3)]
+    values = first.(rand(random, KEYWORD_VALUES, is_wrong ? rand(random, 1:3) : length(names)))
+    write_list(parts) = "($(join(parts, ", "))$(length(parts) == 1 ? "," : ""))"
+    name_list = write_list([rand(random) < 0.3 ? "hide(:$name)" : ":$name" for name in names])
+    value_list = rand(random, Bool) ? write_list(values) : "Any[$(join(values, ", "))]"
+    return "NamedTuple{$(rand(random) < 0.3 ? "hide($name_list)" : name_list)}($(rand(random) < 0.3 ? "hide($value_list)" : value_list))"
+end
+
+"A list with keywords: a written tuple with names, one that `map` makes from it, one whose names only the run knows or are values, or one with a list in it."
 function make_name_list(random)
+    rand(random) < 0.2 && return "$(make_computed_names(random))..."
     parts = write_named(random, shuffle(random, KEYWORD_NAMES)[1:rand(random, 0:2)])
     tuple = isempty(parts) ? "(;)" : "(; $(join(parts, ", ")))"
     rand(random) < 0.3 && (tuple = "map($(rand(random, ["keep", "value -> value", "hide(keep)"])), $tuple)")
