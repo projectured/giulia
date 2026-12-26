@@ -9,7 +9,7 @@ digraph plan_map_progress {
   node [style="filled", fillcolor="#ffffff", color="#ffffff", fontsize=11, width=2.1];
   B [label="B · calls and closures\n1 of 6 done", group=B];
   C [label="C · memory, exceptions\n3 of 6 done", group=C];
-  A [label="A · values, library\n1 of 6 done", group=A];
+  A [label="A · values, library\n2 of 6 done", group=A];
   D [label="D · fields by name\n5 of 7 done", group=D];
   J [label="Operations\n6 of 7 done", group=J];
   E [label="E · tasks and files\n3 of 7 done", group=E];
@@ -46,6 +46,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  A3 [label="3 · arguments", group=A];
   SX2 [label="2 · the build\nleaves out methods", group=SX];
   SX1 [label="1 · probe of\nsix programs", group=SX];
   P3 [label="3 · the cells\n87 of 88 tests,\n10,000 graphs equal", group=P];
@@ -142,8 +143,7 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  A3 [label="3 · arguments\n6 of 6 parts done\n(the end is open)", group=A];
-  P4 [label="4 · JSON editor\n124 of 127 tests\nof a key press", group=P];
+  P4 [label="4 · JSON editor\nall 131 tests\nof a key press", group=P];
   SF1 [label="1 · another\nspelling\n(in work)", group=SF];
   F12 [label="12 · proof\n(the last measures\nare open)", group=FF];
   TL3 [label="3 · probe of\nequal functions\n(in work)", group=TL];
@@ -152,7 +152,7 @@ digraph plan_map_progress {
   O2 [label="2 · identifier\nof a store\n(in work)", group=O];
   E4 [label="4 · processes,\nsockets, files\n(in work)", group=E];
   R3 [label="3 · function as\nan argument\n(in work)", group=R];
-  B4 [label="4 · type parameters\n3 of 6 parts done,\nmost of part 4", group=B];
+  B4 [label="4 · type parameters\n3 of 6 parts done,\n4 almost done", group=B];
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
