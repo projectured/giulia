@@ -364,7 +364,16 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - *The result of `sum` is open,* because the value of a keyword gives a type parameter no type. A caller writes `sum(sizes)::Int`.
   - *The size of an executable:* a program that calls none of the functions has the same bytes as before. A program that calls `findfirst` with an open function and an open list grows from 390 kB to 426 kB, because the run can select the methods for texts.
   - *Not in this step:* `view`, which gets a design of its own; `codeunits` and `falses`, which need new types; `nonmissingtype`, which is a part of step 4; matrices and regular expressions.
-  - [ ] *The second group:* `vcat`, `filter`, `only`, `maximum`, `count`, `deleteat!`, `insert!`, `popat!`, `sort`, `sortperm`, `unique`, `foldl`, `foldr`, `reduce`, `ntuple`, `searchsortedfirst`, `divrem`, `isnan`, `isuppercase` and others.
+  - [x] *The second group:* `insert!`, `deleteat!`, `popat!`, `reverse!`, `fill!`, `ones`, `vcat`, `only`, `filter`, `count`, `any` and `all` without a function, `maximum`, `ntuple`, `foldl`, `foldr`, `reduce`, `sort`, `sortperm`, `issorted`, `searchsortedfirst`,
+    `searchsortedlast`, `cmp`, `unique`, `unique!`, `divrem`, `ndigits`, `isnan`, `isinf`, `isfinite`, `max` and `min` of an `Int` with a `Float64`, `isuppercase`, `islowercase`, `isascii`, `isxdigit`, `!test`, `f ∘ g` and the other comparisons with one value. 10,000 random calls of each
+    one agree with stock Julia, and the four functions of a character agree for each character.
+  - *The order of texts is in the library:* `comes_before` is the order of `sort` and of the others. The language has no `isless` for two texts, two symbols, two tuples and two lists, and only the compiler can add it. So `sort(names)` works now.
+  - *Each function stands in the group that has its types,* such as `sort` of a range in `library/range.gl`, because many tests and programs load only some groups.
+  - *What needs a change of the compiler, so it is not built:* a type as a function, as in `foldr(ConcreteReference, steps; init = rest)`, which the editor writes about 13 times; `in(items)` with one value; and the sign `∉`. The converter can write a closure for the first
+    two, and `!(a in b)` for the third one.
+  - *What the design of a list decides, so it is not here:* `map` of a list, whose element type follows the rule of the lists from a rule.
+  - [ ] *The next functions,* by the count of the methods of the whole editor that they free (2026-12-26): `Dict(a => b, c => d)`, `merge` of tuples with names, `eachindex` of a tuple, `parse` with a base, `join` of more kinds of lists, `eachsplit`, `log10` and `exp10`, `split` with a text, `lpad` of a
+    number, `isidentifier` and `summary`.
 - [ ] **Step 4: `missing`, `Union{}` and `MethodError(f, args)`** (P11). *Done when* no method of the program stops because of one of these forms, and an open `==` has the same machine code as before. *Needs* step 2 for `const missing = Missing()`.
 - [ ] **Step 5: own methods of `convert`** (P12). *Done when* each place where a number converts today also calls an own method, and a new method of `convert` compiles no function that had no error. *Needs* nothing.
 - [ ] **Step 6: methods that call themselves, and calls that never come back** (P6, P7). *Done when* the converter writes no result type for a method that calls itself or always throws, 1,000 random programs with circles give the same types in each order, and the limit for a circle of 100 methods holds. *Needs* step 2 of

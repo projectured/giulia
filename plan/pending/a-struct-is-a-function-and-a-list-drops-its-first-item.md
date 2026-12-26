@@ -236,6 +236,11 @@ at another place. With a closure, each place brings one more code of `findfirst`
   refuses the three forms, and it accepts them with a space behind the `:`. The first test of the forms had ranges behind `return`, where the language has none, so it showed nothing. A check of 4,032 texts with other pairs of signs
   found no difference.
 - **Not built, because it needs the type parameters:** `library/function.gl` with `Fix2` and `ComposedFunction`, the last two rows of [section 7](#7-what-an-edit-costs) and measure 5.
+- **`library/function.gl` has the text of this section since 2026-12-26,** with three differences. The compiler has no `typeof(==)` as a written type, so the methods have no written result, and the method of `!` for a `ComposedFunction` asks if `outer` is `!`. `in(items)` with one value is
+  refused by the compiler, so it is not there. A `ComposedFunction` has a method for one value and one for two.
+- **A call of `Fix2` needs 1.0 ns,** and a call of a struct for `==` alone 0.7 ns. The library had this struct before, because a call of a function in a field was a call that the run selects. The type of the function is a type parameter now, so the compiler knows the call.
+- **Measure 5 holds for texts and for long lists, and not for 10 numbers.** The struct is not the cause: with the struct for `==` alone, the same search needs 45 ns. A loop by hand needs 3 ns, so the time goes into `findfirst` itself. Its result can be `nothing`, but I did not look for the
+  cause. This is open for a decision of the owner.
 - **The sign `∘` between two values** is in the language since step 2 of [the language gets four more signs](../done/the-language-gets-four-more-signs.md): each `f ∘ g` calls a method of the program. The method of the library with
   `ComposedFunction` stays in this plan. It goes into `library/function.gl`, which has the method of `|>` already.
 
@@ -299,8 +304,8 @@ These rows come from the real server when their step is done. Those of step 2 ar
 |---|---|
 | a new body of `(limit::AtLeast)(value::Int)` | the method / the method, its entry `called ::(AtLeast, Any)`, and each function that holds a copy of the method / those that ran it |
 | the first method that makes a struct a function | the method / the method, its entry, and the description of the struct / those that stopped because the struct was no function |
-| a new `findfirst(==(name), names)`, with types that the program compares already | 1 / 1 / those that ran the changed method |
-| the same, with a new type of `name` | also one code of `findfirst` and one of the call of `Fix2` |
+| a new `findfirst(==(name), names)`, with types that the program compares already | 1 / 1 / those that ran the changed method. *Measured on 2026-12-26:* the method and its test compile |
+| the same, with a new type of `name` | also one code of `findfirst` and one of the call of `Fix2`. *Measured:* four functions compile beside the method and its test. The answer gives their count and not their names |
 
 ## 8. The steps
 
@@ -331,7 +336,7 @@ The limits are proposals of the assistant, which the owner approved with the pla
 | 2 | a program without `popfirst!`: its machine code, and the exact measures of the system | the same code, and no worse row | — |
 | 3 | a search for free memory with 1,000,000 small arrays, against `main` before the step | 1.02 times | — |
 | 4 | the call of a struct: known to the compiler / behind an open type | the time of a call of a function / of a closure | — |
-| 5 | `findfirst(==(x), items)` with 10 and with 10,000 items, against Julia | 1.5 times | — |
+| 5 | `findfirst(==(x), items)` with 10 and with 10,000 items, against Julia | 1.5 times | *Measured on 2026-12-26:* 0.4 times for 10,000 numbers, 0.3 times for 10,000 texts, 1.5 times for 10 texts, and **3.2 times for 10 numbers** (38 ns against 12 ns) |
 
 ## 10. Not in this plan
 
