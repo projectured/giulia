@@ -162,7 +162,7 @@ A large program has hundreds of thousands of questions, so what each question ke
 ([decision 257](../../design/architecture-decisions.md#257-the-memory-of-a-check-has-no-replaced-texts-and-no-spare-room)):
 
 - **The questions about one name are a list.** `newest_questions` has the last question about each name, and `older_questions` has the kind of each question
-  and the question about the same name before it. `find_question` walks over this list. Most names have fewer than ten questions.
+  and the question about the same name before it. `find_question` walks over this list. In a large program, 99 % of the names have fewer than ten questions.
 - **The first record of a question** has a list with room for one record, and the reads of a record have exactly their room.
 - **An input that gets another text** leaves the old one behind (`count_replaced_answer!`). When these old texts have 16 MB together (`REPLACED_SIZE_LIMIT`), the next `update_program!` drops each text that no
   question names (`drop_unused_answers!` in [ProgramStore.gl](../../../server/ProgramStore.gl)). A program without a store keeps all texts.

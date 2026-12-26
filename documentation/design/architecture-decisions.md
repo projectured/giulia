@@ -5742,3 +5742,33 @@ circle, the computation stops, and the loop around it finds the answer as before
 - **An exception** in a computation ends the process of the server, as before, and the next process reads the store. So no question stays open. This follows from the code. No test makes such an exception.
 - **Shown by:** the tests "behind a chain of each length" in [CheckerTest.gl](../../test/CheckerTest.gl), where random circles start at each depth up to the limit and behind it, the chain of 10,000 functions in
   [CheckerTest.jl](../../test/CheckerTest.jl), the random comparisons `questions`, `servers` and `store`, and the row "a ring of 300 functions without written result types" of [record.tsv](../../measure/record.tsv).
+
+## 257. The memory of a check has no replaced texts and no spare room
+
+**Built** ([Question.gl](../../compiler/Question.gl), [ProgramStore.gl](../../server/ProgramStore.gl)). **The owner** approved the four changes on 2026-12-26. What each question of a check keeps in memory gets smaller:
+
+- **The questions about one name are a list.** Before, a table had a place for each name and each of the 52 kinds, and most places were empty.
+- **The first record of a question has a list with room for one record.** An array that grows takes room for 8 elements at first, and most questions get one record.
+- **The reads of a record have exactly their room.** An array that grows has up to two times the room of its elements.
+- **The old texts of the inputs go away** when they have 16 MB together. A text of an input is replaced when a request adds many methods to one function: each method gives the function a new list of its methods. In the
+  whole editor, 186 MB of such lists stayed until the end of the `set`.
+
+- **Why:** the first `set` of the whole editor stopped. A run has 4 GB of memory, and an array of more than 16 KB needs pages in a row and never moves. The `set` wanted 129 pages in a row. 24,844 pages were free, but the longest row had 90.
+- **What it gives,** measured on 2026-12-26 with a clock for the live values. `main` is 21791fbb0. At the same place of the check, with the same number of questions:
+
+| | `main` | With the four changes |
+|---|---|---|
+| the whole editor, 36,022 definitions: live after 678,900 questions | 1,916 MB | 1,294 MB |
+| the whole editor: the first `set`, 4 processors | stops after 377 s | ends after 509 s |
+| the whole editor: the largest memory of a process | 4,084 MB at the stop | 3,779 MB |
+| the key press, 5,527 definitions: live after 168,700 questions | 362 MB | 284 MB |
+| the key press: the largest live memory of a process | 445 MB | 352 MB |
+| the key press: the largest memory of all processes together, 8 processors | 1,846 MB | 1,565 MB |
+| the key press: the first `set`, 8 processors | 30.7 s, 589.5 G instructions | 31.6 s, 587.7 G instructions |
+
+- **The same answers.** The key press gives the same bytes. No number and no text of the store depends on the changes.
+- **Rejected: a larger limit for the run.** The live memory grows with the program, so the next program stops again.
+- **Rejected: a table of the kinds that a name can have.** It is smaller too, but each new kind of question needs a rule there. In the program of the key press, 63 % of the names have one question and 99 % have fewer than ten, so the walk over the list is short.
+- **Rejected: to drop the old texts after each request.** The walk looks at each question, and a small edit replaces a few texts.
+- **Shown by:** "a request that gives one function many methods drops the old lists of them, and its program has all methods" in [HolderTest.jl](../../test/HolderTest.jl), and the random comparisons `store`, `servers`, `questions` and `proof`
+  with a limit of 0 bytes, so that each update drops the old texts.
