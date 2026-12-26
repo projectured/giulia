@@ -1059,6 +1059,33 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "an update refuses a value whose fields keep their names and types and get other places in memory" begin
+        # The size of `value::T` depends on the type parameter, so the field stands last in memory. The same field of a `Cell{Int}` with the text `value::Int` stands first.
+        program = """
+            mutable struct Cell{T}
+                value::T
+                size::Int8
+                place::Int
+            end
+
+            function read_places(cell::Cell)
+                return (cell.value, cell.size, cell.place)
+            end
+            """
+        with_instance_server(; program) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "cell = Cell{Int}(7, Int8(1), 2)\nread_places(cell)")["value"] == "(7, 1, 2)"
+            newest = set_program!(send, replace(program, "value::T" => "value::Int"))
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && list_old_values(answer) == [("Cell{Int}", 1, ["cell"])]
+            @test ask_json(send, "evaluate", "a", "read_places(cell)")["value"] == "(7, 1, 2)"
+            ask_json(send, "forget", "a", "cell")
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+            @test ask_json(send, "evaluate", "a", "cell = Cell{Int}(8, Int8(3), 4)\nread_places(cell)")["value"] == "(8, 3, 4)"
+        end
+    end
+
     @testset "an address of a struct that changed does not stop the update, and its print has the name that the struct has now" begin
         with_instance_server(; program = PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")
