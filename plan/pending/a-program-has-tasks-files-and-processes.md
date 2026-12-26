@@ -1561,6 +1561,21 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - On 2026-12-26 with `main` 615b5a0a2 merged, 705 commits later: the literal of a command keeps the kind 64 of its node, and `cmd_gen` is the last name of a function, 221. The 14 near test files pass.
     - The exact measures of the merge broke a limit of the owner: no measure more than 2 % worse than on `main`. The owner asked for the causes first (2026-12-26). Three repairs came from this look: an executable has no code
       for the pipes and the list of the programs of a run in the server (`server_programs`), both buffers wait until their first use, and one function writes both outputs of an executable.
+    - **The causes of the losses that stay** (2026-12-26). A small executable has 8,192 bytes more, from 5.0 kB of code in C and from the names of 17 functions of the C library. Its start needs 9,700 instructions more, 7,900 of them for the lookup of these names.
+      The compiler as an executable needs 4.3 % more instructions for its own source: the source is 0.8 % longer, and so there are 10 searches for free memory in place of 9. For the source of `main` it needs 0.02 % more.
+    - **An open question for the owner: the code for programs as functions of the library.** The rule for the plain parts ([the roadmap](the-roadmap.md)) says that such a part becomes functions in Giulia. Measured with these C functions taken out of the small run process:
+
+      | What leaves the run process | Its bytes | Pages of 4 kB | Instructions of its start |
+      |---|---|---|---|
+      | nothing, as built | 327,856 | 81 | 210,970 |
+      | `:pipe`, `:spawn`, `:waitid`, `:kill` | 322,984 | 79 | 205,443 |
+      | these, and the environment with `:getpid` | 322,808 | 79 | 202,965 |
+      | `main`, for the comparison | 322,368 | 79 | 203,253 |
+
+      The wait for an open file, the buffer of the standard input and the text for `stderr` stay in C. The library needs `posix_spawn`, which decision 247 rejected. So it must look for the program in the `PATH` of the new environment itself, start a script without `#!` with the shell,
+      and `giulia` must end the programs of a test that breaks a limit in another way than `PR_SET_PDEATHSIG`.
+    - **An idea, not built:** with the option `-z lazy` of the linker, the system looks up each C function at its first call. The start of the small run process then needs 140,684 in place of 210,891 instructions. Two risks: the table of the addresses stays writable during the run, and the first
+      call of a function needs some stack, which nobody measured on the stack of a task.
     - An executable that only prints one text has 295 kB, one that reads a file has 400 kB, and one with ``run(`true`)`` has 455 kB.
 
 **Parts 3 to 5 wait.** On 2026-12-25 the owner decided that the JSON editor goes first, and work that it does not need stops after its land. The JSON editor uses parts 1 and 2: it asks the environment and starts `xrdb` and `xrandr`.
