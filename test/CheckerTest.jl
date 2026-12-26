@@ -61,16 +61,21 @@ end
     lists = [[String[]]; [[type] for type in types]; vec([[first, second] for first in types, second in types])]
     program_module = Module()
     foreach(definition -> Core.eval(program_module, definition), Meta.parseall(PRECOMPILE_PROGRAM).args)
-    right_count = 0
+    right_count = named_count = 0
     for name in functions
         get_line(list) = "precompile($name, ($(join(list, ", "))$(length(list) == 1 ? "," : "")))"
         checks = Giulia.check_program(Giulia.make_program(PRECOMPILE_PROGRAM * join(map(get_line, lists), '\n')))
         is_right(list) = (check = checks["precompile($(join([name; list], ", ")))"]; isempty(check.errors) && check.blocked_by === nothing)
-        # Julia cuts a list with the types of the method, so it can take an open type. It also has more methods of `getindex`, and a `Dot(value)` for each value, which can throw.
+        # Julia cuts a list with the types of the method, so it can take an open type. The error of Giulia then names the type to write.
+        names_type(list) = any(error -> endswith(error.message, "the only type that fits the method here"), checks["precompile($(join([name; list], ", ")))"].errors)
+        @test filter(list -> name != "getindex" && any(in(open_types), list) && names_type(list) != is_compiled_in_julia(program_module, get_line(list)), lists) == []
+        named_count += count(names_type, lists)
+        # Julia has more methods of `getindex`, and a `Dot(value)` for each value, which can throw.
         can_differ(list) = name in ("getindex", "Dot") || any(in(open_types), list)
         is_compiled(list) = is_compiled_in_julia(program_module, get_line(list))
         @test filter(list -> is_right(list) != is_compiled(list) && (is_right(list) || !can_differ(list)), lists) == []
         right_count += count(is_right, lists)
     end
     @test right_count == 96
+    @test named_count == 6
 end

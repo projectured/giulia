@@ -3928,7 +3928,8 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 
 **What the step found.**
 
-- **Julia is less strict in one case.** It first cuts the list with the types of the method, so `(Cell{Int}, Any)` is right for `swap(cell::Cell{T}, value::T)`. The test in [CheckerTest.jl](../../test/CheckerTest.jl) gives 3,991 lines to
+- **Julia is less strict in one case.** It first cuts the list with the types of the method, so `(Cell{Int}, Any)` is right for `swap(cell::Cell{T}, value::T)`. **The owner** decided on 2026-12-26 that Giulia
+  refuses this line, and that the error names the exact type, here `Int`. The error names a type for 6 of the lists with an open type, and these are the ones that Julia compiles. The test in [CheckerTest.jl](../../test/CheckerTest.jl) gives 3,991 lines to
   both: each of the 96 lines that Giulia takes compiles a method in Julia. Giulia refuses more lines only when a type is open, when only the language has the method (`getindex(Vector{Int}, Int)`), or when a
   call of the struct always throws (`Dot("a")`).
 - **A line has no facts.** `explain --facts` gave a wrong answer about the line, and now it says that the line is no code.

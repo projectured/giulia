@@ -4347,6 +4347,7 @@ end
 function make_peek_text(line::String)::String
     return combine_texts(["mutable struct Cell{T}\n value::T\nend\nabstract type Shape end\nstruct Dot <: Shape\n size::Int\nend\nstruct Wrong\n size::Gone\nend\n",
                           "function peek(cell::Cell{T}) where {T}\n return cell.value\nend\nfunction put(cell::Cell{T}, value) where {T}\n return cell\nend\n",
+                          "function swap(cell::Cell{T}, value::T) where {T}\n return value\nend\n",
                           "function find_sides(shape::Shape)\n return 1\nend\nfunction join(a::Shape, b::Dot)\n return 1\nend\nfunction join(a::Dot, b::Shape)\n return 2\nend\n",
                           "function Base.getindex(cell::Cell{T}) where {T}\n return cell.value\nend\nfunction start()\n return 1\nend\nfunction draw(shape::Dot; size::Int = 1)\n return size\nend\n",
                           line])
@@ -4369,6 +4370,20 @@ end
 
 function make_open_list_message(type::String)::String
     return combine_texts(["no value has the type ", type, " itself, so no call has this list; write the type that a value has, with all types in its braces"])
+end
+
+function make_only_type_message(type::String, only_type::String)::String
+    return combine_texts(["no value has the type ", type, " itself, so no call has this list; write ", only_type, ", the only type that fits the method here"])
+end
+
+# Stock Julia takes such a line, because it cuts the list with the types of the method. The error names the type that the line must have.
+function test_checker_names_the_only_type_of_a_precompile()
+    return find_first_wrong_case([
+        make_precompile_case("precompile(swap, (Cell{Int}, Any))", "precompile(swap, Cell{Int}, Any)", make_only_type_message("Any", "Int")),
+        make_precompile_case("precompile(swap, (Cell{Int}, Union{Int,Nothing}))", "precompile(swap, Cell{Int}, Union{Nothing,Int})", make_only_type_message("Union{Nothing,Int}", "Int")),
+        make_precompile_case("precompile(draw, (Shape,))", "precompile(draw, Shape)", make_only_type_message("Shape", "Dot")),
+        make_precompile_case("precompile(swap, (Cell, Int))", "precompile(swap, Cell, Int)", make_open_list_message("Cell")),
+        make_precompile_case("precompile(swap, (Cell{Any}, Any))", "precompile(swap, Cell{Any}, Any)", make_open_list_message("Any"))]) == ""
 end
 
 # Stock Julia does nothing for such a line, and it says nothing.

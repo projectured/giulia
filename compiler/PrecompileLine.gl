@@ -16,22 +16,17 @@ function write_precompile_answer(program::Program, slot::Int, tree::Node)
     return write_function_answer(program, answer)
 end
 
-# A line that does nothing is an error: each type of the list is one that a value has, and one method wins for a call with these types. Julia also takes a list with an open type when
-# the method has only one exact type there, as `(Cell{Int}, Any)` for `swap(cell::Cell{T}, value::T)`.
+# A line that does nothing is an error: each type of the list is one that a value has, and one method wins for a call with these types.
 function check_precompile_line!(checker::FunctionChecker)
     program = checker.program
     arguments = checker.tree.children[1].children
     types = Int[]
     for index in 2:length(arguments)
         node = arguments[index].children[1]
-        type = find_type!(checker, node.name, node)
-        if type != 0 && !is_exact_type(program, type)
-            add_check_error!(checker, node, combine_texts(["no value has the type ", get_text(program.names, type),
-                " itself, so no call has this list; write the type that a value has, with all types in its braces"]))
-        end
-        push!(types, type)
+        push!(types, find_type!(checker, node.name, node))
     end
     called = arguments[1].children[1]
+    check_open_types!(checker, called.name, arguments, types)
     if length(checker.error_nodes) > 0 || checker.obstacle != 0
         return
     end
@@ -51,4 +46,86 @@ function check_precompile_line!(checker::FunctionChecker)
     elseif count > 1
         add_check_error!(checker, called, combine_texts(["more than one method fits ", get_text(program.names, call), ", and none wins, so this `precompile` does nothing"]))
     end
+end
+
+# The error for each type of a line that no value has itself. It names the type to write when only one fits the method there: Julia puts this type into the place of the open type, so it
+# takes `(Cell{Int}, Any)` for `swap(cell::Cell{T}, value::T)`. Here, the line itself says the types of the code that it asks for.
+function check_open_types!(checker::FunctionChecker, called::Int, arguments::Vector{Node}, types::Vector{Int})
+    program = checker.program
+    open_places = Int[]
+    for index in 1:length(types)
+        if types[index] != 0 && !is_exact_type(program, types[index])
+            push!(open_places, index)
+        end
+    end
+    fitting = Int[]
+    if length(open_places) > 0 && !has_number(types, 0)
+        fitting = find_only_types(program, called, types)
+    end
+    for index in open_places
+        advice = "the type that a value has, with all types in its braces"
+        if length(fitting) > 0
+            advice = combine_texts([get_text(program.names, fitting[index]), ", the only type that fits the method here"])
+        end
+        add_check_error!(checker, arguments[index + 1].children[1], combine_texts(["no value has the type ", get_text(program.names, types[index]),
+            " itself, so no call has this list; write ", advice]))
+    end
+end
+
+# The types of the only call that a list with open types can stand for: `[Cell{Int}, Int]` for `[Cell{Int}, Any]` and `swap(cell::Cell{T}, value::T)`. The list is empty when two methods can
+# fit, and when more than one type fits at a place.
+function find_only_types(program::Program, called::Int, types::Vector{Int})
+    names = program.names
+    methods = find_possible_methods(program, get_slot!(names, called, types))
+    if length(methods) != 1
+        return Int[]
+    end
+    signature = ask_signature(program, methods[1])
+    given = add_called_type(names, types, called)
+    if length(signature.types) != length(given)
+        return Int[]
+    end
+    match = make_match(program, signature, Int[])
+    for index in 1:length(given)
+        if is_exact_type(program, given[index]) && !fit_type!(match, given[index], signature.types[index])
+            return Int[]
+        end
+    end
+    known = list_known_types(match, signature)
+    fitting = Int[]
+    for index in 1:length(types)
+        type = types[index]
+        if !is_exact_type(program, type)
+            method_type = replace_parameters(names, signature.types[index], signature.parameters, known)
+            if names_parameter(match, method_type)
+                return Int[]
+            end
+            type = find_lower_type(program, type, method_type)
+            if type == 0 || !is_exact_type(program, type)
+                return Int[]
+            end
+        end
+        push!(fitting, type)
+    end
+    if length(ask_selected_methods(program, get_slot!(names, called, fitting))) != 1
+        return Int[]
+    end
+    return fitting
+end
+
+# The type of each type parameter that the exact types of a list give, and its own name for each other one. A type parameter that is the type of a value and also stands in braces can still
+# be a type above that of the value.
+function list_known_types(match::TypeMatch, signature::MethodSignature)
+    known = Int[]
+    for index in 1:length(signature.parameters)
+        name = signature.parameters[index].name
+        if match.equal_types[index] != 0
+            push!(known, match.equal_types[index])
+        elseif match.lower_types[index] != 0 && !stands_in_braces(match, name, signature.types)
+            push!(known, match.lower_types[index])
+        else
+            push!(known, name)
+        end
+    end
+    return known
 end

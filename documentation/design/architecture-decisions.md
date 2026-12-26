@@ -5952,7 +5952,7 @@ end
 ## 263. A line of the text names the types for which a method has a code of its own
 
 **The owner** decided on 2026-12-26, in [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#22-the-exact-codes-the-design-for-the-owner): the types come from lines in the text and not from the tests,
-the line is `precompile(…)` as in Julia, and a line that does nothing is an error. The other points are choices of the assistant.
+the line is `precompile(…)` as in Julia, and a line that does nothing is an error. A list with an open type is an error too, also where Julia takes it. The other points are choices of the assistant.
 
 ```julia
 mutable struct Cell{T}
@@ -5973,7 +5973,8 @@ precompile(peek, (Cell{Any},))
 - **The answer about the line has no code and no calls.** It names the function and the types, so an edit that takes one of them away gives the line an error, and a new name changes the line.
 - **Each type is one that a value has itself,** and not `Any`, an abstract type, a union or `Cell`. The method can have such an argument, as `value` in `put(cell::Cell{T}, value)`. The line needs a type for it too, and
   two lines that differ only there mean one code. Julia gives `false` without a message for a list that leaves more than one type open. **Rejected: the rule of Julia,** which first cuts the list with the types
-  of the method, so `(Cell{Int}, Any)` is right for `swap(cell::Cell{T}, value::T)`. Then a new type of an argument could make a line wrong that names no such type.
+  of the method, so `(Cell{Int}, Any)` is right for `swap(cell::Cell{T}, value::T)`. Then two different lines can mean one code, and a line does not say which code it asks for. The error names the type to
+  write when only one fits, here `Int`.
 - **A line for a method without type parameters is right,** although it changes nothing: such a method has its code before the run. An edit that takes the type parameter of a method away then gives no error in another place.
 - **A list can not name the type of a function,** `typeof(f)`, because no text names this type today.
 - **Shown by:** the tests with `precompile` in [ReaderTest.gl](../../test/ReaderTest.gl), [PrinterTest.gl](../../test/PrinterTest.gl) and [CheckerTest.gl](../../test/CheckerTest.gl), "the types for which a method has a code of its own" in

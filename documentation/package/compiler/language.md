@@ -1995,7 +1995,8 @@ precompile(peek, (Cell{Any},))           # one type in the list has a `,` after 
   such a type too: `precompile(put, (Cell{Int}, String))`.
 - **The first value is a function of the program, a struct, or a function of the language whose methods a program can write,** such as `getindex`. A line without a method that fits is an error.
 - **In stock Julia** the same line compiles the method before its first call. For most lines that are an error here, Julia gives `false` and says nothing, or it stops because a name is missing. Julia is less
-  strict in one case: it takes an open type such as `Any` when the method has only one exact type there, as `precompile(swap, (Cell{Int}, Any))` for `swap(cell::Cell{T}, value::T)`.
+  strict in one case: it takes an open type such as `Any` when only one exact type fits the method there, as `precompile(swap, (Cell{Int}, Any))` for `swap(cell::Cell{T}, value::T)`. Here, this line is
+  an error that names the type to write, `Int`, so each line says the types of the code that it asks for.
 - A list can not name the type of a function, `typeof(f)`.
 
 ## The check of the condition of a struct
@@ -2246,7 +2247,7 @@ reach the method.
 | ``the text defines maintains(List) two times; write one `maintains` for a struct, with `&&` between its conditions`` | two conditions of one struct in one text |
 | `` `maintains` needs Bool, the value gives Int`` | a condition that gives no `Bool` |
 | ``write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: …`` | another form of `precompile`, such as one with `Tuple{Cell{Int}}`, or without the `,` after a single type |
-| `no value has the type Any itself, so no call has this list; …` | a list with `Any`, an abstract type, a union, or a struct without its types in braces |
+| `no value has the type Any itself, so no call has this list; …` | a list with `Any`, an abstract type, a union, or a struct without its types in braces. The message names the type to write when only one fits the method there |
 | ``there is no peek(Cell{Int}, Int); peek exists as peek(Cell)`` | a `precompile` whose types no method of the function takes. A call has the same message. |
 | ``no method of the program fits getindex(Vector{Int}, Int), so this `precompile` does nothing`` | a `precompile` for a call that the language computes itself |
 | ``more than one method fits join(Dot, Dot), and none wins, so this `precompile` does nothing`` | a `precompile` for a call that is an error too |
