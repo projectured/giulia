@@ -27,6 +27,7 @@ const MEASURE_PROGRAMS = [MeasureProgram("Fibonacci.gl", "run_fibonacci", 40000)
                           MeasureProgram("Bodies.gl", "run_bodies", 50000), MeasureProgram("Fannkuch.gl", "run_fannkuch", 12000),
                           MeasureProgram("MatrixProduct.gl", "run_matrix_product", 45000), MeasureProgram("GrownArray.gl", "run_grown_array", 9000),
                           MeasureProgram("TextWork.gl", "run_text_work", 15000), MeasureProgram("Shapes.gl", "run_shapes", 180000),
+                          MeasureProgram("SetHits.gl", "run_set_hits", 1500), MeasureProgram("SetMisses.gl", "run_set_misses", 3000),
                           MeasureProgram("Hanoi.gl", "run_hanoi", 2000; prints_lines = true, c_file = "Hanoi.c"),
                           MeasureProgram("CompilerRounds.gl", "run_compiler_rounds", 3; is_compiler = true)]
 
