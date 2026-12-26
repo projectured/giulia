@@ -15,7 +15,7 @@ digraph plan_map {
   E [label="E · tasks and files\n3 of 7 steps\n(in work)"];
   Y [label="Tests of a land run on GitHub\n4 of 5 steps\n(in work)"];
   P [label="The port of the editor\n1 of 6 steps\n(in work)"];
-  A [label="A · values, library\n1 of 6 steps\n(in work)"];
+  A [label="A · values, library\n2 of 6 steps\n(in work)"];
   J [label="Operations\n6 of 7 steps\n(the proof comes later)"];
   S10 [label="Stage 10 · the test results\ngo with a version\n3 of 5 steps"];
   S5 [label="Stage 5 · the copy\nof a live program\n3 of 6 steps"];
