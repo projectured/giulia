@@ -3,7 +3,7 @@
 > **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [product-vision.md](../requirement/product-vision.md), [accepted-requirements.md](../requirement/accepted-requirements.md)
 
 This document says what a program, an edit, a check, a test and a run are in Giulia. Read it first. It names no file and no function. The
-documents of the parts say how each concept is built, and the last section lists the words with the document of each one.
+documents of the parts say how each concept is built, and the last section is [the glossary](#the-words): it lists the words with the document of each one.
 
 ## A program is a set of things in a database
 
@@ -106,6 +106,8 @@ comparisons.
 
 ## The words
 
+This is the glossary of Giulia. The words stand by their subject: the program, the compiler, the language, the checks of a run, the machine code, the runs, the server, and the work on Giulia.
+
 | Word | What it means | Document |
 | --- | --- | --- |
 | thing | a struct, a field, a function, a method, a constant or a group, with a number that never changes | [program.md](../package/compiler/program.md) |
@@ -120,6 +122,8 @@ comparisons.
 | branch | a name that points to a program | [store.md](../package/server/store.md) |
 | edit | a request that makes a new program and moves a branch to it | [command-reference.md](../guide/command-reference.md) |
 | merge | brings the edits of one program into another one, part by part | [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) |
+| conflict | a part of a thing that two branches changed in two ways. A merge then changes nothing, and an agent decides which text holds. | [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) |
+| origin | the program of another branch from which a merge of single definitions brought a definition, so that the next merge starts there | [program.md](../package/compiler/program.md#a-merge-of-single-definitions) |
 | store | the folder with the database, the code file and the command of one project | [store.md](../package/server/store.md) |
 | question, answer | what the compiler computes about a program, and its result | [questions.md](../package/compiler/questions.md) |
 | record | what an answer read, with the answers that it got | [questions.md](../package/compiler/questions.md) |
@@ -128,8 +132,19 @@ comparisons.
 | warning | a message of the compiler about a function that blocks nothing: a call with values of open types that can fit two methods without a winner, where the run stops | [language.md](../package/compiler/language.md#the-types) |
 | open type, exact type | an open type is `Any`, an abstract type or a union: its values can have more than one type. Each other type is exact. | [language.md](../package/compiler/language.md#the-types) |
 | box | the value of its own that a number gets in a place of an open type | [machine-code.md](../package/compiler/machine-code.md#what-belongs-to-the-code) |
+| open use | a use of a field, as in `item.size`, when the compiler does not know the struct of the object. The run finds the field by its name. | [language.md](../package/compiler/language.md#a-field-of-a-value-of-an-open-type) |
 | selection | the method that a call with values of open types calls, which the run process selects for the types of the values. A `hasmethod` with `typeof` of such a value makes a selection too, also when no method fits, and so does an `invoke` with `typeof` of such a value. The record of a test names each selection, so a new method runs again only the tests whose selection it changes. | [runtime.md](../package/runtime/runtime.md#the-table-of-selections) |
 | default constructor, inner method | the method of a struct with the types of its fields, which the compiler makes, as in Julia. An inner method is a method of the struct that calls `new`, and a struct with one has no default constructor. The text of the struct holds its inner methods. | [language.md](../package/compiler/language.md#what-a-program-holds) |
+| closure | a function in the text of a method, such as `x -> x + step`. It is a value, and it can use the variables of the method. | [language.md](../package/compiler/language.md#closures-and-functions-as-values) |
+| type parameter | a name that stands for a type in a definition, such as `T` in `struct Box{T}`. Each use of the definition gives it a type. | [language.md](../package/compiler/language.md#type-parameters) |
+| exact code, general code | the two kinds of code of a method with type parameters. An exact code holds for one list of types. The general code holds for each list, and a call that selects its method in the run uses it. | [machine-code.md](../package/compiler/machine-code.md#the-exact-codes-and-the-general-code-of-a-method) |
+| scoped value | a constant whose value is another one for the time of one call. It is the only state of a program beside its arguments. | [language.md](../package/compiler/language.md#scoped-values) |
+| task | a function that runs beside the others of its program. All tasks share one thread: one runs until it waits or ends, and then the next one runs. | [language.md](../package/compiler/language.md#tasks), [tasks.md](../package/runtime/tasks.md) |
+| condition | an expression that must be true, and that a run checks: the `requires` and the `provides` of a method, and the `maintains` of a struct | [language.md](../package/compiler/language.md#what-a-program-holds) |
+| fact | what the compiler knows about a method, such as that it only reads its arguments, or that each run of it ends. The value is `yes`, `no` or `unknown`. | [server.md](../package/server/server.md#the-facts-of-a-method) |
+| declaration | a `declares` of a method: the author promises a fact, and a run checks the promise. `declares(outside_effect)` of a test says that the test has an effect outside of the program. | [command-reference.md](../guide/command-reference.md#the-safety-level) |
+| restriction | a fact that a `keeps` demands. A method for which the compiler can not show it is an error. | [language.md](../package/compiler/language.md#the-set-of-a-function) |
+| safety level | 0, 1 or 2: which conditions and declarations a run checks. Without another word, it is 2. | [command-reference.md](../guide/command-reference.md#the-safety-level) |
 | slot | the number of a function, of a C function or of a type in the program table. It is the same in each program of a store. | [machine-code.md](../package/compiler/machine-code.md) |
 | program table | the list through which each call goes, with one entry for each slot | [machine-code.md](../package/compiler/machine-code.md) |
 | key | the hash of the text from which a piece of machine code is made | [machine-code.md](../package/compiler/machine-code.md) |
@@ -149,6 +164,10 @@ comparisons.
 | holder | a process of the server in the language that keeps the newest program of a branch in memory | [server.md](../package/server/server.md#a-holder) |
 | keeper | a process of the server in the language that holds the store open | [server.md](../package/server/server.md#the-keeper) |
 | seed | the machine code of a server in three files, from which a clone starts without Julia | [seed.md](../package/server/seed.md) |
+| clone | a copy of the git repository of Giulia on a machine, from which a person starts a server | [setup-guide.md](../guide/setup-guide.md) |
+| first start, round | the first start of a server on a new store, which compiles the server from the source of the clone. It does this in two or three rounds. | [seed.md](../package/server/seed.md#the-first-start-of-a-clone) |
 | library | the program in the folder `library/` with functions of Julia that the language itself does not have. A library of C is another thing: a file such as `libc.so.6`, which a `ccall` names. | [library.md](../package/library/library.md) |
 | stock Julia | Julia as its project gives it, which the tests compare each result with | [language.md](../package/compiler/language.md) |
 | probe | a small script that measures a claim of a plan before the work on it | [code-quality-rules.md](../rule/code-quality-rules.md#measure-a-hard-decision) |
+| random comparison | a test with random programs, edits or values, which compares each result with that of stock Julia or of a new computation | [testing-guide.md](../guide/testing-guide.md#the-random-comparisons) |
+| land | the way of a branch into the branch `main` of the repository: GitHub tests the merge, and then `main` moves to it | [testing-guide.md](../guide/testing-guide.md#the-land-on-github) |

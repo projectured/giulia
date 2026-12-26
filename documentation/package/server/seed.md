@@ -2,21 +2,34 @@
 
 > **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [server.md](server.md), [machine-code.md](../compiler/machine-code.md)
 
-The server in the language is a program of the language. So a machine needs its machine code before it can compile anything. The folder
-[seed/](../../../seed/) of the repository holds this code. A seed is three files
-([decision 81](../../design/architecture-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)):
+The seed is the machine code of a server that is ready to run. It lies in the folder [seed/](../../../seed/) of the repository. This document says why it exists, what a
+first start does with it, what it holds, and when git needs a new one.
 
-| File | What it holds |
-| --- | --- |
-| `code` | a block for each function that `make_state()` and `advance` reach, in the order of their slots |
-| `table` | the header, and the slot and the place of each block |
-| `source` | the hash of the program, of the compiler and machine that made the code, and of the code that makes a block. Then a line for each function of the compiler: its name as `show` writes it, and the hash of its text for LLVM. |
+## Why there is a seed
 
-A block holds the numbers of the slots that it calls. So a seed keeps the numbers of the store that wrote it, and its server has a program table of its own.
+The server is a program of Giulia. So a machine needs a compiler of Giulia before it can make the server, and this compiler is a part of the server. The seed breaks this
+circle. A clone has it from git, so a person who starts a server needs no Julia and no older Giulia.
+
+The seed only makes the first server of a store. This server compiles the source of the clone, and the store then runs the code that came from this source. So the seed can be
+older than the source: it only must be able to compile it.
 
 ## The first start of a clone
 
-The first start of a clone goes in rounds ([decision 82](../../design/architecture-decisions.md#82-a-clone-compiles-its-server-until-the-compiler-gives-its-own-code)):
+```
+ the seed                  the code of a server, which can be older than the source of the clone
+    │  round 1: it compiles the source of the clone
+    ▼
+ result 1                  in the folder `server` of the store. The server starts again with it.
+    │  round 2: it compiles the same source, when another compiler made result 1
+    ▼
+ result 2                  the bytes of result 1: the server is ready
+    │  round 3: other bytes, so the server starts again with result 2 and compiles the source once more
+    ▼
+ result 3                  the bytes of result 2: the server is ready. Else the start ends with an error.
+```
+
+An old compiler can make other code than a new one, also when both are correct. A compiler that made its own code gives the same bytes again, so the start ends there
+([decision 82](../../design/architecture-decisions.md#82-a-clone-compiles-its-server-until-the-compiler-gives-its-own-code)). The steps:
 
 1. `runtime/Server.c` finds no folder `server` in the store, so it loads the seed beside the program `giulia`.
 2. The folder of the program has `server/groups`. A copy of the server gives the branch `server` the files that this list names. It writes the code of
@@ -28,35 +41,48 @@ The first start of a clone goes in rounds ([decision 82](../../design/architectu
 The second round finds the blocks of the first one in the store, so it compiles only the functions whose text for LLVM changed. The key of a block holds the hash of `Llvm.gl`, `CodeBlock.gl` and
 `CallTable.gl` of `server/`. After an edit of one of them, the second round compiles the whole server again until git has a new seed.
 
-A store that has its own server starts in 0.11 s. A clone of this commit is ready after two rounds: in 4.2 to 4.7 s on 2 cores, and in 22.9 s on 1 core of
-a full machine. An error in the source stops the start, and the answer names the error.
+- **The time:** a first start needs 57 s of processor time. It took 13.0 to 13.6 s with 32 processors, and 20 to 27 s on 4 cores, while other programs used the same computer. These are three
+  starts each, on 2026-12-26 with the commit `368c0354`. A store that has its own server does not read the seed, and starts in 0.12 s.
+- **An error in the source** stops the start, and the answer names the error.
+- **An empty branch `server`** can be in a store, for example when the first start of an older server ended early. The server does not start with an empty program, so no command can
+  delete the branch. The start then gives the branch the files of the clone, and writes a line that says so.
 
-A store can have an empty branch `server`, for example one that an older server left when its first start ended early. The server does not start with an empty program, so no command can
-delete the branch. The start then gives the branch the files of the clone, and writes a line that says so.
+## What a seed holds
 
-## A new seed
+The program of the server is a loop of two functions: `make_state()` prepares the server, and each call of `advance` waits for one event. A seed has the code of each function that these
+two reach, in three files ([decision 81](../../design/architecture-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)):
 
-`giulia write-seed server seed` writes the seed of the branch `server` into a folder. When the server starts to use a new part of the
-language, the old seed can not compile the server. Such a change needs two commits:
+| File | What it holds |
+| --- | --- |
+| `code` | a [block](../compiler/machine-code.md), which is the machine code of one function, for each of these functions, in the order of their slots |
+| `table` | the header, the slot and the place of each block, and the names of the types and of the methods |
+| `source` | the hash of the program, of the compiler and machine that made the code, and of the code that makes a block. Then a line for each function of the compiler: its name as `show` writes it, and the hash of its text for LLVM. |
 
-1. The compiler learns the new part, and no code uses it. A clone of this commit starts with the old seed, and its `write-seed` gives the new seed.
-2. The server uses the new part, and the commit has the new seed.
+A slot is the number of a function in a store. A block holds the slots that it calls, so a seed keeps the numbers of the store that wrote it, and its server has a program table of its own.
 
-The test "the seed in git starts a clone of this commit" in [CloneTest.jl](../../../test/CloneTest.jl) fails for a commit that needs a new seed and has none.
-A run of the tests without a name leaves this file to GitHub, so run it by its name before the land. A probe showed both commits with the operator `%`.
+## When git needs a new seed
 
-A change that gives a new store other slot numbers needs a new seed too, such as a type that the code of a function of the language uses: then
-a store that the old seed makes numbers the slots in another order. The new seed is the second seed of a chain: a clone starts with the old seed
-and writes a seed, and a second clone starts with this seed and writes the new one.
+`giulia write-seed <branch> <folder>` writes the seed of a branch into a folder. For the branch `server` of a clone, this is the code that the server of the clone runs. Git needs a new
+seed when a clone can not start with the old one:
 
-When a change gives the files of the seed a new form, such as the names of the types after the entries of the table, the run process of the commit can
-not read the old seed. Then a clone starts from the seed of the build of Julia, in `build/seed/`, and its `write-seed` gives the new seed. One commit
-has the change and the new seed.
+| The change | Why the old seed is not enough |
+| --- | --- |
+| the server uses a new part of the language | the compiler in the old seed refuses the source |
+| a new store gives its things other slots, for example because a function of the language uses one more type | a store that the old seed makes numbers the slots in another order |
+| the files of a seed, or the description of a type in the machine code, get a new form | the run process of the commit can not read the old seed |
+| the store gets a new form | the new server refuses the store that the old seed makes |
+
+[build-guide.md](../../guide/build-guide.md#a-new-seed) has the steps for each of them. The test "the seed in git starts a clone of this commit" in [CloneTest.jl](../../../test/CloneTest.jl) fails for a
+commit that needs a new seed and has none.
 
 ## The seed in git
 
-The seed in git has the code of 5,283 functions in 5,141,894 bytes: `code` has 4,684,219 bytes, `table` 92,606 with the names of the types and of the methods, and `source`
-365,069. The numbers are those of the seed of 2026-12-25, and they change with each new seed.
+The seed in git has about 5 MB with the code of about 5,300 functions (2026-12-25). Nine tenths of it are the file `code`. The row "the seed in git" of
+[record.tsv](../../../measure/record.tsv) has the size of the last record, which is at most 1 % away.
+
+- **The cost of a new seed:** git keeps each version. On 2026-12-26, `main` had more than 100 versions of `code`, with about 20 MB in the repository.
+- **Two branches with a new seed** can not merge their seeds, because the files hold machine code. Each branch makes its seed again after its merge with `main`, and they
+  [land one after the other](../../guide/testing-guide.md#the-land-on-github).
 
 ## The seed of the tests
 
@@ -76,6 +102,7 @@ folder `build/` has no `server/groups`, so a store of a test has no branch `serv
 ## Limits of today
 
 - A seed has the code for x86-64 only.
-- A change of the server that needs a new part of the language needs two commits, as this document says.
+- A change of the server that needs a new part of the language needs [two commits](../../guide/build-guide.md#a-new-seed).
+- No test starts a clone from a seed that `write-seed` just wrote.
 - Steps 5 and 6 of the plan [the-system-needs-no-julia.md](../../../plan/pending/the-system-needs-no-julia.md) are open: the tests of the server
   without Julia, the end of the Julia package, and the proof.
