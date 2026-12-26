@@ -149,11 +149,15 @@ const LIBRARY_CALLS = [
 
 describe_call(call::LibraryCall) = "$(call.name)($(join(call.argument_types, ", ")))"
 
-"The kinds of calls that the library has a method for, by the heads of its methods. A helper has no function in Julia, and `OrderFunctionTest` has the methods for a number of each type `N`."
+"""
+The kinds of calls that the library has a method for, by the heads of its methods. A type below `AbstractString` counts as `String`, and `PartFunctionTest` has the parts of texts. A helper has no function
+in Julia, `OrderFunctionTest` has the methods for a number of each type `N`, and `PartFunctionTest` has those with a function of the type `F`.
+"""
 function list_library_methods()
-    heads = eachmatch(r"^function (\w+)\(([^()]*)\)"m, LIBRARY_TEXT)
-    methods = [(String(name), [String(last(split(argument, "::"))) for argument in split(arguments, r",\s+")]) for (name, arguments) in heads]
-    return ["$name($(join(types, ", ")))" for (name, types) in methods if isdefined(Base, Symbol(name)) && types != ["N"]]
+    heads = eachmatch(r"^function (\w+)\(([^()]*)\)(.*(?:\n.*<:.*)*)"m, LIBRARY_TEXT)
+    write_type(argument, limits) = replace(last(split(argument, "::")), r"\b[A-Z]\b" => letter -> occursin("$letter<:AbstractString", limits) ? "String" : letter)
+    methods = [(name, [write_type(argument, limits) for argument in split(arguments, r",\s+")]) for (name, arguments, limits) in heads]
+    return unique("$name($(join(types, ", ")))" for (name, types) in methods if isdefined(Base, Symbol(name)) && types != ["N"] && first(types) != "F")
 end
 
 # A program in the language that reads the arguments of many calls from one text, makes the calls, and writes the results into one text.
