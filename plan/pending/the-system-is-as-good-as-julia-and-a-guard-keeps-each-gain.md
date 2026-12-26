@@ -1361,7 +1361,8 @@ loop, we should think about that". The points below are proposals of the assista
 - [x] The towers of Hanoi in the measures, against Julia and against C, ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)).
 - [x] The read of a page in the `while` loops: not built. **The owner, 2026-12-24:** the count stays ([section 23.8](#238-a-fault-in-the-design-of-the-read-and-other-forms)).
 - [x] The probe of the notes about writes and reads ([section 23.9](#239-the-probe-of-the-notes-about-writes-and-reads)). It changed nothing in the product.
-- [ ] The notes in the product, on the branch `write-notes`. **The owner, 2026-12-24:** "I agree". Built and tested; the new seed, the exact measures and the land are open.
+- [ ] The notes in the product, now on the branch `write-notes-again` with two repairs ([section 23.11](#2311-the-notes-come-back)). **The owner, 2026-12-24:** "I agree". Built and tested; the new seed, the exact measures and
+  the land are open, and the land needs an own yes.
 
 **The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
 land.
@@ -1733,3 +1734,113 @@ keeps the address of the new array through the call of a recursion. Each frame o
   search falls into this recursion, and it needs 25 million.
 - **The next step, as an own land with its own yes:** a search writes the start of each value of such a page into the marks, one time for each page. The marks are free then, because the search clears them after it read the
   stack. The step also gets a test, and `write-notes` comes back with it.
+
+### 23.11 The notes come back
+
+The branch `write-notes-again` starts from `main` a18ba666. It has the notes of section 23.9 again, with a repair for each of the two losses that took them out.
+
+**The search walks one time through a page (35abd24f).** The first word of the stack that points into a new page writes the start of each value of the page into the marks (`mark_starts` in
+[Machine.c](../../runtime/Machine.c)). Each other word finds its value with a search backward in the marks, 64 bits at a time. `clear_marks` clears them after the search read the stack, as before. One call of `run_array`, with a
+search after each 1,000,000 values, in millions of instructions:
+
+| | Without the notes | With the notes |
+|---|---|---|
+| without this repair | 268 | 15,707 |
+| with this repair | 206 | 339 |
+
+So a deep recursion is also cheaper without the notes. The new test `test_full_stack_run_kept_array` keeps an array in each of 100,000 frames, and the last call searches, ten times. It needs 1,170 million instructions. On `main` it
+came to the time limit of 10 s of the count, after more than 109,000 million, so it fails there under the limit of 1 s of a test.
+
+**The fixed end of a text for LLVM is no part of the text (45e9f445).** The cause of the row `show main wrap` after an edit of 100 functions of another branch was the length of the texts. The names of the kinds are nine lines, about
+230 bytes, and each text for LLVM had them at its end, behind the attributes of about 100 bytes. After an edit, the holder reads the new texts from the store and computes the hash of each byte. A profile of this one request
+showed the whole difference in the loop of `compute_text_hash`. Now the end is `LLVM_TEXT_END` in `server/CodeBlock.gl`, and `parse_llvm_text` adds it. This file is a part of the number of each block, so another end still gives new blocks.
+
+| `show main wrap` after an edit of 100 functions | Instructions |
+|---|---|
+| without the notes | 17,142,797 |
+| with the notes in each text | 19,366,200 |
+| with the notes, and the end outside of the text | 16,342,679 |
+
+The last value is from a run with two processors, and the first two with four. Without the notes, two processors gave 17.16 million in a profile run, so the number of the processors changes little.
+
+- **Green on 45e9f445:** `MemoryKindTest`, `WaitingCallsTest`, `CodeTest`, `LanguageProgramTest`, `LanguageTest`, `ExplanationTest`, `ProfileTest`, `BuildTest`, `NewServerTest`, `InstanceCommandTest`, `ProgramRunTest`, `StoreTest`,
+  `DocumentationTest`. The comparisons `memory`, `tasks` and `scopes` with 4 rounds each found no difference on the commit before it, which has the notes and the repair of the search.
+- **The branch has `main` 5d3e31b6 now** (e482a09d), and `MemoryKindTest`, `WaitingCallsTest`, `LanguageProgramTest`, `TaskTest`, `StructFunctionTest`, `DocumentationTest` and `NamesTest` are green on it.
+- **All test files are green at GitHub** on 8910133b, in a run without a land and without the random comparisons (2026-12-25). `main` changed only tests and documents between this state and d3aa50e6.
+
+**The exact run against `main` (2026-12-25).** The branch at 565f917e with a seed of its own, and `main` at d3aa50e6, one after the other on one machine. `main` kept each rule of the table. On the branch, 11 rows moved by more than their
+step: seven better and four worse, and none of the four is more than 2 % over its record.
+
+| Row | `main` | Branch | Against `main` | Against the record |
+|---|---|---|---|---|
+| `Fannkuch`, instructions of a round | 2,071,743 | 1,822,755 | -12.0 % | -12.0 % |
+| `show main wrap` after an edit of 100 functions of another branch | 17,163,355 | 16,366,310 | -4.6 % | -4.4 % |
+| `Bodies`, instructions of a round | 357,207 | 342,707 | -4.1 % | -4.1 % |
+| `Quicksort`, instructions of a round | 1,335,396 | 1,288,566 | -3.5 % | -3.5 % |
+| `MatrixProduct`, instructions of a round | 732,217 | 727,107 | -0.7 % | -0.7 % |
+| `GrownArray`, instructions of a round | 397,680 | 395,356 | -0.6 % | -0.6 % |
+| a build without an edit, instructions | 1,117,515,514 | 1,110,822,182 | -0.6 % | -0.6 % |
+| the first build of the compiler, instructions | 197,314,763,068 | 200,674,210,950 | +1.7 % | +1.6 % |
+| `CompilerRounds`, instructions of a round | 15,460,425,649 | 15,702,688,088 | +1.6 % | +1.4 % |
+| an edit of 100 definitions by code, instructions | 1,350,620,956 | 1,366,547,703 | +1.2 % | +1.5 % |
+| the machine code of the compiler as a file, bytes | 2,601,937 | 2,610,065 | +0.3 % | +1.3 % |
+
+The row `show main wrap` with 10,000 functions looked 9.7 % worse in this pair of runs. Two more runs on each side gave 1,830,492 and 1,835,995 on `main`, and 1,835,855 and 1,834,889 on the branch. So the branch does not change it, and the
+1,682,080 of the first run of `main` was an exception.
+
+- **The next steps, in this order:**
+  1. [x] Merge `main`, make a seed for the measure, and make the exact run. The first new seed stayed equal in the next two. It is not in a commit, because the entries before this one change the file.
+  2. [x] Read what the session "Giulia adversarial" found in the change of the search. It found no fault in 1adcef40 (2026-12-26). It put the old `find_value` beside the new one, and about 200 million words gave the same answer. Three
+     faults that it planted stopped the server at its start. 1,628 random programs that write an object through one name and read it through another one print the same as stock Julia. The run process of these checks also had the change
+     of `moves-beside-a-copy`.
+  3. [x] Ask the owner for the land, with the numbers above. The owner approved it on 2026-12-25 ("Yes, I approve the land"), with the new records and the push, when four conditions hold: the look of step 2 finds no fault; the team
+     entry and `processes` are on `main`; a new exact run on that `main` shows no row more than 2 % worse, else the owner decides again; all tests are green at GitHub.
+  4. [x] At its turn: merge `main`, make the seed again, and make the exact run again. The team entry and `processes` are not on `main`. **The owner dropped this condition on 2026-12-26** ("Yes to the landings"): the branch lands before
+     them when its tests pass and no number is more than 2 % worse.
+  5. [x] Write the records, measured at 1adcef40 whose compiler, server, run process and seed are the same: 10 better and 4 worse.
+  6. Land. The branch `moves-beside-a-copy` changes the same search for free memory, in other functions. A trial merge of both has no conflict, and 11 test files with 12,800 checks pass on it. The branch that lands second needs only a
+     short check.
+
+**The branch on the `main` of 2026-12-26 (97da649e).** The merge (5ef7997c) had one conflict, in the list of the test files. `main` had three new places that read or write a field: two for a field with a fixed place in a struct with type
+parameters, and one for `getfield(value, number)`. They have the kind of a field now, and `MemoryKindTest` has their forms in both of its parts. The seed (1adcef40) stayed equal in the next two. The exact run of the branch and of `main`, one
+after the other:
+
+| Row | `main` | Branch | Against `main` | Against the record |
+|---|---|---|---|---|
+| `Fannkuch`, instructions of a round | 2,071,743 | 1,822,755 | -12.0 % | -12.0 % |
+| `show main wrap` after an edit of 100 functions of another branch | 17,160,185 | 16,352,810 | -4.7 % | -4.5 % |
+| `CompilerRounds`, memory of the work, kB | 515,032 | 493,788 | -4.1 % | -5.9 % |
+| `Bodies`, instructions of a round | 357,207 | 342,707 | -4.1 % | -4.1 % |
+| `SetHits`, instructions of a round | 6,389,243 | 6,153,743 | -3.7 % | -3.7 % |
+| `Quicksort`, instructions of a round | 1,335,396 | 1,288,566 | -3.5 % | -3.5 % |
+| the report of a failed test with 100 names of fields, instructions | 232,835,424 | 225,440,747 | -3.2 % | -3.2 % |
+| the first build of the compiler, instructions | 219,218,187,303 | 222,310,557,039 | +1.4 % | +1.1 % |
+| an edit of 100 definitions by code, instructions | 1,325,162,398 | 1,339,069,986 | +1.0 % | +0.9 % |
+| `DictionaryCopies`, instructions of a round | 570,130 | 571,259 | +0.2 % | +0.6 % |
+| `CompilerRounds`, instructions of a round | 15,839,905,290 | 15,926,093,250 | +0.5 % | +0.5 % |
+
+The last four are the only rows that are worse than their record by more than their step.
+
+**The rows that are over their record and that the branch does not change.** Four rows have the same value on `main` and on the branch, at most 0.13 % apart, and stay as they are in the table: the memory of a new instance (228 kB, record
+212), the largest memory of the smallest file (1,976 kB, record 1,708), `show main wrap` (+2.6 %) and `show main wrap State work_1` (+3.2 %). Each is inside its step.
+
+**The memory of one of 16 programs moves without a cause in the code.** With 10,000 functions it was 244 kB on `main` and 276 kB on the branch in the two exact runs. The row keeps only the largest of the 16 processes, so one process with
+some more pages of 4 kB moves it. Eight runs on each side in turn, with the values of all processes:
+
+| | Processes | Median | Mean | More than 255 kB | Largest |
+|---|---|---|---|---|---|
+| `main` | 128 | 240 kB | 240.8 kB | 1 | 264 kB |
+| Branch | 128 | 240 kB | 240.8 kB | 1 | 268 kB |
+
+The median of the 16 processes would be a better measure than the largest one. This is a proposal, and nothing changes it yet.
+
+**The JSON editor gains 1.0 % of the instructions of 1,000 keys, and nothing that the time shows.** One text of the converted editor (38c3d160c916d354), compiled by both compilers with 4 processors, and two runs of each in turn:
+
+| | `main` | Branch |
+|---|---|---|
+| 1,000 keys with a walk through the picture after each, instructions | 16.89 G | 16.73 G (-1.0 %) |
+| 1,000 keys without the walks, instructions | 6.15 G | 6.07 G (-1.4 %) |
+| one key press, the middle one | 0.83 and 0.86 ms | 0.85 and 0.85 ms |
+| one full draw | 6.74 and 6.74 ms | 6.54 and 6.91 ms |
+
+A probable reason, which no measure shows yet: the kinds help a loop that writes the elements of an array, and the editor mostly reads and writes fields of many objects.

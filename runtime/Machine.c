@@ -4229,6 +4229,7 @@ typedef struct {
     uint8_t state;
     bool is_new;                        // it got values after the last search, so they lie one after the other and have no marks
     bool is_dirty;                      // it can have bytes other than 0
+    bool has_starts;                    // in a search: the marks have the start of each value of this new page, until `clear_marks`
     bool is_fixed;                      // in a search: a word of the stack points into it, so its values stay
     bool is_shared;                     // in a search: a copy of the process, or the process that this is a copy of, still has it
     bool has_weak_reference;            // in a search: a marked `WeakRef` lies in it
@@ -4322,6 +4323,16 @@ static int64_t find_mark(int64_t bit, int64_t last) {
     }
     return last;
 }
+
+// The last bit up to `bit` that is set in the marks, or -1 when none is set from `first` on. `first` is the start of a page, so it starts a word too.
+static int64_t find_mark_before(int64_t bit, int64_t first) {
+    while (bit >= first) {
+        uint64_t bits = memory.marks[bit / 64] << (63 - bit % 64);
+        if (bits) return bit - __builtin_clzll(bits);
+        bit = bit / 64 * 64 - 1;
+    }
+    return -1;
+}
 static int64_t get_mark_bit(const char *value) { return (value - HEADER_SIZE - memory.region) / 8; }
 
 // Marks a value, and gives whether it had no mark.
@@ -4337,26 +4348,27 @@ static void close_room(Machine *run) {
     run->next = run->end = memory.room_end = NULL;
 }
 
-// The value whose bytes, with the 8 bytes before it, hold the byte at `byte`, or NULL.
+// Writes the start of each value of a new page into the marks. The marks of the last search say nothing about a new page, and `clear_marks` clears them
+// after the search read the stack. A deep recursion can have a word in each frame that points into the page, so only one of them pays for this walk.
+static void mark_starts(char **table, Page *entry, char *place) {
+    for (char *end = place + entry->used; place < end; place += get_value_size(table, place + HEADER_SIZE)) mark_value(place + HEADER_SIZE);
+    entry->has_starts = true;
+}
+
+// The value whose bytes, with the 8 bytes before it, hold the byte at `byte`, or NULL. It runs before `clear_marks`.
 static char *find_value(char **table, const char *byte) {
     if (!is_in_pages(byte)) return NULL;
     int64_t page = find_page(byte);
     while (memory.pages[page].state == PAGE_LARGE_REST) page--;
-    const Page *entry = &memory.pages[page];
+    Page *entry = &memory.pages[page];
     char *place = get_page_start(page);
     if (entry->state == PAGE_UNUSED || byte >= place + entry->used) return NULL;
     if (entry->state == PAGE_LARGE_FIRST) return entry->is_new || has_bit(memory.marks, get_mark_bit(place + HEADER_SIZE)) ? place + HEADER_SIZE : NULL;
-    if (entry->is_new) {
-        for (;; place += get_value_size(table, place + HEADER_SIZE))
-            if (byte < place + get_value_size(table, place + HEADER_SIZE)) return place + HEADER_SIZE;
-    }
-    for (int64_t bit = (byte - memory.region) / 8;; bit--) {
-        if (has_bit(memory.marks, bit)) {
-            char *value = memory.region + bit * 8 + HEADER_SIZE;
-            return byte < value - HEADER_SIZE + get_value_size(table, value) ? value : NULL;
-        }
-        if (bit % (PAGE_SIZE / 8) == 0) return NULL;
-    }
+    if (entry->is_new && !entry->has_starts) mark_starts(table, entry, place);
+    int64_t bit = find_mark_before((byte - memory.region) / 8, page * (PAGE_SIZE / 8));
+    if (bit < 0) return NULL;
+    char *value = memory.region + bit * 8 + HEADER_SIZE;
+    return byte < value - HEADER_SIZE + get_value_size(table, value) ? value : NULL;
 }
 
 static void add_held_value(char *value) {
@@ -4849,8 +4861,10 @@ static void give_back_pages(int64_t room) {
 // Clears the marks of each page in use. The marks of a free page are clear, because `free_pages` clears them when it frees the page. A copy of the
 // process shares the marks with it, and a write into them gives the copy memory of its own, so the search writes only where a mark can be.
 static void clear_marks(void) {
-    for (int64_t page = 0; page < memory.page_count; page++)
+    for (int64_t page = 0; page < memory.page_count; page++) {
         if (memory.pages[page].state != PAGE_UNUSED) memset(&memory.marks[page * (PAGE_SIZE / 512)], 0, PAGE_SIZE / 64);
+        memory.pages[page].has_starts = false;
+    }
 }
 
 // Marks each value that the run can reach, empties the weak references to the others, frees each page without a marked value, moves the values of
