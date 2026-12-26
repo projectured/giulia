@@ -137,8 +137,17 @@ function describe_definition(expression)
                           describe_type_parameters(parameters)...)
     elseif head === :call && args[1] === :maintains
         return describe_maintained_condition(args)
+    elseif head === :call && args[1] === :precompile
+        return describe_precompile_line(args)
     end
     reject()
+end
+
+"`precompile(peek, (Cell{Int},))`: a method of `precompile` without a body, whose arguments have no name: the function or the struct, and then each type of the list."
+function describe_precompile_line(args)
+    check(length(args) == 3 && Meta.isexpr(args[3], :tuple) && (args[2] isa Symbol || Meta.isexpr(args[2], :curly)))
+    called = args[2] isa Symbol ? describe_value(args[2]) : describe_type(args[2])
+    return join_parts("function", "precompile", join_parts(join_parts("-", called), (join_parts("-", describe_type(type)) for type in args[3].args)...), "-", "(block)")
 end
 
 "`maintains(List, list -> condition)`: a method of `maintains` with the argument `list::List`, which returns the condition. The struct can have types in braces."

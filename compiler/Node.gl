@@ -232,6 +232,11 @@ function is_maintained_condition(node::Node)
     return node.kind == NODE_FUNCTION && node.name == NAME_MAINTAINS
 end
 
+# Whether a node is a line `precompile(peek, (Cell{Int},))`, which has the tree of a method without a body.
+function is_precompile_line(node::Node)
+    return node.kind == NODE_FUNCTION && node.name == NAME_PRECOMPILE
+end
+
 # The start of the slot of such a method, as `maintains(List)`.
 const MAINTAINS_SLOT_START = "maintains("
 
