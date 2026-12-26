@@ -2426,7 +2426,8 @@ rule of step 4 of the conditions, that a summary reads the local facts of each m
   group, and of each slot without a definition that a method reaches, such as a method of default values.
 - `ASK_CYCLE` gives the cycle of one method, or nothing.
 - `ASK_CYCLE_FACTS` solves the local facts of the methods of one cycle together, with the summary of each method that they call outside of the
-  cycle, until no summary changes.
+  cycle, until no summary changes. [Decision 261](#261-the-facts-of-a-cycle-of-calls-do-not-depend-on-the-names-of-its-methods) has the
+  order of this work.
 - `ASK_SUMMARY` of a method in no cycle solves its local facts one time, with the summary of each method that it calls. For a method in a cycle,
   it is its part of the facts of the cycle.
 
@@ -5842,3 +5843,52 @@ stand first in memory, in the order of the text. So a code for `cell::Cell` read
 - **Rejected: all fields in the order of their sizes,** to save memory. The fields before the first `T` would then get other places too, and nothing asks for it.
 - **Shown by:** [FieldPlaceTest.jl](../../test/FieldPlaceTest.jl), where open codes read and write the fields of random structs and stock Julia gives the same texts, the random structs of [TypeParameterTest.jl](../../test/TypeParameterTest.jl), whose
   descriptions are the same in the compiler and in the run process, and the tests of an update, of the old values and of `explain`.
+
+## 261. The facts of a cycle of calls do not depend on the names of its methods
+
+**Built** ([Cycle.gl](../../compiler/Cycle.gl), [Summary.gl](../../compiler/Summary.gl)). **The owner** approved the build on 2026-12-26. The compiler lists the methods of a cycle of calls in the order of their names. A function can have
+any name, so the facts of a method and the reasons of the facts must not depend on this order. `ASK_CYCLE_FACTS` now solves a cycle in three parts:
+
+1. **The objects:** what each value can be and hold, and what each method changes and keeps. Called methods come first, and a method is solved again only when a summary that it reads changed. Each step only adds something, so the end is the same for
+   each order. A solution gives its objects out in the order of the steps. When a called method later needs an object of its own, the solution starts again with this object at its place.
+2. **The values of the facts and their reasons,** when all objects are complete. The work goes in rounds, and a round reads only the summaries of the round before. So the reason of a fact is the first step of the method that has one in the
+   earliest round, and the way from a method to its last reason never comes back to the method.
+3. **The promises,** which are the values that rest on a declaration.
+
+- **Why:** a solution has room for 63 objects, and the later steps share the last one. Before, the objects came in the order in which the summaries of the called methods arrived, which was the order of the names. So a method with more than 63 objects
+  could get another fact under another name. This program shows it with 32 lines `item = Holder([…])` in `first_part`. The names `a` and `b` for the two methods, and then `b` and `a`, gave "keeps nothing" the values yes and no:
+
+```julia
+mutable struct Holder
+    values::Vector{Int}
+end
+function first_part(values::Vector{Int}, count::Int)::Holder
+    start = second_part(count)
+    start.values = values
+    item_1 = Holder([1])                     # and 31 more of them
+    return item_1
+end
+function second_part(count::Int)::Holder
+    if count == 0
+        return Holder([0])
+    end
+    return first_part([1], count - 1)
+end
+```
+
+- **What changes in the compiler as a program,** with 3,596 functions, of which 1,244 are one cycle. Four functions have another value in five facts. Each of the four has more than 63 objects. When values share an object, the compiler
+  counts too much and never too little: a yes is right, and a no can be too careful. Three facts are more careful now, and the two of `make_rest_tree` are less careful. No fact of another function changes, and the `set` gives the same answer.
+
+| Function | Fact | Before | Now |
+|---|---|---|---|
+| `compute_layout(Program, Int)` | keeps nothing | yes | no |
+| `make_rest_tree(Program, Int)` | keeps nothing | no | yes |
+| `make_rest_tree(Program, Int)` | fresh result | no | unknown |
+| `write_object_id!(LlvmWriter, String, Int)` | fresh result | yes | no |
+| `write_open_operation!(LlvmWriter, Int, Bool, String, Int, Bool)` | keeps nothing | yes | no |
+
+TIMES
+- **Rejected: more objects.** A bit of a number stands for each object. More objects need a second number in each value, and a method with still more steps has the same fault.
+- **Rejected: the names of the methods in another order,** such as the order of the text. The order of the text changes when a function moves to another place, and then the facts change too.
+- **Shown by:** "methods with many values have the same facts under other names" and "the reason of a fact stays the same under other names" in [QuestionTest.gl](../../test/QuestionTest.gl), and the random comparison `questions`, which gives the
+  functions of its programs other names. Each of the three fails with the solver from before.

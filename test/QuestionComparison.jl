@@ -618,6 +618,7 @@ function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY)
             counts = compare_answers(questions, limit)
             answers += counts.answers
             different += counts.different
+            rand(random) < 0.2 && (different += compare_other_names(random, questions, limit))
             facts = read_facts(questions)
             cycle_edits += facts.cycles != cycles
             cycles = facts.cycles
@@ -712,6 +713,25 @@ end
 
 "Free the memory of the compiler for some questions."
 free_questions!(questions) = free_program!(questions.program)
+
+"""
+Give the functions of the ring and the plain functions other names among themselves, and compare the summary of each function in an empty program. The compiler lists the
+methods of a cycle of calls in the order of their names, and no summary depends on this order. Return 1 when there is a difference.
+"""
+function compare_other_names(random, questions, limit)
+    names = Dict("$start$number" => "$start$other" for (start, count) in ("r" => RING_SIZE, "p" => PLAIN_SIZE) for (number, other) in enumerate(shuffle(random, 1:count)))
+    change_names(text) = replace(text, r"\b[rp]\d\b" => name -> get(names, name, name))
+    renamed = read_definitions(change_names(join((definition.text for definition in values(questions.known.definitions)), "\n")))
+    program = Giulia.Program(Dict(get_slot(definition) => definition for definition in renamed))
+    expected, other = make_new_questions(questions.known, limit), make_new_questions(program, limit)
+    read_summaries(program, slots) = [get_answer(program.program, Compiler.ASK_SUMMARY, slot) for slot in slots]
+    slots = filter(endswith(')'), sort!(collect(keys(questions.known.definitions))))
+    summaries, others = read_summaries(expected, slots), read_summaries(other, map(change_names, slots))
+    foreach(free_questions!, (expected, other))
+    different = [slot => pair for (slot, pair) in zip(slots, zip(summaries, others)) if !allequal(pair)]
+    isempty(different) || println("The summary of a function depends on the names $names: $different")
+    return Int(!isempty(different))
+end
 
 "Compare each answer with the one of an empty program. Return how many answers there are, and 1 when there is a difference."
 function compare_answers(questions, limit)
