@@ -7,6 +7,7 @@ digraph plan_map_quality {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  LO1 [label="Loop over an array 1 ·\nthe probe of ten loops", group=LO];
   SX2 [label="Smaller executables 2 · the\nbuild leaves out methods", group=SX];
   SX1 [label="Smaller executables 1 ·\nthe probe of six programs", group=SX];
   JT2 [label="Tests of Julia 2 · the\nnumber of the language", group=JT];
@@ -36,7 +37,6 @@ digraph plan_map_quality {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
-  LO1 [label="Loop over an array 1 ·\nthe probe of ten loops\n(done on a branch)", group=LO];
   CP2 [label="All processors 2 · the probe\nof the divided check\n(done on a branch)", group=CP];
   S1 [label="Same answers 1 · the probe\n(done on a branch)", group=S];
 

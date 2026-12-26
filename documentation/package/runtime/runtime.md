@@ -14,6 +14,7 @@ The first argument selects the form. [Main.c](../../../runtime/Main.c) reads it.
 | Command line | Who starts it | What the process does |
 | --- | --- | --- |
 | `giulia <command> …` | an agent | the client: it sends the command to the server of its store and prints the answer |
+| `giulia help [<command>]`, `giulia --help`, `giulia <command> --help` | an agent, or a person | prints a page of the help, without a server ([below](#the-help)) |
 | `giulia start <folder>` | a person, or a test | loads the server in the language from the store or from a seed, and is the server ([server.md](../server/server.md)) |
 | `giulia run-tests <code file> <folder of the agent>` | a server | runs each test of a request in a copy of itself |
 | `giulia run-functions <code file>` | the tests of the compiler | runs functions that get a text and give a text, each in a copy of itself |
@@ -32,6 +33,20 @@ The code of a program can call a C function that writes to the standard output o
 answers or the request. So the forms that answer through the output move the answers to another file number before the first call:
 `take_answer_file` in [Process.c](../../../runtime/Process.c) gives the new number and points the standard output to `/dev/null`. The copy
 that runs a test closes the new number. A test and an instance also have an empty standard input. The text that a test writes is lost.
+
+### The help
+
+[Help.txt](../../../runtime/Help.txt) has one page for `giulia` and one for each command. `compile.sh` puts the file into the program, so the help needs no
+server and no store ([decision 265](../../design/architecture-decisions.md#265-the-help-of-the-command-line-is-a-text-in-the-program-giulia)).
+
+- **Who reads it:** `answer_help` of [Help.c](../../../runtime/Help.c) for a person or an agent, and `write_usage` of both servers. A server answers a wrong command with the page of this
+  command. It answers a command that does not exist with the page of `giulia`, which lists all commands.
+- **`--help` and `-h` count only directly behind the command.** At a later place, they can be a text of the program, as in `giulia list main --help`.
+- **The exit code** is 0. It is 1 for `giulia` without a command, and for the help of a command that does not exist.
+- **The small run process of an executable has no help.** An executable gives all words of its command line to its function.
+- **The language** is the English of the manual pages of Linux ([writing-rules.md](../../rule/writing-rules.md#the-language)). A line has at most 80 characters.
+
+`DocumentationTest` compares the pages with the list on the page of `giulia` and with [command-reference.md](../../guide/command-reference.md).
 
 ### The output of a program
 
@@ -473,6 +488,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Runtime.h](../../../runtime/Runtime.h) | what the C files share: the program table, the layout of a value, the description of a type, the outcomes, and the functions of each file |
 | [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the file number of the answers, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
+| [Help.c](../../../runtime/Help.c), [Help.txt](../../../runtime/Help.txt), [HelpBytes.S](../../../runtime/HelpBytes.S) | prints a page of the help; the text of all pages; the text inside the program |
 | [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types, of the fields and of the blocks of methods beside it |
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit; takes the signal of Ctrl-C ([tasks.md](tasks.md#the-stop-by-a-person)) |
 | [WaitingCalls.c](../../../runtime/WaitingCalls.c) | the list of the calls that waited when a run ended, and that of the calls that wait at a sample |

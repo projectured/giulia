@@ -132,7 +132,8 @@ The small run process comes from [compile.sh](../../../runtime/compile.sh), with
    print of a symbol is in it, with 3,648 bytes of tables, because the text of a `MethodError` can have a type such as `Val{:dark}`. The row "the small run process that `giulia` carries" of [run-measures.jl](../../../test/run-measures.jl) has
    the size.
 3. `ExecutableBytes.S` puts these bytes into `giulia` with `.incbin`, between the names `executable_run_process` and `executable_run_process_end`.
-4. It links `giulia` from `Main.c` and each other file but `ExecutableMain.c`, with `-rdynamic`, because the server calls functions of `giulia` by name.
+4. It puts the text of the [help](runtime.md#the-help) into an object file, with `HelpBytes.S`.
+5. It links `giulia` from `Main.c` and each other file but `ExecutableMain.c`, with `-rdynamic`, because the server calls functions of `giulia` by name.
 
 `read_run_process` of the build gets the bytes with `get_executable_run_process` of `runtime/Server.c`.
 

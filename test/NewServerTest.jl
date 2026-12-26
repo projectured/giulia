@@ -92,15 +92,16 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
     @testset "a wrong command gives the help" begin
         mktempdir() do folder
             with_new_server(folder) do send
-                @test send("tset", "main") == (1, Giulia.USAGE)
+                @test send("tset", "main") == (1, Giulia.write_usage("giulia"))
+                @test send("list") == (1, Giulia.write_usage("list"))
                 # Many agents ask at the same time, and some leave before the answer.
                 answers = asyncmap(_ -> send("what"), 1:200; ntasks = 40)
-                @test all(==((1, Giulia.USAGE)), answers)
+                @test all(==((1, Giulia.write_usage("giulia"))), answers)
                 @test !success(pipeline(`$(get_server_program()) start $folder`; stdout = devnull, stderr = devnull))
-                @test send("what") == (1, Giulia.USAGE)
+                @test send("what") == (1, Giulia.write_usage("giulia"))
             end
             # A new server takes the store of one that ended.
-            with_new_server(send -> (@test send("what") == (1, Giulia.USAGE)), folder)
+            with_new_server(send -> (@test send("what") == (1, Giulia.write_usage("giulia"))), folder)
         end
     end
 
@@ -258,7 +259,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test contains(last(test("--again")), "\"changed\": [], ")
                 @test endswith(last(test()), "\"ran\": [\"test_file()\"]}\n")
                 @test test("--again", "check_file") == (1, "{\"error\": \"the branch main has no test check_file\"}\n")
-                @test send("test", "--again", "main") == (1, Giulia.USAGE)
+                @test send("test", "--again", "main") == (1, Giulia.write_usage("test"))
             end
         end
         @test chomp(with_server(server -> ask_server(server, "test", "main", "--again").text)) == "{\"error\": \"only the server in the language takes --again\"}"
@@ -1687,7 +1688,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test contains(set_answer, "\"tests\": {\"passed\": 1, \"problems\": []")
                 @test explain("nothing_here") == (1, "{\"error\": \"the branch main has no method nothing_here\"}\n")
                 @test explain("Bundle.left") == (1, "{\"error\": \"the branch main has no method Bundle.left\"}\n")
-                @test send("explain", "main", "--facts") == send("explain", "main", "add", "--facts", "more") == (1, Giulia.USAGE)
+                @test send("explain", "main", "--facts") == send("explain", "main", "add", "--facts", "more") == (1, Giulia.write_usage("explain"))
                 # An edit moves the step of `add`: the cause has the new line. Then `add` writes no more, and each method that changed its argument
                 # through `add` only reads it.
                 send("set", "main"; input = "function add(values::Vector{Int}, value::Int)\n total = get_size(values)\n total = total + 1\n push!(values, value)\n return total\nend\n")
