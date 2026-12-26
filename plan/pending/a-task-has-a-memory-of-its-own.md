@@ -63,7 +63,7 @@ the lost time, the order goes back to the owner. They show the opposite: the sea
   2. **Done on 2026-12-26** ([section 9.3](#93-the-result-of-the-measurement)): 4.66 times as fast. *The time,* in a small C program with 1, 2, 4, 8 and 16 threads. Each thread makes much garbage and puts a few results into a common table. It runs in three forms: one memory with a
   search that stops all, own memories with a search of each one, and own memories that become free at the end of a block. It measures the time of the whole run, the longest stop, the join, the end of a block of 64 KB and of 1 GB, and the check of a write.
   *Done when* the model finds no fault in 100,000 random runs, and this plan has the numbers. **When 8 threads with own memories are less than 1.5 times as fast as 8 threads with one memory, the plan stops for the owner.** The probe also gives the time of 8 processes that share nothing.
-- [ ] **Step 2: the open arena on one thread.** `run_in_arena` and `make_beside`, the check of a write, the join, the copy of small values, the wait inside a block, the search of one arena, and `search_after`.
+- [ ] **Step 2: the open arena on one thread.** Before it, the owner chooses with the comparison of [section 10](#10-the-choice-before-step-2). `run_in_arena` and `make_beside`, the check of a write, the join, the copy of small values, the wait inside a block, the search of one arena, and `search_after`.
   The switch of a task also exchanges its room and its limit. The search gets lists of its own for each memory and walks over the pages of this memory, where it walks over all pages today. The containers of the library make a new array with `make_beside`. It replaces parts 2 and 3 of step 7 of the older plan.
   *Done when* 10,000 random programs with arenas and tasks on one thread give the result of stock Julia, and measures 1 to 3 hold.
 - [ ] **Step 3: own memories beside running threads.** It needs step 5 of the plan of the tasks. The pages and the room of a task with an arena, the search of one arena while other threads run, the search of the common memory
@@ -111,7 +111,7 @@ The limits are proposals of the assistant, approved with the plan. Measure 3 has
 ## 7. Not in this plan
 
 - **Threads in the compiler.** Another plan decides that. This one only gives the rules.
-- **A search of the common memory on many threads.** Only the marks inside the arenas are divided between the threads. If step 3 shows that this search eats the gain, it gets a plan of its own.
+- **A search of the common memory on many threads.** Only the marks inside the arenas are divided between the threads. [Section 10](#10-the-choice-before-step-2) compares it with step 2. When the owner chooses it, it gets a plan of its own.
 - **An own memory for each task by itself.** Step 7 only measures it.
 - **A proof that tasks never wait for each other in a circle.** `never_races` says nothing about it.
 
@@ -248,3 +248,106 @@ The second program: 1,200 questions with more reads, the median of 3 rounds. The
 
 **Measure 3 has a new limit.** The old one was at most two times the time of a block with 64 KB. The end of a block does the same few steps for each size, but it needs 171 ns for 1 GB and 20 ns for 64 KB, so 8 times the time in place of at most two times. The probable reason is that the entries of the pages are no longer in the cache. This is not measured.
 The new limit is at most 1 µs for 1 GB, a proposal of the assistant that the owner approved on 2026-12-26.
+
+## 10. The choice before step 2
+
+The owner asked on 2026-12-26 if the gain stays large beside a search on many threads. The calculation says that such a search is an alternative of equal rank for the time. So the owner sees all ways, with the numbers of the new measurement, before step 2 starts. This section is a proposal of the assistant.
+
+### 10.1 The three ways
+
+- **A: open arenas** (step 2). Garbage becomes free at the end of a block, and no search looks at it. So searches come less often.
+- **B: a search of the common memory on many threads.** The run process has helper threads that never run code of the program. They only divide the work of a search. So B needs no threads in the language, and a program with one thread also gains when processors are free.
+- **C: a quick search.** It looks only at the values that are newer than the last search, so each search is shorter. [An older plan](the-program-gets-its-memory-back.md) left it out until a measure shows the need.
+
+| | A: open arenas | B: a search on many threads | C: a quick search |
+| --- | --- | --- | --- |
+| gain with one thread | 1.7 to 2.0 times as fast in the C program (measured) | only when processors are free. None on one processor, or beside other processes that use all of them | not measured. It is large when most live values are old |
+| gain with 8 threads | 4.7 to 8.5 times as fast in the C program (measured) | 4.1 times there (calculated, with no loss) | not measured |
+| the longest stop of all. A search in the check of the whole editor takes about 0.3 s today (the mean, calculated) | as today for a search of the common memory, but it comes less often | 203 ms become 25 ms in the C program (calculated, with no loss) | short, but a full search comes at times, and its stop is as today |
+| memory | less, when a search also starts earlier ([its probe](a-part-of-a-program-runs-without-a-search.md#99-the-probe-of-the-open-arenas)) | as today | as today, or a little more: an old value that dies stays until the full search |
+| who gains | a program that uses the new words | each program | each program with many values that live long |
+| each write of a reference | a check while a block is open | nothing | a check in each program |
+| work to build | the largest: the compiler, the library and the run process. The design is approved | only the run process ([10.2](#102-what-b-and-c-must-change)). There is no design | the run process, and the check of a write in the compiler and in the C code. There is no design |
+| what it breaks in the approved model | nothing | nothing. [Section 7](#7-not-in-this-plan) leaves it out of this plan | measure 1: the machine code of a program without the new words becomes larger |
+
+The ways add up. A makes the searches fewer, and B and C make each one shorter. A and C need a check at the same places, so the second one of them costs less to build.
+
+**The check of the whole editor,** calculated from a run of 73 s with one process, of which the search has 46 %. The search of the arenas is not in the numbers, and B divides its work with no loss, so A and B are too good. For C there is no number yet: the row is an example.
+
+| | the program on 1 thread | the program on 8 threads |
+| --- | --- | --- |
+| today | 73 s | 40 s |
+| A, when 84 % of the garbage becomes free in arenas | 45 s | 12 s |
+| B, with 8 threads for the search | 44 s | 11 s |
+| B, when 8 threads make the search only 4 times faster | 48 s | 15 s |
+| C, an example: three quarters of each search are for old values | 48 s | 15 s |
+| A and B | 41 s | 8 s |
+
+### 10.2 What B and C must change
+
+The search in [Machine.c](../../runtime/Machine.c) is one chain of steps on one thread. This comes from a reading of the code, and not from a probe:
+
+| Step of the search | What B changes |
+| --- | --- |
+| It follows the references from one list of work (`follow_values`). | Each helper has a list of its own and takes work from the others. The mark of a value becomes an atomic write. A long array or a chain of values does not divide well. |
+| It counts the live bytes of each page and notes the pages that can not move. | Atomic writes, or one table for each helper and a sum at the end. |
+| It moves the values out of the nearly empty pages (`empty_pages`). | Each helper takes whole pages and has a room of its own for the moved values. |
+| It corrects the references to moved values (`correct_pointers`) and empties the `WeakRef` values. | Both walk over pages, so the helpers divide the pages. |
+
+- **A copy of the process has no helpers,** because Linux copies only one thread. The copy starts new ones before its first long search.
+- **The addresses of the moved values depend on the order of the helpers.** A result must not depend on an address. A test must run each program with 1 and with 8 helpers and compare.
+- **The exact measures** count instructions, so they run with one helper.
+
+C needs a list of the old values that got a reference to a new value, because the quick search does not read the old ones. So each write of a reference needs the check. A quick search moves no old value, or it must also correct the references in all old values. After some quick searches a full one comes.
+
+How much work B and C are, a design of each must say.
+
+### 10.3 The new measurement
+
+**When:** after the folder of the JSON editor is on `main`, and after a word of the owner. **What:** the check of the whole editor with one process, as in [the probe of the processors](the-processors-share-the-answers-of-a-check.md#38-what-the-probe-measures). All hooks are on a branch and never come to `main` as code.
+
+| | The number | How | Counters in the run process |
+| --- | --- | --- | --- |
+| 1 | the bytes that become free at the end of a question, for each kind of question | [the patch of the open arenas](../../probe/open-arenas.patch), brought to the `main` of that day | it has them |
+| 2 | how many arenas join, and which writes cause it | the same patch. It already knows each write that puts a value of a block into an older one | new: for each block, if it has such a write outside of the 12 places that will use `make_beside`, and if the value is one that the model copies |
+| 3 | the time of each step of a search: the marks, the free pages, the moves, the corrections | the program of today, with the clock before and after each step | new: 6 reads of the clock for each search, and a sum for each step in the report of the searches |
+| 4 | the share of the marks for old values: their count, their bytes and their time | a page knows if it is newer than the last search, and a new value never lies in an old page. So the count is exact. For the time, the search marks two times: first the old values, then the rest | new: two sums for the pages, and the clock between the two parts. From the patch: how many old values get a reference to a new one |
+| 5 | how much faster the marks are with 2, 4 and 8 threads | at its largest search, the process marks the same values again, 5 times with each count of threads. Marks change no value, so this is the real memory with the real caches, and no file with values is needed | new: a second form of `follow_values` with an atomic mark and lists that helpers share. It is a trial, and not the build of B |
+
+**Two kinds of runs:**
+
+- **The counts** (numbers 1, 2 and the count of 4) can run beside other work. First the check for a key press, then the whole editor, each one with and without the blocks. The two answers must be equal, and else the numbers do not count.
+- **The times** (numbers 3, 4 and 5) need a quiet computer with 8 free processors. Three runs of the whole editor give the times of the steps, and one more run gives number 5.
+
+**The program and its commands** come from the probe of the processors: the local branch `processors-probe`, folder `probe/processors`, with a README. The measurement takes the converted text of the editor of its own day.
+
+1. A server starts with a new store, takes the library and the support files, and stops. Each run copies this store.
+2. A server starts on the copy and gets the program with one `set`, which does both checks. The probe of the processors measured 72 to 81 s for them, and 2.0 GB.
+3. Each job has 8 cores and a limit of 10 GB. **The limit changes the result:** a request delays its searches only while more than 8 GB are free. So all runs that are compared get the same limit and no setting for the delay.
+
+| Run | How long | Memory |
+| --- | --- | --- |
+| counts, a key press, with and without the blocks | about 10 s without (measured before: 6 to 8 s for the checks), and not known with them | limit 10 GB |
+| counts, the whole editor, with and without the blocks | about 80 s without, and not known with them, so the job ends after 20 minutes | limit 10 GB |
+| times, the whole editor, three runs | about 4 minutes together | 2 GB |
+| the marks with 1, 2, 4 and 8 threads, one run | about 2 minutes | 2 GB |
+
+So the quiet time is about 8 minutes, with the starts of the servers. These times are calculated from the earlier runs. In those, one process made 110 to 114 searches, and 0.9 GB lived at the end. So one search takes about 0.3 s in the mean (calculated from 33 s), and 20 marks of the largest one take about 6 s.
+
+**Compare the counts and the instructions first.** The time of a run varies by 10 to 20 % with the load, and the instructions by less than 2 %.
+
+**The limits, written before the run.** They are proposals of the assistant:
+
+| Way | It holds when |
+| --- | --- |
+| A | at least 50 % of all new bytes become free at the end of a question. A block that joins counts as nothing free. |
+| B | the marks are at least 4 times faster with 8 threads, and the steps that the helpers can divide have at least 80 % of the time of the searches. |
+| C | at least 75 % of the time of the marks is for old values, and the old values with a reference to a new one have at most 5 % of the old bytes. |
+
+**What the numbers decide:**
+
+1. When no way holds, the plan stops, and the order goes back to the owner.
+2. When one way holds, it is the proposal.
+3. When more hold, the assistant calculates the time of the check for each one, with one thread and with 8. The shortest time with one thread is the proposal when it is at least 10 % shorter than that of A. Else A is the proposal, because it alone needs less memory, and the threads need it later.
+
+The owner decides in each case.
