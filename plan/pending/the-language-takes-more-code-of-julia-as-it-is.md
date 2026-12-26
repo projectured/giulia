@@ -1,0 +1,425 @@
+# The language takes more code of Julia as it is
+
+> **Status (2026-12-26):** approved by the owner on 2026-12-26, with its proposals P1 to P12 and the five decisions of [section 12](#12-the-questions-that-only-the-owner-can-answer). No step is started. All steps wait until the JSON editor runs in
+> Giulia, and each start needs the word of the owner. A row of a table names its commit and its cores. Where it names none, the number comes from the text of a program or of the converter.
+
+## 1. The goal
+
+A converter translates the projectured editor from Julia to Giulia. Where Giulia refuses code that Julia accepts, the converter writes another form. Each such form is a special
+case, and some of them make the program slower. This plan answers one question:
+
+**Which changes of Giulia remove most of these cases, and how does each change keep the compile of a small edit correct and fast?**
+
+The numbers come from one program: a key press in a JSON document. There are two texts of it:
+
+- **The first text** (converter 9fed773f9) has 4,712 methods, 470 structs and 55,005 lines. The converter refused 209 more definitions, each with its reasons. Giulia did not see this text as a whole.
+- **The second text** (converter 61c592e0b) has 5,517 definitions. Giulia 8801078c9 takes it without an error, and 128 of its 131 tests pass. 190 of its methods only stop with an error, because the converter has no body for them.
+
+A number without a name comes from the first text. The converter has 8,944 lines (`tool/converter/source` and `support`, caa3c7382).
+
+### The three large changes
+
+**A constant with a computed value.** Giulia takes only a written value, so the converter writes a function. Each use then computes the value again.
+
+```julia
+const WHITE = make_color(255, 255, 255)          # Julia. Giulia: refused
+
+function color_white()                            # what the converter writes: 73 constants, 252 uses
+    return make_color(255, 255, 255)
+end
+
+const WHITE = make_color(255, 255, 255)          # what Giulia would accept: computed one time
+```
+
+**An open type,** which is a type that only the run knows. Most forms work today ([section 5](#5-open-types)). Two groups are left: a method that calls itself, and a place with values of two types.
+
+```julia
+function get_depth(x::Node)                       # Julia. Giulia: "calls itself and has no written result type"
+    if x.child === nothing
+        return 0
+    end
+    return get_depth(x.child) + 1
+end
+
+function get_depth(x::Node)::Int                  # what the converter writes: the type that Julia finds, or `Any`
+```
+
+**A local function with more than one method.**
+
+```julia
+function draw(item)                               # Julia. Giulia: "a local function has one method, and show_part has one before this one"
+    show_part(x::Int) = x + 1
+    show_part(x::String) = length(x)
+    return show_part(item)
+end
+
+function draw(item)                               # what the converter writes
+    show_part = function (value)
+        if value isa String
+            return length(value::String)
+        elseif value isa Int
+            return value::Int + 1
+        end
+        throw_method_error()                      # a function of the converter
+    end
+    return show_part(item)
+end
+```
+
+Giulia would accept the text of Julia in all three cases.
+
+### What the numbers say about the gain
+
+| Change | What it removes in the key press program |
+|---|---|
+| a computed constant | 73 functions that compute a value at each use. 70 of them are in the second text too, with 499 uses. Two of them, the font tables, cost 37 % of a draw of the window: 13.9 ms, and 8.8 ms when each table is computed one time ([the numbers](#the-two-font-tables)) |
+| a method that calls itself | about 267 written result types in the second text ([the count](#the-written-result-types)) |
+| a place with two types | in the second text: 28 written result types of methods with results of two types, 20 methods with such a variable, and 15 calls that give a list its type when the program runs |
+| a local function with more methods | 1 function; 18 methods in the whole editor (converter f9d0c0a96, Giulia cfcf3a96) |
+| the simple forms of this plan | 19 of the 190 methods that only stop. In the first text it was 45 of 209 definitions. The converter and Giulia got forms for most of the others |
+
+**So the two large gains are different.** The methods that call themselves remove the most special cases. The constants remove the most time that we know. Giulia accepts most other forms for open values today.
+
+### The written result types
+
+The first version of this plan said 24 written result types. That was wrong. The converter writes most of them only after Giulia asks, and the first text is from before these questions.
+
+I counted them again on the second text (Giulia 8801078c9, 2 cores). I took all 463 result types of the converter away, gave back those that Giulia asked for, and repeated this until no error was left. I did not touch the types of the 190 methods that only stop.
+
+| Written result types of the converter | Count | `Any` among them |
+|---|---:|---:|
+| all | 463 | 198 |
+| Giulia needs them: a method calls itself (about 267), or its results have two types (28) | 295 | 137 |
+| Giulia does not need them today | 168 | 61 |
+
+- **With the 295 types the program has 0 errors, and the same 128 of 131 tests pass.** So the converter can drop 168 types without a change of Giulia.
+- **295 is not the smallest number.** Giulia names each method of a circle, and I gave a type to each one that it named. Where a function has methods with the same count of arguments, my script sometimes gave a type to all of them.
+- **The circles are small.** In 209 of 275 messages a method calls only itself, and the longest message names 6 methods. A circle can be larger than its message, so step 1 counts them in the compiler.
+
+### The two font tables
+
+The session "Giulia projectured" measured these times on 2026-12-26. The tables are the list of the font faces and the path of each file (`_FONT_FACES` and `_FONT_FACE_PATHS`).
+
+| One draw of the window | Giulia | The same text in Julia 1.12.7 |
+|---|---:|---:|
+| each use computes the table (converter 12a9a8d41) | 13.9 ms | 10.8 ms |
+| the start of the program computes each table one time (converter e32fd0f9d) | 8.8 ms | 6.9 ms |
+
+*How:* Giulia 6c73b2d24, a local merge, as an executable at the safety level 2, on 2 cores. SDL drew into memory. Each number is the median of 101 draws, and the middle one of 9 such runs.
+
+**The converter has a form for these two tables already,** on the branch `json-window` of the editor: a scoped value beside the function, which a `with` sets at the start. It works only for the constants that a person names in the rules, after a profile showed
+them. Each start computes them, and so does each test that can reach them. Computed constants take its place.
+
+## 2. What other plans have
+
+This plan does not plan these again. It names them, because the converter needs them too.
+
+| Subject | Where it is planned |
+|---|---|
+| calls with open values, a type as a function, a type with a part from a variable (10 definitions) | [plan B](a-call-selects-its-method-when-the-program-runs.md), its step 4.5 is open |
+| a list or a set from a rule, `zip`, `pairs`, `@view`, `strip`, `replace`, `unique!` and the other functions of its table (42 definitions) | [plan A](the-language-gets-the-values-of-julia.md), parts 4.2, 4.3, 5.2 and 5.3 |
+| matrices: `Array` and `undef` in the refused list are one struct with a matrix (15 definitions) | plan A, part 4.5 |
+| **regular expressions** (14 definitions). They are no simple form: they need the library PCRE2, a value for a pattern, one for a match, and a rule for the facts of a call of C | plan A, part 4.5 |
+| `a ? b : c`, a block as a value, a function without `return` | [the simple forms](a-program-keeps-the-simple-forms-of-julia.md), 4 steps |
+| the same answer for each order of the methods | [the compiler names all](the-compiler-names-all-and-never-picks-one.md) |
+| `stdout` | [the tasks, files and processes](a-program-has-tasks-files-and-processes.md) |
+| the time and the memory of the editor in Giulia and in Julia | the plan "the same JSON editor is measured in Giulia and in Julia" of the editor |
+
+**Out of scope,** as the request says: code as a value (`Expr`, 22 definitions), a module as a value (13), and questions about the methods and modules of the program (15).
+
+## 3. The four rules, and what holds today
+
+1. The order of the definitions, in the text and into the store, never changes the meaning, the errors, the warnings or the output.
+2. A definition at the top level has no side effect when it enters the store.
+3. One step or many small steps give the same result.
+4. A change compiles again only what depends on it, and always all of that.
+
+**Three things that Giulia has already carry these rules.** Each answer of the compiler has a record of what it read. An edit computes again only the answers whose record differs
+([decision 5](../../documentation/design/architecture-decisions.md#5-the-compiler-records-what-it-reads)). A call with an open value finds its method in a block of its own, so a new method changes
+this block and no caller. The run looks into the block at the next call ([decision 106](../../documentation/design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). And a test keeps the list of the functions that it ran.
+
+**What an edit costs today.** Each row is one `giulia set` in a program with 200 functions that use the thing, and 200 tests (3e5588f5c, server on 2 cores, one run each):
+
+| Edit | Compiled | Tests | Time |
+|---|---:|---:|---:|
+| a new method of a library function, `lpad(::Money, ::Int)`, that no call uses | 0 | 0 | 12 and 67 ms |
+| a new method of a function with open calls, the same result type | 0 | 0 | 28 and 110 ms |
+| the same, but another result type, so the result of each call becomes `Any` | 1,011 | 200 | 1,832 ms |
+| another value of a constant with a written value | 400 | 200 | 454 ms |
+| another value in a small function, as the converter writes a constant | 201 | 200 | 398 ms |
+| another first value of a scoped value | 1 | 200 | 146 ms |
+
+**Rule 1 has a known fault.** I gave four small programs to a store, each one in 8 random orders. Four of the orders were one step, and four had one step for each definition. The two programs without an error gave one answer.
+The two programs with an error gave two answers: another method in `error_in`, and another member of a circle. Both are cases of the plan [the compiler names all](the-compiler-names-all-and-never-picks-one.md). So no step
+here can prove rule 1 for programs with errors before step 2 of that plan is on `main`.
+
+## 4. Constants
+
+### The alternatives: when is the value computed?
+
+| | Alternative | For | Against |
+|---|---|---|---|
+| A | **At the first use, one time in each process** | A process pays only for what it uses. A test records what the computation ran. | Each use needs a load and a comparison, about 1 ns, as the read of the first value of a scoped value. |
+| B | At the start of each process, in the order of the dependencies | A use is one load. | Each test is a process of its own, so each one pays for all constants. The packages of the editor have 1,471 constants with 6.8 MB of values. One exception stops every start. Open calls hide a part of the order. |
+| C | In the server after the edit, and the value is stored | A process pays nothing. | The server runs code of the program at an edit, which breaks rule 2 when the check has a gap. It needs a new kind of stored data with addresses, and [GAR-CODE-HOLDS-NO-ADDRESS](../../documentation/rule/architecture-invariants.md) forbids addresses in the code. |
+| D | At each use, as the converter does | Nothing to build. | 37 % of a draw. |
+| E | A scoped value that the start sets, as the converter does for the two font tables | Nothing to build in Giulia. | A person must find and name each constant. Each start and each test pays for it. |
+
+**The owner chose A on 2026-12-26.** It is the mechanism of the scoped values with one more use. So the record of a test, the edit of a live program and the report of a fault need few new rules.
+
+### The proposals
+
+- **P1. The compiler makes the method `value WHITE()` from the definition.** The list of the scoped values gets an address for this method. An address of 0 says that there is no value yet. A use reads the address. When it is 0, the use calls
+  the method and keeps the result. A written value, such as `3` or `"a"`, stays in the code of its reader, as today. *Cost:* the parser, the checker, the text of the code, the run process and both servers.
+- **P2. The computation has no effect outside of the program and gives the same result each time.** The compiler has both facts of each method.
+  - The fact is *no*: the edit gives an error, and it names the cause, such as `print` or `time_ns`.
+  - The fact is *unknown*, for example behind an open call: the constant counts as `declares(same_result)`. The run then ends at the first step that breaks it. This check exists for each `declares`, and it runs at the safety level 2, as in the tests.
+  - **Unknown is the normal case.** The session "Giulia converter 2" asked for the facts of 70 constants of the program (Giulia 8801078c9, converter 517909af3). 28 have no effect and the same result, for sure. For 42 the
+    compiler does not know it, because a call selects its method in the run. In 21 of them this call is the division of an open value in a color. The compiler found an effect in none. So a rule that refuses *unknown* would take only 28 of the 70 constants.
+  - *Risk:* at the levels 0 and 1 an executable has no such check, as for each other `declares`. This now concerns 42 of the 70 constants, and not a few.
+- **P3. The value can not change, and a write into it ends the run** with the name of the constant. No `catch` takes this end. After the computation, the run process moves the value into memory of its own and
+  makes this memory read-only. Nothing else holds the value at this moment, so the move changes nothing that a program can see. `objectid` stays, because it does not come from the address. The run process
+  handles the signal of such a write already, for a full stack.
+  - *Gain:* a search for free memory does not look at the constants. With the constants of the editor, one search needs 6.2 to 8.1 ms, and 3.4 to 4.0 ms without them. These are numbers of a trial program with the values of the editor ([plan C](the-program-gets-its-memory-back.md)).
+  - A direct write, such as `push!(NAMES, "a")`, is an error at the edit.
+  - A value that must change stays a scoped value, as the converter writes a `Ref` today.
+- **P4. The type is that of the result, or a written one:** `const NAMES::Vector{Any} = make_names()`, which Julia accepts too.
+- **P5. A circle is an error.** When the compiler knows the calls, each constant of the circle gets an error that names all of them. When an open call hides a part, the run ends when a constant needs its own value.
+
+**An exception in the computation** goes to the code that uses the constant, and the next use computes again. Julia stops the load of the package instead. So a wrong constant shows later than in Julia, but always with the same exception.
+
+### What happens with a value that can change?
+
+**The owner chose a on 2026-12-26.** 20 of the 73 constants hold a list or a table: 10 lists of gestures, 6 immutable lists or tables, and 4 palettes. The two font tables are among them.
+
+```julia
+const FONTS = String["Sans", "Mono"]
+push!(FONTS, "Emoji")                             # Julia changes the constant for all code that runs later
+```
+
+| | Alternative | What it means |
+|---|---|---|
+| a | **P3: accept it, and a write ends the run** | All 73 constants work. The error can come late, in the run. |
+| b | Refuse each type with a list, a table or a mutable struct inside | No surprise in the run, but 20 constants stay functions, with the font tables. |
+| c | Accept it, and a write changes it, as in Julia | The result of a test then depends on what ran before it. This breaks rule 3 and the kept results. |
+
+With a, a program that runs to its end gives the result of Julia.
+
+### The questions about edits
+
+- **Which change makes the value old?** A change of the definition, or of any function that its computation ran. The record of a test has these functions, so the test runs again. A live program keeps the same list for each
+  computed constant. An `update` drops the values whose list has a changed function, and the next use computes the value again. An object of the old value that a variable holds stays as it is.
+- **What compiles again?** Only `value WHITE()`, while the type stays, as for a scoped value today (1 function in the table of section 3). When the type changes, each reader compiles again.
+- **Rule 1:** the first use starts the computation, and it can start others. No order of the text is a part of this. The moment can not be seen, because the computation has no effect.
+- **Rule 2:** the edit compiles the method and does not run it.
+
+## 5. Open types
+
+### What works today, and what does not
+
+I ran small programs in stock Julia and in Giulia (3e5588f5c). Julia accepts each one.
+
+| Place with an open value | Giulia today |
+|---|---|
+| a loop, a range with an open end, `enumerate`, an index, a write to an index, an operation, a call, `a, b = value`, `f(items...)`, a condition | accepted, and the run decides |
+| a method that calls itself, without a written result type | refused |
+| a variable, or the results of a method, with two types | refused: "x is Int, the value gives String" |
+| `x::Any = 1`, a variable with a written type | refused |
+| `[Circle(1), Square(2)]` and `[1, "a"]` | refused; with open values, the run ends |
+| a call of a method that always throws, as a value | refused: "gives no value" |
+
+So this plan has no change for a loop, an index, a call and an operation. In the table `ANSWER_FORMS` of the converter, no definition of the program uses the forms for `:open_loop`, `:open_parts`, `:open_list` and `:open_zip` any more. Six definitions use the form for `:open_operation`.
+
+### A method that calls itself
+
+| | Alternative | Result for `get_depth` | For | Against |
+|---|---|---|---|---|
+| A | **The compiler solves all methods of a circle together** | `Int` | exact types, fast code, the text of Julia | An edit in a circle checks the whole circle again. |
+| B | A call inside a circle gives `Any` | `Any` | one pass, very small | Each value gets a box, and callers get an open type without a word about it. |
+| C | A written type, as today | the written one | nothing to build, and an edit stays local | 267 written types in one program, and each program from Julia needs them. |
+
+**P6. The compiler does A, and a written type stays possible.** It takes its method out of the circle, so a programmer can cut a circle that makes edits slow.
+
+1. At the start, no method of the circle has a known result.
+2. In each round, the compiler checks all methods with the results of the round before. A path ends at a call without a known result.
+3. A result only grows: nothing known, then a type `T`, then `Union{Nothing,T}`. Two other types give the error of today, which asks for a written type.
+4. The rounds end when nothing changes. Each result grows at most three times, so a circle of `n` methods needs at most `3n + 1` rounds.
+5. A method that has no result at the end never comes back, and counts as a method that always throws (P7).
+
+- **Why the first method does not matter:** each round computes all methods from the same results. The first round always starts from "nothing known", and never from an old answer. The members of the circle come from the rule of
+  the plan [the compiler names all](the-compiler-names-all-and-never-picks-one.md), so its step 2 comes first. One more property must hold: an argument with a wider type never gives a narrower result. A random test checks it.
+- **Edits:** the circle is one answer with a record. Today an answer from a circle has no record, so the compiler computes it at each edit that can reach it. When the result types stay, no caller outside is checked.
+- **Risk:** the whole editor can have large circles through open calls. In the key press program, the longest message names 6 methods. Step 1 counts the circles. The limit: an edit in a circle of 100 methods is checked in 100 ms on one core. If it does not hold, B is the reserve for circles above a written size.
+
+**P7. A call that never comes back can stand as a value.** `x = fail("no size")` ends the path there, as `throw` does. The compiler knows today that such a method gives no value. When the method gets a `return`, its result type changes, and its callers are checked again.
+
+### A place with values of two types: a warning or an error?
+
+```julia
+limit = 1
+limit = "none"
+```
+
+| | Alternative | For | Against |
+|---|---|---|---|
+| A | An error, as today | A mistake shows at the edit. | Each program from Julia needs another form. |
+| B | The variable gets the type `Any`, with a warning | The text of Julia works. | The mistake runs. The next error is far from its cause. The callers get slower code. |
+| C | **An error, and the programmer can write `limit::Any = 1`** | The mistake still shows, and the text says what the programmer wants. Julia accepts the form. | The converter keeps one case. |
+
+**P8. The owner chose C on 2026-12-26.** The error names the form to write. B would free up to 48 methods of the second text, which is 1 of 100: 28 with results of two types, and 20 with a variable. In 9 of these 20, the converter made the variable itself. The converter can write
+the form of C without a person, so I prefer the error that shows a mistake. The rule holds for the results of a method too, where `::Any` works today.
+The plan of the simple forms has the same rule for `a ? b : c`, so both stay equal.
+
+**P9. A list of values with two types gets the type of Julia.** `[Circle(1), Square(2)]` is a `Vector{Shape}`, and `[1, "a"]` is a `Vector{Any}`. With open values, the run finds the type in the same way. There is no warning: the type of the list
+stands in each message about it, and a wrong use gives an error.
+
+- **Where warnings are stored, and when they go away:** in the answer about the function that has the place, as today ([decision 112](../../documentation/design/architecture-decisions.md#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)). An edit computes this answer again
+  when something that it read changed, so the warning goes away with its cause. This plan adds no warning.
+- **How much does the program grow?** Each method that an open call can reach gets about 3 small functions more. In the program of section 3, 401 functions with open calls gave 1,004 blocks of machine code, and 400 functions with exact calls gave 414. P6 makes types more exact, so
+  it removes such blocks. P8 and P9 add them only where the program has an open value. Step 1 measures the size of the editor.
+- **What compiles again when a new method comes?** Nothing, while the result type of the open call stays. When it changes, all callers compile, 1,011 functions in section 3. A written result type for the new method avoids this.
+
+## 6. Local functions with more than one method
+
+| | Alternative | For | Against |
+|---|---|---|---|
+| A | The compiler joins the methods into one with a test for each type, as the converter does | small | One result type for all methods, so an `Int` and a `String` become `Any`. The rule for the best method exists two times. |
+| B | **The type of the local function gets a method for each one** | It is the rule of a struct with methods of its call, which Giulia has ([decision 142](../../documentation/design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)). Each method has its exact result. | more work in the checker of closures |
+| C | The programmer writes a struct with two methods | works today | another text than in Julia |
+
+**P10. Giulia does B, as the last large change.** The gain is 1 function here and 18 methods in the whole editor.
+
+- **All methods are known at the place of the definition.** They stand in one block of one function. So a new one is an edit of this function, and only this function and its tests need work. Two methods without a winner are an error at the edit.
+- `options...` and a keyword in a local function come with this step, because such a call selects its code by the given keywords, as a call of a method does.
+
+## 7. The simple forms
+
+I checked each form at 3e5588f5c. *List* is the count of the 209 definitions of the first text that name it, and *Stops* is that of the 190 methods of the second text. These work today and leave the list: keywords such as `options...` in a method, `parse(Int, text)`, `string(n; base, pad)`, `something`, and a union as a value.
+
+| Form | List | Stops | Where it goes |
+|---|---:|---:|---|
+| `isidentifier` 5, `uppercasefirst` 3, `codeunits` 3, `lstrip` 2, `isuppercase` 2, `iscntrl`, `isspace`, `parse` with a base 1, `cmp`, `chopsuffix`, `getkey`, `summary`, `ntuple`, `isinteger`, 6 functions of numbers such as `hypot`; `merge` of tuples with names | 24 | 20 | step 3, the library. No plan names them, except `lstrip` and `merge`. |
+| `[a; b; c]` | 0 | 0 | step 3, the reader; it is `vcat(a, b, c)` |
+| `write(io, 'a')`, `write(io, a, b)` | 0 | 0 | step 3, a method for each |
+| `missing` | 10 | 2 | step 4 (P11) |
+| `Union{}` as a type and as a value; `MethodError(f, args)` | 12 | 4 | step 4 |
+| own methods of `convert`, and `convert(T, x)` | 8 | 1 | step 5 (P12) |
+| a list from a rule 12, `strip` 12, `replace` 6, `@view` 5, `unique!` 3, `zip` of texts, `pairs`, `collect` of an own list type | 42 | 34 | plan A |
+| `Array` 14, `undef` 6 | 15 | 8 | plan A, matrices |
+| a computed type as a value | 10 | 9 | plan B, step 4.5 |
+| `a ? b : c` | 0 | 0 | the plan of the simple forms, step 3 |
+| `@something` 2, `IndexStyle` 2 | 4 | 2 | the converter. The first is a macro that it can expand. The second only tells Julia how to loop. |
+
+**P11. `missing` is a value that a program can store, print, give to `ismissing`, and compare with `===` and `isequal`,** which give `true` or `false` as in Julia. An operation such as `missing == 1` ends the run, where Julia gives `missing`. The owner chose this on 2026-12-26.
+
+- *What the editor needs:* its kernel and its platform use `missing` only as a mark. The source `adapter/dataframes` needs more in one place: a filter that the user types, such as `age > 30`, hides a row whose age is `missing`. That filter compiles
+  Julia code when the program runs, which Giulia does not have. So P11 alone does not decide whether this part can move.
+
+- *The other way:* all rules of Julia. Then `a == b` with open values can give a `Bool` or `missing`, so each open comparison of each program gets an open result. It can still come later, because only an end of the run changes.
+
+**P12. An own method of `convert` works at each place where a number changes its type today:** a field, an element, a written result type.
+
+- *The other way:* only the written call `convert(T, x)`. It is smaller, but it gives two rules for one thing.
+- A method whose value fits the type already, such as `convert(::Type{Shape}, ::Circle)`, is refused. Else each place with a `Shape` must ask for it.
+- *Edits:* today each place that needs a conversion without a method has an error. So a new method changes only places with an error, and the record of their question finds them.
+
+**What a new method in the library compiles again:** nothing, when no call selects it (section 3). When it wins a call, each caller with these types compiles again. When it changes the type of an open call, all its callers do. So a function of the library for an open
+value, such as `==(::Missing, ::Any)`, has a written result type.
+
+## 8. What the converter no longer needs
+
+Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
+
+| After | What goes away | Lines | Special cases |
+|---|---|---:|---|
+| constants | `find_computed_constants!` 12, `has_same_value_again` 19, the branch in `write_constant!` 7; `StartConstant.jl` 45, on the branch `json-window` (e32fd0f9d) | 83 | 73 functions in the text, and the list `start_constants` of the rules |
+| methods that call themselves, or always throw | `write_missing_result!` 33, `find_stopping_functions!` 23, `never_returns` 17, `ends_with_throw` 6, the circles in `write_other_forms!` 7 | 86 | 3 of the 11 entries of `ANSWER_FORMS` |
+| places with two types | `narrow_list` 7, `narrow_to_first` 10, `find_shared_type` 13, and 3 calls | 33 | 1 entry |
+| local functions | `join_local_methods` 17, `join_methods` 30, the support for its error 9 | 56 | 1 |
+| the small functions | `iscntrl` 4, `isspace` 10, `write_in_base` 26, which is not needed today | 40 | 3 |
+| **This plan** | | **298** | |
+| plan A, for comparison | `ElementType.jl` 161, `ListFunctions.gl` 486 without the 30 lines above | 617 | |
+
+- **`open_name!` 6, `write_first_value!` 11 and `open_value` 4 change their form and stay,** because P8 keeps one case.
+- **`StoredValue.jl` with 128 lines stays** until Giulia can run the computation of each constant, with 16 lines of `ComputedConstant.jl` and the 4 types of the list `fixed_types`. It writes a value that Julia
+  computed, such as the four palettes with 256 lines in the text.
+- **13 of the 34 rows of `MESSAGE_ROWS`** lead to a form of `ANSWER_FORMS`. They can go with the last form, and so can `write_other_form!` 17 and the rest of `write_other_forms!` 12.
+- **These lines are only 3 % of the converter.** The gain is that each constant is fast without a rule for it, 267 result types that nobody writes, 19 methods more, and a text that is nearer to the source.
+
+## 9. The steps
+
+The number of the steps is fixed. The order is that of gain against cost. Each step lands alone, with its tests, its documents and the numbers of section 11 in this plan. The start of each step and each land need the word of the owner. No step starts before the JSON editor runs in Giulia.
+
+**Step 6 removes the most special cases, but it stays at its place,** because it needs a step of another plan that is not started. When that step is on `main`, step 6 can come directly after step 1. No step between them needs step 6, and step 6 needs none of them.
+
+- [ ] **Step 1: the comparison `orders` and the numbers before.** It changes nothing in the compiler. The facts of the computations are counted already (P2). *Done when* the comparison of section 10 runs 1,000 programs of the language of today, each difference has a known cause, the table of section 11 has its numbers, and the circles of the editor
+  are counted by size.
+- [ ] **Step 2: constants with a computed value** (P1 to P5). It changes the sentence "A constant has a literal value" of [GAR-NO-GLOBAL-STATE](../../documentation/rule/architecture-invariants.md#gar-no-global-state) into "The value of a constant never changes". *Done when* the 73 constants are constants in the text of the
+  key press, each one is computed at most one time in a process, a draw needs no longer than with the form of the converter, and a test shows each error of P2, P3 and P5. *Needs* step 1.
+- [ ] **Step 3: small functions and forms:** the first three rows of section 7. *Done when* 10,000 random calls of each function give the result of stock Julia, and the converter names none of them as missing. *Needs* nothing.
+- [ ] **Step 4: `missing`, `Union{}` and `MethodError(f, args)`** (P11). *Done when* no method of the program stops because of one of these forms, and an open `==` has the same machine code as before. *Needs* step 2 for `const missing = Missing()`.
+- [ ] **Step 5: own methods of `convert`** (P12). *Done when* each place where a number converts today also calls an own method, and a new method of `convert` compiles no function that had no error. *Needs* nothing.
+- [ ] **Step 6: methods that call themselves, and calls that never come back** (P6, P7). *Done when* the converter writes no result type for a method that calls itself or always throws, 1,000 random programs with circles give the same types in each order, and the limit for a circle of 100 methods holds. *Needs* step 2 of
+  [the compiler names all](the-compiler-names-all-and-never-picks-one.md).
+- [ ] **Step 7: places with two types** (P8, P9). *Done when* each row of the first table of section 5 is accepted or has its message with the form to write. *Needs* nothing.
+- [ ] **Step 8: local functions with more methods, and with keywords** (P10). *Done when* random local functions with 1 to 4 methods select as stock Julia does. *Needs* step 7.
+- [ ] **Step 9: the proof.** The converter drops the code of section 8, which is a land of its own in the repository of the editor. *Done when* the lines of section 8 are gone, and the table of section 11 has its numbers after the change.
+
+## 10. The tests
+
+**The comparison `orders`** is new. [RandomProgram.jl](../../test/RandomProgram.jl) and [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) make programs whose functions call only functions before them, and give them to the store in this
+order. `orders` takes the definitions of such a program and fills four stores with other random numbers for the things:
+
+| Store | How the definitions enter |
+|---|---|
+| 1 | all in one step, in the order of the text |
+| 2 | all in one step, in a random order |
+| 3 | one step for each definition, in a random order, so most steps have errors in between |
+| 4 | random groups, with a wrong text of some definitions first, and some deleted and set again |
+
+At the end, these must be equal:
+
+- for each definition: its text, its result type, its errors and warnings with their lines, what blocks it, its uses and callers, and its facts;
+- the machine code, with names in place of numbers;
+- the result and the output of each test, and stock Julia gives them too.
+
+- **Rule 4 gets a check of its own.** The comparison makes one more random edit. The functions that compile again must be exactly those whose machine code changed. The tests that run must be exactly those whose record has a changed function.
+- **Known faults.** Until the plan [the compiler names all](the-compiler-names-all-and-never-picks-one.md) is done, programs with errors can differ in `error_in`, in `blocked_by` and in the members of a circle. The names in a union can have another order too, which is fault 157. The comparison counts these differences apart, with their
+  number, and hides none.
+- **Each step adds its form to the random programs:** constants that use other constants, lists and tables, one of them with a write; circles of 2 to 20 methods, exact and open; lists and variables with two types; local functions with 1 to 4 methods; own methods of `convert`; `missing` in fields and in open values.
+- **Each step also has tests for what must fail:** a constant that prints, a circle of constants, a write into a constant from a closure and through an open call.
+- **For P6,** one more random test gives a method two arguments, one type wider than the other, and checks that the result is not narrower.
+- The comparisons `proof`, `questions`, `store`, `servers`, `instances` and `executables` run before each land, because they compare a kept answer with a new one, both servers, a live program and an executable.
+
+## 11. The measures
+
+Each step fills one more column. The command of the plan "the same JSON editor is measured in Giulia and in Julia" gives the rows of the editor. A row that gets worse than its limit goes back to the owner.
+
+| | Measure | Before | Limit |
+|---|---|---|---|
+| 1 | one step with the whole key press program: time, processor time, largest process | 93.8 s and 109.7 s in a new branch, with 0 errors and all 131 tests run (8801078c9, the second text, 2 cores, one run). The session "Giulia converter 2" measured 92.7 s, 111.1 s and 1.6 GB | 2 % more |
+| 2 | one small change of one method of it | step 1 | 2 % more |
+| 3 | the six edits of section 3 | the table there (3e5588f5c, 2 cores) | equal counts; a computed constant as the row of the scoped value |
+| 4 | the machine code of the program, and its count of functions | step 1 | not larger |
+| 5 | one draw of the window | 13.9 ms, and 8.8 ms with the two font tables computed one time ([how](#the-two-font-tables)) | 8.8 ms or less, without the form of the converter |
+| 6 | one key press | step 1 | not slower |
+| 7 | one search for free memory with the constants of the program | step 1 | not slower |
+| 8 | an edit in a circle of 100 methods, on one core | step 1, with written types | 100 ms |
+| 9 | the exact measures of the compiler (`run-measures.jl exact`) | the records on `main` | the bounds that the owner gave for them |
+
+## 12. The questions that only the owner can answer
+
+The session "Giulia converter" asked them one at a time, in this order.
+
+1. **Can a constant hold a value of a type that can change, such as a list, when a write into it ends the run?** *Decided: yes, by the owner on 2026-12-26 (P3).* The rule "A constant has a literal value" becomes "The value of a constant never changes", in step 2.
+2. **Does the first use compute the value, and not the start of the process?** Then a wrong constant shows later than in Julia. *Decided: yes, by the owner on 2026-12-26 (P1).*
+3. **Does a variable with values of two types stay an error, and `x::Any = 1` is the way to write it?** *Decided: yes, by the owner on 2026-12-26 (P8).*
+4. **Is `missing` only a mark,** and an operation on it ends the run? *Decided: yes, by the owner on 2026-12-26 (P11).*
+5. **Which steps come before the JSON editor?** *Decided: none, by the owner on 2026-12-26.* All steps come after it. The converter computes the two font tables one time already, so the draw does not wait for step 2.
+
+## 13. Risks
+
+- **A constant with a large list needs time at its first use,** so one key press can be slow. Measure 6 shows the slowest one.
+- **An open call to a method with an error blocks its caller.** P9 makes a few more calls open, so one error can block more functions.
+- **A computation that is only "unknown" can break its promise in an executable** at the levels 0 and 1. These are 42 of 70 constants. Then two runs can have two values. The tests run at the level 2 and find it there, if they reach the constant.
+- **The numbers get old fast.** Between the two texts, 45 definitions of the simple forms became 19, because the converter and Giulia got new forms. Step 1 counts all of them again.
