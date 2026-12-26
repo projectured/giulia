@@ -324,7 +324,7 @@ mutable struct Holder
     programs::Vector{BoundProgram}           # the program that the holder keeps, or none
     number::Int                              # the number of this program in the store, or 0
     is_given::Bool                           # a request took the program, and can change it
-    written::Int                             # the new program of the branch that this request wrote, or 0
+    written::Int                             # the program that the branch of the next holder got from this request, or 0
     socket::Int                              # the end of the pair of the holder and the server, or -1 in a process that no holder made
     process::Int                             # the number of the process of the holder
     errors::Int                              # the file of the messages of the server, because a request writes its own into the file of its fault

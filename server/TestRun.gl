@@ -847,7 +847,9 @@ function keep_test_plan!(bound::BoundProgram, request::TestRequest)
         return TestPlan[]
     end
     try
-        return [plan_tests(bound, request)]
+        plan = plan_tests(bound, request)
+        ask_run_names!(bound.program, plan.reached)
+        return [plan]
     catch
         mark_program_old!(bound)
         return TestPlan[]
