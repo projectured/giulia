@@ -2173,7 +2173,8 @@ assistant in "The design of part 5" of the plan.
 - **Cost:** each check of a call with values of open types looks at each pair of methods that can fit it. For most pairs, this is a look at the names of the types only: two names, such as those
   of two structs, share a value only when one of them is above the other, and what stands in braces does not matter. So the compiler makes the names above each type one time for each method
   (`list_name_chains` of [TypeMatch.gl](../../compiler/TypeMatch.gl)), and compares the types of a pair only when no place has two such names. The block of the methods for the run uses the same
-  look. A call with more than 64 lists of meets gets no warning for the later ones.
+  look. In the first `set` of a converted editor with 5,515 definitions, where functions have hundreds of methods, this look saves 127 of 825 G instructions, and 8 of 42 s with 8 processors. A call
+  with more than 64 lists of meets gets no warning for the later ones.
 - **Shown by:** the test "A warning for a call with open values that fits two methods without a winner" of
   [CheckerTest.gl](../../test/CheckerTest.gl), and the test "an edit gives a warning for a call that fits two methods without a winner, and the
   program runs" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
@@ -5723,7 +5724,8 @@ circle, the computation stops, and the loop around it finds the answer as before
 
 - **Why:** a body started again from its first line for each missing answer. In the first `set` of a converted editor with 5,515 definitions, 37,600 computations stopped, one body started 77 times, and the questions spent
   8.9 of their 25 s on computations that stopped. With this, the `set` needs 707 G instructions in place of 824 G, and the part of the bodies and functions 12.9 s in place of 19.6 s on one processor. One run each on 34d4f2231, with
-  a clock in the server.
+  a clock in the server. With 8 processors, this change alone saves 7 of 42 s. Together with the look at the names of [decision 112](#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning), the
+  `set` needs 28 s and 583 G instructions, the mean of two runs.
 - **The same answers and records:** in both forms a computation waits for its first missing answer. So the questions come in the same order, and the same circles come out. In the store of this `set`, each question has the
   same answer, and the same reads in the same order. Only 215 questions that no kept answer reads are gone: computations that stopped later had asked them.
 - **The stack:** the check of this text uses 172 kB of the stack of 8 MB, and 164 kB without a loop inside a computation. The worst case is a chain of functions whose calls stand deep in an expression. With
