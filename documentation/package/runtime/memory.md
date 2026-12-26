@@ -92,8 +92,10 @@ old address there would keep a dead value alive.
 5. It moves the values of each nearly empty page, with less than half of its bytes alive, into free pages, one after the other. The 8 bytes before an
    old value then hold its new address. A page that a word of the stack points into does not move, so a word of the stack never needs a correction.
    The page of a fixed value or of a value with the bit of C does not move, and for an array also the page of its block of elements, because C keeps
-   the address of the elements. A page that the process still shares with a copy of itself, or with the process that it is a copy of, does not move,
-   and neither does a page that such a page points into. The search reads which pages are shared from `/proc/self/pagemap`. The page of zeros of the
+   the address of the elements. A page that the process still shares with a copy of itself, or with the process that it is a copy of, does not move.
+   The system shares each 4 KB alone, so a page of 64 KB is shared when one of its 16 parts is. A value that a pointer in a shared part names does not
+   move either. A pointer in another part of the same page does not hold its value, because this process wrote that part and has it alone.
+   The search reads which parts are shared from `/proc/self/pagemap`. The page of zeros of the
    kernel, which it maps where the run read memory that it never wrote, does not count
    ([decision 97](../../design/architecture-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
    A page moves only when its values fit into free memory, and a large value never moves.
@@ -150,8 +152,8 @@ treats this field in its own way ([decision 49](../../design/architecture-decisi
   does. So a program that needs an empty reference drops the value in a function that ends before the search.
 - **A number, or a struct that can not change, goes with the first search.** The field has the type `Any`, so such a value gets a box, and only the
   `WeakRef` names this box. In Julia, some of these values stay. So a weak reference is useful only for a value that can change, a text or an array.
-- **A shared page:** a correction of a `WeakRef` would write into a page that a copy of the process shares. So the page of its value does not move, as for each
-  other pointer of a shared page. A `WeakRef` that becomes empty writes into its page.
+- **A shared page:** a correction of a `WeakRef` would write into 4 KB that a copy of the process shares. So the page of its value does not move, as for each
+  other pointer there. A `WeakRef` that becomes empty writes into its page.
 - **The result of a test:** the run process notes that a search made a `WeakRef` empty, and the store then keeps no result of the test
   ([runtime.md](runtime.md#the-run-of-a-test)).
 - **The fact "the same result each time"** is a no for a method that reads the value of a `WeakRef`, because the place of a search in the run decides what the read gives. It is unknown for a method
