@@ -45,6 +45,7 @@ end
 | The memory model has separate and shared memory, arenas that become free in a time that does not depend on their size, searches that are shared or private, and values with a proved life and loans. All of them work together. | the owner, 2026-12-26 |
 | The rules are general rules of Giulia. The compiler is only one program that uses them. | the owner, 2026-12-26 |
 | A task has an own memory only where the program says `run_in_arena`. An own memory for each task by itself comes later, after a measurement. | the owner, 2026-12-26 |
+| A task can compute, wait and lend values inside its own memory. The wait comes first, and the loan later. | the owner, 2026-12-26 |
 | Tasks run as in Julia, with shared memory. | the owner, 2026-12-17 ([the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md#2-what-is-decided)) |
 | The arenas, the wrappers and their rules, P1 to P18 | the owner, 2026-12-22 and 2026-12-24 ([the plan of the memory without a search](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#2-what-is-decided)) |
 
@@ -135,9 +136,22 @@ A text can not change, so `make_beside` copies it without a word.
 The last two rows stay, because a program from Julia must run without a change. [Fact 8](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), no shared
 state, already gives a warning for them at the start of a task on another thread (step 5 of the plan of the tasks).
 
+A task can wait inside its arena. So a worker can keep one arena for its whole life, and its cache does not lie in the common memory:
+
+```julia
+Threads.@spawn run_in_arena() do
+    cache = Dict{String,Int}()
+    for job in jobs                  # waits for the next job
+        run_job!(cache, job)
+    end
+end
+```
+
+A job that comes from a channel is a common value, and the arena can refer to it.
+
 ## A loan to other tasks
 
-A task can lend a value of its arena to tasks that end before the block:
+The loan comes in a later step than the wait. A task can lend a value of its arena to tasks that end before the block:
 
 ```julia
 run_in_arena() do
@@ -153,8 +167,8 @@ end
 - A variable of the block that such a task writes is an error, because the task would put a value of its own memory into the arena of its parent.
 - The result of each task is copied into the memory of the task that waits.
 
-This changes P17, which says that a block starts no task and does not wait. A wait is no problem when the arena belongs to the task. A task that outlives the
-block stays an error.
+The compiler refuses a helper that changes a lent value or keeps it. The facts of a method already say both: fact 2, what it changes, and fact 6, what it keeps. This replaces P17, which
+said that a block starts no task and does not wait. A task that outlives the block stays an error.
 
 ## Who searches, and who stops
 
@@ -216,7 +230,7 @@ cause: the 8 processes need about 156 s of processor time in the parallel parts,
 | The controlled common part is only for the compiler and the server ([decision 7](../../plan/pending/the-processors-share-the-answers-of-a-check.md#2-what-is-decided), the owner, 2026-12-26) | The rules are for all programs. The common memory stays the default. |
 | A search stops all threads ([the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md#5-tasks-and-threads)) | Only the search of the common memory does. |
 | After a write that breaks the rule, the block frees nothing at its end (P15) | The arena joins the common memory at the write. |
-| A block starts no task and does not wait (P17) | It can wait, and it can start tasks that end before it. |
+| A block starts no task and does not wait (P17) | It can wait. Later it can also lend values to tasks that end before it (the owner, 2026-12-26). |
 | A search in a block reads the whole memory (section 10.4 of the plan) | It reads only the arena. |
 
 ## Open questions
@@ -224,6 +238,6 @@ cause: the 8 processes need about 156 s of processor time in the parallel parts,
 They go to the owner one at a time:
 
 1. ~~Does each task get an own memory by itself, or only where the program says it?~~ Only where the program says it, and by itself later after a measurement (the owner, 2026-12-26).
-2. Can an open arena wait, and lend to tasks that end before it?
+2. ~~Can an open arena wait, and lend to tasks that end before it?~~ Both, the wait first and the loan later (the owner, 2026-12-26).
 3. How does a program promise that it has no race: only a warning, or also a word that makes a race an error?
 4. Who sets the limit of a memory: the system, the program, or both?
