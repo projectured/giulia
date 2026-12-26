@@ -5825,3 +5825,27 @@ circle, the computation stops, and the loop around it finds the answer as before
 - **Rejected: the place of the next function in memory that the copies share.** The language has no atomic values.
 - **Rejected: a message from the process of the request for each function.** It waits for the copies one after the other today, and would need a loop over the events of all of them.
 - **Shown by:** "the machine code and the fault of a request do not depend on the count of the compile processes" in [NewServerTest.jl](../../test/NewServerTest.jl).
+
+## 260. An own method for properties stands under the name of its first type
+
+**Built** ([OwnProperty.gl](../../compiler/OwnProperty.gl)). **The owner** approved the work on 2026-12-26. The points below are proposals of the assistant. A converted editor has an own `getproperty` and an own `setproperty!` for almost each struct with
+cells. The layout of a struct says whether such a method takes its values, so the compiler compared each struct with each method. Now the input `ASK_PROPERTY_METHODS` has the methods of the four functions for properties by the name of
+their first type, as `ASK_SUBTYPES` has the types by the name of the type above them. The layout of `Circle` compares only the methods under `Circle`, under each type above it, and under `Any`.
+
+- **The list says which methods to compare, and `is_subtype` still decides.** Under `Box` stand the methods for `Box`, for `Box{Int}` and for `Box{T}`. The layout of `Box{Bool}` compares them all.
+- **A method stands under a name only when nothing but this name matters.** `Any` has each other method: that for a union, that for a type parameter which two arguments share, and each one whose slot names a second type of the program or a type that the checker refuses.
+  A refused type counts for each call, also when the first type does not fit. Each search reads the list for `Any`.
+- **A name for a type stands under itself.** The slot of a method for `Cell` does not say that `const Cell = Box{Any}`, and the constant can come later. So a search also reads the list of each name for a type.
+- **A type with another type below it compares all methods, as before.** A method for `Circle` can take a value of `Shape`. A walk down through all types below `Shape` reads more questions than there are methods when `Shape` is wide.
+  A program can also have an error, such as a struct below a struct, so the search asks `ASK_SUBTYPES` and not whether the type is abstract.
+- **The order stays that of `ASK_METHODS`,** because the search sorts the texts of the methods that it found, as `set_definition!` does.
+- **The selection of a method keeps a read of `ASK_METHODS`,** although it does not look at its text. The search for the callers of a method goes through the readers of this question. In a trial without this read, 71 of 2,937 blocked functions were missing in an answer.
+- **A union asks for each member,** so `Union{Nothing,Circle}` uses the answers of `Nothing` and `Circle`.
+- **Rejected: a question that reads the list of all methods and gives the methods for one name.** Each new method starts each such question again, and each one reads the complete list.
+- **Rejected: the same lists for each function.** Only these four functions have a method for almost each struct, and each list costs a question for each type in the store.
+- **What it gives,** one run of each state, with the clocks of the questions. The whole editor as one text, on 1 processor with a limit of 8 GB and a load of 6 to 12: the layouts, the answers of `ASK_TAKES_PROPERTY` and the
+  selections of property methods need 3.5 s in place of 96 s, all questions of the first check 66 s in place of 172 s, and the complete `set` 204 s in place of 454 s. The answer has the same 7.9 MB. The key press program, on 4 processors with a limit of 7 GB
+  and a load of 6 to 9: the same questions need 0.12 s in place of 1.1 s, and an edit that adds a struct with an own method 2.0 s in place of 3.3 s. An edit that changes no own method, such as those
+  of `selection` and `cell` in this program, needs the same time as before.
+- **Cost:** one row in the store for each type with such a method, and one for each struct that asks. A program without such methods has two more rows, for `getproperty(Any)` and `setproperty!(Any)`.
+- **Shown by:** the random edits of the comparison `properties`, which compare the found methods with all methods after each edit, and "a new own method starts only the layouts that it can change" in [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl).
