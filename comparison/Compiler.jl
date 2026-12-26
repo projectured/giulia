@@ -50,6 +50,12 @@ has_noinline(node) = node.kind == NODE_FUNCTION && last(node.children).kind == N
 is_guard(node) = node.kind == NODE_IF && node.name != 0
 get_guarded_statement(node) = first(node.children[NAMES.texts[node.name] == "&&" ? 2 : 3].children)
 
+# The reader puts the values of a call with a list into one tuple, and its keywords into another one. These functions of the compiler give each value and each keyword of the text.
+const NAME_DOTS = NAMES.numbers["..."]
+for (file, names...) in (("ClosureCheck", "join_nodes"), ("Stop", "copy_nodes"), ("Printer", "open_keywords"), ("Reader", "is_list_of_names", "has_list", "list_given_values"))
+    load_definitions(joinpath(ROOT_FOLDER, "compiler", "$file.gl"), collect(String, names); into = @__MODULE__, change = Giulia.add_condition_checks)
+end
+
 # The name of a float is its bits as the compiler reads them.
 read_float_bits(text, first, last) = parse(Int, SubString(text, 2))
 is_single_float_text(text, first, last) = startswith(text, 's')

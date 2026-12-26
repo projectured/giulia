@@ -170,6 +170,8 @@ branch with own `==` and `hash` (bead666e):
 - One build of the package needs 624 G instructions, 18.9 % of the old budget. A test process builds the package when a source file changed after the start of the run. This fits the 28.7 %, but the log of that run is gone, so it is not proven.
 - **`KeptAnswerTest` has only 5 to 7 % of room on this branch,** and its cost grows with the program of the compiler, which it edits. Step 3 does not help it, because it runs few test programs. When it is over the limit, the
   session whose land made it so moves edits to the comparison `questions`, or divides the file.
+- **`KeptAnswerTest` is two files since 2026-12-26.** It needed 451 G instructions on `main` 34d4f2231, 105 % of its limit. `KeptBoundTest` took 4 of its 8 seeds. The two files need 257 G and 274 G
+  instructions, 60 % and 64 % of the limit. Each one has a peak of about 4,800 MB, because each one holds the program of the whole compiler, so both have the memory limit of 5,000 MB.
 
 **The machine code of the tests has a folder of its own in each worktree.** Julia keeps the machine code of single functions in one file for all projects of the machine. This file reached its largest size, 17.2 GB, on
 2026-12-24, and `BuildTest` was over its limit without a change. The shares of the limit of a file, on the branch of step 1:
@@ -189,5 +191,8 @@ branch with own `==` and `hash` (bead666e):
 - **`TestProgramTest` stays one file.** It needed 99 % of 429 G on `main` a624d097. Two files were measured: the tests of the checker, the requests and the binder need 88 % and 48 s, and the other tests of the compiler 79 % and
   41 s. The whole file needs 98 % and 46 s. The compiler as a program costs 23 %, and with the 15 tests of `RequestTest.gl`, which use it, 73 %. So two files make all tests more expensive, and nobody waits less.
   Step 3 looks at this common part.
+- **`TestProgramTest` and `ReaderProgramTest` run without copies of functions since 2026-12-25,** with the setting `copy limit=0`. `TestProgramTest` needed 99 % of its 490 G on the branch `type-families`. Now it needs 89 %, and
+  `ReaderProgramTest` 51 % in place of 54 %. Most of the cost is the work of LLVM for the 3,121 functions of the compiler that the tests of `RequestTest.gl` use: 21 s in place of 30 s. The code with copies has its test in each file
+  that uses the built server. A split was measured again: 89 % of 490 G and 94 % of 429 G, which is 354 G more in each complete run, so the file stays one file.
 - **Rejected:** no kept code, because `TypeParameterTest` then needs almost three times the instructions. A link in `build/depot` to a cache, because a copy of the project for a fault must use the folder of its project: the
   setting `JULIA_OBJCACHE_PATH` goes to each child process by itself.

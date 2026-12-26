@@ -33,6 +33,14 @@ function get_answer_text!(program::Program, answer::Int)
     return program.answers.texts[answer]
 end
 
+# Count the text of an input that gets another one now.
+function count_replaced_answer!(program::Program, answer::Int)
+end
+
+# Drop the texts of the answers that no question names, when the inputs replaced many bytes of them. A program without a store keeps all texts.
+function drop_replaced_answers!(program::Program)
+end
+
 # Whether the text of an answer is in the memory.
 function has_answer_text(program::Program, answer::Int)
     return true

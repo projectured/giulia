@@ -1,11 +1,11 @@
-# Functions for arrays, with the names and the results of Julia.
+# Functions for arrays, with the names and the results of Julia. A function that only reads takes each list (`list.gl`).
 
-function isempty₆(items::Vector{T}) where {T}
+function isempty₆(items::A)::Bool where {A<:AbstractVector}
     return length(items) == 0
 end
 
-# Whether an item of the array is equal to a value. The compiler must know the type of the value.
-function Base.in(item::X, items::Vector{T})::Bool where {X, T}
+# Whether an item of the list is equal to a value.
+function Base.in(item::X, items::A)::Bool where {X, A<:AbstractVector}
     for other in items
         if other == item
             return true
@@ -29,4 +29,101 @@ end
 
 function empty!₆₈₇₁(items::Vector{T}) where {T}
     return resize!(items, 0)
+end
+
+# Add the items of another collection at the end. The other array can be the same one, so its count comes before the first change.
+function append!₇₁₇₄(items::Vector{T}, others::A)::Vector{T} where {T, A<:AbstractVector}
+    for place in 1:length(others)
+        push!(items, others[place])
+    end
+    return items
+end
+
+# An item of another type than `T` throws before the array changes, as in Julia.
+function append!₇₁₇₄(items::Vector{T}, others::Tuple)::Vector{T} where {T}
+    converted = T[]
+    for other in others
+        push!(converted, other)
+    end
+    return append!(items, converted)
+end
+
+function first₇₁₇₅(items::A)::T where {T, A<:AbstractVector{T}}
+    return items[1]
+end
+
+function first₇₁₇₅(items::I) where {I<:Tuple}
+    if length(items) == 0
+        throw(ArgumentError("tuple must be non-empty"))
+    end
+    return items[1]
+end
+
+function last₇₁₇₆(items::A)::T where {T, A<:AbstractVector{T}}
+    return items[length(items)]
+end
+
+function last₇₁₇₆(items::I) where {I<:Tuple}
+    if length(items) == 0
+        throw(BoundsError(items, 0))
+    end
+    return items[end]
+end
+
+# A new array with the items from the last one to the first one.
+function reverse₇₁₇₇(items::A)::Vector{T} where {T, A<:AbstractVector{T}}
+    count = length(items)
+    result = Vector{T}(undef, count)
+    for place in 1:count
+        result[place] = items[count - place + 1]
+    end
+    return result
+end
+
+function reverse₇₁₇₇(items::Tuple)::Tuple
+    result = Any[]
+    count = length(items)
+    for place in 1:count
+        push!(result, items[count - place + 1])
+    end
+    return (result...,)
+end
+
+# Put an item before the first one. Each other item moves by one place.
+function pushfirst!₇₁₇₈(items::Vector{T}, item::S)::Vector{T} where {T, S}
+    push!(items, item)
+    place = length(items)
+    first = items[place]
+    while place > 1
+        items[place] = items[place - 1]
+        place = place - 1
+    end
+    items[1] = first
+    return items
+end
+
+# Whether the array has a value at a place. A new array of the size `count` starts with places without one.
+function isassigned₇₁₇₉(items::Vector{T}, place::Int)::Bool where {T}
+    if place < 1 || place > length(items)
+        return false
+    end
+    try
+        item = items[place]
+        return true
+    catch exception
+        if exception isa UndefRefError
+            return false
+        end
+        rethrow()
+    end
+end
+
+# The values of a tuple with names count, and not its names, as in Julia.
+function Base.in(item::X, items::I)::Bool where {X, I<:Union{NamedTuple,Tuple}}
+    for other in items
+        if other == item
+            return true
+        end
+    end
+    return false
 end

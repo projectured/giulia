@@ -548,6 +548,9 @@ end
 
 # Julia does what this program asks for, and the language does not have it. No `catch` takes such an end.
 const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
+    struct Kind
+        type::Type
+    end
     @noinline function change_maybe!(sheet::Union{Nothing,Sheet}, new_value)
         return setfield!(sheet, :rate, new_value)
     end
@@ -563,16 +566,14 @@ const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
             return tell(change_maybe!(nothing, 1.5))
         elseif text == "tuple"
             return tell(getfield(get_open((1, 2)), name))
-        elseif text == "named"
-            return tell(getfield(get_open((size = 1, b = 2)), name))
         elseif text == "defined"
             return tell(isdefined(get_open((1, 2)), name))
         elseif text == "names"
             return string(length(fieldnames(typeof(get_open([1])))))
         elseif text == "exception"
             return show_type(fieldtype(typeof(get_open(ArgumentError("a"))), :msg))
-        elseif text == "union"
-            return show_type(fieldtype(typeof(get_open(make_sheet())), :label))
+        elseif text == "type"
+            return show_type(fieldtype(typeof(get_open(Kind(Int))), :type))
         elseif text == "task"
             return tell(hasfield(typeof(get_open(current_task())), :state))
         elseif text == "result"
@@ -594,10 +595,9 @@ const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
     ends = ["read" => "the language does not have the field size of Vector{Int64}", "write" => "Label is no `mutable struct`, so `setfield!` can not change its fields",
             "number" => "Int64 is no `mutable struct`, so `setfield!` can not change its fields",
             "nothing" => "Nothing is no `mutable struct`, so `setfield!` can not change its fields", "tuple" => "a value of Tuple{Int64, Int64} has no field size",
-            "named" => "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part size",
             "defined" => "`isdefined` takes no tuple in the place of an open type; test it with `isa` first", "names" => "the language does not have all fields of Vector{Int64}",
             "exception" => "the field msg of ArgumentError can have another type in Julia, so `fieldtype` does not give it",
-            "union" => "the field label of Sheet has a union or `Type` as its type, which is no value in the language", "task" => task_text, "result" => task_text]
+            "type" => "the field type of Kind has the type `Type`, which is no value in the language", "task" => task_text, "result" => task_text]
     results = run_calls(compile_program(FIELD_LIMIT_PROGRAM), ["run_field" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)
@@ -618,6 +618,18 @@ const GOOD_BODIES = [
     "return getfield(item, :size)" => "Int",
     "return getfield(value, :size)" => "Int",
     "return getfield(label, name)" => "Any",
+    "return getfield(label, value)" => "Any",
+    "return getfield(value, value)" => "Any",
+    "return getfield(Point(1, 2), value)" => "Int",
+    "return getfield(label, 1)" => "Int",
+    "return getfield(sheet, 2)" => "Union{Nothing,Label}",
+    "return getfield(value, 1)" => "Any",
+    "return getfield(label, fieldcount(type))" => "Any",
+    "return getfield(Point(1, 2), fieldcount(type))" => "Int",
+    "return getfield((1, \"a\"), 2)" => "String",
+    "return getfield((1, 2), fieldcount(type))" => "Int",
+    "return isdefined(label, 3)" => "Bool",
+    "return isdefined(value, fieldcount(type))" => "Bool",
     "return getfield(Point(1, 2), name)" => "Int",
     "return getfield(value, name)" => "Any",
     "return setfield!(sheet, :size, 5)" => "Int",
@@ -638,7 +650,19 @@ const WRONG_BODIES = [
     "return getfield(label, :depth)" => ["Label has no field depth"],
     "return getfield(5, name)" => ["Int has no field"],
     "return getfield(5, :size)" => ["Int has no field size"],
-    "return getfield(label, 1)" => ["`getfield` finds a field by its name; write the part with a number as `size[1]`"],
+    "return getfield(5, value)" => ["Int has no field"],
+    "return getfield(label, sheet.label)" => ["the name of a field needs a value of an exact type, the value gives Union{Nothing,Label}; test it with `isa` first"],
+    "return getproperty(label, value)" => ["the name of a field needs a value of an exact type, value gives Any; test it with `isa` first"],
+    "return getfield(label, 3)" => ["Label has no field 3"],
+    "return getfield(label, 0)" => ["Label has no field 0"],
+    "return getfield(5, 1)" => ["Int has no field 1"],
+    "return getfield(5, fieldcount(type))" => ["Int has no field"],
+    "return getfield((1, 2), 3)" => ["the value gives Tuple{Int,Int}, which has no part 3"],
+    "return getfield([1], 1)" => ["the language does not have the fields of Vector{Int}"],
+    "return getfield(current_task(), 1)" => ["`getfield` takes no Task, because Julia has other fields there than the language; write the field as `value.name`"],
+    "return getfield(label, 1.0)" => ["the name of a field needs Symbol, the value gives Float64"],
+    "setfield!(sheet, 1, 5)\nreturn 0" => ["`setfield!` finds a field by its name; only `getfield` and `isdefined` find it by its number"],
+    "return fieldtype(Label, 1)" => ["`fieldtype` finds a field by its name; only `getfield` and `isdefined` find it by its number"],
     "return getfield((1, 2), name)" => ["`getfield` needs a value whose fields have names, the value gives Tuple{Int,Int}; write a part as `pair[1]`"],
     "return getfield(label, \"size\")" => ["the name of a field needs Symbol, the value gives String"],
     "return getfield(current_task(), :state)" => ["`getfield` takes no Task, because Julia has other fields there than the language; write the field as `value.name`"],
@@ -647,11 +671,9 @@ const WRONG_BODIES = [
     "setfield!(sheet, :size, 5.0)\nreturn 0" => ["the field size is Int, the value gives Float64; `setfield!` changes no value into the type of the field"],
     "setfield!(sheet, :depth, 5.0)\nreturn 0" => ["Sheet has no field depth"],
     "setfield!((a = 1,), :a, 5)\nreturn 0" => ["the parts of a tuple can not change; make a new tuple"],
-    "return isdefined(label, 1)" => ["`isdefined` finds a field by its name; the language does not find a field by its number"],
     "return hasfield(label, :size)" => ["`hasfield` needs a type, label gives Label"],
-    "return hasfield(value, :size)" => ["`hasfield` needs a type, value gives Any; test it with `isa DataType` first"],
+    "return hasfield(value, :size)" => ["`hasfield` needs a type, value gives Any; test it with `isa Type` first"],
     "return fieldtype(Label, :depth)" => ["Label has no field depth"],
-    "return fieldtype(Sheet, :label)" => ["the field label of Sheet has the type Union{Nothing,Label}, and a union is no value in the language"],
     "return fieldtype(BoundsError, :a)" => ["the fields of BoundsError can have other types in Julia"],
     "return fieldcount(Item)" => ["`fieldcount` needs the type of a struct, Item does not have a definite number of fields"],
     "return fieldnames(Vector{Int})" => ["the language does not have the fields of Vector{Int}"],
@@ -679,6 +701,9 @@ const OPEN_BODIES = [
     "return getfield(value, name)" => "field ()",
     "return getfield(item, :size)" => "field size",
     "return getfield((a = 1, b = 2), name)" => "getfield",
+    "return getfield(label, label.size)" => "field ()",
+    "return getfield(value, 1)" => "field ()",
+    "return isdefined(value, 1)" => "field ()",
     "return setfield!(sheet, name, 1.5)" => "field ()",
     "return setfield!(value, :size, 5)" => "field size",
     "return isdefined(label, name)" => "field ()",
@@ -692,6 +717,7 @@ const OPEN_BODIES = [
     "return fieldnames(typeof(value))" => "fieldnames",
     "count = 0\nfor field in fieldnames(type)\ncount = count + 1\nend\nreturn count" => "fieldnames"]
 const EXACT_BODIES = [
+    "return getfield(label, 1)", "return getfield((1, 2), label.size)", "return isdefined(label, label.size)", "return isdefined(sheet, 2)",
     "return getfield(label, :size)", "return setfield!(sheet, :size, 5)", "return isdefined(label, :depth)", "return hasfield(Label, :size)", "return fieldtype(Label, :size)",
     "return fieldcount(Label)", "return fieldnames(Label)", "return fieldnames(Empty)", "return fieldnames(typeof(sheet))",
     "count = 0\nfor field in fieldnames(Label)\ncount = count + 1\nend\nreturn count"]

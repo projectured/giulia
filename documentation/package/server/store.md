@@ -34,8 +34,9 @@ database. The server in the language keeps all that somebody made in a store of 
   changed between the two.
 - **A branch** is a name and the program that it points to.
 - **A block of machine code** has a key, and a place, a size and a hash in the code file. Before its code lies the size of the code, and behind it the table of its
-  calls ([machine-code.md](../compiler/machine-code.md#the-table-of-the-calls)). The size in the store counts the code and the table, and the hash all three. When a server opens the store, it removes each block
-  whose bytes do not have their hash. The compiler makes such a block again.
+  calls ([machine-code.md](../compiler/machine-code.md#the-table-of-the-calls)). The size in the store counts the code and the table, and the hash all three. When the server in Julia opens the store, it removes each block
+  whose bytes do not have their hash, and the compiler makes such a block again. The server in the language writes a block to the disk before its row, and checks no block at its
+  start. So a copy of a store needs its code file ([operation-guide.md](../../guide/operation-guide.md#back-up-a-running-store)).
 - **A result of a test** holds for one set of slots that ran, with the keys of the code in these slots. The set also has a name `selected f(M)` for
   each method that a call with values of open types selected, with the answer of `ASK_SELECTION` for `f(M)` as its key, and a name `type Box` for each type whose
   abstract types the run read, with the key of its description, and a name `below Item` or `arguments get_extensions(1)` for each list of types that `subtypes` or
@@ -141,7 +142,8 @@ So the first run of the tests after this is slow. A store without the table `kep
 
 **A request and the store.** Each request opens the store for itself and reads its programs from one state of it. The database runs in
 the WAL mode of SQLite, and only the keeper brings the log into the database. An edit writes its program, its check and the move of its branch in
-one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)). A request writes machine code and results beside its state, and keeps it
+one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)). A new answer is in the state of its question and in the records of its readers. So the write stores the text of the answer one time
+and keeps its number until the write ends (`StateWrite`). A write that breaks or that the branch refuses leaves no number behind. A request writes machine code and results beside its state, and keeps it
 ([server.md](server.md#a-request)).
 
 **The proof of the store.** The random comparison `store` checks two rules after each command: the compiler makes no answer that its search

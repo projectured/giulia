@@ -103,7 +103,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
 - **Closures and functions as values.** The type of a closure is `Closure {1, f(Int)}`: its number in the text of its method, and the slot of the method. The space
   before the brace says that only the compiler makes this type, so no struct of a program has the same text. An answer shows the type as `closure 1 of f(Int)`. It is a struct that can not change, whose fields are the variables that the closure uses. The code of the closure has the slot
   `Closure {1, f(Int)}(Any)`, and its first argument is the value of the closure. A call of a closure that the compiler knows calls this slot, or holds a copy of its
-  code. The type of the function `width` as a value is `Typeof {width}`, a struct without fields, and a call of such a value is a call of `width` by name.
+  code. A closure whose arguments have default values has one more slot for each shorter call, such as `Closure {1, f(Int)}()`. Its code gives each argument that the call leaves out its
+  default value, and then it has the same statements. The type of the function `width` as a value is `Typeof {width}`, a struct without fields, and a call of such a value is a call of `width` by name.
 - **A variable that a closure and its method share** lies in a box, a value of the type `Shared {Int}` with one field, `value`. The method makes the box at the
   start of the block that the variable belongs to, and each closure holds the address of the box. Each use of the variable reads or writes the box.
 - **The call of a value whose type only the run knows.** The code reads the number of the type of the value, and its description. The description has a list of
@@ -112,7 +113,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   the result type `Any` gives the address 0 too, when it passes on such a call in a `return`. So the code compares the address with 0 at each use of the value of a call with this result type, and stops the run there.
   The entry of a closure is `called Closure {1, f(Int)}(Any)`, which tests the types that the closure writes, and calls its code. The entry of a function is
   `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. The entry
-  `called length(Any)` of a function of the language calls `select length(Any)`. A new
+  `called length(Any)` of a function of the language calls `select length(Any)`. A function with `...` has the entry `called f(Vararg{Any})` for each other number of arguments. It gets the address of the values and
+  their count, makes a tuple of them and calls `spread f(Tuple)` ([decision 233](../../design/architecture-decisions.md#233-a-call-with-a-list-is-the-call-with-its-values)). A new
   closure adds a description, and no list of all closures changes. A struct with a method of its call has such a list too, and its entry is `called ::(AtLeast, Any)` ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
 - **A struct that is a function.** `function (limit::AtLeast)(value::Int)` is a method of the function `::` of the language, in the slot `::(AtLeast, Int)`, and the struct is its first argument. An answer shows the slot
   as `(::AtLeast)(Int)`. The call `limit(5)` calls this slot, or holds a copy of its code, and the call of a `shape::Shape` calls `select ::(Shape, Int)`
@@ -142,7 +144,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   keyword changes only these codes ([decision 57](../../design/architecture-decisions.md#57-a-small-code-fills-in-the-keywords-that-a-caller-does-not-give)).
 - **The small code does what the call of Julia does.** It goes over the keywords in the order of the definition. A keyword without a value gets its default
   value or throws an `UndefKeywordError`. A value of an open type stays in a slot such as `draw(String; size::Any)`, whose small code tests it and
-  throws a `TypeError`. A keyword that the method does not have throws a `MethodError` after them. The last statement calls the slot of the body by
+  throws a `TypeError`. A keyword that the method does not have throws a `MethodError` after them, with the names of the call in the block
+  `methods refused draw(String; size::Int)`, which has no methods. The last statement calls the slot of the body by
   its name, so it selects nothing.
 - **A call with keywords that selects its method when the program runs** goes to `select area(Shape; scale::Int)`. The run process gets only the types
   of the values before the `;`. Its block `methods area(Shape; scale::Int)` has the small code of each method that can fit, for exactly these
@@ -168,6 +171,8 @@ Texts and other constants lie in the block, after the code.
 A method with type parameters has more than one code. The slot of each code is that of the method with a list behind it:
 
 - **An exact code** holds for one list of types: `describe(Vector) where {Int}` for `describe([1, 2])`. The compiler checks and writes it as a method without type parameters.
+- **The code of an own `getproperty` for one name** is such a code too: `getproperty(Document, Symbol) where {.~k3f9a2m7qd of JsonObject}` for `object.entries`. The last entry has the number of the field and the struct. A name that the struct does
+  not have stands there itself. The name is a constant in this code, so the call passes no value for it. A caller also copies the small functions that such a code calls.
 - **The general code** has the slot `describe(Vector) where {*}`, with one `*` for each type parameter. A call that selects its method when the program runs reaches this code, for each list of types. Each place of the method has its
   open type there: `Vector` for `Vector{T}`, `Vector{<:Item}` for `Vector{T}` with `T<:Item`, and the limit of `T` for `T`. So each of these values is one pointer, and the operations with it are those of
   each value of an open type.
@@ -232,10 +237,12 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `fix_address`, `free_address`, `search` | for `fix_address!`, `free_address!` and `GC.gc()` |
 | `note_c_address` | for a `ccall` with the address of a text or of the elements of an array |
 | `compute_object_number` | for `objectid` of a value that can change |
-| `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values of open types, and for `hasmethod` with `typeof` of such a value |
+| `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values or of two fields of open types, and for `hasmethod` with `typeof` of such a value |
 | `refuse_call` | gives the function that throws the `MethodError` of a call and gets its values: for the call of a value that is no function, for a keyword that a method does not have, and for a call that no method takes. The code gives the slot of the name of the function, and the text of `showerror` gets the types from the values |
 | `find_field`, `read_field`, `write_field` | for a field of a value of an open type ([A field that the run finds](#a-field-that-the-run-finds)) |
-| `take_called_field`, `write_called_field`, `ask_fields`, `list_field_names` | for `getfield`, for `setfield!`, for `hasfield`, `isdefined`, `fieldtype` and `fieldcount`, and for `fieldnames` ([A name that is a value](#a-name-that-is-a-value)) |
+| `take_called_field`, `write_called_field`, `ask_fields`, `list_field_names` | for `getfield` and `getproperty`, for `setfield!` and `setproperty!`, for `hasfield`, `isdefined`, `hasproperty`, `fieldtype` and `fieldcount`, and for `fieldnames` and `propertynames` ([A name that is a value](#a-name-that-is-a-value)) |
+| `take_property` | for `item.size` and `item.size = value` when only the run knows the own method of the struct ([the properties that a run finds](../runtime/runtime.md#the-properties-that-a-run-finds)) |
+| `take_field_at` | for `getfield` and `isdefined` with a number ([A name that is a value](#a-name-that-is-a-value)) |
 | `ask_type`, `list_types` | for a question about a type that only the run knows and for each `nameof`; for `subtypes` and `list_argument_types` ([A question about a type](#a-question-about-a-type)) |
 | `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
 | `compute_float_rest` | for `rem` of two floats, also when one of them was a whole number |
@@ -245,7 +252,8 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `compute_open_hash` | for `hash` of a value of an open type that is no array and no tuple. For these two it gives the seed with the count and the names, and the tree `language hash(Any, UInt64)` adds the elements |
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 | `make_tuple`, `find_part`, `take_part` | make an open tuple from values of open types; give the place of a part in it; give a part as a value of an open type |
-| `collect_tuple` | makes an open tuple from values and from the elements of lists, as in `(steps..., step)`. A list is a tuple, an array, a text, a character or a number |
+| `collect_names` | makes a tuple with names from values with a symbol for each one and from the parts of other tuples with names, as in `(; width = 3, options...)`. A name keeps its first place, and the last value with it wins |
+| `collect_tuple`, `collect_list` | make an open tuple and an array from values and from the elements of lists, as in `(steps..., step)` and `Cell[cell, row...]`. A list is a tuple, an array, a text, a character or a number, and a tuple can leave out its first parts. `collect_list` changes each element into the type of the array, or finds this type from the elements |
 | `holds_value` | says whether a value of an open type is one of a type such as `Tuple{Int,Vararg{String}}` |
 | `count_memory` | gives the bytes that the run took for its values until now, for a method that declares `makes_nothing` or `makes` ([The memory that a method takes](#the-memory-that-a-method-takes)) |
 | `touch_value` | puts a value into the list of the values whose conditions wait for a check, and gives the number of its entry ([The condition of a struct](#the-condition-of-a-struct)) |
@@ -285,6 +293,31 @@ meaning. The run process keeps the name of the field for it ([runtime.md](../run
 For a use that holds the number of a field, with an object of `Union{Nothing,Label}`, the code tests the type of the value itself. It calls `find_field` only for a value of
 another type, with the slot `field ~k3f9a2m7qd`, and the machine then throws the `FieldError`.
 
+### A field with a fixed place
+
+A struct that can change and that has type parameters is one struct for each list of types: `Cell{Int8}` and `Cell{Any}` have a `value::T` of another size. A code for `cell::Cell` does not know which one it gets. So the fields
+whose size does not depend on a type parameter stand first in memory, in the order of the text, and the others stand behind them ([decision 259](../../design/architecture-decisions.md#259-the-fields-with-a-fixed-size-stand-first-in-a-struct-that-can-change)):
+
+```julia
+mutable struct Cell{T}
+    value::T                          # last in memory
+    size::Int8                        # at byte 0
+    values::Vector{T}                 # at byte 8: an array is an address for each `T`
+    pair::Tuple{T,Int}                # behind `value`
+end
+```
+
+- **The size is fixed** when the type of the field names no type parameter, and when each value of the type is an address: an array, a struct that can change, and an open type such as `AbstractVector{T}` or
+  `Union{Nothing,Cell{T}}`. `Union{Nothing,T}` can be `Nothing`, so its size is not fixed. The rule takes a tuple and a struct that can not change as not fixed when they name a type parameter.
+- **The code of `cell.size` for `cell::Cell`** is one read at a constant place, with the check for an empty field when a `new` leaves the field empty. It calls no entry. An assignment with a type that names no type parameter is
+  one write. The run process does the assignment to `cell.values`, because only the run knows which arrays fit.
+- **The code of a traced run** reads and writes at the same place, and tells the run process about the write. So `explain` needs the name of a field only where the normal code needs it.
+- **A field of an object with an abstract type** such as `AbstractCell` has no fixed place, also when each struct below the type has the field.
+- **The layout holds `last_fields`,** the numbers of the fields behind the others. `Cell{Int8}` takes the list from `Cell`. The block `forms Cell` has the order for the run process, so only the compiler has the rule.
+- **The order of the text stays everywhere else:** in `fieldnames`, in `getfield(cell, 1)`, in the print, and in the description of the type, which has a place beside each field.
+- **A struct that can not change has the order of the text.** C can get the address of such a struct, and its fields must lie as in Julia.
+- **An update of an instance compares the places too.** After an edit from `value::T` to `value::Int`, a `Cell{Int}` has the same names and types of the fields, and another place for each of them. So no old value of it can stay.
+
 ### A name that is a value
 
 The functions of [FieldName.gl](../../../compiler/FieldName.gl) find a field by a name. With a known struct and a symbol in the text, the code needs no entry: `getfield(label, :size)` is the read of a field, and `hasfield(Label, :size)` is a
@@ -296,8 +329,11 @@ constant. Else the code calls an entry with the number of a slot and with the sy
 | `write_called_field` | nothing after a write, or the type of the field when the new value does not fit. The code then throws the `TypeError`. |
 | `ask_fields` | the answer to the question that a number names: whether a type or a value has the field, the description of the type of the field, or the count of the fields |
 | `list_field_names` | the open tuple with a symbol for each field |
+| `take_field_at` | the field with a number, as `take_called_field` gives one with a name. For `isdefined`, it is null when the value has no such field, or a field without a value. |
 
 A symbol in the text without a known struct has the slot `field size`, as `item.size` has it, and the entry gets no symbol. A name that is a value has the slot `field ()`, which names no field. It says that the run needs the names of the fields.
+A number in the text beside its struct needs no entry either: [FieldNumber.gl](../../../compiler/FieldNumber.gl) gives it the symbol of the field at this place, so `getfield(label, 1)` has the code of `label.size`. `isdefined(label, i)`
+compares `i` with the count of the fields when each field of the struct has a value. Another number has the slot `field ()` too. The text of the names has the order of the fields, so the row of all names in the record of a test is right for it.
 A `for` over `fieldnames(typeof(value))` reads the symbols of the open tuple one after the other, so they need no box.
 
 ### A question about a type

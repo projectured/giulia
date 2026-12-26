@@ -23,10 +23,10 @@ digraph plan_map_two_stores {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  CO1 [label="Collect 1 · the table\nof the lines\n(done on a branch)"];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  CO1 [label="Collect 1 · the table\nof the lines\n(in work)"];
   V2 [label="Copy 2 · the identifier\nof a store\n(in work)"];
 
   // can start now, and nobody works on it

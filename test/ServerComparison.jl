@@ -222,9 +222,6 @@ function count_outcomes!(counts, text)
     counts[:open_uses] = get(counts, :open_uses, 0) + count(r"\"lines\": \[[^\]]*\], \"tests\": \d", text)
 end
 
-"The number of a question in the store of the server in the language is that of its name, times this, and its kind, as `server/StoredQuestion.gl` says."
-const KIND_ROOM = 64
-
 """
 The number of the answers that the compiler made although it looked at a record with the same answer. A question looks at the newest `LARGEST_RECORD_COUNT` = 8
 records that start with its first read and the answer of that read, so a new record that has the same reads and answer as an older one is a fault only when fewer
@@ -268,28 +265,6 @@ function merge_definitions!(choose_names, counts, random, folder, branches, judg
             arguments[1] == "merge" && code == 0 && (counts[:small_merges] += 1; counts[:small_changes] += contains(answer, "\"change\": "))
         end
     end
-end
-
-"""
-The answer of each question in the newest check of a program in a store of the server in the language, by the text of the name of the question and its kind. The
-answer is the newest row of the question in the line of the check.
-"""
-function read_check_answers(folder, program)
-    check = only(only(run_store_query(folder, "SELECT MAX(number) FROM checks WHERE program = ?", program)))
-    line = Int[]
-    while check != 0
-        push!(line, check)
-        check = only(only(run_store_query(folder, "SELECT parent FROM checks WHERE number = ?", check)))
-    end
-    newest = Dict{Tuple{String,Int},Tuple{Int,String}}()
-    for (question, check, name, answer) in run_store_query(folder, """SELECT states.question, states.check_number, names.text, answers.text FROM states
-            JOIN texts AS names ON names.number = states.question / $KIND_ROOM LEFT JOIN texts AS answers ON answers.number = states.answer
-            WHERE states.check_number IN ($(join(line, ", ")))""")
-        key = (name, question % KIND_ROOM)
-        haskey(newest, key) && first(newest[key]) > check && continue
-        newest[key] = (check, something(answer, ""))
-    end
-    return Dict(key => last(value) for (key, value) in newest)
 end
 
 """

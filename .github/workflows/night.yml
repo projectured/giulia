@@ -95,6 +95,7 @@ jobs:
       - name: The build
         run: julia --project -e 'include("test/Workers.jl"); build_package()'
       # A comparison and the report of the faults end themselves after 45 minutes, and say how many rounds or faults they made. The step ends before its job, so that a comparison that hangs still gives its issue.
+      # A round of a comparison has 600 s, as before a land.
       - name: The rounds
         id: rounds
         shell: bash
@@ -106,7 +107,7 @@ jobs:
           elif grep -q "^    $KIND = (; file" comparison/compare.jl; then
             julia --project=comparison comparison/compare.jl "$KIND" ${COUNT:---time 2400} --processes 3 --seed "$SEED" 2>&1 | tee output.txt
           else
-            julia --project test/run-comparisons.jl "$KIND" ${COUNT:---night} --seed "$SEED" --limit 360 --time 2700 --full 2>&1 | tee output.txt
+            julia --project test/run-comparisons.jl "$KIND" ${COUNT:---night} --seed "$SEED" --limit 600 --time 2700 --full 2>&1 | tee output.txt
           fi
       - name: The summary
         if: ${{ !cancelled() }}

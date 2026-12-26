@@ -273,15 +273,17 @@ function check_named_part!(reading::Reading, part::Node, before::Vector{Int})
     end
 end
 
-# Check the names of `(width = 3, height = 4)`. In `(; width)`, the part has the value of the variable with its name, as a keyword of a call has.
+# Check the names of `(width = 3, height = 4)`. In `(; width)`, the part has the value of the variable with its name, as a keyword of a call has. A list has no name.
 function read_part_names!(reading::Reading, node::Node)
     before = Int[]
     for part in node.children
         if length(part.children) == 0
             part.children = [Node(NODE_NAME, part.name, Node[], part.first, part.last, part.line, 0, 0, 0)]
         end
-        check_named_part!(reading, part, before)
-        push!(before, part.name)
+        if part.name != 0
+            check_named_part!(reading, part, before)
+            push!(before, part.name)
+        end
     end
 end
 
@@ -361,7 +363,7 @@ function print_named_tuple!(printer::Printer, node::Node, rest::Int)
     print!(printer, "(")
     if length(parts) == 0
         print!(printer, ";")
-    elseif has_short_part(parts)
+    elseif node.kind == NODE_SPLAT_NAMED_TUPLE || has_short_part(parts)
         print_list!(printer, parts, 1, rest + 1)
     else
         print_long_parts!(printer, parts, rest)

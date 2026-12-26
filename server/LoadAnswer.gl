@@ -788,7 +788,7 @@ function load_program!(load::GitLoad, commit::String, files::CommitFiles, origin
         end
         bound = open_loaded_program(store, number)
         start_edit!(bound, seed, start_number)
-        load_files!(bound, read_names, texts, numbers, is_complete)
+        load_files!(bound, read_names, texts, numbers, is_complete, is_last)
         if bound.fault == ""
             all_places = add_former_places(bound, origins, places)
             take_places!(bound, all_places.numbers, all_places.places)

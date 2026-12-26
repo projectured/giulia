@@ -85,6 +85,8 @@ end
 function get_slot_reference(names::TextTable, reference::String)
     if starts_with(reference, "(::")
         return get_value_slot_reference(reference)
+    elseif starts_with(reference, "::")
+        return reference                     # the call of a struct, and no `:` behind a quote sign
     end
     name = reference
     if starts_with(reference, "Base.")

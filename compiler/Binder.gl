@@ -323,6 +323,10 @@ function find_defined_thing!(edit::TextEdit, definition::Definition, is_struct_m
     end
     if !is_live(thing)
         check_no_field!(bound, index)
+        # The program has no struct with the name, so the method would belong to the type of Julia. A number behind the name says that it is another one.
+        if is_method && parts.thing == 0 && !has_name_braces(definition.tree) && is_julia_name(get_text(names, thing.name))
+            refuse!(bound, describe_julia_name(get_text(names, thing.name)))
+        end
         if bound.fault != ""
             return 0
         end
