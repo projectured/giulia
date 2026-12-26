@@ -8,9 +8,9 @@ const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
 # These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryFunctionTest` has `Ref`,
 # `SignTest` has `|>`, `ArrayLibraryTest`, `CollectionLibraryTest`, `ListLibraryTest` and `RangeLibraryTest` have the functions for arrays, `SetLibraryTest` has the sets, `PairTest` and `DictionaryUseTest` have the pairs and the dictionaries,
-# `ShowErrorTest` has the output, `TextPartTest` has the parts of a text, `SmallFunctionTest` has `strip`, `replace`, `sum` and the others of their groups, `TypeFunctionTest` has the functions that take a type. `ConversionTest` has `String` and
+# `ShowErrorTest` has the output, `TextPartTest` has the parts of a text, `SmallFunctionTest` has `strip`, `replace`, `sum` and the others of their groups, `OrderFunctionTest` has `foldl`, `sort` and `isuppercase`, `TypeFunctionTest` has the functions that take a type. `ConversionTest` has `String` and
 # `PowerTest` has `^`: these are functions of Julia that the comparison would replace.
-const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/order.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl")
+const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
@@ -139,15 +139,21 @@ const LIBRARY_CALLS = [
     (make_float_call(name, 2) for name in ("max", "min", "mod"))...,
     (make_float_call(name, 3) for name in ("max", "min", "clamp"))...,
     (make_float_call(name, 1) for name in ("abs", "sign", "floor", "ceil"))...,
-    (LibraryCall(name, ["Int"], "Bool", draw_numbers(1)) for name in ("isodd", "iseven"))...]
+    (LibraryCall(name, ["Int"], "Bool", draw_numbers(1)) for name in ("isodd", "iseven"))...,
+    (LibraryCall(name, types, "Float64", draw) for name in ("max", "min") for (types, draw) in ((["Int", "Float64"], random -> (draw_number(random), draw_float(random))), (["Float64", "Int"], random -> (draw_float(random), draw_number(random)))))...,
+    LibraryCall("divrem", ["Int", "Int"], "Tuple{Int,Int}", draw_numbers(2)),
+    LibraryCall("ndigits", ["Int"], "Int", random -> (rand(random, Bool) ? draw_number(random) : rand(random, (1, -1)) * (10^rand(random, 0:18) - rand(random, 0:1)),)),
+    LibraryCall("cmp", ["String", "String"], "Int", with_text((random, text) -> (text, rand(random, Bool) ? draw_end(random, text, true) : draw_text(random)))),
+    LibraryCall("isascii", ["String"], "Bool", random -> (rand(random, Bool) ? draw_text(random) : join(rand(random, "ab,\x7f", 5)),)),
+    (LibraryCall(name, ["Char"], "Bool", random -> (draw_any_character(random),)) for name in ("isuppercase", "islowercase", "isascii", "isxdigit"))...]
 
 describe_call(call::LibraryCall) = "$(call.name)($(join(call.argument_types, ", ")))"
 
-"The kinds of calls that the library has a method for, by the heads of its methods. A helper has no function in Julia."
+"The kinds of calls that the library has a method for, by the heads of its methods. A helper has no function in Julia, and `OrderFunctionTest` has the methods for a number of each type `N`."
 function list_library_methods()
     heads = eachmatch(r"^function (\w+)\(([^()]*)\)"m, LIBRARY_TEXT)
     methods = [(String(name), [String(last(split(argument, "::"))) for argument in split(arguments, r",\s+")]) for (name, arguments) in heads]
-    return ["$name($(join(types, ", ")))" for (name, types) in methods if isdefined(Base, Symbol(name))]
+    return ["$name($(join(types, ", ")))" for (name, types) in methods if isdefined(Base, Symbol(name)) && types != ["N"]]
 end
 
 # A program in the language that reads the arguments of many calls from one text, makes the calls, and writes the results into one text.
@@ -253,6 +259,12 @@ function write_result!(bytes::Vector{UInt8}, pair::Tuple{String,String})
     push!(bytes, UInt8(8))
     write_text!(bytes, pair[1])
     write_text!(bytes, pair[2])
+end
+
+function write_result!(bytes::Vector{UInt8}, pair::Tuple{Int,Int})
+    push!(bytes, UInt8(10))
+    write_bits!(bytes, reinterpret(UInt64, pair[1]))
+    write_bits!(bytes, reinterpret(UInt64, pair[2]))
 end
 
 function write_result!(bytes::Vector{UInt8}, value::Char)
@@ -367,6 +379,7 @@ function read_result(io)
     kind == 7 && return [read_counted_text(io) for _ in 1:ntoh(read(io, Int))]
     kind == 8 && return (read_counted_text(io), read_counted_text(io))
     kind == 9 && return UInt32(ntoh(read(io, UInt64)))
+    kind == 10 && return (ntoh(read(io, Int)), ntoh(read(io, Int)))
     name = read_counted_text(io)
     return ThrownException(name, name == "StringIndexError" ? ntoh(read(io, Int)) : 0)
 end

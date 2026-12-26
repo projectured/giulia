@@ -131,3 +131,37 @@ end
 function uppercasefirst₈₂₃₈(part::SubString{String})::String
     return uppercasefirst(String(part))
 end
+
+# The characters decide the order of a part of a text. This differs from the bytes for a text that is not UTF-8.
+function cmp₈₂₈₂(a::A, b::B)::Int where {A<:Union{String,SubString{String}},
+                                         B<:Union{String,SubString{String}}}
+    first = String(a)
+    second = String(b)
+    place = 1
+    other = 1
+    while place <= ncodeunits(first) && other <= ncodeunits(second)
+        if first[place] != second[other]
+            if first[place] < second[other]
+                return -1
+            end
+            return 1
+        end
+        place = nextind(first, place)
+        other = nextind(second, other)
+    end
+    if place > ncodeunits(first) && other > ncodeunits(second)
+        return 0
+    elseif place > ncodeunits(first)
+        return -1
+    end
+    return 1
+end
+
+function comes_before₈₂₈₃(a::A, b::B)::Bool where {A<:Union{String,SubString{String}},
+        B<:Union{String,SubString{String}}}
+    return cmp(a, b) < 0
+end
+
+function isascii₈₂₇₅(part::SubString{String})::Bool
+    return isascii(String(part))
+end

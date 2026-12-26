@@ -2382,7 +2382,8 @@ Each of them has a plan:
 - `x ^ y` with a float as the exponent needs the library, which has it for two `Float64`, and for a `Float64` with an `Int` or a `Float32`. It also has `fma` of three `Float64`. `Float32 ^ Float32`, `sin`, `cos`, `exp`
   and `log` are not there. `Bool(x)` of a number is not in the language.
 - `exception.val` of a `DomainError` is an `Int` for each type of a whole number. Julia keeps the type, such as `Int8`.
-- `isless` has no method for two texts, two symbols or two arrays. Julia has them. So `sort!(texts)` of the library stops with a `LimitError`, and `sort!(texts; by = ncodeunits)` works.
+- `isless` has no method for two texts, two symbols or two arrays. Julia has them. The library has [`comes_before`](../library/library.md#the-order-of-values) for them, so `sort!(texts)` works, and `sort!(texts; lt = isless)` stops with a `LimitError`.
+- The sum of a list with 16 floats or more can differ from Julia in its last bits: Giulia always adds rows of 8 floats, and stock Julia has two orders, also on one computer.
 - `enumerate(items)` and `zip(items, others)` are only the lists of a `for`, and a `zip` takes only arrays and tuples behind its first list
   ([the count and the element](#the-count-and-the-element-and-two-lists-together)).
 - A range has items of the type `Int` or `Char`. `0x01:0x03`, `1:0x03` and `1.0:2.5` are errors of the edit. Julia has them.

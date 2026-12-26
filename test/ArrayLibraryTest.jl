@@ -307,12 +307,11 @@ const ORDER_PROGRAM = """
             describe_order(numbers, sort!(numbers; by = number -> number % 4, rev = true)), describe_order(numbers, sort!(numbers)), describe_order(numbers, sort!(numbers; rev = true)), describe_order(numbers, sort!(numbers; lt = <))]
         return join_texts(parts, "; ")
     end
-    # The language has no `isless` of two texts yet, so an order of texts needs `by` or `lt`.
     function run_order_of_texts(text::String)
         numbers = read_numbers(text)
         texts = make_items(number -> string(number), numbers, String[])
         names = make_items(number -> Symbol(string("s", number)), numbers, Symbol[])
-        parts = [describe_order(texts, sort!(texts; by = ncodeunits)), describe_order(texts, sort!(texts; by = ncodeunits, rev = true)), describe_order(names, sort!(names; by = name -> ncodeunits(string(name))))]
+        parts = [describe_order(texts, sort!(texts)), describe_order(names, sort!(names; rev = true)), describe_order(texts, sort!(texts; by = ncodeunits)), describe_order(texts, sort!(texts; by = ncodeunits, rev = true)), describe_order(names, sort!(names; by = name -> ncodeunits(string(name))))]
         return join_texts(parts, "; ")
     end
     function run_order_of_structs(text::String)
@@ -586,17 +585,13 @@ const LIMIT_PROGRAM = """
     function run_longer(text::String)
         return string(length(resize!([1, 2, 3], ncodeunits(text))))
     end
-    function run_order_of_texts(text::String)
-        return sort!([text, "a", "b"])[1]
-    end
     """
 
 @testset "the limits have a reason" begin
     program = compile_program(KNOWN_TEXT * LIMIT_PROGRAM)
-    results = run_calls(program, ["run_longer" => "abc", "run_longer" => "abcd", "run_order_of_texts" => "c"])
+    results = run_calls(program, ["run_longer" => "abc", "run_longer" => "abcd"])
     @test (results[1].outcome, results[1].text) == (Giulia.passed, "3")
     @test (results[2].outcome, results[2].text) == (Giulia.stopped, "`resize!` can not make an array longer yet; write `push!` for each new item")
-    @test (results[3].outcome, results[3].exception) == (Giulia.stopped, "LimitError") && contains(results[3].text, "no `isless` of `String` and `String` yet")
 end
 
 @testset "the compiler knows what the functions do" begin

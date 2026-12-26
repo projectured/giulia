@@ -192,3 +192,55 @@ function prevpow₇₁₇₀(base::Int, number::Int)::Int
     end
     return power
 end
+
+# The quotient without its fraction, and the rest.
+function divrem₈₂₇₇(number::Int, divisor::Int)::Tuple{Int,Int}
+    quotient = number ÷ divisor
+    return (quotient, number - quotient * divisor)
+end
+
+# Whether a number is not the result of a computation that has one. Only a `NaN` differs from itself.
+function isnan₈₂₇₈(number::N)::Bool where {N<:Number}
+    return number != number
+end
+
+# Whether a number is no `NaN` and not infinite.
+function isfinite₈₂₇₉(number::N)::Bool where {N<:Number}
+    if number isa AbstractFloat
+        difference = number - number
+        return difference == difference
+    end
+    return true
+end
+
+function isinf₈₂₈₀(number::N)::Bool where {N<:Number}
+    return !isnan(number) && !isfinite(number)
+end
+
+# The count of the decimal digits of a number.
+function ndigits₈₂₈₁(number::Int)::Int
+    count = 1
+    rest = number ÷ 10
+    while rest != 0
+        count = count + 1
+        rest = rest ÷ 10
+    end
+    return count
+end
+
+# The larger one of two numbers with two types is a float, as in Julia.
+function max₂₃(a::Int, b::Float64)::Float64
+    return max(Float64(a), b)
+end
+
+function max₂₃(a::Float64, b::Int)::Float64
+    return max(a, Float64(b))
+end
+
+function min₂₄(a::Int, b::Float64)::Float64
+    return min(Float64(a), b)
+end
+
+function min₂₄(a::Float64, b::Int)::Float64
+    return min(a, Float64(b))
+end

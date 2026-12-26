@@ -322,3 +322,25 @@ function find_first_change₈₂₆₁(found::Vector{Tuple{Int,Int}})::Int
     end
     return best
 end
+
+# The characters of a text for which the test is `true`, in a new text.
+function filter₇₁₂₄(test::F, text::S)::String where {F, S<:Union{String,SubString{String}}}
+    kept = UInt8[]
+    for character in String(text)
+        if test(character)
+            append_character!(kept, character)
+        end
+    end
+    return String(copy(kept))
+end
+
+# The number of the characters for which the test is `true`.
+function count₈₃₀₄(test::F, text::S)::Int where {F<:Function, S<:Union{String,SubString{String}}}
+    total = 0
+    for character in String(text)
+        if test(character)
+            total = total + 1
+        end
+    end
+    return total
+end

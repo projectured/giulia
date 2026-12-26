@@ -1,54 +1,7 @@
 # The small functions of the library for texts, lists and numbers: `strip`, `chop`, `replace`, `findnext`, `findall`, `argmin`, `sum`, `zeros` and the others of their groups. Each function gets random
 # calls with known and with open types, with texts and with parts of texts, and stock Julia runs the same program with its own functions.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
-
-const SMALL_LIBRARY = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "reference.gl", "output.gl", "some.gl", "order.gl", "number.gl", "list.gl", "range.gl", "array.gl", "function.gl", "text.gl", "character.gl",
-                                                    "type.gl", "substring.gl", "trim.gl", "search.gl", "sum.gl"]), "\n")
-
-# The helpers of the program. A text holds many calls with a `\1` between them, and a call holds its values with a `\2` between them.
-const SMALL_HELPERS = """
-    function open_value(value)::Any
-        return value
-    end
-    function try_call(call::F)::String where {F}
-        try
-            return string(call())
-        catch exception
-            name = string(nameof(typeof(exception)))
-            # Giulia gives the name of this one with its module and its type (fault 121).
-            occursin("InvalidCharError", name) && return "throws InvalidCharError"
-            return string("throws ", name)
-        end
-    end
-    function describe_part(part::SubString{String})::String
-        return string(part.offset, "+", part.ncodeunits, "<", part, ">")
-    end
-    function read_calls(text::String)::Vector{Vector{SubString{String}}}
-        calls = Vector{SubString{String}}[]
-        for call in split(text, '\\x01')
-            push!(calls, split(String(call), '\\x02'))
-        end
-        return calls
-    end
-    function find_first_character(text::String)::Char
-        if ncodeunits(text) == 0
-            return ' '
-        end
-        return text[1]
-    end
-    function read_number(part::SubString{String})::Int
-        return parse(Int, String(part))
-    end
-    # The text of the results has a `\\3` between two results and a `\\4` between two calls.
-    function join_calls(run::F, text::String)::String where {F}
-        lines = String[]
-        for values in read_calls(text)
-            push!(lines, join_texts(run(values), "\\x03"))
-        end
-        return join_texts(lines, "\\x04")
-    end
-    """
+load_helpers("LanguageRun", "SmallFunctionUse")
 
 const TEXT_PROGRAM = """
     function is_mark(character::Char)::Bool
@@ -220,11 +173,6 @@ function draw_wanted(random, text)
     return String(codeunits(text)[first:last])
 end
 
-"The number of texts with 100 calls each. With 100 texts, each function has 10,000 calls."
-const TEXT_COUNT = parse(Int, get(ENV, "GIULIA_SMALL_FUNCTION_TEXTS", "3"))
-
-make_call_texts(draw, random) = [join((join(draw(random), "\2") for _ in 1:100), "\1") for _ in 1:TEXT_COUNT]
-
 function draw_text_call(random)
     text = draw_small_text(random, 8)
     return (text, draw_wanted(random, text), rand(random, -1:6), rand(random, -1:4))
@@ -237,21 +185,6 @@ end
 
 "Up to 14 numbers, because the order of the additions of 16 floats depends on the processor in stock Julia, and then a place."
 draw_list_call(random) = (rand(random, 0:9, rand(random, 0:14))..., rand(random, -1:16))
-
-"The first difference of each kind: the name of the function of the program, the number of the result, the two results and the values of the call."
-function find_result_differences(differences)
-    found = Dict{Any,Any}()
-    for (call, expected, result) in differences
-        if (Symbol(result.outcome) != :passed || expected[1] != result.outcome)
-            get!(found, call.first, (expected[1], result.outcome, first(result.text, 300)))
-            continue
-        end
-        for (values, lines...) in zip(split(call.second, '\1'), split(expected[2], '\4'), split(result.text, '\4')), (place, pair) in enumerate(zip(split.(lines, '\3')...))
-            allequal(pair) || get!(found, (call.first, place), (pair..., split(values, '\2')))
-        end
-    end
-    return found
-end
 
 """
 The sum with the order of the additions that Giulia has on each processor: four rows of 8 floats, then one row of 4, then one float after the other. A list with more than 1,024 floats has two halves.
@@ -296,18 +229,14 @@ const SUM_PROGRAM = """
     append!(calls, ["run_changes" => text for text in make_call_texts(draw_change_call, random)])
     # The code points of UTF-16 for half of a character are no characters.
     characters = ["run_characters" => string(start) for start in 0:1000:1113000 if !(54000 <= start <= 57000)]
-    text = SMALL_HELPERS * TEXT_PROGRAM
-    for (is_direct, calls) in (false => [calls; characters], true => calls)
-        @test find_result_differences(find_differences(compile_program(string(SMALL_LIBRARY, TEXT_FUNCTIONS, text); is_direct), TEXT_FUNCTIONS * text, calls)) == Dict()
-    end
+    @test compare_small_program(TEXT_PROGRAM, [calls; characters]; is_direct = false) == Dict()
+    @test compare_small_program(TEXT_PROGRAM, calls; is_direct = true) == Dict()
 end
 
 @testset "the small functions for lists give the results of stock Julia" begin
-    text = SMALL_HELPERS * LIST_PROGRAM
     calls = ["run_lists" => text for text in make_call_texts(draw_list_call, MersenneTwister(2))]
-    for is_direct in (false, true)
-        @test find_result_differences(find_differences(compile_program(string(SMALL_LIBRARY, TEXT_FUNCTIONS, text); is_direct), TEXT_FUNCTIONS * text, calls)) == Dict()
-    end
+    @test compare_small_program(LIST_PROGRAM, calls; is_direct = false) == Dict()
+    @test compare_small_program(LIST_PROGRAM, calls; is_direct = true) == Dict()
 end
 
 @testset "the sum of a long list of floats has one order on each processor" begin
