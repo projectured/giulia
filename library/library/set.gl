@@ -271,6 +271,11 @@ function IdSet₇₀₇₇{T}(items::I) where {T, I}
     return union!(IdSet{T}(), items)
 end
 
+# A set of the same type takes the places of the keys as they are, so no key is hashed again.
+function IdSet₇₀₇₇{T}(items::IdSet{T}) where {T}
+    return copy(items)
+end
+
 mutable struct Set₇₁₀₇{T} <: StoredSet{T}
     keys₇₁₃₃::Vector{T}
     index₇₁₃₄::KeyIndex
@@ -288,12 +293,17 @@ function Set₇₁₀₇{T}(items::I) where {T, I}
     return union!(Set{T}(), items)
 end
 
+# A set of the same type takes the places of the keys as they are, so no key is hashed again.
+function Set₇₁₀₇{T}(items::Set{T}) where {T}
+    return copy(items)
+end
+
 function Set₇₁₀₇(items::Vector{T}) where {T}
     return Set{T}(items)
 end
 
 function Set₇₁₀₇(items::U) where {T, U<:IndexedSet{T}}
-    return Set(collect(items))
+    return Set{T}(items)
 end
 
 # The dictionary or the set has no such key.
@@ -472,7 +482,14 @@ function union!₇₁₁₅(set::U, items::I)::U where {U<:StoredSet, I}
 end
 
 function union!₇₁₁₅(set::U, other::W)::U where {U<:StoredSet, W<:IndexedSet}
-    return union!(set, collect(other))
+    index = get_index(other)
+    added = index.added
+    number = find_next_key(index, 0, added)
+    while number != 0
+        push!(set, get_keys(other)[number])
+        number = find_next_key(index, number, added)
+    end
+    return set
 end
 
 # A set of the same keys that can change: an `IdSet` for an `IdSet`, and a `Set` for each other one.
