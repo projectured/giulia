@@ -186,6 +186,7 @@ is_open_tuple_type(type::String) = type == "Tuple" || startswith(type, Compiler.
 
 "The fields of a struct, the variables that a closure uses, the parts of a tuple, or the value in a box, which has no name, with their types. Each other type has none."
 function list_type_fields(checked::CheckedProgram, type::String)
+    is_open_type(checked, type) && return TypedName[]
     definition = find_type_definition(checked.program, type)
     has_parts = definition isa StructDefinition && '{' in type
     definition isa StructDefinition && !has_parts && return definition.fields
@@ -204,7 +205,7 @@ end
 
 "The numbers of the fields of a type in the order of the memory. Only a struct with a type parameter can have another order than that of the text."
 function list_memory_order(checked::CheckedProgram, type::String, count::Int)
-    find_type_definition(checked.program, type) isa StructDefinition && '{' in type || return 1:count
+    count > 0 && find_type_definition(checked.program, type) isa StructDefinition && '{' in type || return 1:count
     return @lock COMPILER_LOCK begin
         (; program) = use_questions!(checked)
         Compiler.list_memory_order(Compiler.ask_layout(program, Compiler.get_number!(program.names, type)))
@@ -218,16 +219,22 @@ list_tuple_parts(checked::CheckedProgram, type::String) = @lock COMPILER_LOCK be
     [TypedName(names.texts[name], names.texts[part], 0) for (name, part) in zip(Compiler.list_layout_names(names, number), Compiler.get_part_types(names, number))]
 end
 
-"The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types, but each value of `NamedTuple` and of `Tuple` is a tuple."
-function get_type_kind(program::Program, type::String)
+"Whether only the run knows the type of a value of a type, such as `Any`, an abstract type, a union, and a struct type without its type parameters."
+is_open_type(checked::CheckedProgram, type::String) = @lock COMPILER_LOCK begin
+    (; program) = use_questions!(checked)
+    Compiler.is_open_type(program, Compiler.get_number!(program.names, type))
+end
+
+"The kind of a type in `runtime/TracedRun.h`. Each value of `NamedTuple` and of `Tuple` is a tuple."
+function get_type_kind(checked::CheckedProgram, type::String)
     is_function_type(type) && return KIND_FUNCTION
     is_shared_type(type) && return KIND_MUTABLE_STRUCT
     type == "NamedTuple" && return KIND_OPEN_NAMED_TUPLE
     is_open_tuple_type(type) && return KIND_OPEN_TUPLE
-    definition = find_type_definition(program, type)
-    definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     # A place of the type `Type` holds a box too, whose value is the address of the description.
-    (definition isa AbstractTypeDefinition || type in ("Any", "Type") || startswith(type, "Union{")) && return KIND_OPEN
+    is_open_type(checked, type) && return KIND_OPEN
+    definition = find_type_definition(checked.program, type)
+    definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     startswith(type, "Ptr{") && return KIND_ADDRESS
     startswith(type, Compiler.TUPLE_TYPE_START) && return KIND_TUPLE
     startswith(type, Compiler.NAMED_TUPLE_TYPE_START) && return KIND_NAMED_TUPLE
@@ -463,7 +470,7 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
             signature_slots)
     write(io, length(types))
     for type in types
-        kind = get_type_kind(program, type)
+        kind = get_type_kind(traced.checked, type)
         write(io, get_type_number!(type))
         write_text(io, Compiler.show_function_types(replace(type, r"~\w+" => number -> get(type_names, number, number))))
         write(io, kind, kind == KIND_ARRAY ? get_type_number!(get_element_type(type)) : 0)

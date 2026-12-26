@@ -3300,11 +3300,27 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - [x] The compiler, the server and the run process have the order. The rule is in `list_last_fields` of `compiler/Layout.gl` only.
   - [x] An open use reads and writes a field with a fixed place without the run process.
   - [ ] The tests, with the update of an instance whose struct gets other places.
-  - [ ] The draw before and after, with the same walk as for the 8.0 ms, and the count of the look ups again.
+  - [x] The draw before and after, with the same walk as for the 8.0 ms, and the count of the look ups again. Two executables of the same text, one with the compiler before the change and one after it, ran on 2026-12-26
+    in turn on one machine with other work. The least time of 9 runs of a draw is 7.15 ms in place of 8.23 ms, and in a second trial 7.07 ms in place of 8.36 ms. Stock Julia needs 4.3 ms.
+
+    | What a draw asks for | Before | After |
+    |---|---:|---:|
+    | all look ups | 288,636 | 177,904 |
+    | a field of an object of a known struct or abstract type | 142,298 | 31,566 |
+    | a field of an object of the type `Any`: 32,462 of them in the two closures of the converter | 43,388 | 43,388 |
+    | a method | 86,013 | 86,013 |
+    | the others | 16,937 | 16,937 |
+
+    Of the 31,566 look ups that are left, 13,048 ask for the `value::T` of a cell and 14,952 for the fields `index`, `keys` and `values` of a set or of a dictionary. The functions of the library take a `StoredSet` or a
+    `StoredDict`, and `index` stands first in an `IdSet` and second in a `Set`. So a fixed place in each struct does not give one place for the abstract type.
   - [ ] The exact measure against the record of `main`, and the size of each struct of the editor that changes.
   - **An instance ends with its server,** so no instance meets the compiler of another version of Giulia. The danger is in one version: `has_same_fields` compared only the names and the types of the fields. After an edit from `value::T` to
     `value::Int`, a `Cell{Int}` has the same names and types and other places. The update now compares the places too.
   - **The comparison of two runs** (`runtime/Comparison.c`) computes the places itself, so the server sends it the order.
+  - **The code of a traced run writes at the fixed place too,** and tells the comparison about the write with the type number of the object. The first version let the run process write in this code only. Then `explain` ended with
+    "the process does not have the names of the fields", because the server takes the names from the normal code, which names no field. The new test of `explain` found it.
+  - **The server in Julia took a struct type without its type parameters,** such as `Cell`, as an exact struct, and each `explain` with such an argument ended with a crash of the run process. This fault does not come from this
+    step. `src/Explanation.jl` now has the rule of the server in the language, because the new test runs with it.
   - **The second change of this approval,** the type `_Dependency` in two closures of the converter, is a change of projectured-julia and has a branch there.
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
@@ -3374,7 +3390,7 @@ place of a field, and 86,013 for a method.
 |---|---:|---:|---|
 | a field of a `ReactiveCell` | 104,418 | 36 % | A fixed place of the field. The program has only `ReactiveCell{Any}`, but the methods take `c::ReactiveCell`, and `value::T` stands before all other fields. |
 | the fields `place` and `cell` of a dependency | 32,462 | 11 % | A type in the text of two closures: `(d::_Dependency) -> d.place`. The first one is the `by` of a `sort!`. |
-| a field of a set or of a dictionary of the library | 37,482 | 13 % | A fixed place. All fields of these structs are addresses, so `T` moves none of them. |
+| a field of a set or of a dictionary of the library | 37,482 | 13 % | A fixed place, when the text names the struct. For a `StoredSet` or a `StoredDict`, the structs below it also need the same order. |
 | other fields | 28,262 | 10 % | exact codes |
 | a method | 86,013 | 30 % | exact codes, when the caller knows the types |
 
@@ -3389,7 +3405,9 @@ They need three changes: the fixed place in the compiler, `value` as the last fi
 | in 200 methods | 76,000 to 159,000 | 6.1 to 7.6 ms | about 1,200 |
 | in 50 methods, after the three changes | 8,500 to 17,000 | at most 0.2 ms less | about 600 |
 
-These are estimates from the counts, and no build shows them. A look up counts as 5.9 ns, the time of the search alone, or as 11.8 ns, with the read of the field. The low count of the look ups holds when each caller knows only open types, because its call
+**The first change is built and measured** ([step 4.10](#the-steps-of-part-4)): it takes away 110,732 look ups and 1.1 to 1.3 ms, so a look up with its read needs about 10 to 12 ns. The types in the two closures can then take away 32,462 more, or about 0.3 ms.
+
+The rows of the table are estimates from the counts, and no build shows them. A look up counts as 5.9 ns, the time of the search alone, or as 11.8 ns, with the read of the field. The low count of the look ups holds when each caller knows only open types, because its call
 then needs a look up of its own. The estimates leave out the look ups for a method: with exact codes for all methods, 28,557 calls and 11,549 reads of a field stay in Julia.
 
 **An example that has type parameters already: the copy of a dictionary into another type.** `Dict{Any,Any}(table)` with 56 entries of the type `Dict{Tuple{Symbol,Symbol},Symbol}` needs 28.1 µs when only the run knows the type of

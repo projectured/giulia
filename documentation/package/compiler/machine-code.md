@@ -311,6 +311,8 @@ end
   `Union{Nothing,Cell{T}}`. `Union{Nothing,T}` can be `Nothing`, so its size is not fixed. The rule takes a tuple and a struct that can not change as not fixed when they name a type parameter.
 - **The code of `cell.size` for `cell::Cell`** is one read at a constant place, with the check for an empty field when a `new` leaves the field empty. It calls no entry. An assignment with a type that names no type parameter is
   one write. The run process does the assignment to `cell.values`, because only the run knows which arrays fit.
+- **The code of a traced run** reads and writes at the same place, and tells the run process about the write. So `explain` needs the name of a field only where the normal code needs it.
+- **A field of an object with an abstract type** such as `AbstractCell` has no fixed place, also when each struct below the type has the field.
 - **The layout holds `last_fields`,** the numbers of the fields behind the others. `Cell{Int8}` takes the list from `Cell`. The block `forms Cell` has the order for the run process, so only the compiler has the rule.
 - **The order of the text stays everywhere else:** in `fieldnames`, in `getfield(cell, 1)`, in the print, and in the description of the type, which has a place beside each field.
 - **A struct that can not change has the order of the text.** C can get the address of such a struct, and its fields must lie as in Julia.

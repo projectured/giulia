@@ -5775,8 +5775,8 @@ circle, the computation stops, and the loop around it finds the answer as before
 **Built** ([Layout.gl](../../compiler/Layout.gl)). **Approved by the owner on 2026-12-26 at 09:13** ("yes, build both changes on a branch with the new sentence"). In a struct that can change, the fields whose size does not depend on a type parameter
 stand first in memory, in the order of the text. So a code for `cell::Cell` reads and writes them at a constant place, and asks the run process for no field.
 
-- **Why:** a draw of the converted JSON editor asks for the place of a field 202,624 times. 104,418 of these look ups are for the fields of a `ReactiveCell`, whose first field is `value::T`, and 37,482 for the fields of the sets and the
-  dictionaries of the library.
+- **Why:** without the fixed places, a draw of the converted JSON editor asks for the place of a field 202,624 times. 104,418 of these look ups are for the fields of a `ReactiveCell`, whose first field is `value::T`. The fixed places take
+  away 110,732 look ups, and the draw needs 7.1 ms in place of 8.3 ms.
 - **The order of the text stays the order for the program:** `fieldnames`, `getfield` by a number, the print, and the order in which `new` takes its values. Only a program that reads the memory itself could see the difference, and the
   address of a struct that can change is no pointer for C.
 - **A struct that can not change keeps the order of the text in memory,** because C reads such a struct as Julia lays it out.
