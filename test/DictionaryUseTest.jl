@@ -85,7 +85,10 @@ const USES = [
         return string(length(a), length(b), 9 in a, 1 in a)
         """,
     "set of the same type" => """
-        a = Set{Int}(1:20)
+        a = Set{Int}()
+        for number in 1:20
+            push!(a, number)
+        end
         filter!(x -> x % 3 != 0, a)
         b = Set{Int}(a)
         push!(b, 3)
