@@ -1,7 +1,8 @@
 # A task has a memory of its own
 
-> **Status (2026-12-26): the design and the plan are approved, and no step is started.** The owner ordered the design, answered its four questions and approved both with *"Yes to all"* on 2026-12-26.
-> Each step needs a word of the owner of its own. Nothing is built.
+> **Status (2026-12-26): the design and the plan are approved, and step 1, the probe, is in work.** The owner ordered the design, answered its four questions and approved both with *"Yes to all"* on 2026-12-26. On the same day the
+> owner said *"You can implement this plan"* (19:48 UTC). The steps go in their order, and the plan still stops where section 4 names a decision of the owner: step 2 needs the new measurement and a word of the owner with its numbers.
+> Nothing of the language is built.
 > The design is in [memory with threads](../../documentation/design/memory-with-threads.md).
 
 ## 1. The goal
@@ -123,3 +124,40 @@ The limits are proposals of the assistant, approved with the plan.
 - **A write in the C code without a check.** Then a common value refers to a page that becomes free. The walk of the proof finds it, and [the table of the ways](../../documentation/design/memory-with-threads.md#a-write-that-breaks-the-rule) lists the places.
 - **Many tasks with arenas** need a page of 64 KB each.
 - **An edit reaches further.** The first `run_in_arena` of a program gives new machine code to each function that the block can reach, because their writes get a check.
+
+## 9. Step 1 in detail
+
+### 9.1 The model of the rules
+
+[probe/own-memory-rules.jl](../../probe/own-memory-rules.jl) runs random programs on two machines at the same time, one operation after the other:
+
+- **The machine with the rules.** Its memory is a list of numbered places. A reference is the number of a place, and a free place is used again at once. So a rule that is wrong reads a wrong value, as in the real machine.
+- **The machine of Julia.** It has one memory, and nothing becomes free.
+
+After each operation a check walks through all values that a task can reach, in both machines together. It fails when
+
+1. a reference leads to a free place, or to another value than in Julia,
+2. a value that can change exists two times, or its `objectid` or the address that C has is another one,
+3. a value refers to a memory that [the rule for references](../../documentation/design/memory-with-threads.md#one-rule-for-all-references) forbids,
+4. a task holds a value in the arena of another task without a loan, or takes memory from such an arena,
+5. a `WeakRef` is empty, but in Julia something still holds its value,
+6. two tasks use a lent value, and one of them changes it.
+
+| In the model | Its operations |
+| --- | --- |
+| values | nodes, lists of two parts, shared variables, texts of three sizes, structs that can not change, `WeakRef`, conditions, tasks |
+| blocks | `run_in_arena` in each other and for a whole task, `make_beside`, `with`, an exception that a block further out catches, the end with a result |
+| writes | into a field, a list and a shared variable, with the copy or the join; `objectid`, `fix_address!`, and an address for C |
+| tasks | a start with values, `wait` and `notify` with a value, the result, a task that nobody can wake |
+| loans | `lend` inside `@sync`, helpers that end with a result or an exception, an exception in the body |
+| searches | of each open arena, in two halves with other tasks between them, and of the common memory. Both move values. |
+
+The random choice leaves out what the compiler refuses, such as a helper that changes a lent value.
+
+**Each rule can be taken out.** Then the random programs must find the fault. The list of the rules has each repair of the two reviews that is not only a rule of the compiler or of C code.
+
+**Not in the model:** closed arenas, `Owned` and `Counted`, `never_races`, the copy of the process, and the order of the memory accesses of two processors. An operation of a task is one step, and the others run before or after it.
+
+### 9.2 The measured program
+
+It is written after the model holds, because the model can still change the rules.
