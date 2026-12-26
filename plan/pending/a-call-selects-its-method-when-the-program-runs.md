@@ -3329,6 +3329,16 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - **The server in Julia took a struct type without its type parameters,** such as `Cell`, as an exact struct, and each `explain` with such an argument ended with a crash of the run process. This fault does not come from this
     step. `src/Explanation.jl` now has the rule of the server in the language, because the new test runs with it.
   - **The second change of this approval,** the type `_Dependency` in two closures of `_remove_repeated_dependencies!`, is a change of projectured-julia. It takes away 32,461 look ups and 0.42 to 0.50 ms of a draw, and only these two lines of the converted text differ. The owner approved its land on 2026-12-26.
+  - **What the tests of the kernel of projectured-julia wait for,** measured by the session of the converter on 2026-12-26 with `main` 19dfe50c1. 456 of the 656 test sets of its goal pass, and 30 of the others name first a
+    call that selects its method in the run. A second cause can stand behind the first message.
+
+    | Tests | The form | An example |
+    |---|---|---|
+    | 9 | a struct that leaves a type parameter open, as the type of an argument | `_declared_value_types(Type{<:…})`, `copy_fields_by_kind` |
+    | 7 | `T(value)` with the type parameter `T` in a call that selects its method in the run | `_make_limit(::Type{T}, limit::Real) where {T} = T(limit)` |
+    | 7 | a tuple in the place of an open type, when the type parameter is a type in the method | `append!(Vector{NamedTuple}, Vector)` |
+    | 5 | a constructor of a struct with type parameters, selected in the run | `ImmutableCell{V}` from `make_typed_cell` |
+    | 2 | one message each | |
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
