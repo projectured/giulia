@@ -236,6 +236,14 @@ const KEEPER_SOURCE = """
         @test result.calls == 100 * length(LIBRARY_CALLS) && result.thrown > 50
     end
 
+    @testset "`$name` of an `Int` and a NaN is NaN, also for a signaling one" for name in ("max", "min")
+        for types in (["Int", "Float64"], ["Float64", "Int"]), bits in (0x7ff0000000000001, 0xfff0000000000001, 0x7ff8000000000000)
+            number = findfirst(call -> call.name == name && call.argument_types == types, LIBRARY_CALLS)
+            values = map(type -> type == "Int" ? 17 : reinterpret(Float64, bits), Tuple(types))
+            @test isnan(only(read_results(only(run_calls(get_library_program(), ["run_$number" => write_arguments([values])])).text)))
+        end
+    end
+
     @testset "`prevpow` is right for the numbers beside each power, also where the one of Julia overflows" begin
         pairs = [(base, number) for base in (3, 8, 10, 1000) for power in 1:62 for number in big(base)^power .+ (-1:1) if number <= typemax(Int)]
         append!(pairs, [(base, typemax(Int)) for base in (2, 3, 8, 128, 2^21, typemax(Int) - 1, typemax(Int))])

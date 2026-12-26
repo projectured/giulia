@@ -103,8 +103,9 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - Write `function` … `end` with `return`. There is no `f(x) = …`, and the last value is no result without `return`. An `if` gives no value, and there is no `a ? b : c`.
 - Write `x = x + 1` and not `x += 1`. Compare two values at a time.
 - `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the sign, also when you wrote the name. Write `UInt8(x & 255)` and not `x % UInt8`.
-- `f ∘ g` and `x |> f` need a method of the program, such as the one of `|>` in the library. Write `f(x)` and not `x |> f`: it is faster, and the compiler knows its type.
+- `!test`, `f ∘ g` and `x |> f` come from the library. Write `f(x)` and not `x |> f` or `(f ∘ g)(x)`: it is faster, and the compiler knows its type.
 - `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `filter!`, `argmax`, `first`, `last`, `append!`, `pushfirst!`, `reverse`, `resize!`, `empty!` and `sort!` of an array come from the library, and so do `something` and `==(x)`. `for place in eachindex(items)` goes through the places of an array.
+- These also come from the library: `sort`, `sortperm`, `filter`, `count`, `sum`, `maximum`, `minimum`, `foldl`, `foldr`, `reduce`, `unique`, `findall`, `findnext`, `findlast`, `insert!`, `deleteat!`, `vcat`, `fill`, `zeros`, `ones` and `ntuple`. For texts: `strip`, `chop`, `chopprefix`, `replace`, `findfirst` and `uppercasefirst`. The result of `sum`, `foldl`, `foldr` and `reduce` is open, so write its type: `sum(sizes)::Int`. A type is no function in such a call: write `foldr((step, rest) -> Path(step, rest), steps)`.
 - `Dict{K,V}()`, `Set{T}()`, `IdDict{K,V}()` and `IdSet{T}()` come from the library, with the functions of Julia. They keep the order of the new keys. A loop can remove keys, and after a new key its next step throws. `Dict("a" => 1)` takes one entry. For more entries, write `Dict(["a" => 1, "b" => 2])`, or fill it in a loop, because there is no `Dict(k => v for …)` yet.
 - `get(tiles, key, nothing)` gives a `Tile` or `nothing`. For a variable that takes values of other types too, write the default as a function: `tile = get(() -> nothing, tiles, key)` has the type `Any`.
 - Give each argument its type, also in a closure: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then works as in
@@ -121,7 +122,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
   the call selects the method when the program runs. The compiler refuses a few of these calls, and its error says so.
 - There are no comprehensions, broadcasts, macros, modules and `using`.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`. `values[2:end]` makes a new array with the library. A loop is `for value in values`,
-  `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` or `while`. There is no `sum`, `map` and `sort`.
+  `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` or `while`. There is no `map` of an array.
 - Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. `ncodeunits(text)` is the count of its bytes, and `length(text)` is the count of its characters.
   `String(name)` of a symbol comes from the library.
 - Read a number with `parse(Int, text)`, which throws for a wrong text, or with `tryparse(Int, text)`, which gives `nothing` then. Both also take the other types of numbers, and no `base`.

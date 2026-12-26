@@ -472,5 +472,4 @@ end
     find_first_errors(call) = last.(find_errors(ask_about("$COLLECTION_LIBRARY\nfunction f(items::Vector{Int})\n return $call\nend")))
     @test only(find_first_errors("first(items, 2)")) |> startswith("there is no first(Vector{Int}, Int)")
     @test only(find_first_errors("all(items)")) |> startswith("there is no all(Vector{Int})")
-    @test only(find_first_errors("filter!(<(2), items)")) |> contains("`<(value)` needs a method of the program")
 end
