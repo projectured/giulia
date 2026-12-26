@@ -161,7 +161,7 @@ function write_read_at!(writer::LlvmWriter, node::Node)
     object = write_converted!(writer, value, type, NAME_ANY)
     if is_exact_type(writer.checker.program, node.type)
         # All fields that the run can find have this type.
-        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", write_field_at!(writer, node, object, number, FIELD_USE_ADDRESS)])
+        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", write_field_at!(writer, node, object, number, FIELD_USE_ADDRESS), FIELD_KIND])
     end
     return write_converted!(writer, write_field_at!(writer, node, object, number, FIELD_USE_VALUE), NAME_ANY, node.type)
 end
