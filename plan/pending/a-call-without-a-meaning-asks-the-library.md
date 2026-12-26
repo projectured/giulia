@@ -1,7 +1,7 @@
 # A call without a meaning in the language asks the library
 
-> **Status (2026-12-26):** a design that the owner agreed with, and nothing of it is built or tried. **The owner** asked for this short design on 2026-12-26 ("Yes"), and answered "I agree" to the report about it, which recommends one rule
-> (B). It is decision 264. The points 2 and 3 of [section 7](#7-the-decisions) are proposals of the assistant in this design, and so are all other points. The build needs a word of the owner, and so does the land. The facts come from the code of `main`
+> **Status (2026-12-26):** the steps 1 and 2 are in work. **The owner** asked for this short design on 2026-12-26 ("Yes"), and answered "I agree" to the report about it, which recommends one rule
+> (B). It is decision 264. The points 2 and 3 of [section 7](#7-the-decisions) are proposals of the assistant in this design, and so are all other points. The owner approved the build of the steps 1 and 2 on 2026-12-26 ("Yes, start to build steps 1 and 2"). Step 3 and the land need a word of the owner. The facts come from the code of `main`
 > 615b5a0a2 and from the source of Julia, and no program ran for them. A number with the word *estimate* is not measured.
 
 ## 1. The problem
