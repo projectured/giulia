@@ -28,6 +28,14 @@ function with_shared_lock(action, folder)
     end
 end
 
+"Does no request about an instance run? The process of such a request has a shared lock of the folder `instances` until it ends, and its answer comes before its end."
+function has_no_instance_request(folder)
+    file = ccall(:open, Cint, (Cstring, Cint), joinpath(folder, "instances"), 0)
+    is_free = file >= 0 && ccall(:flock, Cint, (Cint, Cint), file, 2 | 4) == 0                             # alone, and do not wait
+    ccall(:close, Cint, (Cint,), file)
+    return is_free
+end
+
 @testset "collect" begin
     @testset "what stays and what goes" begin
         with_server() do server
@@ -429,7 +437,8 @@ end
         mktempdir() do folder
             with_new_server(folder; seed = 1) do send
                 count_requests() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM kept WHERE reason = 'instance'")))
-                collect_again() = (answer = ask_json(send, "collect"); (answer["code"], answer["kept"]["programs"], count_requests()))
+                collect_now() = (answer = ask_json(send, "collect"); (answer["code"], answer["kept"]["programs"], count_requests()))
+                collect_again() = (@test wait_until(() -> has_no_instance_request(folder)); collect_now())
                 send("set", "main"; input = write_one(1)), send("start", "main", "a")
                 # An instance, the backup that takes its place after a request that failed, and a copy have no lock of the request that made them.
                 @test ask_json(send, "evaluate", "a", "error(\"no\")")["outcome"] == "stopped"
@@ -441,7 +450,7 @@ end
 
                 # `collect` does not wait for a request about an instance. It keeps the program of the row, and a later `collect` deletes it.
                 send("start", "main", "a"), send("stop", "a")
-                with_shared_lock(() -> (@test collect_again() == (0, 3, 1)), joinpath(folder, "instances"))
+                with_shared_lock(() -> (@test collect_now() == (0, 3, 1)), joinpath(folder, "instances"))
                 @test collect_again() == (0, 2, 0)
 
                 # A request that dies after its row and before its answer.
