@@ -234,16 +234,20 @@ Each step ends on `main` with all its tests, and the store is good after each on
 
     No branch had more than 7 pieces after any command. The time of `merge` is the search through the history (P7, step 2), and the check has many pieces until step 3.
 
-    | An edit in a program with 10,000 functions | Before step 1 | With step 1 |
+    | A program with 10,000 functions, measured on 2026-12-26 | `main` | With step 1 |
     |---|---|---|
-    | the branch is ready in a holder, and nothing is copied | 25 ms | 26 ms |
-    | the same, and the edit copies the whole program, 60,309 rows | 26 ms | 131 ms, at most 181 ms |
-    | the branch has no holder, and nothing is copied | 432 ms | 414 ms |
-    | the same, and the edit copies the whole program | 426 ms | 546 ms |
+    | an edit; the branch is ready in a holder, and nothing is copied | 23 ms | 24 ms |
+    | the same, and the edit copies the whole program, 60,309 rows | 23 ms | 136 ms, at most 147 ms |
+    | an edit; the branch has no holder, and nothing is copied | 380 ms | 377 ms |
+    | the same, and the edit copies the whole program | 384 ms | 488 ms |
+    | `collect` with 38 branches | 20.4 s | 24.2 s |
+    | the store before this `collect`, after 18 copies of the whole program | 25 MB | 75 MB |
 
-    So the limit of 200 ms holds for a branch that is ready. Without a holder the edit reads the whole program first, and this took more than 200 ms before step 1 too. A copy of a whole program needs a small line below
-    a large one, or a very large edit.
-  - [ ] Then "Giulia coordinator" gives the time for the seed and the exact measure (how much of the 5.4 % of `evaluate` went away with the faster write), and the owner is asked before the land.
+    So the limit of 200 ms holds for a branch that is ready. Without a holder the edit reads the whole program first, and this takes more than 200 ms on `main` too. A copy of a whole program needs a small line below
+    a large one, or a very large edit. Each one makes the store 2.8 MB larger until the next `collect`.
+  - [x] The seed and the exact measures (2026-12-26). The faster write alone made the report of a failed test in a program where a call reaches 10,000 functions 2.7 % worse, because all statements of a request then
+    share the pool of one connection. The larger pool repairs this ([decision 230](../../documentation/design/architecture-decisions.md)). 19 records are better by 1.4 to 5.7 %, and `evaluate` is one of them. The first
+    edit of an older program is above its record by 2.7 %, but `main` has 0.7 % more there: this measure has two values.
 - [ ] **Step 2: `collect` only deletes programs.** P1, P2, P4, P6, P7, P8 and P10. `explain` skips a program that is gone. Four functions of step 1 rely on the rows of all programs of a line, and must change:
   `find_new_line` looks at the starts in `lines` too (section 4.1), `start_line!`, `take_changes!` and `add_line_things!` find the changes of a line without the table `programs` (an index of `changes` by its line),
   `has_parent_place` can get a parent that is gone, and `add_missing_lines!` runs only for a store that has no table `lines`.
