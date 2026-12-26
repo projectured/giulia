@@ -17,18 +17,19 @@ With threads as planned today, all tasks share one memory, and each search for f
 |---|---|---|
 | M1 | An open arena belongs to a task, and a whole task can run in one. So the language gets no new word for the memory of a task. | A new type for the heap of a thread. |
 | M2 | At a write that breaks the rule, the whole arena joins the older memory before the write. | The join at the end of the block (P15). Another task could see the value before. |
-| M3 | A value that can not change is copied at such a write: a text, a number, a struct of at most 64 bytes, the function of a new task. The arena remembers the copy of each text. The pages of a text of more than 16 KB change to the common memory without a copy. | A join for each of them. Each start of a task would then make the arena join. |
+| M3 | A value that can not change is copied at such a write: a text, a number, small structs of at most 64 bytes together, the function of a new task. The task remembers the common copy of each text until the next search. The pages of a text of more than 16 KB change to the common memory without a copy. | A join for each of them. Each start of a task would then make the arena join. |
 | M4 | The search of the common memory reads the live values of the open arenas, and frees their garbage too. | A list of the references that go out of each arena. |
 | M5 | All arenas together get the garbage that one memory can have today, and each one at least 1 MB. | The limit of today for each arena: 8 tasks could hold 2 GB of garbage (calculated). |
 | M6 | A start of a task that is no loan is allowed in an arena. When it takes a value of the arena, the arena joins. | An error, as in P17. A function of a library that starts a task would then stop the program. |
 | M7 | `never_races` refuses a call that the compiler does not know. | A check in the run. It would find a race only when it occurs. |
 
 | M8 | Each write of a reference that can run while a block is open has a check, also in code that C calls. | The proof of P14. It is wrong after a join in the middle of a block. |
-| M9 | After a join, the task takes common memory until it took as much as the join gave away, and at least 1 MB. | A new arena at once. A loop with 100,000 passes would give away 6.5 GB of pages (calculated). |
-| M10 | The end of a block waits for each open loan. | The wait of `@sync` alone. It does not wait when its own body throws. |
+| M9 | After a join, the task takes the memory that its arena joined, until it took as much as the join gave away, and at least 1 MB. A new arena opens only at a check of the code. | A new arena at once. A loop with 100,000 passes would give away 6.5 GB of pages (calculated). |
+| M10 | A `@sync` with a `lend` inside always waits for each lent task, and so the loan ends at one place. | The `@sync` of Julia. It does not wait when its own body throws. |
 | M11 | A function with `never_races` can change its arguments, and each caller shows that the argument is its own. | An error for each change of an argument. No function such as `sort!` could then keep the word. |
 
 Another session looked for programs that break the design on 2026-12-26. It found programs that break each of its seven claims, and ten of them could break memory. M3 and M8 to M11 come from its answer.
+A second look at the repairs found five more. So a reader alone does not find all of them, and step 1 also has a model of the rules that random programs attack.
 
 ## 3. What it changes in other plans
 
@@ -51,9 +52,12 @@ Another session looked for programs that break the design on 2026-12-26. It foun
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and its commits. A step starts only after a word of the owner, and it writes its exact design here first.
 The order of the owner stays: no step starts before the JSON editor runs. Step 2 also waits for the check on all processors and for a new measurement, as the owner decided for the open arenas on 2026-12-25.
 
-- [ ] **Step 1: the probe.** A small C program without the compiler, with 1, 2, 4, 8 and 16 threads. Each thread makes much garbage and puts a few results into a common table. It runs in three forms: one memory with a
+- [ ] **Step 1: the probe.** Two parts, both without the compiler.
+  1. *A model of the rules,* a small program in stock Julia. Its values, memories, tasks and loans are plain data. Random steps write, join, copy, search, lend and throw. After each step it checks that no value refers to a memory that the rule forbids, or to a value that is free.
+     It must find each fault of the two reviews again when its repair is taken out, but for those that need C code.
+  2. *The time,* in a small C program with 1, 2, 4, 8 and 16 threads. Each thread makes much garbage and puts a few results into a common table. It runs in three forms: one memory with a
   search that stops all, own memories with a search of each one, and own memories that become free at the end of a block. It measures the time of the whole run, the longest stop, the join, the end of a block of 64 KB and of 1 GB, and the check of a write.
-  *Done when* this plan has the numbers. **When 8 threads with own memories are less than 1.5 times as fast as 8 threads with one memory, the plan stops for the owner.** The probe also gives the time of 8 threads that share nothing. No memory model can be faster than this.
+  *Done when* the model finds no fault in 100,000 random runs, and this plan has the numbers. **When 8 threads with own memories are less than 1.5 times as fast as 8 threads with one memory, the plan stops for the owner.** The probe also gives the time of 8 threads that share nothing. No memory model can be faster than this.
 - [ ] **Step 2: the open arena on one thread.** `run_in_arena` and `make_beside`, the check of a write, the join, the copy of small values, the wait inside a block, the search of one arena, and `search_after`.
   The switch of a task also exchanges its room and its limit. The search gets lists of its own for each memory and walks over the pages of this memory, where it walks over all pages today. The containers of the library make a new array with `make_beside`. It replaces parts 2 and 3 of step 7 of the older plan.
   *Done when* 10,000 random programs with arenas and tasks on one thread give the result of stock Julia, and measures 1 to 3 hold.
@@ -79,7 +83,8 @@ For 10,000 random programs with arenas, tasks, channels, scoped values, weak ref
 4. The same holds with a search after each 100 values, with a join at random writes, and with each number of threads.
 
 **Tests of their own** for the cases that random programs do not find: a function that C calls inside a block, an exception with a touched value, a result whose address C has, an exception in the body of `@sync`, and the exception of a helper that
-holds a lent value. The random programs must write into a value after a join, use `make_beside` on an outer arena, and use `objectid`.
+holds a lent value. The random programs must write into a value after a join, use `make_beside` on an outer arena, and use `objectid`. They also need blocks in each other with a join of the inner one into the outer one, a join before a list such as `Any[1, items...]`, a text that dies and
+gives its address to another one, and a helper whose exception the parent catches inside the block.
 
 **Planted faults** show that the proof finds a mistake: a write without a check, a join after the write, a write of the C code without a check, a search of an arena with an open loan, and a search of the common memory that leaves one arena out.
 The C code also runs with the thread sanitizer of the C compiler.

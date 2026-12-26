@@ -107,14 +107,14 @@ There are four ways for a value to go into the common memory:
 | Way | What the program writes | What it does |
 | --- | --- | --- |
 | made outside | `make_beside(table) do … end` | the value lies in the common memory from its start. This is the normal way. |
-| a value that can not change is copied | nothing | a text, a number in a place of an open type, a struct of at most 64 bytes, or the function of a new task, when all its references lead out of the arena or to such values. Julia compares these values by their contents, so no program can see the copy. |
+| a value that can not change is copied | nothing | a text, a number in a place of an open type, a small struct, or the function of a new task, when all its references lead out of the arena or to such values. All structs of one copy together have at most 64 bytes. Julia compares these values by their contents, so no program can see the copy. |
 | the whole arena joins | nothing | the pages of the arena become common pages at the write. No value moves, so `===` and each reference stay right. The garbage of the arena then waits for a search. |
 | a copy of a value that can change | `copy(entry)` in `make_beside` | a second value. The program can see the copy, so it says it itself. |
 
 ### The check
 
 **Each write of a reference has a check, in all code that can run while a block is open.** There is no proof that leaves a check out, but for one case: the first values of the fields of a new value, outside of `make_beside`. The new value is
-the youngest one, so it can hold each older one. A proof from the text of a block is wrong as soon as an arena can join in the middle:
+the youngest one, so it can hold each older one. The first value of a variable that a function shares has the check, because its cell can be older. A proof from the text of a block is wrong as soon as an arena can join in the middle:
 
 ```julia
 run_in_arena() do
@@ -136,14 +136,17 @@ value at once, so the arena must not search or move it from this moment on. The 
 
 - **With blocks in each other,** each arena between the two values joins. A value of the inner arena can refer to the outer one, so the inner one can not join alone. When the
   container lies in an outer arena of the same task, the inner one joins this arena and not the common memory.
-- **After a join, the task takes common memory for a while:** until it took as much as the join gave away, and at least 1 MB. Then it opens a new arena. Without this rule, a loop that fills a common list would join in each pass and
+- **After a join, the task takes the memory that its arena joined,** the common one or an outer arena, until it took as much as the join gave away, and at least 1 MB. Then it opens a new arena. Without this rule, a loop that fills a common list would join in each pass and
   give away a page of 64 KB each time. The report names the first write as the cause.
+- **A new arena opens only at a [check of the code](../package/compiler/machine-code.md#the-checks),** and never while the machine makes a value. An array and its block of elements are two parts, and both must lie in one memory.
 - **Nothing stops a join in the middle,** also not the time limit of a run.
 
 ### The copy of a text
 
-- **The arena remembers the common copy of each text.** A program can write one text into many places, and in Julia they all have one text. Here they have one copy.
-- **A text of more than 16 KB has pages of its own.** These pages alone become common pages, without a copy and without a join of the rest, because a text refers to nothing.
+- **The task remembers the common copy of each text.** A program can write one text into many places, and in Julia they all have one text. Here they have one copy. Each search, of an arena or of the common memory, empties this table, because it can move a text or
+  its copy, and a new text can get the address of a dead one. So a text gets at most one more copy for each search.
+- **The table holds only copies in the common memory.** For a container in an outer arena, a text of at most 64 bytes is copied each time, and with a longer one the inner arena joins.
+- **A text of more than 16 KB has pages of its own.** These pages alone leave the arena and become common pages, without a copy and without a join of the rest, because a text refers to nothing.
 - **A text whose address C has** is not copied, and neither is one with `fix_address!`. The arena joins.
 - **A `WeakRef` in the arena to such a value** keeps it. Else it would become empty while the common copy lives, which can not occur in Julia.
 
@@ -174,7 +177,7 @@ A `Task`, a lock, a condition and a timer always lie in the common memory.
 1. The block ends, also with an exception. The check of the touched values (`maintains`, at the safety level 2) runs before anything becomes free.
 2. The end waits for each open [loan](#a-loan-to-other-tasks).
 3. The result, or the exception, is copied out. Nothing else holds a value of the arena then, so no program can see the copy. It keeps shared parts, circles and the number of `objectid`. A `WeakRef` in the result gets the copy of its value when the result
-   reaches this value in another way, and else `nothing`.
+   reaches this value in another way, and else `nothing`. When its value is a text, the arena joins in place of the copy.
 4. All pages become free.
 
 A run that ends without a `catch`, such as at its time limit, leaves its arenas open. In an instance, the start of the next run frees them.
@@ -204,7 +207,7 @@ The system also writes into a value: the number of `objectid`, and the sign that
 An ordinary array is not safe while one task reads it and another one grows it. `push!` changes its address, its count and its room, and a reader can see a half change. A lock at each read is safe, but it can be slow for a table
 that many tasks read all the time.
 
-The library gets a type for this. Its entries lie in blocks that never move, and an atomic count says how many entries are complete. A task writes the entry first, and then the count. So a reader needs no lock. The type needs no new
+The library gets a type for this. Its entries lie in blocks that never move, and an atomic count says how many entries are complete. Only one task at a time adds an entry, under a lock. It writes the entry first, and then the count. So a reader needs no lock. The type needs no new
 kind of memory, only atomic fields and atomic elements of an array.
 
 ### A function that never races
@@ -227,7 +230,8 @@ end
 
 - **A use of a common value that can change** is an error, but for the rows of the table above that are safe without the program.
 - **A value that the function made itself,** and that nothing else holds yet, is free to change (fact 11). A variable that a started task uses counts as shared.
-- **A change of an argument** is allowed, because functions such as `sort!` need it. The compiler says "races only through its argument 1", and each caller must show that this argument is its own. The caller that can not show it gets the error.
+- **A use of an argument that can change** is allowed, a read as well as a change, because functions such as `sum` and `sort!` need it. The compiler says "races only through its argument 1", and each caller must show that this argument is its own. The
+  caller that can not show it gets the error.
 - **A call that the compiler does not know** is an error, such as a function from a field. A C function is an error too, when no declaration says that it has no state.
 - **The functions of a lock and of a channel** change common fields inside, and they are right. A fixed list in the language names them. A program can not add a name to this list.
 
@@ -245,16 +249,17 @@ run_in_arena() do
 end
 ```
 
-- **The end of the block waits for each lent task,** also after an exception or a stop by a person. In Julia, `@sync` does not wait when its own body throws, so the arena counts its open loans itself. A program can then wait where Julia goes on, and the
-  guide must say it.
+- **A `@sync` with a `lend` inside waits for each lent task,** also after an exception in its own body and after a stop by a person. In Julia, `@sync` does not wait when its own body throws. So a program can wait here where Julia goes on, and the
+  guide must say it. The arena also counts its open loans, and the end of the block waits for them as a second safety.
 - **Everybody only reads a lent value,** also the task that lent it, from the start of the helper to the end of `@sync`. It can not give the variable another value either. So no two tasks can race on it.
 - **A helper that gets a loan runs in an arena of its own,** below the one of its parent. So a list of the helper can hold lent values, and the rule for references stays right.
 - **The arena has no search while a loan is open,** because the stacks of other tasks hold its addresses. For the search of the common memory, each lent value counts as in use.
 - **A variable of the block that a helper writes** is an error, because the helper would put a value of its own memory into the arena of its parent.
-- **The result of a helper is copied one time,** at the end of the helper. So `fetch(task) === fetch(task)` stays true.
-- **An exception of a helper can hold a lent value,** such as the array of a wrong index. When it does, the arena of the parent joins at its end.
+- **The result of a helper is copied one time,** at the end of the helper. So `fetch(task) === fetch(task)` stays true. It can hold a lent value that can not change, such as a text of `index`, and the copy takes this value along.
+- **`make_beside` with a lent value is an error,** because the helper would take memory from the arena of its parent on another thread.
+- **An exception of a helper can hold a lent value,** such as the array of a wrong index. When it does, the arena of the parent joins at the end of the loan, before the parent takes any more memory.
 
-The compiler refuses a helper that changes a lent value or keeps it. The facts of a method already say both: fact 2, what it changes, and fact 6, what it keeps. When it does not know a call of the helper, it refuses the loan. This replaces P17, which
+The compiler refuses a helper that changes a lent value, or that keeps one that can change. The facts of a method already say both: fact 2, what it changes, and fact 6, what it keeps. When it does not know a call of the helper, it refuses the loan. This replaces P17, which
 said that a block starts no task and does not wait. A task that can outlive the block gets no loan.
 
 ## A closed arena
