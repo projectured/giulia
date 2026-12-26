@@ -8,8 +8,8 @@ const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
 # These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryFunctionTest` has `Ref`,
 # `SignTest` has `|>`, `ArrayLibraryTest`, `CollectionLibraryTest`, `ListLibraryTest` and `RangeLibraryTest` have the functions for arrays, `SetLibraryTest` has the sets, `PairTest` and `DictionaryUseTest` have the pairs and the dictionaries,
-# `ShowErrorTest` has the output, `TextPartTest` has the parts of a text, `SmallFunctionTest` has `strip`, `replace`, `sum` and the others of their groups, `OrderFunctionTest` has `foldl`, `sort` and `isuppercase`, `TypeFunctionTest` has the functions that take a type. `ConversionTest` has `String` and
-# `PowerTest` has `^`: these are functions of Julia that the comparison would replace.
+# `ShowErrorTest` has the output, `TextPartTest` has the parts of a text, `SmallFunctionTest` has `strip`, `replace`, `sum` and the others of their groups, `OrderFunctionTest` has `foldl`, `sort` and `isuppercase`, `CollectionFunctionTest` has the functions for values of any type, `TypeFunctionTest` has the functions that take a type. `ConversionTest` has `String` and
+# `PowerTest` has `^`, `log10` and `exp10`: these are functions of Julia that the comparison would replace.
 const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
@@ -77,6 +77,9 @@ draw_place(random, text) = rand(random) < 0.05 ? draw_number(random) : rand(rand
 draw_any_character(random) = rand(random, Bool) ? draw_character(random) : Char(rand(random) < 0.5 ? rand(random, 0:0x24ff) : rand(random, 0:0x10ffff))
 "The size and the text of a pad. A text without a width is an error."
 draw_pad(random) = (rand(random, -2:30), rand(random) < 0.1 ? "\u301" : draw_pattern(random))
+"Two floats that are nearly equal in most cases."
+draw_near_floats(random) = (first = draw_float(random); (first, rand(random) < 0.2 ? draw_float(random) : first * (1 + randn(random) * 10.0^rand(random, -17:-6))))
+draw_near_numbers(random) = (first = draw_number(random); (first, rand(random) < 0.2 ? draw_number(random) : first + rand(random, -1:1)))
 "A character with a code point that has these bytes. The language can not read the bytes of another character yet."
 draw_valid_character(random) = rand(random, ['a', ',', ' ', '\n', '\0', '\x7f', '\u80', 'é', '\u7ff', '\u800', '€', '\uffff', '\U10000', '😀', '\U10ffff'])
 
@@ -150,6 +153,10 @@ const LIBRARY_CALLS = [
     (LibraryCall(name, types, "Float64", draw) for name in ("max", "min") for (types, draw) in ((["Int", "Float64"], random -> (draw_number(random), draw_quiet_float(random))), (["Float64", "Int"], random -> (draw_quiet_float(random), draw_number(random)))))...,
     LibraryCall("divrem", ["Int", "Int"], "Tuple{Int,Int}", draw_numbers(2)),
     LibraryCall("ndigits", ["Int"], "Int", random -> (rand(random, Bool) ? draw_number(random) : rand(random, (1, -1)) * (10^rand(random, 0:18) - rand(random, 0:1)),)),
+    LibraryCall("isapprox", ["Float64", "Float64"], "Bool", draw_near_floats),
+    LibraryCall("isapprox", ["Int", "Int"], "Bool", draw_near_numbers),
+    LibraryCall("isapprox", ["Int", "Float64"], "Bool", random -> (number = draw_number(random); (number, Float64(number) * (1 + randn(random) * 10.0^rand(random, -17:-6))))),
+    LibraryCall("isapprox", ["Float64", "Int"], "Bool", random -> (number = draw_number(random); (Float64(number) * (1 + randn(random) * 10.0^rand(random, -17:-6)), number))),
     LibraryCall("cmp", ["String", "String"], "Int", with_text((random, text) -> (text, rand(random, Bool) ? draw_end(random, text, true) : draw_text(random)))),
     LibraryCall("isascii", ["String"], "Bool", random -> (rand(random, Bool) ? draw_text(random) : join(rand(random, "ab,\x7f", 5)),)),
     (LibraryCall(name, ["Char"], "Bool", random -> (draw_any_character(random),)) for name in ("isuppercase", "islowercase", "isascii", "isxdigit"))...]
@@ -158,13 +165,15 @@ describe_call(call::LibraryCall) = "$(call.name)($(join(call.argument_types, ", 
 
 """
 The kinds of calls that the library has a method for, by the heads of its methods. A type below `AbstractString` counts as `String`, and `PartFunctionTest` has the parts of texts. A helper has no function
-in Julia, `OrderFunctionTest` has the methods for a number of each type `N`, and `PartFunctionTest` has those with a function of the type `F`.
+that Julia exports, `OrderFunctionTest` has the methods for a number of each type `N`, and `PartFunctionTest` has those with a function of the type `F`. `CollectionFunctionTest` has the methods for values of
+any type, those for items of the type `I`, those with a `Float32`, and the keywords.
 """
 function list_library_methods()
     heads = eachmatch(r"^function (\w+)\(([^()]*)\)(.*(?:\n.*<:.*)*)"m, LIBRARY_TEXT)
     write_type(argument, limits) = replace(last(split(argument, "::")), r"\b[A-Z]\b" => letter -> occursin("$letter<:AbstractString", limits) ? "String" : letter)
-    methods = [(name, [write_type(argument, limits) for argument in split(arguments, r",\s+")]) for (name, arguments, limits) in heads]
-    return unique("$name($(join(types, ", ")))" for (name, types) in methods if isdefined(Base, Symbol(name)) && types != ["N"] && first(types) != "F")
+    methods = [(name, split(first(split(arguments, ";")), r",\s+"), limits) for (name, arguments, limits) in heads]
+    typed_methods = [(name, write_type.(arguments, limits)) for (name, arguments, limits) in methods if all(contains("::"), arguments)]
+    return unique("$name($(join(types, ", ")))" for (name, types) in typed_methods if Base.isexported(Base, Symbol(name)) && types != ["N"] && !(first(types) in ("F", "I")) && !("Float32" in types))
 end
 
 # A program in the language that reads the arguments of many calls from one text, makes the calls, and writes the results into one text.

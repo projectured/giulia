@@ -140,6 +140,62 @@ function split₇₁₉₇(text::S, separator::Char; limit::Int = 0,
     return parts
 end
 
+# The parts of a text between the places of another text.
+function split₇₁₉₇(text::S, separator::T; limit::Int = 0,
+                   keepempty::Bool = true)::Vector{SubString{String}} where {S<:AbstractString,
+        T<:AbstractString}
+    parts = SubString{String}[]
+    first = 1
+    place = 1
+    while length(parts) != limit - 1
+        found = findnext(separator, text, place)
+        if found === nothing || found.start > ncodeunits(text)
+            break
+        end
+        next = nextind(text, found.stop)
+        if first < next
+            if keepempty || first < found.start
+                push!(parts, SubString(text, first, prevind(text, found.start)))
+            end
+            first = next
+        end
+        # A separator without a character stands between each two characters.
+        place = max(next, nextind(text, found.start))
+    end
+    if keepempty || first <= ncodeunits(text)
+        push!(parts, SubString(text, first, thisind(text, ncodeunits(text))))
+    end
+    return parts
+end
+
+# The parts of a text between the characters for which the test is `true`. Without a test, the words of the text.
+function split₇₁₉₇(text::S, test::F; limit::Int = 0,
+                   keepempty::Bool = true)::Vector{SubString{String}} where {S<:AbstractString,
+        F<:Function}
+    parts = SubString{String}[]
+    first = 1
+    place = 1
+    while place <= ncodeunits(text) && length(parts) != limit - 1
+        next = nextind(text, place)
+        if test(text[place])::Bool
+            if keepempty || first < place
+                push!(parts, SubString(text, first, prevind(text, place)))
+            end
+            first = next
+        end
+        place = next
+    end
+    if keepempty || first <= ncodeunits(text)
+        push!(parts, SubString(text, first, thisind(text, ncodeunits(text))))
+    end
+    return parts
+end
+
+function split₇₁₉₇(text::S; limit::Int = 0,
+                   keepempty::Bool = false)::Vector{SubString{String}} where {S<:AbstractString}
+    return split(text, isspace; limit, keepempty)
+end
+
 # The part of a text from the character at the byte `first` to its end.
 function SubString₇₁₉₅(text::S, first::Int)::SubString{String} where {S<:AbstractString}
     return SubString(text, first, thisind(text, ncodeunits(text)))

@@ -42,3 +42,70 @@ function add_context₅₇₉₅(buffer::IOBuffer, context::Union{Nothing,IO})::
     end
     return buffer
 end
+
+# What a value is, in a few words: its type, and for a list, a text, a set or a dictionary also the count of its items. A program can add a method of `summary(io, value)`.
+function summary₈₃₃₈(value::V)::String where {V}
+    buffer = IOBuffer()
+    summary(buffer, value)
+    return String(Base.take!(buffer))
+end
+
+function summary₈₃₃₈(io::IO, value)::Nothing
+    print(io, typeof(value))
+    return nothing
+end
+
+# The type of a tuple in a value of an open type is not in the language yet, so such a call ends the run.
+function summary₈₃₃₈(io::IO, value::T)::Nothing where {T<:Union{NamedTuple,Tuple}}
+    print(io, T)
+    return nothing
+end
+
+# Julia counts the methods of a function here, and a program in Giulia can not ask for them.
+function summary₈₃₃₈(io::IO, called::F)::Nothing where {F<:Function}
+    throw(ArgumentError("Giulia has no `summary` of a function"))
+end
+
+function summary₈₃₃₈(io::IO, items::A)::Nothing where {A<:AbstractVector}
+    print(io, length(items), "-element ", typeof(items))
+    return nothing
+end
+
+function summary₈₃₃₈(io::IO, text::S)::Nothing where {S<:AbstractString}
+    if ncodeunits(text) == 0
+        print(io, "empty ", typeof(text))
+    else
+        print(io, ncodeunits(text), "-codeunit ", typeof(text))
+    end
+    return nothing
+end
+
+function summary₈₃₃₈(io::IO, set::S)::Nothing where {S<:AbstractSet}
+    ending = " elements"
+    if length(set) == 1
+        ending = " element"
+    end
+    print(io, typeof(set), " with ", length(set), ending)
+    return nothing
+end
+
+function summary₈₃₃₈(io::IO, keys::KeySet{K,D})::Nothing where {K, D<:AbstractDict{K}}
+    print(io, "KeySet for a ")
+    summary(io, keys.dict)
+    return nothing
+end
+
+function summary₈₃₃₈(io::IO, values::ValueIterator{D})::Nothing where {D<:AbstractDict}
+    print(io, "ValueIterator for a ")
+    summary(io, values.dict)
+    return nothing
+end
+
+function summary₈₃₃₈(io::IO, dictionary::D)::Nothing where {D<:AbstractDict}
+    ending = " entries"
+    if length(dictionary) == 1
+        ending = " entry"
+    end
+    print(io, typeof(dictionary), " with ", length(dictionary), ending)
+    return nothing
+end

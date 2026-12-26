@@ -37,6 +37,26 @@ function Dict₇₁₄₁(entry::Pair{K,V}) where {K, V}
     return Dict{K,V}(entry)
 end
 
+function Dict₇₁₄₁{K,V}(first::Pair, second::Pair, rest::Pair...) where {K, V}
+    entries = Dict{K,V}()
+    push!(entries, first)
+    push!(entries, second)
+    for entry in rest
+        push!(entries, entry)
+    end
+    return entries
+end
+
+function Dict₇₁₄₁(first::Pair{K,V}, second::Pair{K,V}, rest::Pair{K,V}...) where {K, V}
+    entries = Dict{K,V}()
+    push!(entries, first)
+    push!(entries, second)
+    for entry in rest
+        push!(entries, entry)
+    end
+    return entries
+end
+
 function Dict₇₁₄₁(entries::Vector{Pair{K,V}}) where {K, V}
     return Dict{K,V}(entries)
 end

@@ -244,6 +244,37 @@ function Base.eachindex(items::A)::OneTo{Int} where {A<:AbstractVector}
     return OneTo{Int}(length(items))
 end
 
+# Whether a list has a place, or each place of another list.
+function checkbounds₈₃₂₈(::Type{Bool}, items::A, place::Int)::Bool where {A<:AbstractVector}
+    return place >= 1 && place <= length(items)
+end
+
+function checkbounds₈₃₂₈(::Type{Bool}, items::A, places::P)::Bool where {A<:AbstractVector,
+        P<:AbstractVector{Int}}
+    for place in places
+        if place < 1 || place > length(items)
+            return false
+        end
+    end
+    return true
+end
+
+# Throw an error when a list has not this place, or not each of these places.
+function checkbounds₈₃₂₈(items::A, place::Int)::Nothing where {A<:AbstractVector}
+    if !checkbounds(Bool, items, place)
+        throw(BoundsError(items, place))
+    end
+    return nothing
+end
+
+function checkbounds₈₃₂₈(items::A, places::P)::Nothing where {A<:AbstractVector,
+        P<:AbstractVector{Int}}
+    if !checkbounds(Bool, items, places)
+        throw(BoundsError(items, places))
+    end
+    return nothing
+end
+
 # Check that a list has each place of a range. An empty range is in each list.
 function check_list_places₇₂₁₆(items::A, places::R)::Nothing where {A<:AbstractVector,
         R<:AbstractRange{Int}}
