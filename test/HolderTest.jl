@@ -293,10 +293,11 @@ end
         mktempdir() do folder
             list_blocked(answer) = [found[1] => found[2] for found in eachmatch(r"\"test\": \"(\w+)\(\)\", \"error_in\": \"([^\"]*)\"", last(answer))]
             with_new_server(folder) do send
-                "Do an edit. Its answer and two answers about the tests must name the same blocked tests."
+                "Do an edit, and return the blocked tests. Two answers about them must be equal."
                 function change(arguments...; branch = "main", options...)
-                    blocked = list_blocked(send(arguments...; options...))
-                    @test list_blocked(send("test", branch)) == list_blocked(send("test", branch)) == blocked
+                    @test first(send(arguments...; options...)) == 0
+                    blocked = list_blocked(send("test", branch))
+                    @test list_blocked(send("test", branch)) == blocked
                     return blocked
                 end
                 @test change("set", "main"; input = program) == ["test_both" => "first_step(Int)"]
@@ -314,7 +315,8 @@ end
             end
             with_new_server(folder) do send
                 @test list_blocked(send("test", "main")) == ["test_both" => "second_step(Int)", "test_choose" => "second_step(Int)"]
-                @test list_blocked(send("set", "main"; input = make_step("select", "x"))) == list_blocked(send("test", "main")) == ["test_both" => "second_step(Int)"]
+                @test first(send("set", "main"; input = make_step("select", "x"))) == 0
+                @test list_blocked(send("test", "main")) == ["test_both" => "second_step(Int)"]
                 @test contains(last(send("set", "main"; input = make_step("second_step", "x"))), "\"passed\": 2, \"problems\": [], \"blocked\": []")
             end
         end
