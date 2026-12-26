@@ -1,0 +1,100 @@
+# A call without a meaning in the language asks the library
+
+> **Status (2026-12-26):** a design, and nothing of it is built or tried. **The owner** asked for this short design on 2026-12-26 ("Yes"). All points here are proposals of the assistant. The build needs a word of the owner, and so does
+> the land. The facts come from the code of `main` 615b5a0a2 and from the source of Julia, and no program ran for them. A number with the word *estimate* is not measured.
+
+## 1. The problem
+
+Four forms of plain Julia fail, and a method in the library does not help:
+
+| Form | Julia | Giulia now |
+|---|---|---|
+| `values[[1, 3, 3]]` | the items at these places | "an index needs Int" |
+| `eachindex((1, "a"))` | `Base.OneTo(2)` | "there is no method", and the reader refuses to take one |
+| `isless((1, "a"), (1, "b"))` | `true` | "`isless` needs two numbers or two characters" |
+| `(1, "a") < (1, "b")` | `true` | "`<` needs two numbers" |
+
+**The one cause:** a call whose values have only types of the language asks for no method. The rule is there for a good reason: no edit can change what `1 + 2` means. But it also holds for a call that means nothing in the language, where
+no method can change anything. The library already pays for it: `sort` calls a function `comes_before`, because the library can not write `isless` for two texts, symbols, tuples or lists.
+
+| The place | What it does now |
+|---|---|
+| `check_language_method!`, [Reader.gl](../../compiler/Reader.gl) | refuses the method of `eachindex`, `isless` or `<` for tuples; the one of `getindex` for an `AbstractVector` passes |
+| `needs_method_for`, [Reader.gl](../../compiler/Reader.gl) | says which calls ask for a method. `find_method_type!` in [Checker.gl](../../compiler/Checker.gl) reads it for exact types, and `can_select_method` in [OpenOperation.gl](../../compiler/OpenOperation.gl) for open types |
+| `find_language_method`, [LanguageMethod.gl](../../compiler/LanguageMethod.gl) | gives `a < b` the body `isless(a, b)` only when one value has a type of the program |
+| `is_ambiguous_for_array`, [OpenOperation.gl](../../compiler/OpenOperation.gl) | takes an `AbstractVector{Int}` for an index that can be a whole number. So the new method would make each `items[place]` with an open `place` ambiguous. |
+| `compute_operation` and `test_operation`, [OpenOperation.h](../../runtime/OpenOperation.h) | end the run for two such values of open types, before the code asks for a method |
+
+## 2. The ways
+
+**A. A list of cases.** `needs_method_for` and the check of the header get one line for each form, as `x ^ y` with a float has now. It is the smaller change. The next form, such as `isless` of two symbols or `[1] + [2]`, needs the compiler
+again.
+
+**B. One rule (recommended):** *a call asks for a method when the language computes nothing for the types of its values.* The compiler has this knowledge already: `find_open_result` gives 0 when the language computes a call for none of the
+types. The same question decides the header: a method may take values of the language when the language computes nothing for any of them. So `isless(a::Tuple, b::Tuple)` is allowed, and `isless(a, b)` stays refused, because it also takes two
+numbers.
+
+**C. A body in the compiler for each form,** as `==` of two tuples has. It gives the fastest code for tuples. But each function then needs code in the compiler, and
+[decision 234](../../documentation/design/architecture-decisions.md#234-a-method-can-take-an-abstract-type-of-the-arrays-and-the-language-keeps-its-own-arrays) rejected this for the lists.
+
+| | A | B |
+|---|---|---|
+| combines with other functions and types | only the forms of the list | each function of the language and each type |
+| a new form later | a change of the compiler | a method in the library |
+| the special cases of today, such as `x ^ y` with a float | one more beside them | most of them become this rule |
+| the risk | small | the knowledge of the compiler must be right for each function and each pair of types. It has gaps now: `String(bytes)`, and the functions without a number of an operation, such as `write` and `wait`. Step 1 closes them and tests all. |
+
+**A program that writes such a method itself** (Julia calls it type piracy):
+- With A, only the forms of the list pass. With B, each method passes whose calls mean nothing in the language, as in Julia. Both refuse `+(a::Int, b::Int)`, as now.
+- A method for fewer types than that of the library wins, also inside `sort`, as in Julia. A method for the same types is an error that names both. Julia replaces its own method there.
+- When the language gets a body for such a call later, it must refuse the methods of the programs for it. So a new meaning belongs into the library and not into the compiler.
+
+## 3. The order of two tuples
+
+`<` and `isless` are two functions in Julia, also for tuples (`tuple.jl:617` to `666`):
+
+| | compares two parts with | `(1.0,)`, `(NaN,)` | `(-0.0,)`, `(0.0,)` |
+|---|---|---|---|
+| `isless(a, b)` | `isequal`, then `isless` | `true` | `true` |
+| `a < b` | `==`, then `<` | `false` | `false` |
+
+- So the library gets one method of `isless` and one of `<` for tuples. `sort` uses `isless`.
+- `a > b` is `b < a`, and `a <= b` is `(a < b) | (a == b)`, as in Julia. The language has these bodies, and B gives them to all values.
+- Two texts, two symbols, two lists, and two tuples with the same names have only `isless`, and `<` calls it.
+
+## 4. The cost
+
+The ranges made 27 of 32 records more than 2 % worse. None of the 32 rows measures an open `items[place]`: 19 are sizes of files, and 13 are work of the compiler and the server. The longer compiler and the larger run process made most of
+it. For half of the growth of `save`, nobody knows the cause.
+
+- **An open `items[place]` with a whole number:** no instruction more, as the code reads. The run process answers it first, and the code asks for a method only when it gives no answer. This question stands in the code already, because an
+  open value can be a struct. The new way starts where the run ends today.
+- **A call with exact types:** two numbers, and an array with a whole number, get their answer from two cheap tests before the rule looks into its table. The table makes two arrays for each question now, so it must not stand in the usual way.
+- **The rows that can grow:** the size of the compiler, of `giulia` and of the seed; `save` and `load`; the compile of the compiler. The change has about 100 lines beside 65,707 (*estimate*), so I expect less than 0.5 % for each (*estimate*).
+- **A program as a file** with an open index also holds the new method: 1 to 3 KB (*estimate*).
+- **`<` of two tuples in the library is slower than in Julia:** the loop reads `a[place]` as an open value, so each comparison selects its method in the run. `sort` does the same today, so it gets no slower. If it is too slow later, way C can
+  replace the two methods with the same results.
+
+**A trial would measure** the exact rows above; the instructions of 10,000,000 reads `items[place]` with open values, which must stay equal; and the sort of 10,000 tuples against `comes_before`.
+
+## 5. What falls away
+
+- In the converter: the support function `get_items_at` for `values[slots]`, `cmp(a, b) < 0` for `isless`, the support function `is_before` for `<` of tuples, and the form for `eachindex` of a tuple.
+- In the library: `comes_before`. `sort`, `cmp` and the others call `isless`, and `sort!(texts; lt = isless)` works.
+- In the kernel of the editor, `values[slots]` stops 12 tests, 4 of them alone (count of 2026-12-26). The other three forms have no count.
+
+## 6. The steps
+
+- [ ] **Step 1: the knowledge.** One function says whether the language computes a call for a list of types. A test compares it with the checker and with the run process, for each function and each pair of types. *Stop:* a difference that is no
+  clear fault goes to the owner.
+- [ ] **Step 2: the rule** in the five places of section 1, with methods in a test program, for exact and for open types. An error keeps its text when no method exists. *Stop:* the numbers of the trial go to the owner before step 3. If the
+  open read is slower, or a row is more than 1 % worse, the build waits for the word of the owner.
+- [ ] **Step 3: the methods in the library.** 10,000 random calls of each form give the value or the error of stock Julia, with `NaN`, `-0.0`, an empty tuple, tuples of different lengths, and places outside of the list.
+- [ ] **Step 4: the documents,** the records and the land. After it, the session of the converter removes its forms.
+
+## 7. The open decisions
+
+1. **A list of cases, or one rule?** I recommend the rule (B): the library then gets each later form without a change of the compiler.
+2. **Can a program write such a method too, or only the library?** I recommend each program, as in Julia. The compiler has no other difference between the library and a program.
+3. **Which methods come with the first build?** I recommend the four forms and `isless` of two texts, two symbols and two lists, because the code for their order is there. Later: a tuple or a text with a list of places, `items[[true, false]]`
+   and `[1] + [2]`. They need only the library then.
