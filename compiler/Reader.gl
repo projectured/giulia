@@ -2520,8 +2520,13 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     elseif node.name == NAME_STRING_CALL && length(node.children) > 0 && node.children[length(node.children)].kind == NODE_KEYWORD
         is_known = node.children[1].kind != NODE_KEYWORD
         for index in 2:length(node.children)
-            keyword = get_text(reader.reading.names, node.children[index].name)
-            is_known = is_known && node.children[index].kind == NODE_KEYWORD && (keyword == "base" || keyword == "pad")
+            # Another value than a keyword can have no name, such as `"$x"`.
+            if node.children[index].kind == NODE_KEYWORD
+                keyword = get_text(reader.reading.names, node.children[index].name)
+                is_known = is_known && (keyword == "base" || keyword == "pad")
+            else
+                is_known = false
+            end
         end
         if !is_known
             add_code_error!(reader.reading, node, "`string` takes only the keywords `base` and `pad` with one value, as in `string(number; base = 16, pad = 2)`")
