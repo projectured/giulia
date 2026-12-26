@@ -390,6 +390,24 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - *What needs a change of the compiler, so it is not built:* a type as a function, as in `foldr(ConcreteReference, steps; init = rest)`, which the editor writes about 13 times; `in(items)` with one value; and the sign `∉`. The converter can write a closure for the first
     two, and `!(a in b)` for the third one.
   - *What the design of a list decides, so it is not here:* `map` of a list, whose element type follows the rule of the lists from a rule.
+  - [x] *The functions for parts of texts* (2026-12-26): 31 functions for texts, 9 for the names of files and 14 for files take a `SubString{String}`, as in Julia. The converter counted that 23 more methods of the editor are free with them. Most of them have one method for both kinds of text,
+    with `text::S` and `S<:AbstractString`. `startswith` and `cmp` have a method of their own for two `String`s, because one call of `memcmp` compares these. 10,000 random calls of each one agree with stock Julia, with parts that start and end at each character, also in texts that are not UTF-8.
+  - *The JSON editor with the functions for parts* (2026-12-26, the same text but for one support function that the library has now, 2 cores): it has 0 errors, and its 131 tests pass.
+
+    | What | Before | After | Change |
+    |---|---|---|---|
+    | the executable, bytes | 8,074,776 | 8,122,520 | +0.59 % |
+    | the compile from nothing with all tests, instructions | 525.4 G | 528.4 G | +0.57 % |
+    | the functions that this compile makes | 19,955 | 20,088 | +0.67 % |
+    | the build of the executable, instructions | 299.3 G | 300.7 G | +0.48 % |
+    | the load of the library into a new store, instructions | 4.65 G | 4.81 G | +3.4 % |
+
+    The owner accepted the row of the load. In the exact measures, no row is more than 0.3 % over the run of `main` without this change.
+    The row "from an edit of an older program to its results, 1 edits by others" is 178.1 M, and its record is 173.6 M. This is no loss of the functions for parts: `main` without them has the same value, and the same row can show 172 M or 178 M.
+
+  - *The time of a whole text is the same:* `startswith` 9.2 ns, `endswith` 7.1 ns, `cmp` 8.7 ns, `split` 180 ns, `lowercase` 0.30 µs. `startswith(part, text)` needs 15 ns, and `startswith(String(part), text)` 234 ns. `part[3:end]` needs 35 ns, and `text[3:end]` 234 ns, because the part copies nothing.
+  - *`get_string` and `take_characters` have one method for each kind of text.* The first one gives a `String` that a function of C can read, and copies only a part. The second one gives a `String` of a `String` and a part of a part, so `first(text, n)` and `text[a:b]` have one text for both kinds.
+  - *`parse`, `tryparse` and `*` take no part,* because they belong to the compiler. `codeunits(part)` and `eachindex(part)` need new types.
   - [ ] *The next functions,* by the count of the methods of the whole editor that they free (2026-12-26): `Dict(a => b, c => d)`, `merge` of tuples with names, `eachindex` of a tuple, `parse` with a base, `join` of more kinds of lists, `eachsplit`, `log10` and `exp10`, `split` with a text, `lpad` of a
     number, `isidentifier` and `summary`.
 - [ ] **Step 4: `missing`, `Union{}` and `MethodError(f, args)`** (P11). *Done when* no method of the program stops because of one of these forms, and an open `==` has the same machine code as before. *Needs* step 2 for `const missing = Missing()`.
