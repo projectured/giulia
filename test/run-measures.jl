@@ -13,7 +13,7 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `closures`, `open-calls`, `circles`, `errors`, `open-properties`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
+# `closures`, `open-calls`, `circles`, `errors`, `open-properties`, `field-names`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, and stops when the job has fewer. Run `times` in a job with 8
 # cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
@@ -643,6 +643,26 @@ function measure_open_properties()
     end
 end
 
+"The structs of the program of `measure_field_names`, each with a name of its own for its field."
+const FIELD_NAME_COUNT = 100
+
+"Ask for the report of a failed test whose run reads each field by its name in a value of an open type. The work must not grow with the names times the types of the run."
+function measure_field_names()
+    item(index) = "struct Item$index\n    part_$index::Int\nend\nfunction read_$index(value)\n    return value.part_$index\nend\n"
+    calls = join(("read_$index(Item$index(1))::Int" for index in 1:FIELD_NAME_COUNT), " + ")
+    with_counted_server(; program = join(item(index) for index in 1:FIELD_NAME_COUNT) * "function test_items()\n    return $calls == $FIELD_NAME_COUNT\nend\n") do server
+        edit = send_edit(server.folder, "set"; input = "function read_1(value)\n    return value.part_1 + 1\nend\n")
+        occursin("\"errors\": []", edit) || push!(CHECK_FAILURES, "the edit of a function that reads a field has an error: $(first(edit, 500))")
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            answer = measure_run!(() -> run_command(server.folder, "explain", "main", "test_items()"), samples, server, index, warm_count)
+            occursin("\"call\": \"read_1(Item1(1))\"", answer) || push!(CHECK_FAILURES, "the report names another call: $(first(answer, 500))")
+        end
+        return make_request_results("the report of a failed test with $FIELD_NAME_COUNT names of fields in $FIELD_NAME_COUNT types", samples)
+    end
+end
+
 """
 The memory in kB that a process has alone, from `smaps_rollup`: the clean pages of files, which the system can drop, and the other pages. A page of a
 library that no other process maps counts as clean memory of this process alone.
@@ -1156,7 +1176,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],
