@@ -1006,6 +1006,36 @@ static int64_t put_named_part(NamedPart *parts, int64_t count, NamedPart part) {
     return place == count ? count + 1 : count;
 }
 
+// The symbol with the names of some parts, such as `width,height`.
+static const Text *join_names(char **table, const NamedPart *parts, int64_t count) {
+    int64_t name_bytes = 0;
+    for (int64_t index = 0; index < count; index++) name_bytes += parts[index].size + 1;
+    int64_t joined[(sizeof(Text) + name_bytes) / 8 + 1];
+    Text *text = (Text *)joined;
+    text->count = 0;
+    for (int64_t index = 0; index < count; index++) {
+        if (index) text->bytes[text->count++] = ',';
+        memcpy(text->bytes + text->count, parts[index].name, parts[index].size);
+        text->count += parts[index].size;
+    }
+    return find_symbol(table, text);
+}
+
+static char *make_named_parts(char **table, int64_t type, const NamedPart *parts, int64_t count, const int64_t *types) {
+    if (!count) return make_tuple(table, type, 0, NULL);
+    // The addresses of the values stand on the stack, so a search for free memory does not move them.
+    int64_t part_types[count + 1];
+    char *part_values[count + 1];
+    const Text *symbol = join_names(table, parts, count);
+    part_types[0] = types[TYPE_SYMBOL];
+    part_values[0] = (char *)&symbol;
+    for (int64_t index = 0; index < count; index++) {
+        part_types[index + 1] = parts[index].type;
+        part_values[index + 1] = (char *)parts[index].value;
+    }
+    return make_typed_tuple(table, type, count + 1, part_types, part_values);
+}
+
 static char *collect_names(char **table, int64_t type, int64_t count, char *const *values, const int8_t *are_lists, const Text *const *names, const int64_t *types) {
     int64_t limit = 0, part_count = 0;
     for (int64_t source = 0; source < count; source++) {
@@ -1036,25 +1066,58 @@ static char *collect_names(char **table, int64_t type, int64_t count, char *cons
             name += size + 1;
         }
     }
-    if (!part_count) return make_tuple(table, type, 0, NULL);
-    // The addresses of the values stand on the stack, so a search for free memory does not move them.
-    int64_t part_types[part_count + 1], name_bytes = 0;
-    char *part_values[part_count + 1];
-    for (int64_t index = 0; index < part_count; index++) name_bytes += parts[index].size + 1;
-    int64_t joined[(sizeof(Text) + name_bytes) / 8 + 1];
-    Text *text = (Text *)joined;
-    text->count = 0;
-    for (int64_t index = 0; index < part_count; index++) {
-        if (index) text->bytes[text->count++] = ',';
-        memcpy(text->bytes + text->count, parts[index].name, parts[index].size);
-        text->count += parts[index].size;
-        part_types[index + 1] = parts[index].type;
-        part_values[index + 1] = (char *)parts[index].value;
+    return make_named_parts(table, type, parts, part_count, types);
+}
+
+// The names of `NamedTuple{names}(values)`, which Julia checks from left to right: `names` is a tuple of symbols, and no two of them are equal.
+static int64_t read_given_names(char **table, const char *names, const int64_t *types, NamedPart *parts) {
+    int64_t count = 0;
+    for (TuplePart part = {.tuple = (const Tuple *)names}; find_next_part(table, &part); count++) {
+        if (find_julia_part(part.description)->kind != VALUE_SYMBOL) stop(table, FAULT_TYPE, (int64_t)take_part(table, part.tuple, part.index), types[TYPE_SYMBOL]);
+        const Text *name = *(const Text *const *)part.value;
+        if (memchr(name->bytes, ',', name->count)) {
+            snprintf(fault_text, sizeof fault_text, "a part of a tuple with the name `%s` is not in the language yet, because the name has a comma", name->bytes);
+            stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+        }
+        if (put_named_part(parts, count, (NamedPart){.name = name->bytes, .size = name->count}) == count) {
+            snprintf(fault_text, sizeof fault_text, "duplicate field name in NamedTuple: \"%s\" is not unique", name->bytes);
+            stop(table, FAULT_C_FUNCTION, 0, 0);
+        }
     }
-    const Text *symbol = find_symbol(table, text);
-    part_types[0] = types[TYPE_SYMBOL];
-    part_values[0] = (char *)&symbol;
-    return make_typed_tuple(table, type, part_count + 1, part_types, part_values);
+    return count;
+}
+
+// `NamedTuple{names}(values)`. The values are the elements of a list, as in `(values...,)`, and a tuple with names gives its parts with these names.
+static char *name_values(char **table, int64_t type, int64_t tuple_type, const char *names, char *values, const int64_t *types) {
+    if (!is_tuple(table, names) || is_named_tuple(table, names)) stop(table, FAULT_TYPE, (int64_t)names, tuple_type);
+    NamedPart parts[((const Tuple *)names)->count + 1];
+    int64_t count = read_given_names(table, names, types, parts);
+    if (is_named_tuple(table, values)) {
+        const Tuple *source = (const Tuple *)values;
+        for (TuplePart name = {.tuple = (const Tuple *)names}; find_next_part(table, &name);) {
+            const Text *symbol = *(const Text *const *)name.value;
+            int64_t place = find_named_part(table, source, symbol);
+            if (!place) take_named_part(table, source, symbol);
+            TuplePart found = walk_to_part(table, source, place);
+            parts[name.index - 1].type = found.type;
+            parts[name.index - 1].value = found.is_address ? *(const char *const *)found.value : found.value;
+        }
+        return make_named_parts(table, type, parts, count, types);
+    }
+    // The symbol of the names is the first part. The tuple without parts has none.
+    static const int8_t are_lists[] = {0, 1};
+    char *sources[] = {NULL, values};
+    bool has_names = count > 0;
+    if (has_names) {
+        const Text *symbol = join_names(table, parts, count);
+        sources[0] = make_open_value(table, types[TYPE_SYMBOL], (const char *)&symbol);
+    }
+    char *tuple = collect_tuple(table, type, 1 + has_names, sources + !has_names, are_lists + !has_names, types);
+    if (((const Tuple *)tuple)->count != count + has_names) {
+        snprintf(fault_text, sizeof fault_text, "NamedTuple names and field types must have matching lengths");
+        stop(table, FAULT_C_FUNCTION, 0, 0);
+    }
+    return tuple;
 }
 
 // An index that is no whole number throws the `ArgumentError` of Julia, and an array of indexes ends the run.

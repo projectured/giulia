@@ -34,7 +34,9 @@ function write_splat_tuple!(writer::LlvmWriter, node::Node)::String
     for part in node.children
         push!(values, write_value!(writer, get_argument(part)))
     end
-    if is_open_tuple_type(names, node.type)
+    if node.type == NAME_NAMED_TUPLE
+        return write_named_values!(writer, node, values)
+    elseif is_open_tuple_type(names, node.type)
         return write_collected_tuple!(writer, node, values)
     end
     tuple = "zeroinitializer"
@@ -66,6 +68,15 @@ function write_collected_tuple!(writer::LlvmWriter, node::Node, values::Vector{S
     note_node!(writer, node)
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_TUPLE), "(ptr %table, i64 ", get_type_number!(writer, NAME_TUPLE), ", ", sources,
         ", ptr ", write_language_types!(writer), ")"])
+end
+
+# `NamedTuple{names}(values)`. The run process checks the names, so it gets both values as those of open types.
+function write_named_values!(writer::LlvmWriter, node::Node, values::Vector{String})
+    names = write_part_address!(writer, values[1], node.children[1].type)
+    list = write_part_address!(writer, values[2], get_argument(node.children[2]).type)
+    note_node!(writer, node)
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_NAME_VALUES), "(ptr %table, i64 ", get_type_number!(writer, NAME_NAMED_TUPLE), ", i64 ",
+        get_type_number!(writer, NAME_TUPLE), ", ptr ", names, ", ptr ", list, ", ptr ", write_language_types!(writer), ")"])
 end
 
 # The arguments with the count of the values, their list, and the list of the numbers.
