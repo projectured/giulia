@@ -1,7 +1,7 @@
 # Functions for the order of items, with the names and the results of Julia.
 
 # Sort an array. Two items that are equal in the order keep their places to each other, as in Julia.
-function sort!₆₈₇₇(items::Vector{T}; lt = isless, by = identity, rev::Bool = false) where {T}
+function sort!₆₈₇₇(items::Vector{T}; lt = comes_before, by = identity, rev::Bool = false) where {T}
     if rev
         return sort_part!(items, copy(items), 1, length(items), (a, b) -> lt(by(b), by(a))::Bool)
     end
@@ -54,4 +54,111 @@ function merge_halves!₆₈₈₀(items::Vector{T}, spare::Vector{T}, first::In
         place = place + 1
     end
     return nothing
+end
+
+# Whether a value stands before another one in the order of Julia. The language has no `isless` for two texts, two symbols, two pairs, two tuples and two lists, so each of them has a method here or in its own group.
+function comes_before₈₂₈₃(a::A, b::B)::Bool where {A, B}
+    return isless(a, b)
+end
+
+# The first items that differ decide the order. A list that is the start of the other one stands before it.
+function comes_before₈₂₈₃(a::A, b::B)::Bool where {A<:Tuple, B<:Tuple}
+    return is_list_before(a, b)
+end
+
+function comes_before₈₂₈₃(a::A, b::B)::Bool where {A<:AbstractVector, B<:AbstractVector}
+    return is_list_before(a, b)
+end
+
+function is_list_before₈₂₉₃(a::A, b::B)::Bool where {A<:Union{AbstractVector,Tuple},
+        B<:Union{AbstractVector,Tuple}}
+    for place in 1:min(length(a), length(b))
+        if !isequal(a[place], b[place])
+            return comes_before(a[place], b[place])
+        end
+    end
+    return length(a) < length(b)
+end
+
+# -1, 0 or 1: the first value stands before the second one, is equal to it in the order, or stands behind it.
+function cmp₈₂₈₂(a::A, b::B)::Int where {A, B}
+    if comes_before(a, b)
+        return -1
+    elseif comes_before(b, a)
+        return 1
+    end
+    return 0
+end
+
+# The items in their order, in a new array.
+function sort₈₂₉₄(items::A; lt = comes_before, by = identity,
+                  rev::Bool = false)::Vector{T} where {T, A<:AbstractVector{T}}
+    return sort!(append!(T[], items); lt, by, rev)
+end
+
+# The places of the items in the order of a sort.
+function sortperm₈₂₉₅(items::A; lt = comes_before, by = identity,
+                      rev::Bool = false)::Vector{Int} where {A<:AbstractVector}
+    places = Int[]
+    for place in 1:length(items)
+        push!(places, place)
+    end
+    if rev
+        return sort_part!(places, copy(places), 1, length(places),
+                          (a, b) -> lt(by(items[b]), by(items[a]))::Bool)
+    end
+    return sort_part!(places, copy(places), 1, length(places),
+                      (a, b) -> lt(by(items[a]), by(items[b]))::Bool)
+end
+
+# Whether no item must stand before the item that is before it.
+function issorted₈₂₉₆(items::A; lt = comes_before, by = identity,
+                      rev::Bool = false)::Bool where {A<:AbstractVector}
+    for place in 2:length(items)
+        if is_before(items[place], items[place - 1], lt, by, rev)
+            return false
+        end
+    end
+    return true
+end
+
+function is_before₈₂₉₇(a::A, b::B, lt::L, by::F, rev::Bool)::Bool where {A, B, L, F}
+    if rev
+        return lt(by(b), by(a))
+    end
+    return lt(by(a), by(b))
+end
+
+# The place of the first item of a sorted list that does not come before a value, or the place after the last item.
+function searchsortedfirst₈₂₉₈(items::A, value::V; lt = comes_before, by = identity,
+                               rev::Bool = false)::Int where {A<:AbstractVector, V}
+    first = 1
+    count = length(items)
+    while count != 0
+        half = count ÷ 2
+        middle = first + half
+        if is_before(items[middle], value, lt, by, rev)
+            first = middle + 1
+            count = count - half - 1
+        else
+            count = half
+        end
+    end
+    return first
+end
+
+# The place of the last item of a sorted list that does not come after a value, or 0.
+function searchsortedlast₈₂₉₉(items::A, value::V; lt = comes_before, by = identity,
+                              rev::Bool = false)::Int where {A<:AbstractVector, V}
+    low = 0
+    high = length(items) + 1
+    while low != high - 1
+        middle = low + (high - low) ÷ 2
+        if is_before(value, items[middle], lt, by, rev)
+            high = middle
+        else
+            low = middle
+        end
+    end
+    return low
 end

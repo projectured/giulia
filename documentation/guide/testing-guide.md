@@ -263,6 +263,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `SlotComparison.jl` | random methods with type parameters: two of them have one slot when stock Julia finds their types equal |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
 | `RandomTypeParameter.jl` | the structs and methods with type parameters of `RandomLanguageProgram.jl` |
+| `SmallFunctionUse.jl` | the programs of `SmallFunctionTest` and `OrderFunctionTest`: random calls in a text, and the first difference of each kind from stock Julia |
 | `RandomListCall.jl` | the methods of `RandomLanguageProgram.jl` that take each number of values, and their calls with lists |
 | `RandomOpenTuple.jl` | the tuples of `RandomLanguageProgram.jl` whose count of parts only the run knows: their types, a list in a tuple, their reads, and the fields of an exception |
 | `RandomOperation.jl` | the own methods of operations in a random program, such as `Base.:(==)(a::S1, b::S1)`: their names, their calls, and which values a function can compare without a call that never ends |
@@ -527,6 +528,9 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
 - **What a land tests:** the chosen programs, and a fixed number of rounds with the same seeds each time (`--land`, the field `land` in [compare.jl](../../comparison/compare.jl)). So an entry of the queue does not
   fail for an old fault that only another seed shows. The last line of a process has the number of its rounds. On a slow machine, no round starts after 600 s. The job then passes, and a warning on the page
   of the run says which seeds did not run.
+- **Before the land of a branch that changes the library or a comparison, run the same rounds here:** `julia --project=comparison comparison/compare.jl library --land --processes 3`. For `library` these are 18 rounds with the
+  seeds 1000 to 1005, 4000 to 4005 and 7000 to 7005. A test file can not replace them, because it runs stock Julia with `optimize = 0` and makes fewer calls. When an entry was red, read each round of the log: two rounds can have
+  two faults.
 - **What a land does not test:** new seeds. Only [the night](#the-run-of-each-night) looks for them, with other seeds each time and three processes for 40 minutes for each kind. It opens an issue for a difference.
 - **The tests of Julia:** `julia-tests` measures how much of the language of Julia Giulia has. It runs alone and only by its name, and no job of GitHub runs it. Stock Julia cuts each check out of its
   test file with the definitions that it needs, and runs it and its opposite. A check counts when stock Julia passes it, and it is about the language and not about the implementation of Julia. Giulia

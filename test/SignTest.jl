@@ -159,19 +159,8 @@ const SIGN_CALLS = [name => text for name in ("run_variables", "run_values", "ru
     end
 end
 
-"The methods of the two signs: the one of the library for `|>`, and one for `∘` with the struct of its result."
-const OPEN_SIGN_METHODS = read_library_group("number.gl") * "\n" * read_library_group("array.gl") * "\n" * read_library_group("function.gl") * """
-    struct Composed <: Function
-        outer
-        inner
-    end
-    function (composed::Composed)(value)
-        return composed.outer(composed.inner(value))
-    end
-    function Base.:(∘)(outer, inner)
-        return Composed(outer, inner)
-    end
-    """
+"The groups of the library with the methods of the two signs."
+const OPEN_SIGN_METHODS = read_library_group("number.gl") * "\n" * read_library_group("array.gl") * "\n" * read_library_group("function.gl") * "\n"
 
 "A program that needs the methods. Stock Julia gets only this text, because it has the methods in `Base`."
 const OPEN_SIGN_TEXT = """
@@ -286,11 +275,16 @@ const OPEN_SIGN_TEXT = """
         return string(composed(ncodeunits(text))::Int)
     end
     """
-const OPEN_SIGN_CALLS = [name => text for name in ("run_turns", "run_functions", "run_pipes", "run_statements", "run_order", "run_no_function", "run_one_value", "run_wrong_value", "run_wrong_function") for text in ("", "a", "ab")]
+const OPEN_SIGN_CALLS = [name => text for name in ("run_turns", "run_functions", "run_pipes", "run_statements", "run_order", "run_no_function", "run_one_value", "run_wrong_value") for text in ("", "a", "ab")]
 
 @testset "a program with `∘` and `|>` gives the results of stock Julia" begin
     for is_direct in (false, true)
-        @test find_differences(compile_program(OPEN_SIGN_METHODS * OPEN_SIGN_TEXT; is_direct), OPEN_SIGN_TEXT, OPEN_SIGN_CALLS) == []
+        program = compile_program(OPEN_SIGN_METHODS * OPEN_SIGN_TEXT; is_direct)
+        @test find_differences(program, OPEN_SIGN_TEXT, OPEN_SIGN_CALLS) == []
+        # A text in place of a function: both throw a `MethodError`, and Giulia says what is wrong.
+        wrong = find_differences(program, OPEN_SIGN_TEXT, ["run_wrong_function" => "ab"])
+        @test [(expected, result.exception, result.text) for (_, expected, result) in wrong] ==
+              [((Giulia.stopped, "no method fits", "MethodError"), "MethodError", "a call needs a function, the value gives String")]
     end
 end
 
