@@ -6004,9 +6004,12 @@ precompile(peek, (Cell{Any},))
   selection, and a call without a winner could get one.
 - **The compiler asks the lines of one method, and not the codes of the program.** `ASK_LINE_CALLS` gives the calls that the lines name for a method. So a new line for `peek` changes only the calls that can select
   `peek`. **Rejected: each exact code that the program has.** The callers of all methods decide this, so an edit in another place would change the code of a call.
-- **A call takes a code only when the run finds the same types as the line.** The selection in the run knows a tuple only as `Tuple` or `NamedTuple`. So a line with `Tuple{Int,Int}` in the place of `T` gives no code to a call
-  that has the tuple as a value of an open type, and the line has a warning. **Rejected: the code with `T` as `Tuple`.** Its `string(T)` gives `Tuple`, and Julia gives `Tuple{Int64, Int64}`. **Rejected: an error.** Julia
-  compiles a method for this line, and a call that knows the type of the tuple before the run, and not the type of another value, takes the code.
+- **Only the types of the type parameters choose the code,** because the code depends on nothing else. So a line with `DataType` for an argument `::Type` also serves a call with a `Union` there. **Rejected: each type of the
+  list must fit.** Then the JSON editor needs a line for each kind of type that one method gets, all for one code.
+- **A tuple has one code for all tuples, when the method does not use its type.** The selection in the run knows a tuple only as `Tuple` or `NamedTuple`. So a line with `Tuple{Int,Int}` in the place of `T` also gives the code
+  for `Tuple`, when the trees of both codes are equal except in the types of the arguments. This code is that of a method with the argument `::Tuple`. When the method uses `T`, the general code runs and the line has a
+  warning. **Rejected: the code for `Tuple` in each method.** Its `string(T)` gives `Tuple`, and Julia gives `Tuple{Int64, Int64}`. **Rejected: an error.** Julia compiles a method for this line, and a call that knows the
+  type of the tuple before the run, and not the type of another value, takes the code.
 - **A line with `Val` is an error.** No value has the type `Val` itself, and the type `Val{1}` is not in the language yet.
 - **The limit counts the lines, in the order of their names.** The lines behind the first 256 give no code and have a warning. The owner chose this in place of a limit for all exact codes of a method: a new caller
   in another place takes the code of no line away.

@@ -800,6 +800,10 @@ const LINE_PROGRAM = """
     # The keyword arguments are no part of the list, so the code for all of them takes the types of the line too.
     calls = ["take(1, hide(1))", "take(1, hide(1); text = \"y\")", "take(hide(1), hide(\"z\"))"]
     @test list_codes(["precompile(take, (Int, Int))\n"], calls) == ([], ["take(Int, Any) where {Int}", "take(Int, Any; text::String) where {Int}"])
+    # Only the places with a type parameter choose the code, so a line serves each type of the other values, also where the call knows that no `Int` comes there.
+    calls = ["find_later(hide(Cell{Int}(1)), hide(2))", "find_later(hide(Cell{Int}(1)), hide(\"a\"))", "find_later(hide(Cell{Int}(1)), \"b\")"]
+    @test list_codes(["precompile(find_later, (Cell{Int}, Int))\n"], calls) == ([], ["find_later(Cell, Any) where {Int}"])
+    @test list_codes(["precompile(find_later, (Cell{Int}, Int))\n"], calls[3:3]) == ([], ["find_later(Cell, Any) where {Int}"])
 end
 
 @testset "a type parameter as a value in the exact code of a line" begin
@@ -811,16 +815,19 @@ end
     @test filter(startswith(r"show_type|make_reader"), codes) == sort!(["$name(Any) where {$type}" for name in ("show_type", "make_reader") for type in types])
 end
 
-# The run selects a method without the types in a tuple, so it does not know `T` for a value `(1, 2)`. A code with `T` as `Tuple` would show another type than Julia.
+# The run selects a method without the types in a tuple, so it knows only `Tuple` for the `T` of a value `(1, 2)`. A code for `Tuple` would show another type than Julia where the method uses `T` itself.
 @testset "a line for a tuple" begin
     types = ["Tuple{Int,Int}", "@NamedTuple{a::Int}"]
-    lines = ["precompile($name, ($type,))\n" for name in ("show_type", "count_parts") for type in types]
-    calls = ["string(count_parts(hide((1, 2))))", "string(count_parts(hide((a = 1,))))"]
-    @test compare_calls_with_lines(LINE_PROGRAM, lines, calls) == ([], [])
-    program = ask_about(LINE_PROGRAM * join(lines))
+    write_lines(name) = ["precompile($name, ($type,))\n" for type in types]
+    calls = ["string(count_parts(hide($value)))" for value in ("(1, 2)", "(3, \"b\", 4)", "(a = 1,)", "(b = \"c\", d = 2)")]
+    definitions = "function read_part(value::T)::T where {T}\n    return value\nend\n"
+    lines = [write_lines("count_parts"); write_lines("read_part")]
+    @test compare_calls_with_lines(LINE_PROGRAM * definitions, lines, calls) == ([], ["count_parts(Any) where {NamedTuple}", "count_parts(Any) where {Tuple}"])
+    program = ask_about(LINE_PROGRAM * definitions * join([lines; write_lines("show_type")]))
     expected = "a call that has the tuple as a value of an open type, such as `Any`, runs the general code in place of this one, because the run selects a method without the types in a tuple"
     slots = String.(split(get_answer(program, Compiler.ASK_METHODS, "precompile"), '\n'))
-    @test length(slots) == 4 && all(slot -> read_function(program, slot).warning_messages == [expected], slots)
+    @test length(slots) == 6 && all(slot -> read_function(program, slot).warning_messages == (contains(slot, "count_parts") ? [] : [expected]), slots)
+    @test get_answer(program, Compiler.ASK_LINE_CALLS, "count_parts(Any)") == "count_parts(NamedTuple{:a,Tuple{Int}})\n count_parts(NamedTuple)\ncount_parts(Tuple{Int,Int})\n count_parts(Tuple)"
     # A tuple inside another type, and a tuple in a place that is no type parameter, give the code.
     lines = ["precompile(peek, (Cell{Tuple{Int,Int}},))\n", "precompile(find_later, (Cell{Int}, Tuple{Int,Int}))\n"]
     calls = ["string(peek(hide(Cell{Tuple{Int,Int}}((1, 2)))))", "find_later(hide(Cell{Int}(1)), hide((1, 2)))"]

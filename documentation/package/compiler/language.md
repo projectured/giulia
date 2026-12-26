@@ -1992,9 +1992,11 @@ precompile(peek, (Cell{Any},))           # one type in the list has a `,` after 
 
 - **The line makes the program faster and changes no result.** A call whose types only the run knows selects `peek`. For a `Cell{Any}`, it then runs the code for this type, which does not ask for the type again. For
   each other type, it runs the general code of the method ([machine-code.md](machine-code.md#the-exact-codes-and-the-general-code-of-a-method)).
+- **The type parameters choose the code.** For `put(cell::Cell{T}, value) where {T}`, the line `precompile(put, (Cell{Int}, String))` gives the code to each call with a `Cell{Int}`, whatever the type of `value` is.
 - **At most 256 lines give one method a code.** The lines behind them, in the order of their names, get a warning and give none.
-- **A line for a tuple in the place of a type parameter** has a warning, as `precompile(wrap, (Tuple{Int,Int},))` for `wrap(value::T) where {T}`. When the program runs, the selection of a method knows a tuple only as
-  `Tuple` or `NamedTuple`. So a call that has the tuple as a value of the type `Any` runs the general code. `precompile(peek, (Cell{Tuple{Int,Int}},))` gives a code, because the types in the braces of a struct are known.
+- **A line for a tuple in the place of a type parameter** gives one code for all tuples, as `precompile(wrap, (Tuple{Int,Int},))` for `wrap(value::T) where {T}`. When the program runs, the selection of a method knows a tuple
+  only as `Tuple` or `NamedTuple`. So a method that uses `T` for more than the type of an argument, as in `T[value]`, runs its general code for the tuple, and the line has a warning. `precompile(peek, (Cell{Tuple{Int,Int}},))`
+  gives the code for its type, because the types in the braces of a struct are known.
 - **An error of the method** blocks the line, as it blocks each caller of the method.
 - **A line for types with which a step of the method can not work** has a warning, as `precompile(measure, (Cell{Int},))` when `measure` calls `ncodeunits(cell.value)`. A call that selects its method in the run then keeps
   the general code, which throws the exception of Julia.

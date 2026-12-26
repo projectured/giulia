@@ -3976,8 +3976,14 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 **What the step found.**
 
 - **The run knows a tuple only as `Tuple` or `NamedTuple`** when it selects a method. The first form of this step gave the code with `T` as `Tuple` to such a call. Then `string(T)` was `Tuple`, and in Julia it is
-  `Tuple{Int64, Int64}`. So a line for a tuple in the place of `T` gives such a call no code, and the line has a warning. The place of the method decides it: `T` in `Cell{T}` keeps the whole type, and a tuple in the
-  place of `key` of `get(dictionary::Dict{K,V}, key, default)` is no type parameter.
+  `Tuple{Int64, Int64}`. So a line for a tuple in the place of `T` gives such a call the code for `Tuple` only when the method does not use `T` itself, and else the line has a warning. The place of the method decides
+  it: `T` in `Cell{T}` keeps the whole type, and a tuple in the place of `key` of `get(dictionary::Dict{K,V}, key, default)` is no type parameter.
+- **The first measure of the JSON editor, at 1af99cf06 on 2026-12-26: 77,942 look ups for a draw,** and the aim is at most 72,413. Documents and pictures are equal to Julia. A draw takes 86.4 M instructions in place of
+  95.1 M, a key 13.1 M in place of 15.9 M, and the executable has 8,422,552 bytes in place of 8,346,072. The other 5,529 look ups had three causes:
+  - *A call compared each type of the list,* also at a place that names no type parameter. So the line for `_check_constructed_value` with `DataType` served no call with a `Union`: 1,780 look ups. Only the places with a
+    type parameter count now.
+  - *A line for a tuple gave no code:* 24 lists, most of them for the dictionaries. The rule for the code for `Tuple` above comes from this.
+  - *A line can not name a function:* 6 lists, see below.
 - **Step 1 accepted a line with `Val`,** as `precompile(choose, (Val,))`. No value has this type itself, so the line did nothing. It is an error now, as each other list with an open type.
 - **An exact code can stop where the general code goes on.** 76 kinds of steps with 17 types of values ran with a line and without it. In 185 of the 1,292 pairs, the call without a line gave the result of Julia, most
   often a `MethodError` that a `catch` takes, and the call with the line ended the run. Calls with known types have this gap on `main` too. So a call takes no exact code with a step that stops the run, and the line has a

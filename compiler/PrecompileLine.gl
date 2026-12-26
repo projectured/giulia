@@ -1,7 +1,7 @@
 # The line `precompile(peek, (Cell{Int},))`: the types of a call for which the method that the call selects has a code of its own before the program starts. It is
 # a method of the function `precompile` of the language, whose arguments are the function and each type of the list, so its slot is `precompile(peek, Cell{Int})`.
 # No call selects this method, and it has no code. It calls the exact code, so an error of the method blocks the line. A call that selects its method when the program runs takes
-# the exact code when its values have these types. Without the line, the general code of the method gives the same results.
+# the exact code when its values give the type parameters of the method the same types. Without the line, the general code of the method gives the same results.
 
 # At most this many lines give a method an exact code, so that no program needs too much time for the code of one method.
 const LINE_CODE_LIMIT = 256
@@ -142,7 +142,7 @@ function list_known_types(match::TypeMatch, signature::MethodSignature)
 end
 
 # The calls that the lines of the program name for a method with type parameters, such as `peek(Cell{Int})`, one in each line of the text and in the order of `ASK_METHODS`. A line with an
-# error gives none, and a line whose exact code stops gives none.
+# error gives none, and a line whose exact code stops gives none. A line with a tuple can also give the call for the types that the run finds, on the next line of the text behind a space.
 function compute_line_calls(program::Program, method::Int)
     names = program.names
     name = find_function_name(program, method)
@@ -154,7 +154,12 @@ function compute_line_calls(program::Program, method::Int)
     for line in ask_methods(program, NAME_PRECOMPILE)
         types = get_slot_types(names, line)
         if get_list_name(names, types[1]) == list_name && find_line_method(program, line) == method && !stops_line_code(program, line)
-            push!(texts, get_text(names, get_slot!(names, types[1], list_line_types(types))))
+            call = get_slot!(names, types[1], list_line_types(types))
+            push!(texts, get_text(names, call))
+            run_call = find_run_call(program, method, call)
+            if run_call != 0
+                push!(texts, combine_texts([" ", get_text(names, run_call)]))
+            end
         end
     end
     if program.needed != 0
@@ -184,17 +189,89 @@ end
 # Whether the exact code of a line without an error has a step that stops the run for its types. At some of these steps the general code throws an exception that a `catch` takes, or it even
 # goes on, as in a `for` over a number. So a call keeps the general code, and the line changes no result.
 function stops_line_code(program::Program, line::Int)
-    code = read_function_answer(program, ask(program, ASK_BODY, line)).called_slots[1]
-    return length(read_function_answer(program, ask(program, ASK_BODY, code)).warning_nodes) > 0
+    return stops_code(program, read_function_answer(program, ask(program, ASK_BODY, line)).called_slots[1])
 end
 
-# The calls of the lines that give a method a code: the first `LINE_CODE_LIMIT` ones.
+function stops_code(program::Program, code::Int)
+    answer = read_function_answer(program, ask(program, ASK_BODY, code))
+    return !is_function_valid(answer) || length(answer.warning_nodes) > 0
+end
+
+# The call of a line with the types that the run finds at a place of an open type, where a tuple has the type `Tuple` or `NamedTuple`: `put!(Dict{Any,Int}, Tuple, Int)` for
+# `put!(Dict{Any,Int}, Tuple{Int,Int}, Int)`. It is 0 when the types of the line give the same code. It is also 0 when the method uses the type parameter of a tuple for more than the type
+# of an argument, as in `Vector{K}()`: there the code for `Tuple` would have another type than in Julia.
+function find_run_call(program::Program, method::Int, line_call::Int)
+    names = program.names
+    line_types = get_slot_types(names, line_call)
+    run_types = list_run_types(names, line_types)
+    found = find_line_parameters(program, method, line_call, line_types)
+    run_found = find_line_parameters(program, method, line_call, run_types)
+    if program.needed != 0 || length(run_found) != length(found) || has_same_numbers(run_found, found)
+        return 0
+    end
+    code = make_exact_slot(names, method, run_found)
+    if make_body_text(program, code) != make_body_text(program, make_exact_slot(names, method, found)) || program.needed != 0 || stops_code(program, code)
+        return 0
+    end
+    return get_slot!(names, find_function_name(program, line_call), run_types)
+end
+
+# The types of a list as the run finds them at a place of an open type.
+function list_run_types(names::TextTable, types::Vector{Int})
+    run_types = Int[]
+    for type in types
+        push!(run_types, get_tuple_family(names, type))
+    end
+    return run_types
+end
+
+# The tree of an exact code without the types of its arguments, as a text.
+function make_body_text(program::Program, code::Int)
+    tree = make_exact_tree(program, code)
+    if tree.kind == NODE_FUNCTION
+        for type in list_argument_nodes(tree)
+            type.name = NAME_ANY
+        end
+    end
+    bytes = UInt8[]
+    append_tree!(bytes, program.names, tree)
+    return make_text(bytes)
+end
+
+# The calls of the lines that give a method a code: those of the first `LINE_CODE_LIMIT` lines.
 function list_line_calls(program::Program, method::Int)
-    calls = read_lines(program, ask(program, ASK_LINE_CALLS, method))
-    while length(calls) > LINE_CODE_LIMIT
-        pop!(calls)
+    names = program.names
+    calls = Int[]
+    count = 0
+    for entry in read_lines(program, ask(program, ASK_LINE_CALLS, method))
+        text = get_text(names, entry)
+        if !is_run_call(text)
+            count = count + 1
+        end
+        if count <= LINE_CODE_LIMIT
+            if is_run_call(text)
+                add_number!(calls, get_number!(names, get_text_part(text, 2, ncodeunits(text))))
+            else
+                add_number!(calls, entry)
+            end
+        end
     end
     return calls
+end
+
+# Whether an entry of `ASK_LINE_CALLS` is the second call of its line, for the types that the run finds.
+function is_run_call(entry::String)
+    return get_byte(entry, 1) == 32
+end
+
+function count_line_calls(program::Program, method::Int)
+    count = 0
+    for entry in read_lines(program, ask(program, ASK_LINE_CALLS, method))
+        if !is_run_call(get_text(program.names, entry))
+            count = count + 1
+        end
+    end
+    return count
 end
 
 # The exact codes from lines that a call can run for one of its methods.
@@ -217,7 +294,7 @@ function list_line_codes(program::Program, method::Int, call::Int)
 end
 
 # The exact code for `line_call` when a call with values of the types `types` can run it, or 0. In a place of an open type, the run knows only `Tuple` or `NamedTuple` for the type of a
-# tuple. So it does not find a type parameter that is the type of this tuple, and no exact code runs there: in a code for `Tuple`, the type parameter would be another type than in Julia.
+# tuple. So it does not find a type parameter that is the type of this tuple, and the exact code for the tuple itself does not run there.
 function find_run_types_code(program::Program, method::Int, types::Vector{Int}, line_call::Int)
     names = program.names
     line_types = get_slot_types(names, line_call)
@@ -228,7 +305,7 @@ function find_run_types_code(program::Program, method::Int, types::Vector{Int}, 
         end
         push!(run_types, type)
     end
-    if !fits_places(program, types, run_types)
+    if !fits_parameter_places(program, method, types, run_types)
         return 0
     end
     found = find_line_parameters(program, method, line_call, line_types)
@@ -236,6 +313,22 @@ function find_run_types_code(program::Program, method::Int, types::Vector{Int}, 
         return 0
     end
     return make_exact_slot(names, method, found)
+end
+
+# Whether values of the types `types` can have the types `run_types` at each place where the method names a type parameter. The exact code depends only on the types of the type
+# parameters, so a line with `Int` at another place also gives a code to a call with a text there.
+function fits_parameter_places(program::Program, method::Int, types::Vector{Int}, run_types::Vector{Int})
+    if length(types) != length(run_types)
+        return false
+    end
+    signature = ask_signature(program, method)
+    match = make_match(program, signature, Int[])
+    for index in 1:length(types)
+        if (index > length(signature.types) || names_parameter(match, signature.types[index])) && !fits_place(program, types[index], run_types[index])
+            return false
+        end
+    end
+    return true
 end
 
 # The types of the type parameters of a method for a call of a line, when its values have the types `types`.
@@ -268,10 +361,10 @@ function write_line_function(program::Program, slot::Int, body::String)
     if stops_line_code(program, slot)
         warning = "the code for these types has a step that stops the run, so a call that selects its method in the run keeps the general code"
     elseif !has_number(list_line_calls(program, method), call)
-        count = length(read_lines(program, ask(program, ASK_LINE_CALLS, method)))
+        count = count_line_calls(program, method)
         warning = combine_texts([get_text(names, method), " has ", make_number_text(count), " lines `precompile`, and at most ", make_number_text(LINE_CODE_LIMIT),
             " of them give it a code; this line gives none, so its calls run the general code"])
-    elseif find_run_types_code(program, method, find_widest_types(program, method), call) == 0
+    elseif find_run_types_code(program, method, find_widest_types(program, method), call) == 0 && find_run_call(program, method, call) == 0
         warning = "a call that has the tuple as a value of an open type, such as `Any`, runs the general code in place of this one, because the run selects a method without the types in a tuple"
     end
     if program.needed != 0
