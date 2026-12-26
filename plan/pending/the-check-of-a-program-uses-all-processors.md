@@ -458,6 +458,33 @@ The owner approved the build of these four repairs on 2026-12-26. They are on `m
 - *The texts for LLVM go to the store early.* They have 199 MB, and the store gets them anyway at the end.
 - *Small values move when a large array finds no row of pages.* Then the free memory counts whole.
 
+### 5.12 The facts of a large cycle of calls
+
+In the compiler as a program, 1,244 methods call each other in one cycle. A small edit of one of them solves the facts of all of them again. Of 100 edits, 61 needed 3.1 to 6.1 s, and most of this time went into this one question. On 2026-12-26 the owner approved a repair on a
+branch, and a probe of an own idea.
+
+**The repair,** built on the branch `facts-without-order` ([decision 261](../../documentation/design/architecture-decisions.md#261-the-facts-of-a-cycle-of-calls-do-not-depend-on-the-names-of-its-methods)). The objects of all methods come first, then the values and their reasons, then
+the promises. Called methods come first, and a method is solved again only when a summary that it reads changed. The facts no longer depend on the names of the methods, which was fault 184. *Not on `main`.*
+
+TIMES512
+
+**The idea of the owner:** start from the old solution, because it often still fits. The probe ran 95 edits of the compiler as a program: 10 that change nothing, 30 that add an exception or a write, 30 that take one away, 15 that remove a call, and 10 that change an operator. Each time, a changed server also
+compared the old solution with the exact one:
+
+| | Edits |
+|---|---|
+| the edit does not reach the large cycle | 17 |
+| the edit takes a method out of the cycle | 1 |
+| the old solution is right for all 1,244 methods; at most the reasons of the edited method have other places | 76 |
+| the old solution is too large, for one method. A start from it came to the exact one after 4 solutions of a method in place of about 2,800 | 1 |
+| the old solution is too small | 0 |
+
+- **What it could save:** the solution of the cycle, about 0.9 s of each of these 78 edits. The read of the local facts of all methods stays.
+- **What these numbers do not say.** Nearly all methods of this cycle write and can throw, so one reason more or less changes little. In a program with many small cycles, an edit can change more, but then its solution is short anyway.
+- **The open proof.** An old solution that still fits every step can be too large: two methods can each have a fact only because the other one has it. An edit that only adds steps can not cause this. After an edit that takes a step away, a proof is necessary. *A proposal of the assistant, not built and not measured:*
+  keep the order in which the facts came into the solution, and check for the edited method that it still gives each of its facts at its place in this order. When it does, the old solution is exact. When it does not, the cycle is solved from the start.
+- **The next step.** Nothing is built. It saves time only in programs with a large cycle of calls, and today this is the compiler. The recommendation is to build it after the JSON editor.
+
 ## 6. The steps
 
 Each step lands alone, after its own word of the owner.
