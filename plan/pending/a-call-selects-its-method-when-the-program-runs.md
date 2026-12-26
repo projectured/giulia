@@ -3092,7 +3092,12 @@ What the language has for open values then does the work: a field by its name, a
   - *What remains of a draw,* measured on 2026-12-26 with the hash of decision 218, a direct read of a field in the converter and two types at each place. The editor needs 7.5 ms and stock Julia 4.0 ms, without the walk of the measure.
     2.4 ms are fields whose place only the run finds, 0.9 ms are methods that the run selects, 1.2 ms are the code of the program, 0.6 ms operations on open values, 0.6 ms tuples and structs, and 0.5 ms types.
     - *How often a type stays the same:* a draw asks the common table 288,636 times from 877 places of the code, and 94.9 % of these look ups find the same types at the place as the last time. For a key press these are 15,452 look ups, 594 places
-      and 94.2 %. The look up itself is about 1.7 ms of a draw. So one remembered type for each place would answer almost all of them. Whether an executable gets it is open.
+      and 94.2 %. The look up itself is about 1.7 ms of a draw. So one remembered type for each place would answer almost all of them, which gives about 1.6 ms.
+    - *What exact codes would give,* counted on 2026-12-26 in stock Julia, which has exact codes for its arguments. The same draw still finds 28,557 calls and 11,549 reads of a field in the run, so about 86 % of the look ups of Giulia go away.
+      In the run of 1,000 keys and 200 draws, 1,625 of the 7,241 methods of the converted program have a code, with about 3,800 lists of argument types together, and 902 of them have one list. Julia compiled 1,913 codes, and the others are
+      inside their callers. The executable has 17,174 functions, so the lists are at most 22 % more. Estimates with the walk of the measure, not measured: a draw needs 8.0 ms today, about 6.4 ms with a remembered type, and about 4 to 4.5 ms with
+      exact codes, and 4.3 ms in stock Julia.
+    - *Proposal of the assistant: no remembered type before step 5.* With exact codes it helps only the 40,000 look ups that stay, about 0.2 ms of a draw. A new count after step 5 decides about it.
     - **Rejected: the size and the alignment of the parts of a tuple in a table.** One draw computes them 163,000 times. A table with 1,024 types saves 0.7 % of the instructions of a draw, and one with 128 types nothing, because each eighth look up
       misses it. No run shows a shorter time.
     - **Rejected: short ways for the frequent operations on open values.** Of 55,000 operations of a draw, 48,000 are the read of an element, `length`, `ncodeunits` or `push!`. A short way for each one saves 1.2 % of the instructions, and no run shows a
