@@ -44,6 +44,7 @@ end
 | The compiler and the programs go the way of threads. The form is open. | the owner, 2026-12-26 |
 | The memory model has separate and shared memory, arenas that become free in a time that does not depend on their size, searches that are shared or private, and values with a proved life and loans. All of them work together. | the owner, 2026-12-26 |
 | The rules are general rules of Giulia. The compiler is only one program that uses them. | the owner, 2026-12-26 |
+| A task has an own memory only where the program says `run_in_arena`. An own memory for each task by itself comes later, after a measurement. | the owner, 2026-12-26 |
 | Tasks run as in Julia, with shared memory. | the owner, 2026-12-17 ([the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md#2-what-is-decided)) |
 | The arenas, the wrappers and their rules, P1 to P18 | the owner, 2026-12-22 and 2026-12-24 ([the plan of the memory without a search](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#2-what-is-decided)) |
 
@@ -73,6 +74,12 @@ holds what belongs to a task ([tasks.md](../package/runtime/tasks.md#the-task-an
 
 This is the first change of an approved text: today [the plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#104-the-end-of-a-block) says
 that a search in a block reads the whole memory.
+
+### An own memory for each task by itself
+
+This is a later step of its own, after a measurement with real programs such as the editor. A task would then start in an arena without a word of the program. The results of a program stay the
+same, because a write that breaks the rule joins the arena. So no program must change when this step comes. The measurement must show how often such tasks join, and
+what the check at each write of a reference costs a program that gains nothing.
 
 ## A write that breaks the rule
 
@@ -216,7 +223,7 @@ cause: the 8 processes need about 156 s of processor time in the parallel parts,
 
 They go to the owner one at a time:
 
-1. Does each task get an own memory by itself, or only where the program says it?
+1. ~~Does each task get an own memory by itself, or only where the program says it?~~ Only where the program says it, and by itself later after a measurement (the owner, 2026-12-26).
 2. Can an open arena wait, and lend to tasks that end before it?
 3. How does a program promise that it has no race: only a warning, or also a word that makes a race an error?
 4. Who sets the limit of a memory: the system, the program, or both?
