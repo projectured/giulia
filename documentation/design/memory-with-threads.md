@@ -387,6 +387,9 @@ measured both checks of the whole editor on 2026-12-26. One process needs 72 to 
 The computer is not the main limit. A thread with an own memory also searches it, so the loss becomes smaller only as far as the arenas make the searches rare. The owner dropped the copies in the form of the probe on 2026-12-26.
 The choice between copies and threads comes after the same probe with the open arenas.
 
+[A small C program](../../plan/pending/a-task-has-a-memory-of-its-own.md#93-the-result-of-the-measurement) with the same share of the search shows what the model can give: 8 threads with own memories are 4.66 times as fast as 8 threads with one memory.
+It has no unequal questions and no joins, and its common search runs on one thread. So it is no time for the editor.
+
 ## What changes in earlier decisions
 
 | Earlier | Now |
