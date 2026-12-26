@@ -3542,6 +3542,25 @@ does not need to run a test one time for each method.
 
 **The order.** First the mark in the cell, if the owner approves its trial: it changes which methods are the first ones. In the list of today, the set makes most of the look ups of 5 of the first 6 names. Then a trial with 20 names, and a measure of all rows of the table above. Only then the other names.
 
+### The trial of the mark in the cell
+
+Written before the build, which needs the word of the owner. `_remove_repeated_dependencies!` of projectured-julia keeps the first of each cell in the dependencies of a computation. For more than 32 dependencies it uses a set, and for fewer it compares each one with all
+before it. The trial gives `ReactiveCell` one more `Bool`. The function sets it at the first time that it meets a cell, takes out a cell that has it already, and sets it back for all cells at the end. So both ways of today become one.
+
+The trial is a success when all of these hold. The base is the state with the types in the two closures, and both programs of a pair run in turn on the same core.
+
+| What | Today | Success |
+|---|---:|---|
+| look ups of one draw in Giulia | 145,443 | at most 107,000 |
+| one draw in Giulia, the least of 9 runs, two times | 6.5 ms | at least 0.3 ms less in both |
+| one key press in Giulia | measured with the trial | not more than 1 % slower |
+| one draw and one key press in stock Julia | 4.3 ms and 0.24 to 0.29 ms, measured again with the trial | not more than 1 % slower, by the instructions |
+| the size of a `ReactiveCell{Any}` in both languages | measured with the trial | the same |
+| the suite of the kernel, the tests of the converter, the 1,000 inputs of the window | pass | pass, with equal output in both languages |
+| 10,000 random graphs of cells in both languages | equal | equal, with the same counts of computations |
+
+If one does not hold, the change does not land, and this section gets the numbers and the reason. The trial ends then: it gets no second form without a new word of the owner.
+
 ### A small edit stays small
 
 - No edit waits for an exact code that only a test names. The tests run before the server compiles these codes.
