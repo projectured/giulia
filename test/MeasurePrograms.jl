@@ -1,14 +1,15 @@
 # The programs of the measure in `measure/`: their list, the build of each one as an executable of Giulia, and the run of each one in stock
 # Julia. Both systems read `measure/Rounds.gl` first, and then the file of the program. The compiler reads its own files and `compile_text`
-# before them. A program can also have a version in C.
+# before them. A program can also have a version in C, and use groups of the library, which stock Julia does not read because it has its own types.
 
-load_helpers("NewServerUse", "CompilerExecutable")
+load_helpers("NewServerUse", "CompilerExecutable", "LanguageText")
 
 const MEASURE_FOLDER = joinpath(dirname(@__DIR__), "measure")
 
 """
 A program of the measure: its file, its start function, and the count of rounds R of the measure, which gives about 1 s of work in the slower
-system. Then whether it is the compiler, whether it prints lines in each round and not only a number at its end, and the file of its version in C or `nothing`.
+system. Then whether it is the compiler, whether it prints lines in each round and not only a number at its end, the file of its version in C or `nothing`, and
+the groups of the library that it uses.
 """
 struct MeasureProgram
     file::String
@@ -17,17 +18,19 @@ struct MeasureProgram
     is_compiler::Bool
     prints_lines::Bool
     c_file::Union{Nothing,String}
+    library_groups::Vector{String}
 end
 
-MeasureProgram(file, start, round_count; is_compiler = false, prints_lines = false, c_file = nothing) =
-    MeasureProgram(file, start, round_count, is_compiler, prints_lines, c_file)
+MeasureProgram(file, start, round_count; is_compiler = false, prints_lines = false, c_file = nothing, library_groups = String[]) =
+    MeasureProgram(file, start, round_count, is_compiler, prints_lines, c_file, library_groups)
 
 const MEASURE_PROGRAMS = [MeasureProgram("Fibonacci.gl", "run_fibonacci", 40000), MeasureProgram("BinaryTree.gl", "run_binary_tree", 2000),
                           MeasureProgram("Quicksort.gl", "run_quicksort", 4000), MeasureProgram("Mandelbrot.gl", "run_mandelbrot", 8000),
                           MeasureProgram("Bodies.gl", "run_bodies", 50000), MeasureProgram("Fannkuch.gl", "run_fannkuch", 12000),
                           MeasureProgram("MatrixProduct.gl", "run_matrix_product", 45000), MeasureProgram("GrownArray.gl", "run_grown_array", 9000),
                           MeasureProgram("TextWork.gl", "run_text_work", 15000), MeasureProgram("Shapes.gl", "run_shapes", 180000),
-                          MeasureProgram("SetHits.gl", "run_set_hits", 1500), MeasureProgram("SetMisses.gl", "run_set_misses", 3000),
+                          MeasureProgram("SetHits.gl", "run_set_hits", 1500; library_groups = ["set.gl"]),
+                          MeasureProgram("SetMisses.gl", "run_set_misses", 3000; library_groups = ["set.gl"]),
                           MeasureProgram("Hanoi.gl", "run_hanoi", 2000; prints_lines = true, c_file = "Hanoi.c"),
                           MeasureProgram("CompilerRounds.gl", "run_compiler_rounds", 3; is_compiler = true)]
 
@@ -61,14 +64,15 @@ end
 
 """
 The text of a program of the measure, as the store takes it: for the compiler, each of its files in a group of its own and `compile_text`; then
-the shared parts and the file of the program.
+the groups of the library that the program uses, the shared parts and the file of the program.
 """
 function make_measure_text(program::MeasureProgram)
     read_measure_file(file) = read(joinpath(MEASURE_FOLDER, file), String)
     compiler = !program.is_compiler ? "" :
         join(("# group $file.gl\n" * read(joinpath(CompilerInJulia.FOLDER, "$file.gl"), String) for file in CompilerInJulia.FILES), "\n") *
         "\n# group compile.gl\n\n" * COMPILE_TEXT * "\n"
-    return compiler * "# group Rounds.gl\n" * read_measure_file("Rounds.gl") * "\n# group $(program.file)\n" * read_measure_file(program.file)
+    library = join("# group $name\n" * read_library_group(name) * "\n" for name in program.library_groups)
+    return compiler * library * "# group Rounds.gl\n" * read_measure_file("Rounds.gl") * "\n# group $(program.file)\n" * read_measure_file(program.file)
 end
 
 """
