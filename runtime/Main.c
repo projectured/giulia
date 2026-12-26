@@ -8,6 +8,7 @@
 int main(int argument_count, char **arguments) {
     set_value_print(print_open_value);
     call_test_files = call_system_in_test;
+    server_programs = &SERVER_PROGRAMS;
     if (argument_count == 4 && strcmp(arguments[1], "run-tests") == 0) {
         run_tests(arguments[2], arguments[3]);
         return 0;

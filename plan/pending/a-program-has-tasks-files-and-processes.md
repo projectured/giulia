@@ -1559,6 +1559,8 @@ The number is fixed. Each part ends with green tests, the documents up to date a
       because `JuliaReader.jl` used the package and `comparison/Compiler.jl` did not know the commands. Both are repaired.
     - Of 35 random faults in `Command.gl`, `CommandTest` finds 26. Two of the others gave new texts, and one of these showed a message that did not name the rule. The seven others change nothing that a program sees.
     - On 2026-12-26 with `main` 615b5a0a2 merged, 705 commits later: the literal of a command keeps the kind 64 of its node, and `cmd_gen` is the last name of a function, 221. The 14 near test files pass.
+    - The exact measures of the merge broke a limit of the owner: no measure more than 2 % worse than on `main`. The owner asked for the causes first (2026-12-26). Three repairs came from this look: an executable has no code
+      for the pipes and the list of the programs of a run in the server (`server_programs`), both buffers wait until their first use, and one function writes both outputs of an executable.
     - An executable that only prints one text has 295 kB, one that reads a file has 400 kB, and one with ``run(`true`)`` has 455 kB.
 
 **Parts 3 to 5 wait.** On 2026-12-25 the owner decided that the JSON editor goes first, and work that it does not need stops after its land. The JSON editor uses parts 1 and 2: it asks the environment and starts `xrdb` and `xrandr`.

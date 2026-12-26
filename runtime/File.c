@@ -239,16 +239,18 @@ static int64_t list_variables(Array *array) {
 // What a read took from the standard input and no program used yet. A process has one standard input, so a program that names it by a constant needs no
 // value that holds these bytes.
 static struct {
-    char bytes[32768];
+    char *bytes;                        // from the first read on, so a program that reads no input has no memory for them
     int64_t next, count;
 } input;
+enum { INPUT_PART = 32 << 10 };
 
 // Gives as many of the next bytes as the array takes, 0 at the end of the input, or the error 11 when a read would wait.
 static int64_t peek_input(Array *array) {
     if (input.next == input.count) {
         int ready = poll(&(struct pollfd){.fd = STDIN_FILENO, .events = POLLIN}, 1, 0);
         if (ready <= 0) return ready == 0 ? -EAGAIN : -errno;
-        int64_t count = read(STDIN_FILENO, input.bytes, sizeof input.bytes);
+        if (!input.bytes) input.bytes = reallocate(NULL, INPUT_PART);
+        int64_t count = read(STDIN_FILENO, input.bytes, INPUT_PART);
         if (count < 0) return -errno;
         input.next = 0;
         input.count = count;

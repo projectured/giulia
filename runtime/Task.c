@@ -383,23 +383,22 @@ void wake_file_tasks(TaskLine *tasks, int64_t file, int64_t result) {
 }
 
 // Waits until a time of the clock, or until a file is ready that a task waits for. Each task whose file is ready goes to the end of the line. The kernel gets
-// all files at each wait, so nothing outside of the list says what a task waits for, also in a copy of the process.
+// all files at each wait, so nothing outside of the list says what a task waits for, also in a copy of the process. At least one task waits for a file.
 static void wait_for_files(char **table, int64_t time) {
     static struct pollfd *files;
     static int64_t room;
     TaskLine *tasks = get_machine(table)->tasks;
     int64_t count = 0;
     for (const Task *task = tasks->polling.first; task; task = task->next) {
-        if (count == room) files = reallocate(files, (room = 2 * room + 16) * sizeof *files);
+        if (count + 2 >= room) files = reallocate(files, (room = 2 * room + 16) * sizeof *files);    // with two places for the outputs below
         files[count++] = (struct pollfd){.fd = task->record->file, .events = (short)task->record->events};
     }
     // The text that the programs of this run print comes without a task that waits for it.
-    int outputs[2], output_count = get_program_outputs(outputs);
-    if (count + output_count > room) files = reallocate(files, (room = 2 * room + 16) * sizeof *files);
+    int outputs[2], output_count = server_programs ? server_programs->list_outputs(outputs) : 0;
     for (int index = 0; index < output_count; index++) files[count + index] = (struct pollfd){.fd = outputs[index], .events = POLLIN};
     if (time == 0) poll(files, count + output_count, 0);
     else sleep_in_run(time, files, count + output_count);
-    if (output_count > 0) take_program_output(get_machine(table));
+    if (output_count > 0) server_programs->take_outputs(get_machine(table));
     tasks->look_time = read_steady_time();
     Task *task = tasks->polling.first;
     for (int64_t index = 0; index < count; index++) {

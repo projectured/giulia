@@ -465,7 +465,7 @@ The variables of the server in the language are in [server.md](../server/server.
 - **The new process** gets its three files, the signals as at the start of a process, its folder and its environment. Each other open file closes, also one that a C library opened.
 - **`pidfd_open`** gives an open file that becomes ready at the end of the program. `:waitid` then gives the exit code, or 256 times the signal.
 - **The files 1 and 2 in a run of the server** are no output of the program. So a program that writes there gets a pipe in their place. The run process reads it in each wait for files and at the end of a program, and gives the text to
-  the output of the run. In a test, `/dev/null` stands there.
+  the output of the run. In a test, `/dev/null` stands there. This code comes only through `server_programs`, which `Main.c` sets, so an executable does not carry it.
 - **At the end of a test,** `end_programs` sends `SIGKILL` to each program that still runs, and to the whole session of one with `detach`. A test that breaks a limit ends its process, and then the system ends its programs (`PR_SET_PDEATHSIG`).
 - **`SIGPIPE`** is off from the first pipe on. When nobody reads the output of an executable any more, `end_at_closed_pipe` turns it on again and ends the process with it.
 
