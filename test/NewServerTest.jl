@@ -38,42 +38,6 @@ function has_file_lock(path)
     end
 end
 
-"The numbers of the processes that hold the lock of SQLite for a write into the store of a folder: a lock of byte 120 of its file `store.sqlite-shm`."
-function find_store_writers(folder)
-    file = stat(joinpath(folder, "store.sqlite-shm")).inode
-    writers = Int[]
-    for line in eachline("/proc/locks")
-        words = split(line)
-        length(words) == 8 && words[2] == "POSIX" && words[4] == "WRITE" && words[7] == "120" &&
-            parse(Int, last(split(words[6], ':'))) == file && push!(writers, parse(Int, words[5]))
-    end
-    return writers
-end
-
-"Stop a process with `SIGSTOP`. Return false when it ended before it could stop."
-function stop_process(process_id)
-    ccall(:kill, Cint, (Cint, Cint), process_id, 19)
-    while true
-        status = try read("/proc/$process_id/stat", String) catch; return false end
-        # The file is empty when the process ends during the read.
-        name_end = findlast(')', status)
-        name_end === nothing && return false
-        state = split(status[name_end+2:end])[1]
-        state in ("T", "t") && return true
-        state in ("Z", "X") && return false
-    end
-end
-
-"""
-Wait between two looks at the processes of the server, so that a loop sees a process that lives for less than a millisecond. The request task can send its
-input. The short sleep gives the core away: on a machine with one free core, the system then wakes the loop while the process works, and a loop that keeps
-the core sees nearly no short process.
-"""
-function pause_look()
-    yield()
-    Libc.systemsleep(0.00005)
-end
-
 """
 Wait for a process under the server that `is_target` takes, and send `SIGKILL` to it. A process that the loop sees can have ended its work and wait for its
 parent, so the loop stops it first. Return the process, or `nothing` when the request task ended.
@@ -84,28 +48,6 @@ function kill_first_process(is_target, server, request)
             if is_target(process) && stop_process(process.id)
                 ccall(:kill, Cint, (Cint, Cint), process.id, 9)
                 return process
-            end
-        end
-        pause_look()
-    end
-    return nothing
-end
-
-"""
-Wait for a process at a depth under the server that holds the lock of a write into the store, and send `SIGKILL` to it while it holds the lock. A process
-that the loop sees with the lock can have ended its write before the signal, so the loop stops it first, and reads the locks again. Return the process, or
-`nothing` when the request task ended.
-"""
-function kill_first_writer(folder, depth, server, request)
-    while !istaskdone(request)
-        writers = find_store_writers(folder)
-        for process in list_process_tree(server)
-            if process.depth == depth && process.id in writers && stop_process(process.id)
-                if process.id in find_store_writers(folder)
-                    ccall(:kill, Cint, (Cint, Cint), process.id, 9)
-                    return process
-                end
-                ccall(:kill, Cint, (Cint, Cint), process.id, 18)                  # `SIGCONT`
             end
         end
         pause_look()
@@ -667,6 +609,41 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test code == 0 && contains(sort_selection_names(answer), warnings)
                 code, answer = send("set", "main"; input = "function combine(a::Box, b::Box)\n    return 3\nend\n")
                 @test code == 0 && !contains(answer, "warnings")
+            end
+        end
+    end
+
+    @testset "an edit of an abstract type changes the order of two methods" begin
+        # No value fits both methods of `combine` until each `Shape` is a `Solid`. The names of the types say so before the edit, and the edit changes no method.
+        program = """
+            abstract type Solid end
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            function combine(a::Box, b)
+                return 1
+            end
+            function combine(a::Solid, b::Box)
+                return 2
+            end
+            function combine_all(a, b)
+                return combine(a, b)
+            end
+            function test_boxes()
+                return combine_all(Box(1), Box(2)) == 1
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(answer, "\"passed\": 1") && !contains(answer, "warnings")
+                for _ in 1:2
+                    _, answer = send("set", "main"; input = "abstract type Shape <: Solid end\n")
+                    @test contains(answer, "for values of the types (Box, Box), and none of them accepts fewer types") && contains(answer, "\"passed\": 0")
+                    code, answer = send("set", "main"; input = "abstract type Shape end\n")
+                    @test code == 0 && contains(answer, "\"passed\": 1") && !contains(answer, "warnings")
+                end
             end
         end
     end

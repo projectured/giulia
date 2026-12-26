@@ -1969,7 +1969,7 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 - **How sure this is:** the rule was never wrong for 2,090,532 random pairs of methods beside `Base.morespecific` of stock Julia. For two methods that have only types without braces and without
   unions, the rule always decides. So a program without unions and without type parameters keeps its `MethodError`.
 - **In the block:** a second list of rows behind the rows of the order, with one bit for each other method. The block has them only when a pair without an order can have a winner in Julia. The bit 36
-  of the first word says so.
+  of the first word says so. A pair without a common call does not count, such as two methods for two different structs: the run reads the bits only for methods that fit one call.
 - **`hasmethod` in the run** gives `false` where the call throws the `MethodError`, as in Julia, and ends the run where the call ends it.
 - **A call with exact types** needs no such rule. The compiler refuses it, and in an exact code it is a stop that no `catch` takes.
 - **Rejected:** the order of Julia for unions in this step. Its rule has special cases for unions, for braces and for type parameters, and each one needs a comparison of its own.
@@ -2170,8 +2170,11 @@ assistant in "The design of part 5" of the plan.
 - **Rejected:** a list of the exact types below each meet. The store has no question for it, and such a question would check each caller again
   at each new struct.
 - **Rejected:** the word "note". A note is a comment beside the tree, and `note` is a field of the answer of an instance.
-- **Cost:** each check of a call with values of open types compares each pair of methods that can fit it, and the comparison of a pair ends at the first place
-  where their types do not meet. A call with more than 64 lists of meets gets no warning for the later ones.
+- **Cost:** each check of a call with values of open types looks at each pair of methods that can fit it. For most pairs, this is a look at the names of the types only: two names, such as those
+  of two structs, share a value only when one of them is above the other, and what stands in braces does not matter. So the compiler makes the names above each type one time for each method
+  (`list_name_chains` of [TypeMatch.gl](../../compiler/TypeMatch.gl)), and compares the types of a pair only when no place has two such names. The block of the methods for the run uses the same
+  look. In the first `set` of a converted editor with 5,515 definitions, where functions have hundreds of methods, this look saves 127 of 825 G instructions, and 8 of 42 s with 8 processors. A call
+  with more than 64 lists of meets gets no warning for the later ones.
 - **Shown by:** the test "A warning for a call with open values that fits two methods without a winner" of
   [CheckerTest.gl](../../test/CheckerTest.gl), and the test "an edit gives a warning for a call that fits two methods without a winner, and the
   program runs" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
@@ -5712,3 +5715,30 @@ no meaning. A method of `^` for each other pair of numbers is still refused.
 - **Each `muladd` of Julia is an `fma`.** The other copies from Julia have a multiplication and then an addition in its place, because Julia does not join them there. In the power of two floats it does. Of 40,000,000 random powers, 51 differ
   between the two forms, and Julia 1.14 and Julia 1.12.7 have the joined form in all 51. With the setting `-C generic`, for a processor without this operation, Julia 1.12.7 has the other form in all 6 of 4,000,000. The library has one result on each processor.
 - **Shown by:** [PowerTest.jl](../../test/PowerTest.jl), and the comparison `numbers`, which has the four pairs of types with known and with open types.
+
+## 256. The check of a body finds a missing answer inside itself
+
+**Built** ([Question.gl](../../compiler/Question.gl)). **A proposal, which adds to [decision 27](#27-a-question-that-waits-stops-and-a-loop-continues) and does not replace it.** The check of a body and the search
+for a result type start the loop for a missing answer inside the computation, and then continue with the answer. At most 16 of these loops run inside each other (`INSIDE_LIMIT`). Behind that depth, and in a
+circle, the computation stops, and the loop around it finds the answer as before.
+
+- **Why:** a body started again from its first line for each missing answer. In the first `set` of a converted editor with 5,515 definitions, 37,600 computations stopped, one body started 77 times, and the questions spent
+  8.9 of their 25 s on computations that stopped. With this, the `set` needs 707 G instructions in place of 824 G, and the part of the bodies and functions 12.9 s in place of 19.6 s on one processor. One run each on 34d4f2231, with
+  a clock in the server. With 8 processors, this change alone saves 7 of 42 s. Together with the look at the names of [decision 112](#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning), the
+  `set` needs 28 s and 583 G instructions, the mean of two runs.
+- **The same answers and records:** in both forms a computation waits for its first missing answer. So the questions come in the same order, and the same circles come out. In the store of this `set`, each question has the
+  same answer, and the same reads in the same order. Only 215 questions that no kept answer reads are gone: computations that stopped later had asked them.
+- **The stack:** the check of this text uses 172 kB of the stack of 8 MB, and 164 kB without a loop inside a computation. The worst case is a chain of functions whose calls stand deep in an expression. With
+  400 levels in each function, 16 loops use 1.35 MB, so 0.42 kB for each level. Another walk of the compiler needs 2 kB for each level already in one function. So, by calculation, one function fills the
+  stack at about 4,000 levels, as before, and eight functions in a row at about 2,400 levels in each one.
+- **Circles:** all questions of a circle must stand in one list. A loop inside a computation that meets an open question of an outer loop ends, and hands its open questions to the loop around it. So the loop that has this
+  question gets the whole circle in one list, the same one as without loops inside of computations. A program with circles needs the same work as before: from 11.7 % less to 0.3 % more instructions in 15 programs with 100 to
+  1,500 functions.
+- **Rejected: a loop that gives up its questions.** The next loop then walks over the same chain again, and so do up to 16 loops. A ring of 300 functions without written result types needed two times as many instructions. The language
+  refuses such a ring, but an agent waits for the error.
+- **Only these two kinds:** they have 91 % of the time of the computations that stop. The facts ask for many answers together with `ask_each`, and the loop chooses their order, so nothing changes for them.
+- **Rejected: a deeper limit.** With 32 loops, the check of the same text needs 0.4 s less, and the stack that a chain of calls can use doubles.
+- **Rejected: the callees before the callers,** in an order from the names in the texts. Most of the lost time, 5.6 s, waited for the result type of a call whose types only the check of the body knows.
+- **An exception** in a computation ends the process of the server, as before, and the next process reads the store. So no question stays open. This follows from the code. No test makes such an exception.
+- **Shown by:** the tests "behind a chain of each length" in [CheckerTest.gl](../../test/CheckerTest.gl), where random circles start at each depth up to the limit and behind it, the chain of 10,000 functions in
+  [CheckerTest.jl](../../test/CheckerTest.jl), the random comparisons `questions`, `servers` and `store`, and the row "a ring of 300 functions without written result types" of [record.tsv](../../measure/record.tsv).

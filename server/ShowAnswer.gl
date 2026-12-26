@@ -173,14 +173,14 @@ function list_stored_readers(program::Program, read::Int)
     return take_numbers!(statement)
 end
 
-# The definitions that called the method in a slot before the edit, as `find_method_callers` gives those of now.
-function list_old_calling_definitions(bound::BoundProgram, slot::Int)
-    callers = make_method_callers(bound.program, slot)
-    add_old_code_slots!(callers.slots, bound.program, slot)
+# The definitions that called the method in a slot before the edit, as `find_method_callers!` gives those of now.
+function list_old_calling_definitions!(reached::ReachedLists, slot::Int)
+    callers = make_method_callers!(reached, slot)
+    add_old_code_slots!(callers.slots, reached.program, slot)
     place = 1
     while place <= length(callers.slots)
-        for caller in list_old_callers(bound, callers.slots[place])
-            note_old_caller!(callers, bound.program, caller)
+        for caller in list_old_callers!(reached, callers.slots[place])
+            note_old_caller!(callers, reached.program, caller)
         end
         place = place + 1
     end
@@ -188,8 +188,8 @@ function list_old_calling_definitions(bound::BoundProgram, slot::Int)
 end
 
 # The slots of the functions that called the function in a slot before the edit.
-function list_old_callers(bound::BoundProgram, slot::Int)
-    program = bound.program
+function list_old_callers!(reached::ReachedLists, slot::Int)
+    program = reached.program
     link = program.store
     callers = Int[]
     for read in list_call_questions!(program, slot)
@@ -197,7 +197,7 @@ function list_old_callers(bound::BoundProgram, slot::Int)
             if is_body_kind(rem(reader, KIND_ROOM))
                 state = read_state(link, reader)
                 caller = load_name!(program, div(reader, KIND_ROOM))
-                if state.answer != 0 && is_calling(program, state.answer, slot) && !has_number(callers, caller) && !is_closure_slot(program.names, caller)
+                if state.answer != 0 && has_number(list_reached_slots!(reached, state.answer), slot) && !has_number(callers, caller) && !is_closure_slot(program.names, caller)
                     push!(callers, caller)
                 end
             end
@@ -865,7 +865,7 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
         answer = ask_function_answer(bound, thing.slot)
         obstacle = answer.obstacle
         write_open_field!(writer, "result", show_name(bound, answer.result_type))
-        write_texts_field!(writer, "callers", show_sorted_names(bound, find_method_callers(bound, thing.slot).definitions))
+        write_texts_field!(writer, "callers", show_sorted_names(bound, find_method_callers!(make_reached_lists(bound.program), thing.slot).definitions))
     elseif has_layout_answer
         layout = ask_layout(bound.program, thing.slot)
         obstacle = layout.obstacle

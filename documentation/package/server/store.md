@@ -145,7 +145,8 @@ without a walk through the parents ([ProgramStore.gl](../../../server/ProgramSto
 
 **A request and the store.** Each request opens the store for itself and reads its programs from one state of it. The database runs in
 the WAL mode of SQLite, and only the keeper brings the log into the database. An edit writes its program, its check and the move of its branch in
-one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)). A request writes machine code and results with a second connection, and keeps its state
+one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)). A new answer is in the state of its question and in the records of its readers. So the write stores the text of the answer one time
+and keeps its number until the write ends (`StateWrite`). A write that breaks or that the branch refuses leaves no number behind. A request writes machine code and results with a second connection, and keeps its state
 ([server.md](server.md#a-request)).
 
 **The proof of the store.** The random comparison `store` checks two rules after each command: the compiler makes no answer that its search

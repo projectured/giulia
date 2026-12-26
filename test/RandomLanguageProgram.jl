@@ -838,17 +838,18 @@ The text of the arguments and the keywords of a function, with a new default val
 keyword to the variables, because a later default value and the body can use them.
 """
 function make_arguments_text(generator, callee, variables)
-    arguments = String[]
+    arguments, keyword_texts, defaults = String[], String[], String[]
+    # The compiler knows an earlier argument or keyword with the type of its default value, so it refuses `steps[1]` in a default value when `steps::Tuple = ()`.
+    make_default(type) = " = $(make_value(generator, filter(((name, type),) -> !(name in defaults && is_open_tuple(type)), variables), type, 2))"
     for (place, type) in enumerate(callee.argument_types)
-        default = place > length(callee.argument_types) - callee.default_count ? " = $(make_value(generator, variables, type, 2))" : ""
+        has_default = place > length(callee.argument_types) - callee.default_count
+        default = has_default ? make_default(type) : ""
         push!(arguments, "$(write_typed_name(generator, "a$place", type))$default")
         variables["a$place"] = type
+        has_default && push!(defaults, "a$place")
     end
-    keyword_texts, defaults = String[], String[]
     for keyword in callee.keywords
-        # The compiler knows an earlier keyword with the type of its default value, so it refuses `steps[1]` in a default value when `steps::Tuple = ()`.
-        readable = filter(((name, type),) -> !(name in defaults && is_open_tuple(type)), variables)
-        default = keyword.has_default ? " = $(make_value(generator, readable, keyword.type, 2))" : ""
+        default = keyword.has_default ? make_default(keyword.type) : ""
         push!(keyword_texts, "$(keyword.name)::$(keyword.type)$default")
         variables[keyword.name] = keyword.type
         keyword.has_default && push!(defaults, keyword.name)

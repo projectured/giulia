@@ -1453,6 +1453,85 @@ function has_one_name(program::Program, type::Int, signature::MethodSignature)
            !has_number(list_node_names(signature.parameters), type)
 end
 
+# For each type of a method, the names of its values without what stands in braces: that of the type and those above it, such as `Box` and `AbstractBox` for `Box{Int}`. For `Type{Box{Int}}` and
+# `Type{<:Box}`, they are those of `Box` with a sign before each one. The list of each type without such a name is empty. `own_names` are the type parameters of the method.
+#
+# Two methods that are apart at one place (`find_apart_place`) take no common call, because a name has one chain of names above it. A function can have hundreds of methods, each one for its own
+# struct, so almost each pair of them is apart. This test needs no look at the other types of a pair. A method with a part that repeats has no lists, because it takes calls with different numbers of
+# values.
+function list_name_chains(program::Program, types::Vector{Int}, own_names::Vector{Int})
+    names = program.names
+    chains = Vector{Int}[]
+    if find_repeated_place(names, types) != 0
+        return chains
+    end
+    for type in types
+        if is_type_of_type(names, type)
+            value = get_type_of_value(names, type)
+            if is_limit(names, value)
+                value = get_limit_type(names, value)
+            end
+            chain = Int[]
+            for name in list_type_names(program, value, own_names)
+                push!(chain, -name)
+            end
+            push!(chains, chain)
+        else
+            push!(chains, list_type_names(program, type, own_names))
+        end
+    end
+    return chains
+end
+
+# The name of a type and the names above it. The list is empty for a type parameter of `own_names`, and for a type whose name does not say which values it has: `Any`, a union, a tuple, an array, a
+# function and the type of a type.
+function list_type_names(program::Program, type::Int, own_names::Vector{Int})
+    names = program.names
+    found = Int[]
+    if has_number(own_names, type) || get_byte(get_text(names, type), 1) == UNKNOWN_TYPE_START || is_function_type(names, type) || holds_tuples(names, type)
+        return found
+    end
+    name = get_type_name(names, type)
+    if !names_values(program, name)
+        return found
+    end
+    while name != NAME_ANY && !has_number(found, name)
+        push!(found, name)
+        if is_plain_type(name) || is_language_supertype(name)
+            name = get_language_supertype(name)
+        else
+            name = get_type_name(names, ask_supertype(program, name))
+        end
+    end
+    return found
+end
+
+# Whether a name is that of a number, a text or another plain type of the language, of an abstract type above them, or of a struct or an abstract type of the program.
+function names_values(program::Program, name::Int)
+    if is_plain_type(name) || is_language_supertype(name)
+        return name != NAME_ANY && name != NAME_TYPE_TYPE && !is_type_of_types(name)
+    elseif name <= LAST_SIGN
+        return false
+    end
+    kind = ask_tree_kind(program, name)
+    return kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE
+end
+
+# The first place where two methods have a name each, of which none is above the other one, or 0. Two methods with lists have the same number of types.
+function find_apart_place(chains::Vector{Vector{Int}}, other_chains::Vector{Vector{Int}})
+    if length(chains) != length(other_chains)
+        return 0
+    end
+    for place in 1:length(chains)
+        chain = chains[place]
+        other_chain = other_chains[place]
+        if length(chain) > 0 && length(other_chain) > 0 && !has_number(chain, other_chain[1]) && !has_number(other_chain, chain[1])
+            return place
+        end
+    end
+    return 0
+end
+
 # The signatures of some methods for `wins_against`. A comparison of each pair of the methods makes them only one time.
 function list_compared_signatures(program::Program, methods::Vector{Int})
     signatures = MethodSignature[]

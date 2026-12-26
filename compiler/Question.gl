@@ -60,9 +60,9 @@ const ASK_SHARED_FIELDS = 49                 # an input: the fields of a struct 
 const ASK_SUBTYPES = 50                      # an input: the types whose definition names a type as the one above it, one in each line; for `Any`, only the abstract
                                              # types without another one above them
 const ASK_TAKES_PROPERTY = 51                # whether an own method of a function for properties can take a value of a type, such as `getproperty(Item)`: "1", or "" for no
-const ASK_POSSIBLE_SLOTS = 54                # the slots that a call with values of open types can call, such as `measure(Any)`, one in each line; only the answers of the server
+const ASK_POSSIBLE_SLOTS = 52                # the slots that a call with values of open types can call, such as `measure(Any)`, one in each line; only the answers of the server
                                              # ask it, so the store does not keep it
-const KIND_COUNT = 54                        # the kinds 52 and 53 have no question
+const KIND_COUNT = 52
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -101,6 +101,10 @@ end
 
 const NO_RECORD = -1
 
+# At most this many searches for an answer run inside each other. Each one needs a part of the stack, and a chain of calls has no bound. So a search at this depth
+# leaves the rest of the chain to its loop.
+const INSIDE_LIMIT = 16
+
 function make_open_question(number::Int)
     return OpenQuestion(number, Int[], 0, 1)
 end
@@ -122,6 +126,10 @@ mutable struct Program
     changed_methods::Vector{Int}             # the slots where a method came or went, one entry for each time, until `update_program!` gives
                                              # their groups new texts
     also_needed::Vector{Int}                 # the other questions without an answer that a computation with `ask_each` needs
+    searches_inside::Bool                    # the innermost computation finds a missing answer of a chain inside itself
+    inside_count::Int                        # how many searches for an answer run inside a computation now
+    outer_circle::Int                        # an open question where a circle ends, while the loops inside of the loop with this question hand over their open questions, or 0
+    handed::Vector{OpenQuestion}             # these questions: each one waits for the next one, and the last one for `outer_circle`
     waiting::Vector{Int}                     # the readers of the answers that changed
     change_count::Int                        # grows when a question gets an answer or another input, and when a marked question keeps its answer
     computed::Vector{Int}                    # the questions that were computed since the caller emptied this list
@@ -140,7 +148,7 @@ function make_program()
         push!(known_marks, "")
         push!(known_parts, 0)
     end
-    return Program(make_names(), make_text_table(), Int[], Question[], UInt8[], Vector{Int}[], Int[], 0, 0, Int[], Int[], Int[], Int[], Int[], Int[], 0, Int[], Int[],
+    return Program(make_names(), make_text_table(), Int[], Question[], UInt8[], Vector{Int}[], Int[], 0, 0, Int[], Int[], Int[], Int[], Int[], false, 0, 0, OpenQuestion[], Int[], 0, Int[], Int[],
                    UInt8[], Int[], known_marks, known_parts, make_program_store())
 end
 
@@ -233,12 +241,16 @@ end
 
 # Ask some questions of one kind, whose names do not come from the answers. Return the texts. When more than one answer of a chain is missing, the
 # computation needs each of them: `program.needed` has the first one and `program.also_needed` the others. So `find_answer!` finds them all
-# before the computation starts again, and a computation that reads many answers starts a few times, not one time for each answer.
+# before the computation starts again, and a computation that reads many answers starts a few times, not one time for each answer. No search runs inside the
+# computation here, so the loop chooses the order of these questions in each computation.
 function ask_each(program::Program, kind::Int, names::Vector{Int})
+    searches_inside = program.searches_inside
+    program.searches_inside = false
     texts = String[]
     for name in names
         push!(texts, ask_also(program, kind, name))
     end
+    program.searches_inside = searches_inside
     return texts
 end
 
@@ -268,7 +280,7 @@ function prepare_answer!(program::Program, number::Int)
     if get_question_state(program, number) != STATE_VALID
         if !is_in_chain(question.kind)
             try_answer!(program, number)
-        elseif program.needed == 0
+        elseif program.needed == 0 && !find_inside!(program, number)
             program.needed = number
         end
     end
@@ -277,9 +289,31 @@ function prepare_answer!(program::Program, number::Int)
     end
 end
 
+# Find the first missing answer of a computation inside this computation, which then continues and does not start again. Return whether the answer is there. Without it, the
+# computation stops, and the loop of `find_answer!` around it finds the answer. This is so in a circle and at the depth `INSIDE_LIMIT`. The loop then takes the
+# same way: in both cases, a computation waits for its first missing answer. So the circles do not depend on the depth.
+function find_inside!(program::Program, number::Int)
+    if !program.searches_inside || program.outer_circle != 0 || program.inside_count == INSIDE_LIMIT || program.questions[number].is_open
+        return false
+    end
+    program.inside_count = program.inside_count + 1
+    is_found = find_answer!(program, number)
+    program.inside_count = program.inside_count - 1
+    program.needed = 0
+    return is_found
+end
+
+# Whether the computation of a kind of question finds a missing answer inside itself. These two kinds have most of the computations that stop. The computations of a circle must see
+# that an answer is missing.
+function can_search_inside(program::Program, kind::Int)
+    return (kind == ASK_BODY || kind == ASK_RESULT_TYPE) && length(program.circle) == 0
+end
+
 # Find the answer to a question and to all that it needs. `open` has the questions that wait for each other, the last one for nothing. The other
-# questions that a computation named with `ask_each` get their answers one after the other, and then the question tries again.
-function find_answer!(program::Program, number::Int)
+# questions that a computation named with `ask_each` get their answers one after the other, and then the question tries again. Return whether the answer is there: a search inside a
+# computation ends without it when a question outside of this search waits for it too, because all questions of a circle must be in one loop. The search then hands its open questions
+# over. The computation around it stops, and the next loop has the same list as if no search ran inside. So no loop goes over a circle again.
+function find_answer!(program::Program, number::Int)::Bool
     open = [make_open_question(number)]
     program.questions[number].is_open = true
     while length(open) > 0
@@ -300,16 +334,40 @@ function find_answer!(program::Program, number::Int)
         else
             is_answered = true
         end
+        if program.outer_circle == 0 && needed != 0 && program.questions[needed].is_open
+            program.outer_circle = needed
+        end
         if is_answered
             program.questions[top.number].is_open = false
             pop!(open)
-        elseif needed != 0 && program.questions[needed].is_open
-            answer_circle!(program, open, needed)
+        elseif program.outer_circle != 0
+            circle = program.outer_circle
+            ends_here = has_open_question(open, circle)
+            for question in program.handed
+                push!(open, question)
+            end
+            if !ends_here
+                program.handed = open
+                return false
+            end
+            program.handed = OpenQuestion[]
+            program.outer_circle = 0
+            answer_circle!(program, open, circle)
         elseif needed != 0
             program.questions[needed].is_open = true
             push!(open, make_open_question(needed))
         end
     end
+    return true
+end
+
+function has_open_question(open::Vector{OpenQuestion}, number::Int)
+    for question in open
+        if question.number == number
+            return true
+        end
+    end
+    return false
 end
 
 # Try to answer a question. Return 0, or the question of a chain that must have an answer first.
@@ -423,10 +481,13 @@ end
 # Compute an answer with its record. The record also holds the functions of the compiler that ran.
 function compute_record!(program::Program, number::Int)::Record
     question = program.questions[number]
+    searches_inside = program.searches_inside
+    program.searches_inside = can_search_inside(program, question.kind)
     push!(program.open_reads, Int[])
     push!(program.open_marks, start_mark!(program))
     clear_marks!(program)
     text = compute_text(program, question.kind, question.name)
+    program.searches_inside = searches_inside
     if length(program.part_names) > 0 && question.kind != ASK_COMPILER_PARTS
         ask(program, ASK_COMPILER_PARTS, find_marked_parts!(program, question.kind))
     end

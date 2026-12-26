@@ -57,6 +57,31 @@ read_new_parts(folder, number) = Set(run_store_query(folder, """
            CASE WHEN version = 0 THEN NULL WHEN part = ? THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
     FROM changes WHERE program = ?""", Giulia.PART_SHORT_NUMBER, number))
 
+"The number of a question in the store of the server in the language is that of its name, times this, and its kind, as `server/StoredQuestion.gl` says."
+const KIND_ROOM = 64
+
+"""
+The answer of each question in the newest check of a program in a store of the server in the language, by the text of the name of the question and its kind. The
+answer is the newest row of the question in the line of the check.
+"""
+function read_check_answers(folder, program)
+    check = only(only(run_store_query(folder, "SELECT MAX(number) FROM checks WHERE program = ?", program)))
+    line = Int[]
+    while check != 0
+        push!(line, check)
+        check = only(only(run_store_query(folder, "SELECT parent FROM checks WHERE number = ?", check)))
+    end
+    newest = Dict{Tuple{String,Int},Tuple{Int,String}}()
+    for (question, check, name, answer) in run_store_query(folder, """SELECT states.question, states.check_number, names.text, answers.text FROM states
+            JOIN texts AS names ON names.number = states.question / $KIND_ROOM LEFT JOIN texts AS answers ON answers.number = states.answer
+            WHERE states.check_number IN ($(join(line, ", ")))""")
+        key = (name, question % KIND_ROOM)
+        haskey(newest, key) && first(newest[key]) > check && continue
+        newest[key] = (check, something(answer, ""))
+    end
+    return Dict(key => last(value) for (key, value) in newest)
+end
+
 "The processes under a process: the number, the depth, the parent, the command line and the name of each one. A holder has the name `holder`."
 function list_process_tree(process_id, depth = 1)
     found = NamedTuple{(:id, :depth, :parent, :command, :name),Tuple{Int,Int,Int,String,String}}[]
@@ -69,6 +94,64 @@ function list_process_tree(process_id, depth = 1)
         end
     end
     return found
+end
+
+"The numbers of the processes that hold the lock of SQLite for a write into the store of a folder: a lock of byte 120 of its file `store.sqlite-shm`."
+function find_store_writers(folder)
+    file = stat(joinpath(folder, "store.sqlite-shm")).inode
+    writers = Int[]
+    for line in eachline("/proc/locks")
+        words = split(line)
+        length(words) == 8 && words[2] == "POSIX" && words[4] == "WRITE" && words[7] == "120" &&
+            parse(Int, last(split(words[6], ':'))) == file && push!(writers, parse(Int, words[5]))
+    end
+    return writers
+end
+
+"Stop a process with `SIGSTOP`. Return false when it ended before it could stop."
+function stop_process(process_id)
+    ccall(:kill, Cint, (Cint, Cint), process_id, 19)
+    while true
+        status = try read("/proc/$process_id/stat", String) catch; return false end
+        # The file is empty when the process ends during the read.
+        name_end = findlast(')', status)
+        name_end === nothing && return false
+        state = split(status[name_end+2:end])[1]
+        state in ("T", "t") && return true
+        state in ("Z", "X") && return false
+    end
+end
+
+"""
+Wait between two looks at the processes of the server, so that a loop sees a process that lives for less than a millisecond. The request task can send its
+input. The short sleep gives the core away: on a machine with one free core, the system then wakes the loop while the process works, and a loop that keeps
+the core sees nearly no short process.
+"""
+function pause_look()
+    yield()
+    Libc.systemsleep(0.00005)
+end
+
+"""
+Wait for a process at a depth under the server that holds the lock of a write into the store, and send `SIGKILL` to it while it holds the lock. A process
+that the loop sees with the lock can have ended its write before the signal, so the loop stops it first, and reads the locks again. Return the process, or
+`nothing` when the request task ended.
+"""
+function kill_first_writer(folder, depth, server, request)
+    while !istaskdone(request)
+        writers = find_store_writers(folder)
+        for process in list_process_tree(server)
+            if process.depth == depth && process.id in writers && stop_process(process.id)
+                if process.id in find_store_writers(folder)
+                    ccall(:kill, Cint, (Cint, Cint), process.id, 9)
+                    return process
+                end
+                ccall(:kill, Cint, (Cint, Cint), process.id, 18)                  # `SIGCONT`
+            end
+        end
+        pause_look()
+    end
+    return nothing
 end
 
 "Call a function with a function that sends a command for the branch `main` to both servers, checks that the answers are equal, and returns the answer."

@@ -1,5 +1,6 @@
 compiler/Text.gl
 compiler/TextTable.gl
+compiler/NumberMap.gl
 compiler/FixedNames.gl
 compiler/Token.gl
 compiler/Node.gl
@@ -84,7 +85,6 @@ server/Sha256.gl
 server/Sha1.gl
 server/Json.gl
 server/Database.gl
-server/NumberMap.gl
 server/Sort.gl
 server/Store.gl
 server/ProgramStore.gl

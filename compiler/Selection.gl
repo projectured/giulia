@@ -1089,13 +1089,18 @@ function find_slot_without_winner(program::Program, call::Int)
     methods = find_possible_methods(program, call)
     signatures = list_compared_signatures(program, methods)
     method_types = Vector{Int}[]
+    chains = Vector{Vector{Int}}[]
     for method in methods
-        push!(method_types, get_method_types(program, get_positional_slot(names, method)))
+        found = get_method_types(program, get_positional_slot(names, method))
+        push!(method_types, found)
+        push!(chains, list_name_chains(program, found, Int[]))
     end
     asked = Int[]
     for index in 1:length(methods)
         for later in (index + 1):length(methods)
-            if wins_against(program, signatures[index], signatures[later]) == wins_against(program, signatures[later], signatures[index])
+            if find_apart_place(chains[index], chains[later]) != 0
+                continue                     # no value has a type below both, so the two have no list
+            elseif wins_against(program, signatures[index], signatures[later]) == wins_against(program, signatures[later], signatures[index])
                 for list in list_meet_lists(program, types, method_types[index], method_types[later])
                     slot = copy_keywords(names, call, get_slot!(names, name, list))
                     if !has_number(asked, slot)
