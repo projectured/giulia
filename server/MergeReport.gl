@@ -424,7 +424,7 @@ function list_possible_callers(bound::BoundProgram, slot::Int)
     program = bound.program
     callers = make_distinct_numbers()
     slots = make_distinct_numbers()
-    for code_slot in list_code_slots(program, slot)
+    for code_slot in list_code_slots!(make_reached_lists(program), slot)
         add_number!(slots, code_slot)
     end
     place = 1

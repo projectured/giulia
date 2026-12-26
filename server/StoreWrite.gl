@@ -292,6 +292,28 @@ function store_answer!(program::Program, answer::Int)
     return store_text!(link.store, get_new_answer_text(program, answer))
 end
 
+# One write of the states of a check. A new answer is in the state of its question and in the records of its readers, so the write stores its text one time and keeps the number. The numbers end with
+# the write: the store has these texts only when the write ends.
+struct StateWrite
+    check::Int
+    line::Int                                # of the check
+    has_parent::Bool
+    answer_numbers::NumberMap                # the numbers in the store of the answers above `NEW_ANSWER`
+end
+
+# As `store_answer!`, for an answer that this write can have stored.
+function store_written_answer!(write::StateWrite, program::Program, answer::Int)
+    if answer < NEW_ANSWER
+        return answer
+    end
+    number = find_value(write.answer_numbers, answer)
+    if number == 0
+        number = store_answer!(program, answer)
+        set_value!(write.answer_numbers, answer, number)
+    end
+    return number
+end
+
 # Write the state of each question that got another record or another input. A check without a parent gets the state of each question.
 function write_states!(program::Program, check::Int, line::Int, has_parent::Bool)
     link = program.store
@@ -300,12 +322,13 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
     end
     link.written_states = Int[]
     answer_made_slots!(program)
+    write = StateWrite(check, line, has_parent, make_number_map())
     written = make_number_map()
     for number in program.answered
         question = program.questions[number]
         if get_question_state(program, number) == STATE_VALID && is_stored(question.kind) && find_value(written, number) == 0
             set_value!(written, number, 1)
-            write_state!(program, number, check, line, has_parent)
+            write_state!(write, program, number)
         end
         push!(link.unnumbered, number)
     end
@@ -349,23 +372,23 @@ function answer_made_slot!(program::Program, slot::Int)
     end
 end
 
-function write_state!(program::Program, number::Int, check::Int, line::Int, has_parent::Bool)
+function write_state!(write::StateWrite, program::Program, number::Int)
     link = program.store
     question = program.questions[number]
     stored = link.questions[number]
-    answer = store_answer!(program, question.answer)
+    answer = store_written_answer!(write, program, question.answer)
     record = 0
     stored_number = store_name!(program, question.name) * KIND_ROOM + question.kind
     if !is_input(question.kind)
-        record = store_record!(program, number, stored_number, answer)
+        record = store_record!(write, program, number, stored_number, answer)
     end
-    if has_parent && record == stored.record && answer == stored.answer
+    if write.has_parent && record == stored.record && answer == stored.answer
         return
     end
     statement = prepare_query!(link.store, QUERY_ADD_STATE, "INSERT INTO states VALUES (?, ?, ?, ?, ?)")
     bind_number!(statement, 1, stored_number)
-    bind_number!(statement, 2, check)
-    bind_number!(statement, 3, line)
+    bind_number!(statement, 2, write.check)
+    bind_number!(statement, 3, write.line)
     bind_number!(statement, 4, record)
     bind_number!(statement, 5, answer)
     run_statement!(statement)
@@ -396,7 +419,7 @@ function has_no_arguments(slot::String)
 end
 
 # The number of the record of an answer. The one from a circle has a `-`, and no other program can use it.
-function store_record!(program::Program, place::Int, number::Int, answer::Int)
+function store_record!(write::StateWrite, program::Program, place::Int, number::Int, answer::Int)
     link = program.store
     question = program.questions[place]
     stored = link.questions[place]
@@ -417,7 +440,7 @@ function store_record!(program::Program, place::Int, number::Int, answer::Int)
         read_number = store_name!(program, read.name) * KIND_ROOM + read.kind
         read_answer = 0
         if question.reads[index + 1] != 0
-            read_answer = store_answer!(program, question.reads[index + 1])
+            read_answer = store_written_answer!(write, program, question.reads[index + 1])
         end
         push!(reads, read_number)
         push!(reads, read_answer)

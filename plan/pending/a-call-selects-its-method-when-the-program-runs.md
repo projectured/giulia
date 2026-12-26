@@ -3067,6 +3067,18 @@ What the language has for open values then does the work: a field by its name, a
       slots also have each general code of a method. So another way can change an answer.
     - *The first `test` after a new start of the holder:* 2.9 s, and 4.5 s before, and so each `test` until the first edit, because a `test` runs in a copy of the holder. The store does not have the slots of the 4,568 open calls. A
       table for them is new data in the store, and each new method would write it.
+  - *The first `set` of the program of the key press,* measured on 2026-12-26 with 4 processors on a machine with other work, two times each. It needs 51.2 s and 51.0 s, and 48.3 s and 46.2 s with two repairs:
+    - *The list of the changes: 4.3 s, and 1.7 s after the repair.* The answer of an edit names the callers of each changed method. The callers of all methods with one name are the same functions, and the search read the
+      answer about each of them again for each method. Now it reads each answer one time for the whole list (`ReachedLists` in `compiler/Query.gl`).
+    - *The write of the states: 3.1 s, and 1.9 s after the repair.* A new answer is in the state of its question and in the records of its readers, and the store looked for its text each time. Now the write keeps the number of
+      each text that it stored (`StateWrite` in `server/StoreWrite.gl`).
+    - *What the numbers of a write can not do:* live longer than the write, because they are in the struct of the write. No request of today cancels a write of states and then writes again in the same process, so no test
+      can show the fault. The test in `BranchRuleTest` proves that the store is whole after a write that the branch refused and after writes that broke in their middle.
+    - *The proof:* a server with a switch between the old way and the new one gave each answer byte for byte equal, and the rows of the `set` were equal with their numbers. Two servers without the switch gave equal rows by
+      their texts, also with an edit of an older program, a merge, and a new start after signal 9.
+    - **Rejected: one hash in the place of two for each stored text.** It gave no gain that the measure could show.
+    - *Not repaired:* the plan of the tests needs 5.6 s, most of it for the order of the methods, which another branch repairs. The first edit that brings a central error and the first `test` after a new start get no gain.
+    - `NumberMap.gl` moved from `server/` to `compiler/`, because the search for callers is a part of the compiler, which also runs in Julia.
   - *A field of a struct with type parameters,* from the session of the compatibility: a server refused `holder.size` with `holder::Holder{T}` in a general code. The text knows the struct, so the use has the number of
     the field, and the general code knows only the open type `Holder`. A program without numbers does not have the fault, so only a test with a server shows it. The use keeps its number, and the run finds the field by its
     name of now (`names_open_field`). **Rejected: the name in the place of the number in a general code.** The code then has the old name after a new name of the field, and each run of it ends.
