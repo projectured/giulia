@@ -3854,13 +3854,16 @@ In the trial, two methods, `_recompute!` and `_check_constructed_value`, became 
 
 **The reasons for B.** The compiler already does this for methods without type parameters, with up to 32 lists of types. The expected gain is 0.11 to 0.13 ms of a draw, computed from the cost of a look up. `peek` and `getindex` make up to 7,077 more such look ups, and no measure shows how many of them B takes away.
 
-### Decision 3, made by the owner: at most 256 exact codes for one method
+### Decision 3, made by the owner: at most 256 lines give one method an exact code
 
 **The owner** decided on 2026-12-26 for a fixed limit for each method with a warning, then for the number 256 and for the codes that stay.
 
 - **The number is 256.** The method with the most exact codes has 69 today, and they all come from the text of its callers. A limit of 64 would make this method slower than now. At 256, one method needs at most about 1.3 s of processor time for all its codes. The other choice was 128.
-- **The codes that stay:** first those that the text of a caller needs, then those of the lines, each group in the order of the names. So the order of the lines and of the tests changes nothing. The general code does the work for each other type.
-- **The warning** names the method, the count of its lists, the limit, and the lines that get no code.
+- **The limit counts only the lines `precompile` of the method.** The owner decided this on 2026-12-26 at 19:35 ("I agree with all", to the question "A or B for the limit"). It takes the place of the first
+  decision of the same day, by which the codes of the callers came first and the lines filled the rest up to 256. The compiler can count the lines of one method without a look at the whole program, and an agent
+  sees from the lines alone which ones give a code. A new caller in another place then never takes the code of a line away.
+- **The codes that stay:** each code that the text of a caller needs, and those of the first 256 lines in the order of the names. So the order of the lines and of the tests changes nothing. The general code does the work for each other type.
+- **The warning** stands at each line that gives no code. It names the method, the count of its lines and the limit.
 - **One case stays an error,** as section 21 proposes: a method that calls itself with larger and larger types, until the general code knows all forms (fault 169).
 
 ### Decision 4, made by the owner: an edit compiles the new exact codes at once
