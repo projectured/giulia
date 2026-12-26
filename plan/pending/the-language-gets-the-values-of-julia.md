@@ -1442,6 +1442,21 @@ The steps of part 6:
   With 2 keywords, the tuple with the marks needs 0.17 us, each read of a part 0.08 us and the mark 0.07 us. Julia compiles a code for each list of names, so the same loops need under 1 ns there. The call becomes faster only when
   the key press of the editor shows that this time matters. Then the first step is to give the values of the keywords to the small code without a tuple.
 
+#### Names that only the run knows
+
+The converter of the editor found 8 places with a form such as `NamedTuple{(name,)}((value,))`, and methods that wait for them. The owner answered on 2026-12-26 that the language gets the form as Julia has it.
+
+- [x] **The form:** `NamedTuple{names}(values)` and `NamedTuple()`, with [decision 262](../../documentation/design/architecture-decisions.md#262-a-tuple-whose-names-only-the-run-knows-has-the-open-type-namedtuple). Done on 2026-12-26. It needs no new rule
+  and no new type in the run: it is `(names, values...)` with a mark, and the run process has one more function, `name_values`.
+- [x] **`merge` of tuples with names** in the library, for one tuple and more. Done on 2026-12-26. The first form had the result type `::A` for one tuple, and a run with an open tuple ended there, because the type of such a tuple can be no value
+  of a type parameter yet.
+- [x] **The random comparison** `keyword-lists` has computed names in one of five lists. Done on 2026-12-26.
+- [x] **A name that is no word:** a print writes `(var"a b" = 1,)` and `(+ = 1,)`, and the type of the tuple has `var"+"`, as in Julia. Done on 2026-12-26. The rule of Julia for such names stands in one place, `is_plain_name` of `runtime/Print.c`.
+- [ ] **The land,** after the word of the owner and the flag of the coordinator.
+
+**What it does not give:** 4 of the 8 places have a rule for a list in the values, such as `Tuple(f(name) for name in names)`, which is [part 4.3](#the-parts-of-steps-4-and-5). The converter writes a loop there. `map(f, options)` with a tuple that only
+the run knows can now be a method of the library, but it is not built.
+
 ## 15. The design of steps 4 and 5
 
 Written on 2026-12-22, before the code. It follows sections 4, 5 and 7. **The owner decided one point on this day** (decision 12): the library contains definitions as each other program, so it

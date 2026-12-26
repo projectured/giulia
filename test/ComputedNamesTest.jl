@@ -104,6 +104,27 @@ end
     @test find_call_differences(COMPUTED_NAMES, calls) == []
 end
 
+@testset "a print of a tuple with a name that is no word" begin
+    names = ["a b", "1", "end", "", "x.y", "+", "=>", "é", "日", "a\\nb", "true", "Int", "@a", "a!", "\\\"", "#", "var", ":", "...", "..", ".", "\\\$", "\\\$=", "\\\\", "a\\\\", "a\\\\b", "a\\\\\\\"b", "&&", ".&&", "||", "=", "==", ".=",
+             ".+", ".:=", ":=", "::", "'", "a'", "!", "?", "->", "-->", ".->", "+₁", "÷=", "⊻=", ".⊻=", "⊻", "<:", ">>>=", "nothing", "public", "where", "in", "isa", "mutable", "function", "begin", "a.b", "1a", "a1", "_", "\\u301"]
+    calls = ["string($show(NamedTuple{(Symbol(\"$name\"), :last)}((1, \"x\"))))" for name in names for show in ("", "repr", "hide")]
+    append!(calls, ["string(getfield(NamedTuple{(Symbol(\"$name\"),)}((1,)), Symbol(\"$name\")))" for name in names])
+    # The name of the type stands in the text of an exception, and there an operator is no plain name.
+    append!(calls, ["show_type_error(NamedTuple{(Symbol(\"$name\"), :last)}((1, \"x\")))" for name in names])
+    program = COMPUTED_NAMES * """
+        function show_type_error(value)::String
+            try
+                return string(hide(value)::Int)
+            catch exception
+                io = IOBuffer()
+                showerror(io, exception)
+                return String(Base.take!(io))
+            end
+        end
+        """
+    @test find_call_differences(program, calls) == []
+end
+
 # The library for Giulia. Stock Julia has its own functions.
 const MERGE_LIBRARY = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]), "\n")
 const MERGED = COMPUTED_NAMES * """

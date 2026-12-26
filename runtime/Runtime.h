@@ -1132,6 +1132,8 @@ bool is_number_message(const Text *text, enum NumberEnd end);
 // The text of a symbol, which is the address of its record, as `show` writes it, such as `:size`, `:+`, `:(==)` and `Symbol("a b")`. The text
 // lies in memory of `reallocate`.
 char *make_symbol_text(const Text *symbol, size_t *size);
+// The name of a part of a tuple as a print writes it, such as `width` and `var"a b"`. It lies in memory of `reallocate` too.
+char *make_part_name_text(const char *name, size_t name_size, size_t *size);
 // The text of a `Val`, such as `Val{:dark}()`, from the 8 bytes that say what stands in the braces. It lies in memory of `reallocate` too.
 char *make_val_text(int64_t key, size_t *size);
 double compute_float_power(double x, int64_t n);
