@@ -1,6 +1,6 @@
 # The language takes more code of Julia as it is
 
-> **Status (2026-12-26):** a proposal. The owner asked for this plan on 2026-12-26, and did not approve the plan yet. Nothing is built. The owner decided the questions 1 to 4 of [section 12](#12-the-questions-that-only-the-owner-can-answer). Each other
+> **Status (2026-12-26):** a proposal. The owner asked for this plan on 2026-12-26, and did not approve the plan yet. Nothing is built. The owner decided all five questions of [section 12](#12-the-questions-that-only-the-owner-can-answer). Each other
 > proposal and recommendation is one of the assistant. A row of a table names its commit and its cores. Where it names none, the number comes from the text of a program or of the converter.
 
 ## 1. The goal
@@ -348,7 +348,7 @@ Counted in the converter at caa3c7382, with the comments of each function. Anoth
 
 ## 9. The steps
 
-The number of the steps is fixed. The order is that of gain against cost. Each step lands alone, with its tests, its documents and the numbers of section 11 in this plan. The start of each step and each land need the word of the owner.
+The number of the steps is fixed. The order is that of gain against cost. Each step lands alone, with its tests, its documents and the numbers of section 11 in this plan. The start of each step and each land need the word of the owner. No step starts before the JSON editor runs in Giulia.
 
 **Step 6 removes the most special cases, but it stays at its place,** because it needs a step of another plan that is not started. When that step is on `main`, step 6 can come directly after step 1. No step between them needs step 6, and step 6 needs none of them.
 
@@ -409,13 +409,13 @@ Each step fills one more column. The command of the plan "the same JSON editor i
 
 ## 12. The questions that only the owner can answer
 
-The session "Giulia converter" asks them one at a time, in this order.
+The session "Giulia converter" asked them one at a time, in this order.
 
 1. **Can a constant hold a value of a type that can change, such as a list, when a write into it ends the run?** *Decided: yes, by the owner on 2026-12-26 (P3).* The rule "A constant has a literal value" becomes "The value of a constant never changes", in step 2.
 2. **Does the first use compute the value, and not the start of the process?** Then a wrong constant shows later than in Julia. *Decided: yes, by the owner on 2026-12-26 (P1).*
 3. **Does a variable with values of two types stay an error, and `x::Any = 1` is the way to write it?** *Decided: yes, by the owner on 2026-12-26 (P8).*
 4. **Is `missing` only a mark,** and an operation on it ends the run? *Decided: yes, by the owner on 2026-12-26 (P11).*
-5. **Which steps come before the JSON editor?** I recommend none. The converter computes the two font tables one time already, so the draw does not wait for step 2.
+5. **Which steps come before the JSON editor?** *Decided: none, by the owner on 2026-12-26.* All steps come after it. The converter computes the two font tables one time already, so the draw does not wait for step 2.
 
 ## 13. Risks
 
