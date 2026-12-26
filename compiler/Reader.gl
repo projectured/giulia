@@ -558,6 +558,7 @@ end
 # call means whose values are all of types of the language, such as `1 + 2` or `values[1]`. Each function that is a value comes from a program, and the language has an operation
 # for none. An `AbstractVector{T}` counts too for the functions of `keeps_method_of_arrays`. A comparison with one value, such as `==(x)`, has no meaning in the
 # language, and `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last` and `write(path, text)` have none either, so a method of them can accept each type.
+# `x ^ y` with a float as the exponent has none, so a method of `^` can take two numbers, of which the second one is a float.
 # A `for` gives `eachindex(items)` a meaning for each array.
 function check_language_method!(reading::Reading, node::Node)
     if node.name == NAME_DECLARE
@@ -579,10 +580,12 @@ function check_language_method!(reading::Reading, node::Node)
         end
     end
     name = get_method_name(names, node.name)
-    if !has_own_place && (!needs_program_method(node.name, count) || node.name == NAME_EACHINDEX) && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && !writes_to_path(node) && !makes_text(node)
+    if !has_own_place && (!needs_program_method(node.name, count) || node.name == NAME_EACHINDEX) && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && !writes_to_path(node) && !makes_text(node) && !takes_float_exponent(node)
         advice = ""
         if node.name == NAME_STRING
             advice = "; a method of `String` can also take a symbol, a number, a character, or an array of them that is no array of bytes"
+        elseif node.name == NAME_POWER
+            advice = "; a method of `Base.:(^)` can also take two numbers, of which the second one is a `Float64` or a `Float32`"
         end
         others = "`Function`"
         if length(accepted) > 1
@@ -781,11 +784,37 @@ function is_part_of_text(type::Node)
     return type.kind == NODE_NAME && (type.name == NAME_SYMBOL || type.name == NAME_CHAR || is_number_type(type.name))
 end
 
-# Whether only a method of the program can take a call of a function of the language with values of the types `types`: a call of `needs_program_method`, or
-# `String(value)` of a value that is no text and no array of bytes. A value of an open type can be such a value.
+# Whether a method is one of `^` for two numbers, of which the exponent is a float, such as `Base.:(^)(x::Float64, y::Float64)`. The language computes a power only with
+# a whole number as the exponent, so such a call has no meaning in the language. The library has the methods.
+function takes_float_exponent(node::Node)
+    arguments = node.children[1].children
+    if node.name != NAME_POWER || length(arguments) != 2
+        return false
+    end
+    for argument in arguments
+        if argument.kind != NODE_TYPED_NAME || argument.children[1].kind != NODE_NAME || !is_number_type(argument.children[1].name)
+            return false
+        end
+    end
+    return is_float_type(arguments[2].children[1].name)
+end
+
+# Whether a type is a float, or a union that has one.
+function has_float_member(names::TextTable, type::Int)
+    for member in get_member_types(names, type)
+        if is_float_type(member)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether only a method of the program can take a call of a function of the language with values of the types `types`: a call of `needs_program_method`,
+# `String(value)` of a value that is no text and no array of bytes, or `x ^ y` with a float as the exponent. A value of an open type can be such a value.
 function needs_method_for(names::TextTable, name::Int, types::Vector{Int})
     return needs_program_method(name, length(types)) ||
-           name == NAME_STRING && length(types) == 1 && types[1] != 0 && types[1] != NAME_STRING && types[1] != get_vector_type(names, NAME_UINT8)
+           name == NAME_STRING && length(types) == 1 && types[1] != 0 && types[1] != NAME_STRING && types[1] != get_vector_type(names, NAME_UINT8) ||
+           name == NAME_POWER && length(types) == 2 && types[2] != 0 && has_float_member(names, types[2])
 end
 
 # Whether a name is one of the comparisons that a program can write methods of: `==`, `!=`, `<`, `<=`, `>` and `>=`.

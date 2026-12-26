@@ -1455,7 +1455,9 @@ static char *compute_operation(char **table, int64_t operation, char *first_valu
     if (operation == OPERATION_ITERATE && !second_value) return compute_iterate(table, &first, NULL, types);
     if (!second_value) return compute_one_value(table, operation, &first, types);
     Operand second = read_operand(table, second_value);
-    if (has_method && can_have_method(&second)) return NULL;
+    // `x ^ y` with a float as the exponent is a call of a method, which the library has.
+    bool is_float_power = (operation == OPERATION_POWER || operation == OPERATION_WRITTEN_POWER) && is_float_kind(second.kind);
+    if (has_method && (can_have_method(&second) || is_float_power)) return NULL;
     if (operation < OPERATION_NEGATE) return compute_two_values(table, operation, &first, &second, types);
     if (operation == OPERATION_READ) return compute_read(table, &first, &second, types);
     if (operation == OPERATION_ITERATE) return compute_iterate(table, &first, &second, types);
