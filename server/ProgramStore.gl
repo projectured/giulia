@@ -64,11 +64,12 @@ mutable struct ProgramStore
     safety_level::Int                        # the level that a request gave the program, or -1 for the level of the process; only -1 writes states
     kept_obstacles::KeptObstacles            # the functions that can not run, as the last search found them
     turn::Int                                # how many times the memory took what other requests can have written into the store
+    replaced_size::Int                       # the bytes of the texts that an input had before another text, since `drop_unused_answers!`
 end
 
 function make_program_store()
     return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], make_number_map(),
-                        0, String[], make_number_map(), StoredQuestion[], StoredThing[], Int[], Int[], 0, 0, Int[], -1, make_kept_obstacles(), 0)
+                        0, String[], make_number_map(), StoredQuestion[], StoredThing[], Int[], Int[], 0, 0, Int[], -1, make_kept_obstacles(), 0, 0)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lines
@@ -191,6 +192,22 @@ function get_new_answer_text(program::Program, answer::Int)
     return program.answers.texts[find_value(program.store.answer_places, answer)]
 end
 
+const REPLACED_SIZE_LIMIT = 16777216         # the bytes of replaced texts that are worth a walk over all questions
+
+# Count the text of an input that gets another one now. A request that adds many methods to one function gives the function a new list for each of them, so
+# the sizes of the old lists together grow with the square of their count.
+function count_replaced_answer!(program::Program, answer::Int)
+    if answer > NEW_ANSWER
+        program.store.replaced_size = program.store.replaced_size + ncodeunits(get_new_answer_text(program, answer))
+    end
+end
+
+function drop_replaced_answers!(program::Program)
+    if program.store.replaced_size >= REPLACED_SIZE_LIMIT
+        drop_unused_answers!(program)
+    end
+end
+
 # Drop the texts of the answers that no question names, such as the code of a function between two edits of one request. Else the memory of a holder grows
 # with each edit. No other answer ever gets the number of a dropped one. A text that the store has stays only when a question gives it now, because the
 # program can read it again.
@@ -220,6 +237,7 @@ function drop_unused_answers!(program::Program)
     program.answers = answers
     link.answer_numbers = numbers
     link.answer_places = places
+    link.replaced_size = 0
 end
 
 function mark_answer!(link::ProgramStore, is_used::Vector{Int}, answer::Int)

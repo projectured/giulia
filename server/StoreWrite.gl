@@ -367,8 +367,11 @@ end
 
 # Answer the function of a slot when the compiler makes the tree of the slot and the memory has no answer yet.
 function answer_made_slot!(program::Program, slot::Int)
-    if has_made_tree(program.names, slot) && !has_known_answer(program, ASK_FUNCTION, slot)
-        find_answer!(program, get_question!(program, ASK_FUNCTION, slot))
+    if has_made_tree(program.names, slot)
+        number = find_question(program, ASK_FUNCTION, slot)
+        if number == 0 || !has_known_answer(program, number)
+            find_answer!(program, get_question!(program, ASK_FUNCTION, slot))
+        end
     end
 end
 

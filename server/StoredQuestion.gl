@@ -1,7 +1,5 @@
 # The questions of a program in the store. `compiler/NoStore.gl` has the same functions for a program without one.
 
-const KIND_ROOM = 64                         # the number of a question in the store is that of its name, times this, and its kind
-
 # A state of a question in the store: its record and its answer.
 struct StoredState
     record::Int
@@ -91,11 +89,11 @@ end
 
 # A record of the store in the form of the memory.
 function convert_reads!(program::Program, stored_reads::Vector{Int})
-    reads = Int[]
+    reads = Vector{Int}(undef, length(stored_reads))
     index = 1
     while index < length(stored_reads)
-        push!(reads, load_stored_question!(program, stored_reads[index]))
-        push!(reads, stored_reads[index + 1])
+        reads[index] = load_stored_question!(program, stored_reads[index])
+        reads[index + 1] = stored_reads[index + 1]
         index = index + 2
     end
     return reads

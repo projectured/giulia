@@ -5138,8 +5138,8 @@ end
 **Built** in step 3 of [the plan](../../plan/done/a-command-tells-the-truth-beside-another-one.md) ([Code.gl](../../server/Code.gl), [TestRun.gl](../../server/TestRun.gl), [Code.jl](../../src/Code.jl)). **The owner** approved the
 answer on 2026-12-24: it names the function, only the tests that reach it have no result, and the good machine code stays.
 
-- **A copy writes each block when it is ready.** So the number of its blocks names the function with the fault, also when LLVM ends the process without a word. **Rejected:** a message before each function. It
-  would say the same with more writes.
+- **A copy writes each block when it is ready, and the place of a function before it compiles the function.** So a place without a block names the function with the fault, also when LLVM ends the process without a
+  word. The number of the blocks alone does not say it, because the copies take their functions from one list ([decision 258](#258-the-compile-processes-take-their-work-from-one-list)).
 - **A new copy goes on after the function.** A copy that ends before LLVM is ready gives no function a block, and no new copy starts, because it would end in the same way.
 - **The tests are in `blocked`,** as the tests behind an error of the program, so an agent finds the function in the same place. The field `error` in front of the results says that the fault is one of the server.
 - **Such a test breaks the setting `tests` of a branch,** because nobody knows its outcome.
@@ -5769,3 +5769,59 @@ circle, the computation stops, and the loop around it finds the answer as before
 - **An exception** in a computation ends the process of the server, as before, and the next process reads the store. So no question stays open. This follows from the code. No test makes such an exception.
 - **Shown by:** the tests "behind a chain of each length" in [CheckerTest.gl](../../test/CheckerTest.gl), where random circles start at each depth up to the limit and behind it, the chain of 10,000 functions in
   [CheckerTest.jl](../../test/CheckerTest.jl), the random comparisons `questions`, `servers` and `store`, and the row "a ring of 300 functions without written result types" of [record.tsv](../../measure/record.tsv).
+
+## 257. The memory of a check has no replaced texts and no spare room
+
+**Built** ([Question.gl](../../compiler/Question.gl), [ProgramStore.gl](../../server/ProgramStore.gl)). **The owner** approved the four changes on 2026-12-26. What each question of a check keeps in memory gets smaller:
+
+- **The questions about one name are a list.** Before, a table had a place for each name and each of the 52 kinds, and most places were empty.
+- **The first record of a question has a list with room for one record.** An array that grows takes room for 8 elements at first, and most questions get one record.
+- **The reads of a record have exactly their room.** An array that grows has up to two times the room of its elements.
+- **The old texts of the inputs go away** when they have 16 MB together. A text of an input is replaced when a request adds many methods to one function: each method gives the function a new list of its methods. In the
+  whole editor, 186 MB of such lists stayed until the end of the `set`.
+
+- **Why:** the first `set` of the whole editor stopped. A run has 4 GB of memory, and an array of more than 16 KB needs pages in a row and never moves. The `set` wanted 129 pages in a row. 24,844 pages were free, but the longest row had 90.
+- **What it gives,** measured on 2026-12-26 with a clock for the live values. `main` is 21791fbb0. The runs had a limit of 8 GB or less for the memory of all processes, so no run had the late searches of
+  [decision 187](#187-a-request-of-the-server-searches-for-free-memory-late). At the same place of the check, with the same number of questions:
+
+| | `main` | With the four changes |
+|---|---|---|
+| the whole editor, 36,022 definitions: live after 678,900 questions | 1,916 MB | 1,294 MB |
+| the whole editor: the first `set`, 4 processors | stops after 377 s | ends after 509 s |
+| the whole editor: the largest memory of a process | 4,084 MB at the stop | 3,779 MB |
+| the key press, 5,527 definitions: live after 168,700 questions | 362 MB | 284 MB |
+| the key press: the largest live memory of a process | 445 MB | 352 MB |
+| the key press: the largest memory of all processes together, 8 processors | 1,846 MB | 1,565 MB |
+| the key press: the first `set`, 8 processors | 30.7 s, 589.5 G instructions | 31.6 s, 587.7 G instructions |
+
+- **The same answers.** The key press gives the same bytes. No number and no text of the store depends on the changes.
+- **Rejected: a larger limit for the run.** The live memory grows with the program, so the next program stops again.
+- **Rejected: a table of the kinds that a name can have.** It is smaller too, but each new kind of question needs a rule there. In the program of the key press, 63 % of the names have one question and 99 % have fewer than ten, so the walk over the list is short.
+- **Rejected: to drop the old texts after each request.** The walk looks at each question, and a small edit replaces a few texts.
+- **Shown by:** "a request that gives one function many methods drops the old lists of them, and its program has all methods" in [HolderTest.jl](../../test/HolderTest.jl), and the random comparisons `store`, `servers`, `questions` and `proof`
+  with a limit of 0 bytes, so that each update drops the old texts.
+
+## 258. The compile processes take their work from one list
+
+**Built** ([Code.gl](../../server/Code.gl)) by step 4 of [the plan of the check on all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md). **The owner** approved the shared list with the longest text first on 2026-12-26.
+
+- **Why:** before, each process had a fixed share of the functions, such as each eighth one. The time of a function in LLVM differs from 0.7 ms to 2.3 s, so with 8 processes the first one ended after 6.2 s and the last one after 9.9 s.
+- **The list is the order of the lengths of the texts.** The process of the request makes it before the copies, so each copy has it. The copies share one file in memory without bytes, and its place is the count of the functions that they took. The system moves the place in one step, so no two copies get the same function.
+- **The result does not depend on the copies.** The blocks go into the code file in the order of the request. When some functions have a fault, the answer names the first one in this order, and how many more there are. So one processor and many give the same bytes.
+- **A copy that ends early loses at most one function.** The others take the rest of the list. A new copy starts only when functions are left.
+- **What it gives,** measured on 2026-12-26 with the first `set` of the program for one key press: 5,527 definitions, 21,207 functions for LLVM, 131 tests. One run each, with a limit of 7 GB for 8 processors
+  and of 6 GB for the others, so without the late searches:
+
+| Processors | Fixed shares | One list |
+|---|---|---|
+| 8 | 31.6 s, 587.7 G instructions | 27.8 s, 593.2 G instructions |
+| 8, both ways in one server | 29.5 and 30.0 s | 27.4 s |
+| 4 | 35.6 s, 588.1 G instructions | 33.0 s, 588.3 G instructions |
+| 1 | – | 65.7 s, 587.0 G instructions |
+
+- **The memory is the price.** With 8 processors, the largest memory of all processes together is 1,780 MB in place of 1,565 MB. A process grows until its end, and the longest texts make it grow most. With the list, each process starts
+  with such a text, and all of them end at the same moment. Then they have 525 MB of their own together, and with the fixed shares 318 MB at the largest moment.
+- **The bytes are equal.** The code file is the same with 1, 4 and 8 processors, and in one server it is the same with the fixed shares and with the list. With planted faults, the answer is the same with 1 and with 4 processors.
+- **Rejected: the place of the next function in memory that the copies share.** The language has no atomic values.
+- **Rejected: a message from the process of the request for each function.** It waits for the copies one after the other today, and would need a loop over the events of all of them.
+- **Shown by:** "the machine code and the fault of a request do not depend on the count of the compile processes" in [NewServerTest.jl](../../test/NewServerTest.jl).

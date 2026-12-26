@@ -11,9 +11,9 @@ function make_text_table()
 end
 
 function make_zeros(count::Int)
-    numbers = Int[]
+    numbers = Vector{Int}(undef, count)
     for index in 1:count
-        push!(numbers, 0)
+        numbers[index] = 0
     end
     return numbers
 end
