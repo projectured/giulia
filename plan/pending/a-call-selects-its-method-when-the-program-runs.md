@@ -3328,7 +3328,7 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     "the process does not have the names of the fields", because the server takes the names from the normal code, which names no field. The new test of `explain` found it.
   - **The server in Julia took a struct type without its type parameters,** such as `Cell`, as an exact struct, and each `explain` with such an argument ended with a crash of the run process. This fault does not come from this
     step. `src/Explanation.jl` now has the rule of the server in the language, because the new test runs with it.
-  - **The second change of this approval,** the type `_Dependency` in two closures of the converter, is a change of projectured-julia and has a branch there.
+  - **The second change of this approval,** the type `_Dependency` in two closures of `_remove_repeated_dependencies!`, is a change of projectured-julia. It takes away 32,461 look ups and 0.42 to 0.50 ms of a draw, and only these two lines of the converted text differ. The owner approved its land on 2026-12-26.
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
@@ -3412,10 +3412,42 @@ They need three changes: the fixed place in the compiler, `value` as the last fi
 | in 200 methods | 76,000 to 159,000 | 6.1 to 7.6 ms | about 1,200 |
 | in 50 methods, after the three changes | 8,500 to 17,000 | at most 0.2 ms less | about 600 |
 
-**The first change is built and measured** ([step 4.10](#the-steps-of-part-4)): it takes away 110,732 look ups and 1.1 to 1.3 ms, so a look up with its read needs about 10 to 12 ns. The types in the two closures can then take away 32,462 more, or about 0.3 ms.
+**The first change is built and measured** ([step 4.10](#the-steps-of-part-4)): it takes away 110,732 look ups and 1.1 to 1.3 ms, so a look up with its read needs about 10 to 12 ns. The types in the two closures were then estimated to take away 32,462 more, or about 0.3 ms.
 
 The rows of the table are estimates from the counts, and no build shows them. A look up counts as 5.9 ns, the time of the search alone, or as 11.8 ns, with the read of the field. The low count of the look ups holds when each caller knows only open types, because its call
 then needs a look up of its own. The estimates leave out the look ups for a method: with exact codes for all methods, 28,557 calls and 11,549 reads of a field stay in Julia.
+
+**The look ups after both changes,** counted on 2026-12-26 with the compiler of `main` 655f5f9b4 and the types in the two closures: 145,443 in a draw, in 344 methods and entries. The types in the closures took away 32,461 look ups and 0.42 to 0.50 ms. The least time
+of nine runs is now 6.52 to 6.53 ms, and stock Julia needs 4.3 ms. A counter in the runtime of a worktree gave the numbers, and the breakpoints of the processor give the same sum. For a method, the counter searches the caller on the stack, so the caller can be wrong at some places.
+
+| What the program does | Look ups | Share | Can another change than exact codes remove it? |
+|---|---:|---:|---|
+| methods of the sets and dictionaries of the library | 37,600 | 26 % | 30,100 of them come from one line of the cells, see below |
+| the check of the fields of a new document | 29,814 | 20 % | none is known |
+| a property by its name | 20,462 | 14 % | none is known. A code for the types alone does not remove `getfield(self, name)`: the caller must also have a copy of the method for the name. |
+| the field `value` of a cell | 15,885 | 11 % | none is known. The place of the field needs no look up, but its type does. |
+| fields of the sets and dictionaries | 14,952 | 10 % | the methods of the library name the struct and not `StoredSet` or `StoredDict` |
+| a new cell | 8,552 | 6 % | none is known |
+| `peek`, `getindex` and `is_computed_cell` outside of the check | 7,526 | 5 % | none is known |
+| other calls and fields | 10,652 | 7 % | none is known |
+
+**One set of the cells has 28 % of all look ups.** `_remove_repeated_dependencies!` puts the cells of a list with more than 32 dependencies into an `IdSet{AbstractCell}`. In a draw, it asks this set 5,643 times and adds 3,300 cells. That is about 40,600 look ups, of which
+10,509 are fields of the set. The method knows the exact type of the set, so exact codes remove these look ups. A mark in each cell in place of the set can also remove them, and then Julia has less work too. This is a change of the editor, and nobody tried it.
+
+**The share that only exact codes can remove is 57 % to 78 %.**
+
+| Part of the 145,443 look ups | Look ups | Share |
+|---|---:|---:|
+| stay also with exact codes, because stock Julia does them in the run too: at most 5,230 calls and 11,549 reads of a field | 16,779 | 12 % |
+| go away with exact codes for all methods | 128,664 | 88 % |
+| of these: fields of the sets and dictionaries, which a fixed place can remove too | 14,952 | 10 % |
+| of these: the other look ups of the one set of the cells, which a mark in the cell can remove too | 30,129 | 21 % |
+| only exact codes, when the set stays | 113,712 | 78 % |
+| only exact codes, when the set goes away | 83,583 | 57 % |
+
+The 88 % are an upper limit. Julia also copies small methods into their callers and knows a constant name there. The calls that stay are compared by the name of the function: for each name, the smaller count of both languages stays.
+
+**What this is worth in time, as an estimate:** the two changes took away 10 to 15 ns for each look up, with the read or the call after it. So 83,583 look ups are 0.8 to 1.3 ms of a draw of 6.5 ms, and 113,712 are 1.1 to 1.7 ms. No build shows these numbers.
 
 **An example that has type parameters already: the copy of a dictionary into another type.** `Dict{Any,Any}(table)` with 56 entries of the type `Dict{Tuple{Symbol,Symbol},Symbol}` needs 28.1 µs when only the run knows the type of
 `table`, 16.7 µs when the text knows it, and 0.86 µs in stock Julia. The first difference is the general code of `merge!`, which an exact code replaces. The rest stays with an exact code of `merge!` too: each key becomes an `Any`, and
@@ -3425,7 +3457,7 @@ then the run selects `hash` and the comparison for it. In a profile of the secon
 
 The decisions are in the order of the questions, because each one needs the one before it. The recommendations are those of the assistant.
 
-1. **Do the three changes come first?** *Recommended:* yes. They need no change of a decision and no new code for a type, and they take away 60 % of the look ups. After them, a new count says what exact codes can still give.
+1. ~~**Do the three changes come first?**~~ Yes: the owner approved both builds and both lands on 2026-12-26 ([step 4.10](#the-steps-of-part-4)). The rule of the fixed place needs no other order in the text of `ReactiveCell`, so two changes were enough. The count after them is above.
 2. **Which methods can have exact codes?**
    - *Only those with a type parameter,* as decided. The editor then needs type parameters in the text of its slow methods. The converter can write them for the methods that `codes` names. Decision 1 stays as it is, and the text says
      where the codes are.
