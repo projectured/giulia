@@ -3081,6 +3081,14 @@ What the language has for open values then does the work: a field by its name, a
     - **Rejected: one hash in the place of two for each stored text.** It gave no gain that the measure could show.
     - *Not repaired:* the plan of the tests needs 5.6 s, most of it for the order of the methods, which another branch repairs. The first edit that brings a central error and the first `test` after a new start get no gain.
     - `NumberMap.gl` moved from `server/` to `compiler/`, because the search for callers is a part of the compiler, which also runs in Julia.
+  - *The types of a key press and of a draw,* measured on 2026-12-26 with the converted editor as an executable. One draw of the whole editor asks the run process for 45,400 types, and one key press for 2,000. Only 2,030
+    questions of the draw need work, because the last types answer the others. 239 of them read the list of all types. So another table for the made types gains nothing.
+    - *Two types at each place of the last types.* Two groups of runs of one executable needed 2.45 to 2.47 G and 2.54 G instructions for the same 8 draws and 50 keys. The slow runs, 6 of 12, made 176,000 to 186,000 types, and
+      the fast ones 17,000 to 23,500. A place follows from an address, and the system gives other addresses to each run. In the slow runs two types of one loop had the same place, and each one pushed the other one out. With two
+      types at each place, 12 of 12 runs need 2.43 to 2.45 G and make 941 to 1,992 types. The table has 10,240 bytes more, which are empty at the start, and a file does not grow by them.
+    - *The table of the selections is not the cause.* It had 0.16 to 0.47 further steps for each look up in 7 runs, which is less than 1 % of the instructions.
+    - *For the exact measures:* they run with fixed addresses, so each one gives the same number each time. But a change of the code can move an address. With one type at each place, a program that makes types could need 3.5 %
+      more after a change that has nothing to do with it.
   - *A field of a struct with type parameters,* from the session of the compatibility: a server refused `holder.size` with `holder::Holder{T}` in a general code. The text knows the struct, so the use has the number of
     the field, and the general code knows only the open type `Holder`. A program without numbers does not have the fault, so only a test with a server shows it. The use keeps its number, and the run finds the field by its
     name of now (`names_open_field`). **Rejected: the name in the place of the number in a general code.** The code then has the old name after a new name of the field, and each run of it ends.
