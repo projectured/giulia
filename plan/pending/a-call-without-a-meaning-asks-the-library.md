@@ -1,7 +1,8 @@
 # A call without a meaning in the language asks the library
 
-> **Status (2026-12-26):** a design, and nothing of it is built or tried. **The owner** asked for this short design on 2026-12-26 ("Yes"). All points here are proposals of the assistant. The build needs a word of the owner, and so does
-> the land. The facts come from the code of `main` 615b5a0a2 and from the source of Julia, and no program ran for them. A number with the word *estimate* is not measured.
+> **Status (2026-12-26):** a design that the owner agreed with, and nothing of it is built or tried. **The owner** asked for this short design on 2026-12-26 ("Yes"), and answered "I agree" to the report about it, which recommends one rule
+> (B). The points 2 and 3 of [section 7](#7-the-decisions) are proposals of the assistant in this design, and so are all other points. The build needs a word of the owner, and so does the land. The facts come from the code of `main`
+> 615b5a0a2 and from the source of Julia, and no program ran for them. A number with the word *estimate* is not measured.
 
 ## 1. The problem
 
@@ -30,7 +31,7 @@ no method can change anything. The library already pays for it: `sort` calls a f
 **A. A list of cases.** `needs_method_for` and the check of the header get one line for each form, as `x ^ y` with a float has now. It is the smaller change. The next form, such as `isless` of two symbols or `[1] + [2]`, needs the compiler
 again.
 
-**B. One rule (recommended):** *a call asks for a method when the language computes nothing for the types of its values.* The compiler has this knowledge already: `find_open_result` gives 0 when the language computes a call for none of the
+**B. One rule (chosen):** *a call asks for a method when the language computes nothing for the types of its values.* The compiler has this knowledge already: `find_open_result` gives 0 when the language computes a call for none of the
 types. The same question decides the header: a method may take values of the language when the language computes nothing for any of them. So `isless(a::Tuple, b::Tuple)` is allowed, and `isless(a, b)` stays refused, because it also takes two
 numbers.
 
@@ -92,9 +93,9 @@ it. For half of the growth of `save`, nobody knows the cause.
 - [ ] **Step 3: the methods in the library.** 10,000 random calls of each form give the value or the error of stock Julia, with `NaN`, `-0.0`, an empty tuple, tuples of different lengths, and places outside of the list.
 - [ ] **Step 4: the documents,** the records and the land. After it, the session of the converter removes its forms.
 
-## 7. The open decisions
+## 7. The decisions
 
-1. **A list of cases, or one rule?** I recommend the rule (B): the library then gets each later form without a change of the compiler.
-2. **Can a program write such a method too, or only the library?** I recommend each program, as in Julia. The compiler has no other difference between the library and a program.
-3. **Which methods come with the first build?** I recommend the four forms and `isless` of two texts, two symbols and two lists, because the code for their order is there. Later: a tuple or a text with a list of places, `items[[true, false]]`
-   and `[1] + [2]`. They need only the library then.
+1. **One rule (B), and no list of cases.** The owner agreed on 2026-12-26. The library then gets each later form without a change of the compiler.
+2. **Each program can write such a method too,** as in Julia, and not only the library. The compiler has no other difference between the library and a program.
+3. **The first build has the four forms, and `isless` of two texts, two symbols and two lists,** because the code for their order is there. Later: a tuple or a text with a list of places, `items[[true, false]]` and `[1] + [2]`. They need
+   only the library then.
