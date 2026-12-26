@@ -208,6 +208,39 @@ end
     @test all(result -> startswith(result.text, "Wide{Cell{String}, Cell{Int64}, Cell{Any}, Cell{String}, "), run_calls(compile_program(text), runs))
 end
 
+"""
+A program that makes 576 types of one struct in the order of random numbers, each one about 10 times. The run process keeps its last types in 256 places with two types each, so a type often finds one or two others of
+this struct at its place. `count_right_types` counts the values whose parts have the types of the values that the constructor took.
+"""
+const MANY_TYPES = """
+    struct Both{A,B}
+        first::A
+        second::B
+        function Both(first, second)
+            return new{typeof(first), typeof(second)}(first, second)
+        end
+    end
+    function count_right_types(start::Int)::Int
+        parts = Any[1, 2.5, "x", nothing, true, 'a', :name, UInt8(7), Int8(-7), UInt16(7), Int16(-7), UInt32(7), Int32(-7), UInt64(7), Float32(2.5), [1], [2.5], ["x"], [true], ['a'], Any[1], (1, 2), (1, "x"), ("x", 1)]
+        number = start
+        count = 0
+        for turn in 1:6000
+            number = rem(number * 48271, 2147483647)
+            first = parts[rem(number, 24) + 1]
+            second = parts[rem(div(number, 24), 24) + 1]
+            both = Both(first, second)
+            if typeof(both.first) === typeof(first) && typeof(both.second) === typeof(second)
+                count = count + 1
+            end
+        end
+        return count
+    end
+    """
+
+@testset "a type that the run made is found again only for the same types" begin
+    @test find_call_differences(MANY_TYPES, ["count_right_types($start)" for start in 1:3]) == []
+end
+
 @testset "a wrong type in the braces of `new` is an error" begin
     form = "write each type in the braces of `new` as a type or as `typeof` of a variable, as in `new{T, typeof(value)}(value)`"
     limited_box = "struct Box{T<:Item}\n value::T\n function Box(value)\n return new{typeof(value)}(value)\n end\nend"

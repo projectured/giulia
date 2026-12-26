@@ -594,6 +594,10 @@ its kind, its limit, its step and its record.
   [ProcessCounts.c](../../measure/ProcessCounts.c) counts the instructions of the server and of each process under it. An exact run gives
   the server and each executable fixed addresses, because some work costs more with some addresses, such as a call that selects its method
   when the program runs. It does six parts of the groups at a time, because other work does not change a count of instructions.
+  With fixed addresses a commit gives the same number each time. But a change of the code moves addresses, so a row can also change by a work that
+  the commit did not touch. The types that a run makes are the one known case: a table with one type at each place would cost a program of the
+  editor 3.5 % more with some addresses. The table has two types at each place, so this does not occur
+  ([runtime.md](../package/runtime/runtime.md)). The server and the programs of `measure/` make no type when they run.
 - A `time` row has a time, a ratio of times, or a memory that depends on the moment of the look. Other work on the machine changes it, so it has
   only a limit.
 
