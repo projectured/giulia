@@ -3986,7 +3986,7 @@ Each step is a branch of its own, and it starts and lands only with a word of th
   - *A line can not name a function:* 6 lists, see below.
 - **The second measure, with the repairs of the first two causes: 73,573 look ups.** The executable has an exact code for 116 of the 122 lists. A draw takes 85.5 M instructions in place of
   95.4 M, a key 13.0 M in place of 15.9 M, and the executable has 8,458,584 bytes in place of 8,346,072. Documents and pictures are equal to Julia. The 1,160 look ups above the aim are the
-  third cause: a trial copy that takes a line with `Function` has all 122 lines and **72,413 look ups**, the number of the trial of [section 21](#21-the-trial-of-the-exact-codes).
+  third cause: a trial copy that takes a line with `Function` has all 122 lines and **72,413 look ups**, the number of the trial of [section 21](#21-the-design-of-step-5-exact-codes-from-the-tests).
 - **The code for `Tuple` has the results of Julia.** 76 kinds of steps with 9 types of values, 7 of them tuples, ran with a line and without it: in 684 pairs, 11 are better with the line and none is worse. In 300 random programs
   whose lines have tuples, none is worse and 5 are better. The random programs of [RandomTypeParameter.jl](../../test/RandomTypeParameter.jl) now have such lines.
 - **Step 1 accepted a line with `Val`,** as `precompile(choose, (Val,))`. No value has this type itself, so the line did nothing. It is an error now, as each other list with an open type.
