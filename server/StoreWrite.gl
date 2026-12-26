@@ -19,33 +19,22 @@ function store_names!(program::Program, names::Vector{Int})
     return numbers
 end
 
-# Add a row to `programs` or to `checks`. It goes on with the line of its parent when the parent is the last one there.
-function add_to_line!(store::Store, line::ProgramLine, add_statement::Int, line_statement::Int, last_statement::Int)
-    run_statement!(add_statement)
-    number = get_last_row(add_statement)
-    new_line = number
-    if length(line.lines) > 0
-        bind_number!(last_statement, 1, line.lines[1])
-        bind_number!(last_statement, 2, number)
-        if take_number!(last_statement) == line.last_numbers[1]
-            new_line = line.lines[1]
-        end
-    end
-    bind_number!(line_statement, 1, new_line)
-    bind_number!(line_statement, 2, number)
-    run_statement!(line_statement)
-    return number
-end
-
-function add_program!(store::Store, line::ProgramLine, origins::Vector{Int})
+# Add a program that was made from the programs `origins`, and return its number. Its changes count from the last program of `line`, and `change_count` is how many it has.
+function add_program!(store::Store, line::ProgramLine, origins::Vector{Int}, change_count::Int)
     parent = 0
     if length(origins) > 0
         parent = origins[1]
     end
-    statement = prepare_query!(store, QUERY_ADD_PROGRAM, "INSERT INTO programs (parent, line) VALUES (?, 0)")
-    bind_number!(statement, 1, parent)
-    number = add_to_line!(store, line, statement, prepare_query!(store, QUERY_SET_PROGRAM_LINE, "UPDATE programs SET line = ? WHERE number = ?"),
-                          prepare_query!(store, QUERY_LAST_PROGRAM, "SELECT MAX(number) FROM programs WHERE line = ? AND number < ?"))
+    number = take_number!(prepare_query!(store, QUERY_NEW_PROGRAM_NUMBER, "SELECT IFNULL(MAX(seq), 0) + 1 FROM sqlite_sequence WHERE name = 'programs'"))
+    own_line = find_new_line(line, number, prepare_query!(store, QUERY_LAST_PROGRAM, "SELECT MAX(number) FROM programs WHERE line = ?"))
+    statement = prepare_query!(store, QUERY_ADD_PROGRAM, "INSERT INTO programs VALUES (?, ?, ?)")
+    bind_number!(statement, 1, number)
+    bind_number!(statement, 2, parent)
+    bind_number!(statement, 3, own_line)
+    run_statement!(statement)
+    if own_line == number
+        start_line!(store, line, number, change_count)
+    end
     for origin in origins
         add_origin!(store, number, origin, 0)
     end
@@ -53,23 +42,89 @@ function add_program!(store::Store, line::ProgramLine, origins::Vector{Int})
 end
 
 function add_check!(store::Store, line::ProgramLine, program::Int, parent::Int)
-    statement = prepare_query!(store, QUERY_ADD_CHECK, "INSERT INTO checks (program, parent, line, compiler) VALUES (?, ?, 0, ?)")
-    bind_number!(statement, 1, program)
-    bind_number!(statement, 2, parent)
-    bind_number!(statement, 3, store.compiler)
-    return add_to_line!(store, line, statement, prepare_query!(store, QUERY_SET_CHECK_LINE, "UPDATE checks SET line = ? WHERE number = ?"),
-                        prepare_query!(store, QUERY_LAST_CHECK, "SELECT MAX(number) FROM checks WHERE line = ? AND number < ?"))
+    number = take_number!(prepare_query!(store, QUERY_NEW_CHECK_NUMBER, "SELECT IFNULL(MAX(seq), 0) + 1 FROM sqlite_sequence WHERE name = 'checks'"))
+    statement = prepare_query!(store, QUERY_ADD_CHECK, "INSERT INTO checks VALUES (?, ?, ?, ?, ?)")
+    bind_number!(statement, 1, number)
+    bind_number!(statement, 2, program)
+    bind_number!(statement, 3, parent)
+    bind_number!(statement, 4, find_new_line(line, number, prepare_query!(store, QUERY_LAST_CHECK, "SELECT MAX(number) FROM checks WHERE line = ?")))
+    bind_number!(statement, 5, store.compiler)
+    run_statement!(statement)
+    return number
+end
+
+# The line of a new program or check: that of its parent when the parent is the last one there, and otherwise a new one with the number itself.
+function find_new_line(line::ProgramLine, number::Int, last_statement::Int)
+    if length(line.lines) > 0
+        bind_number!(last_statement, 1, line.lines[1])
+        if take_number!(last_statement) == line.last_numbers[1]
+            return line.lines[1]
+        end
+    end
+    return number
+end
+
+# Start a line with a new program, which has `change_count` changes since the last program of `line`. The new line takes the changes of the last pieces of `line`, up to
+# the last piece that has at most 2 times the changes of the pieces after it. So each piece of a line has more than 2 times those of the next one when that one
+# starts, and a program has few pieces. The count of a piece stops above this limit, so a write does not count all changes of a large program.
+function start_line!(store::Store, line::ProgramLine, number::Int, change_count::Int)
+    taken_count = 0
+    for index in 1:length(line.lines)
+        statement = prepare_query!(store, QUERY_COUNT_LINE_CHANGES, "SELECT COUNT(*) FROM (SELECT 1 FROM programs JOIN changes ON changes.program = programs.number
+            WHERE programs.line = ? AND programs.number <= ? LIMIT ?)")
+        bind_number!(statement, 1, line.lines[index])
+        bind_number!(statement, 2, line.last_numbers[index])
+        bind_number!(statement, 3, 2 * change_count + 1)
+        count = take_number!(statement)
+        if count <= 2 * change_count
+            taken_count = index
+        end
+        change_count = change_count + count
+    end
+    start = 0
+    start_line = 0
+    if taken_count < length(line.lines)
+        start = line.last_numbers[taken_count + 1]
+        start_line = line.lines[taken_count + 1]
+    end
+    add_line!(store, number, start, start_line)
+end
+
+function add_line!(store::Store, line::Int, start::Int, start_line::Int)
+    statement = prepare_query!(store, QUERY_ADD_LINE, "INSERT INTO lines VALUES (?, ?, ?)")
+    bind_number!(statement, 1, line)
+    bind_number!(statement, 2, start)
+    bind_number!(statement, 3, start_line)
+    run_statement!(statement)
+end
+
+# Give the first program of a line the changes of the pieces of `parent_line` that its own line does not have. Its own changes are there before, and they stay.
+function take_changes!(store::Store, parent_line::ProgramLine, line::ProgramLine)
+    number = line.last_numbers[1]
+    for index in 1:length(parent_line.lines)
+        if has_number(line.lines, parent_line.lines[index])
+            return
+        end
+        # The newest version of a part comes first.
+        statement = prepare_query!(store, QUERY_TAKE_CHANGES, "INSERT OR IGNORE INTO changes SELECT changes.thing, changes.part, ?, ?, changes.version FROM programs
+            JOIN changes ON changes.program = programs.number WHERE programs.line = ? AND programs.number <= ? ORDER BY programs.number DESC")
+        bind_number!(statement, 1, number)
+        bind_number!(statement, 2, number)
+        bind_number!(statement, 3, parent_line.lines[index])
+        bind_number!(statement, 4, parent_line.last_numbers[index])
+        run_statement!(statement)
+    end
 end
 
 # Give a program in the memory another number, with its line.
 function set_program_number!(link::ProgramStore, number::Int)
     link.program = number
-    link.program_line = read_line(link.store, QUERY_PROGRAM, PROGRAM_QUERY, number)
+    link.program_line = read_program_line(link.store, number)
 end
 
 function set_check_number!(link::ProgramStore, number::Int)
     link.check = number
-    link.check_line = read_line(link.store, QUERY_CHECK, CHECK_QUERY, number)
+    link.check_line = read_check_line(link.store, number)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ things
@@ -651,11 +706,11 @@ end
 function store_program!(bound::BoundProgram, origins::Vector{Int}, changes::Vector{PartChange})
     program = bound.program
     link = program.store
-    number = add_program!(link.store, link.program_line, origins)
-    line = read_line(link.store, QUERY_PROGRAM, PROGRAM_QUERY, number)
+    number = add_program!(link.store, link.program_line, origins, length(changes))
+    line = read_program_line(link.store, number)
     write_changes!(bound, changes, number, line.lines[1])
+    take_changes!(link.store, link.program_line, line)
     check = add_check!(link.store, link.check_line, number, link.check)
-    line = read_line(link.store, QUERY_CHECK, CHECK_QUERY, check)
-    write_states!(program, check, line.lines[1], true)
+    write_states!(program, check, read_check_line(link.store, check).lines[1], true)
     return number
 end
