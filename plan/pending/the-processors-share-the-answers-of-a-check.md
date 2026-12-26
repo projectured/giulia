@@ -168,16 +168,15 @@ The rows about one heap are the work without the search, divided by 8, and the s
 
 ### 3.4 What the whole `set` can gain
 
-Calculated for the key press with 8 processors. The second column is for the case that a test makes only the machine code that it calls. This is a proposal on
-the branch `code-at-the-first-call`.
+Calculated for the key press with 8 processors:
 
-| | All code | Only the code that a test calls |
-|---|---|---|
-| today, main f1feb2a61 (run 2) | 32 s | |
-| with the shared list for LLVM, which is built on a branch | 30 s | 25 to 26 s |
-| and helpers for the check | 21.5 s | 16 to 17.5 s |
-| and helpers for the plan of the tests | 18.5 s | 13.5 to 14.5 s |
-| and the store beside LLVM (step 4) | 15 s | 10.5 to 11.5 s |
+| | The whole `set` |
+|---|---|
+| main f1feb2a61 (run 2, measured) | 32 s |
+| with the shared list for LLVM, on `main` since 2026-12-26 (101245b2a) | 30 s |
+| and helpers for the check | 21.5 s |
+| and helpers for the plan of the tests | 18.5 s |
+| and the store beside LLVM (step 4) | 15 s |
 
 The gain of the shared list is about 2 s, measured on its branch with 8 processors: 29.5 and 30.0 s with the fixed shares, 27.4 and 28.2 s with the list, in one server that has both ways. The calculation said 3.7 s.
 
@@ -470,7 +469,7 @@ Helpers can not change a result, so the rule for their start can use the clock a
 | step 7 of [the plan of the memory without a search](a-part-of-a-program-runs-without-a-search.md): the open arenas | the design is approved, the build waits for the JSON editor and for this plan | Section 4.1. Both plans change [Question.gl](../../compiler/Question.gl) at the start and at the end of a computation, so they are not built at the same time. |
 | branch `less-live-memory`: 32 % less memory in the check | on `main` since 2026-12-26 (101245b2a) | It changes [Question.gl](../../compiler/Question.gl) and [ProgramStore.gl](../../server/ProgramStore.gl), and keeps the form of a question and of a record. It can drop the text of an old answer, so a record in the common part holds the address of a text there, and never a number of a process. Step 1 starts from it. |
 | branch `one-compile-list`: the shared list for LLVM | on `main` with the same land | In the program it changes only [Code.gl](../../server/Code.gl). Step 4 starts from it. A compile process that ends with a fault gets a new one only while the request waits. While the request writes the store, the others do the rest of the list. |
-| branch `code-at-the-first-call`: a test makes only the machine code that it calls | a proposal | It takes most of LLVM away. Then most of the `set` uses one processor, and this plan is worth more. It changes the same place as step 4. If the owner approves both, one of them comes first and the other starts from it. |
+| the plan "a test makes only the machine code that it calls" | stopped by the owner on 2026-12-26, after its probe | LLVM makes the code of all functions as today, so this plan counts with the whole time of LLVM. |
 | step 5 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md): threads for programs | open | This plan does not need it, does not replace it, and takes no part of it. |
 | the JSON editor goes first | the order of the owner | No step of this plan is on the way to the JSON editor. |
 
