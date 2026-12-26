@@ -4030,7 +4030,10 @@ static int64_t make_type(char **table, const int64_t *form, const int64_t *types
 void forget_known_types(void) {
     free(known_types);
     known_types = NULL;
-    for (int64_t place = 0; place < FOUND_PLACE_COUNT; place++) found_types[place][0].form = found_types[place][1].form = NULL;
+    // A write to an empty type would give the process a page of memory for it. A run that stopped inside `read_made_type` can leave the first type of a place empty and the second one not.
+    for (int64_t place = 0; place < FOUND_PLACE_COUNT; place++)
+        for (int64_t index = 0; index < 2; index++)
+            if (found_types[place][index].form != NULL) found_types[place][index].form = NULL;
 }
 #include "ShownValue.h"
 #include "TypeQuestion.h"
