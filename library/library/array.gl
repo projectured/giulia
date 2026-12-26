@@ -353,11 +353,21 @@ function vcat₈₂₉₂(item::X, items::A)::Vector{T} where {T, X<:T, A<:Abstr
     return append!(T[item], items)
 end
 
-# More than two lists and items, from the first one to the last one.
-function vcat₈₂₉₂(first::A, second::B, third::C) where {A, B, C}
+# More than two values with other types. The result is open: a program can have an own method of `vcat`, and a method that calls it needs a written result type.
+function vcat₈₂₉₂(first::A, second::B, third::C)::Any where {A, B, C}
     return vcat(vcat(first, second), third)
 end
 
-function vcat₈₂₉₂(first::A, second::B, third::C, fourth::D) where {A, B, C, D}
+function vcat₈₂₉₂(first::A, second::B, third::C, fourth::D)::Any where {A, B, C, D}
     return vcat(vcat(first, second, third), fourth)
+end
+
+function vcat₈₂₉₂(first::A, second::B, third::C)::Vector{T} where {T, A<:AbstractVector{T},
+        B<:AbstractVector{T}, C<:AbstractVector{T}}
+    return vcat(vcat(first, second), third)
+end
+
+function vcat₈₂₉₂(first::A, second::B, third::C, fourth::D)::Vector{T} where {T,
+        A<:AbstractVector{T}, B<:AbstractVector{T}, C<:AbstractVector{T}, D<:AbstractVector{T}}
+    return vcat(vcat(first, second), vcat(third, fourth))
 end

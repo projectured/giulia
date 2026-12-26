@@ -122,35 +122,46 @@ function Base.isequal(x::T) where {T}
     return Fix2(isequal, x)
 end
 
-# Two functions, one after the other: `f ∘ g` gives `f(g(value))`.
+# Two functions, one after the other: `f ∘ g` gives `f(g(value))`. The result of a call is open: a closure of the caller can stand in `outer` or `inner`, and a method
+# that calls such a closure needs a written result type.
 struct ComposedFunction₈₃₀₃{O, I} <: Function
     outer₈₃₁₁::O
     inner₈₃₁₂::I
-end
-
-function (composed::ComposedFunction{O,I})(value::S) where {O, I, S}
-    return composed.outer(composed.inner(value))
-end
-
-function (composed::ComposedFunction{O,I})(value::S, other::V) where {O, I, S, V}
-    return composed.outer(composed.inner(value, other))
 end
 
 function Base.:(∘)(outer::O, inner::I)::ComposedFunction{O,I} where {O, I}
     return ComposedFunction(outer, inner)
 end
 
+function (composed::ComposedFunction{O,I})(value::S)::Any where {O, I, S}
+    return composed.outer(composed.inner(value))
+end
+
+function (composed::ComposedFunction{O,I})(value::S, other::V)::Any where {O, I, S, V}
+    return composed.outer(composed.inner(value, other))
+end
+
+# The opposite of a test. It is no `ComposedFunction` with `!`, because its result is a `Bool`, which needs no box.
+struct OppositeFunction₈₃₂₀{F} <: Function
+    test₈₃₂₁::F
+end
+
+function (opposite::OppositeFunction{F})(value::S)::Bool where {F, S}
+    return !opposite.test(value)
+end
+
+function (opposite::OppositeFunction{F})(value::S, other::V)::Bool where {F, S, V}
+    return !opposite.test(value, other)
+end
+
 # `!test` is the function that gives the opposite of a test, as in `filter(!isempty, texts)`.
-function Base.:(!)(test::F) where {F<:Function}
-    return ComposedFunction(!, test)
+function Base.:(!)(test::F)::OppositeFunction{F} where {F<:Function}
+    return OppositeFunction(test)
 end
 
 # The opposite of the opposite is the test itself.
-function Base.:(!)(test::ComposedFunction{O,I})::Any where {O, I}
-    if test.outer === (!)
-        return test.inner
-    end
-    return ComposedFunction(!, test)
+function Base.:(!)(opposite::OppositeFunction{F})::F where {F}
+    return opposite.test
 end
 
 function any₆₈₇₃(test::F, items::I)::Bool where {F, I<:Union{NamedTuple,Tuple}}

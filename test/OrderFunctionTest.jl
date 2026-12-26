@@ -178,7 +178,7 @@ const EDIT_PROGRAM = """
         end
         texts = String[]
         for call in [() -> filter(!isempty, words), () -> filter(!=(place), numbers), () -> filter(<(place), numbers), () -> filter(<=(place), floats), () -> filter(>(0.5), floats), () -> filter(>=(place), open_value(mixed)), () -> filter(==(1), mixed),
-                     () -> filter(isequal(NaN), floats), () -> filter(!(!isempty), words),
+                     () -> filter(isequal(NaN), floats), () -> filter(!(!isempty), words), () -> filter(!(number -> number > place), numbers), () -> ((number -> number + place) ∘ abs)(other), () -> sort(numbers; by = (number -> number % 3) ∘ abs),
                      () -> (!(!isempty)) === isempty, () -> findall(!is_large, numbers), () -> findfirst(!isempty, open_value(words)), () -> (length ∘ write_number)(place), () -> (write_number ∘ abs ∘ abs)(place), () -> (write_number ∘ max)(place, other),
                      () -> (!<)(place, other), () -> open_value(!isempty)(open_value("")), () -> open_value(==(place))(open_value(other)), () -> (==(place)).x, () -> (==(place)).f === (==), () -> (length ∘ write_number).inner === write_number,
                      () -> (!is_large)("a"), () -> divrem(place, other), () -> divrem(other, 3), () -> isnan(floats[1]), () -> isfinite(floats[1]), () -> isfinite(1 / place), () -> isinf(1 / place), () -> isinf(place), () -> isnan(open_value(mixed[1])),

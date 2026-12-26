@@ -814,8 +814,8 @@ end
 
 ### A comparison with one value, and the opposite of a function
 
-In Julia, `==(x)` is a function that compares each value with `x`, and `!test` is the opposite of the function `test`. The language has no method for them. [The library](../library/library.md) has the one of
-`==(x)`, and a program writes the others. The struct of the result is [a struct that is a function](#a-struct-that-is-a-function):
+In Julia, `==(x)` is a function that compares each value with `x`, and `!test` is the opposite of the function `test`. The language has no method for them. [The library](../library/library.md) has
+the methods, and a program can write them itself, as here for `==(x)`. The struct of the result is [a struct that is a function](#a-struct-that-is-a-function):
 
 ```julia
 struct EqualTo <: Function
@@ -2391,7 +2391,7 @@ Each of them has a plan:
 - An own method for a struct below a type such as `Number` takes no union. In Julia, such a method can win over the one of Julia.
 - `NAME[]` with a constant `NAME` that is no scoped value is an empty array with elements of a type `NAME`, and not an index of the constant.
 - A default value of a method in a struct can call `new`, as in `Row(size::Int, other = new(size))`. Julia throws an `UndefVarError` when the program needs this value.
-- `==(x)` and `isequal(x)` without a second value, `!test` of a function and `f ∘ g` need a method of the program, which Julia has in `Base`. `x |> f` needs the one of the library. The method with the struct `Fix2` of Julia gives a `MethodError` for a call without a value, such as `==(1)()`. Julia 1.14
+- `==(x)` and `isequal(x)` without a second value, `!test` of a function, `f ∘ g` and `x |> f` need the methods of the group `library/function.gl`. Julia has them in `Base`. `!test` is an `OppositeFunction` there, whose result is a `Bool`. Julia gives a `ComposedFunction` with `!`, which can also give another value, such as `missing`. The method with the struct `Fix2` of Julia gives a `MethodError` for a call without a value, such as `==(1)()`. Julia 1.14
   throws an `ArgumentError` there.
 - A struct whose loop has a first method of `iterate` and no second one is an error of the edit. Julia ends the run only after the first pass.
 - `hasmethod` and `invoke` take no function of the language: `hasmethod(length, Tuple{Stack})` and `invoke(length, Tuple{Stack}, stack)` are refused.

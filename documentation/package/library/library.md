@@ -270,8 +270,12 @@ insert!(sizes, searchsortedfirst(sizes, size), size)
 
 ## A function from functions
 
-`!test` gives the opposite of a test, as in `filter(!isempty, names)`, and `f ∘ g` gives `f(g(value))`. Both are a `ComposedFunction` with the fields `outer` and `inner`, as in Julia. `!(!test)` is `test` again. The function takes one or two values. A function of the language
-that is no value, such as `string`, needs a closure: `(text -> string(text)) ∘ uppercase`.
+`!test` gives the opposite of a test, as in `filter(!isempty, names)`, and `f ∘ g` gives `f(g(value))`. Each one takes one or two values.
+
+- **`f ∘ g` is a `ComposedFunction`** with the fields `outer` and `inner`, as in Julia. The result of its call is open, because `f` can be a closure of the caller. So write its type, as in `(f ∘ g)(value)::Int`.
+- **`!test` is an `OppositeFunction`,** and its result is a `Bool`. It costs about 2 ns for a call, and a `ComposedFunction` with `!` costs 34 ns, because each open result needs a box. `!(!test)` is `test` again.
+
+A function of the language that is no value, such as `string`, needs a closure: `(text -> string(text)) ∘ uppercase`.
 
 ## The functions for collections, and `something`
 
