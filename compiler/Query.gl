@@ -72,13 +72,26 @@ end
 # and a caller that calls `select f(T)` read the selection for this slot. A caller of `language >(Color, Int)` or of `default draw(Int)` read the questions about
 # the function `>` or `draw`.
 function list_call_questions!(program::Program, slot::Int)
+    questions = [get_question!(program, ASK_RESULT_TYPE, slot)]
+    for question in list_name_questions!(program, find_called_name(program, slot))
+        push!(questions, question)
+    end
+    return questions
+end
+
+# The name of the function whose methods the callers of a slot read.
+function find_called_name(program::Program, slot::Int)
     called = slot
     if has_slot_start(program.names, slot, LANGUAGE_SLOT_START) || has_slot_start(program.names, slot, SPREAD_SLOT_START) || is_counted_method(program.names, slot)
         called = get_inner_slot(program.names, slot)
     end
-    name = find_function_name(program, called)
+    return find_function_name(program, called)
+end
+
+# These questions without the result type of a slot: they are the same for each slot of a function.
+function list_name_questions!(program::Program, name::Int)
     methods = get_question!(program, ASK_METHODS, get_list_name(program.names, name))
-    questions = [get_question!(program, ASK_RESULT_TYPE, slot), methods]
+    questions = [methods]
     for reader in load_readers!(program, methods)
         question = program.questions[reader]
         if question.kind == ASK_SELECTION && (takes_methods(name) || has_slot_start(program.names, question.name, SELECT_SLOT_START))
@@ -94,25 +107,42 @@ function is_program_function(names::TextTable, slot::Int)
     return !is_closure_slot(names, slot) && !is_request_method(names, slot)
 end
 
+# The slots that the functions of some answers reach, for a search that comes to the same answers many times: the callers of each method with one name read the methods of
+# this name. An answer can get another number after a write, so the lists live only as long as the search.
+struct ReachedLists
+    program::Program
+    places::NumberMap                        # the place of an answer in `lists`, or 0
+    lists::Vector{Vector{Int}}
+end
+
+function make_reached_lists(program::Program)
+    return ReachedLists(program, make_number_map(), Vector{Int}[])
+end
+
+function list_reached_slots!(reached::ReachedLists, answer::Int)
+    place = find_value(reached.places, answer)
+    if place == 0
+        push!(reached.lists, read_reached_slots(reached.program, get_answer_text!(reached.program, answer)))
+        place = length(reached.lists)
+        set_value!(reached.places, answer, place)
+    end
+    return reached.lists[place]
+end
+
 # The slots of the functions that call the function in a slot now.
-function list_callers(bound::BoundProgram, slot::Int)
-    program = bound.program
+function list_callers!(reached::ReachedLists, slot::Int)
+    program = reached.program
     callers = Int[]
     for read in list_call_questions!(program, slot)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
-            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID && is_calling(program, question.answer, slot) &&
+            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID && has_number(list_reached_slots!(reached, question.answer), slot) &&
                !has_number(callers, question.name) && is_program_function(program.names, question.name)
                 push!(callers, question.name)
             end
         end
     end
     return callers
-end
-
-# Whether the function with an answer about its body calls the function in a slot.
-function is_calling(program::Program, answer::Int, slot::Int)
-    return has_number(read_reached_slots(program, get_answer_text!(program, answer)), slot)
 end
 
 # The definitions whose text has a call of a method. A call goes to one of `slots`: the slot of the method, a slot that the compiler makes from the method, such as
@@ -123,19 +153,20 @@ struct MethodCallers
     definitions::Vector{Int}
 end
 
-function make_method_callers(program::Program, method::Int)
-    return MethodCallers(method, list_code_slots(program, method), Int[])
+function make_method_callers!(reached::ReachedLists, method::Int)
+    return MethodCallers(method, list_code_slots!(reached, method), Int[])
 end
 
 # The slot of a method, and each slot that the compiler makes from the method. The trees and the result types of these slots read the tree of the method. A caller with
 # an error before its call asks for none of them, so the answers about the callers name the slots that only such callers reach.
-function list_code_slots(program::Program, method::Int)
+function list_code_slots!(reached::ReachedLists, method::Int)
+    program = reached.program
     slots = [method]
     for read in list_call_questions!(program, method)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
             if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID
-                add_called_code!(slots, program, question.answer, method)
+                add_called_code!(slots, reached, question.answer, method)
             end
         end
     end
@@ -154,8 +185,9 @@ function list_code_slots(program::Program, method::Int)
 end
 
 # Add the slots that the compiler makes from a method and that the function with an answer about its body calls.
-function add_called_code!(slots::Vector{Int}, program::Program, answer::Int, method::Int)
-    for slot in read_reached_slots(program, get_answer_text!(program, answer))
+function add_called_code!(slots::Vector{Int}, reached::ReachedLists, answer::Int, method::Int)
+    program = reached.program
+    for slot in list_reached_slots!(reached, answer)
         if has_made_tree(program.names, slot) && !has_number(slots, slot) && !is_closure_slot(program.names, slot) && find_made_method(program, slot) == method
             push!(slots, slot)
         end
@@ -189,12 +221,12 @@ function note_caller!(callers::MethodCallers, program::Program, caller::Int)
 end
 
 # The callers of a method now. A function that selects the method only when it runs is no caller.
-function find_method_callers(bound::BoundProgram, method::Int)
-    callers = make_method_callers(bound.program, method)
+function find_method_callers!(reached::ReachedLists, method::Int)
+    callers = make_method_callers!(reached, method)
     place = 1
     while place <= length(callers.slots)
-        for caller in list_callers(bound, callers.slots[place])
-            note_caller!(callers, bound.program, caller)
+        for caller in list_callers!(reached, callers.slots[place])
+            note_caller!(callers, reached.program, caller)
         end
         place = place + 1
     end
@@ -204,7 +236,7 @@ end
 # The definitions that call a method of a function of the language. A content does not name such a method, as in `a + b`, so the answers of the compiler
 # about the callers find them. The steps that can break the condition of a struct call the condition, as `maintains(List)`.
 function find_method_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_limit::Int)
-    callers = find_method_callers(bound, load_thing!(bound, index).slot)
+    callers = find_method_callers!(make_reached_lists(bound.program), load_thing!(bound, index).slot)
     users = Int[]
     for caller in callers.definitions
         if find_slot_thing(bound, caller) != 0

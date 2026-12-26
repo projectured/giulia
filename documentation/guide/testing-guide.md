@@ -45,7 +45,7 @@ functions an edit compiles, so they hold only when no function is copied into an
 test, and without copies `TestProgramTest` needs 89 % of its limit in place of 99 %. The command gives the files the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer with fewer cores or with less than 2 GB of free memory for each one. In a job with a memory limit, the free memory is that of the job. A file has limits:
-[429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` and `TestProgramTest` can use 490 G instructions, because they compile the whole compiler and grow with it. `KeptAnswerTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
+[429 G instructions](#the-limit-of-a-test-file), 180 s and 3,500 MB. `CloneTest` and `TestProgramTest` can use 490 G instructions, because they compile the whole compiler and grow with it. `KeptAnswerTest` and `KeptBoundTest` can use 5,000 MB, and `QuestionTest` and `SelfCompileTest` 4,500 MB, because they hold the program of the whole compiler, which grows with the compiler. The options `--processes`, `--limit` and `--memory` change the number of processes, the time and the memory. The memory of a process is `Pss_Anon` of
 `/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
 adds little. A process that still uses the memory of its parent, because its own program did not start yet, adds nothing. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
 its limit, the answer says which test ran and in which lines. When the memory of the machine is
@@ -93,7 +93,7 @@ another worktree.
 
 ### The files that only GitHub runs
 
-Fourteen files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, and says so in its last line.
+Fifteen files cost much, and most of them test a part that few branches change. A run without a name leaves them to GitHub, and says so in its last line.
 GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` in [TestFiles.jl](../../test/TestFiles.jl) names them, and only the owner adds a file there.
 
 | File | What it checks | Run it here by its name before a land |
@@ -103,7 +103,7 @@ GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` 
 | `LanguageProgramTest` | [the tests of the language and of a full stack in Giulia](#the-tests-in-giulia) | when the branch changes the machine code of a form of the language, the run process, or one of these tests |
 | `BuildTest` | an executable gives the output and the end of the same call in a test, and a build with kept code gives the same bytes | when the branch changes `server/Build.gl`, `server/ExecutableSlots.gl`, `runtime/Executable.c`, `runtime/ExecutableMain.c`, `runtime/ExecutableBytes.S` or `runtime/compile.sh`. Such branches come often. |
 | `ProfileTest` | the answers of `giulia profile`, and the list of the calls that wait after each instruction | when the branch changes `server/Profile.gl`, `runtime/ProfileRun.c` or `runtime/Samples.c`, or how the machine code uses the stack |
-| `KeptAnswerTest` | each kept answer and each record is equal to a new one, after random edits | when the branch changes an answer that is kept |
+| `KeptAnswerTest`, `KeptBoundTest` | each kept answer and each record is equal to a new one, after random edits. The second file has the ends of a run, the sets, the code and the bounds of a call | when the branch changes an answer that is kept |
 | `ProofTest` | the server, a server with an empty store and stock Julia give the same outcome of each test, after random edits | when the branch changes what the store keeps. The land then names the comparison `proof` too. |
 | `CollectTest` | what `collect` deletes and what stays, that a store that deletes gives the answers of a store that keeps all, and that a live instance takes new code after a `collect` | when the branch changes `server/Collect.gl`, or adds a table or a file to the store |
 | `ManyAgentsTest` | agents at the same time lose no edit, and get the answers that each one gets alone | when the branch changes the holders, the locks or the queue of the requests |
@@ -117,7 +117,7 @@ Without this run, a fault costs more: a red branch leaves the queue of the lands
 ### The check of each day
 
 GitHub can not count instructions, so a land does not check the limit of a file. One job each day does it for `main`: `test/check-test-files.sh <folder>`, in a job with 4 cores and 14 GB, because three files at the same time can use 13 GB
-by their limits: `KeptAnswerTest`, `QuestionTest` and one other. It runs all test files two times, in 3 processes, and takes the last run, because the first run of new code also pays for the work of Julia to compile it.
+by their limits: `KeptAnswerTest`, `QuestionTest` and one other. The order of the files keeps `KeptBoundTest` away from `KeptAnswerTest`. It runs all test files two times, in 3 processes, and takes the last run, because the first run of new code also pays for the work of Julia to compile it.
 [check-test-files.sh](../../test/check-test-files.sh) keeps the counts of each check in `counts.tsv` in this folder. When a file did not pass, it writes a finding:
 
 - the files that grew and the lands since the last check
@@ -244,7 +244,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
 | `TestPrograms.jl` | the programs of the tests in Giulia: the files of each one, and the run of its tests in a server |
 | `OwnMethodForms.jl` | the forms of a program that reach an own method through a method of the language, and the comparison of each one with stock Julia after each edit of the own method |
-| `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler |
+| `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler, and the rows of its store |
 | `NewStoreUse.jl` | some servers in the language, each with a store of its own, that share a git repository |
 | `SmallMergeUse.jl` | what the answer of a small merge says, as a test expects it |
 | `EditCost.jl` | a program whose calls select their method, edits of it, and the names of the functions that each edit checks and compiles and of the tests that it runs, read from the store of the server in the language |
@@ -432,6 +432,7 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `git-merges` | 60 steps: two servers share four branches through git, and a third server has all four. Edits, small merges and full merges give the same answers and the same programs in both ways, each commit gives the same files in both stores, and the file `origins` names only programs of commits. A round ends when two programs have the same files | the file `origins`, `save`, `load`, the graph of each definition |
 | `field-renames` | a new name for each field of a program where many functions find a field when they run, and the old name again after it, by `rename` or by a new text of the struct, in both servers: the answers are equal, each test that a new name breaks used a definition of the lists `open_uses` and `texts`, and a merge lists the open use and the text that its source brings | the lists of open uses, `rename`, `set` of a struct, the merge |
 | `histories` | 100 edits of a method and of its struct by a new text, a new name or a merge: type parameters, limits, default values, keywords, inner constructors and errors come and go. The branch gives the errors, the blocked functions and the outcomes of the tests of a new branch with the same text. Each blocked test has an error that says why, the answer to the edit counts each blocked test, and each other test passes when it passes in stock Julia. `waiting` counts the states with a test that an error of another function blocks | the slots that the compiler makes from a method, the search for the blocked functions, the store |
+| `obstacles` | 40 edits of a program whose functions call each other with exact values, with values of open types and as values: a method with another body or other types, a method less, a new name of a function, a merge, a second branch from the same holder and a new start of the server. The branch gives the errors, the blocked functions with the error that stops each one, and the outcomes of a new branch with the same text. `moved` counts the states with the errors of the state before and other blocked tests | the search for the functions that can not run, and its result in the memory of a holder |
 | `exchange` | 60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange | `save`, `load`, the merge |
 | `git-moves` | 40 steps with a git branch that follows: edits, merges, 5 agents at the same time, another writer, `collect`, and faults: a kill of git, of a client or of the server, a lock file, a text for git that ends too early, and a commit of another writer between two tries. The setting `tests` changes too, and the edits break tests and definitions. At the end, git has one commit for each move, in their order, with the text and the files of its program. Each move is one that the setting of its time lets pass, and a refused edit moved nothing | the moves of a branch, the setting `tests`, the commits of a git branch, the start of a server |
 | `instances` | 15 requests to an instance, with edits by code, edits by the agent with `update`, a `collect` before a third of them, crashes and kills: the variables and the branch are both from before or both from after each request, the outcome, the value and the output are those of the REPL of Julia, where the types of a shown union can have another order and a call that stops because only Julia finds a winner counts as a `no_winner`, and an edit by code gives the program and the test results of `set` | the instances, the tools of an agent, the request of the compiler |
@@ -593,6 +594,10 @@ its kind, its limit, its step and its record.
   [ProcessCounts.c](../../measure/ProcessCounts.c) counts the instructions of the server and of each process under it. An exact run gives
   the server and each executable fixed addresses, because some work costs more with some addresses, such as a call that selects its method
   when the program runs. It does six parts of the groups at a time, because other work does not change a count of instructions.
+  With fixed addresses a commit gives the same number each time. But a change of the code moves addresses, so a row can also change by a work that
+  the commit did not touch. The types that a run makes are the one known case: a table with one type at each place would cost a program of the
+  editor 3.5 % more with some addresses. The table has two types at each place, so this does not occur
+  ([runtime.md](../package/runtime/runtime.md)). The server and the programs of `measure/` make no type when they run.
 - A `time` row has a time, a ratio of times, or a memory that depends on the moment of the look. Other work on the machine changes it, so it has
   only a limit.
 
@@ -616,6 +621,7 @@ has the program. Their holder loads the program from the store.
 builds each program of [measure/](../../measure/) and gives the cost of a round: that of a run with 2R rounds, less that of a run with R rounds,
 divided by R. A run of the times also runs each program in stock Julia, and compares the processor time and the memory of the two systems. `Hanoi.gl` prints
 lines and also has a version in C, `Hanoi.c`, so it has a ratio against C too.
+`SetHits.gl` and `SetMisses.gl` read the group `set.gl` of the library in Giulia, and use the `IdSet` of stock Julia there.
 [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl) checks that each program writes the same lines in each system. The group `disk` gives
 the bytes of the seed in git, of `giulia`, of the small run process in it, and of a store after a fixed list of edits: the pages of its database
 and its code files, without the log of SQLite. Five groups give only times, so `exact` leaves them out: `server-memory`, the

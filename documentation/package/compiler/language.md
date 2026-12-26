@@ -437,7 +437,8 @@ knows both types and writes the change of a number into the code ([decision 165]
 | `+`, `-` of two `Bool` | `Int` | `true + true` is 2 |
 | `/` of two whole numbers | `Float64` | `1 / UInt8(2)` is 0.5 |
 | `div`, `rem` of two whole numbers | the size of the larger type and the sign of the first one | `div(UInt8(7), 2)` is a `UInt64` |
-| `^`, `<<`, `>>`, `>>>` | the type of the first value, and `Int` for a shift of a `Bool`. `>>` keeps the sign of the number, and `>>>` fills the new bits with 0. | `Int32(2) ^ 3` is an `Int32`, and `-8 >> 1` is `-4` |
+| `^`, `<<`, `>>`, `>>>` with a whole number behind the sign | the type of the first value, and `Int` for a shift of a `Bool`. `>>` keeps the sign of the number, and `>>>` fills the new bits with 0. | `Int32(2) ^ 3` is an `Int32`, and `-8 >> 1` is `-4` |
+| `^` with a float as the exponent | `Float64`, by a method of the library ([library.md](../library/library.md#the-power-of-two-floats)) | `2 ^ 0.5` is 1.4142135623730951 |
 | `'a' + 1`, `1 + 'a'`, `'b' - 1` | `Char` | `'a' + 1` is `'b'` |
 | `'b' - 'a'` | `Int` | 1 |
 | `==`, `!=`, `<`, `<=`, `>`, `>=`, `isless`, `isequal` | `Bool`. A comparison changes no number: it compares the exact values. | `2^53 + 1 == 2.0^53` is `false`, and `-1 < UInt64(1)` is `true` |
@@ -778,6 +779,8 @@ end
 - **A `write` with a `String` first** can take each type behind it, because the language writes only into an `IO`. The `String` is the path of a file, and the library has the methods for a
   text and for bytes.
 - **A method of `String`** can also take a symbol, a number, a character, or an array of them that is no array of bytes ([the methods of `String`](#the-methods-of-string)).
+- **A method of `^`** can also take two numbers, of which the second one is a `Float64` or a `Float32`. The language computes a power only with a whole number as the exponent, and the library has the methods
+  ([decision 255](../../design/architecture-decisions.md#255-a-power-with-a-float-as-the-exponent-is-a-method-of-the-library)).
 - **The name has `Base.`** in a definition and not in a call. The printer writes an operator as `Base.:(==)`. The reader also takes `Base.:+`, as Julia does.
 - **An operation without an own method** has the method of Julia. `a == b` is `a === b`, `a != b` is `!(a == b)`, `a < b` is `isless(a, b)`,
   `a > b` is `b < a`, `a <= b` is `(a < b) | (a == b)`, and `a >= b` is `b <= a`. So a struct with a method of `==` also has `!=`, and one with a method of
@@ -1587,8 +1590,8 @@ The reasons are in [decision 169](../../design/architecture-decisions.md#169-the
 - `Symbol(text)` of a text with the byte 0 ends the run, as `ArgumentError` does in Julia. The message gives the place of the byte.
 - A minus before a value takes the whole power, as in Julia: `-x ^ 2` is `-(x ^ 2)`, and `-2 ^ 2` is -4. `^` takes the rest first:
   `2 ^ 3 ^ 2` is `2 ^ (3 ^ 2)`.
-- `^` of a float with an exponent outside of -4,096 to 24,576 ends the run. Julia computes this power with `log` and `exp`, which the language
-  does not have.
+- `^` of a float with a whole number outside of -4,096 to 24,576 as the exponent ends the run. Julia computes this power as that of two floats, so write `x ^ Float64(n)`, which the library has.
+- `x ^ y` with a float as the exponent has the bits of Julia on a processor that multiplies and adds in one operation (FMA). Julia on another processor gives other bits for about one power of a million.
 - An operation that makes a `NaN` can give it other bits than Julia does. LLVM gives `0.0 / 0.0` a positive `NaN` and the processor a
   negative one. So `===` of two `NaN`s can differ from Julia, and a comparison with Julia takes two `NaN`s as equal
   ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)).
@@ -2180,6 +2183,7 @@ reach the method.
 | ``length is a function of the language; a method of it for a struct has the name `Base.length` `` | a definition with the name of a function, an operator or a type of the language, without `Base.` |
 | ``write a method of a function of the language as `function Base.length(argument::Type)`, …`` | another form after `function Base.`, such as `Base.:==`, which Julia does not read either, or a function without a method |
 | ``` `typeof` of Julia takes no method of a program here; a program can write methods of …``` | a method of another function of `Base`, such as `Base.sort` |
+| ``there is no method ^(Float64, Float64); `x ^ y` with a float as the exponent needs a method of the program, …`` | a power with a float as the exponent, in a program without the group `library/power.gl` of the library |
 | ``the method of `Base.length` needs an argument that takes only structs and abstract types of the program, or `Function`, …`` | an own method that a call with only types of the language can reach. For a function whose method can take an `AbstractVector{T}`, the text names this type too. |
 | ``the number of the dimensions of an array is a whole number in the text, …`` | `AbstractArray{T,N}`, or another value or type at the second place of `AbstractArray` |
 | ``a method of `Base.:(+)` has two arguments, as the operator`` | an own method of an operator with another number of arguments. A comparison and `-` have one or two. |
@@ -2375,7 +2379,8 @@ Each of them has a plan:
   `Vector{Any}` in Julia.
 - `[a, b]` with a value of an open type needs values of one type, or numbers, also in the run. For `1` and `"a"`, the run stops and no `catch` takes this end, where Julia makes a `Vector{Any}`. In an
   instance, the run also stops when no code that ran names the type of the array, so write `Any[a, b]` there.
-- `^` takes only a whole number as the exponent, `Bool(x)` of a number is not in the language.
+- `x ^ y` with a float as the exponent needs the library, which has it for two `Float64`, and for a `Float64` with an `Int` or a `Float32`. It also has `fma` of three `Float64`. `Float32 ^ Float32`, `sin`, `cos`, `exp`
+  and `log` are not there. `Bool(x)` of a number is not in the language.
 - `exception.val` of a `DomainError` is an `Int` for each type of a whole number. Julia keeps the type, such as `Int8`.
 - `isless` has no method for two texts, two symbols or two arrays. Julia has them. So `sort!(texts)` of the library stops with a `LimitError`, and `sort!(texts; by = ncodeunits)` works.
 - `enumerate(items)` and `zip(items, others)` are only the lists of a `for`, and a `zip` takes only arrays and tuples behind its first list

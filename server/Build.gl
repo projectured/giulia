@@ -367,7 +367,7 @@ end
 # function to its callers, and to the functions that can select it when they run.
 function can_reach!(search::CallerSearch, slot::Int, called::Int)
     seen = make_number_map()
-    waiting = list_code_slots(search.bound.program, called)
+    waiting = list_code_slots!(make_reached_lists(search.bound.program), called)
     for next in waiting
         set_value!(seen, next, 1)
     end

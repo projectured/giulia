@@ -1,13 +1,19 @@
 # The commands that make and delete a branch.
 
-function answer_branch(store::Store, branch::String, source::String)
+function answer_branch(store::Store, holder::Holder, branch::String, source::String)
     start_writing!(store)
     if find_branch(store, branch) != 0
         refuse_request(store, combine_texts(["the branch ", branch, " exists"]))
     end
     number = get_branch_program(store, source)
     add_branch!(store, branch, number)
+    takes_program = holder.socket >= 0 && ncodeunits(branch) <= BRANCH_LIMIT && is_held_program_current(holder, store, number)
     end_writing!(store)
+    if takes_program
+        # The program of the new branch is in the memory, so this copy makes the first holder of the branch.
+        holder.branch = branch
+        holder.written = number
+    end
     writer = make_json_writer()
     open_object!(writer)
     write_text_field!(writer, "branch", branch)

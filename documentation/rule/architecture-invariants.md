@@ -39,7 +39,7 @@ a test. When the system uses a kept one, a new computation must give the same.
 
 - **Stands on:** [GR-CORRECT-REUSE](../requirement/accepted-requirements.md#gr-correct-reuse), which no other requirement is traded against.
 - **A change that keeps a new kind of answer** needs a test with random edits, against an empty store or stock Julia.
-- **Kept by:** [ProofTest.jl](../../test/ProofTest.jl), [KeptAnswerTest.jl](../../test/KeptAnswerTest.jl),
+- **Kept by:** [ProofTest.jl](../../test/ProofTest.jl), [KeptAnswerTest.jl](../../test/KeptAnswerTest.jl), [KeptBoundTest.jl](../../test/KeptBoundTest.jl),
   [QuestionTest.jl](../../test/QuestionTest.jl), and the random comparisons `proof`,
   `questions`, `store` and `builds` ([testing-guide.md](../guide/testing-guide.md#the-random-comparisons)).
 

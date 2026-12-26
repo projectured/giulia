@@ -9,6 +9,7 @@ its version and its licence. The notice of each licence is at the end.
 | [probe/library-in-own-code.jl](probe/library-in-own-code.jl) | the order of the additions of `sum` | `base/reduce.jl` of Julia | v1.14.0-beta2 | MIT |
 | [probe/library-of-arrays/function.gl](probe/library-of-arrays/function.gl) | the order of the additions of `sum` | `base/reduce.jl` of Julia | v1.14.0-beta2 | MIT |
 | [library/library/text.gl](library/library/text.gl) | the rules of `thisind` and `nextind` of a `String` | `base/strings/string.jl` of Julia | v1.14.0-beta2 | MIT |
+| [library/library/power.gl](library/library/power.gl) | the power of two floats, with its logarithm in two parts, its exponential function and the tables of both | `base/special/pow.jl`, `base/special/log.jl` and `base/special/exp.jl` of Julia; the logarithm comes from `math/pow.c` of the Arm Optimized Routines | v1.14.0-beta2 | MIT |
 | [library/library/character.gl](library/library/character.gl) | the classes, the cases and the widths of characters, which [test/make-character-tables.jl](test/make-character-tables.jl) reads from the functions of Julia | the library utf8proc, with the data of Unicode | the copy in Julia v1.14.0-beta2 | MIT and Unicode |
 | [runtime/FloatText.c](runtime/FloatText.c) | the algorithm Ryū and the rules of `writeshortest` for the text of a float | `base/ryu/shortest.jl` and `base/ryu/utils.jl` of Julia | v1.14.0-beta2 | Boost |
 | [runtime/NumberText.c](runtime/NumberText.c) | the rules and the messages of `parse` and `tryparse`, the read of eight digits in one step, and the product of Eisel and Lemire for a float | `base/parse.jl`, `base/parsers/ints.jl` and `base/parsers/floats.jl` of Julia | v1.14.0-beta2 | MIT |
@@ -43,6 +44,15 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+## The notice of the Arm Optimized Routines in Julia
+
+The logarithm of `base/special/log.jl` is adapted from <https://github.com/ARM-software/optimized-routines/blob/master/math/pow.c>, and Julia changed the form of its table. Its licence is the MIT licence too, with the
+text of the notice of Julia above and this line:
+
+```
+Copyright (c) 2018-2020, Arm Limited.
 ```
 
 ## The notice of Ryū in Julia

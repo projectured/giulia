@@ -1,7 +1,7 @@
 # A holder keeps the newest program of a branch in memory. The server gives it each request of the branch through a pair of sockets. The holder answers a read
 # itself, so what the read brings into the memory stays for the next one. For each other request it makes a copy of itself, whose parent is the server. So an
 # edit that is refused changes nothing in the holder. A copy of an edit that wrote the new program of the branch makes a copy of itself as the next holder,
-# before it answers.
+# before it answers. In the same way, a copy that made a branch of the program of its holder makes the first holder of the new branch.
 
 # ------------------------------------------------------------------------------------------------------------------------------ messages
 
@@ -403,12 +403,15 @@ function make_held_answer(holder::Holder, connection::Int, compiler::Int)::Answe
     return answer_request(store, holder, request.arguments, request.input)
 end
 
-# Make a copy of this request as the next holder, with the program that the request wrote. Return true in the next holder. The server takes it when it has
-# no holder of a newer program of the branch.
+# Make a copy of this request as the next holder, with the program that the request wrote or gave to a new branch. A new branch has the program of the holder, so nothing
+# of the memory changes. Return true in the next holder. The server takes it when it has no holder of a newer program of the branch.
 function make_next_holder!(holder::Holder, connection::Int)
     bound = holder.programs[1]
     link = bound.program.store
-    keep_written_parts!(bound, holder.written)
+    is_new_branch = holder.written == holder.number
+    if !is_new_branch
+        keep_written_parts!(bound, holder.written)
+    end
     end_reading!(link.store)
     disconnect_store!(link.store)
     holder.store = link.store
@@ -422,7 +425,11 @@ function make_next_holder!(holder::Holder, connection::Int)
         close_file(connection)
         replace_file(2, holder.errors)
         holder.socket = pair[2]
-        holder.sharers = [request, holder.process]
+        holder.sharers = [request]
+        if !is_new_branch
+            # The holder of the source of a new branch stays.
+            push!(holder.sharers, holder.process)
+        end
         holder.process = get_process_number()
         take_held_program!(holder, bound, holder.written)
         holder.written = 0
@@ -452,7 +459,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------ the table in the server
 
 const BRANCH_LIMIT = 200                     # a branch with a longer name gets no holder
-const ROW_SIZE = 344                         # 9 numbers, and the bytes of the longest name of an instance, of a line end and of the longest branch; a multiple of 8
+const ROW_SIZE = 352                         # 10 numbers, and the bytes of the longest name of an instance, of a line end and of the longest branch; a multiple of 8
 
 const ROW_FREE = 0
 const ROW_HOLDING = 1                        # it gets the requests of its branch
@@ -475,6 +482,7 @@ mutable struct HolderRow
     last_use::Int                            # the time when the server gave it the last request
     is_socket_open::Bool                     # a process with the other end of the pair can still send
     origin::Int                              # the row of the instance that this one is a copy of, or 0; a copy has no pause
+    is_used::Bool                            # false for the holder of a new branch, until the branch gets a request
     branch::String
 end
 
@@ -489,11 +497,11 @@ function list_holder_rows(state::ServerState)
     for index in 1:div(size, ROW_SIZE)
         place = (index - 1) * div(ROW_SIZE, 8)
         branch = UInt8[]
-        for byte in 0:words[place + 9]-1
-            push!(branch, UInt8((words[place + 10 + div(byte, 8)] >>> (8 * (byte & 7))) & 255))
+        for byte in 0:words[place + 10]-1
+            push!(branch, UInt8((words[place + 11 + div(byte, 8)] >>> (8 * (byte & 7))) & 255))
         end
         push!(rows, HolderRow(words[place + 1], words[place + 2], words[place + 3], words[place + 4], words[place + 5], words[place + 6], words[place + 7] != 0,
-                              words[place + 8], make_text(branch)))
+                              words[place + 8], words[place + 9] != 0, make_text(branch)))
     end
     return rows
 end
@@ -503,8 +511,12 @@ function write_holder_row!(state::ServerState, index::Int, row::HolderRow)
     if row.is_socket_open
         is_open = 1
     end
+    is_used = 0
+    if row.is_used
+        is_used = 1
+    end
     bytes = UInt8[]
-    for word in [row.state, row.socket, row.process, row.process_number, row.program, row.last_use, is_open, row.origin, ncodeunits(row.branch)]
+    for word in [row.state, row.socket, row.process, row.process_number, row.program, row.last_use, is_open, row.origin, is_used, ncodeunits(row.branch)]
         append_word!(bytes, word)
     end
     append_text!(bytes, row.branch)
@@ -587,12 +599,13 @@ function give_request!(state::ServerState, connection::Int, branch::String, is_r
     end
     add_event!(state.events, waiting, EVENT_READ, join_files(EVENT_WAITING, connection, fault, waiting, row.socket))
     row.last_use = get_time()
+    row.is_used = true
     write_holder_row!(state, index, row)
 end
 
 # Make a copy of the server as the holder of a branch. Return the place of its row.
 function start_holder!(state::ServerState, rows::Vector{HolderRow}, branch::String)
-    end_oldest_holder!(state, rows)
+    make_holder_room!(state, rows, true)
     pair = make_socket_pair()
     process = copy_process()
     if process == 0
@@ -604,32 +617,44 @@ function start_holder!(state::ServerState, rows::Vector{HolderRow}, branch::Stri
         run_holder(pair[2], branch, state.compiler)
     end
     close_file(pair[2])
-    return add_holder!(state, pair[1], process, 0, branch)
+    return add_holder!(state, pair[1], process, 0, branch, true)
 end
 
 # Watch a holder and its pair, and give it a row.
-function add_holder!(state::ServerState, socket::Int, process::Int, program::Int, branch::String)
+function add_holder!(state::ServerState, socket::Int, process::Int, program::Int, branch::String, is_used::Bool)
     process_file = open_process_file(process)
     add_event!(state.events, socket, EVENT_READ, join_files(EVENT_HOLDER, 0, 0, process_file, socket))
     add_event!(state.events, process_file, EVENT_READ, join_files(EVENT_HOLDER_END, 0, 0, process_file, socket))
-    return add_holder_row!(state, HolderRow(ROW_HOLDING, socket, process_file, process, program, get_time(), true, 0, branch))
+    return add_holder_row!(state, HolderRow(ROW_HOLDING, socket, process_file, process, program, get_time(), true, 0, is_used, branch))
 end
 
-# When N holders get requests, end the one that waited longest.
-function end_oldest_holder!(state::ServerState, rows::Vector{HolderRow})
+# When N holders get requests, end the one that waited longest, for a new holder. A holder without a request ends before each other one, so new branches take no holder away from a
+# branch with work. Return false when this is the new holder.
+function make_holder_room!(state::ServerState, rows::Vector{HolderRow}, is_used::Bool)
     oldest = 0
     count = 0
     for index in 1:length(rows)
         if rows[index].state == ROW_HOLDING
             count = count + 1
-            if oldest == 0 || rows[index].last_use < rows[oldest].last_use
+            if oldest == 0 || ends_before(rows[index], rows[oldest])
                 oldest = index
             end
         end
     end
-    if count >= state.holder_count && oldest != 0
-        end_holder_row!(state, oldest, rows[oldest])
+    if count < state.holder_count || oldest == 0
+        return true
+    elseif rows[oldest].is_used && !is_used
+        return false
     end
+    end_holder_row!(state, oldest, rows[oldest])
+    return true
+end
+
+function ends_before(row::HolderRow, other::HolderRow)
+    if row.is_used != other.is_used
+        return other.is_used
+    end
+    return row.last_use < other.last_use
 end
 
 # Tell a holder to end after the requests that it has. A holder that can not take the message now ends with the signal 9.
@@ -730,7 +755,7 @@ function take_holder_message!(state::ServerState, socket::Int, message::HolderMe
     rows = list_holder_rows(state)
     index = find_socket_row(rows, socket)
     if kind == MESSAGE_TAKEOVER && length(message.files) == 1
-        take_next_holder!(state, rows, message)
+        take_next_holder!(state, rows, message, index == 0 || rows[index].branch == message.text)
     elseif kind == MESSAGE_READY && index != 0
         rows[index].program = message.words[2]
         write_holder_row!(state, index, rows[index])
@@ -755,19 +780,19 @@ function take_holder_message!(state::ServerState, socket::Int, message::HolderMe
     return 0
 end
 
-# A copy of an edit made the next holder of its branch. It gets the requests of the branch when its program is newer than that of the holder that gets them
-# now. Otherwise it ends at once.
-function take_next_holder!(state::ServerState, rows::Vector{HolderRow}, message::HolderMessage)
+# A copy made the next holder of its branch, or the first one of a new branch. It gets the requests of the branch when its program is newer than that of the
+# holder that gets them now. Otherwise it ends at once. `is_used` is false for the holder of a new branch, whose message comes through the holder of another branch.
+function take_next_holder!(state::ServerState, rows::Vector{HolderRow}, message::HolderMessage, is_used::Bool)
     program = message.words[2]
     index = find_branch_row(rows, message.text)
-    is_newer = index == 0 || rows[index].program < program
-    if is_newer && index != 0
+    is_taken = index == 0 || rows[index].program < program
+    if is_taken && index != 0
         end_holder_row!(state, index, rows[index])
-    elseif is_newer
-        end_oldest_holder!(state, rows)
+    elseif is_taken
+        is_taken = make_holder_room!(state, rows, is_used)
     end
-    next = add_holder!(state, message.files[1], message.words[3], program, message.text)
-    if !is_newer || state.holder_count == 0
+    next = add_holder!(state, message.files[1], message.words[3], program, message.text, is_used)
+    if !is_taken || state.holder_count == 0
         end_holder_row!(state, next, list_holder_rows(state)[next])
     end
 end
@@ -871,7 +896,7 @@ function add_instance!(state::ServerState, message::HolderMessage)
     listener = message.files[2]
     process = message.words[2]
     lines = split_lines(message.text)
-    row = HolderRow(ROW_INSTANCE, socket, 0, process, message.words[3], get_time(), true, 0, combine_texts([lines[1], "\n", lines[2]]))
+    row = HolderRow(ROW_INSTANCE, socket, 0, process, message.words[3], get_time(), true, 0, true, combine_texts([lines[1], "\n", lines[2]]))
     reason = 0
     if process == 0
         row.origin = find_instance_row(list_holder_rows(state), lines[3])
@@ -1020,7 +1045,7 @@ end
 # The row of a place with the instance of another row.
 function move_instance(from::HolderRow, place::HolderRow)
     text = combine_texts([get_instance_name(place), "\n", get_instance_branch(from)])
-    return HolderRow(from.state, from.socket, from.process, from.process_number, from.program, get_time(), from.is_socket_open, place.origin, text)
+    return HolderRow(from.state, from.socket, from.process, from.process_number, from.program, get_time(), from.is_socket_open, place.origin, true, text)
 end
 
 # A request that names an instance is a use of it, so its pause starts again. Return the branch of the instance when its request goes to the holder of the

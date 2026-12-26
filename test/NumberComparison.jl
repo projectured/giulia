@@ -1,7 +1,10 @@
 # Compares each operation on two numbers with stock Julia: the bits and the type of the result, or the type of the exception. One program text runs in
-# both. It makes its random numbers itself, with the limits of each type among them, and gives a number for all results of a case.
+# both. It makes its random numbers itself, with the limits of each type among them, and gives a number for all results of a case. `x ^ y` with a float as the exponent
+# comes from the library, so the program in Giulia has two groups of it, and stock Julia has its own methods.
 
-load_helpers("LanguageRun")
+load_helpers("LanguageRun", "LanguageText")
+
+const NUMBER_LIBRARY = read_library_group("number.gl") * "\n" * read_library_group("power.gl")
 
 const WHOLE_NUMBERS = ["Int", "Int32", "Int16", "Int8", "UInt64", "UInt32", "UInt16", "UInt8"]
 const INTEGERS = [WHOLE_NUMBERS; "Bool"]
@@ -159,6 +162,9 @@ end
 
 NumberCase(types, body::String; result_type = "", needs = "") = NumberCase(types, result_type, body, needs, false)
 
+"The types for which the library has `a ^ b` with a float as the exponent."
+const POWER_TYPES = [["Float64", "Float64"], ["Int", "Float64"], ["Float32", "Float64"], ["Float64", "Float32"]]
+
 """
 All cases: each operation of two numbers with each pair of types, and each place that changes a number into its type. Each one is there with exact types, and
 again with arguments whose types only the run knows. An array or a tuple of such arguments has other types, so it has no second case, and the compiler
@@ -175,6 +181,8 @@ function list_number_cases()
     add_pairs!("a ^ b", INTEGERS, INTEGERS)
     # Outside of these exponents, Julia computes the power of a float with `log` and `exp`.
     add_pairs!("a ^ b", FLOATS, INTEGERS; needs = "b >= -4096 && b <= 24576")
+    # With a float as the exponent, the library has the power.
+    foreach(types -> push!(cases, NumberCase(types, "return a ^ b")), POWER_TYPES)
     add_pairs!("a + b", ["Char"], INTEGERS)
     add_pairs!("a + b", INTEGERS, ["Char"])
     add_pairs!("a - b", ["Char"], [INTEGERS; "Char"])
@@ -258,7 +266,7 @@ differs, and what Julia gives for it. An exception that the compiler does not kn
 function compare_numbers(cases, seed, count)
     text = NUMBER_FUNCTIONS * NUMBER_TYPE_FUNCTIONS * replace(PLACE_TYPES, "struct Place" => "mutable struct Place") *
            join(write_number_case(number, case, seed) for (number, case) in enumerate(cases))
-    program = compile_program(text)
+    program = compile_program(NUMBER_LIBRARY * "\n" * text)
     program_module = define_in_julia(text)
     results = run_calls(program, ["run_$number" => "1,$count" for number in eachindex(cases)]; time_limit = 60.0)
     differences = String[]

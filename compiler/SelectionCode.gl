@@ -14,7 +14,8 @@
 # accepts each value that the call can have there, and their type numbers. When a method has type parameters, the first number also has `FORMS_MARK`, and each method
 # has other numbers after its entry: how many type parameters it has, for each one whether it stands in braces and the form of its limit, and the form of the type at
 # each place. Then for each method a row of bits, one number for each 64 methods: the bit of another method says that this method accepts fewer types than that one.
-# With `HIDDEN_WINNER_MARK`, the same rows come one more time, and the bit of another method says that this method surely does not win against that one in Julia.
+# With `HIDDEN_WINNER_MARK`, the same rows come one more time, and the bit of another method says that this method surely does not win against that one in Julia. The run reads this bit only for two
+# methods that fit one call, so the bit of two methods without a common call is always there, and such a pair does not set the mark.
 # The names are those of the call and of each method, with a line end between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
 #
 # `below T` and `arguments f(1)` are lists of types, which `TypeQuestion.gl` describes.
@@ -1090,29 +1091,29 @@ function list_block_types(program::Program, types::Vector{Int}, method::Int)
     return found
 end
 
-# For each method of a list, whether the method at a place accepts fewer types.
-function list_beaten_methods(program::Program, signatures::Vector{MethodSignature}, place::Int)
+# For each method of a list, whether the method at a place accepts fewer types. `chains` has the lists of names of each signature (`list_name_chains`).
+function list_beaten_methods(program::Program, signatures::Vector{MethodSignature}, chains::Vector{Vector{Vector{Int}}}, place::Int)
     found = Bool[]
     for other in 1:length(signatures)
-        push!(found, other != place && wins_against(program, signatures[place], signatures[other]))
+        push!(found, other != place && find_apart_place(chains[place], chains[other]) == 0 && wins_against(program, signatures[place], signatures[other]))
     end
     return found
 end
 
-# For each method of a list, whether the method at a place surely does not win against it in Julia.
-function list_sure_losses(program::Program, signatures::Vector{MethodSignature}, place::Int)
+# For each method of a list, whether the method at a place surely does not win against it in Julia. For two methods that are apart, the answer is `true`, because no run compares them.
+function list_sure_losses(program::Program, signatures::Vector{MethodSignature}, chains::Vector{Vector{Vector{Int}}}, place::Int)
     found = Bool[]
     for other in 1:length(signatures)
-        push!(found, other != place && loses_surely(program, signatures[place], signatures[other]))
+        push!(found, other != place && (find_apart_place(chains[place], chains[other]) != 0 || loses_surely(program, signatures[place], signatures[other])))
     end
     return found
 end
 
-# Whether two methods of a list have no order here, and Julia can have one for them. `orders` has the answers of `list_beaten_methods`.
-function hides_winner(program::Program, signatures::Vector{MethodSignature}, orders::Vector{Vector{Bool}})
+# Whether two methods of a list that can take a common call have no order here, and Julia can have one for them. `orders` has the answers of `list_beaten_methods`.
+function hides_winner(program::Program, signatures::Vector{MethodSignature}, chains::Vector{Vector{Vector{Int}}}, orders::Vector{Vector{Bool}})
     for index in 1:length(signatures)
         for later in (index + 1):length(signatures)
-            if !orders[index][later] && !orders[later][index] &&
+            if !orders[index][later] && !orders[later][index] && find_apart_place(chains[index], chains[later]) == 0 &&
                !(loses_surely(program, signatures[index], signatures[later]) && loses_surely(program, signatures[later], signatures[index]))
                 return true
             end
@@ -1210,16 +1211,20 @@ function compute_methods_block(program::Program, slot::Int)
         end
     end
     signatures = list_compared_signatures(program, methods)
+    chains = Vector{Vector{Int}}[]
+    for signature in signatures
+        push!(chains, list_name_chains(program, signature.types, list_node_names(signature.parameters)))
+    end
     orders = Vector{Bool}[]
     for place in 1:length(signatures)
-        push!(orders, list_beaten_methods(program, signatures, place))
+        push!(orders, list_beaten_methods(program, signatures, chains, place))
     end
     append_bit_rows!(words, orders)
-    if hides_winner(program, signatures, orders)
+    if hides_winner(program, signatures, chains, orders)
         words[1] = make_number_text(count + HIDDEN_WINNER_MARK)
         losses = Vector{Bool}[]
         for place in 1:length(signatures)
-            push!(losses, list_sure_losses(program, signatures, place))
+            push!(losses, list_sure_losses(program, signatures, chains, place))
         end
         append_bit_rows!(words, losses)
     end

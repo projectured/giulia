@@ -17,6 +17,10 @@
 String(7195{String}) cn5pnsaz0k
 String(Symbol) ns73tzhb80
 String(Vector{Char}) rdpdyh5dg5
+^(Float32, Float64) zs9ncg9fym
+^(Float64, Float32) hyqhjbekq8
+^(Float64, Float64) ep4b10f3ws
+^(Int, Float64) zen5oumzjg
 copy(7077) dy3ex14133
 copy(7107) rsrf4wn5xw
 copy(7141) jka8ixuzjl
@@ -1061,3 +1065,21 @@ write(String, Vector{UInt8}) bppop5584i
 7223 tkmjhog1fq
 7224 m8rakxxlim
 7225 tkjwpkjes5
+8125 rem4kb6em0 library/power.gl
+8126 zj5y4juyjh
+8127 vr0a4tl8fg
+8128 psfgz3fr4s
+8129 xj0ndffpxf
+8129(Float64, Float64, Float64) bj4qinc6a7
+8130 mctwjxcg8h
+8130(Float64, Float64) d3hep7hqic
+8131 c83jy3xha4
+8131(Float64, Float64) j1pdd5zqh6
+8132 w7b0smk1cd
+8132(Int) n7xzz40k24
+8133 zz0aqfi8hd
+8133(Float64, Float64) xzbxrvjvlo
+8134 n69d21ed9u
+8134(String, Int) jszroa7xrm
+8235 r958lkl9yn
+8235(UInt64) fkh5tbice9

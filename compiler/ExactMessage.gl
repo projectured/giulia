@@ -21,9 +21,10 @@ function list_exact_ways(bound::BoundProgram, slot::Int)
     definitions = Int[]
     slots = [slot]
     steps = [""]
+    reached = make_reached_lists(program)
     place = 1
     while place <= length(slots)
-        for caller in list_callers(bound, slots[place])
+        for caller in list_callers!(reached, slots[place])
             definition = find_code_definition(program, caller)
             if has_number(slots, caller) || has_number(definitions, definition)
                 continue
@@ -74,12 +75,13 @@ end
 function is_selected_in_run(bound::BoundProgram, slot::Int)
     program = bound.program
     slots = [slot]
+    reached = make_reached_lists(program)
     place = 1
     while place <= length(slots)
         if is_needed_general_code(program, slots[place])
             return true
         end
-        callers = list_callers(bound, slots[place])
+        callers = list_callers!(reached, slots[place])
         add_numbers!(callers, list_property_users(program, slots[place]))
         for caller in callers
             if !is_made_slot(program.names, caller)
@@ -129,7 +131,7 @@ function list_reached_codes(bound::BoundProgram, slot::Int)
         return codes
     end
     texts = String[]
-    for code in list_code_slots(program, slot)
+    for code in list_code_slots!(make_reached_lists(program), slot)
         if is_exact_slot(program.names, code) && find_code_definition(program, code) != 0 && (length(list_exact_ways(bound, code)) > 0 || !is_general_code(program.names, code) && is_selected_in_run(bound, code))
             push!(texts, get_text(program.names, code))
         end
