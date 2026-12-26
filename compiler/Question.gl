@@ -64,7 +64,8 @@ const ASK_POSSIBLE_SLOTS = 52                # the slots that a call with values
                                              # ask it, so the store does not keep it
 const ASK_PROPERTY_METHODS = 53              # an input: the own methods of the functions for properties whose first type has a name, such as `Box` for `getproperty(Box{#1}, Symbol)`,
                                              # one in each line; `Any` has those that no such name finds (`find_property_list`)
-const KIND_COUNT = 53
+const ASK_LINE_CALLS = 54                    # the calls that the lines `precompile` of the program name for a method with type parameters, such as `peek(Cell{Int})`, one in each line
+const KIND_COUNT = 54
 const KIND_ROOM = 64                         # a kind beside a number fits into one number: the number times this, and the kind
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
@@ -161,7 +162,7 @@ end
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
            kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS ||
-           kind == ASK_PROPERTY_BODY
+           kind == ASK_PROPERTY_BODY || kind == ASK_LINE_CALLS
 end
 
 function is_input(kind::Int)
@@ -1212,6 +1213,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_takes_property(program, name)
     elseif kind == ASK_POSSIBLE_SLOTS
         return compute_possible_slots(program, name)
+    elseif kind == ASK_LINE_CALLS
+        return compute_line_calls(program, name)
     end
     for fact in 1:FACT_COUNT
         if kind == get_fact_question(fact)

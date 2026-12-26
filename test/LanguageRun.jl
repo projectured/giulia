@@ -370,7 +370,8 @@ function define_struct_prints(program_module::Module)
 end
 
 """
-Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler.
+Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler, and
+then no line `precompile` runs.
 `change` can give a definition other checks.
 """
 function define_in_julia(text::String; known = nothing, is_interpreted = false, change = identity)
@@ -381,7 +382,10 @@ function define_in_julia(text::String; known = nothing, is_interpreted = false, 
             Core.eval(program_module, :(const $name = $(getglobal(known, name))))
         end
     end
-    foreach(expression -> Core.eval(program_module, change(add_condition_checks(expression))), Meta.parseall(text).args)
+    for expression in Meta.parseall(text).args
+        is_interpreted && Meta.isexpr(expression, :call) && expression.args[1] == :precompile && continue
+        Core.eval(program_module, change(add_condition_checks(expression)))
+    end
     define_struct_prints(program_module)
     return program_module
 end

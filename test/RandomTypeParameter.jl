@@ -185,8 +185,16 @@ function choose_exact_callee(generator, variables, callee, type = "")
         (has_parameter(found) && !is_parameter(found) || get_braces_depth(found) > 2) && return nothing
     end
     keywords = [LanguageKeyword(keyword.name, put_types(keyword.type, names), keyword.has_default) for keyword in callee.keywords]
-    return LanguageFunction(put_types(callee.name, names), [put_types(argument, names) for argument in callee.argument_types], callee.default_count, keywords,
+    argument_types = [put_types(argument, names) for argument in callee.argument_types]
+    all(type -> is_exact(type) && !has_parameter(type), argument_types) && push!(generator.exact_calls, [put_types(callee.name, names); argument_types])
+    return LanguageFunction(put_types(callee.name, names), argument_types, callee.default_count, keywords,
                             put_types(callee.result_type, names), "")
+end
+
+"The lines `precompile` for some of the calls of methods with type parameters, each line for another list of types."
+function make_precompile_lines(random, generator)
+    calls = shuffle(random, sort!(collect(generator.exact_calls)))
+    return ["precompile($name, ($(join(types, ", "))$(length(types) == 1 ? "," : "")))\n" for (name, types...) in calls[1:rand(random, 0:length(calls))]]
 end
 
 "A value of a type parameter, for the end of the depth."

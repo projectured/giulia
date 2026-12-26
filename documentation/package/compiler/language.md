@@ -1990,7 +1990,11 @@ end
 precompile(peek, (Cell{Any},))           # one type in the list has a `,` after it
 ```
 
-- **The line changes no result.** The compiler checks it, and makes no code from it yet: a call whose types only the run knows still runs the general code of the method.
+- **The line makes the program faster and changes no result.** A call whose types only the run knows selects `peek`. For a `Cell{Any}`, it then runs the code for this type, which does not ask for the type again. For
+  each other type, it runs the general code of the method ([machine-code.md](machine-code.md#the-exact-codes-and-the-general-code-of-a-method)).
+- **At most 256 lines give one method a code.** The lines behind them, in the order of their names, get a warning and give none.
+- **An error in the code for these types** blocks the line, as it blocks each other caller of the method.
+- **A line for a method without type parameters** is right and changes nothing, because such a method has only one code.
 - **Each type is one that a value has itself,** such as `Int`, `Dot` or `Cell{Any}`, and no type above it, such as `Any`, an abstract type, a union or `Cell`. An argument that the method declares as `Any` needs
   such a type too: `precompile(put, (Cell{Int}, String))`.
 - **The first value is a function of the program, a struct, or a function of the language whose methods a program can write,** such as `getindex`. A line without a method that fits is an error.

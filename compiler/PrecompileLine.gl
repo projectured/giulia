@@ -1,6 +1,10 @@
 # The line `precompile(peek, (Cell{Int},))`: the types of a call for which the method that the call selects has a code of its own before the program starts. It is
 # a method of the function `precompile` of the language, whose arguments are the function and each type of the list, so its slot is `precompile(peek, Cell{Int})`.
-# No call selects this method, and it has no code. Without the line, the general code of the method gives the same results.
+# No call selects this method, and it has no code. It calls the exact code, so an error of this code blocks the line. A call that selects its method when the program runs takes
+# the exact code when its values have these types. Without the line, the general code of the method gives the same results.
+
+# At most this many lines give a method an exact code, so that no program needs too much time for the code of one method.
+const LINE_CODE_LIMIT = 256
 
 # The answer about the line in a slot: its errors, and no code.
 function write_precompile_answer(program::Program, slot::Int, tree::Node)
@@ -9,7 +13,7 @@ function write_precompile_answer(program::Program, slot::Int, tree::Node)
     if program.needed != 0
         return ""
     end
-    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
+    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
     if length(checker.error_nodes) == 0 && checker.obstacle == 0
         answer.result_type = NAME_NOTHING_TYPE
     end
@@ -32,13 +36,17 @@ function check_precompile_line!(checker::FunctionChecker)
     end
     call = get_slot!(program.names, called.name, types)
     count = 0
+    selected = 0
     for method in ask_selected_methods(program, call)
         if !has_slot_start(program.names, method, LANGUAGE_SLOT_START)
             count = count + 1
+            selected = method
         end
     end
     if program.needed != 0
         return
+    elseif count == 1 && !is_made_in_place(program.names, selected)
+        find_method_result_type!(checker, called, selected)
     elseif count == 0 && is_language_name(called.name)
         add_check_error!(checker, called, combine_texts(["no method of the program fits ", get_text(program.names, call), ", so this `precompile` does nothing"]))
     elseif count == 0
@@ -128,4 +136,140 @@ function list_known_types(match::TypeMatch, signature::MethodSignature)
         end
     end
     return known
+end
+
+# The calls that the lines of the program name for a method with type parameters, such as `peek(Cell{Int})`, one in each line of the text and in the order of `ASK_METHODS`. A line with an
+# error gives none.
+function compute_line_calls(program::Program, method::Int)
+    names = program.names
+    name = find_function_name(program, method)
+    if name == 0 || count_called_values(names, method) > 0
+        return ""                            # the call of a value, which no line can name
+    end
+    list_name = get_list_name(names, name)
+    texts = String[]
+    for line in ask_methods(program, NAME_PRECOMPILE)
+        types = get_slot_types(names, line)
+        if get_list_name(names, types[1]) == list_name && find_line_method(program, line) == method
+            push!(texts, get_text(names, get_slot!(names, types[1], list_line_types(types))))
+        end
+    end
+    if program.needed != 0
+        return ""
+    end
+    return join_texts(texts, "\n")
+end
+
+# The types in the list of a line, from the types of its slot, where the function is the first one.
+function list_line_types(types::Vector{Int})
+    list = Int[]
+    for index in 2:length(types)
+        push!(list, types[index])
+    end
+    return list
+end
+
+# The method with type parameters for which a line names types, or 0 for a line with an error and for another method.
+function find_line_method(program::Program, line::Int)
+    answer = read_function_answer(program, ask(program, ASK_BODY, line))
+    if program.needed != 0 || !is_function_valid(answer) || length(answer.called_slots) == 0 || !is_exact_slot(program.names, answer.called_slots[1])
+        return 0
+    end
+    return get_general_slot(program.names, answer.called_slots[1])
+end
+
+# The calls of the lines that give a method a code: the first `LINE_CODE_LIMIT` ones.
+function list_line_calls(program::Program, method::Int)
+    calls = read_lines(program, ask(program, ASK_LINE_CALLS, method))
+    while length(calls) > LINE_CODE_LIMIT
+        pop!(calls)
+    end
+    return calls
+end
+
+# The exact codes from lines that a call can run for one of its methods.
+function list_line_codes(program::Program, method::Int, call::Int)
+    names = program.names
+    codes = Int[]
+    general = find_call_code(program, method, call)
+    if general == 0 || !is_general_code(names, general) || has_keyword_part(names, general)
+        return codes
+    end
+    method = get_general_slot(names, general)
+    types = get_selecting_types(names, call)
+    for line_call in list_line_calls(program, method)
+        code = find_run_types_code(program, method, types, line_call)
+        if code != 0
+            add_number!(codes, code)
+        end
+    end
+    return codes
+end
+
+# The exact code that the run selects for values of the types of `line_call` where a call has values of the types `types`, or 0 when it can not have them. In a place of an open type, the
+# type of a tuple is only `Tuple` or `NamedTuple` for the selection, so all tuples share one code there.
+function find_run_types_code(program::Program, method::Int, types::Vector{Int}, line_call::Int)
+    names = program.names
+    run_types = Int[]
+    for type in get_slot_types(names, line_call)
+        if length(run_types) < length(types) && is_open_type(program, types[length(run_types) + 1])
+            type = get_tuple_family(names, type)
+        end
+        push!(run_types, type)
+    end
+    if !fits_places(program, types, run_types)
+        return 0
+    end
+    signature = ask_signature(program, method)
+    found = find_parameter_types(program, add_called_type(names, run_types, find_function_name(program, line_call)), signature, [NAME_TUPLE, NAME_NAMED_TUPLE], false)
+    if program.needed != 0 || length(found) == 0 || !has_type_words(names, found)
+        return 0
+    end
+    code = make_exact_slot(names, method, found)
+    if has_refused_type(names, code) || !is_function_valid(read_function_answer(program, ask(program, ASK_BODY, code)))
+        return 0
+    end
+    return code
+end
+
+# `Tuple` or `NamedTuple` for the type of a tuple, and each other type itself.
+function get_tuple_family(names::TextTable, type::Int)
+    if is_named_tuple_type(names, type)
+        return NAME_NAMED_TUPLE
+    elseif is_tuple_type(names, type)
+        return NAME_TUPLE
+    end
+    return type
+end
+
+# Whether the block of a call can name each type of a list: each one is a type, and not the value in the braces of a `Val`.
+function has_type_words(names::TextTable, types::Vector{Int})
+    for type in types
+        if type == 0 || is_type_value(names, type) || holds_val(names, type)
+            return false
+        end
+    end
+    return true
+end
+
+# The answer about the line in a slot with a warning when the line gives no code, because the lines before it reach the limit. `body` is the answer of its check.
+function write_line_function(program::Program, slot::Int, body::String)
+    names = program.names
+    method = find_line_method(program, slot)
+    if method == 0
+        return body
+    end
+    types = get_slot_types(names, slot)
+    is_kept = has_number(list_line_calls(program, method), get_slot!(names, types[1], list_line_types(types)))
+    count = length(read_lines(program, ask(program, ASK_LINE_CALLS, method)))
+    if program.needed != 0
+        return ""
+    elseif is_kept
+        return body
+    end
+    answer = read_function_answer(program, body)
+    push!(answer.warning_nodes, 1)
+    push!(answer.warning_messages, combine_texts([get_text(names, method), " has ", make_number_text(count), " lines `precompile`, and at most ", make_number_text(LINE_CODE_LIMIT),
+        " of them give it a code; this line gives none, so its calls run the general code"]))
+    return write_function_answer(program, answer)
 end

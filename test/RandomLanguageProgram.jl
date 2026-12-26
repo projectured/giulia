@@ -54,6 +54,7 @@ mutable struct LanguageGenerator
     const planned::Vector{Tuple{String,Vector{String}}}      # the own methods of comparisons that come after the function: the name and the types
     const parameter_structs::Vector{ParameterStruct}
     const passed_types::Vector{String}       # the types of the elements of each loop that calls `iterate`
+    const exact_calls::Set{Vector{String}}   # the calls of a method with type parameters for exact types: the function and the types, for the lines `precompile`
     can_add_structs::Bool                    # whether the program can still get the structs for these loops
     const open_random::MersenneTwister       # the random numbers for the operations with open types
     open_share::Float64                      # how many values of an operation get an open type
@@ -61,7 +62,7 @@ mutable struct LanguageGenerator
 end
 
 LanguageGenerator(random, structs, constants, functions, types, call_count, count) =
-    LanguageGenerator(random, structs, constants, functions, types, call_count, count, false, Dict{String,Vector{String}}(), Dict{String,String}(), [], [], [], true, MersenneTwister(0), 0.0, String[])
+    LanguageGenerator(random, structs, constants, functions, types, call_count, count, false, Dict{String,Vector{String}}(), Dict{String,String}(), [], [], [], Set{Vector{String}}(), true, MersenneTwister(0), 0.0, String[])
 
 # The functions of the language that get own methods, with the numbers of their arguments. The object of the program is the first one.
 const OWN_FUNCTIONS = ["length" => 1:2, "getindex" => 1:3, "getindex" => 1:3, "setindex!" => 2:4, "setindex!" => 2:4, "isless" => 2:2, "isless" => 2:2, "isless" => 2:2, "isequal" => 2:2, "isequal" => 2:2,
@@ -252,6 +253,9 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     append!(parts, (make_open_helper(type) for type in setdiff(filter(!is_exact, types), helped_types)))
     append!(parts, (make_named_helpers(type) for type in setdiff(filter(has_open_part, types), named_types)))
     append!(parts, make_passed_struct.(generator.passed_types))
+    # The lines `precompile` have random numbers of their own, so each other program is the same with this choice and without it.
+    line_random = MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(3)) % UInt32)
+    rand(line_random) < 0.6 && append!(parts, make_precompile_lines(line_random, generator))
     generator.can_add_structs = false        # a request to an instance of the program can use only the structs that are here
     foreach(type -> is_array(type) && push!(types, get_element(type)), types)          # it also comes to the types that it adds
     return join(parts, "\n") * join(make_description(generator, type) for type in unique(filter(!is_open, types))) *
@@ -867,7 +871,7 @@ function make_new_text(generator, index)
     planned = [(other.name, types) for other in generator.functions[index:end] if is_comparison_name(other.name) for types in list_method_types(other)]
     closed_names = [generator.closed_names; [other.name for other in generator.functions[index:end]]]
     before = LanguageGenerator(generator.random, generator.structs, generator.constants, functions, generator.types, 3, generator.count, true, generator.abstracts,
-                               generator.language_types, planned, generator.parameter_structs, generator.passed_types, false, generator.open_random, generator.open_share, closed_names)
+                               generator.language_types, planned, generator.parameter_structs, generator.passed_types, generator.exact_calls, false, generator.open_random, generator.open_share, closed_names)
     variables = Dict{String,String}()
     type_count = length(generator.types)
     text = make_arguments_text(before, callee, variables)

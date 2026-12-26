@@ -266,6 +266,10 @@ function compute_function(program::Program, slot::Int)
     elseif program.needed != 0 || body == ""
         return ""
     end
+    function_name = find_function_name(program, slot)
+    if function_name == NAME_PRECOMPILE
+        return write_line_function(program, slot, body)
+    end
     tree_text = ask(program, ASK_TREE, slot)
     if ends_with_method_parameters(tree_text)
         return write_general_function(program, slot, body)
@@ -286,7 +290,6 @@ function compute_function(program::Program, slot::Int)
     end
     has_side_part = has_child_of_kind(tree_text, 3, NODE_REQUIRES, NODE_PROVIDES) || has_child_of_kind(tree_text, 3, NODE_KEEPS, NODE_KEEPS) ||
                     has_node_of_kind(tree_text, NODE_DECLARES)
-    function_name = find_function_name(program, slot)
     is_struct_condition = function_name == NAME_MAINTAINS
     is_restricted = has_set(program, function_name)
     if !has_side_part && !is_struct_condition && !is_restricted && !has_empty_signature(program.names, slot)

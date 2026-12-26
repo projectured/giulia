@@ -288,6 +288,17 @@ function add_block_methods!(program::Program, needs::SlotNeeds, block::Int, dire
                 push!(needs.methods, make_waiting_method(program, call, taken, entry, 0))
             end
         end
+        for exact in list_line_codes(program, method, call)
+            exact_types = copy_first_types(get_method_types(program, exact), length(types))
+            if program.needed != 0
+                return
+            end
+            for entry in direct
+                if (has_slot_start(names, entry, OPEN_SLOT_START) || has_slot_start(names, entry, BOXED_SLOT_START)) && get_inner_slot(names, entry) == exact
+                    push!(needs.methods, make_waiting_method(program, call, exact_types, entry, 0))
+                end
+            end
+        end
     end
     return
 end

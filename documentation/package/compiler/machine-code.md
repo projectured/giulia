@@ -177,6 +177,15 @@ A method with type parameters has more than one code. The slot of each code is t
   open type there: `Vector` for `Vector{T}`, `Vector{<:Item}` for `Vector{T}` with `T<:Item`, and the limit of `T` for `T`. So each of these values is one pointer, and the operations with it are those of
   each value of an open type.
 
+**A call whose types only the run knows can also take an exact code,** when a [line `precompile`](language.md#the-line-precompile) names the types. The block of the methods of the call then has these
+exact codes behind its rows: the place of the method, the entry of the code, and the type of each type parameter. When the selection finds the method, it compares the types that it found with those
+of the block, and keeps the entry of the exact code in the row for the types of the call. So a later call with these types finds the exact code with one look into the table, as it finds the general code.
+
+- **The types are those that the selection sees.** A tuple in a place of an open type has only the type `Tuple` there, or `NamedTuple`. So the lines `precompile(show_all, (Tuple{Int,Int},))` and
+  `precompile(show_all, (Tuple{String},))` give one code for `show_all(value::T) where {T}`, with `T` as `Tuple`.
+- **A result in a box.** All entries of a block have one form. When an exact code gives a more exact type than the general code, such as `Int` in place of `Any`, all entries of the block give their results in boxes.
+- **No code** comes from a line whose type parameter is the value in the braces of a `Val`, and from a line whose exact code has an error for the types that the selection sees.
+
 The body of a general code can use a type parameter as a type. The code holds the form of the type, and the run process gives the number of the type for the types that the selection found
 ([MadeType.gl](../../../compiler/MadeType.gl), [the types that only the run makes](../runtime/runtime.md#the-types-that-only-the-run-makes)):
 
