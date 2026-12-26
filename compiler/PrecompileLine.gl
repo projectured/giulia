@@ -1,0 +1,47 @@
+# The line `precompile(peek, (Cell{Int},))`: the types of a call for which the method that the call selects has a code of its own before the program starts. It is
+# a method of the function `precompile` of the language, whose arguments are the function and each type of the list, so its slot is `precompile(peek, Cell{Int})`.
+# No call selects this method, and it has no code. Without the line, the general code of the method gives the same results.
+
+# The answer about the line in a slot: its errors, and no code.
+function write_precompile_answer(program::Program, slot::Int, tree::Node)
+    checker = make_checker(program, slot, tree, false, false, Int[])
+    check_precompile_line!(checker)
+    if program.needed != 0
+        return ""
+    end
+    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
+    if length(checker.error_nodes) == 0 && checker.obstacle == 0
+        answer.result_type = NAME_NOTHING_TYPE
+    end
+    return write_function_answer(program, answer)
+end
+
+# A line that does nothing is an error: each type of the list is one that a value has, and one method wins for a call with these types. Julia also takes a list with an open type when
+# the method has only one exact type there, as `(Cell{Int}, Any)` for `swap(cell::Cell{T}, value::T)`.
+function check_precompile_line!(checker::FunctionChecker)
+    program = checker.program
+    arguments = checker.tree.children[1].children
+    types = Int[]
+    for index in 2:length(arguments)
+        node = arguments[index].children[1]
+        type = find_type!(checker, node.name, node)
+        if type != 0 && !is_exact_type(program, type)
+            add_check_error!(checker, node, combine_texts(["no value has the type ", get_text(program.names, type),
+                " itself, so no call has this list; write the type that a value has, with all types in its braces"]))
+        end
+        push!(types, type)
+    end
+    called = arguments[1].children[1]
+    if length(checker.error_nodes) > 0 || checker.obstacle != 0
+        return
+    end
+    call = get_slot!(program.names, called.name, types)
+    count = length(ask_selected_methods(program, call))
+    if program.needed != 0
+        return
+    elseif count == 0
+        add_missing_function!(checker, called, call)
+    elseif count > 1
+        add_check_error!(checker, called, combine_texts(["more than one method fits ", get_text(program.names, call), ", and none wins, so this `precompile` does nothing"]))
+    end
+end

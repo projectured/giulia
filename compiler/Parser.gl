@@ -6,13 +6,14 @@ const NOT_IN_LANGUAGE = "this is not in the language"
 const IF_GIVES_NO_VALUE = "an `if` is a statement and gives no value"
 const TRY_GIVES_NO_VALUE = "a `try` is a statement and gives no value"
 const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `<:`, `in`, `&&`, `||`, `!`, `&`, `|`, `<<`, `>>>`, `:`, `∘`, `|>` and `=>`"
-const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"
+const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"
 const STRUCT_FORM = "write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end`, `abstract type Name{T} end` or `abstract type Name <: Supertype end`"
 const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false`, a character, a symbol, a text, a type or `restrictions(…)`"
 const FUNCTION_KEEPS_FORM = "write the restrictions of a function as `keeps(area, Algorithm, ends)`: its name first, then words of the language and names of sets"
 const KEEPS_FORM = "write the restrictions of a method as `keeps(Algorithm, ends)`, with words of the language and names of sets"
 const MAINTAINS_FORM = "write what each value of a struct keeps as `maintains(List, list -> list.count <= length(list.items))`, with the struct and one condition"
+const PRECOMPILE_FORM = "write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: the function, and the types in parentheses with a `,` after a single one"
 const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets"
 const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, where the value is a number, `true`, `false`, a character, a symbol, a text or `nothing`"
 const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
@@ -2366,6 +2367,8 @@ function parse_definition!(parser::Parser)::Node
         return parse_abstract_type!(parser)
     elseif start.kind == TOKEN_NAME && start.name == NAME_MAINTAINS
         return parse_maintained_condition!(parser)
+    elseif start.kind == TOKEN_NAME && start.name == NAME_PRECOMPILE
+        return parse_precompile_line!(parser)
     elseif is_block_start(parser)
         skip_block!(parser)
         return finish_other(parser, start, TOP_LEVEL_HOLDS)
@@ -2399,6 +2402,27 @@ function parse_maintained_condition!(parser::Parser)::Node
     typed = Node(NODE_TYPED_NAME, argument.name, [type], type.first, argument.last, type.line, 0, 0, 0)
     arguments = Node(NODE_LIST, 0, [typed], type.first, argument.last, type.line, 0, 0, 0)
     return finish_node(parser, start, NODE_FUNCTION, NAME_MAINTAINS, [arguments, make_node(NODE_NONE, 0, Node[]), call.children[2].children[3]])
+end
+
+# The line `precompile(peek, (Cell{Int},))`. Its tree is that of `function precompile(::peek, ::Cell{Int}) end`: the function first, and then each type of the list.
+function parse_precompile_line!(parser::Parser)::Node
+    start = get_token(parser)
+    call = parse_statement!(parser)
+    if call.kind != NODE_CALL || call.name != NAME_PRECOMPILE || length(call.children) != 2 || !is_type_node(call.children[1]) || call.children[2].kind != NODE_TUPLE
+        return finish_other(parser, start, PRECOMPILE_FORM)
+    end
+    list = call.children[2]
+    arguments = [make_unnamed_argument(call.children[1])]
+    for type in list.children
+        push!(arguments, make_unnamed_argument(type))
+    end
+    children = [Node(NODE_LIST, 0, arguments, call.children[1].first, list.last, call.children[1].line, 0, 0, 0), make_node(NODE_NONE, 0, Node[]), make_node(NODE_BLOCK, 0, Node[])]
+    return finish_node(parser, start, NODE_FUNCTION, NAME_PRECOMPILE, children)
+end
+
+# An argument without a name, as `::Int`.
+function make_unnamed_argument(type::Node)
+    return Node(NODE_TYPED_NAME, 0, [type], type.first, type.last, type.line, 0, 0, 0)
 end
 
 # Whether a node can be a type: a name, or a name with braces.
@@ -2498,6 +2522,8 @@ function parse_function!(parser::Parser)::Node
             # The tree of a method of a function of the language has the name of this function, so no other definition can have such a name.
             if function_name == NAME_MAINTAINS
                 return finish_other(parser, start, MAINTAINS_FORM)
+            elseif function_name == NAME_PRECOMPILE
+                return finish_other(parser, start, PRECOMPILE_FORM)
             elseif is_method && !takes_methods(function_name)
                 return finish_other(parser, start, combine_texts(["`", get_text(parser.names, function_name), "` of Julia takes no method of a program here; ",
                     LANGUAGE_METHODS_ARE]))

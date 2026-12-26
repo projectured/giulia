@@ -3892,7 +3892,7 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 
 **The owner** agreed to the start of this step on 2026-12-26, and decided that a line that does nothing is an error: when no method fits, or when a type of the list is one that no value has as its own. The other points are choices of the assistant. The branch is `precompile-lines`.
 
-**Decided by the assistant: the line is a method of a function `precompile` of the language,** as `maintains(List, …)` is one of `maintains` ([decision 175](../../documentation/design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)). Its slot is `precompile(typeof(peek), Cell{Any})`, one for each list.
+**Decided by the assistant: the line is a method of a function `precompile` of the language,** as `maintains(List, …)` is one of `maintains` ([decision 175](../../documentation/design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)). Its slot is `precompile(peek, Cell{Any})`, one for each list, so it has the same words as the line.
 
 | Way | What follows |
 |---|---|
@@ -3906,10 +3906,10 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 | parser | `parse_definition!` and `parse_function!` in [Parser.gl](../../compiler/Parser.gl) | It reads the line, makes the tree of the method, and refuses `function precompile(…)`. |
 | reader | `continue_after_fault!`, `check_definition_parts!`, `get_method_name`, `takes_methods`, `check_condition_name!` and `describe_condition_place` in [Reader.gl](../../compiler/Reader.gl) | The line can start a definition after a fault. The name `precompile` stands only at the top level. |
 | printer | `print_statement!` and a function beside `print_maintained_condition!` in [Printer.gl](../../compiler/Printer.gl), and the notes in [Note.gl](../../compiler/Note.gl) | One line, also for a long list. |
-| uses | `collect_uses` in [Use.gl](../../compiler/Use.gl) | The types of the list are uses already. The function is not: `collect_named_types!` in [Type.gl](../../compiler/Type.gl) leaves out the type of a function. So the line must add `peek` itself, and then a new name of `peek` also changes the line. |
+| uses | `collect_uses` in [Use.gl](../../compiler/Use.gl) | The line has the function and the types as uses, so a new name of one of them also changes the line. The function is a use of its own, because it is no type. |
 | load of a file | `find_language_function!` in [Load.gl](../../compiler/Load.gl) | It knows the start `precompile(`, as it knows `maintains(`. |
 | merge, save, whole text | [Merge.gl](../../compiler/Merge.gl), [SavedText.gl](../../compiler/SavedText.gl), [WholeText.gl](../../compiler/WholeText.gl) | No change is expected. Only tests. |
-| checker | `check_function_once!`, `compute_function` and `compute_method_result_type` in [Checker.gl](../../compiler/Checker.gl) | It checks the list and makes no code for the line. In step 1 the line has no effect on the program. |
+| checker | `compute_body` in [Checker.gl](../../compiler/Checker.gl) and the new file `compiler/PrecompileLine.gl` | It checks the list and gives an answer without code and without calls. In step 1 the line has no effect on the program. |
 | answers of the server | `show`, `uses`, `compare`, `explain --facts` | The line has its own name in them, and it is no method that a test or a build must compile. |
 | documents | the table of the forms and the messages in [language.md](../../documentation/package/compiler/language.md), [program.md](../../documentation/package/compiler/program.md), one line in [agent-guide.md](../../documentation/guide/agent-guide.md), a new decision | |
 | tests | ReaderTest, PrinterTest, BinderTest, LoadTest, MergeTest, SaveTest, WholeTextTest, CheckerTest, and the comparison with stock Julia | |
@@ -3921,7 +3921,7 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 | `precompile(peek, (Cell{Any},))` | `true` | correct |
 | the function or a type is missing | `UndefVarError` | an error, as in each other text |
 | no method fits, or the count of the types is wrong | `false`, without a message | an error that names the methods of the function |
-| a type that no value has as its own: `Any`, an abstract type, a union, `Cell` without its braces | `false`, without a message | an error: "write the type that a value has" |
+| a type that no value has as its own: `Any`, an abstract type, a union, `Cell` without its braces | `false`, without a message; `true` when the method has only one exact type there, as `(Cell{Int}, Any)` for `swap(cell::Cell{T}, value::T)` | an error: "write the type that a value has" |
 | `precompile(peek, Tuple{Cell{Any}})` or another form | `MethodError` | an error that shows the correct form |
 | the same list two times in one text | `true` | an error, as for two equal methods |
 | a list for a method without a type parameter | `true` | correct, without an effect: such a method has its code before the run |

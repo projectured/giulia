@@ -304,8 +304,8 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test write_program(make_checked_program(checked.program)) == show()
             # The line of an error counts from the start of the text.
             @test set("const A = 1\n\n# group state.gl\nconst B = 2\n\nx = 1\n# group new.gl\n\ny = 2\n") ==
-                  """{"errors": [{"line": 6, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}, """ *
-                  """{"line": 9, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}]}"""
+                  """{"errors": [{"line": 6, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}, """ *
+                  """{"line": 9, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}]}"""
         end
     end
 

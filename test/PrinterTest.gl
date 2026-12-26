@@ -724,6 +724,18 @@ function test_printer_breaks_a_long_condition_of_a_struct()
     return print_text(combine_texts([start, " ", stop])) == combine_texts([start, "\n                        ", stop, "\n"])
 end
 
+function test_printer_writes_a_precompile_in_its_form()
+    return print_text("precompile( peek,( Cell{ Any } , ) );precompile(put,(Cell{Any},Vector{Int}));precompile(start,());# a type\nprecompile(Cell{Any},(Int,)) # one") ==
+           "precompile(peek, (Cell{Any},))\n\nprecompile(put, (Cell{Any}, Vector{Int}))\n\nprecompile(start, ())\n\n# a type\nprecompile(Cell{Any}, (Int,)) # one\n"
+end
+
+# A list of long types stays in one line, as the text of a type does.
+function test_printer_keeps_a_long_precompile_in_one_line()
+    types = ["Tuple{Int,Int,Int,Int,Int,Int,Int,Int}", "Tuple{String,String,String,String,String,String}", "Vector{Vector{Vector{Vector{Int}}}}", "Vector{Vector{Vector{Vector{String}}}}"]
+    text = combine_texts(["precompile(peek, (", join_texts(types, ", "), "))\n"])
+    return print_text(text) == text
+end
+
 function test_printer_keeps_each_form_of_a_tuple_with_names()
     return print_text(make_named_tuple_program()) == make_named_tuple_program()
 end
