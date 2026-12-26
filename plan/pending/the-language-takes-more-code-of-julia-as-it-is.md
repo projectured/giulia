@@ -1,7 +1,7 @@
 # The language takes more code of Julia as it is
 
-> **Status (2026-12-26):** a proposal. The owner asked for this plan on 2026-12-26, and did not approve the plan yet. Nothing is built. The owner decided all five questions of [section 12](#12-the-questions-that-only-the-owner-can-answer). Each other
-> proposal and recommendation is one of the assistant. A row of a table names its commit and its cores. Where it names none, the number comes from the text of a program or of the converter.
+> **Status (2026-12-26):** approved by the owner on 2026-12-26, with its proposals P1 to P12 and the five decisions of [section 12](#12-the-questions-that-only-the-owner-can-answer). No step is started. All steps wait until the JSON editor runs in
+> Giulia, and each start needs the word of the owner. A row of a table names its commit and its cores. Where it names none, the number comes from the text of a program or of the converter.
 
 ## 1. The goal
 
@@ -238,7 +238,7 @@ So this plan has no change for a loop, an index, a call and an operation. In the
 | B | A call inside a circle gives `Any` | `Any` | one pass, very small | Each value gets a box, and callers get an open type without a word about it. |
 | C | A written type, as today | the written one | nothing to build, and an edit stays local | 267 written types in one program, and each program from Julia needs them. |
 
-**P6. I recommend A, and a written type stays possible.** It takes its method out of the circle, so a programmer can cut a circle that makes edits slow.
+**P6. The compiler does A, and a written type stays possible.** It takes its method out of the circle, so a programmer can cut a circle that makes edits slow.
 
 1. At the start, no method of the circle has a known result.
 2. In each round, the compiler checks all methods with the results of the round before. A path ends at a call without a known result.
@@ -287,7 +287,7 @@ stands in each message about it, and a wrong use gives an error.
 | B | **The type of the local function gets a method for each one** | It is the rule of a struct with methods of its call, which Giulia has ([decision 142](../../documentation/design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)). Each method has its exact result. | more work in the checker of closures |
 | C | The programmer writes a struct with two methods | works today | another text than in Julia |
 
-**P10. I recommend B, as the last large change.** The gain is 1 function here and 18 methods in the whole editor.
+**P10. Giulia does B, as the last large change.** The gain is 1 function here and 18 methods in the whole editor.
 
 - **All methods are known at the place of the definition.** They stand in one block of one function. So a new one is an edit of this function, and only this function and its tests need work. Two methods without a winner are an error at the edit.
 - `options...` and a keyword in a local function come with this step, because such a call selects its code by the given keywords, as a call of a method does.
