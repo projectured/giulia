@@ -41,7 +41,8 @@ An old compiler can make other code than a new one, also when both are correct. 
 The second round finds the blocks of the first one in the store, so it compiles only the functions whose text for LLVM changed. The key of a block holds the hash of `Llvm.gl`, `CodeBlock.gl` and
 `CallTable.gl` of `server/`. After an edit of one of them, the second round compiles the whole server again until git has a new seed.
 
-- **The time:** on 2026-12-23, a first start took 10.5 s on 8 processors. A store that has its own server does not read the seed, and starts in 0.11 s.
+- **The time:** a first start needs 57 s of processor time. It took 13.0 to 13.6 s with 32 processors, and 20 to 27 s on 4 cores, while other programs used the same computer. These are three
+  starts each, on 2026-12-26 with the commit `368c0354`. A store that has its own server does not read the seed, and starts in 0.12 s.
 - **An error in the source** stops the start, and the answer names the error.
 - **An empty branch `server`** can be in a store, for example when the first start of an older server ended early. The server does not start with an empty program, so no command can
   delete the branch. The start then gives the branch the files of the clone, and writes a line that says so.

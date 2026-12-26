@@ -37,7 +37,7 @@ The server is a program of Giulia. A clone starts it from the machine code in th
 3. Wait for the line `The server is ready. Its command is …/store/giulia`.
 
 The first start of a clone compiles the server from the source of the clone, in two or three rounds ([seed.md](../package/server/seed.md)). A store
-that has its own server starts in 0.11 s.
+that has its own server starts in about 0.1 s.
 
 The server puts the command `giulia` into the folder of the store.
 

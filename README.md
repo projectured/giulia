@@ -121,7 +121,8 @@ cd ~/shop
 ~/giulia/giulia start store &
 ```
 
-Wait for the line `The server is ready.` The first start compiles the server from its source. This took 11 s on a machine with 32 processors, and each later start takes about 0.1 s.
+Wait for the line `The server is ready.` The first start compiles the server from its source. This took 13 s on a machine with 32 processors, and 20 to 27 s
+on 4 cores of it. Each later start takes about 0.1 s.
 
 **3. Put the example into a branch.** A new store has the branch `main` with an empty program, which is program 1:
 
