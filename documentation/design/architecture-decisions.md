@@ -1584,10 +1584,12 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   400 methods meets the search for free memory at each 31st edit, which then takes about 215 ms. With a pause of 0.6 s, none does. **The owner** decided on 2026-12-24, after a probe,
   that the request searches. The search has a `catch`, because the branch has the edit already, and a fault must not take the answer of the edit. The memory then counts as one
   from before a `collect`, so no later request uses it.
+  For the same reason the request asks which own methods for properties the types have that the run can make: the process of the tests writes the names of their fields for the run. In a JSON
+  editor whose tests reach 21,000 functions, each edit computed 148 such answers again, 0.15 s of its 0.5 to 0.6 s.
 - **What a holder does not change:** the report of a failed test spends its time in the traced runs, and `save` spends 25 % of its time in the SHA-256 of the language.
 - **Shown by:** [HolderTest.jl](../../test/HolderTest.jl): each command gives the answer that it gives without holders, an edit makes the next holder, two
   edits at the same time both hold, a request reads the program that a `load` gave, and the two ends. A read after a refused read and after a fault, an
-  agent that does not take its answer or leaves, and the memory after many edits and after 1,000 reads. The next holder has what the tests of the edit need, and a fault in the
+  agent that does not take its answer or leaves, and the memory after many edits and after 1,000 reads. The next holder has what the tests of the edit need and what the names of their run need, and a fault in the
   search for them loses no edit. The kinds `servers` and `store` of
   [run-comparisons.jl](../../test/run-comparisons.jl) find no difference with N = 2 and a pause of 1 s. The probes
   [holder-server.patch](../../probe/holder-server.patch), [holder-times.jl](../../probe/holder-times.jl), [holder-pass.c](../../probe/holder-pass.c) and

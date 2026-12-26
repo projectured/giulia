@@ -273,6 +273,30 @@ end
         end
     end
 
+    # The run gets the names of the fields of each type that it can make. Only the process of the tests writes them, and it asks which own methods such a type has.
+    @testset "what the names of a run need stays in the memory of the next holder" begin
+        with_holders() do send, server, folder
+            count_answers() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM states WHERE question % 64 = ?", Giulia.CompilerInJulia.ASK_TAKES_PROPERTY)))
+            input = """
+                struct Box{T}
+                    value::T
+                end
+                function wrap(value::T) where {T}
+                    return Box{T}(value)
+                end
+                function test_wrap()
+                    values = Any[1, "a"]
+                    return length(fieldnames(typeof(wrap(values[1])))) == 1
+                end
+                """
+            @test contains(last(send("set", "main"; input)), "\"passed\": 1, \"problems\": []")
+            @test count_answers() == 0
+            @test contains(last(send("set", "main"; input = "const LIMIT = 3")), "\"passed\": 1, \"problems\": []")
+            # The answers for `getproperty(Box)` and for `setproperty!(Box)`.
+            @test count_answers() == 2
+        end
+    end
+
     # The memory of a holder keeps the functions that can not run. Each edit below changes them. The random comparison `obstacles` of `run-comparisons.jl` does such edits with much work.
     @testset "a holder finds again what can not run after each change" begin
         make_step(name, result) = "function $name(x::Int)::Int\n    return $result\nend\n"
