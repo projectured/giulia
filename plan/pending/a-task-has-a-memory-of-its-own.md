@@ -53,7 +53,8 @@ The order of the owner stays: no step starts before the JSON editor runs. Step 2
 - [ ] **Step 3: own memories beside running threads.** It needs step 5 of the plan of the tasks. The pages and the room of a task with an arena, the search of one arena while other threads run, the search of the common memory
   through all arenas, the limits, and the copy of the process.
   *Done when* the proof of section 5 holds with 1, 2, 4 and 8 threads, and measures 4 to 7 hold.
-- [ ] **Step 4: closed arenas for many threads, and `never_races`.** It needs parts 1 to 3 of step 3 of the older plan. `enter` as a lock, `try_enter`, a thread that takes an arena over, and the restriction with its messages.
+- [ ] **Step 4: closed arenas for many threads, and `never_races`.** It needs parts 1 to 3 of step 3 of the older plan. `enter` as a lock, `try_enter`, a thread that takes an arena over, the restriction with its messages, and
+  the table that only grows as a type of the library, on atomic elements of an array.
   *Done when* each row of [the table of safe values](../../documentation/design/memory-with-threads.md#when-two-tasks-can-use-the-same-value) has a program that keeps the word and one that breaks it.
 - [ ] **Step 5: the loan to other tasks.** `lend` inside of `@sync`, the refusal of a helper that changes or keeps the value, and an arena without a search while the loan is open. It needs `@sync` of the plan of the macros.
   *Done when* each rule of the loan has a program that breaks it and gets the error at the right line.
@@ -90,14 +91,14 @@ The limits are proposals of the assistant.
 ## 7. Not in this plan
 
 - **Threads in the compiler.** Another plan decides that. This one only gives the rules.
-- **A search of the common memory on many threads.** Only the marks inside the arenas are divided between the threads.
+- **A search of the common memory on many threads.** Only the marks inside the arenas are divided between the threads. If step 3 shows that this search eats the gain, it gets a plan of its own.
 - **An own memory for each task by itself.** Step 7 only measures it.
 - **A proof that tasks never wait for each other in a circle.** `never_races` says nothing about it.
 
 ## 8. Risks
 
 - **The gain is small when the processors share the memory of the machine.** In the trial with processes, 8 processes were only 3.6 times faster, and the cause is not known yet. This is the reason for step 1.
-- **An arena that always joins.** One forgotten write takes the gain away, and the program stays correct, so nobody sees it. The report of a run counts the joins and names their writes.
+- **An arena that always joins.** One forgotten write takes the gain away, and the program stays correct, so nobody sees it. The report of a run counts the joins and names their writes. A program such as the compiler needs a test that fails when this count grows.
 - **A write in the C code without a check.** Then a common value refers to a page that becomes free. The walk of the proof finds it, and [the table of the ways](../../documentation/design/memory-with-threads.md#a-write-that-breaks-the-rule) lists the places.
 - **Many tasks with arenas** need a page of 64 KB each.
 - **An edit reaches further.** The first `run_in_arena` of a program gives new machine code to each function that the block can reach, because their writes get a check.

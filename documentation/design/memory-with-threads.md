@@ -141,7 +141,8 @@ A text can not change, so `make_beside` copies it without a word.
 | no part of it can change | safe | its type |
 | it lies in the own memory of one task | no second task reaches it | the rule for references |
 | it lies in a closed arena | one after the other: `enter` is the lock | the type `Arena` |
-| it is an atomic field | safe, one step at a time | the language |
+| it is an atomic field, or an atomic element of an array | safe, one step at a time | the language |
+| it is [a table that only grows](#a-table-that-only-grows) | safe: a reader sees each entry complete or not at all | the library |
 | a `Counted` value | safe, because each share only reads | the type `Counted` |
 | an `Owned` value that goes through a channel | the sender loses it, so one task has it | the move |
 | a common value that can change, with a lock beside it | safe when each use takes the lock | the program, as in Julia |
@@ -150,6 +151,14 @@ A text can not change, so `make_beside` copies it without a word.
 The last two rows stay, because a program from Julia must run without a change. For both, the compiler gives a warning at the start of a task on another thread, by
 [fact 8](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), no shared state (step 5 of the plan of the tasks). It can not see which lock belongs to which value, so the warning also comes for a
 correct program with a lock.
+
+### A table that only grows
+
+An ordinary array is not safe while one task reads it and another one grows it. `push!` changes its address, its count and its room, and a reader can see a half change. A lock at each read is safe, but it can be slow for a table
+that many tasks read all the time.
+
+The library gets a type for this. Its entries lie in blocks that never move, and an atomic count says how many entries are complete. A task writes the entry first, and then the count. So a reader needs no lock. The type needs no new
+kind of memory, only atomic fields and atomic elements of an array.
 
 ### A function that never races
 
@@ -164,7 +173,7 @@ end
 
 `never_races` is a word for [a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md). As each restriction, it only forbids. In such a function, and in each function that it calls:
 
-- a use of a common value that can change is an error, but for the first six rows of the table above;
+- a use of a common value that can change is an error, but for the rows of the table above that are safe without the program;
 - a call that the compiler does not know is an error, such as a function from a field;
 - a value that the function made itself, and that nothing else holds yet, is free to change (fact 11).
 
@@ -276,8 +285,27 @@ function answer_question!(program::Program, number::Int)
 end
 ```
 
-The program and the finished answers are common. The work of one question is in an arena, and 63 % of the bytes of a large `set` become free at the end of their question
-([the probe](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#99-the-probe-of-the-open-arenas)). The compiler needs no rule that another program does not have. If it gets threads at all is a decision of [another plan](../../plan/pending/the-processors-share-the-answers-of-a-check.md).
+The program and the finished answers are common. The work of one question is in an arena. When a question misses the answer of another one, its computation stops and starts again later, so nothing of its arena must stay.
+The compiler needs no rule that another program does not have. If it gets threads at all is a decision of [another plan](../../plan/pending/the-processors-share-the-answers-of-a-check.md).
+
+**The model is enough for a parallel check, but the compiler must change first.** Two sessions that know the parallel check looked at this on 2026-12-26 and agree:
+
+- `Program` mixes the common tables with the state of one computation, such as `open_reads`, `circle` and `part_marks`. This state must go into an object of the worker, in its own memory. The mark of a question that says who read it last must go there too.
+- The tables of the names, the questions and the answers must become tables that only grow.
+- No worker waits for an answer of another one without an end, because two workers in one circle of functions would wait for ever. The model does not solve this.
+- One transaction writes the store, and its rows must not depend on the order of the threads.
+
+**The search of the common memory decides how much 8 threads can give,** because it runs on one thread and stops all. Calculated for the checks of the whole editor, after the repair of
+[section 3.5 of that plan](../../plan/pending/the-processors-share-the-answers-of-a-check.md#35-what-the-large-program-needs-before-any-helper), without any loss between the processors:
+
+| What lies in arenas | Bytes that become free there | 8 threads |
+| --- | --- | --- |
+| nothing | 0 % | 41 s |
+| each question | 84 % of the bytes of the checks | 12 s |
+| and the list of the parts that a question used (`find_marked_parts!`) | 94 % | 8 s |
+
+One processor needs 85 s, and 8 copies of the process need 13 s by the same kind of calculation. The two shares come from [the probe](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#99-the-probe-of-the-open-arenas), whose
+program was not the editor. In the probe, 63 % of all bytes of the `set` became free, but the other bytes come mostly from parts outside of the checks, such as the read of the text.
 
 **The model promises no speed.** In the trial with processes, 8 processes checked the whole editor 3.6 times faster, where the calculation said 6.7 times. Work done two times is not the
 cause: the 8 processes need about 156 s of processor time in the parallel parts, in place of 75 s. Nobody knows the reason yet. If it is the memory that all processors share, threads have the same limit.
