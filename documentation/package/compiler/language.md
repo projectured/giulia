@@ -2414,7 +2414,7 @@ Each of them has a plan:
 - `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"`, a comment in `$(…)` and a
   value in `"""…"""` are refused, and Julia reads them. A program writes `"$(a)é"`.
 - A program can write no method of `string`, `repr`, `println`, `parse` or `tryparse`. In Julia, a method of `print` is the way to all of them.
-- `parse` and `tryparse` take no `base` and no `Bool`, and their type is written, not a variable.
+- `parse` and `tryparse` take no `base` and no `Bool`, and their type is written, not a variable. They take a `String` and no part of a text: write `tryparse(Int, String(strip(text)))`. Julia also takes `tryparse(Int, strip(text))`.
 - `x = println(a)` is refused, where Julia gives `nothing`.
 - `print(a, b)` and `println(a, b)` without an output write all texts in one piece. So when an own `show` throws, nothing of the call goes out, and when it prints a line itself, this line comes before the
   whole text. Julia writes one value after the other. A `print(io, a, b)` does this too.
