@@ -72,13 +72,26 @@ end
 # and a caller that calls `select f(T)` read the selection for this slot. A caller of `language >(Color, Int)` or of `default draw(Int)` read the questions about
 # the function `>` or `draw`.
 function list_call_questions!(program::Program, slot::Int)
+    questions = [get_question!(program, ASK_RESULT_TYPE, slot)]
+    for question in list_name_questions!(program, find_called_name(program, slot))
+        push!(questions, question)
+    end
+    return questions
+end
+
+# The name of the function whose methods the callers of a slot read.
+function find_called_name(program::Program, slot::Int)
     called = slot
     if has_slot_start(program.names, slot, LANGUAGE_SLOT_START) || has_slot_start(program.names, slot, SPREAD_SLOT_START) || is_counted_method(program.names, slot)
         called = get_inner_slot(program.names, slot)
     end
-    name = find_function_name(program, called)
+    return find_function_name(program, called)
+end
+
+# These questions without the result type of a slot: they are the same for each slot of a function.
+function list_name_questions!(program::Program, name::Int)
     methods = get_question!(program, ASK_METHODS, get_list_name(program.names, name))
-    questions = [get_question!(program, ASK_RESULT_TYPE, slot), methods]
+    questions = [methods]
     for reader in load_readers!(program, methods)
         question = program.questions[reader]
         if question.kind == ASK_SELECTION && (takes_methods(name) || has_slot_start(program.names, question.name, SELECT_SLOT_START))

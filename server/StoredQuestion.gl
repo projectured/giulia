@@ -39,9 +39,9 @@ function read_record(store::Store, record::Int)
     return reads
 end
 
-# The versions and the settings of the compiler are not in the store as questions, because the server knows them.
+# The versions and the settings of the compiler are not in the store as questions, because the server knows them. The possible slots of a call stay in the memory.
 function is_stored(kind::Int)
-    return kind != ASK_COMPILER_PARTS && kind != ASK_COMPILER_PART && kind != ASK_SETTING
+    return kind != ASK_COMPILER_PARTS && kind != ASK_COMPILER_PART && kind != ASK_SETTING && kind != ASK_POSSIBLE_SLOTS
 end
 
 # The store keeps the readers of each stored question, and of a setting. A request can give a setting another value than its process has, as

@@ -273,6 +273,55 @@ end
         end
     end
 
+    # The memory of a holder keeps the functions that can not run. Each edit below changes them. The random comparison `obstacles` of `run-comparisons.jl` does such edits with much work.
+    @testset "a holder finds again what can not run after each change" begin
+        make_step(name, result) = "function $name(x::Int)::Int\n    return $result\nend\n"
+        program = make_step("first_step", "missing_first") * make_step("second_step", "missing_second") * make_step("both", "first_step(x) + second_step(x)") * make_step("select", "x") * """
+            function open_it(x)::Any
+                return x
+            end
+            function choose(x)::Int
+                return select(open_it(x))
+            end
+            function test_both()
+                return both(1) == 2
+            end
+            function test_choose()
+                return choose(1) == 1
+            end
+            """
+        mktempdir() do folder
+            list_blocked(answer) = [found[1] => found[2] for found in eachmatch(r"\"test\": \"(\w+)\(\)\", \"error_in\": \"([^\"]*)\"", last(answer))]
+            with_new_server(folder) do send
+                "Do an edit, and return the blocked tests. Two answers about them must be equal."
+                function change(arguments...; branch = "main", options...)
+                    @test first(send(arguments...; options...)) == 0
+                    blocked = list_blocked(send("test", branch))
+                    @test list_blocked(send("test", branch)) == blocked
+                    return blocked
+                end
+                @test change("set", "main"; input = program) == ["test_both" => "first_step(Int)"]
+                @test change("rename", "main", "first_step", "third_step") == ["test_both" => "second_step(Int)"]
+                @test change("set", "main"; input = make_step("second_step", "x")) == ["test_both" => "third_step(Int)"]
+                # The new method has no error of its own, and the call in `choose` can select it.
+                @test change("set", "main"; input = "function select(x::String)::Int\n    return both(1)\nend") == ["test_both" => "third_step(Int)", "test_choose" => "third_step(Int)"]
+                @test change("delete", "main", "select(String)") == ["test_both" => "third_step(Int)"]
+                @test first(send("branch", "side", "main")) == 0
+                @test change("set", "side"; branch = "side", input = make_step("third_step", "x")) == []
+                @test list_blocked(send("test", "main")) == ["test_both" => "third_step(Int)"]
+                @test change("set", "main"; input = make_step("select", "both(x)")) == ["test_both" => "third_step(Int)", "test_choose" => "third_step(Int)"]
+                @test change("merge", "side", "main") == []
+                @test change("set", "main"; input = make_step("second_step", "missing_second")) == ["test_both" => "second_step(Int)", "test_choose" => "second_step(Int)"]
+            end
+            with_new_server(folder) do send
+                @test list_blocked(send("test", "main")) == ["test_both" => "second_step(Int)", "test_choose" => "second_step(Int)"]
+                @test first(send("set", "main"; input = make_step("select", "x"))) == 0
+                @test list_blocked(send("test", "main")) == ["test_both" => "second_step(Int)"]
+                @test contains(last(send("set", "main"; input = make_step("second_step", "x"))), "\"passed\": 2, \"problems\": [], \"blocked\": []")
+            end
+        end
+    end
+
     # The stored code of `count_down` starts with the number of the names in its head. Here this number is too large, so each reader of the head has a fault. An edit
     # elsewhere does not read it, but the search for what the new tests reach does.
     @testset "a fault in the search for the tests of an edit loses no edit, and the next request reads the program again" begin

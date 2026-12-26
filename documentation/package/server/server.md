@@ -103,6 +103,8 @@ this program, and reads from the store only what the holder does not have.
   search. The next holder of an edit also searches before its first request, when it has 128 MB more than after the last search. The holder before it
   and the process of the edit share its memory, so it first waits up to 1 s for the end of each one. The agent has its answer then. Before the search the
   holder drops the texts of the answers that no question names, and after it the holder gives its free pages back to the system.
+- **What can not run.** The program in the memory keeps the functions that can not run because of an error, with the error that stops each one. The next request of the branch uses them again, until an answer of the
+  compiler changes ([decision 254](../../design/architecture-decisions.md#254-the-memory-of-a-program-keeps-the-functions-that-can-not-run)).
 - **How many.** A holder ends after 10 minutes without a request. The holder that waited longest ends when a new one would be one more than 8.
   A branch with a name longer than 200 bytes gets no holder.
 
