@@ -46,6 +46,7 @@ end
 | The rules are general rules of Giulia. The compiler is only one program that uses them. | the owner, 2026-12-26 |
 | A task has an own memory only where the program says `run_in_arena`. An own memory for each task by itself comes later, after a measurement. | the owner, 2026-12-26 |
 | A task can compute, wait and lend values inside its own memory. The wait comes first, and the loan later. | the owner, 2026-12-26 |
+| A race is a fault of the program, as in Julia, and the compiler gives a warning. A function can promise with `never_races` that it has none. | the owner, 2026-12-26 |
 | Tasks run as in Julia, with shared memory. | the owner, 2026-12-17 ([the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md#2-what-is-decided)) |
 | The arenas, the wrappers and their rules, P1 to P18 | the owner, 2026-12-22 and 2026-12-24 ([the plan of the memory without a search](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#2-what-is-decided)) |
 
@@ -133,8 +134,28 @@ A text can not change, so `make_beside` copies it without a word.
 | a common value that can change, with a lock beside it | safe when each use takes the lock | the program, as in Julia |
 | a common value that can change, without a lock | a race: a fault of the program, as in Julia | the program |
 
-The last two rows stay, because a program from Julia must run without a change. [Fact 8](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), no shared
-state, already gives a warning for them at the start of a task on another thread (step 5 of the plan of the tasks).
+The last two rows stay, because a program from Julia must run without a change. For both, the compiler gives a warning at the start of a task on another thread, by
+[fact 8](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), no shared state (step 5 of the plan of the tasks). It can not see which lock belongs to which value, so the warning also comes for a
+correct program with a lock.
+
+### A function that never races
+
+```julia
+function add_row!(table::Arena{Table}, row::Row)
+    keeps(never_races)
+    enter(table) do root          # one task at a time
+        push!(root.rows, row)     # `row` goes in as a copy
+    end
+end
+```
+
+`never_races` is a word for [a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md). As each restriction, it only forbids. In such a function, and in each function that it calls:
+
+- a use of a common value that can change is an error, but for the first six rows of the table above;
+- a call that the compiler does not know is an error, such as a function from a field;
+- a value that the function made itself, and that nothing else holds yet, is free to change (fact 11).
+
+So a function with an ordinary lock beside its value can not keep the word, also when it is correct. The value must go into a closed arena first. The word says nothing about two tasks that wait for each other.
 
 A task can wait inside its arena. So a worker can keep one arena for its whole life, and its cache does not lie in the common memory:
 
@@ -239,5 +260,5 @@ They go to the owner one at a time:
 
 1. ~~Does each task get an own memory by itself, or only where the program says it?~~ Only where the program says it, and by itself later after a measurement (the owner, 2026-12-26).
 2. ~~Can an open arena wait, and lend to tasks that end before it?~~ Both, the wait first and the loan later (the owner, 2026-12-26).
-3. How does a program promise that it has no race: only a warning, or also a word that makes a race an error?
+3. ~~How does a program promise that it has no race: only a warning, or also a word that makes a race an error?~~ Both (the owner, 2026-12-26).
 4. Who sets the limit of a memory: the system, the program, or both?
