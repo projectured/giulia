@@ -1454,7 +1454,8 @@ The converter of the editor found 8 places with a form such as `NamedTuple{(name
 - [x] **A name that is no word:** a print writes `(var"a b" = 1,)` and `(+ = 1,)`, and the type of the tuple has `var"+"`, as in Julia. Done on 2026-12-26. The rule of Julia for such names stands in one place, `is_plain_name` of `runtime/Print.c`.
 - [x] **The print of a definition** keeps both forms as the text has them. Done on 2026-12-26. The first form printed `NamedTuple{names}(values)` as `(names, values...)`, which is another value, and `ReaderProgramTest` found it. The tree of
   `NamedTuple()` has the name `NamedTuple`, because `(;)` can not be a statement or stand behind a minus.
-- [ ] **The land,** after the word of the owner and the flag of the coordinator.
+- [x] **The land.** On 2026-12-26, the owner wrote: "You can land if tests pass". Nine small executables need one page of 4 kB more, because the run process has 960 bytes more of read-only data. The compiler as a file needs 0.19 % more
+  instructions for its own source, which has five functions more, and the same for the source of an older commit. The size, the functions and the compile of the JSON editor did not change beyond the spread of two runs.
 
 **What it does not give:** 4 of the 8 places have a rule for a list in the values, such as `Tuple(f(name) for name in names)`, which is [part 4.3](#the-parts-of-steps-4-and-5). The converter writes a loop there. `map(f, options)` with a tuple that only
 the run knows can now be a method of the library, but it is not built.
