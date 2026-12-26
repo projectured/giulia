@@ -146,3 +146,15 @@ end
 function eltype₇₁₉₃(value::T) where {T}
     return Any
 end
+
+function zero₇₁₉₂(::Type{Bool})::Bool
+    return false
+end
+
+function zero₇₁₉₂(::Type{UInt8})::UInt8
+    return UInt8(0)
+end
+
+function zero₇₁₉₂(::Type{Int32})::Int32
+    return Int32(0)
+end

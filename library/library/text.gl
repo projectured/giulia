@@ -364,3 +364,50 @@ function last₇₁₇₆(text::String, count::Int)::String
     end
     return copy_bytes(text, start, ncodeunits(text))
 end
+
+function uppercasefirst₈₂₃₈ end
+
+# The text with the title form of its first character.
+function uppercasefirst₈₂₃₈(text::String)::String
+    if isempty(text)
+        return text
+    end
+    first_one = titlecase(text[1])
+    if first_one == text[1]
+        return text
+    end
+    return string(first_one, copy_bytes(text, nextind(text, 1), ncodeunits(text)))
+end
+
+function cmp₈₂₈₂ end
+
+# The bytes decide the order of two texts.
+function cmp₈₂₈₂(a::String, b::String)::Int
+    count = min(ncodeunits(a), ncodeunits(b))
+    order = Int(ccall((:memcmp, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, UInt64), a, b,
+                      UInt64(count)))
+    if order == 0
+        order = ncodeunits(a) - ncodeunits(b)
+    end
+    return sign(order)
+end
+
+function comes_before₈₂₈₃ end
+
+function comes_before₈₂₈₃(a::String, b::String)::Bool
+    return cmp(a, b) < 0
+end
+
+function comes_before₈₂₈₃(a::Symbol, b::Symbol)::Bool
+    return cmp(string(a), string(b)) < 0
+end
+
+# Whether each character is one of the first 128.
+function isascii₈₂₇₅(text::String)::Bool
+    for place in 1:ncodeunits(text)
+        if codeunit(text, place) >= 128
+            return false
+        end
+    end
+    return true
+end
