@@ -5129,8 +5129,8 @@ end
 **Built** in step 3 of [the plan](../../plan/done/a-command-tells-the-truth-beside-another-one.md) ([Code.gl](../../server/Code.gl), [TestRun.gl](../../server/TestRun.gl), [Code.jl](../../src/Code.jl)). **The owner** approved the
 answer on 2026-12-24: it names the function, only the tests that reach it have no result, and the good machine code stays.
 
-- **A copy writes each block when it is ready.** So the number of its blocks names the function with the fault, also when LLVM ends the process without a word. **Rejected:** a message before each function. It
-  would say the same with more writes.
+- **A copy writes each block when it is ready, and the place of a function before it compiles the function.** So a place without a block names the function with the fault, also when LLVM ends the process without a
+  word. The number of the blocks alone does not say it, because the copies take their functions from one list ([decision 258](#258-the-compile-processes-take-their-work-from-one-list)).
 - **A new copy goes on after the function.** A copy that ends before LLVM is ready gives no function a block, and no new copy starts, because it would end in the same way.
 - **The tests are in `blocked`,** as the tests behind an error of the program, so an agent finds the function in the same place. The field `error` in front of the results says that the fault is one of the server.
 - **Such a test breaks the setting `tests` of a branch,** because nobody knows its outcome.
@@ -5772,3 +5772,26 @@ circle, the computation stops, and the loop around it finds the answer as before
 - **Rejected: to drop the old texts after each request.** The walk looks at each question, and a small edit replaces a few texts.
 - **Shown by:** "a request that gives one function many methods drops the old lists of them, and its program has all methods" in [HolderTest.jl](../../test/HolderTest.jl), and the random comparisons `store`, `servers`, `questions` and `proof`
   with a limit of 0 bytes, so that each update drops the old texts.
+
+## 258. The compile processes take their work from one list
+
+**Built** ([Code.gl](../../server/Code.gl)) by step 4 of [the plan of the check on all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md). **The owner** approved the shared list with the longest text first on 2026-12-26.
+
+- **Why:** before, each process had a fixed share of the functions, such as each eighth one. The time of a function in LLVM differs from 0.7 ms to 2.3 s, so with 8 processes the first one ended after 6.2 s and the last one after 9.9 s.
+- **The list is the order of the lengths of the texts.** The process of the request makes it before the copies, so each copy has it. The copies share one file in memory without bytes, and its place is the count of the functions that they took. The system moves the place in one step, so no two copies get the same function.
+- **The result does not depend on the copies.** The blocks go into the code file in the order of the request. When some functions have a fault, the answer names the first one in this order, and how many more there are. So one processor and many give the same bytes.
+- **A copy that ends early loses at most one function.** The others take the rest of the list. A new copy starts only when functions are left.
+- **What it gives,** measured on 2026-12-26 with the first `set` of the program for one key press: 5,527 definitions, 21,207 functions for LLVM, 131 tests. One run each:
+
+| Processors | Fixed shares | One list |
+|---|---|---|
+| 8 | 31.6 s, 587.7 G instructions | 27.8 s, 593.2 G instructions |
+| 8, both ways in one server | 29.5 and 30.0 s | 27.4 s |
+| 4 | 35.6 s, 588.1 G instructions | 33.0 s, 588.3 G instructions |
+| 1 | – | 65.7 s, 587.0 G instructions |
+
+- **The memory is the price.** With 8 processors, the largest memory of all processes together is 1,780 MB in place of 1,565 MB.
+- **The bytes are equal.** The code file is the same with 1, 4 and 8 processors, and in one server it is the same with the fixed shares and with the list. With planted faults, the answer is the same with 1 and with 4 processors.
+- **Rejected: the place of the next function in memory that the copies share.** The language has no atomic values.
+- **Rejected: a message from the process of the request for each function.** It waits for the copies one after the other today, and would need a loop over the events of all of them.
+- **Shown by:** "the machine code and the fault of a request do not depend on the count of the compile processes" in [NewServerTest.jl](../../test/NewServerTest.jl).

@@ -19,13 +19,22 @@ end
 """
 Start the server of a folder. Return its process when it is ready. With a seed, each edit gives the same numbers to its new things in each run. `settings` are
 those of the compiler. With others than before, the server checks each program again. `search_each` is the count of new values between two searches for free
-memory, in the server and in its run processes. `server` is the path of the server, and `errors` gets what it prints about its own faults.
+memory, in the server and in its run processes. `server` is the path of the server, and `errors` gets what it prints about its own faults. With `has_one_processor`, the
+server and all its processes use one processor, so one process at a time makes machine code.
 """
 function start_new_server(folder; seed = 0, settings = get(ENV, "GIULIA_SETTINGS", ""), search_each = get(ENV, "GIULIA_SEARCH_EACH", nothing),
-                          server = get_server_program(), errors = stderr)
-    process = open(pipeline(addenv(`$server start $folder`, "GIULIA_SEED" => string(seed), "GIULIA_SETTINGS" => settings, "GIULIA_SEARCH_EACH" => search_each); stderr = errors))
+                          server = get_server_program(), errors = stderr, has_one_processor = false)
+    place = has_one_processor ? `taskset -c $(first(list_processors()))` : ``
+    process = open(pipeline(addenv(`$place $server start $folder`, "GIULIA_SEED" => string(seed), "GIULIA_SETTINGS" => settings, "GIULIA_SEARCH_EACH" => search_each); stderr = errors))
     startswith(with_time_limit(() -> readline(process), process), "The server is ready.") || error("the server did not start")
     return process
+end
+
+"The numbers of the processors that this process can use."
+function list_processors()
+    words = split(only(filter(startswith("Cpus_allowed_list:"), readlines("/proc/self/status"))))[2]
+    ranges = [parse.(Int, split(range, "-")) for range in split(words, ",")]
+    return reduce(vcat, [collect(first(range):last(range)) for range in ranges])
 end
 
 "Call a function with a function that sends a command to the server of a folder. The options are those of `start_new_server`."

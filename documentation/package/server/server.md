@@ -33,7 +33,7 @@ This is the server that agents use. The Julia package has a second one, which se
 | the keeper | holds the store open while the server runs, so a request opens it in 0.1 ms | [Keeper.gl](../../../server/Keeper.gl) |
 | a holder | keeps the newest program of one branch in memory, and answers the reads of the branch | [Holder.gl](../../../server/Holder.gl) |
 | a request that is no such read | a copy of the server or of a holder. It opens the store, answers, and ends. | [Command.gl](../../../server/Command.gl) |
-| a compile process | a copy of a request that compiles a share of the functions | [Code.gl](../../../server/Code.gl) |
+| a compile process | a copy of a request that takes functions from one list and compiles them | [Code.gl](../../../server/Code.gl) |
 | a test process | a copy of a request that starts `giulia run-tests` | [AnswerList.gl](../../../server/AnswerList.gl) | the limit of an answer, and how its lists share the room ([decision 133](../../design/architecture-decisions.md#133-the-lists-of-an-answer-share-its-room)) |
 | [TestRun.gl](../../../server/TestRun.gl) |
 | an instance | `giulia run-instance`, with the variables of an agent | [Instance.gl](../../../server/Instance.gl), [instance.md](../runtime/instance.md) |
@@ -135,11 +135,12 @@ this program, and reads from the store only what the holder does not have.
   A method of a struct has no thing of a function name, and without this step a later call of the struct would read an empty list.
 - **The libraries of C.** When a request opens a program, it compares the version of each library with the file of now. A new version gives the
   program a check of its own ([Library.gl](../../../server/Library.gl)).
-- **The machine code.** A request that needs machine code makes a copy of itself for each processor, and each copy compiles a share of the
-  functions. The blocks go into the code file behind the last one ([Code.gl](../../../server/Code.gl), [Llvm.gl](../../../server/Llvm.gl),
+- **The machine code.** A request that needs machine code makes a copy of itself for each processor. The copies share one list of the functions, with the
+  longest text first, and each copy takes the next function when it is ready
+  ([decision 258](../../design/architecture-decisions.md#258-the-compile-processes-take-their-work-from-one-list)). The blocks go into the code file behind the last one, in the order of the request ([Code.gl](../../../server/Code.gl), [Llvm.gl](../../../server/Llvm.gl),
   [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl)).
-- **A function without machine code.** When LLVM refuses the code of a function, or the process of a copy ends in it, the copy ends. It wrote each block when it was ready, so the first
-  function without a block is the one with the fault. A new copy compiles the functions after it. The good blocks stay in the store. A test that reaches the function is in `blocked`, the
+- **A function without machine code.** When LLVM refuses the code of a function, or the process of a copy ends in it, the copy ends. It wrote the place of
+  each function before it compiled it, so the request knows the function with the fault. A new copy continues with the list. The good blocks stay in the store. A test that reaches the function is in `blocked`, the
   other tests run, and the first field of the answer about the tests is `error` with the name of the function. Each other request that needs the function ends with this fault
   ([decision 210](../../design/architecture-decisions.md#210-one-function-without-machine-code-takes-the-result-only-from-the-tests-that-reach-it)).
 - **The tests.** A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit

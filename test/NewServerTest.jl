@@ -3901,9 +3901,39 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    # The compile processes take the functions from one list, so with more than one process nobody knows which one makes a function.
+    @testset "the machine code and the fault of a request do not depend on the count of the compile processes" begin
+        count, bad = 40, [7, 8, 23, 40]
+        # The texts have different lengths, and many functions have the same length.
+        make_function(index) = "function get_$index()\n    return $(77000 + index)$(repeat(" + get_one()", index % 7))\nend\n"
+        make_test(index) = "function test_$index()\n    return get_$index() == $(77000 + index + index % 7)\nend\n"
+        input = "function get_one()\n    return 1\nend\n" * join(make_function.(1:count)) * join(make_test.(1:count))
+        function run_with(has_one_processor)
+            mktempdir() do folder
+                options = (; settings = "copy limit=0", seed = 1, has_one_processor)
+                first_answer = with_new_server(send -> send("set", "main"; input), folder; options...)
+                code = read(joinpath(folder, "code-1"))
+                for index in bad
+                    run_store_query(folder, "UPDATE texts SET text = replace(text, ?, ?) WHERE number IN (SELECT answer FROM states WHERE question % 64 = ?)", "i64 $(77000 + index)",
+                                    "i64 $(77000 + index)x", Giulia.CompilerInJulia.ASK_CODE)
+                end
+                run_store_query(folder, "DELETE FROM code")
+                second_answer = with_new_server(send -> send("test", "main", "--again"), folder; options...)
+                return (first_answer, code, second_answer, read(joinpath(folder, "code-1")))
+            end
+        end
+        one, many = run_with(true), run_with(false)
+        @test contains(last(one[1]), "\"passed\": $count, \"problems\": []")
+        answer = read_json_answer(one[3])
+        @test contains(answer["error"], r"^a fault in the server: the machine code of get_7\(\): .*LLVM: .*; the machine code of 3 more could not be made$"s)
+        @test answer["passed"] == count - length(bad) && Set(entry["error_in"] for entry in answer["blocked"]) == Set("get_$index()" for index in bad)
+        @test one == many
+    end
+
     @testset "a process of the server that gets SIGKILL stops only its own work" begin
         mktempdir() do folder
-            server = start_new_server(folder)
+            # With more compile processes, the others take the functions of the one that ends, so no function stays without machine code.
+            server = start_new_server(folder; has_one_processor = true)
             try
                 send(arguments...; input = "") = send_command(folder, arguments...; input)
                 root = getpid(server)
