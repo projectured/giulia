@@ -95,6 +95,20 @@ There are three ways for a value to go into the common memory:
 value at once, so the arena must not search or move it from this moment on. After it, the task goes on with a new and empty arena. The report of a run names
 the write, and in a function that keeps `never_searches` it is an error.
 
+**Each way to another task is such a write.** These are all ways in the language of today (from the session that builds the tasks, 2026-12-26):
+
+| The way | What happens with a value of the arena |
+| --- | --- |
+| a write into a field or an element of a common value, also by `push!` | the arena joins |
+| the function of a new task, with the variables that it uses | the arena joins, but not for [a loan](#a-loan-to-other-tasks) |
+| the result or the exception of a task that ends | it leaves the block first, so it is copied out. Nothing else holds a value of the arena then, so no program can see the copy. |
+| the exception that a task sends to another one, and that of `close(channel, exception)` | the arena joins |
+| `put!` into a channel, also without room | the arena joins |
+| a scoped value that a new task gets | the arena joins |
+| a `WeakRef` outside of the arena | the arena joins |
+
+Some of these writes are in the C code of the run process, which must have the same check. The `Task` itself, a lock, a condition and a timer always lie in the common memory.
+
 **No copy without a word of the program.** A hidden copy of a value that can change gives two values. A change of one does not reach the other, and Julia has only one.
 A text can not change, so `make_beside` copies it without a word.
 
@@ -128,7 +142,8 @@ end
 
 - The loan ends with `@sync`, which waits for each task, also after an exception. So the value lives longer than each reader.
 - A lent value is only read, as a `Counted`. So no two tasks can race on it.
-- The arena has no search while the loan is open, because other tasks hold its addresses.
+- The arena has no search while the loan is open, because the stacks of other tasks hold its addresses.
+- A variable of the block that such a task writes is an error, because the task would put a value of its own memory into the arena of its parent.
 - The result of each task is copied into the memory of the task that waits.
 
 This changes P17, which says that a block starts no task and does not wait. A wait is no problem when the arena belongs to the task. A task that outlives the
@@ -155,7 +170,7 @@ The pages of an arena are a chain. The end of the block hangs the chain into the
 
 - **A page is cleared when it is used again,** as today. So the cost comes later, and only for pages that are used again.
 - **Linux gets pages back later,** in large pieces, and this time follows the size.
-- **An arena takes at least one page of 64 KB.** 10,000 tasks with an arena need 655 MB, so small tasks must share the memory of their parent.
+- **An arena takes at least one page of 64 KB,** from its first value on. 10,000 tasks that wait with an arena need 655 MB, so an arena does not fit very many small tasks.
 - **A count does not go down.** A value of the arena can have a share of a `Counted` value outside. The end of the arena reads no value, so this count stays too high, and
   the counted value waits for a search.
 
@@ -184,7 +199,8 @@ end
 The program and the finished answers are common. The work of one question is in an arena, and 63 % of the bytes of a large `set` become free at the end of their question
 ([the probe](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#99-the-probe-of-the-open-arenas)). The compiler needs no rule that another program does not have.
 
-**The model promises no speed.** The trial with processes shows 3.6 times with 8 processes, where the calculation said 6.7 times. Threads can have the same limit.
+**The model promises no speed.** In the trial with processes, 8 processes checked the whole editor 3.6 times faster, where the calculation said 6.7 times. Work done two times is not the
+cause: the 8 processes need about 156 s of processor time in the parallel parts, in place of 75 s. Nobody knows the reason yet. If it is the memory that all processors share, threads have the same limit.
 
 ## What changes in earlier decisions
 
