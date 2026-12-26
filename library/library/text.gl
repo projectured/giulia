@@ -311,11 +311,11 @@ function lpad₅₄(text::S, width::Int, pad::P)::String where {S<:AbstractStrin
 end
 
 # The same for the text of another value, such as a number.
-function lpad₅₄(value, width::Int)::String
+function lpad₅₄(value::V, width::Int)::String where {V}
     return lpad(string(value), width)
 end
 
-function lpad₅₄(value, width::Int, pad::P)::String where {P<:Union{AbstractString,Char}}
+function lpad₅₄(value::V, width::Int, pad::P)::String where {V, P<:Union{AbstractString,Char}}
     return lpad(string(value), width, string(pad))
 end
 
@@ -337,11 +337,11 @@ function rpad₅₅(text::S, width::Int, pad::P)::String where {S<:AbstractStrin
 end
 
 # The same for the text of another value, such as a number.
-function rpad₅₅(value, width::Int)::String
+function rpad₅₅(value::V, width::Int)::String where {V}
     return rpad(string(value), width)
 end
 
-function rpad₅₅(value, width::Int, pad::P)::String where {P<:Union{AbstractString,Char}}
+function rpad₅₅(value::V, width::Int, pad::P)::String where {V, P<:Union{AbstractString,Char}}
     return rpad(string(value), width, string(pad))
 end
 
