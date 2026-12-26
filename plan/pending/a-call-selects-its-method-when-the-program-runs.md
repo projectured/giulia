@@ -3089,6 +3089,14 @@ What the language has for open values then does the work: a field by its name, a
     - *The table of the selections is not the cause.* It had 0.16 to 0.47 further steps for each look up in 7 runs, which is less than 1 % of the instructions.
     - *For the exact measures:* they run with fixed addresses, so each one gives the same number each time. But a change of the code can move an address. With one type at each place, a program that makes types could need 3.5 %
       more after a change that has nothing to do with it.
+  - *What remains of a draw,* measured on 2026-12-26 with the hash of decision 218, a direct read of a field in the converter and two types at each place. The editor needs 7.5 ms and stock Julia 4.0 ms, without the walk of the measure.
+    2.4 ms are fields whose place only the run finds, 0.9 ms are methods that the run selects, 1.2 ms are the code of the program, 0.6 ms operations on open values, 0.6 ms tuples and structs, and 0.5 ms types.
+    - *How often a type stays the same:* a draw asks the common table 288,636 times from 877 places of the code, and 94.9 % of these look ups find the same types at the place as the last time. For a key press these are 15,452 look ups, 594 places
+      and 94.2 %. The look up itself is about 1.7 ms of a draw. So one remembered type for each place would answer almost all of them. The owner has the question whether an executable gets it.
+    - **Rejected: the size and the alignment of the parts of a tuple in a table.** One draw computes them 163,000 times. A table with 1,024 types saves 0.7 % of the instructions of a draw, and one with 128 types nothing, because each eighth look up
+      misses it. No run shows a shorter time.
+    - **Rejected: short ways for the frequent operations on open values.** Of 55,000 operations of a draw, 48,000 are the read of an element, `length`, `ncodeunits` or `push!`. A short way for each one saves 1.2 % of the instructions, and no run shows a
+      shorter time. Most of the work is the type of the value and the memory for the result, which each way needs.
   - *A field of a struct with type parameters,* from the session of the compatibility: a server refused `holder.size` with `holder::Holder{T}` in a general code. The text knows the struct, so the use has the number of
     the field, and the general code knows only the open type `Holder`. A program without numbers does not have the fault, so only a test with a server shows it. The use keeps its number, and the run finds the field by its
     name of now (`names_open_field`). **Rejected: the name in the place of the number in a general code.** The code then has the old name after a new name of the field, and each run of it ends.
