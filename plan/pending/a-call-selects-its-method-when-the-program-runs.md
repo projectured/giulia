@@ -3786,7 +3786,7 @@ The owner answers them one at a time, in this order. Questions 1 to 4 have their
 
 ## 22. The exact codes: the design for the owner
 
-Written on 2026-12-26, after the trial of [section 21](#21-the-design-of-step-5-exact-codes-from-the-tests). Nothing of it is built. **The owner** made decision 1 on 2026-12-26: the lists come from `precompile` lines in the text. The decisions 2, 3 and 4 are open, and their recommendations are proposals of the assistant.
+Written on 2026-12-26, after the trial of [section 21](#21-the-design-of-step-5-exact-codes-from-the-tests). **The owner** made the four decisions on 2026-12-26, each as recommended, and agreed to the start of step 1. The steps 2, 3 and 4 each start with a word of the owner.
 
 ### What it is about
 
@@ -3840,7 +3840,9 @@ A command shows the lists that came in the tests and that no line names, the mos
 - The line belongs to its function, as `keeps(area, Algorithm)` does today.
 - The owner decided two rules for lists from tests: `build` runs the tests first, and a test ignores such codes. With B they have no case now. They hold again if A comes later.
 
-### Decision 2: does the call test the type itself?
+### Decision 2, made by the owner: the call tests the type itself, with at most 4 lists
+
+**The owner** chose way B on 2026-12-26.
 
 In the trial, two methods, `_recompute!` and `_check_constructed_value`, became a little worse. Only one method fits their calls, so the calls needed no look up. With exact codes, each call must ask which code fits. This makes about 6,850 look ups in one draw.
 
@@ -3850,18 +3852,20 @@ In the trial, two methods, `_recompute!` and `_check_constructed_value`, became 
 | B: a test in the call | It compares the type of the value with the types of the lists, when there are at most 4. With a hit it calls the exact code directly, and else it asks the table. | about 65,600 or less |
 | C: no exact codes for such methods | It calls the one code for all types, as today. | not measured |
 
-**Recommended: B.** The compiler already does this for methods without type parameters, with up to 32 lists of types. The expected gain is 0.11 to 0.13 ms of a draw, computed from the cost of a look up. `peek` and `getindex` make up to 7,077 more such look ups, and no measure shows how many of them B takes away.
+**The reasons for B.** The compiler already does this for methods without type parameters, with up to 32 lists of types. The expected gain is 0.11 to 0.13 ms of a draw, computed from the cost of a look up. `peek` and `getindex` make up to 7,077 more such look ups, and no measure shows how many of them B takes away.
 
-### Decision 3: what happens at the limit?
+### Decision 3, made by the owner: at most 256 exact codes for one method
 
-The owner decided for a fixed limit for each method, with a warning. Open are the number, and which codes stay.
+**The owner** decided on 2026-12-26 for a fixed limit for each method with a warning, then for the number 256 and for the codes that stay.
 
-- **The number. Recommended: 256.** The method with the most exact codes has 69 today, and they all come from the text of its callers. A limit of 64 would make this method slower than now. At 256, one method needs at most about 1.3 s of processor time for all its codes. The other choice is 128.
-- **Which codes stay. Recommended:** first those that the text of a caller needs, then those of the lines, each group in the order of the names. So the order of the lines and of the tests changes nothing. The general code does the work for each other type.
+- **The number is 256.** The method with the most exact codes has 69 today, and they all come from the text of its callers. A limit of 64 would make this method slower than now. At 256, one method needs at most about 1.3 s of processor time for all its codes. The other choice was 128.
+- **The codes that stay:** first those that the text of a caller needs, then those of the lines, each group in the order of the names. So the order of the lines and of the tests changes nothing. The general code does the work for each other type.
 - **The warning** names the method, the count of its lists, the limit, and the lines that get no code.
 - **One case stays an error,** as section 21 proposes: a method that calls itself with larger and larger types, until the general code knows all forms (fault 169).
 
-### Decision 4: what does an edit do?
+### Decision 4, made by the owner: an edit compiles the new exact codes at once
+
+**The owner** chose way A on 2026-12-26.
 
 An edit of `peek` makes its exact codes old. An edit of a struct can take away a type that a line names.
 
@@ -3870,12 +3874,12 @@ An edit of `peek` makes its exact codes old. An edit of a struct can take away a
 | A: at once | before the tests, with the other changed code | one state: the tests run the same codes as the program |
 | B: later | after the tests, when no other work waits. Until then the general code runs. | the tests start earlier, and the program is slower for a short time |
 
-**Recommended: A.** In the trial, the edit of the method with the most lists needed 0.60 s in place of 0.56 s, with all tests. The edit of `peek` needed the same time as before. For a method at the limit, A costs up to 1.3 s of processor time, divided over the processors.
+**The reasons for A.** In the trial, the edit of the method with the most lists needed 0.60 s in place of 0.56 s, with all tests. The edit of `peek` needed the same time as before. For a method at the limit, A costs up to 1.3 s of processor time, divided over the processors.
 The approved plan had B for lists from tests, so B comes back if lists from tests come later. A line whose type is gone gives an error in the answer of the edit, as each other text with this type does.
 
 ### The steps
 
-Each step is a branch of its own, and it starts and lands only with a word of the owner. The steps are written for the recommended answers.
+Each step is a branch of its own, and it starts and lands only with a word of the owner. The steps are written for the decisions above.
 
 | Step | What it builds | The check |
 |---|---|---|
@@ -3886,13 +3890,13 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 
 ### Step 1: the places that must know the line
 
-This list is a preparation of the assistant, from the source on 2026-12-26. No code exists, and the step starts only with a word of the owner.
+**The owner** agreed to the start of this step on 2026-12-26, and decided that a line that does nothing is an error: when no method fits, or when a type of the list is one that no value has as its own. The other points are choices of the assistant. The branch is `precompile-lines`.
 
-**Proposed: the line is a method of a function `precompile` of the language,** as `maintains(List, …)` is one of `maintains` ([decision 175](../../documentation/design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)). Its slot is `precompile(typeof(peek), Cell{Any})`, one for each list.
+**Decided by the assistant: the line is a method of a function `precompile` of the language,** as `maintains(List, …)` is one of `maintains` ([decision 175](../../documentation/design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)). Its slot is `precompile(typeof(peek), Cell{Any})`, one for each list.
 
 | Way | What follows |
 |---|---|
-| a method of `precompile` (proposed) | Each line is a thing of its own with its own place and comment. The store, the load, the merge and the history know it without a new form. Two branches can add lines for one function without a conflict. |
+| a method of `precompile` (chosen) | Each line is a thing of its own with its own place and comment. The store, the load, the merge and the history know it without a new form. Two branches can add lines for one function without a conflict. |
 | a part of the line of the function, as `keeps(area, Algorithm)` | All lists of a function are one text, so two branches that add a list have a conflict. The place of the function can come before a type of the list, and then stock Julia stops with an `UndefVarError`. |
 | a new kind of definition | 167 lines in 52 files of `compiler` and `server` ask for the kind of a method, and each one needs a look. |
 
@@ -3912,7 +3916,7 @@ This list is a preparation of the assistant, from the source on 2026-12-26. No c
 
 **The errors.** The middle column is from a run of Julia on 2026-12-26.
 
-| The line | Stock Julia | Proposed for Giulia |
+| The line | Stock Julia | Giulia |
 |---|---|---|
 | `precompile(peek, (Cell{Any},))` | `true` | correct |
 | the function or a type is missing | `UndefVarError` | an error, as in each other text |
