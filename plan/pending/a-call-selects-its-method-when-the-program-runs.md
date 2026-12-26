@@ -3218,6 +3218,12 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - **The random programs** compare such structs now. They left them out before.
   - **The checks** on 2026-12-26: [StructIdentityTest.jl](../../test/StructIdentityTest.jl) compares each two values of 8 kinds of structs with stock Julia, and uses such structs as keys. 34 near files pass, and 6 rounds of `language` give
     no difference. The seed, the exact run and the land come with entry 6.
+  - **Two differences that the comparisons did not expect.** The new form in the random programs gives each seed another series of edits, and the first run on GitHub found two programs that `main` can make too:
+    - `proof` seed 1003: a field that a `new` leaves empty, whose type is a struct with a field `Union{Nothing,Int}`. The language throws an `UndefRefError` for a read, and Julia gives a value, as
+      ["A field without a value"](../../documentation/package/compiler/language.md#a-field-without-a-value) says. `keep_empty_fields!` of [JuliaComparison.jl](../../test/JuliaComparison.jl) now loads such a field
+      into Julia as a union with a type without a value. Julia then keeps an address and throws too, so no test is left out.
+    - `programs` seed 1019: an edit changes `1:ncodeunits(text)` to `0:ncodeunits(text)`, and a step throws a `BoundsError`. The comparison now asks that the process names the fault `stopped` for the same step.
+  - **`ProofTest`** has the seed 3364, because its old seed made no move of a function and no start of the server any more.
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
