@@ -3,7 +3,7 @@
 > **Status (2026-12-23):** approved by the owner on 2026-12-23, with the proposals of section 2. Step 1 is done, and the owner approved its land on 2026-12-24. The owner approved the start of step 2
 > on 2026-12-24, and on 2026-12-25 also while the queue of the lands has entries. **Step 2 ended at its first point on 2026-12-25: a check that is 4 times faster is not possible with copies.** Section 5.6
 > has the result. The owner then approved part R1 of section 5.7 on 2026-12-25, which makes one check of two smaller. It is built, and the owner approved its land on 2026-12-25. **The measure on the program of the editor for one key press, on 2026-12-26, shows no gain,** so the land stopped before the seed and waits for the owner. Section 5.8 has the parts
-> of this `set`, and two repairs of the largest ones. The four repairs of the memory (section 5.11) and the shared list of step 4 (section 5.10) are built on a branch and wait for a word of the owner for the land. Section 2 says which decisions are the owner's, and
+> of this `set`, and two repairs of the largest ones. The four repairs of the memory (section 5.11) and the shared list of step 4 (section 5.10) are on `main` since 2026-12-26 (101245b2a), with the word of the owner. Section 2 says which decisions are the owner's, and
 > which are proposals of the assistant that the owner approved with the plan.
 
 ## 1. The goal
@@ -424,12 +424,13 @@ first process ended after 5.1 s and the last one after 9.2 s. With one shared li
 10 %. The time of the processor stays the same. No machine code changes, and the blocks go into the code file in the order of today, so its bytes stay the same too. A small edit with one or two codes gains nothing. The codes without a function can come with it: level 0 of the
 code generator gives them the same bytes, and saves 1.2 s of the processor.
 
-**Built on 2026-12-26** on the local branch `one-compile-list`, which has the four repairs of section 5.11 below it. [Decision 258](../../documentation/design/architecture-decisions.md#258-the-compile-processes-take-their-work-from-one-list) has the design and all numbers. The first `set` of the program for one key press:
+**On `main` since 2026-12-26,** together with the four repairs of section 5.11. [Decision 258](../../documentation/design/architecture-decisions.md#258-the-compile-processes-take-their-work-from-one-list) has the design and all numbers. The first `set` of the program for one key press:
 
-- **8 processors:** 27.8 s in place of 31.6 s. In one server that has both ways, 27.4 s in place of 29.5 and 30.0 s.
+- **8 processors:** 27.8 s in place of 31.6 s. In one server that has both ways, 27.4 to 29.8 s in place of 29.5 to 32.6 s, so the gain is about 2 s.
 - **4 processors:** 33.0 s in place of 35.6 s.
 - **The memory:** the largest memory of all processes together is 1,780 MB in place of 1,565 MB.
 - **The bytes:** the code file is the same with 1, 4 and 8 processors, and with both ways in one server.
+- **With the late searches of step 1** in the same server: 24.5 and 24.6 s with a peak of 2,820 MB, against 29.8 and 28.9 s with 1,733 and 1,795 MB. The numbers above are all without them, because the jobs had less than 8 GB.
 
 The codes without a function are not in this change. A measure with 16 and 32 processors is still open.
 
@@ -445,7 +446,7 @@ row. The longest row had 90. Four parts of the live memory held nothing that the
 | C | room for 8 records in each question, while most questions have one | 79 MB |
 | D | room for more reads in each record that is complete | 84 MB |
 
-The owner approved the build of these four repairs on 2026-12-26. They are on the local branch `less-live-memory`, and [decision 257](../../documentation/design/architecture-decisions.md#257-the-memory-of-a-check-has-no-replaced-texts-and-no-spare-room) has the design and the numbers before and after. In short:
+The owner approved the build of these four repairs on 2026-12-26. They are on `main`, and [decision 257](../../documentation/design/architecture-decisions.md#257-the-memory-of-a-check-has-no-replaced-texts-and-no-spare-room) has the design and the numbers before and after. In short:
 
 - **The whole editor ends,** after 509 s with 4 processors. Before, it stopped after 377 s. Its answer has 2,156 errors, which are those of the program.
 - **The live memory is 32 % smaller** at the same place of the check, and 21 % smaller in the program for one key press. The answers are the same.
@@ -473,10 +474,10 @@ Each step lands alone, after its own word of the owner.
   *A repair of the second one, built on 2026-12-26:* rings of 100 to 600 functions needed 1.6 to 2.4 times as many instructions, because each inner loop gave up its open questions at a circle. Now a loop hands them to the loop
   around it ([decision 256](../../documentation/design/architecture-decisions.md#256-the-check-of-a-body-finds-a-missing-answer-inside-itself)). Each program that was slower has errors, so only the error messages came later. The
   `set` of section 5.8 needs 583.7 G instructions with it, and 581.0 G without it.
-- [ ] **The four repairs of the memory, section 5.11.** *Built on 2026-12-26 on a branch.* *Done when* they are on `main`.
+- [x] **The four repairs of the memory, section 5.11.** *On `main` since 2026-12-26 (101245b2a), with the word of the owner.*
 - [ ] **Step 3: the divided check.** Section 5 in the compiler and in the server, with the best way of step 2, for each request that checks many functions. *Done when* measures 4 to 6 hold, and the comparison of section 7 passes 1,000 rounds.
   **This step waits for the plan of the threads.** Its probe reached 2.7 times with copies, and its goal was 4 times. If the owner approves the plan of the threads, that plan replaces this step.
-- [ ] **Step 4: one list for the compile processes.** *Built on 2026-12-26 on a branch, [section 5.10](#510-step-4-one-shared-list-the-largest-text-first). The measure with 16 and 32 processors is open.* P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each process moves the place by one
+- [ ] **Step 4: one list for the compile processes.** *On `main` since 2026-12-26 (101245b2a), [section 5.10](#510-step-4-one-shared-list-the-largest-text-first). The measure with 16 and 32 processors is open.* P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each process moves the place by one
   and gets the place of its next function. The blocks go into the code file in the same order as today. *Done when* measure 7 holds, and the code file has the same bytes with 1, 4 and 32 processes.
 - [ ] **Step 5: projectured and the simulation IDE.** The program comes from the converter of
   [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md).
