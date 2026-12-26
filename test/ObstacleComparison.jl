@@ -57,13 +57,16 @@ function read_obstacles(send, branch, answer)
     return (; errors = errors === nothing ? "" : String(errors[1]), blocked_count = errors === nothing ? -1 : parse(Int, errors[2]), problems, blocked)
 end
 
+"The functions with an error, or `nothing` when the state has no answer to an edit."
+list_error_slots(state) = state.blocked_count == -1 ? nothing : [found[1] for found in eachmatch(r"\{\"slot\": \"([^\"]*)\"", state.errors)]
+
 """
 Compare after each of some random steps. A step edits the branch `main`, or a new branch from the same holder, which can come back with a merge. `blocked` counts the states with a blocked
-test, and `moved` those with the errors of the state before and with other blocked tests, where only the search can say what changed.
+test, and `moved` those where the same functions as before have an error and where other tests are blocked, so only the search can say what changed.
 """
 function compare_obstacles(random, step_count)
     counts = Dict(name => 0 for name in (:steps, :refused, :merges, :held, :blocked, :moved, :different))
-    before = nothing
+    slots_before, blocked_before = nothing, String[]
     mktempdir() do folder
         for steps in Iterators.partition(1:step_count, STEPS_BEFORE_NEW_SERVER)
             with_new_server(folder) do send
@@ -108,8 +111,8 @@ function compare_obstacles(random, step_count)
                         end
                         counts[:blocked] += !isempty(now.blocked)
                         if branch == "main"
-                            counts[:moved] += before !== nothing && before.errors == fresh.errors && first.(before.blocked) != first.(now.blocked)
-                            before = fresh
+                            counts[:moved] += list_error_slots(fresh) == slots_before && first.(fresh.blocked) != blocked_before
+                            slots_before, blocked_before = list_error_slots(fresh), first.(fresh.blocked)
                         end
                         send("delete-branch", new_branch)
                     end

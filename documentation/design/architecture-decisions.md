@@ -5276,7 +5276,7 @@ error to its callers, and asks for each call with values of open types whether i
 - **Why:** the search asks for the same call again for each function that can not run, and each list compares the types of the call with those of each method. The measure is the first load of a converted editor
   with 11,873 definitions and 10,042 errors, one run on one core. It needed 644 G instructions, and 142 G with the kept slots and with the early end of the comparison of two methods
   ([decision 112](#112-a-call-that-can-stop-the-run-for-two-methods-without-a-winner-gets-a-warning)). The answers are the same byte for byte.
-- **The kept slots live only during one search.** They depend only on the program and on the call, and no definition changes during the search. So no edit must drop them.
+- **The slots of a call are the answer of a question in the memory,** `ASK_POSSIBLE_SLOTS`, so the next search has them too ([decision 254](#254-the-memory-of-a-program-keeps-the-functions-that-can-not-run)).
 - **Rejected: a question with an answer in the store.** Each new method would then write the lists of all open calls of its function, and only a program with errors reads them.
 - **Rejected: a comparison of the name of the function before the list.** It saves less, and it is wrong for a type in braces: a call of `Box{Int}` can select a method of `Box{T}`, whose slot has another name.
 - **Shown by:** the tests of the functions that an error stops, in [OperationServerTest.jl](../../test/OperationServerTest.jl), [TypeParameterServerTest.jl](../../test/TypeParameterServerTest.jl) and
@@ -5658,3 +5658,25 @@ type of `item`. The answer is a question of the compiler with the name `getprope
 - **Cost:** one more kind of question, so the table with a place for each name and kind is 2 % larger, and one row in the store for each type of an open use.
 - **Shown by:** [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl), which counts the checked functions after an edit, [TypeParameterTest.jl](../../test/TypeParameterTest.jl), the random edits of the comparison `properties`, and the
   row "a new own `getproperty` beside 1000 open uses that it can not take" of [record.tsv](../../measure/record.tsv).
+
+## 254. The memory of a program keeps the functions that can not run
+
+**Built** ([ShowAnswer.gl](../../server/ShowAnswer.gl)). **The owner** ordered the repair of the slow small edit on 2026-12-26. The three parts are proposals of the assistant. An answer names the functions that can not run, so each
+edit and each `test` looks for the callers of each function with an error, and for their callers. In the program of the first key press of the editor, 3.0 MB with 220 errors, this search was nearly the whole time of a small edit.
+
+TABLE
+
+- **Each answer about a body is read once.** The search asked for each function that can not run who calls it, and read the same answers again: 708,000 reads of 4,391 different answers. Now it writes down which slots an answer names when it
+  reads the answer for the first time.
+- **`ASK_POSSIBLE_SLOTS` is a question with an answer in the memory only:** the slots that a call with values of open types can call. An edit that changes the methods of `measure` makes the answers of the calls of `measure` old, and only
+  the next search computes them again. So an edit of a program without an error does no work for it. The store does not keep these answers ([decision 226](#226-a-search-for-callers-computes-the-slots-of-an-open-call-once)), so the first
+  search after a new start of a holder computes them all.
+- **The memory of a program keeps the result of its last search.** An edit and its tests need the same functions, and so does the next request. The search reads only the faults, the answers of questions and their inputs. So the result
+  is old when `change_count` of the program grew: a question got an answer or another input, or an answer that waited for a check holds. A new name of a function is an input too, and it can change which error counts first.
+- **Rejected: the search goes one time over all functions of the program,** with a list of the callers of each one. It needs no reads twice, but it reads the answers of all functions, also for one error that stops nothing: 2.8 s for the
+  tests of the program above in place of 0.2 s.
+- **Rejected: an edit changes the kept result.** An edit can repair one error of two, or add a method that a call can select now. A function that stays blocked then has another error in its answer, so the change needs the same search.
+- **Shown by:** the random comparison `obstacles`, whose branch gives the answers of a new branch with the same text after each edit, merge and new start of the server. When the kept result does not become old, each of its rounds finds a
+  difference. The old and the new search gave the same functions in each of N walks of the comparisons NAMES, and both servers of the table gave the same answers byte for byte.
+  [HolderTest.jl](../../test/HolderTest.jl) has one edit of each kind, and the rows "an edit beside an error that stops 2000 functions" and "the tests with no change and an error that stops 2000 functions" of
+  [record.tsv](../../measure/record.tsv) hold the cost.
