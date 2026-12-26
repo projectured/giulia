@@ -1,7 +1,7 @@
 // own-memory-times.c: what a memory of its own for each task saves, with 1 to 16 threads in one process.
 //
 //   cc -O2 -pthread -o /var/tmp/own-memory-times probe/own-memory-times.c
-//   /var/tmp/own-memory-times <rounds> <largest count of threads> [<questions>] [<reads for each value>]
+//   /var/tmp/own-memory-times <rounds> <largest count of threads> [<questions>] [<reads for each 8 values>]
 //
 // The work has the shape of the checks of the compiler. All threads read one large tree of values, "the program". The work is a fixed
 // number of questions, which the threads divide. A question makes 1 MB of values, of which 256 KB live at a time, and puts a result of
@@ -55,6 +55,7 @@ typedef struct Thread {
     Value *trees[LIVE_TREES];
     Value *place;                  // where it reads the program
     uint64_t random, sum;
+    int owed_reads;                // in eighths
     double longest_own_search, own_search_time;
     long own_searches;
     char padding[128];
@@ -347,7 +348,7 @@ static Value *make_tree(Thread *thread, Memory *memory, Room *room, int depth) {
     Value *right = depth ? make_tree(thread, memory, room, depth - 1) : NULL;
     Value *value = allocate(thread, memory, room);
     Value *place = thread->place;
-    for (int count = 0; count < reads; count++) {
+    for (thread->owed_reads += reads; thread->owed_reads >= 8; thread->owed_reads -= 8) {
         uint64_t random = next_random(&thread->random);
         thread->sum += place->number;
         place = place->fields[random >> 63];
@@ -581,12 +582,12 @@ static void measure_steps(void) {
 int main(int count, char **arguments) {
     if (count < 3) fail("say the rounds and the largest count of threads");
     int rounds = atoi(arguments[1]), largest = atoi(arguments[2]);
-    long questions = count > 3 ? atol(arguments[3]) : 9000;
-    reads = count > 4 ? atoi(arguments[4]) : 2;
+    long questions = count > 3 ? atol(arguments[3]) : 6000;
+    reads = count > 4 ? atoi(arguments[4]) : 3;
     if (rounds > 15 || largest > MAXIMUM) fail("at most 15 rounds and 16 threads");
     if (!fork()) { measure_steps(); fflush(stdout); _exit(0); }
     wait(NULL);
-    printf("%ld questions of 1 MB, %d reads for each value, the median of %d rounds\n", questions, reads, rounds);
+    printf("%ld questions of 1 MB, %d reads for each 8 values, the median of %d rounds\n", questions, reads, rounds);
     printf("| form | threads | time | range | processor time | against 1 thread of `common` | searches that stop all | their time | the longest | searches of arenas | their time | memory |\n");
     printf("|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     static Result results[FORMS][5][15];

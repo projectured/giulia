@@ -976,7 +976,7 @@ const OPERATIONS = [
 ]
 
 "The mix of one program: some operations are rare in it, and some come often."
-choose_mix(random) = Symbol[name for (name, weight) in OPERATIONS for _ in 1:weight*rand(random, (0, 1, 1, 1, 2, 5))]
+choose_mix(random) = Symbol[name for (name, weight) in OPERATIONS for _ in 1:weight*rand(random, (0, 0, 1, 1, 2, 3, 8))]
 
 function run_operation!(machine::Machine, task::Worker, operation::Symbol)
     block = task.blocks[end]
@@ -995,7 +995,10 @@ function run_operation!(machine::Machine, task::Worker, operation::Symbol)
         keep_word!(machine, task, make_value!(machine, task, RECORD, fields, 16))
     elseif operation === :make_weak
         value = pick_word(machine, task, word -> word.twin.kind in (NODE, LIST, TEXT) && !(block.beside !== nothing && reaches_loan(machine, task, word.place)))
-        value === nothing || keep_word!(machine, task, make_value!(machine, task, WEAK, Union{Nothing,Word}[value], 16))
+        value === nothing && return
+        keep_word!(machine, task, make_value!(machine, task, WEAK, Union{Nothing,Word}[value], 16))
+        # Often the variables go, and then only the WeakRef names the value.
+        is_chance(machine, 0.5) && foreach(other -> filter!(word -> word.twin !== value.twin, other.variables), task.blocks)
     elseif operation === :make_condition
         block.beside === nothing && keep_word!(machine, task, make_value!(machine, task, CONDITION, Union{Nothing,Word}[], 16; memory=machine.common))
     elseif operation === :write || operation === :push
@@ -1012,7 +1015,8 @@ function run_operation!(machine::Machine, task::Worker, operation::Symbol)
         end
         note!(machine, "    ", operation, " ", holder.place, " <- ", value === nothing ? 0 : value.place)
     elseif operation === :read
-        holder = pick_word(machine, task, word -> !isempty(word.twin.fields))
+        wants_weak = is_chance(machine, 0.2)
+        holder = pick_word(machine, task, word -> !isempty(word.twin.fields) && (!wants_weak || word.twin.kind === WEAK))
         holder === nothing && return
         slot = machine.slots[get_holding_place(machine, holder.place)]
         index = choose(machine, length(slot.fields))
@@ -1134,7 +1138,7 @@ function run_operation!(machine::Machine, task::Worker, operation::Symbol)
     elseif operation === :search_arena
         indexes = [index for (index, other) in enumerate(task.blocks) if other.arena !== nothing && other.arena.joined === nothing]
         isempty(indexes) && return
-        index = is_chance(machine, 0.6) ? indexes[end] : indexes[choose(machine, length(indexes))]
+        index = is_chance(machine, 0.4) ? indexes[end] : indexes[choose(machine, length(indexes))]
         can_search(machine, task, index) || return
         start_search!(machine, task, index)
         is_chance(machine, 0.6) && finish_search!(machine, task)
