@@ -3455,7 +3455,8 @@ then the run selects `hash` and the comparison for it. In a profile of the secon
 
 ### Open
 
-The decisions are in the order of the questions, because each one needs the one before it. The recommendations are those of the assistant.
+The decisions are in the order of the questions, because each one needs the one before it. The recommendations are those of the assistant. [Section 21](#21-the-design-of-step-5-exact-codes-from-the-tests) has the newest
+recommendations and the order in which the owner answers.
 
 1. ~~**Do the three changes come first?**~~ Yes: the owner approved both builds and both lands on 2026-12-26 ([step 4.10](#the-steps-of-part-4)). The rule of the fixed place needs no other order in the text of `ReactiveCell`, so two changes were enough. The count after them is above.
 2. **Which methods can have exact codes?**
@@ -3476,3 +3477,95 @@ The decisions are in the order of the questions, because each one needs the one 
    Nothing is built for it. The count of the look ups after the land of step 4.10 says how large this share is, and which share only exact codes can remove.
 
 **No decision is necessary for the rest of step 3.6:** a call that selects in the run takes the exact code when the text already has it. It is the smallest step, and it helps the 62 methods with a type parameter.
+
+## 21. The design of step 5: exact codes from the tests
+
+Written on 2026-12-26. The owner approved the design on this day, and no build. Each number about the editor comes from [section 20](#20-what-the-design-of-step-5-starts-from) or from the
+comparison of the JSON editor with Julia of the same day, in the repository projectured-julia. Each recommendation is a proposal of the assistant.
+
+### The problem
+
+```julia
+struct Label
+    size::Int
+end
+struct Image
+    pixels::Int
+end
+width(item::Label) = item.size
+width(item::Image) = item.pixels
+is_wide(item, limit::Int) = width(item) > limit
+```
+
+**Today `is_wide` has one machine code for all values.** Only the run knows the type of `item`. So the code asks a table for the method `width` that fits, calls it through an address, and then compares the result with `limit`. The question and what follows it need 10
+to 15 ns. In one draw, the JSON editor asks 145,443 times, after the two changes of 2026-12-26. The draw needs 6.5 ms, and in stock Julia 4.3 ms.
+
+**With exact codes, one line changes:** `is_wide(item::T, limit::Int) where {T} = width(item) > limit`. The method means the same in both languages. The compiler makes:
+
+| Code | For which values | What it does |
+|---|---|---|
+| the general code | each type without an exact code | the same as today |
+| the exact code for `Label` | `item::Label` | reads `size` at its fixed place and compares. It asks no table. |
+
+**What exists and what is new.** A method with a type parameter has exact codes today, but only for the types that the text of a caller knows, as in `is_wide(Label(3), 2)`. Most calls of the editor get their values from a field or a list with open types. For them, step 5 adds two things: the record of a
+test names the types that came, and a call that selects its method in the run takes the exact code when there is one.
+
+### What is decided
+
+The table in [section 20](#decided) has the seven points. In short: one code for each method is the normal case, and a type parameter asks for more (1). Each such method also has a general code, so nothing waits for the compiler (2). The lists come from the text and the tests, and
+never from an earlier run (3). A type has at most 8 types inside each other (4). An exact code never changes a result (5). The server compiles the codes of the tests after the tests (6). No remembered type at each place comes before them (7).
+
+### Three ways
+
+| | A: each call whose text knows the types | B: only the methods that the text names with a type parameter | C: each method, as in Julia |
+|---|---|---|---|
+| Where the lists come from | the text | the text and the tests | the text and the tests |
+| Decision 41 | changes | stays | changes |
+| Look ups of a draw that go away, of 145,443 | 28 % from the one set of the cells, and up to 36 % with all sets and dictionaries. Other calls are not counted. | 68 % with the first 20 names of functions, 83 % with 50 | 88 % |
+| The same after a mark in the cell takes the place of the set, of 104,805 | up to 11 % from the sets and dictionaries | 62 % with 20 names, 79 % with 50 | 86 % |
+| New codes | not counted | about 460 with 20 names, 730 with 50 | about 3,200 |
+| The executable, 9.1 MB today | not counted | 0.3 to 0.5 MB more | about 2.2 MB more |
+| The compile from nothing with all tests, 22.9 s today, Julia 16.2 s | longer, because the codes of the text come before the tests | about the same until the tests have a result; then 2 to 4 s of processor time | longer, as in A; after the tests up to 17 s of processor time |
+| A small edit, 0.5 to 0.6 s today | one code more for each list in the text | the same until the tests have a result; then the lists of the method, 1 to 181 | the lists of the text as in A; after the tests the lists of each method that compiles again |
+
+**How the numbers were made.** The shares are upper limits: a look up counts for the method that makes it, and it goes away when this method has exact codes and stock Julia does not make it in the run. No build shows them. The counts of codes are the lists of exact types that stock Julia made in 1,000
+keys and 200 draws. The size takes 0.7 kB for each code, which is the mean of today. The processor time takes 5.1 ms for each code. This is the time of the whole compile from nothing divided by its 13,311 functions, with the check and the tests, so it is too high.
+
+**Not known:** the memory of the compile. It is 2,251 MB today for 13,311 functions, and Julia needs 1,031 MB. If it grows with the count of codes, B adds about 5 % and C about 24 %.
+
+**Way A reaches little,** because most values of the editor come from fields and lists with open types, and the text of the caller does not know more. When the mark takes the place of the one set, the known part is up to 11 %.
+
+**Way C gives 5 to 7 % more than B with 50 names,** or 0.1 ms of a draw. It needs four times the codes. Each edit of a struct or of a method with many lists also has more work after its tests. The method `_check_constructed_value` has 181 lists in Julia.
+
+***Recommended:* way B.** It keeps decision 41, and the text shows where the codes are. The converter writes the type parameters for the methods that a count names, at most 50. A count of the look ups finds these methods in one run. So the command `codes`
+does not need to run a test one time for each method.
+
+**The order.** First the mark in the cell, if the owner approves its trial: it changes which methods are the first ones. In the list of today, the set makes most of the look ups of 5 of the first 6 names. Then a trial with 20 names, and a measure of all rows of the table above. Only then the other names.
+
+### A small edit stays small
+
+- No edit waits for an exact code that only a test names. The tests run before the server compiles these codes.
+- A new body of a method makes its exact codes old. An open instance then takes the general code until the server has new ones.
+- The codes compile when no other work waits, and a new edit goes before them.
+- With the recommended answer to question 3, each test runs the same codes as today, so its time does not change.
+
+### Where the other time of a draw goes
+
+An older profile of 2026-12-26 divides a draw of 7.5 ms, when Julia needed 4.0 ms: 2.4 ms for fields that the run finds, 0.9 ms for methods that the run selects, 1.2 ms for the code of the program, 0.6 ms for operations on open values, 0.6 ms for tuples and
+structs, and 0.5 ms for types. The other 1.3 ms have no name in this profile. The two changes of the same day took 1.5 to 1.8 ms from the first two parts. Exact codes can also make the operations on open values, the tuples and the types cheaper, but
+no measure shows how much. So it is not known if exact codes alone reach the time of Julia.
+
+### Risks
+
+- The general code still refuses some forms. A method that gets a type parameter can then stop in the run where it works today. The converter must test each such method, and the comparison of the 1,000 keys must stay equal.
+- A method that calls itself with larger and larger types can have thousands of codes (fault 169). Question 4 is about this.
+
+### The questions
+
+The owner answers them one at a time, in this order.
+
+1. **Which methods can have exact codes?** *Recommended:* way B, only those that the text names with a type parameter, and the converter writes it for at most 50 methods of the editor.
+2. **Where does an executable get its lists?** *Recommended:* `build` first runs the tests that have no kept result, so one program always gives one file.
+3. **When does a test take the exact codes of its record?** Sections 7 and 19 differ. *Recommended:* the codes from the text always, and the codes of the tests only in an executable, in an open instance and in a run that asks for them. Then the count of instructions of a test never depends on what ran before. The price: a slow test stays as slow as today.
+4. **What bounds the count of the codes of one method?** *Recommended:* a fixed limit for each method. Above it, the general code does the work, and a warning names the method and the count. The number comes from the trial.
+5. **Do `Set` and `IdSet`, and `Dict` and `IdDict`, get their fields in one order?** *Recommended:* no answer before the trial, because exact codes and the mark in the cell can take most of these look ups away.
