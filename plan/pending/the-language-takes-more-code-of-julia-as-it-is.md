@@ -1,6 +1,6 @@
 # The language takes more code of Julia as it is
 
-> **Status (2026-12-26):** a proposal. The owner asked for this plan on 2026-12-26, and did not approve the plan yet. Nothing is built. The owner decided the questions 1 and 2 of [section 12](#12-the-questions-that-only-the-owner-can-answer). Each other
+> **Status (2026-12-26):** a proposal. The owner asked for this plan on 2026-12-26, and did not approve the plan yet. Nothing is built. The owner decided the questions 1 to 3 of [section 12](#12-the-questions-that-only-the-owner-can-answer). Each other
 > proposal and recommendation is one of the assistant. A row of a table names its commit and its cores. Where it names none, the number comes from the text of a program or of the converter.
 
 ## 1. The goal
@@ -266,7 +266,7 @@ limit = "none"
 | B | The variable gets the type `Any`, with a warning | The text of Julia works. | The mistake runs. The next error is far from its cause. The callers get slower code. |
 | C | **An error, and the programmer can write `limit::Any = 1`** | The mistake still shows, and the text says what the programmer wants. Julia accepts the form. | The converter keeps one case. |
 
-**P8. I recommend C.** The error names the form to write. B would free up to 48 methods of the second text, which is 1 of 100: 28 with results of two types, and 20 with a variable. In 9 of these 20, the converter made the variable itself. The converter can write
+**P8. The owner chose C on 2026-12-26.** The error names the form to write. B would free up to 48 methods of the second text, which is 1 of 100: 28 with results of two types, and 20 with a variable. In 9 of these 20, the converter made the variable itself. The converter can write
 the form of C without a person, so I prefer the error that shows a mistake. The rule holds for the results of a method too, where `::Any` works today.
 The plan of the simple forms has the same rule for `a ? b : c`, so both stay equal.
 
@@ -410,7 +410,7 @@ The session "Giulia converter" asks them one at a time, in this order.
 
 1. **Can a constant hold a value of a type that can change, such as a list, when a write into it ends the run?** *Decided: yes, by the owner on 2026-12-26 (P3).* The rule "A constant has a literal value" becomes "The value of a constant never changes", in step 2.
 2. **Does the first use compute the value, and not the start of the process?** Then a wrong constant shows later than in Julia. *Decided: yes, by the owner on 2026-12-26 (P1).*
-3. **Does a variable with values of two types stay an error, and `x::Any = 1` is the way to write it?** I recommend yes (P8).
+3. **Does a variable with values of two types stay an error, and `x::Any = 1` is the way to write it?** *Decided: yes, by the owner on 2026-12-26 (P8).*
 4. **Is `missing` only a mark,** and an operation on it ends the run? I recommend yes (P11).
 5. **Which steps come before the JSON editor?** I recommend none. The converter computes the two font tables one time already, so the draw does not wait for step 2.
 
