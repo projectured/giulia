@@ -1790,7 +1790,9 @@ The row `show main wrap` with 10,000 functions looked 9.7 % worse in this pair o
 
 - **The next steps, in this order:**
   1. [x] Merge `main`, make a seed for the measure, and make the exact run. The first new seed stayed equal in the next two. It is not in a commit, because the entries before this one change the file.
-  2. Read what the session "Giulia adversarial" found in 35abd24f, the change of the search.
+  2. [x] Read what the session "Giulia adversarial" found in the change of the search. It found no fault in 1adcef40 (2026-12-26). It put the old `find_value` beside the new one, and about 200 million words gave the same answer. Three
+     faults that it planted stopped the server at its start. 1,628 random programs that write an object through one name and read it through another one print the same as stock Julia. The run process of these checks also had the change
+     of `moves-beside-a-copy`.
   3. [x] Ask the owner for the land, with the numbers above. The owner approved it on 2026-12-25 ("Yes, I approve the land"), with the new records and the push, when four conditions hold: the look of step 2 finds no fault; the team
      entry and `processes` are on `main`; a new exact run on that `main` shows no row more than 2 % worse, else the owner decides again; all tests are green at GitHub.
   4. [x] At its turn: merge `main`, make the seed again, and make the exact run again. The team entry and `processes` are not on `main`. **The owner dropped this condition on 2026-12-26** ("Yes to the landings"): the branch lands before
