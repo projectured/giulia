@@ -209,7 +209,7 @@ end
 end
 
 "Pairs of two different whole numbers with the same hash in an index. When the hash of a number changes, the test prints the new pairs up to 200,000."
-const EQUAL_HASHES = [(36496, 67071), (4447, 58049), (36589, 73762), (42394, 90324)]
+const EQUAL_HASHES = [(18847, 87372), (3915, 43349), (130749, 158690), (129423, 143653)]
 
 "Keys with the same hash, and an index with one hash for each key. Only the first function is a program for stock Julia too."
 const PAIR_PROGRAM = """
@@ -328,7 +328,7 @@ const STEP_PROGRAM = """
     end
     # The first numbers are the keys: the next ones name the same places again when the table is full of them.
     function run_steps(text::String)
-        count = read_numbers(text)[1]
+        count = parse(Int, text)
         items = Item[]
         for number in 1:4 * count
             item = Item(number)
