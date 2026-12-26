@@ -240,7 +240,7 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         collect_block_uses!(uses, names, node.children[1], variables)
         collect_question_uses!(uses, names, node.children[2], variables)
         return
-    elseif node.kind == NODE_PARAMETERS
+    elseif node.kind == NODE_PARAMETERS && !has_computed_names(node)
         # The types of `new{typeof(a), T}`.
         collect_question_uses!(uses, names, node, variables)
         return

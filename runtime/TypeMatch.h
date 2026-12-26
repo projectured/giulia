@@ -471,7 +471,11 @@ static bool close_parameter(TypeMatch *match, TypeChoices *choices, int64_t plac
     if (!match->has_equal[place]) *type = *lower;
     else if (lower->count && !is_set_below(match, lower, type)) return false;
     if (type->count == 0) return true;
-    if ((match->value_counts[place] > 1 || match->largest_counts[place] > 1) && !parameter[0] && !is_exact(match, type)) return false;
+    if ((match->value_counts[place] > 1 || match->largest_counts[place] > 1) && !parameter[0]) {
+        // The types in a tuple can decide only when the tuple is below the limit.
+        if (type->count == 1 && type->types[0] < 0 && !fit_limit(match, choices, type, parameter + 1)) return false;
+        if (!is_exact(match, type)) return false;
+    }
     for (int64_t index = 0; index < match->upper_count; index++)
         if (match->upper_places[index] == place && !is_set_below(match, type, &match->uppers[index])) return false;
     return fit_limit(match, choices, type, parameter + 1);

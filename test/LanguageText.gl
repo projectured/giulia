@@ -556,7 +556,8 @@ function make_pieces()::Vector{String}
         "::NamedTuple{(:y,),Tuple{Int}}", "::NamedTuple{(:y,)}", "::Vector{NamedTuple}", "::Vector{@NamedTuple{y::Int}}", "::Tuple{NamedTuple}",
         "::Union{Nothing,NamedTuple}", "::Ptr{NamedTuple}", "::Ptr{@NamedTuple{y::Int}}", "::@NamedTuple{y::Int; z}", "::@NamedTuple{y::Int z}",
         "::@Other{y::Int}", "@NamedTuple{y::Int}[]", "@NamedTuple{y::Int}", "NamedTuple", "NamedTuple[]", "NamedTuple()", "NamedTuple(x)",
-        "NamedTuple{(:y,)}((1,))", "@NamedTuple{y::Int}((1,))", "@NamedTuple{y::Int}[(y = 1,)]", "x isa NamedTuple", "x isa @NamedTuple{y::Int}",
+        "NamedTuple{(:y,)}((1,))", "NamedTuple{x}(x)", "NamedTuple{x}(x...)", "NamedTuple{x}()", "NamedTuple{x}(y = 1)",
+        "@NamedTuple{y::Int}((1,))", "@NamedTuple{y::Int}[(y = 1,)]", "x isa NamedTuple", "x isa @NamedTuple{y::Int}",
         "NamedTuple = 1", "@NamedTuple{y::Int}.z", "@NamedTuple{y::Int} == x",
         # The forms of a task, of a wait and of the condition on which tasks wait.
         "disable_sigint(x)", "disable_sigint() do\n f(x)\nend",
