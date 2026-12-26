@@ -3235,13 +3235,19 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - **The fact `exact_types`** is a no for such a comparison, because its cost depends on a type that only the run knows.
   - **The random programs** compare such structs now. They left them out before.
   - **The checks** on 2026-12-26: [StructIdentityTest.jl](../../test/StructIdentityTest.jl) compares each two values of 8 kinds of structs with stock Julia, and uses such structs as keys. 34 near files pass, and 6 rounds of `language` give
-    no difference. The seed, the exact run and the land come with entry 6.
+    no difference.
   - **Two differences that the comparisons did not expect.** The new form in the random programs gives each seed another series of edits, and the first run on GitHub found two programs that `main` can make too:
     - `proof` seed 1003: a field that a `new` leaves empty, whose type is a struct with a field `Union{Nothing,Int}`. The language throws an `UndefRefError` for a read, and Julia gives a value, as
       ["A field without a value"](../../documentation/package/compiler/language.md#a-field-without-a-value) says. `keep_empty_fields!` of [JuliaComparison.jl](../../test/JuliaComparison.jl) now loads such a field
       into Julia as a union with a type without a value. Julia then keeps an address and throws too, so no test is left out.
     - `programs` seed 1019: an edit changes `1:ncodeunits(text)` to `0:ncodeunits(text)`, and a step throws a `BoundsError`. The comparison now asks that the process names the fault `stopped` for the same step.
   - **`ProofTest`** has the seed 3364, because its old seed made no move of a function and no start of the server any more.
+- **The measures of steps 4.8 and 4.9,** with the dictionaries whose keys are tuples, on 2026-12-26: the exact run of 8faf19209 has 103 rows.
+  - Two rows are beyond their step, and both are below 1 %. A round of `CompilerRounds` needs 0.70 % more instructions, and the report of a failed test with 10,000 functions 0.51 %. The rows have the reasons.
+  - One row is better: the first build of the compiler compiles 3,186 functions in place of 3,189.
+  - Two counts of `main` are 3 to 4 % above their records and below their steps: `show main wrap` with 1,849,268 instructions (3.27 %) and `show main wrap State work_1` with 2,636,781 (4.33 %). Ten exact runs of other commits on
+    2026-12-25 have 1,830,798 to 1,852,769 and 2,610,904 to 2,633,012, so these two steps did not make the difference.
+  - Three rows of memory are 24 to 264 kB above their records and below their steps. They had these values on 2026-12-25 too, or they move by this much between two runs of nearly the same code.
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
