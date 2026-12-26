@@ -422,7 +422,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   of section 10.
   [Section 19](#19-the-design-of-step-4) has the design of this step and its six parts.
 - [ ] **Step 5: the exact codes of the tests, and the command `codes`.** It comes after the JSON editor, because it gives only speed (the owner, 2026-12-22).
-  *Done when* a second run of each test uses no general code, the set of the exact codes does not depend on the order of the
+  *Done when* a second run of each test, with the option that takes the codes of the records (question 3 of section 21), uses no general code, the set of the exact codes does not depend on the order of the
   tests, and `codes` finds three slow methods that the test put into a program of 1,000 functions.
 - [ ] **Step 6: the proof and the measures.** Section 13, with a report in this plan.
 
@@ -551,8 +551,8 @@ result was 1,820 kB then.
 - **The fast places move.** The 200 methods of section 3 come from one key press in one example. Other work can need others,
   and an agent finds them only when it uses `codes`.
 - **A test that runs in general code is slower.** After an edit of a method that runs very often, its tests can need several times
-  longer, until the exact code exists. So a test can end with `time_over` only because its exact code does not exist yet. The store keeps no
-  such result, and the next run uses the exact code.
+  longer, and a normal run ignores the exact codes of the records (question 3 of section 21). So a test can end with `time_over` only because it runs in general code. The store keeps no
+  such result, and a run with the option takes the exact codes.
 
 ## 16. The order of the language plans
 
@@ -3328,7 +3328,7 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     "the process does not have the names of the fields", because the server takes the names from the normal code, which names no field. The new test of `explain` found it.
   - **The server in Julia took a struct type without its type parameters,** such as `Cell`, as an exact struct, and each `explain` with such an argument ended with a crash of the run process. This fault does not come from this
     step. `src/Explanation.jl` now has the rule of the server in the language, because the new test runs with it.
-  - **The second change of this approval,** the type `_Dependency` in two closures of the converter, is a change of projectured-julia and has a branch there.
+  - **The second change of this approval,** the type `_Dependency` in two closures of `_remove_repeated_dependencies!`, is a change of projectured-julia. It takes away 32,461 look ups and 0.42 to 0.50 ms of a draw, and only these two lines of the converted text differ. The owner approved its land on 2026-12-26.
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
@@ -3412,10 +3412,42 @@ They need three changes: the fixed place in the compiler, `value` as the last fi
 | in 200 methods | 76,000 to 159,000 | 6.1 to 7.6 ms | about 1,200 |
 | in 50 methods, after the three changes | 8,500 to 17,000 | at most 0.2 ms less | about 600 |
 
-**The first change is built and measured** ([step 4.10](#the-steps-of-part-4)): it takes away 110,732 look ups and 1.1 to 1.3 ms, so a look up with its read needs about 10 to 12 ns. The types in the two closures can then take away 32,462 more, or about 0.3 ms.
+**The first change is built and measured** ([step 4.10](#the-steps-of-part-4)): it takes away 110,732 look ups and 1.1 to 1.3 ms, so a look up with its read needs about 10 to 12 ns. The types in the two closures were then estimated to take away 32,462 more, or about 0.3 ms.
 
 The rows of the table are estimates from the counts, and no build shows them. A look up counts as 5.9 ns, the time of the search alone, or as 11.8 ns, with the read of the field. The low count of the look ups holds when each caller knows only open types, because its call
 then needs a look up of its own. The estimates leave out the look ups for a method: with exact codes for all methods, 28,557 calls and 11,549 reads of a field stay in Julia.
+
+**The look ups after both changes,** counted on 2026-12-26 with the compiler of `main` 655f5f9b4 and the types in the two closures: 145,443 in a draw, in 344 methods and entries. The types in the closures took away 32,461 look ups and 0.42 to 0.50 ms. The least time
+of nine runs is now 6.52 to 6.53 ms, and stock Julia needs 4.3 ms. A counter in the runtime of a worktree gave the numbers, and the breakpoints of the processor give the same sum. For a method, the counter searches the caller on the stack, so the caller can be wrong at some places.
+
+| What the program does | Look ups | Share | Can another change than exact codes remove it? |
+|---|---:|---:|---|
+| methods of the sets and dictionaries of the library | 37,600 | 26 % | 30,100 of them come from one line of the cells, see below |
+| the check of the fields of a new document | 29,814 | 20 % | none is known |
+| a property by its name | 20,462 | 14 % | none is known. A code for the types alone does not remove `getfield(self, name)`: the caller must also have a copy of the method for the name. |
+| the field `value` of a cell | 15,885 | 11 % | none is known. The place of the field needs no look up, but its type does. |
+| fields of the sets and dictionaries | 14,952 | 10 % | the methods of the library name the struct and not `StoredSet` or `StoredDict` |
+| a new cell | 8,552 | 6 % | none is known |
+| `peek`, `getindex` and `is_computed_cell` outside of the check | 7,526 | 5 % | none is known |
+| other calls and fields | 10,652 | 7 % | none is known |
+
+**One set of the cells has 28 % of all look ups.** `_remove_repeated_dependencies!` puts the cells of a list with more than 32 dependencies into an `IdSet{AbstractCell}`. In a draw, it asks this set 5,643 times and adds 3,300 cells. That is about 40,600 look ups, of which
+10,509 are fields of the set. The method knows the exact type of the set, so exact codes remove these look ups. A mark in each cell in place of the set can also remove them, and then Julia has less work too. This is a change of the editor, and nobody tried it.
+
+**The share that only exact codes can remove is 57 % to 78 %.**
+
+| Part of the 145,443 look ups | Look ups | Share |
+|---|---:|---:|
+| stay also with exact codes, because stock Julia does them in the run too: at most 5,230 calls and 11,549 reads of a field | 16,779 | 12 % |
+| go away with exact codes for all methods | 128,664 | 88 % |
+| of these: fields of the sets and dictionaries, which a fixed place can remove too | 14,952 | 10 % |
+| of these: the other look ups of the one set of the cells, which a mark in the cell can remove too | 30,129 | 21 % |
+| only exact codes, when the set stays | 113,712 | 78 % |
+| only exact codes, when the set goes away | 83,583 | 57 % |
+
+The 88 % are an upper limit. Julia also copies small methods into their callers and knows a constant name there. The calls that stay are compared by the name of the function: for each name, the smaller count of both languages stays.
+
+**What this is worth in time, as an estimate:** the two changes took away 10 to 15 ns for each look up, with the read or the call after it. So 83,583 look ups are 0.8 to 1.3 ms of a draw of 6.5 ms, and 113,712 are 1.1 to 1.7 ms. No build shows these numbers.
 
 **An example that has type parameters already: the copy of a dictionary into another type.** `Dict{Any,Any}(table)` with 56 entries of the type `Dict{Tuple{Symbol,Symbol},Symbol}` needs 28.1 µs when only the run knows the type of
 `table`, 16.7 µs when the text knows it, and 0.86 µs in stock Julia. The first difference is the general code of `merge!`, which an exact code replaces. The rest stays with an exact code of `merge!` too: each key becomes an `Any`, and
@@ -3423,9 +3455,10 @@ then the run selects `hash` and the comparison for it. In a profile of the secon
 
 ### Open
 
-The decisions are in the order of the questions, because each one needs the one before it. The recommendations are those of the assistant.
+The decisions are in the order of the questions, because each one needs the one before it. The recommendations are those of the assistant. [Section 21](#21-the-design-of-step-5-exact-codes-from-the-tests) has the newest
+recommendations and the order in which the owner answers.
 
-1. **Do the three changes come first?** *Recommended:* yes. They need no change of a decision and no new code for a type, and they take away 60 % of the look ups. After them, a new count says what exact codes can still give.
+1. ~~**Do the three changes come first?**~~ Yes: the owner approved both builds and both lands on 2026-12-26 ([step 4.10](#the-steps-of-part-4)). The rule of the fixed place needs no other order in the text of `ReactiveCell`, so two changes were enough. The count after them is above.
 2. **Which methods can have exact codes?**
    - *Only those with a type parameter,* as decided. The editor then needs type parameters in the text of its slow methods. The converter can write them for the methods that `codes` names. Decision 1 stays as it is, and the text says
      where the codes are.
@@ -3444,3 +3477,218 @@ The decisions are in the order of the questions, because each one needs the one 
    Nothing is built for it. The count of the look ups after the land of step 4.10 says how large this share is, and which share only exact codes can remove.
 
 **No decision is necessary for the rest of step 3.6:** a call that selects in the run takes the exact code when the text already has it. It is the smallest step, and it helps the 62 methods with a type parameter.
+
+## 21. The design of step 5: exact codes from the tests
+
+Written on 2026-12-26. The owner decided questions 1 to 4 on this day, and approved only trials, which land nothing. [The questions](#the-questions) holds the answers. Each number about the editor comes from [section 20](#20-what-the-design-of-step-5-starts-from) or from the
+comparison of the JSON editor with Julia of the same day, in the repository projectured-julia. Each recommendation is a proposal of the assistant.
+
+### The problem
+
+```julia
+struct Label
+    size::Int
+end
+struct Image
+    pixels::Int
+end
+width(item::Label) = item.size
+width(item::Image) = item.pixels
+is_wide(item, limit::Int) = width(item) > limit
+```
+
+**Today `is_wide` has one machine code for all values.** Only the run knows the type of `item`. So the code asks a table for the method `width` that fits, calls it through an address, and then compares the result with `limit`. The question and what follows it need 10
+to 15 ns. In one draw, the JSON editor asks 145,443 times, after the two changes of 2026-12-26. The draw needs 6.5 ms, and in stock Julia 4.3 ms.
+
+**With exact codes, one line changes:** `is_wide(item::T, limit::Int) where {T} = width(item) > limit`. The method means the same in both languages. The compiler makes:
+
+| Code | For which values | What it does |
+|---|---|---|
+| the general code | each type without an exact code | the same as today |
+| the exact code for `Label` | `item::Label` | reads `size` at its fixed place and compares. It asks no table. |
+
+**What exists and what is new.** A method with a type parameter has exact codes today, but only for the types that the text of a caller knows, as in `is_wide(Label(3), 2)`. Most calls of the editor get their values from a field or a list with open types. For them, step 5 adds two things: the record of a
+test names the types that came, and a call that selects its method in the run takes the exact code when there is one.
+
+### What is decided
+
+The table in [section 20](#decided) has the seven points. In short: one code for each method is the normal case, and a type parameter asks for more (1). Each such method also has a general code, so nothing waits for the compiler (2). The lists come from the text and the tests, and
+never from an earlier run (3). A type has at most 8 types inside each other (4). An exact code never changes a result (5). The server compiles the codes of the tests after the tests (6). No remembered type at each place comes before them (7).
+
+### Three ways
+
+| | A: each call whose text knows the types | B: only the methods that the text names with a type parameter | C: each method, as in Julia |
+|---|---|---|---|
+| Where the lists come from | the text | the text and the tests | the text and the tests |
+| Decision 41 | changes | stays | changes |
+| Look ups of a draw that go away, of 145,443 | 28 % from the one set of the cells, and up to 36 % with all sets and dictionaries. Other calls are not counted. | 68 % with the first 20 names of functions, 83 % with 50 | 88 % |
+| The same after a mark in the cell takes the place of the set, of 104,805 | up to 11 % from the sets and dictionaries | 62 % with 20 names, 79 % with 50 | 86 % |
+| New codes | not counted | about 460 with 20 names, 730 with 50 | about 3,200 |
+| The executable, 9.1 MB today | not counted | 0.3 to 0.5 MB more | about 2.2 MB more |
+| The compile from nothing with all tests, 22.9 s today, Julia 16.2 s | longer, because the codes of the text come before the tests | about the same until the tests have a result; then 2 to 4 s of processor time | longer, as in A; after the tests up to 17 s of processor time |
+| A small edit, 0.5 to 0.6 s today | one code more for each list in the text | the same until the tests have a result; then the lists of the method, 1 to 181 | the lists of the text as in A; after the tests the lists of each method that compiles again |
+
+**How the numbers were made.** The shares are upper limits: a look up counts for the method that makes it, and it goes away when this method has exact codes and stock Julia does not make it in the run. No build shows them. The counts of codes are the lists of exact types that stock Julia made in 1,000
+keys and 200 draws. The size takes 0.7 kB for each code, which is the mean of today. The processor time takes 5.1 ms for each code. This is the time of the whole compile from nothing divided by its 13,311 functions, with the check and the tests, so it is too high.
+
+**Not known:** the memory of the compile. It is 2,251 MB today for 13,311 functions, and Julia needs 1,031 MB. If it grows with the count of codes, B adds about 5 % and C about 24 %.
+
+**Way A reaches little,** because most values of the editor come from fields and lists with open types, and the text of the caller does not know more. When the mark takes the place of the one set, the known part is up to 11 %.
+
+**Way C gives 5 to 7 % more than B with 50 names,** or 0.1 ms of a draw. It needs four times the codes. Each edit of a struct or of a method with many lists also has more work after its tests. The method `_check_constructed_value` has 181 lists in Julia.
+
+**The owner decided for way B** (2026-12-26). It keeps decision 41, and the text shows where the codes are. The converter writes the type parameters for the methods that a count names, at most 50. A count of the look ups finds these methods in one run. So the command `codes`
+does not need to run a test one time for each method.
+
+**The order.** First the trial of the mark in the cell, which the owner approved on 2026-12-26 without a land: it changes which methods are the first ones. In the list of today, the set makes most of the look ups of 5 of the first 6 names. Then a trial with 20 names, and a measure of all rows of the table above. Only then the other names, after a new word of the owner.
+
+### The trial of the mark in the cell
+
+Written before the build. The owner approved the trial on 2026-12-26 ("yes, build the mark"). A land needs a new word of the owner.
+
+**The problem.** A computation can read one cell more than one time, and each read adds an entry to the list of its dependencies. At the end of the run, `_remove_repeated_dependencies!` of projectured-julia keeps the first entry of each cell. It has two ways to find a repeat:
+
+```julia
+if length(deps) <= 32
+    # compare each entry with all entries that were kept
+else
+    seen = Base.IdSet{AbstractCell}()
+    for i in eachindex(deps)
+        d = deps[i]
+        if d.cell in seen
+            push!(repeats, d)
+        else
+            push!(seen, d.cell)
+            kept += 1
+            deps[kept] = d
+        end
+    end
+end
+```
+
+The set asks for the hash of each cell and grows its table. In a draw, Giulia does this for 5,643 entries, and it makes about 40,600 of the 145,443 look ups.
+
+**With the mark,** `ReactiveCell` has one more field, `is_met::Bool`, which is `false` outside of this function. One way takes the place of both:
+
+```julia
+for i in eachindex(deps)
+    d = deps[i]
+    cell = d.cell::ReactiveCell
+    if cell.is_met
+        push!(repeats, d)
+    else
+        cell.is_met = true
+        kept += 1
+        deps[kept] = d
+    end
+end
+# a second loop over the entries that were kept sets `is_met` back to `false`
+```
+
+- **The memory of a cell stays the same.** One byte is free beside `state`, `is_provisional` and `is_asking_again`.
+- **Two tasks:** the rule of the cells is that one task writes and reads a set of cells. A read already adds the reader to the list of the other cell without a lock. So the mark needs no new rule.
+- **The risk is a mark that stays.** If an exception comes between the two loops, such as an interrupt from the keyboard, a cell keeps `true`. The next computation then takes its first entry for a repeat, and it does not run again when this cell changes. So the second loop must
+  be in a `finally`, and a test must break the function in its middle.
+- **Rejected:** a number of the run in each cell, in place of the `Bool`. It needs no second loop, but a cell gets 8 bytes larger.
+- **It is no change of what a program does.** The kept entries, their order and the repeats are the same as today.
+
+The trial is a success when all of these hold. The base is the state with the types in the two closures, and both programs of a pair run in turn on the same core.
+
+| What | Today | Success |
+|---|---:|---|
+| look ups of one draw in Giulia | 145,443 | at most 107,000 |
+| one draw in Giulia, the least of 9 runs, two times | 6.5 ms | at least 0.3 ms less in both |
+| one key press in Giulia | measured with the trial | not more than 1 % slower |
+| one draw and one key press in stock Julia | 4.3 ms and 0.24 to 0.29 ms, measured again with the trial | not more than 1 % slower, by the instructions |
+| the size of a `ReactiveCell{Any}` in both languages | measured with the trial | the same |
+| the suite of the kernel, the tests of the converter, the 1,000 inputs of the window | pass | pass, with equal output in both languages |
+| 10,000 random graphs of cells in both languages | equal | equal, with the same counts of computations |
+
+If one does not hold, the change does not land, and this section gets the numbers and the reason. The trial ends then: it gets no second form without a new word of the owner.
+
+**The result, on 2026-12-26: each condition that has a number holds.** The random graphs have no result yet. The change is on the branch `mark-in-a-cell` of projectured-julia, 6b58c8447. It does not land without a new word of the owner.
+
+| What | Before | With the mark | Holds |
+|---|---:|---:|---|
+| look ups of one draw in Giulia | 145,443 | 104,602 | yes |
+| one draw in Giulia, the least of 9 runs, two times | 6.58 and 6.53 ms | 5.84 and 5.78 ms | yes, 0.74 and 0.75 ms less |
+| one key press in Giulia, in the same way | 0.817 and 0.819 ms | 0.764 and 0.768 ms | yes, 6 % faster |
+| the instructions of a draw and of a key press in Giulia | 117.8 and 17.24 million | 102.4 and 16.14 million | |
+| the instructions of a draw and of a key press in stock Julia, the mean of 5 processes | 64.7 and 10.34 million | 60.1 and 10.13 million | yes, 7.1 % and 2.0 % less |
+| 4,000,000 cells of the type `ReactiveCell{Any}` in Giulia | 263,096 kB | 263,096 kB | yes |
+| the fields of a `ReactiveCell{Any}` in Julia | 40 bytes | 40 bytes | yes |
+| the suite of the kernel | | 5,783 pass, 0 fail, 0 error, 5 known faults | yes |
+| the tests of the converter and of the window, with the 1,000 inputs | | all pass, one check is skipped because the system hides no folder | yes |
+| the 131 tests of the program of the measure in Giulia | 131 pass | 131 pass | yes |
+| 10,000 random graphs of cells in both languages | equal | no result yet | open |
+
+- **A draw and a key press hold a walk through the picture in both programs,** as in the comparison with Julia. So the share that the mark saves is larger without the walk.
+- **The scan for up to 32 entries stays.** The design above took it away. In stock Julia, a read or a write of `is_met` finds the place of the field in the run, because the type of the value in the cell is not known there. A mark for each entry then needs 35 ns, and the end of a run with 10 entries 381 ns in place of 70 ns.
+  Above 32 entries, the mark takes the place of the set only:
+
+  | Entries | With the set | With the mark |
+  |---:|---:|---:|
+  | 33 | 3.5 µs | 1.2 µs |
+  | 100 | 11.4 µs | 3.5 µs |
+  | 1,000 | 110 µs | 36 µs |
+
+- **In Giulia, both forms cost the same:** 102.4 and 102.5 million instructions for a draw, with equal look ups.
+- **The converted text of the editor differs in four places:** the field, its value in the two constructors, and the loop.
+- **On the way, a fault of a test came up.** A cell does not keep its readers alive, and a test of the writer check kept no reader itself. A garbage collection before the write then took the reader away: 0 of 100 cases found the write, and 100 of 100 when the test keeps the reader. The repair of the test is a commit of
+  its own on the same branch, de666a701.
+
+### The trial with 20 names
+
+The owner approved this trial on 2026-12-26 ("start the exact codes trial after the mark"), and read its parts and its two numbers for a success. It lands nothing. It shows if the shares of the table above are real, and what the codes cost.
+
+**What exists.** `open f(M)` gets each argument as a pointer and calls the method `f(M)`, and `M` can have the types of an exact code. The record of a test holds the types of each call that selected its method in the run. So a list needs no new record, and an exact code needs no new way in.
+
+**The parts, in their order:**
+
+1. *The lists.* The program of the measure writes the types of each call that selected one of the 20 names in 1,000 keys and 200 draws. A small tool makes the lists of the type parameters from them, in a file.
+2. *The text.* The methods of the 20 names get type parameters, such as `f(item::T, limit::Int) where {T}` for `f(item, limit::Int)`. A script commits them into the store of the measure.
+3. *The compiler.* The block of `methods f(T)` gets, for each method with type parameters, its lists and the slot of the exact code of each list. A build compiles the codes of the file.
+4. *The run process.* When the selection found the method and the types of its type parameters, it looks for these types in the list of the block. With a hit, the row in the table names the exact code, and else the general code. This happens one time for each row, so a call costs the same as today.
+5. *The proof.* The written documents and pictures of the program are equal to those of Julia, and each of the 20 methods runs also in its general code.
+6. *The measure.* The look ups and the time of a draw and of a key, the count of the codes, the size of the executable, the time and the memory of the build, and the largest count of the lists of one method, which gives the number of question 4.
+
+**Left out:** the server that compiles the codes after the tests, the options of `build` and of a run of a test, the limit with its warning and its error, an open instance, the command `codes`, `collect`, the rule of the converter that writes the type parameters, and the random programs. These come after the trial, when it is a success.
+
+**A success needs a number before the build:** at least half of the share that the table gives for 20 names after the mark, so at most 72,000 look ups in a draw, and at least 0.5 ms less for a draw in both of two runs. If one of them does not hold, this section gets the numbers and the work stops there.
+
+### A small edit stays small
+
+- No edit waits for an exact code that only a test names. The tests run before the server compiles these codes.
+- A new body of a method makes its exact codes old. An open instance then takes the general code until the server has new ones.
+- The codes compile when no other work waits, and a new edit goes before them.
+- With the answer to question 3, each test runs the same codes as today, so its time does not change.
+
+### Where the other time of a draw goes
+
+An older profile of 2026-12-26 divides a draw of 7.5 ms, when Julia needed 4.0 ms: 2.4 ms for fields that the run finds, 0.9 ms for methods that the run selects, 1.2 ms for the code of the program, 0.6 ms for operations on open values, 0.6 ms for tuples and
+structs, and 0.5 ms for types. The other 1.3 ms have no name in this profile. The two changes of the same day took 1.5 to 1.8 ms from the first two parts. Exact codes can also make the operations on open values, the tuples and the types cheaper, but
+no measure shows how much. So it is not known if exact codes alone reach the time of Julia.
+
+### Risks
+
+- The general code still refuses some forms. A method that gets a type parameter can then stop in the run where it works today. The converter must test each such method, and the comparison of the 1,000 keys must stay equal.
+- A method that calls itself with larger and larger types can have thousands of codes (fault 169). The answer to question 4 stops it.
+
+### The questions
+
+The owner answers them one at a time, in this order. Questions 1 to 4 have their answers. Question 5 waits for the trial.
+
+1. **Which methods can have exact codes?** Way B, only those that the text names with a type parameter. The owner decided this on 2026-12-26 ("yes, only methods with a type parameter"). The converter writes it for at most 50 methods of the editor.
+2. **Where does an executable get its lists?** `build` first runs the tests that have no kept result, so one program always gives one file. An option of `build` takes only the lists that exist at that moment. The owner decided this on 2026-12-26 ("It should be an option of the build with the default being
+   the recommendation"). *Proposed:*
+   - The option has the name `--skip-tests`. The answer of such a build says how many tests have no result, so the reader knows that the file can be slower than that of a normal build.
+   - A test that fails does not stop the build. Its record counts up to the place where it failed, because each run of the same program comes to the same place.
+   - A test that passes its time limit does not stop the build, and its record gives no list. The limit counts processor time, so the place where the test ends differs from run to run, and the same program would give two files. The answer of the build names the test.
+3. **When does a test take the exact codes of its record?** Sections 7 and 19 differed. A run of a test takes only the exact codes that the text shows, and ignores those of the records. An option of the run takes all. An executable and an open instance always take all. The owner decided this on
+   2026-12-26 ("yes, ignore them by default, with an option"). So the count of instructions of a test never depends on what ran before. The price: a slow test stays as slow as today.
+4. **What bounds the count of the codes of one method?** A fixed limit for each method, with a warning when a method reaches it. The owner decided this on 2026-12-26 ("yes, a fixed limit with a warning"), and read two rules with it: the choice of the codes that stay never depends on the order of the tests, and
+   the number is the same for all programs until a real program needs another one. The trial shows the number, which is probably some hundreds. *Proposed:*
+   - *The codes of the tests.* The lists of the text come first, then those of the tests by how often they came, and for the same count by their names. The general code does the work for the others. The warning names the method, the count of its lists and the limit.
+   - *The codes of the text* (fault 169). When the text alone names more lists than the limit, the method has an error, which names the method, the limit and the largest type. The server stops at the limit and does not make the other codes, so it does not fill its memory. An error needs no choice of codes, so it
+     does not depend on an order. When the general code knows all forms, these calls can go to it, and the error becomes the warning.
+5. **Do `Set` and `IdSet`, and `Dict` and `IdDict`, get their fields in one order?** *Recommended:* no answer before the trial, because exact codes and the mark in the cell can take most of these look ups away.
