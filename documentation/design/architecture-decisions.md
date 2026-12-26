@@ -1586,10 +1586,10 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   from before a `collect`, so no later request uses it.
   For the same reason the request asks which own methods for properties the types have that the run can make: the process of the tests writes the names of their fields for the run. In a JSON
   editor whose tests reach 21,000 functions, each edit computed 148 such answers again, 0.15 s of its 0.5 to 0.6 s.
-- **Proposal, not decided by the owner: a new branch gets a copy of the holder of its source.** The server gives `branch` to the holder of the source, and the copy that made the
+- **A new branch gets a copy of the holder of its source.** The owner approved it on 2026-12-26. The server gives `branch` to the holder of the source, and the copy that made the
   branch makes its first holder, as the copy of an edit makes the next one. An agent makes a branch for its work, so its first edits are the ones that wait for a new holder. That holder reads the
   whole program, and does not have the answers for the plan of the tests, which only the memory of the source has. In a JSON editor whose tests reach 21,000 functions, the first edit of a new
-  branch took 1.9 to 2.4 s, and the second one 2.8 to 3.5 s. With the copy they take 0.9 to 1.1 s and 0.4 to 0.6 s. `branch` takes 0.01 to 0.06 s in place of less than 0.01 s, and a holder
+  branch took 1.9 to 2.4 s, and the second one 2.8 to 3.5 s. With the copy they take 0.9 to 1.1 s and 0.4 to 0.6 s. `branch` takes 0.01 to 0.07 s in place of 0.04 s and less, and a holder
   without a request has less than 1 MB of its own. It counts in the largest number of holders, but it ends before each holder that had a request, so new branches
   take no holder away from a branch with work.
 - **What a holder does not change:** the report of a failed test spends its time in the traced runs, and `save` spends 25 % of its time in the SHA-256 of the language.
@@ -5242,6 +5242,14 @@ on 2026-12-24, and ordered the build. The other points are proposals of the assi
 - **A place holds the tag of a key:** its number in the low bits, and the high bits of its hash. The count of the places says how many bits are low, and no number of a key needs more. So a search reads the places and the keys, and no list of hashes. The list of the hashes
   is for a growth and for a remove, which then need no `hash` of a key. In the measure, a look up in a dictionary with 10,000 texts needed 14.8 ns with tags and 18.8 ns without them.
 - **A search is one pass over the places** up to an empty one, so many keys with one hash cost each search one pass and not one pass for each key.
+- **The hash of an object is a mix of its number** (`make_object_hash`). A run gives its objects the numbers 1, 2, 3 and so on ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)).
+  Numbers without a mix would fill one row of places without a gap, and a search for another object would read this row to its end. In the JSON editor, a walk through 6,000 objects then compared 28 keys for each search, and one key press with this walk needed
+  3.5 ms in place of 1.1 ms (measured on 2026-12-26).
+  The mix has a cost for a search that finds its key: with 10,000 objects made one after the other, `push!` or `in` needs 21 ns in place of 13 ns, where stock Julia needs 32 ns. A search for another object needs 15 ns in place of 1,256 ns.
+  Two programs of the measures keep both sides: a round of `SetHits` with 10,000 `push!` and 10,000 `in` needs 6.4 M in place of 5.4 M instructions, and a round of `SetMisses` with 10,000 searches for other objects needs 1.7 M in place of 475 M.
+- **A change of this hash needs a change of the fields of `IdSet` and `IdDict` too.** An instance keeps its tables over an update, and a search with another hash would not find their keys. An update refuses a value of a struct whose fields changed, so it names the place of
+  such a table and changes nothing. A person then keeps the contents in another form, forgets the variable, updates, and makes the table again, or starts the instance again
+  ([instance.md](../package/runtime/instance.md)).
 - **`push!` asks for the type of the key first,** with `key::T`. So a wrong key gives a `TypeError`, as in Julia, and changes nothing.
 - **A program can not make a set from an array and an index,** because both structs have only an inner constructor without values.
 - **A removed key leaves a gap,** whose hash is 0, and the index counts the keys and all new keys ([decision 224](#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key)).

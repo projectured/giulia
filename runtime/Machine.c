@@ -3985,34 +3985,43 @@ static int64_t is_given(char **table, const TouchedValue *entry, const int64_t *
 #pragma GCC pop_options
 #endif
 
-// The types that the last forms gave. A general code in a loop makes the same types again, and then the run process reads no form.
+// The types that the last forms gave. A general code in a loop makes the same types again, and then the run process reads no form. The place in the table depends on the address of
+// the form, so two forms of one loop can have the same place in one run and not in the next one. So each place has two types, and the first one is the one of the last use.
 typedef struct {
     const int64_t *form;
     int64_t type, count, room, *types;
 } FoundType;
 
-enum { FOUND_TYPE_COUNT = 1 << 8 };
-static FoundType found_types[FOUND_TYPE_COUNT];
+enum { FOUND_PLACE_COUNT = 1 << 8 };
+static FoundType found_types[FOUND_PLACE_COUNT][2];
+
+static bool is_found_type(const FoundType *found, const int64_t *form, const int64_t *types, int64_t count) {
+    if (found->form != form || found->count != count) return false;
+    for (int64_t index = 0; index < count; index++)
+        if (found->types[index] != types[index]) return false;
+    return true;
+}
 
 // `new{typeof(a), typeof(b)}(a, b)` gives the types of a struct with any number of type parameters.
 static int64_t make_computed_type(char **table, const int64_t *form, const int64_t *types, int64_t count) {
     uint64_t hash = (uint64_t)form;
     for (int64_t index = 0; index < count; index++) hash = hash * 31 + types[index];
-    FoundType *found = &found_types[hash * 0x9E3779B97F4A7C15 >> 56];
-    bool is_same = found->form == form && found->count == count;
-    for (int64_t index = 0; is_same && index < count; index++) is_same = found->types[index] == types[index];
-    if (!is_same) {
-        int64_t type = read_made_type(table, form, types, count);
-        if (found->room < count) {
-            found->types = reallocate(found->types, count * sizeof *types);
-            found->room = count;
-        }
-        found->form = form;
-        found->type = type;
-        found->count = count;
-        memcpy(found->types, types, count * sizeof *types);
+    FoundType *found = found_types[hash * 0x9E3779B97F4A7C15 >> 56];
+    if (is_found_type(&found[0], form, types, count)) return found[0].type;
+    FoundType second = found[1];
+    found[1] = found[0];
+    found[0] = second;
+    if (is_found_type(&found[0], form, types, count)) return found[0].type;
+    int64_t type = read_made_type(table, form, types, count);
+    if (found->room < count) {
+        found->types = reallocate(found->types, count * sizeof *types);
+        found->room = count;
     }
-    return found->type;
+    found->form = form;
+    found->type = type;
+    found->count = count;
+    memcpy(found->types, types, count * sizeof *types);
+    return type;
 }
 
 static int64_t make_type(char **table, const int64_t *form, const int64_t *types) { return make_computed_type(table, form, types, PARAMETER_LIMIT); }
@@ -4021,7 +4030,10 @@ static int64_t make_type(char **table, const int64_t *form, const int64_t *types
 void forget_known_types(void) {
     free(known_types);
     known_types = NULL;
-    for (int64_t index = 0; index < FOUND_TYPE_COUNT; index++) found_types[index].form = NULL;
+    // A write to an empty type would give the process a page of memory for it. A run that stopped inside `read_made_type` can leave the first type of a place empty and the second one not.
+    for (int64_t place = 0; place < FOUND_PLACE_COUNT; place++)
+        for (int64_t index = 0; index < 2; index++)
+            if (found_types[place][index].form != NULL) found_types[place][index].form = NULL;
 }
 #include "ShownValue.h"
 #include "TypeQuestion.h"

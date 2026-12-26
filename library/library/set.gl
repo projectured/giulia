@@ -37,10 +37,19 @@ function make_empty_places₇₀₇₂(count::Int)::Vector{UInt32}
     return places
 end
 
-# The hash of a key in an index, from its `objectid` or its `hash`. It has the 31 low bits of the number, which differ for the numbers of two objects, and its highest bit is
-# always 1. So no key has the hash 0.
+# The hash of a key in an index, from its `hash` or from a mix of its `objectid`. It has the 31 low bits of the number, and its highest bit is always 1. So no key has the hash 0.
 function make_key_hash₇₀₇₃(number::UInt64)::UInt32
     return UInt32(number & UInt64(2147483647)) | UInt32(2147483648)
+end
+
+# The hash of a key in an index, from its `objectid`. The objects of a run have the numbers 1, 2, 3 and so on. With these numbers as hashes, the keys would fill one row of
+# places without a gap, and a search for another object would read this row to its end. So this function mixes the number first.
+#
+# An instance keeps its tables over an update of its program, and the places in them hold only for one hash. So a change of this function needs a change of the fields of
+# `IdSet` and `IdDict` too: an update then refuses a table with the old places.
+function make_object_hash₈₂₃₅(number::UInt64)::UInt32
+    mixed = number * UInt64(7046029254386353131)
+    return make_key_hash(xor(mixed, mixed >>> 32))
 end
 
 # The tag of a key. `mask` is the count of the places less one, which has a 1 in each low bit. No number of a key is larger, because some places stay empty.
@@ -188,7 +197,7 @@ end
 #
 # The number of the key that is the same object as `key`, or 0.
 function find_same_key₇₁₀₃(keys::Vector{K}, index::KeyIndex, key::S)::Int where {K, S}
-    key_hash = make_key_hash(objectid(key))
+    key_hash = make_object_hash(objectid(key))
     places = index.places
     mask = length(places) - 1
     place = (Int(key_hash) & mask) + 1
@@ -246,11 +255,11 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the sets
 mutable struct IdSet₇₀₇₇{T} <: StoredSet{T}
-    keys₇₀₈₀::Vector{T}
     index₇₀₈₁::KeyIndex
+    keys₇₀₈₀::Vector{T}
 
     function IdSet₇₀₇₇{T}() where {T}
-        return new(T[], KeyIndex())
+        return new(KeyIndex(), T[])
     end
 end
 
@@ -350,7 +359,7 @@ end
 function Base.push!(set::IdSet{T}, key::S)::IdSet{T} where {S, T}
     new_key = key::T
     if find_same_key(set.keys, set.index, key) == 0
-        add_key!(set, new_key, make_key_hash(objectid(key)))
+        add_key!(set, new_key, make_object_hash(objectid(key)))
     end
     return set
 end
