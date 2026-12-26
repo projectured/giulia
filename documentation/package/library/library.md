@@ -13,12 +13,12 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/text.gl](../../../library/library/text.gl) | `isempty`, `nextind`, `prevind`, `thisind`, `isascii` | [a text or a part of a text](#a-part-of-a-text) |
 | | `startswith`, `endswith`, `occursin` | a text or a part of a text, with one of them or with a `Char` |
 | | `cmp` | two texts or parts of texts; the bytes decide the order |
-| | `join` | a list of texts or of parts of texts, with no separator, with a text, a part or a `Char`, or with two texts, of which the second one stands before the last text |
+| | `join` | [each value with a loop](#texts-from-other-values), with no separator, with a text, a part or a `Char`, or with two texts, of which the second one stands before the last item |
 | | `repeat` | a text, a part of a text or a `Char` with an `Int` |
 | | `lowercase`, `uppercase`, `textwidth`, `uppercasefirst` | a text or a part of a text |
 | | `first`, `last` | a text or a part of a text, with no count for one character, or with the count of the characters |
-| | `lpad`, `rpad` | a text or a part of a text and the number of columns, with no pad, with a text or with a `Char` |
-| [library/substring.gl](../../../library/library/substring.gl) | `split` | a text or a part of a text and a `Char`, with the keywords `limit` and `keepempty`. It gives a `Vector{SubString{String}}`. |
+| | `lpad`, `rpad` | [a value that `print` writes](#texts-from-other-values) and the number of columns, with no pad, with a text or with a `Char` |
+| [library/substring.gl](../../../library/library/substring.gl) | `split` | a text or a part of a text, alone or with a `Char`, a text or a function for a character, with the keywords `limit` and `keepempty`. It gives a `Vector{SubString{String}}`. |
 | | `SubString(text, first, last)`, `SubString(text, first)`, `SubString(text)`, `String(part)`, `length`, `ncodeunits`, `codeunit`, `part[place]`, `==`, `isequal`, `isless`, `hash`, the loop, `print`, `show`, `write` and `Symbol(part)` | [a part of a text](#a-part-of-a-text) |
 | [library/trim.gl](../../../library/library/trim.gl) | `strip`, `lstrip`, `rstrip` | [a text or a part of a text](#the-ends-of-a-text-the-search-and-replace), alone, with a `Char`, with an array, a tuple or a set of characters, or with a function before it |
 | | `chop`, `chopprefix`, `chopsuffix` | a text or a part of a text; `chop` has the keywords `head` and `tail` |
@@ -26,12 +26,15 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `replace` | a text and one pair or more, with the keyword `count` |
 | | `filter`, `count` | a function for a character, and a text |
 | [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isxdigit`, `isletter`, `isspace`, `isuppercase`, `islowercase`, `isascii`, `titlecase`, `lowercase`, `uppercase`, `textwidth`, `codepoint` | a `Char`; `isascii` also a text |
+| | `isidentifier` | a text, a part of a text or a `Symbol`. Julia does not export it, so write `Base.isidentifier` there. |
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two or three values of the type `Int`, or of the type `Float64`, or one value of each type |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64` |
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `isodd`, `iseven`, `prevpow`, `divrem`, `ndigits` | `Int` |
-| | `isnan`, `isinf`, `isfinite` | each number |
+| | `isnan`, `isinf`, `isfinite`, `isinteger` | each number |
+| | `isapprox` | two values of the type `Float64`, `Int` or `Float32`, of which at least one is a `Float64` or both are an `Int`, with the keyword `atol`, and with a float also `rtol` and `nans` |
 | [library/power.gl](../../../library/library/power.gl) | `x ^ y` with a float as the exponent | [two values of the type `Float64`](#the-power-of-two-floats), or one of them and an `Int` or a `Float32` |
+| | `log10`, `exp10` | [a `Float64` or an `Int`](#the-logarithm-with-the-base-10) |
 | | `fma` | three values of the type `Float64` |
 | [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the types `Int`, `Int32` and `Float64` |
 | | `zero` | the types `Int`, `Float64`, `Int32`, `UInt8` and `Bool`, and a value of the first two |
@@ -40,12 +43,14 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
 | | `get` | an output, a key and the value for an output without the key |
 | | `sprint` | a function that takes an output and no, one or two values more, with the keywords `context` and `sizehint`. `context` is an output with keys, or `nothing`. |
+| | `summary` | [a value](#texts-from-other-values), alone or with an output before it |
 | [library/list.gl](../../../library/library/list.gl) | `size`, `length`, `firstindex`, `lastindex`, the loop with `iterate`, `collect`, `copy`, `==`, `isequal`, `hash` | [each list](#the-functions-for-each-list): a `Vector`, and an own type below `AbstractVector` |
 | | `firstindex`, `lastindex`, `collect` | a text or a part of a text |
 | | `lastindex` | a tuple |
 | [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char` |
 | | `eachindex(items)` | each list |
 | | `items[range]` | each list, a text, and a part of a text |
+| | `checkbounds` | each list or a text, and a place or a list of places; with `Bool` before them it gives an answer and throws nothing |
 | [library/array.gl](../../../library/library/array.gl) | `isempty` | each list |
 | | `item in items` | a value, and each list or a tuple, also one with names |
 | | `resize!`, `empty!`, `pushfirst!`, `insert!`, `popat!`, `reverse!`, `fill!`, `isassigned` | a `Vector`; `popat!` also with the value for a place that is not there |
@@ -82,8 +87,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `cmp` | two values |
 | [library/set.gl](../../../library/library/set.gl) | `Set{T}()`, `Set(items)`, `IdSet{T}()`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `key in set`, `==`, `copy`, `collect` | [a set](#the-sets) |
 | | `unique`, `unique!` | a list, for `unique!` a `Vector`; `unique` also with a function before the list |
-| | `union`, `union!`, `setdiff`, `setdiff!`, `intersect`, `intersect!`, `issubset`, `filter`, `filter!` | one set and another one; `union!`, `union`, `setdiff!` and `setdiff` also take an array |
-| [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `IdDict{K,V}()`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
+| | `allunique`, `issubset` | one value with a loop, for `issubset` two of them |
+| | `union`, `union!`, `setdiff`, `setdiff!`, `intersect`, `intersect!`, `filter`, `filter!` | one set and another one; `union!`, `union`, `setdiff!` and `setdiff` also take an array |
+| [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `Dict(a => b, c => d)`, `IdDict{K,V}()`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
 | | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them |
 | [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
 | [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
@@ -144,10 +150,25 @@ end
 - **`strip(text, "ab")` is an error of the edit,** because Julia throws an `ArgumentError` there. Write `strip(text, ('a', 'b'))`.
 - **What is missing:** regular expressions; `findprev`; `replace` for a list; `replace(output, text, pairs...)`; `chopprefix` and `chopsuffix` with a `Char`.
 
+## Texts from other values
+
+```julia
+join([1, 2.5, :a], ", ", " and ")                    # "1, 2.5 and a"
+string(lpad(12, 5, '0'), rpad(:name, 8), "|")        # "00012name    |"
+split("a = b", " = ")                                # ["a", "b"]
+split(" two  words ")                                # ["two", "words"]
+summary([1, 2])                                      # "2-element Vector{Int64}"
+```
+
+- **`join`, `lpad` and `rpad` write each value as `print` does,** so an own `show` of the program counts. A list of texts needs no text for each item.
+- **`split(text)` splits at each space of `isspace`** and leaves out the empty parts. `split(text, "")` gives the characters. A text as the separator is found by its bytes, from the start to the end.
+- **`summary(value)` is the type for most values,** and for a list, a set, a dictionary and a text also their size. A program writes its own `summary(io::IO, value::Step)`, and `summary(value)` calls it.
+- **`summary` of a function throws an `ArgumentError`,** because Julia writes how many methods the function has, and a program can not ask for that. `summary` of a tuple needs a type that the compiler knows.
+
 ## The tables of characters
 
-Which character is a letter, which other case it has and how many columns it takes comes from Unicode. Julia has this in its own copy of the C library utf8proc. The library has it in five
-constants of `library/character.gl`, which are texts of 18 KB together. [make-character-tables.jl](../../../test/make-character-tables.jl) writes them from the functions of Julia.
+Which character is a letter, which other case it has and how many columns it takes comes from Unicode. Julia has this in its own copy of the C library utf8proc. The library has it in nine
+constants of `library/character.gl`, which are texts of 27 KB together. Two of them say which characters a name can have. [make-character-tables.jl](../../../test/make-character-tables.jl) writes them from the functions of Julia.
 
 - **Why no C library:** each machine and each executable would need utf8proc, and another version of it knows other characters. So a result would depend on the machine
   ([decision 56](../../design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies)).
@@ -160,12 +181,21 @@ constants of `library/character.gl`, which are texts of 18 KB together. [make-ch
 `x ^ 2.4` is a call of a method of `library/power.gl`. The language itself has the power only for a whole number as the exponent. The method follows `^(::Float64, ::Float64)` of Julia line by line: for a whole
 exponent from -4,096 to 24,576 it multiplies, and for each other one it computes `exp(y * log(x))`, where the logarithm has two parts and about 68 bits.
 
-- **The tables** are the two texts `LOG_TABLE` and `EXP_TABLE`, with 5 KB together. An entry has 64 bits in 13 digits. [PowerTest.jl](../../../test/PowerTest.jl) compares them with the tables of Julia.
+- **The tables** are the two texts `LOG_TABLE` and `EXP_TABLE`, with 7 KB together. An entry has 64 bits in 13 digits. [PowerTest.jl](../../../test/PowerTest.jl) compares them with the tables of Julia.
 - **Each `muladd` of Julia is an `fma` here.** Julia lets the compiler join a multiplication and an addition into one operation, and its compiler does this on each processor that has it. So `x ^ y` has the bits of
   Julia there, and the library has the same bits on each processor. Without the join, 51 of 40,000,000 random powers have another last bit.
 - **`fma` is the function of the C library,** as `fmod` in `mod`. It is exact on each processor. An executable needs `libm.so.6` only when its program calls one of the two.
 - **A negative base with an exponent that is not whole** throws the `DomainError` of Julia.
 - **The time:** one power in a loop with 10,000,000 different bases needed 82 ns, and 17 ns in Julia. It calls `fma` 21 times and reads 39 digits of the tables.
+
+## The logarithm with the base 10
+
+`log10(x)` and `exp10(x)` follow the functions of Julia for a `Float64` line by line, and each result has the bits of Julia. An `Int` becomes a `Float64` first. They stand in `library/power.gl`, because both use `fma`, and `exp10` uses the table `EXP_TABLE`.
+
+- **`log10`** has a table of its own, `LOG_STEP_TABLE`, with 3 KB: the logarithms of the 129 numbers from 1 to 2 in steps of 1/128. It throws the `DomainError` of Julia for a number below 0. `log10(0.0)` is `-Inf`.
+- **`exp10`** gives `Inf` above 308.25 and 0 below -323.6, as in Julia. Between them, results below 2.2e-308 have fewer digits, and they are those of Julia too.
+- **The comparison:** 66,000,000 results with stock Julia have no difference. The inputs were random bits, numbers near 1 and near each limit, whole powers of 10, whole numbers, and very small and very large numbers.
+- **What is missing:** `log`, `log2`, `exp` and `exp2`, and each of these functions for a `Float32`.
 
 ## The functions for arrays
 
@@ -186,7 +216,7 @@ end
   in no array and in no tuple. The language has no `missing`, so the answer is always a `Bool`. The type of `item` can be open too.
 - **`sort!` keeps the places of two items that are equal in the order,** also with `rev = true`, as in Julia. How often it calls `lt` and `by` differs from Julia.
 - **An argument with a type makes a closure faster:** `any((entry::Entry) -> entry.place > 3, entries)` takes no measurable time beside the loop. Without the type, each item gets a box.
-- **What is missing:** `resize!` to a longer array, which is an `ErrorException`; `in(items)`, which the compiler refuses; and `any`, `foreach`, `findfirst` and `argmax` for a range, a set or a dictionary. For a tuple, only `in`, `any` and `all` are there.
+- **What is missing:** `resize!` to a longer array, which is an `ErrorException`; `in(items)`, which the compiler refuses; `checkbounds` with two places or with a list of the type `Bool`; and `any`, `foreach`, `findfirst` and `argmax` for a range, a set or a dictionary. For a tuple, only `in`, `any` and `all` are there.
 
 ## The functions for each list
 
@@ -388,7 +418,7 @@ end
   `count = get(() -> 0, counts, key)` has the type `Any`.
 - **An exception in an own `hash` or `isequal`** leaves the dictionary as it was.
 - **`keys(dictionary)` and `values(dictionary)`** are looks at the dictionary and no copies. `keys` is a set, so `union(keys(a), keys(b))` works. `collect` gives an array.
-- **A dictionary with entries:** `Dict(1 => 2)` has one entry. `Dict(pairs)` takes an array of pairs or of tuples with two parts, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.
+- **A dictionary with entries:** `Dict(1 => 2, 3 => 4)` has two entries. All pairs of such a call need one type, and `Dict{Symbol,Any}(:a => 1, :b => "x")` takes pairs of different types. `Dict(pairs)` takes an array of pairs or of tuples with two parts, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.
   From a dictionary of the same type it makes a copy and hashes no key again, also when only the run knows the type. The sets have the same rule.
 - **Two dictionaries are equal** when they have the same keys with equal values, in any order. A `Dict` and an `IdDict` are never equal, as in Julia.
 - **The code of a dictionary is exact** when the compiler knows its type. When only the run knows it, the general code works in the same way and needs more time.
@@ -396,7 +426,7 @@ end
   header compares the tuple with `T`.
 - **A key or a value that a program removes** can stay in the memory until a new key closes the gaps of the lists, or until the dictionary is empty. `empty!` keeps nothing.
 - **`sizehint!(dictionary, count)`** gives the dictionary back and changes nothing, because its lists grow by two times when they are full.
-- **What is missing:** `Dict("a" => 1, "b" => 2)` with two pairs or more as arguments, and `Dict(key => value for …)`; `WeakKeyDict`; `mapvalues`, `findfirst`, `any` and `foreach` over a dictionary; `mergewith!`; `convert` of a dictionary, so a field
+- **What is missing:** `Dict(:a => 1, :b => "x")` with pairs of different types, which is a `Dict{Symbol,Any}` in Julia, and `Dict(key => value for …)`; `WeakKeyDict`; `mapvalues`, `findfirst`, `any` and `foreach` over a dictionary; `mergewith!`; `convert` of a dictionary, so a field
   `Dict{String,Any}` takes no `Dict{String,Int}`.
 
 ## `Ref`
@@ -606,7 +636,8 @@ function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 
 
 [OrderFunctionTest.jl](../../../test/OrderFunctionTest.jl) does the same for the functions that order, join and change lists, for the short forms such as `!test`, and for `isuppercase` and `islowercase` of each character.
 [PartFunctionTest.jl](../../../test/PartFunctionTest.jl) calls the functions for texts, for the names of files and for files with parts of texts. The parts start and end at each character of a random text, also of one that is not UTF-8.
-[SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the three tests use.
+[CollectionFunctionTest.jl](../../../test/CollectionFunctionTest.jl) calls the functions that take values of many types: `join`, `split`, `lpad`, `summary`, `issubset`, `allunique`, `checkbounds`, `isapprox`, `isinteger` and `Dict` with pairs. It also compares
+`isidentifier` of each character, at the start of a name and behind it, with stock Julia. [SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the four tests use. [PowerTest.jl](../../../test/PowerTest.jl) compares the bits of `x ^ y`, `log10` and `exp10`.
 
 [ListLibraryTest.jl](../../../test/ListLibraryTest.jl) calls the functions for each list with four own list types and with arrays, with known and with open types, and compares each text with stock Julia.
 
@@ -629,9 +660,9 @@ runs too early changes each action after it. The three ways of the table above m
 
 - **Only the functions for arrays that the cells and the JSON window call.** The text of the others is in [probe/library-of-arrays/](../../../probe/library-of-arrays/), and stock Julia gives the right results with it. They wait for the
   ranges, `AbstractVector{T}` and the lists from a rule ([the plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found)).
-- **Functions that are missing:** `split` with a text or with more than one character as the separator.
-- **Kinds of values that are missing:** other numbers than `Int` and `Float64`, more than three values for `max` and `min`, `floor` and `ceil` with another type than `Int`,
-  `join` of a list that has other values than texts, and `lpad` and `rpad` of a number or a character. The compiler names the methods that exist.
+- **Functions that are missing:** `split` with a list of characters as the separator, `rsplit` and `eachsplit`.
+- **Kinds of values that are missing:** other numbers than `Int` and `Float64`, more than three values for `max` and `min`, and `floor` and `ceil` with another type than `Int`.
+  The compiler names the methods that exist.
 - **A `Char` whose bytes are not the UTF-8 of its code point** throws an error in `join`, `repeat`, `lpad`, `rpad` and `String` when it is the separator, the text, the pad or one of the characters, because the language has no way to read its bytes.
 - **Time:** `join`, `repeat`, `lpad`, `rpad` and the functions for the case of a text write one byte after the other and copy the result once, and `endswith` compares one byte after the other. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-part-51-found) has the
   time of each function beside that of Julia.

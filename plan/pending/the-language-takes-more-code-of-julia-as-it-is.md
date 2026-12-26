@@ -408,8 +408,27 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - *The time of a whole text is the same:* `startswith` 9.2 ns, `endswith` 7.1 ns, `cmp` 8.7 ns, `split` 180 ns, `lowercase` 0.30 µs. `startswith(part, text)` needs 15 ns, and `startswith(String(part), text)` 234 ns. `part[3:end]` needs 35 ns, and `text[3:end]` 234 ns, because the part copies nothing.
   - *`get_string` and `take_characters` have one method for each kind of text.* The first one gives a `String` that a function of C can read, and copies only a part. The second one gives a `String` of a `String` and a part of a part, so `first(text, n)` and `text[a:b]` have one text for both kinds.
   - *`parse`, `tryparse` and `*` take no part,* because they belong to the compiler. `codeunits(part)` and `eachindex(part)` need new types.
-  - [ ] *The next functions,* by the count of the methods of the whole editor that they free (2026-12-26): `Dict(a => b, c => d)`, `merge` of tuples with names, `eachindex` of a tuple, `parse` with a base, `join` of more kinds of lists, `eachsplit`, `log10` and `exp10`, `split` with a text, `lpad` of a
-    number, `isidentifier` and `summary`.
+  - [x] *The third group* (2026-12-26): the functions that free a test of the kernel come first, then those that free only methods. Each one agrees with stock Julia in 10,000 random calls, with known and with open types.
+
+    | Function | Tests of the kernel that stop because it is missing, and those with no other cause | Methods of the editor with an error because it is missing, and those with no other error |
+    |---|---|---|
+    | `summary` | 13, 0 | 5, 5 |
+    | `log10`, `exp10` | 11, 8 | 15, 6 |
+    | `issubset` of any two lists or sets | 4, 2 | |
+    | `isapprox` | 2, 1 | |
+    | `lpad` and `rpad` of any value | 1, 0 | 3 errors |
+    | `allunique`, `checkbounds` | 1 each | `checkbounds` 2 |
+    | `Dict` with two pairs or more | | 14 errors |
+    | `isidentifier` | | 9, 4 |
+    | `split` with a text or a function, and `join` of any values | | 4 errors each |
+
+    `isinteger`, `split(text)` and `join` of numbers were support functions of the converter, which it can drop with this library.
+  - *`log10` and `exp10` have the bits of Julia* in 66,000,000 random results of 11 kinds of input: random bits, numbers near 1, near 0 and near each limit, whole powers of 10, whole numbers, `Inf`, `NaN` and negative values. They call `fma` of the C library, as the power of two floats does.
+  - *`summary` of a function throws a clear error,* because Julia writes the count of its methods, for which the language has no question.
+  - *`Dict(:a => 1, :b => "x")` stays an error,* because it is a `Dict{Symbol,Any}` in Julia, and the types of the pairs do not join here. The converter writes the types.
+  - *What the library can not have without a change of the compiler:* `parse` with a base, because `parse` takes no keyword; `items[places]` with a list of places and `eachindex` of a tuple, because the compiler asks for no method there; and the signs `≈` and `⊆`, for which the converter writes the names.
+  - [ ] *The next functions,* which free no test and few methods: `sizeof` (6 methods, 2 of them only because of it), `eachsplit` (4, 3), `merge` of tuples with names, which is a part of `computed-names`, and `foreach` of a tuple, a set or a dictionary, `pairs` of a text, `hypot`, `contains`, `reverse` and
+    `titlecase` of a text, `isvalid`, `findprev`, `argmax(list)`, `isnothing`, `split` with a list of characters, and `sin`.
 - [ ] **Step 4: `missing`, `Union{}` and `MethodError(f, args)`** (P11). *Done when* no method of the program stops because of one of these forms, and an open `==` has the same machine code as before. *Needs* step 2 for `const missing = Missing()`.
 - [ ] **Step 5: own methods of `convert`** (P12). *Done when* each place where a number converts today also calls an own method, and a new method of `convert` compiles no function that had no error. *Needs* nothing.
 - [ ] **Step 6: methods that call themselves, and calls that never come back** (P6, P7). *Done when* the converter writes no result type for a method that calls itself or always throws, 1,000 random programs with circles give the same types in each order, and the limit for a circle of 100 methods holds. *Needs* step 2 of
