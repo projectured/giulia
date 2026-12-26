@@ -58,7 +58,7 @@ The owner also agreed on 2026-12-26 to wait for the measures of [the processors]
 the lost time, the order goes back to the owner. They show the opposite: the search for free memory is the largest part of the lost time, 4.4 of 11 s with 8 processes ([its section 3.8](the-processors-share-the-answers-of-a-check.md#38-what-the-probe-measures)). So the order stays.
 
 - [ ] **Step 1: the probe.** Two parts, both without the compiler.
-  1. *A model of the rules,* a small program in stock Julia. Its values, memories, tasks and loans are plain data. Random steps write, join, copy, search, lend and throw. After each step it checks that no value refers to a memory that the rule forbids, or to a value that is free.
+  1. **Done on 2026-12-26** ([section 9.1](#91-the-model-of-the-rules)). *A model of the rules,* a small program in stock Julia. Its values, memories, tasks and loans are plain data. Random steps write, join, copy, search, lend and throw. After each step it checks that no value refers to a memory that the rule forbids, or to a value that is free.
      It must find each fault of the two reviews again when its repair is taken out, but for those that need C code.
   2. *The time,* in a small C program with 1, 2, 4, 8 and 16 threads. Each thread makes much garbage and puts a few results into a common table. It runs in three forms: one memory with a
   search that stops all, own memories with a search of each one, and own memories that become free at the end of a block. It measures the time of the whole run, the longest stop, the join, the end of a block of 64 KB and of 1 GB, and the check of a write.
@@ -158,8 +158,9 @@ The random choice leaves out what the compiler refuses, such as a helper that ch
 
 **Not in the model:** closed arenas, `Owned` and `Counted`, `never_races`, the copy of the process, and the order of the memory accesses of two processors. An operation of a task is one step, and the others run before or after it.
 
-**The result (2026-12-26).** With all rules, 1.5 million random programs with 232 million operations break nothing (211 s on two processors). The operations include 1.3 million searches of arenas and 1.3 million of the common memory in each 400,000
-programs, and 240,000 helpers. With one rule taken out, the programs find the fault for each of the 45 rules, the rarest after some ten thousand programs.
+**The result (2026-12-26).** With all rules, 1.5 million random programs with 236 million operations break nothing (260 s on two processors). They have 4.6 million searches of arenas, 5.2 million of the common memory, 1.5 million joins and
+0.7 million helpers. With one rule taken out, the programs find the fault for each of the 45 rules, the rarest after 22,000 programs. A first form of the programs was too weak: it missed one fault in 600,000 programs, so the programs got a mix of operations of their own
+and more values that only a `WeakRef` names.
 
 **The model found ten places where the design was wrong or silent,** after two reviews by a reader. The design has the rules now:
 
@@ -176,7 +177,8 @@ programs, and 240,000 helpers. With one rule taken out, the programs find the fa
 | 9 | A block that opens inside of `make_beside` lies below the innermost arena, and not below the memory of `make_beside`. | A value of the inner arena referred to a memory that it was not below of. |
 | 10 | A helper that puts a value of its own into the common memory makes the arena of its parent join too. | The design did not say that a task can join the arena of another one. It can, because a join is one atomic write. |
 
-Three differences from Julia stay, all for a text whose address C gets after the program wrote it to another place, or for `fix_address!` after such a write. The guide must say: fix the address before the write.
+**Two differences from Julia stay,** both for a text that was copied: C gets its address after the copy, or `fix_address!` comes after the copy. The guide must say: give the address to C, or fix it, before the text goes to another place. The random programs leave both out.
+A `WeakRef` to a struct that can not change is not in the model.
 
 ### 9.2 The measured program
 
