@@ -5454,12 +5454,29 @@ function describe_expected_answer(graph::RandomCalls, known::Vector{Bool}, index
     return describe_answer("", 0, combine_texts(["f", make_number_text(find_waited_callee(graph, known, index)), "()"]))
 end
 
-# The answers of a new program that gets the functions in a random order of the checks, or "" when each one is the expected one.
-function find_wrong_answer_in_an_order(source::NumberSource, graph::RandomCalls, text::String, known::Vector{Bool})::String
+# The functions `c1` to the last one of a chain, which calls `f1`.
+function make_chain_before_calls(chain_length::Int)::String
+    parts = String[]
+    for index in 1:chain_length
+        next = "f1"
+        if index < chain_length
+            next = combine_texts(["c", make_number_text(index + 1)])
+        end
+        push!(parts, combine_texts(["function c", make_number_text(index), "()\n return ", next, "()\nend\n"]))
+    end
+    return combine_texts(parts)
+end
+
+# The answers of a new program that gets the functions in a random order of the checks, or "" when each one is the expected one. With a chain, the program first asks for the start of the
+# chain, so the search for `f1` starts inside of as many other computations.
+function find_wrong_answer_in_an_order(source::NumberSource, graph::RandomCalls, text::String, known::Vector{Bool}, chain_length::Int)::String
     program = make_program()
-    reading = read_definitions(text, program.names)
+    reading = read_definitions(combine_texts([text, make_chain_before_calls(chain_length)]), program.names)
     for index in 1:length(reading.definitions)
         set_definition!(program, reading.definitions[index].slot, get_read_definition_text(reading, index))
+    end
+    if chain_length > 0
+        get_answer_of(program, ASK_FUNCTION, "c1()")
     end
     order = [1, 2, 3, 4, 5, 6, 7, 8]
     for last in 2:8
@@ -5494,7 +5511,7 @@ function find_wrong_answer_of_random_calls(start::Int, program_count::Int)::Stri
         text = make_random_calls_text(graph)
         known = find_known_functions(graph)
         for order in 1:3
-            wrong = find_wrong_answer_in_an_order(source, graph, text, known)
+            wrong = find_wrong_answer_in_an_order(source, graph, text, known, 0)
             if wrong != ""
                 return wrong
             end
@@ -5541,6 +5558,37 @@ end
 
 function test_checker_gives_the_same_answers_in_each_order_for_the_programs_of_start_8()
     return find_wrong_answer_of_random_calls(8, 25) == ""
+end
+
+# A search inside a computation ends at the depth `INSIDE_LIMIT`, and in a circle that starts outside of it. So the circles of these programs start at each depth up to the limit and
+# behind it.
+function find_wrong_answer_behind_a_chain(start::Int)::String
+    source = NumberSource(start)
+    for chain_length in 1:(INSIDE_LIMIT + 2)
+        graph = make_random_calls(source)
+        text = make_random_calls_text(graph)
+        wrong = find_wrong_answer_in_an_order(source, graph, text, find_known_functions(graph), chain_length)
+        if wrong != ""
+            return combine_texts(["a chain of ", make_number_text(chain_length), " functions, ", wrong])
+        end
+    end
+    return ""
+end
+
+function test_checker_gives_the_same_answers_behind_a_chain_of_each_length_for_start_1()
+    return find_wrong_answer_behind_a_chain(1) == ""
+end
+
+function test_checker_gives_the_same_answers_behind_a_chain_of_each_length_for_start_2()
+    return find_wrong_answer_behind_a_chain(2) == ""
+end
+
+function test_checker_gives_the_same_answers_behind_a_chain_of_each_length_for_start_3()
+    return find_wrong_answer_behind_a_chain(3) == ""
+end
+
+function test_checker_gives_the_same_answers_behind_a_chain_of_each_length_for_start_4()
+    return find_wrong_answer_behind_a_chain(4) == ""
 end
 
 # A long chain of calls

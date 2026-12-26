@@ -130,6 +130,15 @@ its body in the circle, and a summary says that nothing is known. A circle with 
 gets its empty answer, and the other questions of the circle try again (`answer_property_circle!`). Each question waits for its first missing
 answer, so the same circles come out for each question that is the first one.
 
+The check of a body and the search for a result type do not stop at each missing answer: `find_inside!` starts the loop for this answer inside the
+computation, and the computation continues with the answer ([decision 256](../../design/architecture-decisions.md#256-the-check-of-a-body-finds-a-missing-answer-inside-itself)).
+In these cases the computation stops as described above, and the loop around it takes the same way:
+
+- At most 16 loops run inside each other (`INSIDE_LIMIT`), so a long chain of calls needs no deep stack.
+- The questions of a circle must stand in one list. A loop that meets an open question outside of its own list ends without an answer, and so does each loop around it, up to the one with this
+  question. Until that loop sees the circle, no other loop starts inside a computation (`Program.outer_circle`).
+- A list of questions from `ask_each` goes to the loop, which chooses their order.
+
 A computation that reads many answers asks them with `ask_each`, which takes a list of names of one kind. When answers are missing, the
 computation gives the loop all of their questions, and the loop finds each of them before the computation starts again. So the question of the
 cycles, which reads the calls of each group of methods, starts a few times, and not one time for each group. The local facts of a method ask in the

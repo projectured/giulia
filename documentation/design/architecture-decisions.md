@@ -5667,3 +5667,26 @@ type of `item`. The answer is a question of the compiler with the name `getprope
 - **Cost:** one more kind of question, so the table with a place for each name and kind is 2 % larger, and one row in the store for each type of an open use.
 - **Shown by:** [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl), which counts the checked functions after an edit, [TypeParameterTest.jl](../../test/TypeParameterTest.jl), the random edits of the comparison `properties`, and the
   row "a new own `getproperty` beside 1000 open uses that it can not take" of [record.tsv](../../measure/record.tsv).
+
+## 256. The check of a body finds a missing answer inside itself
+
+**Built** ([Question.gl](../../compiler/Question.gl)). **A proposal, which adds to [decision 27](#27-a-question-that-waits-stops-and-a-loop-continues) and does not replace it.** The check of a body and the search
+for a result type start the loop for a missing answer inside the computation, and then continue with the answer. At most 16 of these loops run inside each other (`INSIDE_LIMIT`). Behind that depth, and in a
+circle, the computation stops, and the loop around it finds the answer as before.
+
+- **Why:** a body started again from its first line for each missing answer. In the first `set` of a converted editor with 5,515 definitions, 37,600 computations stopped, one body started 77 times, and the questions spent
+  8.9 of their 25 s on computations that stopped. With this, the `set` needs 707 G instructions in place of 824 G, and the part of the bodies and functions 12.9 s in place of 19.6 s on one processor. One run each on 34d4f2231, with
+  a clock in the server.
+- **The same answers and records:** in both forms a computation waits for its first missing answer. So the questions come in the same order, and the same circles come out. In the store of this `set`, each question has the
+  same answer, and the same reads in the same order. Only 215 questions that no kept answer reads are gone: computations that stopped later had asked them.
+- **The stack:** the check of this text uses 172 kB of the stack of 8 MB, and 164 kB without a loop inside a computation. The worst case is a chain of functions whose calls stand deep in an expression. With
+  400 levels in each function, 16 loops use 1.35 MB, so 0.42 kB for each level. Another walk of the compiler needs 2 kB for each level already in one function. So, by calculation, one function fills the
+  stack at about 4,000 levels, as before, and eight functions in a row at about 2,400 levels in each one.
+- **Circles:** all questions of a circle must stand in one list. A loop inside a computation that meets an open question of an outer loop gives up its questions, and each loop around it does the same, up to the one that
+  has this question. Until that loop sees the circle, no loop starts inside a computation.
+- **Only these two kinds:** they have 91 % of the time of the computations that stop. The facts ask for many answers together with `ask_each`, and the loop chooses their order, so nothing changes for them.
+- **Rejected: a deeper limit.** With 32 loops, the check of the same text needs 0.4 s less, and the stack that a chain of calls can use doubles.
+- **Rejected: the callees before the callers,** in an order from the names in the texts. Most of the lost time, 5.6 s, waited for the result type of a call whose types only the check of the body knows.
+- **An exception** in a computation ends the process of the server, as before, and the next process reads the store. So no question stays open.
+- **Shown by:** the tests "behind a chain of each length" in [CheckerTest.gl](../../test/CheckerTest.gl), where random circles start at each depth up to the limit and behind it, the chain of 10,000 functions in
+  [CheckerTest.jl](../../test/CheckerTest.jl), and the random comparisons `questions`, `servers` and `store`.
