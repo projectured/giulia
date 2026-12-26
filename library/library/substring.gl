@@ -113,3 +113,21 @@ function split₇₁₉₇(text::String, separator::Char; limit::Int = 0,
     end
     return parts
 end
+
+# The part of a text from the character at the byte `first` to its end.
+function SubString₇₁₉₅(text::String, first::Int)::SubString{String}
+    return SubString(text, first, thisind(text, ncodeunits(text)))
+end
+
+# The whole text as a part.
+function SubString₇₁₉₅(text::String)::SubString{String}
+    return SubString(text, 1)
+end
+
+function SubString₇₁₉₅(part::SubString{String})::SubString{String}
+    return part
+end
+
+function uppercasefirst₈₂₃₈(part::SubString{String})::String
+    return uppercasefirst(String(part))
+end

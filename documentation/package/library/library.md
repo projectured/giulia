@@ -14,12 +14,16 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `startswith`, `endswith`, `occursin` | a `String` with a `String` or a `Char` |
 | | `join` | a `Vector{String}` with no separator, with a `String` or a `Char`, or with two `String`s, of which the second one stands before the last text |
 | | `repeat` | a `String` or a `Char` with an `Int` |
-| | `lowercase`, `uppercase`, `textwidth` | a `String` |
+| | `lowercase`, `uppercase`, `textwidth`, `uppercasefirst` | a `String`; `uppercasefirst` also a part of a text |
 | | `first`, `last` | a `String`, with no count for one character, or with the count of the characters |
 | | `lpad`, `rpad` | a `String` and the number of columns, with no pad, with a `String` or with a `Char` |
 | [library/substring.gl](../../../library/library/substring.gl) | `split` | a `String` and a `Char`, with the keywords `limit` and `keepempty`. It gives a `Vector{SubString{String}}`. |
-| | `SubString(text, first, last)`, `String(part)`, `length`, `ncodeunits`, `isempty`, `==`, `isequal`, `hash`, the loop, `print` and `show` | [a part of a text](#a-part-of-a-text) |
-| [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isletter`, `lowercase`, `uppercase`, `textwidth`, `codepoint` | a `Char` |
+| | `SubString(text, first, last)`, `SubString(text, first)`, `SubString(text)`, `String(part)`, `length`, `ncodeunits`, `isempty`, `==`, `isequal`, `hash`, the loop, `print` and `show` | [a part of a text](#a-part-of-a-text) |
+| [library/trim.gl](../../../library/library/trim.gl) | `strip`, `lstrip`, `rstrip` | [a text or a part of a text](#the-ends-of-a-text-the-search-and-replace), alone, with a `Char`, with an array, a tuple or a set of characters, or with a function before it |
+| | `chop`, `chopprefix`, `chopsuffix` | a text or a part of a text; `chop` has the keywords `head` and `tail` |
+| [library/search.gl](../../../library/library/search.gl) | `findfirst`, `findnext`, `findlast`, `findall` | a function, a `Char` or a text, and [the text](#the-ends-of-a-text-the-search-and-replace) where it looks. `findall` takes no `Char`, and with a text it has the keyword `overlap`. |
+| | `replace` | a text and one pair or more, with the keyword `count` |
+| [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isletter`, `isspace`, `titlecase`, `lowercase`, `uppercase`, `textwidth`, `codepoint` | a `Char` |
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two or three values of the type `Int`, or of the type `Float64` |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64` |
 | | `floor`, `ceil` | `Float64` |
@@ -27,7 +31,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/power.gl](../../../library/library/power.gl) | `x ^ y` with a float as the exponent | [two values of the type `Float64`](#the-power-of-two-floats), or one of them and an `Int` or a `Float32` |
 | | `fma` | three values of the type `Float64` |
 | [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the types `Int`, `Int32` and `Float64` |
-| | `zero` | the types `Int` and `Float64`, and a value of them |
+| | `zero` | the types `Int`, `Float64`, `Int32`, `UInt8` and `Bool`, and a value of the first two |
 | | `floor(Int, x)`, `ceil(Int, x)` | `Int`, or `Float64` |
 | | `eltype` | a type, or a value. A tuple and a pair are an error. |
 | [library/output.gl](../../../library/library/output.gl) | `take!` | an `IOBuffer` |
@@ -43,16 +47,22 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `item in items` | a value, and each list or a tuple, also one with names |
 | | `resize!`, `empty!`, `pushfirst!`, `isassigned` | a `Vector` |
 | | `append!` | a `Vector`, with the items of a list or of a tuple |
+| | `fill` | a value and the number of the items |
+| | `zeros` | the number of the items, for `Float64`, or a type before it: `Float64`, `Int`, `Int32` or `UInt8` |
 | | `first`, `last`, `reverse` | each list, or a tuple |
 | [library/function.gl](../../../library/library/function.gl) | `x \|> f` | a value and a function that takes it |
 | | `any`, `all` | a function, and each list or a tuple, also one with names |
-| | `foreach`, `findfirst` | a function and a list |
+| | `foreach`, `findfirst`, `findlast` | a function and a list |
+| | `findnext` | a function, a list and the first place |
+| | `findall` | a function and a list, or a list of the type `Bool` |
 | | `filter!` | a function and a `Vector` |
 | | `argmax` | a function and a list or a tuple |
+| | `argmin` | a list or a tuple, which gives the place of the smallest item, or a function before it, which gives the item |
 | | `minimum` | a list or a tuple, also one with names, with a function before it or alone. `min` compares two items, so they are of the type `Int`, or of the type `Float64`. |
 | | `map` | a function and a tuple without names. A type is no function here: write `map(item -> Int(item), items)`. |
 | | `==(x)` | a value, with which the function that it gives compares each other value |
 | | `identity` | each value |
+| [library/sum.gl](../../../library/library/sum.gl) | `sum` | a list or a tuple, or a function and a list. A call with a list has the keyword `init`. |
 | [library/conversion.gl](../../../library/library/conversion.gl) | `String` | a symbol, or a `Vector{Char}`. The `String` of a text and of `copy(bytes)` is a part of the language. |
 | [library/some.gl](../../../library/library/some.gl) | `something` | one to four values, of which it gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
@@ -95,6 +105,26 @@ bytes. A part is equal to a text with the same characters, and both have one has
 
 - **A function for a `String` takes no part.** Write `lowercase(String(part))`. Julia takes a part there too.
 - **An own function takes both** with `text::AbstractString`, because `SubString{String}` is below `AbstractString`.
+
+## The ends of a text, the search and `replace`
+
+```julia
+function read_setting(line::String)::Union{Nothing,Pair{String,String}}
+    place = findfirst('=', line)
+    place === nothing && return nothing
+    name = strip(line[1:prevind(line, place)])                       # a part of the text
+    value = chopsuffix(strip(SubString(line, place + 1)), ";")
+    return replace(String(name), "_" => " ", "-" => " ") => String(value)
+end
+```
+
+- **Each of these functions takes a `String` and a part of a text,** also when only the run knows the type. `strip`, `chop` and the others of their group give a part and copy nothing. A result without a character has the place 0, as in Julia.
+- **A search gives places in its own text:** the byte where the character starts, or a range from the first character to the last one. A search in a part of a text copies the part first.
+- **A pattern with one character is found as a character.** A longer pattern is found by its bytes, also in the middle of a character, as in Julia.
+- **`replace(text, a => b, c => d)`** goes through the text one time. At each place the first pair that fits counts. A pattern is a text, a `Char`, a function for a character, or an array, a tuple or a set of characters. What stands behind the
+  `=>` is a value that `print` writes, or a function that gets the part, or the character when the pattern is for a character.
+- **`strip(text, "ab")` is an error of the edit,** because Julia throws an `ArgumentError` there. Write `strip(text, ('a', 'b'))`.
+- **What is missing:** regular expressions; `findprev`; `replace` for a list; `replace(output, text, pairs...)`; `chopprefix` and `chopsuffix` with a `Char`.
 
 ## The tables of characters
 
@@ -191,6 +221,16 @@ end
 - **A loop over `first:last` with two values of the type `Int` makes no range,** and so does a loop over `eachindex` of an array. A loop over a range in a variable calls `iterate`.
 - **What is missing:** ranges of other numbers, such as `0x01:0x03` and `1.0:0.5:3.0`, `eachindex` of a tuple and of a text, `range(first, last; length = 5)`,
   `items[range] = others`, an array or an own list as the index of a tuple or of a text, and `view`. When only the run knows the types, such an index ends the run, and no `catch` takes this end.
+
+## The sum, the smallest item and the places
+
+- **`sum` of floats has one order of its additions on each processor** ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)): rows of 8 floats, as Julia on a processor with AVX-512. Up to 15 floats it is the order of
+  the list. Stock Julia gives another order in some processes on the same computer, so the last bits of a long sum can differ from it.
+- **`sum(measure, items)`** adds one item after the other, and a list with more than 1,024 items in halves.
+- **The result of `sum` has the type `Any`,** because `init` can decide its type: `sum(Int[]; init = 0.5)` is `0.5`. Write the type where the code after it needs it: `sum(sizes)::Int`.
+- **`argmin` gives the first smallest item,** and a `NaN` is less than each other number, as in Julia.
+- **`zeros` has a method for each type,** so a call with a type that only the run knows finds it too. `fill(0x0001, 3)` makes an array for each other value.
+- **What is missing:** `sum` of a tuple with a function before it, and of a set or a dictionary; `argmin` and `argmax` of a dictionary; `argmax(items)` without a function; `zeros` with two sizes, which gives a matrix.
 
 ## The functions for collections, and `something`
 
@@ -510,6 +550,9 @@ the library would replace the one of Julia there.
 [TextPartTest.jl](../../../test/TextPartTest.jl) splits 31 texts, also ones with bytes that are no UTF-8, and [TypeFunctionTest.jl](../../../test/TypeFunctionTest.jl) calls the functions that take a type, with a type in the text and with a type
 that only the run knows. Both compare each text with stock Julia.
 
+[SmallFunctionTest.jl](../../../test/SmallFunctionTest.jl) makes random calls of the groups `library/trim.gl`, `library/search.gl` and `library/sum.gl` and of the functions of their kind in other groups, with known and with open types. It has 300 calls of each
+function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 10,000. It also compares `isspace` and `titlecase` of each character with stock Julia, and the sum of long lists with a model of the order.
+
 [ListLibraryTest.jl](../../../test/ListLibraryTest.jl) calls the functions for each list with four own list types and with arrays, with known and with open types, and compares each text with stock Julia.
 
 [SetLibraryTest.jl](../../../test/SetLibraryTest.jl) makes 10,000 random series of `push!`, `in`, `length`, `isempty` and `==` with ten kinds of keys, and compares them with the `IdSet` of stock Julia. It has different keys with one hash, the use of the
@@ -531,7 +574,7 @@ runs too early changes each action after it. The three ways of the table above m
 
 - **Only the functions for arrays that the cells and the JSON window call.** The text of the others is in [probe/library-of-arrays/](../../../probe/library-of-arrays/), and stock Julia gives the right results with it. They wait for the
   ranges, `AbstractVector{T}` and the lists from a rule ([the plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found)).
-- **Functions that are missing:** `strip` and `rstrip`, which give a part of a text, `split` with a text or with more than one character as the separator, `replace`, which takes `a => b`, and `divrem`, which gives a tuple.
+- **Functions that are missing:** `split` with a text or with more than one character as the separator, and `divrem`, which gives a tuple.
 - **Kinds of values that are missing:** other numbers than `Int` and `Float64`, an `Int` together with a `Float64`, more than three values for `max` and `min`, `floor` and `ceil` with another type than `Int`,
   `join` of a list that has other values than texts, and `lpad` and `rpad` of a number or a character. The compiler names the methods that exist.
 - **A `Char` whose bytes are not the UTF-8 of its code point** throws an error in `join`, `repeat`, `lpad`, `rpad` and `String` when it is the separator, the text, the pad or one of the characters, because the language has no way to read its bytes.

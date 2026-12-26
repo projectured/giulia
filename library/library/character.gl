@@ -123,3 +123,28 @@ end
 function codepoint₇₁₆₉(character::Char)::UInt32
     return UInt32(character)
 end
+
+# Whether a character is a space, a tab, or another character that stands for an empty place or for a new line.
+function isspace₈₂₃₆(character::Char)::Bool
+    if character < '\u80'
+        return character == ' ' || character >= '\t' && character <= '\r'
+    end
+    return character == '\u85' || character == '\ua0' || character == '\u1680' ||
+           character >= '\u2000' && character <= '\u200a' || character == '\u2028' ||
+           character == '\u2029' || character == '\u202f' || character == '\u205f' ||
+           character == '\u3000'
+end
+
+# The form of a character at the start of a word in a title. Some characters stand for two letters, such as `ǆ`, and only the first of the two is large there. The letters of
+# Georgian stay as they are.
+function titlecase₈₂₃₇(character::Char)::Char
+    code = Int(character)
+    if code >= 452 && code <= 460
+        return Char((code - 452) ÷ 3 * 3 + 453)
+    elseif code >= 497 && code <= 499
+        return Char(498)
+    elseif code >= 4304 && code <= 4351
+        return character
+    end
+    return uppercase(character)
+end

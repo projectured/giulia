@@ -127,3 +127,36 @@ function Base.in(item::X, items::I)::Bool where {X, I<:Union{NamedTuple,Tuple}}
     end
     return false
 end
+
+# An array with one value at each of its `count` places.
+function fill₈₂₃₉(item::T, count::Int)::Vector{T} where {T}
+    if count < 0
+        throw(ArgumentError("an array can not have a negative number of items"))
+    end
+    items = Vector{T}(undef, count)
+    for place in 1:count
+        items[place] = item
+    end
+    return items
+end
+
+# An array with `count` zeros. Each type has a method of its own, so a call with a type that only the run knows finds it too.
+function zeros₈₂₄₀(count::Int)::Vector{Float64}
+    return fill(0.0, count)
+end
+
+function zeros₈₂₄₀(::Type{Float64}, count::Int)::Vector{Float64}
+    return fill(0.0, count)
+end
+
+function zeros₈₂₄₀(::Type{Int}, count::Int)::Vector{Int}
+    return fill(0, count)
+end
+
+function zeros₈₂₄₀(::Type{Int32}, count::Int)::Vector{Int32}
+    return fill(Int32(0), count)
+end
+
+function zeros₈₂₄₀(::Type{UInt8}, count::Int)::Vector{UInt8}
+    return fill(UInt8(0), count)
+end

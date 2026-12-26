@@ -156,3 +156,94 @@ function map₇₂₀₃(change::F, items::Tuple)::Tuple where {F}
     end
     return (results...,)
 end
+
+# The place of the first item from a place on for which the test is `true`, or `nothing`.
+function findnext₈₂₅₂(test::F, items::A, place::Int)::Union{Nothing,Int} where {F<:Function,
+        A<:AbstractVector}
+    for next in place:length(items)
+        if test(items[next])
+            return next
+        end
+    end
+    return nothing
+end
+
+# The place of the last item for which the test is `true`, or `nothing`. The search starts at the end.
+function findlast₈₂₅₅(test::F, items::A)::Union{Nothing,Int} where {F<:Function, A<:AbstractVector}
+    place = length(items)
+    while place >= 1
+        if test(items[place])
+            return place
+        end
+        place = place - 1
+    end
+    return nothing
+end
+
+# The places of all items for which the test is `true`.
+function findall₈₂₅₆(test::F, items::A)::Vector{Int} where {F<:Function, A<:AbstractVector}
+    places = Int[]
+    for place in 1:length(items)
+        if test(items[place])
+            push!(places, place)
+        end
+    end
+    return places
+end
+
+function findall₈₂₅₆(items::A)::Vector{Int} where {A<:AbstractVector{Bool}}
+    return findall(identity, items)
+end
+
+# Whether a value takes the place of the least one before it. A `NaN` is less than each other number here, as in Julia.
+function is_less_or_nan₈₂₆₂(value::V, least::L)::Bool where {V, L}
+    if least isa AbstractFloat && least != least
+        return false
+    elseif value isa AbstractFloat && value != value
+        return true
+    end
+    return isless(value, least)
+end
+
+# The item for which the function gives the smallest value, and the first one of them.
+function argmin₈₂₆₃(measure::F, items::A)::T where {F, T, A<:AbstractVector{T}}
+    check_not_empty(length(items))
+    best = items[1]
+    least = measure(best)
+    for place in 2:length(items)
+        item = items[place]
+        value = measure(item)
+        if is_less_or_nan(value, least)
+            least = value
+            best = item
+        end
+    end
+    return best
+end
+
+function argmin₈₂₆₃(measure::F, items::Tuple)::Any where {F}
+    check_not_empty(length(items))
+    best = items[1]
+    least = measure(best)
+    for place in 2:length(items)
+        item = items[place]
+        value = measure(item)
+        if is_less_or_nan(value, least)
+            least = value
+            best = item
+        end
+    end
+    return best
+end
+
+# The place of the smallest item, and the first one of them.
+function argmin₈₂₆₃(items::A)::Int where {A<:Union{AbstractVector,Tuple}}
+    check_not_empty(length(items))
+    best = 1
+    for place in 2:length(items)
+        if is_less_or_nan(items[place], items[best])
+            best = place
+        end
+    end
+    return best
+end

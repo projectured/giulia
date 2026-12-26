@@ -364,3 +364,17 @@ function last₇₁₇₆(text::String, count::Int)::String
     end
     return copy_bytes(text, start, ncodeunits(text))
 end
+
+function uppercasefirst₈₂₃₈ end
+
+# The text with the title form of its first character.
+function uppercasefirst₈₂₃₈(text::String)::String
+    if isempty(text)
+        return text
+    end
+    first_one = titlecase(text[1])
+    if first_one == text[1]
+        return text
+    end
+    return string(first_one, copy_bytes(text, nextind(text, 1), ncodeunits(text)))
+end
