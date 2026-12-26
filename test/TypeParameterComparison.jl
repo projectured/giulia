@@ -729,6 +729,49 @@ function compare_sure_losses(random, count)
     return differences, sure_count, winner_count
 end
 
+"The text of the head of a random method without type parameters, where most arguments have a type with one name."
+make_named_head(random, name, count) =
+    string(name, "(", join(("::" * rand(random, rand(random, 1:4) == 1 ? TYPE_ARGUMENT_TYPES : PLAIN_TYPES) for _ in 1:count), ", "), ")")
+
+"""
+The pairs of random methods that `find_apart_place` says to have no common call, and for which stock Julia or the long way of the compiler says something else: the types of the two share a value,
+a list of types fits both, or one wins. The other values are the counts of the pairs, of those that are apart, and of those whose types share no value in Julia.
+"""
+function compare_apart_methods(random, count)
+    program_module = define_in_julia(TYPE_DEFINITIONS)
+    program = ask_about(TYPE_DEFINITIONS)
+    differences, pair_count, apart_count, separate_count = String[], 0, 0, 0
+    for index in 1:count
+        heads, methods, julia_signatures = define_random_methods!(program, program_module, random, "f$index", rand(random, (make_random_method, make_named_head, make_named_head)))
+        length(heads) > 1 || continue
+        signatures = Compiler.list_compared_signatures(program, methods)
+        chains = [Compiler.list_name_chains(program, signature.types, Compiler.list_node_names(signature.parameters)) for signature in signatures]
+        method_types = [Compiler.get_method_types(program, method) for method in methods]
+        type_chains = [Compiler.list_name_chains(program, types, Int[]) for types in method_types]
+        call_types = fill(Compiler.NAME_ANY, length(first(method_types)))
+        for place in eachindex(heads), other in eachindex(heads)
+            place == other && continue
+            pair_count += 1
+            # `Type{<:Label}` and `Type{<:Image}` share the type `Union{}` in Julia, which is no value of the language.
+            shared = typeintersect(julia_signatures[place], julia_signatures[other])
+            share_value = shared !== Union{} && !occursin("Union{}", string(shared))
+            separate_count += !share_value
+            wrong = String[]
+            if Compiler.find_apart_place(chains[place], chains[other]) != 0
+                apart_count += 1
+                share_value && push!(wrong, "a call fits both in Julia")
+                Compiler.wins_against(program, signatures[place], signatures[other]) && push!(wrong, "the first one wins")
+            end
+            if Compiler.find_apart_place(type_chains[place], type_chains[other]) != 0
+                share_value && push!(wrong, "a call fits the types of both in Julia")
+                isempty(Compiler.list_meet_lists(program, call_types, method_types[place], method_types[other])) || push!(wrong, "a list of types fits both")
+            end
+            isempty(wrong) || push!(differences, "$(heads[place]) and $(heads[other]): $(join(wrong, ", "))")
+        end
+    end
+    return differences, pair_count, apart_count, separate_count
+end
+
 "The types and the limits of methods whose arguments repeat a type, so that a type parameter has two places."
 const REPEATED_TYPES = ["T", "T", "T", "S", "Box", "Box{S}", "Box{T}", "Box{Int}", "Holder", "Holder{S}", "Holder{T}", "Slot", "Slot{S}", "Slot{T,S}", "Slot{Int,S}", "Vector{S}", "Vector",
                         "Vector{T}", "Union{Nothing,T}", "Union{Nothing,Box{S}}", "Vector{<:T}", "Vector{Box{S}}", "Any", "Int", "Shelf{S}", "NamedHolder{T,S}"]
@@ -1093,12 +1136,13 @@ function compare_type_parameters(random, count)
     run_type_differences, run_types = compare_made_types(random, count ÷ 3)
     empty_differences, empty_count = compare_empty_values(random, count ÷ 15)
     sure_differences, sure_count, _ = compare_sure_losses(random, count)
+    apart_differences, _, apart_count, _ = compare_apart_methods(random, count)
     val_differences, val_counts = compare_val_selections(random, count ÷ 3)
     differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; value_differences; run_value_differences;
-                          run_type_differences; empty_differences; sure_differences; val_differences])
+                          run_type_differences; empty_differences; sure_differences; apart_differences; val_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
             made_by_default = made["the default constructor"], without_julia = made["no answer of Julia"], selected_in_run = run_selections["a call"],
-            types_selected_in_run = run_values["a call"], made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count, calls_with_val = val_counts["a call"])
+            types_selected_in_run = run_values["a call"], made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count, apart = apart_count, calls_with_val = val_counts["a call"])
 end

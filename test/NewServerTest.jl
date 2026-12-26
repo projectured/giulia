@@ -671,6 +671,41 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "an edit of an abstract type changes the order of two methods" begin
+        # No value fits both methods of `combine` until each `Shape` is a `Solid`. The names of the types say so before the edit, and the edit changes no method.
+        program = """
+            abstract type Solid end
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            function combine(a::Box, b)
+                return 1
+            end
+            function combine(a::Solid, b::Box)
+                return 2
+            end
+            function combine_all(a, b)
+                return combine(a, b)
+            end
+            function test_boxes()
+                return combine_all(Box(1), Box(2)) == 1
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(answer, "\"passed\": 1") && !contains(answer, "warnings")
+                for _ in 1:2
+                    _, answer = send("set", "main"; input = "abstract type Shape <: Solid end\n")
+                    @test contains(answer, "for values of the types (Box, Box), and none of them accepts fewer types") && contains(answer, "\"passed\": 0")
+                    code, answer = send("set", "main"; input = "abstract type Shape end\n")
+                    @test code == 0 && contains(answer, "\"passed\": 1") && !contains(answer, "warnings")
+                end
+            end
+        end
+    end
+
     @testset "an error in a function with keywords is an error of its method, as in the server in Julia" begin
         # The call with keywords has a slot that the compiler makes, and the definition of the method has the lines of the error.
         program = """

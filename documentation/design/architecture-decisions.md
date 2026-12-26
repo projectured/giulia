@@ -1969,7 +1969,7 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 - **How sure this is:** the rule was never wrong for 2,090,532 random pairs of methods beside `Base.morespecific` of stock Julia. For two methods that have only types without braces and without
   unions, the rule always decides. So a program without unions and without type parameters keeps its `MethodError`.
 - **In the block:** a second list of rows behind the rows of the order, with one bit for each other method. The block has them only when a pair without an order can have a winner in Julia. The bit 36
-  of the first word says so.
+  of the first word says so. A pair without a common call does not count, such as two methods for two different structs: the run reads the bits only for methods that fit one call.
 - **`hasmethod` in the run** gives `false` where the call throws the `MethodError`, as in Julia, and ends the run where the call ends it.
 - **A call with exact types** needs no such rule. The compiler refuses it, and in an exact code it is a stop that no `catch` takes.
 - **Rejected:** the order of Julia for unions in this step. Its rule has special cases for unions, for braces and for type parameters, and each one needs a comparison of its own.
@@ -2170,8 +2170,10 @@ assistant in "The design of part 5" of the plan.
 - **Rejected:** a list of the exact types below each meet. The store has no question for it, and such a question would check each caller again
   at each new struct.
 - **Rejected:** the word "note". A note is a comment beside the tree, and `note` is a field of the answer of an instance.
-- **Cost:** each check of a call with values of open types compares each pair of methods that can fit it, and the comparison of a pair ends at the first place
-  where their types do not meet. A call with more than 64 lists of meets gets no warning for the later ones.
+- **Cost:** each check of a call with values of open types looks at each pair of methods that can fit it. For most pairs, this is a look at the names of the types only: two names, such as those
+  of two structs, share a value only when one of them is above the other, and what stands in braces does not matter. So the compiler makes the names above each type one time for each method
+  (`list_name_chains` of [TypeMatch.gl](../../compiler/TypeMatch.gl)), and compares the types of a pair only when no place has two such names. The block of the methods for the run uses the same
+  look. A call with more than 64 lists of meets gets no warning for the later ones.
 - **Shown by:** the test "A warning for a call with open values that fits two methods without a winner" of
   [CheckerTest.gl](../../test/CheckerTest.gl), and the test "an edit gives a warning for a call that fits two methods without a winner, and the
   program runs" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl).
