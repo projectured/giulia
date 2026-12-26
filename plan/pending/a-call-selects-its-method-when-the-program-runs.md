@@ -3480,7 +3480,7 @@ recommendations and the order in which the owner answers.
 
 ## 21. The design of step 5: exact codes from the tests
 
-Written on 2026-12-26. The owner decided questions 1, 2 and 3 on this day, and approved no build of the exact codes. [The questions](#the-questions) holds the answers. Each number about the editor comes from [section 20](#20-what-the-design-of-step-5-starts-from) or from the
+Written on 2026-12-26. The owner decided questions 1 to 4 on this day, and approved no build of the exact codes. [The questions](#the-questions) holds the answers. Each number about the editor comes from [section 20](#20-what-the-design-of-step-5-starts-from) or from the
 comparison of the JSON editor with Julia of the same day, in the repository projectured-julia. Each recommendation is a proposal of the assistant.
 
 ### The problem
@@ -3606,6 +3606,25 @@ The trial is a success when all of these hold. The base is the state with the ty
 
 If one does not hold, the change does not land, and this section gets the numbers and the reason. The trial ends then: it gets no second form without a new word of the owner.
 
+### The trial with 20 names
+
+A proposal, without the word of the owner. It lands nothing. It shows if the shares of the table above are real, and what the codes cost.
+
+**What exists.** `open f(M)` gets each argument as a pointer and calls the method `f(M)`, and `M` can have the types of an exact code. The record of a test holds the types of each call that selected its method in the run. So a list needs no new record, and an exact code needs no new way in.
+
+**The parts, in their order:**
+
+1. *The lists.* The program of the measure writes the types of each call that selected one of the 20 names in 1,000 keys and 200 draws. A small tool makes the lists of the type parameters from them, in a file.
+2. *The text.* The methods of the 20 names get type parameters, such as `f(item::T, limit::Int) where {T}` for `f(item, limit::Int)`. A script commits them into the store of the measure.
+3. *The compiler.* The block of `methods f(T)` gets, for each method with type parameters, its lists and the slot of the exact code of each list. A build compiles the codes of the file.
+4. *The run process.* When the selection found the method and the types of its type parameters, it looks for these types in the list of the block. With a hit, the row in the table names the exact code, and else the general code. This happens one time for each row, so a call costs the same as today.
+5. *The proof.* The written documents and pictures of the program are equal to those of Julia, and each of the 20 methods runs also in its general code.
+6. *The measure.* The look ups and the time of a draw and of a key, the count of the codes, the size of the executable, the time and the memory of the build, and the largest count of the lists of one method, which gives the number of question 4.
+
+**Left out:** the server that compiles the codes after the tests, the options of `build` and of a run of a test, the limit with its warning and its error, an open instance, the command `codes`, `collect`, the rule of the converter that writes the type parameters, and the random programs. These come after the trial, when it is a success.
+
+**A success needs a number before the build.** *Proposed:* at least half of the share that the table gives for 20 names after the mark, so at most 72,000 look ups in a draw, and at least 0.5 ms less for a draw in both of two runs.
+
 ### A small edit stays small
 
 - No edit waits for an exact code that only a test names. The tests run before the server compiles these codes.
@@ -3622,11 +3641,11 @@ no measure shows how much. So it is not known if exact codes alone reach the tim
 ### Risks
 
 - The general code still refuses some forms. A method that gets a type parameter can then stop in the run where it works today. The converter must test each such method, and the comparison of the 1,000 keys must stay equal.
-- A method that calls itself with larger and larger types can have thousands of codes (fault 169). Question 4 is about this.
+- A method that calls itself with larger and larger types can have thousands of codes (fault 169). The answer to question 4 stops it.
 
 ### The questions
 
-The owner answers them one at a time, in this order. Questions 1, 2 and 3 have their answers; the others are open.
+The owner answers them one at a time, in this order. Questions 1 to 4 have their answers. Question 5 waits for the trial.
 
 1. **Which methods can have exact codes?** Way B, only those that the text names with a type parameter. The owner decided this on 2026-12-26 ("yes, only methods with a type parameter"). The converter writes it for at most 50 methods of the editor.
 2. **Where does an executable get its lists?** `build` first runs the tests that have no kept result, so one program always gives one file. An option of `build` takes only the lists that exist at that moment. The owner decided this on 2026-12-26 ("It should be an option of the build with the default being
@@ -3636,6 +3655,9 @@ The owner answers them one at a time, in this order. Questions 1, 2 and 3 have t
    - A test that passes its time limit does not stop the build, and its record gives no list. The limit counts processor time, so the place where the test ends differs from run to run, and the same program would give two files. The answer of the build names the test.
 3. **When does a test take the exact codes of its record?** Sections 7 and 19 differed. A run of a test takes only the exact codes that the text shows, and ignores those of the records. An option of the run takes all. An executable and an open instance always take all. The owner decided this on
    2026-12-26 ("yes, ignore them by default, with an option"). So the count of instructions of a test never depends on what ran before. The price: a slow test stays as slow as today.
-4. **What bounds the count of the codes of one method?** *Recommended:* a fixed limit for each method. Above it, the general code does the work, and a warning names the method and the count. The number comes from the trial. The choice of the codes that stay must not depend on the
-   order in which the tests ran, or two builds of one program differ. So the lists of the text come first, then those of the tests by how often they came, and for the same count by their names.
+4. **What bounds the count of the codes of one method?** A fixed limit for each method, with a warning when a method reaches it. The owner decided this on 2026-12-26 ("yes, a fixed limit with a warning"), and read two rules with it: the choice of the codes that stay never depends on the order of the tests, and
+   the number is the same for all programs until a real program needs another one. The trial shows the number, which is probably some hundreds. *Proposed:*
+   - *The codes of the tests.* The lists of the text come first, then those of the tests by how often they came, and for the same count by their names. The general code does the work for the others. The warning names the method, the count of its lists and the limit.
+   - *The codes of the text* (fault 169). When the text alone names more lists than the limit, the method has an error, which names the method, the limit and the largest type. The server stops at the limit and does not make the other codes, so it does not fill its memory. An error needs no choice of codes, so it
+     does not depend on an order. When the general code knows all forms, these calls can go to it, and the error becomes the warning.
 5. **Do `Set` and `IdSet`, and `Dict` and `IdDict`, get their fields in one order?** *Recommended:* no answer before the trial, because exact codes and the mark in the cell can take most of these look ups away.
