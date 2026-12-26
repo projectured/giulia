@@ -285,6 +285,34 @@ The repair of section 3.5 is on `main` since 2026-12-26 (d287effae). The tables 
 | rows of `readers` in this write | not counted | 4,397,160, in place of 6,957,528 |
 | the largest memory in the check | 0.56 GB | 1.83 GB |
 
+### 3.8 What the probe measures
+
+The probe of step 1 is a changed server on the branch `processors-probe`, from `main` 122120b7a with the repair of the property methods and without the sorted rows. Its helpers search for free memory as every process does today. All runs had 8 cores and a limit of 10 GB for the job, and the load of the machine was 7 to 12 with the probe itself, on 32 hardware threads. The time is that of the two checks together. The memory is the largest physical memory of all processes together, and it counts each common page one time.
+
+| Processes | key press: time | times faster | memory | whole editor: time | times faster | memory |
+|---|---|---|---|---|---|---|
+| 1 | 5.9 to 7.6 s (5 runs) | 1 | 1.3 GB | 76.8 s (1 run) | 1 | 1.95 GB |
+| 2 | 4.6 to 5.6 s (3 runs) | 1.3 | 1.8 GB | 49.9 s (1 run) | 1.5 | 3.1 GB |
+| 4 | 3.8 to 4.5 s (5 runs) | 1.6 | 2.3 GB | 31.3 s (1 run) | 2.5 | 4.7 GB |
+| 8 | 3.4 to 4.1 s (8 runs) | 1.8 | 3.5 GB | 20.8 and 21.6 s | 3.6 | 8.0 GB |
+| 16 | open | | | open | | |
+| the limit of step 1 for 8 | | 3 | 2.5 × 1.3 = 3.3 GB | | 4 | 2.5 × 1.95 = 4.9 GB |
+
+**This form of the helpers misses each limit of step 1.** The answers are right: the store of 8 processes has the same answers as that of one process, except 17 questions that nobody reads, which are the subject of step 2.
+
+**Why 8 processes are 3.6 times faster in the whole editor, and not 6.7 times as calculated.** With no loss at all, 8 processes need 10.8 s (calculated). They need 21.6 s. What is known about the 10.8 s between:
+
+| Part | Time |
+|---|---|
+| start and end of the helpers | about 0.65 s |
+| work done two times | almost nothing: 195 of 323,987 answers in the first check |
+| waits for an answer that another process computes, at most 1 ms each | 1.9 s in all 8 processes together, in the first check |
+| **the parallel parts themselves** | **about 10 s: the 8 processes need about 156 s of processor time there, and one process needs 75 s** |
+
+The reason for the last row is open. It can be the use of a taken answer, new pages, the common caches and memory, the clock of the processors, or processes without work at the end of a layer. Run R3 shows how much of it threads would have too.
+
+The limit of the job changes one process too. With 10 GB a process waits longer before it searches than with 8 GB, so it is faster and larger. For example, the key press has 1.3 GB in place of 0.56 GB. So only runs with the same limit compare.
+
 ## 4. Three designs
 
 ```julia
