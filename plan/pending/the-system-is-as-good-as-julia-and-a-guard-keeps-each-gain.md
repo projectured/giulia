@@ -1797,7 +1797,9 @@ The row `show main wrap` with 10,000 functions looked 9.7 % worse in this pair o
      entry and `processes` are on `main`; a new exact run on that `main` shows no row more than 2 % worse, else the owner decides again; all tests are green at GitHub.
   4. [x] At its turn: merge `main`, make the seed again, and make the exact run again. The team entry and `processes` are not on `main`. **The owner dropped this condition on 2026-12-26** ("Yes to the landings"): the branch lands before
      them when its tests pass and no number is more than 2 % worse.
-  5. Merge `main` with `moves-beside-a-copy`, which changes the same search, run the tests of the memory again, and measure the rows of the memory again. Then write the records and land.
+  5. [x] Write the records, measured at 1adcef40 whose compiler, server, run process and seed are the same: 10 better and 4 worse.
+  6. Land. The branch `moves-beside-a-copy` changes the same search for free memory, in other functions. A trial merge of both has no conflict, and 11 test files with 12,800 checks pass on it. The branch that lands second needs only a
+     short check.
 
 **The branch on the `main` of 2026-12-26 (97da649e).** The merge (5ef7997c) had one conflict, in the list of the test files. `main` had three new places that read or write a field: two for a field with a fixed place in a struct with type
 parameters, and one for `getfield(value, number)`. They have the kind of a field now, and `MemoryKindTest` has their forms in both of its parts. The seed (1adcef40) stayed equal in the next two. The exact run of the branch and of `main`, one
@@ -1818,6 +1820,19 @@ after the other:
 | `CompilerRounds`, instructions of a round | 15,839,905,290 | 15,926,093,250 | +0.5 % | +0.5 % |
 
 The last four are the only rows that are worse than their record by more than their step.
+
+**The rows that are over their record and that the branch does not change.** Four rows have the same value on `main` and on the branch, at most 0.13 % apart, and stay as they are in the table: the memory of a new instance (228 kB, record
+212), the largest memory of the smallest file (1,976 kB, record 1,708), `show main wrap` (+2.6 %) and `show main wrap State work_1` (+3.2 %). Each is inside its step.
+
+**The memory of one of 16 programs moves without a cause in the code.** With 10,000 functions it was 244 kB on `main` and 276 kB on the branch in the two exact runs. The row keeps only the largest of the 16 processes, so one process with
+some more pages of 4 kB moves it. Eight runs on each side in turn, with the values of all processes:
+
+| | Processes | Median | Mean | More than 255 kB | Largest |
+|---|---|---|---|---|---|
+| `main` | 128 | 240 kB | 240.8 kB | 1 | 264 kB |
+| Branch | 128 | 240 kB | 240.8 kB | 1 | 268 kB |
+
+The median of the 16 processes would be a better measure than the largest one. This is a proposal, and nothing changes it yet.
 
 **The JSON editor gains 1.0 % of the instructions of 1,000 keys, and nothing that the time shows.** One text of the converted editor (38c3d160c916d354), compiled by both compilers with 4 processors, and two runs of each in turn:
 
