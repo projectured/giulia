@@ -417,6 +417,13 @@ builds its list of the passes for machine code again for each one, which is 11.7
 - **The data needs no optimizer.** With the pass `verify` alone and level 0 of the code generator, all 6,549 objects have the same bytes, and LLVM needs 0.9 s of the processor for them in place of 2.1 s. That is about 0.15 s of the `set`.
 - **Rejected: level 0 for functions.** It saves about two thirds of the time for the machine code, but the programs become slower.
 
+### 5.10 The proposal for step 4: one shared list, the largest text first
+
+A proposal of the assistant from 2026-12-26. It needs only a yes of the owner. Today each compile process gets a fixed share of the codes: with 8 processors, the first one gets the codes 1, 9, 17 and so on. When a share has a few large codes, its process works alone at the end. In the `set` of section 5.9, the
+first process ended after 5.1 s and the last one after 9.2 s. With one shared list, each process takes the next code when it is ready, and the list starts with the largest text. By calculation from the measured times of the codes, LLVM then ends after 6.4 s, so this `set` needs about 2.8 of 28.3 s less, which is
+10 %. The time of the processor stays the same. No machine code changes, and the blocks go into the code file in the order of today, so its bytes stay the same too. A small edit with one or two codes gains nothing. **The assistant recommends a yes.** The codes without a function can come with it: level 0 of the
+code generator gives them the same bytes, and saves 1.2 s of the processor.
+
 ## 6. The steps
 
 Each step lands alone, after its own word of the owner.
