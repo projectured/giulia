@@ -828,6 +828,43 @@ const ENDS = """
         end
     end
 
+    @testset "an executable has the exact codes that the lines `precompile` give, without those of a type that its program does not make" begin
+        program = """
+            struct Cell{T}
+                value::T
+            end
+
+            struct Never
+                size::Int
+            end
+
+            function write_value(cell::Cell{T}) where {T}
+                return string("<", cell.value, ">")
+            end
+
+            function main(arguments::Vector{String})
+                cells = Any[Cell{Int}(1), Cell{Any}(2), Cell{String}("three")]
+                for cell in cells
+                    print(write_value(cell))
+                end
+                return 0
+            end
+            """
+        lines = "precompile(write_value, (Cell{Int},))\nprecompile(write_value, (Cell{Any},))\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                counts = map(("no-lines" => "", "two-lines" => lines, "unused-line" => lines * "precompile(write_value, (Cell{Never},))\n")) do (name, text)
+                    answer, path = build_main(send, folder, name, program * text)
+                    @test run_file(path) == (0, "<1><2><three>", "")
+                    return read_number_field(answer, "functions")
+                end
+                @test counts[2] >= counts[1] + 2
+                # The list of the call names the type `Never`, so its description is in the file, and the exact code for it is not.
+                @test counts[3] == counts[2] + 1
+            end
+        end
+    end
+
     @testset "the error of an index that is no number has the text of the index" begin
         level = """
             struct Level

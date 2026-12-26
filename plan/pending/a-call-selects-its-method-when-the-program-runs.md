@@ -3947,6 +3947,32 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 - An argument that a method declares as `Any` needs an exact type in the line too. For `put(cell::Cell{T}, value)`, Julia refuses `(Cell{Int}, Any)` and takes `(Cell{Int}, Int)`. The exact code depends only on `T`, so the lines with `Int` and with `Float64` for `value` mean one code. Both lines are correct.
 - The 122 lists of the trial name only functions. Julia also takes a struct as the first value, as `precompile(Cell{Any}, (Int,))`. Step 1 can leave it out. Step 4 shows whether the other lists need it.
 
+### Step 2, built on the branch `line-codes`: a call takes the exact code of a line
+
+**The owner** agreed to the start of this step on 2026-12-26 ("yes, refuse the inexact line and start step 2"). The branch starts from `precompile-lines`. The points below are choices of the assistant
+([decision 264](../../documentation/design/architecture-decisions.md#264-a-call-that-selects-its-method-in-the-run-takes-the-exact-code-of-a-line)).
+
+| Part | The places | What changes |
+|---|---|---|
+| the codes of the lines | [PrecompileLine.gl](../../compiler/PrecompileLine.gl), `ASK_LINE_CALLS` in [Question.gl](../../compiler/Question.gl) | The question gives the calls that the lines name for one method. `list_line_codes` finds the exact codes that one call can run, and `write_line_function` writes the warning above the limit. |
+| the block of a call | `compute_methods_block` and `has_boxed_results` in [SelectionCode.gl](../../compiler/SelectionCode.gl), `add_possible_slots!` in [Selection.gl](../../compiler/Selection.gl) | The exact codes stand behind the rows of the methods, with a bit in the first word. |
+| the run | `find_exact_entry` in [Machine.c](../../runtime/Machine.c) | At the first call with some types, it compares the types of the type parameters with each list, and keeps the entry in the table. |
+| an executable | `add_block_methods!` in [ExecutableSlots.gl](../../server/ExecutableSlots.gl) | The file has an exact code only when the program makes a value of the type. |
+
+**What the step found.**
+
+- **The run knows a tuple only as `Tuple` or `NamedTuple`** when it selects a method. The first form of this step gave the code with `T` as `Tuple` to such a call. Then `string(T)` was `Tuple`, and in Julia it is
+  `Tuple{Int64, Int64}`. So a line for a tuple in the place of `T` gives such a call no code, and the line has a warning. The place of the method decides it: `T` in `Cell{T}` keeps the whole type, and a tuple in the
+  place of `key` of `get(dictionary::Dict{K,V}, key, default)` is no type parameter.
+- **Step 1 accepted a line with `Val`,** as `precompile(choose, (Val,))`. No value has this type itself, so the line did nothing. It is an error now, as each other list with an open type.
+- **An exact code can stop where the general code goes on.** 76 kinds of steps with 17 types of values ran with a line and without it. In 185 of the 1,292 pairs, the call without a line gave the result of Julia, most
+  often a `MethodError` that a `catch` takes, and the call with the line ended the run. Calls with known types have this gap on `main` too. So a call takes no exact code with a step that stops the run, and the line has a
+  warning. After this, no pair is worse with a line, and 12 are better.
+- **Open: the same gap in a method that the exact code calls.** The general code of `outer` selects `inner` in the run, and the exact code of `outer` calls the exact code of `inner`, which can have such a step. The
+  repair at the root is a step that behaves the same in both codes: the exact code gives the values of the step to the run as values of open types. It changes calls with known types too, so it is no part of this step.
+- **A list can not name a function.** 6 of the 122 lists of the trial have a value of the type `Function`: five of `get!(default::Function, dictionary, key)` and one of `set_cell_computation!(cell, compute::Function)`. Stock
+  Julia takes `typeof(time)` in such a line, and Giulia has no text for this type. With the type `Function` itself, Julia compiles the method only when its text does not call the function.
+
 ### What stays open
 
 - The run brought 437 lists for all 100 methods with type parameters. The trial had 122 of them. Step 4 measures all.

@@ -725,21 +725,37 @@ function make_call_lines(definitions, calls)
     return [lines[slot] for slot in sort!(collect(keys(lines))) if Compiler.is_function_valid(read_function(program, slot))]
 end
 
-"The calls whose result is not that of stock Julia when the program has these lines `precompile`, and the exact codes that ran."
+"""
+The calls whose result is not that of stock Julia when the program has these lines `precompile`, and the exact codes that run only with the lines. The slot of the entry of such a code
+says whether it gives its result in a box, which is no part of the name here.
+"""
 function compare_calls_with_lines(definitions, lines, calls)
     text, runs = make_call_program(definitions * join(lines), calls)
     program = compile_program(text)
-    slots = mapreduce(result -> result.used_slots, union, run_calls(program, runs))
+    list_codes(program) = Set(replace(slot, r"^(open|boxed) " => "") for result in run_calls(program, runs) for slot in result.used_slots if is_line_code(slot))
+    codes = setdiff(list_codes(program), list_codes(compile_program(first(make_call_program(definitions, calls)))))
     differences = [calls[parse(Int, chopprefix(call, "run_"))] => result.text for ((call, _), _, result) in find_differences(program, text, runs)]
-    return differences, sort!(filter(is_line_code, slots))
+    return differences, sort!(collect(codes))
 end
+
+"Lines for the operators and the functions of `Base` that `GENERAL_OPERATIONS` calls inside its own functions."
+const OPERATION_LINES = """
+precompile(+, (Box{Int}, Int))
+precompile(+, (Box{Any}, Int))
+precompile(+, (Box{Int}, Box{Int}))
+precompile(==, (Box{Int}, Box{Int}))
+precompile(length, (Box{Int},))
+precompile(length, (Box{Any},))
+precompile(getindex, (Box{Int}, Int))
+""" |> text -> split(text, '\n'; keepempty = false) .* "\n"
 
 @testset "a call takes the exact code of a line precompile" begin
     for (definitions, calls) in ((GENERAL_PROGRAM, GENERAL_CALLS), (GENERAL_OPERATIONS, GENERAL_OPERATION_CALLS), (GENERAL_ARRAYS, ARRAY_CALLS), (ABSTRACT_TYPE_PROGRAM, ABSTRACT_TYPE_CALLS))
         lines = make_call_lines(definitions, calls)
+        definitions === GENERAL_OPERATIONS && append!(lines, OPERATION_LINES)
         differences, codes = compare_calls_with_lines(definitions, lines, calls)
         @test differences == find_call_differences(definitions, calls)
-        @show length(lines) length(codes)
+        @test !isempty(codes)
     end
 end
 
@@ -759,8 +775,17 @@ const LINE_PROGRAM = """
     function count_parts(parts::T) where {T}
         return length(parts)
     end
-    function choose(value::Val{T}) where {T}
-        return "a value"
+    function show_type(value::T) where {T}
+        return string(T, " ", T[value])
+    end
+    function make_reader(value::T) where {T}
+        return () -> (value, T)
+    end
+    function read_later(value)
+        return string(make_reader(value)())
+    end
+    function find_later(cell::Cell{T}, place) where {T}
+        return string(T, cell.value, place)
     end
     function take(count::Int, value::T; text::String = "x") where {T}
         return text
@@ -769,22 +794,70 @@ const LINE_PROGRAM = """
 
 @testset "the exact codes that the lines give" begin
     list_codes(lines, calls) = compare_calls_with_lines(LINE_PROGRAM, lines, calls)
-    @test list_codes([], ["peek(hide(Cell{Int}(1)))"]) == ([], [])
-    calls = ["peek(hide(Cell{Int}(1)))", "peek(hide(Cell{Any}(1)))", "peek(hide(Cell{String}(\"x\")))"]
-    @show list_codes(["precompile(peek, (Cell{Int},))\n", "precompile(peek, (Cell{Any},))\n"], calls)
-    # For the selection, each tuple has the type `Tuple`, so two lines have one code.
-    calls = ["count_parts(hide((1, 2)))", "count_parts(hide((1, \"x\", 2)))", "count_parts(hide((a = 1,)))", "count_parts(hide([1]))"]
-    @show list_codes(["precompile(count_parts, (Tuple{Int,Int},))\n", "precompile(count_parts, (Tuple{Int,String,Int},))\n", "precompile(count_parts, (@NamedTuple{a::Int},))\n"], calls)
-    # The value in the braces of a `Val` is no type, so the general code runs.
-    @show list_codes(["precompile(choose, (Val{1},))\n"], ["choose(hide(Val(1)))"])
-    @show list_codes(["precompile(take, (Int, Int))\n"], ["take(1, hide(1))", "take(1, hide(1); text = \"y\")", "take(hide(1), hide(\"z\"))"])
+    @test list_codes([], ["string(peek(hide(Cell{Int}(1))))"]) == ([], [])
+    calls = ["string(peek(hide(Cell{Int}(1))))", "string(peek(hide(Cell{Any}(1))))", "string(peek(hide(Cell{String}(\"x\"))))"]
+    @test list_codes(["precompile(peek, (Cell{Int},))\n", "precompile(peek, (Cell{Any},))\n"], calls) == ([], ["peek(Cell) where {Any}", "peek(Cell) where {Int}"])
+    # The keyword arguments are no part of the list, so the code for all of them takes the types of the line too.
+    calls = ["take(1, hide(1))", "take(1, hide(1); text = \"y\")", "take(hide(1), hide(\"z\"))"]
+    @test list_codes(["precompile(take, (Int, Int))\n"], calls) == ([], ["take(Int, Any) where {Int}", "take(Int, Any; text::String) where {Int}"])
 end
 
-@testset "an error of the exact code blocks the line" begin
-    lines = ["precompile(measure, (Cell{Int},))\n", "precompile(measure, (Cell{String},))\n"]
-    program = ask_about(LINE_PROGRAM * join(lines) * "function run(cell)\n    return measure(cell)\nend\n")
-    @show find_errors(program) read_function(program, "precompile(measure, Cell{Int})").obstacle
-    @show get_answer(program, Compiler.ASK_LINE_CALLS, "measure(Cell)")
+@testset "a type parameter as a value in the exact code of a line" begin
+    types = ["Int", "Cell{Any}", "Vector{Any}", "Cell{Tuple{Int,Int}}", "Nothing"]
+    values = ["1", "Cell{Any}(1)", "Any[1]", "Cell{Tuple{Int,Int}}((1, 2))", "nothing"]
+    lines = ["precompile($name, ($type,))\n" for name in ("show_type", "make_reader") for type in types]
+    differences, codes = compare_calls_with_lines(LINE_PROGRAM, lines, ["$name(hide($value))" for name in ("show_type", "read_later") for value in values])
+    @test differences == []
+    @test filter(startswith(r"show_type|make_reader"), codes) == sort!(["$name(Any) where {$type}" for name in ("show_type", "make_reader") for type in types])
+end
+
+# The run selects a method without the types in a tuple, so it does not know `T` for a value `(1, 2)`. A code with `T` as `Tuple` would show another type than Julia.
+@testset "a line for a tuple" begin
+    types = ["Tuple{Int,Int}", "@NamedTuple{a::Int}"]
+    lines = ["precompile($name, ($type,))\n" for name in ("show_type", "count_parts") for type in types]
+    calls = ["string(count_parts(hide((1, 2))))", "string(count_parts(hide((a = 1,))))"]
+    @test compare_calls_with_lines(LINE_PROGRAM, lines, calls) == ([], [])
+    program = ask_about(LINE_PROGRAM * join(lines))
+    expected = "a call that has the tuple as a value of an open type, such as `Any`, runs the general code in place of this one, because the run selects a method without the types in a tuple"
+    slots = String.(split(get_answer(program, Compiler.ASK_METHODS, "precompile"), '\n'))
+    @test length(slots) == 4 && all(slot -> read_function(program, slot).warning_messages == [expected], slots)
+    # A tuple inside another type, and a tuple in a place that is no type parameter, give the code.
+    lines = ["precompile(peek, (Cell{Tuple{Int,Int}},))\n", "precompile(find_later, (Cell{Int}, Tuple{Int,Int}))\n"]
+    calls = ["string(peek(hide(Cell{Tuple{Int,Int}}((1, 2)))))", "find_later(hide(Cell{Int}(1)), hide((1, 2)))"]
+    @test compare_calls_with_lines(LINE_PROGRAM, lines, calls) == ([], ["find_later(Cell, Any) where {Int}", "peek(Cell) where {Tuple{Int,Int}}"])
+end
+
+@testset "a line and the errors of its method" begin
+    # A step that stops the run in the exact code: the general code throws the exception of Julia, and it walks over a number, as Julia does.
+    definitions = """
+        function count_items(cell::Cell{T}) where {T}
+            count = 0
+            for item in cell.value
+                count = count + 1
+            end
+            return count
+        end
+        function try_measure(cell)
+            try
+                return string(measure(cell))
+            catch exception
+                return string(typeof(exception))
+            end
+        end
+        """
+    lines = ["precompile($name, (Cell{$type},))\n" for name in ("measure", "count_items") for type in ("Int", "String")]
+    calls = ["try_measure(hide(Cell{Int}(1)))", "try_measure(hide(Cell{String}(\"abc\")))", "string(count_items(hide(Cell{Int}(1))))", "string(count_items(hide(Cell{String}(\"abc\"))))"]
+    @test compare_calls_with_lines(LINE_PROGRAM * definitions, lines, calls) == ([], ["count_items(Cell) where {String}", "measure(Cell) where {String}"])
+    program = ask_about(LINE_PROGRAM * definitions * join(lines))
+    list_warnings(slot) = read_function(program, slot).warning_messages
+    @test list_warnings("precompile(count_items, Cell{Int})") == list_warnings("precompile(measure, Cell{Int})") ==
+          ["the code for these types has a step that stops the run, so a call that selects its method in the run keeps the general code"]
+    @test list_warnings("precompile(count_items, Cell{String})") == list_warnings("precompile(measure, Cell{String})") == []
+    # An error of the method blocks the line, as it blocks each caller.
+    program = ask_about(LINE_PROGRAM * "function broken(cell::Cell{T}) where {T}\n    return missing_function(cell)\nend\nprecompile(broken, (Cell{Int},))\n")
+    @test first.(find_errors(program)) == ["broken(Cell)"]
+    @test program.names.texts[read_function(program, "precompile(broken, Cell{Int})").obstacle] == "broken(Cell)"
+    @test get_answer(program, Compiler.ASK_LINE_CALLS, "broken(Cell)") == ""
 end
 
 @testset "at most $(Compiler.LINE_CODE_LIMIT) lines give a method an exact code" begin
@@ -806,7 +879,7 @@ end
     @test all(isempty, warnings[1:Compiler.LINE_CODE_LIMIT])
     expected = "pair(Any, Any) has 289 lines `precompile`, and at most 256 of them give it a code; this line gives none, so its calls run the general code"
     @test all(==([expected]), warnings[Compiler.LINE_CODE_LIMIT+1:end])
-    calls = ["pair(hide($first), hide($second))" for first in values for second in values]
+    calls = ["string(pair(hide($first), hide($second)))" for first in values for second in values]
     differences, codes = compare_calls_with_lines(definitions, lines, calls)
     @test differences == []
     @test length(codes) == Compiler.LINE_CODE_LIMIT

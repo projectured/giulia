@@ -230,6 +230,9 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
         return write_slot_module(program, slot, checker, writer, llvm_result, pointers, write_slot_callers(checker), is_traced)
     end
     is_boxed = has_boxed_results(program, call, result)
+    if program.needed != 0
+        return ""
+    end
     value = ""
     if is_operation
         value = write_open_operation!(writer, call, is_direct, keys, result, is_boxed)

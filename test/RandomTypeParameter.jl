@@ -151,6 +151,56 @@ function make_known_calls(random, name)
            "\nfunction $name(text::String)\n    found = String[]\n$(join(calls))    return join_texts(found, \"; \")\nend\n"
 end
 
+# Types of an argument with type parameters, and how the body reads a value of each one from the argument.
+const LINE_PATTERNS = ["K1{T}" => ["T" => ".x1"], "K2{T,S}" => ["T" => ".x1", "S" => ".x2"], "K2{S,T}" => ["S" => ".x1", "T" => ".x2"], "K2{T,Int}" => ["T" => ".x1"], "Vector{T}" => ["T" => "[1]"],
+                       "K1{Vector{T}}" => ["T" => ".x1[1]"], "T" => ["T" => ""], "S" => ["S" => ""], "Any" => Pair{String,String}[], "Vector" => Pair{String,String}[]]
+const LINE_VALUES = ["K1{Int}" => "K1{Int}(1)", "K1{Any}" => "K1{Any}(2.5)", "K1{String}" => "K1{String}(text)", "K1{Vector{Int}}" => "K1{Vector{Int}}([3])", "K1{Vector{Any}}" => "K1{Vector{Any}}(Any[text])",
+                     "K2{Int,String}" => "K2{Int,String}(1, text)", "K2{String,Int}" => "K2{String,Int}(text, 1)", "K2{Any,Int}" => "K2{Any,Int}(true, 4)", "K2{K1{Int},Int}" => "K2{K1{Int},Int}(K1{Int}(1), 4)",
+                     "Vector{Int}" => "[1, 2]", "Vector{Any}" => "Any[1, text]", "Vector{K1{Int}}" => "[K1{Int}(6)]", "Int" => "5", "String" => "text", "Float64" => "2.5", "Bool" => "true", "Nothing" => "nothing"]
+
+"Some statements of a method that use a value of a type parameter. They add texts to `found`."
+function make_line_step(random, parameter, value)
+    return rand(random, ["    push!(found, string($value))\n", "    if $value isa $parameter\n        push!(found, \"of the type\")\n    end\n", "    if $value isa Int\n        push!(found, \"a number\")\n    end\n",
+                         "    items = $parameter[]\n    push!(items, $value)\n    push!(found, make_number_text(length(items)))\n", "    push!(found, string(K1{$parameter}($value).x1))\n",
+                         "    push!(found, string($value == $value))\n", "    push!(found, string($value + 1))\n", "    push!(found, later1($value))\n", "    push!(found, later1(K1{$parameter}($value)))\n"])
+end
+
+"A type and a value of it for an argument. Most of the time, the argument takes this value."
+function choose_line_value(random, pattern)
+    start = pattern == "Any" ? "" : first(split(pattern, r"[TS]"))
+    return rand(random, rand(random) < 0.7 ? filter(value -> startswith(first(value), start), LINE_VALUES) : LINE_VALUES)
+end
+
+"""
+Methods with type parameters, and the run `name` that calls them with values whose types only the run knows. About half of the lists of types have a line `precompile`, and
+some lines name types that no call has.
+"""
+function make_line_calls(random, name)
+    parts = ["function later1(value::T) where {T}\n    if value isa T\n        return string(value)\n    end\n    return \"another\"\nend\n",
+             "function later1(value::K1{T}) where {T}\n    return string(\"in \", value.x1)\nend\n"]
+    lines, calls = Set{String}(), String[]
+    write_line(name, types) = "precompile($name, ($(join(types, ", "))$(length(types) == 1 ? "," : "")))\n"
+    for index in 1:rand(random, 1:3)
+        patterns = [rand(random, LINE_PATTERNS) for _ in 1:rand(random, 1:2)]
+        values = [parameter => "a$place$read" for (place, (_, uses)) in enumerate(patterns) for (parameter, read) in uses]
+        parameters = sort!(unique(first.(values)))
+        steps = isempty(values) ? "" : join(make_line_step(random, rand(random, values)...) for _ in 1:rand(random, 1:3))
+        arguments = join(("a$place::$pattern" for (place, (pattern, _)) in enumerate(patterns)), ", ")
+        push!(parts, "function lined$index($arguments)$(isempty(parameters) ? "" : " where {$(join(parameters, ","))}")\n    found = [\"$index\"]\n$(steps)    return join_texts(found, \" \")\nend\n")
+        # `lined1(a1::T, a2::S)` takes the same values as this method, and Julia would replace one with the other.
+        (any(pattern -> startswith(pattern, r"K|V"), first.(patterns)) || first.(patterns) in (["T", "T"], ["S", "S"])) &&
+            push!(parts, "function lined$index($(join(("a$place::Any" for place in eachindex(patterns)), ", ")))\n    return \"any\"\nend\n")
+        for _ in 1:rand(random, 3:8)
+            chosen = [choose_line_value(random, pattern) for (pattern, _) in patterns]
+            push!(calls, "    try\n        push!(texts, lined$index($(join(("hide_type($value)" for (_, value) in chosen), ", "))))\n    catch exception\n        push!(texts, string(typeof(exception)))\n    end\n")
+            rand(random) < 0.5 && push!(lines, write_line("lined$index", first.(chosen)))
+        end
+        rand(random) < 0.3 && push!(lines, write_line("lined$index", [first(rand(random, LINE_VALUES)) for _ in patterns]))
+    end
+    rand(random) < 0.5 && push!(lines, write_line("later1", [first(rand(random, LINE_VALUES))]))
+    return join(parts, "\n") * "\nfunction $name(text::String)\n    texts = String[]\n$(join(calls))    return join_texts(texts, \"; \")\nend\n\n" * join(sort!(collect(lines)), "\n")
+end
+
 "The types that the body of a method with type parameters uses in addition to those of the program."
 function list_body_types(generator, callee)
     callee.parameters == "" && return String[]
@@ -186,7 +236,9 @@ function choose_exact_callee(generator, variables, callee, type = "")
     end
     keywords = [LanguageKeyword(keyword.name, put_types(keyword.type, names), keyword.has_default) for keyword in callee.keywords]
     argument_types = [put_types(argument, names) for argument in callee.argument_types]
-    all(type -> is_exact(type) && !has_parameter(type), argument_types) && push!(generator.exact_calls, [put_types(callee.name, names); argument_types])
+    # A line `precompile` names no keyword, so there is none for a method that needs one.
+    list = [put_types(callee.name, names); argument_types]
+    !any(has_parameter, list) && all(is_exact, argument_types) && all(keyword -> keyword.has_default, keywords) && push!(generator.exact_calls, list)
     return LanguageFunction(put_types(callee.name, names), argument_types, callee.default_count, keywords,
                             put_types(callee.result_type, names), "")
 end

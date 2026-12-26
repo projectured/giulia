@@ -4372,6 +4372,10 @@ function make_open_list_message(type::String)::String
     return combine_texts(["no value has the type ", type, " itself, so no call has this list; write the type that a value has, with all types in its braces"])
 end
 
+function make_val_list_message(type::String)::String
+    return combine_texts(["no value has the type ", type, " itself, so no call has this list; a `precompile` can not name the value in the braces of a `Val` yet"])
+end
+
 function make_only_type_message(type::String, only_type::String)::String
     return combine_texts(["no value has the type ", type, " itself, so no call has this list; write ", only_type, ", the only type that fits the method here"])
 end
@@ -4394,6 +4398,8 @@ function test_checker_refuses_a_precompile_that_does_nothing()
         make_precompile_case("precompile(put, (Cell{Int}, Any))", "precompile(put, Cell{Int}, Any)", make_open_list_message("Any")),
         make_precompile_case("precompile(put, (Cell{Int}, Union{Int,Nothing}))", "precompile(put, Cell{Int}, Union{Nothing,Int})", make_open_list_message("Union{Nothing,Int}")),
         make_precompile_case("precompile(find_sides, (Shape,))", "precompile(find_sides, Shape)", make_open_list_message("Shape")),
+        make_precompile_case("precompile(put, (Cell{Int}, Val))", "precompile(put, Cell{Int}, Val)", make_val_list_message("Val")),
+        make_precompile_case("precompile(put, (Cell, Tuple{Int,Val}))", "precompile(put, Cell, Tuple{Int,Val})", make_val_list_message("Tuple{Int,Val}")),
         make_precompile_case("precompile(peek, (Cell{Int}, Int))", "precompile(peek, Cell{Int}, Int)", "there is no peek(Cell{Int}, Int); peek exists as peek(Cell)"),
         make_precompile_case("precompile(find_sides, (Int,))", "precompile(find_sides, Int)", "there is no find_sides(Int); find_sides exists as find_sides(Shape)"),
         make_precompile_case("precompile(getindex, (Vector{Int}, Int))", "precompile(getindex, Vector{Int}, Int)",

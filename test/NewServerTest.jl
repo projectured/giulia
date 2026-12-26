@@ -3978,8 +3978,9 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 # each kind has some tries.
                 hits = Dict((:set, 1) => 0, (:collect, 1) => 0, (:set, 2) => 0)
                 for (kind, depth) in ((:set, 1), (:collect, 1), (:set, 2))
-                    tries = 0
-                    while hits[(kind, depth)] < 3 && tries < 40
+                    # Under a high load, the test process often looks too late at a write, so the first hit of a kind has a bound of time and not of tries.
+                    tries, start = 0, time()
+                    while hits[(kind, depth)] < 3 && (tries < 40 || hits[(kind, depth)] == 0 && time() - start < 120)
                         tries += 1
                         mark[] += 1
                         old_mark = only(unique(read_marks(folder)))

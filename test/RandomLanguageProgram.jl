@@ -242,6 +242,8 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     if has_parameters
         push!(runs, "run_known_calls")
         push!(parts, make_known_calls(MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(1)) % UInt32), last(runs)))
+        push!(runs, "run_line_calls")
+        push!(parts, make_line_calls(MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(4)) % UInt32), last(runs)))
     end
     # The methods with any number of values have random numbers of their own, so each other program is the same with this choice and without it.
     list_random = MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(2)) % UInt32)
@@ -882,10 +884,14 @@ function make_new_text(generator, index)
     return "function $(write_own_head(callee.name, text))$(callee.result_type == "" ? "" : "::$(callee.result_type)")$(write_parameters(callee))\n$(body)end\n"
 end
 
-"The texts of new bodies of some functions of the program."
+"The texts of new bodies of some functions of the program, and sometimes one or two lines `precompile`."
 function make_new_texts(generator, count)
     indexes = unique([rand(generator.random, eachindex(generator.functions)) for _ in 1:count])
-    return [make_new_text(generator, index) for index in indexes]
+    texts = [make_new_text(generator, index) for index in indexes]
+    # The random numbers for the lines come from the texts, so the new bodies are the same with the lines and without them.
+    line_random = MersenneTwister(hash(join(texts)) % UInt32)
+    lines = rand(line_random) < 0.4 ? make_precompile_lines(line_random, generator) : String[]
+    return [texts; lines[1:min(end, 2)]]
 end
 
 "A function that calls another one and describes its result, and also its arguments, because the call can change them. With `takes_faults`, it also describes an exception."
