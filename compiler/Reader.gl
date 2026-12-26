@@ -846,6 +846,11 @@ function is_property_name(name::Int)
     return name == NAME_GETPROPERTY || name == NAME_SETPROPERTY
 end
 
+# Whether a name is one of the four functions whose own methods say which properties a value has and what they mean.
+function is_property_function(name::Int)
+    return is_property_name(name) || name == NAME_HASPROPERTY || name == NAME_PROPERTYNAMES
+end
+
 # Whether a name is `hasproperty` or `propertynames`, whose own methods say which properties a struct has.
 function lists_properties(name::Int)
     return name == NAME_HASPROPERTY || name == NAME_PROPERTYNAMES
