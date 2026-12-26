@@ -310,7 +310,10 @@ I checked each form at 3e5588f5c. *List* is the count of the 209 definitions of 
 | `a ? b : c` | 0 | 0 | the plan of the simple forms, step 3 |
 | `@something` 2, `IndexStyle` 2 | 4 | 2 | the converter. The first is a macro that it can expand. The second only tells Julia how to loop. |
 
-**P11. `missing` is a value that a program can store, print and compare with `===`.** The editor uses it only as a mark. An operation such as `missing == 1` ends the run, where Julia gives `missing`.
+**P11. `missing` is a value that a program can store, print, give to `ismissing`, and compare with `===` and `isequal`,** which give `true` or `false` as in Julia. An operation such as `missing == 1` ends the run, where Julia gives `missing`.
+
+- *What the editor needs:* its kernel and its platform use `missing` only as a mark. The source `adapter/dataframes` needs more in one place: a filter that the user types, such as `age > 30`, hides a row whose age is `missing`. That filter compiles
+  Julia code when the program runs, which Giulia does not have. So P11 alone does not decide whether this part can move.
 
 - *The other way:* all rules of Julia. Then `a == b` with open values can give a `Bool` or `missing`, so each open comparison of each program gets an open result. I do not recommend it.
 
