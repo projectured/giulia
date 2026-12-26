@@ -1,6 +1,6 @@
 # The processors share the answers of a check
 
-> **Status (2026-12-26): a proposal of the assistant.** The owner ordered the plan on 2026-12-26 and decided the three questions of section 11 on the same day. **Step 5, the sorted rows, is done. Step 1, the probe, ran: the copies of design A miss each of its limits**, so the plan stops until the owner chooses (section 11). No other step is approved, and nothing else is built. Each number says if it is measured or calculated.
+> **Status (2026-12-26): a proposal of the assistant.** The owner ordered the plan on 2026-12-26 and decided the three questions of section 11 on the same day. **Step 5, the sorted rows, is done. Step 1, the probe, ran: the copies of design A miss each of its limits**, so the owner dropped them in this form (decision 11). The plan waits for the open arenas. Then the same probe runs again, and the owner chooses between copies and threads. No other step is approved, and nothing else is built. Each number says if it is measured or calculated.
 > [Section 3.8](#38-what-the-probe-measures) has the results of the probe. The numbers of section 1 are calculations from the time before it.
 
 ## 1. The answer in short
@@ -51,6 +51,7 @@ design A is memory, and the open arenas make this price smaller. [Section 4.1](#
 | 8 | The probe of step 1 is built and runs after the JSON editor runs, on a local branch that never lands. | the owner, 2026-12-26, the answer to question 2 of section 11 |
 | 9 | The probe must measure the physical memory of all processes together, because copies can need much more of it than threads. | the owner, 2026-12-26 |
 | 10 | Step 5, the sorted rows of `readers`, is built after the JSON editor runs. | the owner, 2026-12-26, the answer to question 3 of section 11 |
+| 11 | The copies in the form of the probe are dropped. The owner chooses the final form, copies or threads, only after the same probe ran with the open arenas. | the owner, 2026-12-26, the answer to question 4 of section 11 |
 
 All other decisions of this plan are proposals of the assistant:
 
@@ -63,7 +64,7 @@ All other decisions of this plan are proposals of the assistant:
 | P5 | The common part holds no answer of a circle of functions. Each process finds the circles that it meets itself. | One list of open questions for all processes. |
 | P6 | The store gets its rows in the order of a walk over the records, and only the questions that a kept answer reads. | The order of the work, as today. It differs when an answer is taken. |
 | P7 | ~~This plan does not wait for the open arenas.~~ Decision 5 replaces it: the open arenas come first. Step 1 still measures the memory of the helpers and how much of it is garbage, for the choice between copies and threads. |
-| P8 | After the probe, the owner chooses between copies and threads, with the time and the physical memory of both side by side ([section 4.2](#42-the-physical-memory-of-copies-and-of-threads)). | The plan decides it alone from the time. | The open arenas first in each case. They take less time away than the helpers (section 4.1). |
+| P8 | ~~After the probe, the owner chooses between copies and threads.~~ Decision 11 replaces it: the owner chooses after the probe with the open arenas, with the time and the physical memory side by side ([section 4.2](#42-the-physical-memory-of-copies-and-of-threads)). | The plan decides it alone from the time. |
 
 **The new reason for copies.** The old probe had two losses that this design does not have:
 
@@ -578,10 +579,11 @@ Helpers can not change a result, so the rule for their start can use the clock a
 
 ## 7. The steps
 
-Five steps. Each one lands alone, after its own word of the owner. Step 1 does not land. Step 5 needs no other step and no thread, so it can come at any time, also first.
+Five steps, and step 1 runs a second time. Each one lands alone, after its own word of the owner. Step 1 does not land. Step 5 needs no other step and no thread, so it can come at any time, also first.
 
-- [ ] **Step 1: the probe.** Approved by the owner on 2026-12-26, for the time after the JSON editor runs. **It ran on 2026-12-26, and this form of the helpers misses each limit below** ([section 3.8](#38-what-the-probe-measures)): 1.8 times faster in the key press, 3.1 to 3.6 times in the whole editor, and 2.7 and 4.1 times the memory of one process. So the plan stops here until the owner chooses. A changed server that never lands: the common part, helpers for the two checks, and the request that takes answers. Its store can have other numbers than today. It measures the time of the check with 1, 2, 4, 8 and 16 processes for both programs, the work done two times, and the memory of all processes together. The memory is as important as the time (decision 9): the probe counts it as section 4.2 says, for helpers that search as today, for helpers that search after 256 MB, and for helpers that end after 256 MB, 512 MB and 1 GB. Beside each number stands that of one process, which is about what threads would need.
+- [x] **Step 1: the probe.** Approved by the owner on 2026-12-26, for the time after the JSON editor runs. **It ran on 2026-12-26, and this form of the helpers misses each limit below** ([section 3.8](#38-what-the-probe-measures)): 1.8 times faster in the key press, 3.1 to 3.6 times in the whole editor, and 2.7 and 4.1 times the memory of one process. The owner dropped this form (decision 11). A changed server that never lands: the common part, helpers for the two checks, and the request that takes answers. Its store can have other numbers than today. It measures the time of the check with 1, 2, 4, 8 and 16 processes for both programs, the work done two times, and the memory of all processes together. The memory is as important as the time (decision 9): the probe counts it as section 4.2 says, for helpers that search as today, for helpers that search after 256 MB, and for helpers that end after 256 MB, 512 MB and 1 GB. Beside each number stands that of one process, which is about what threads would need.
   *Done when* this plan has the numbers. **The plan stops and goes back to the owner when the two checks of the key press are less than 3 times faster with 8 processes,** or those of the whole editor less than 4 times. The calculation says 5.4 times and 6.9 times, or 3.6 times for the key press with slow common caches. **The same holds when no form of the helpers keeps all processes together below 2.5 times the memory of one process** and also reaches these times. In each case the owner chooses after the probe between copies, copies after the open arenas, and threads (P8).
+- [ ] **Step 1 again, with the open arenas.** It starts when the arenas run on one thread, on the branch of the probe merged with them. It runs the same two programs with 1, 2, 4, 8 and 16 processes and has the same limits as step 1. It compares instructions and cycles beside the time, because the time of one run varies by 10 to 20 % with the load. *Done when* section 3.8 has both probes side by side, and the owner chooses the final form. Steps 2 to 4 wait for this choice, and steps 3 and 4 get a new text when the choice is threads.
 - [ ] **Step 2: the store does not depend on the order of the work.** The walk of section 5.2, point 5. It lands without helpers and is useful alone: a store then has no question that nobody reads. *Done when* a check that answers its questions in random orders gives a store and a code file with the same bytes, in 200 random programs, and the walk costs at most 0.1 s in the
   first `set` of the key press.
 - [ ] **Step 3: helpers for the check and for the plan of the tests.** *Done when* these parts of the key press need at most 4.5 s with 8 processors in place of 14.6 s, the bytes of the store and of the code file are the same with 1, 2, 4, 8 and 16 processes, and no exact measure of a small edit gets worse by more than 0.5 %.
@@ -638,7 +640,9 @@ Design C would cost each program with one thread the entry into the run process 
 2. ~~**Can step 1 start, and when?**~~ After the JSON editor runs, the owner, 2026-12-26.
 3. ~~**Can step 5, the sorted rows of `readers`, be built after the JSON editor too?**~~ Yes, the owner, 2026-12-26.
 
-4. **Copies, copies after the open arenas, or threads?** Open. The probe has its numbers ([section 3.8](#38-what-the-probe-measures)). The assistant proposes to drop the copies in the form of the probe, because they miss each limit. It proposes to choose between copies and threads after the open arenas run on one thread. The arenas come first in both cases (decision 5). They change the search for free memory, which is the largest part of the loss, and the same probe can then measure them.
+4. ~~**Copies, copies after the open arenas, or threads?**~~ The copies in the form of the probe are dropped, and the choice comes after the same probe with the open arenas, the owner, 2026-12-26.
+
+No question is open now. The next one comes with the numbers of the second probe: copies or threads?
 
 ## 12. Not in this plan
 
