@@ -99,6 +99,20 @@ The branches `line-codes`, `commands` and `computed-names` change `Checker.gl`, 
   - The run process walks over a number and a character, as Julia does, and the checker refuses this walk. The function says that `iterate(5)` has a meaning, so a program writes no `iterate` for `Int`.
 - [ ] **Step 2: the rule** in the five places of section 1, with methods in a test program, for exact and for open types. An error keeps its text when no method exists. *Stop:* the numbers of the trial go to the owner before step 3. If the
   open read is slower, or a row is more than 1 % worse, the build waits for the word of the owner.
+  - **The checker:** `find_method_type!` asks for a method when `has_language_meaning` says no. `a < b` of two texts, two symbols, two lists or two tuples with names calls the `isless` of the program by the tree of the language, and
+    a `for` calls the `iterate` of the program.
+  - **The reader:** a method can take values of the language when the language computes no call that the method takes. `takes_language_call` tests each type that the text of the method names, with its type parameters, its unions and its
+    default values. `makes_text`, `takes_float_exponent` and `needs_method_for`, the older rules for `String(symbol)` and `x ^ 2.5`, are gone: the one rule covers them.
+  - **The run process:** each operation says "no meaning" where it ended the run before, and the code then looks for a method. The code of a call for which the program has no such method carries the number 256 (no method) or 512 (no method
+    and no tree), and the run then ends with the same text as before.
+  - **A write takes such a method too,** such as `values[places] = other`. Nothing in the first build uses it.
+  - **The tests:** [LanguageMeaningTest.jl](../../test/LanguageMeaningTest.jl) compares three groups with stock Julia: the order of each two of 30 values, the places and the tuple of section 1, and 28 methods of other functions, such as
+    `length(::Symbol)` and `iterate(::Symbol)`, with exact, open and union types. [OperationServerTest.jl](../../test/OperationServerTest.jl) adds, changes and deletes such methods in a store: each edit compiles and runs only what it reaches.
+  - **Known limits, as for a struct:** `push!` of an open value gives no value; the run selects no method by the types in a tuple, such as `Tuple{Int,Int}`; a call with a keyword needs a value of a type of the program.
+  - **The trial, the instructions of one open operation** before and after: `items[place]` 405 and 406, `row[place]` 434 and 424, `text[place]` 417 and 411, `a < b` 145 and 139, `isless` 214 and 208, `length` 330 and 332,
+    `items[place] = 5` 300 and 302, `a ^ b` 501 and 504, `a + b` 352 and 354. The library, and a method for a list of places, change none of them. The first form needed 15 more for `items[place]`, because it read the table of the
+    kinds before the usual index. A `&` in the place of the remainder of a signed number pays for the new test.
+  - **The trial, a sort of 10,000 tuples with two numbers:** 5,911 million instructions with `comes_before` of the library, and 3,109 million with an own `isless` of tuples.
 - [ ] **Step 3: the methods in the library.** 10,000 random calls of each form give the value or the error of stock Julia, with `NaN`, `-0.0`, an empty tuple, tuples of different lengths, and places outside of the list.
 - [ ] **Step 4: the documents,** the records and the land. After it, the session of the converter removes its forms.
 

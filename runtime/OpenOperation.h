@@ -17,8 +17,13 @@ enum OpenOperation {
     OPERATION_HASH, OPERATION_LAST_INDEX, OPERATION_IN, OPERATION_PAIR, OPERATION_ITERATE, OPERATION_RANGE,
     OPERATION_PLACES
 };
-// The code adds this to the number of an operation when no method of the program takes the values. The function then computes the operation in each case.
-enum { OPERATION_WITHOUT_METHOD = 256 };
+// The code adds the first number to the number of an operation when no method of the program takes the values. The function then computes the operation or ends the run. Without it, the code
+// looks for a method when a value can have an own one, and when the language computes nothing for the kinds of the values. The code adds the second number to a comparison that also has
+// no tree of the language.
+enum { OPERATION_WITHOUT_METHOD = 256, OPERATION_WITHOUT_TREE = 512 };
+
+// The `enum OpenOperation` in the number of an operation of the code.
+static int64_t get_operation(int64_t number) { return number & (OPERATION_WITHOUT_METHOD - 1); }
 
 static const char *const operation_names[] = {
     [OPERATION_ADD] = "+", [OPERATION_SUBTRACT] = "-", [OPERATION_MULTIPLY] = "*", [OPERATION_DIVIDE] = "/", [OPERATION_POWER] = "^", [OPERATION_WRITTEN_POWER] = "^",
@@ -499,7 +504,8 @@ static char *box_result(char **table, Number number, const int64_t *types) { ret
 
 static bool are_two_floats(const Operand *first, const Operand *second) { return first->kind == VALUE_FLOAT64 && second->kind == VALUE_FLOAT64; }
 
-static char *compute_two_values(char **table, int64_t operation, const Operand *first, const Operand *second, const int64_t *types) {
+// `+` and the operations like it. Each function with `has_method` gives NULL for kinds of values for which the language computes nothing, when the code can then look for a method.
+static char *compute_two_values(char **table, int64_t operation, bool has_method, const Operand *first, const Operand *second, const int64_t *types) {
     int64_t kind = first->kind, other = second->kind;
     // A shorter way to the result of `compute_numbers`.
     if (are_two_floats(first, second) && operation <= OPERATION_MULTIPLY) {
@@ -523,6 +529,7 @@ static char *compute_two_values(char **table, int64_t operation, const Operand *
             return box;
         }
     }
+    if (has_method) return NULL;
     refuse_two_values(table, operation, first, second, types);
 }
 
@@ -709,15 +716,22 @@ static bool orders_values(char **table, int64_t operation, const Operand *first,
     return kind == VALUE_TEXT || kind == VALUE_SYMBOL || kind == VALUE_ARRAY;
 }
 
+// Whether `<` of Julia does not call `isless` for two values: it reads the numbers of two addresses, and compares the parts of two tuples without names with `==` and `<`.
+static bool has_own_less(char **table, const Operand *first, const Operand *second) {
+    if (first->kind != second->kind) return false;
+    return first->kind == VALUE_POINTER || (is_open_tuple_kind(first->kind) && !is_named_tuple(table, first->value) && !is_named_tuple(table, second->value));
+}
+
 // A comparison of two values, as 0 or 1, or `TEST_NEEDS_METHOD` or `TEST_NEEDS_TREE`.
 static int64_t test_operation(char **table, int64_t operation, char *first_value, char *second_value, const int64_t *types) {
     Operand first = read_operand(table, first_value), second = read_operand(table, second_value);
     // A loop asks whether `iterate_value` gives the elements of its value, and an `end` in an index asks for the last index. Each other value goes to `iterate` or to `lastindex`.
     if (operation == OPERATION_ITERATE || operation == OPERATION_LAST_INDEX) return first.kind == VALUE_ARRAY || is_open_tuple_kind(first.kind) || first.kind == VALUE_TEXT || first.kind == VALUE_CHAR || is_number_kind(first.kind);
-    if (operation % OPERATION_WITHOUT_METHOD == OPERATION_HASH) return test_hash(table, operation, &first, &second);
+    if (get_operation(operation) == OPERATION_HASH) return test_hash(table, operation, &first, &second);
     bool has_own = can_have_method(&first) || can_have_method(&second);
-    if (has_own && operation < OPERATION_WITHOUT_METHOD) return TEST_NEEDS_METHOD;
-    operation %= OPERATION_WITHOUT_METHOD;
+    bool has_method = operation < OPERATION_WITHOUT_METHOD, has_tree = operation < OPERATION_WITHOUT_TREE;
+    if (has_own && has_method) return TEST_NEEDS_METHOD;
+    operation = get_operation(operation);
     if (operation == OPERATION_IS_EQUAL) return test_isequal(table, &first, &second, has_own, types);
     if (are_two_floats(&first, &second) && operation != OPERATION_IS_LESS) {
         int order = compare_reals(*(const double *)first.value, *(const double *)second.value);
@@ -746,6 +760,9 @@ static int64_t test_operation(char **table, int64_t operation, char *first_value
         if (is_first && are_own_reals(table, &first, &second, types)) stop_operation(table, operation, &first, &second);
         return TEST_NEEDS_TREE;
     }
+    // The language has no order of the two values. A method of the program can have one: the method of the operation, or the one that its tree calls.
+    if (has_method) return TEST_NEEDS_METHOD;
+    if (has_tree && !(operation == OPERATION_LESS && has_own_less(table, &first, &second))) return TEST_NEEDS_TREE;
     if (orders_values(table, operation, &first, &second, types)) stop_operation(table, operation, &first, &second);
     throw_missing_method(table, operation, &first, &second);
 }
@@ -1069,11 +1086,14 @@ _Noreturn static RARE void refuse_index(char **table, int64_t operation, const O
     stop(table, FAULT_ARGUMENT, ARGUMENT_INDEX, 0);
 }
 
+// Whether a value can be the index of an element or of a character.
+static bool is_index_kind(int64_t kind) { return kind == VALUE_INT || (is_whole_kind(kind) && kind != VALUE_BOOL); }
+
 // The index of an array as a number.
 static int64_t read_index(char **table, int64_t operation, const Operand *array, const Operand *index, const int64_t *types) {
     if (index->kind == VALUE_INT) return *(const int64_t *)index->value;
     if (is_struct_below(table, index, types[TYPE_INTEGER])) stop_operation(table, operation, array, index);
-    if (!is_whole_kind(index->kind) || index->kind == VALUE_BOOL) refuse_index(table, operation, array, index);
+    if (!is_index_kind(index->kind)) refuse_index(table, operation, array, index);
     return read_operand_number(index).whole;
 }
 
@@ -1107,28 +1127,34 @@ static bool holds_places(char **table, const Operand *operand) {
 }
 
 // The part of a tuple. Julia changes each number into an `Int` for it, and a symbol finds the part of a tuple with names.
-static char *read_tuple_part(char **table, const Operand *tuple, const Operand *index) {
+static char *read_tuple_part(char **table, bool has_method, const Operand *tuple, const Operand *index) {
     const Tuple *parts = (const Tuple *)tuple->value;
     bool has_names = is_named_tuple(table, tuple->value);
     if (has_names && index->kind == VALUE_SYMBOL) return take_named_part(table, parts, *(const Text *const *)index->value);
-    if (has_names ? holds_symbols(table, index) : is_julia_array(table, index)) stop_operation(table, OPERATION_READ, tuple, index);
-    if (has_names ? index->kind != VALUE_INT : !is_number_kind(index->kind)) throw_missing_method(table, OPERATION_READ, tuple, index);
+    if (has_names ? index->kind != VALUE_INT : !is_number_kind(index->kind)) {
+        if (has_method) return NULL;
+        if (has_names ? holds_symbols(table, index) : is_julia_array(table, index)) stop_operation(table, OPERATION_READ, tuple, index);
+        throw_missing_method(table, OPERATION_READ, tuple, index);
+    }
     int64_t place = convert_number(table, read_operand_number(index), VALUE_INT).whole;
     if (place < 1 || place > count_shown_parts(table, parts)) stop(table, FAULT_INDEX, place, (int64_t)tuple->value);
     return take_part(table, parts, place + has_names);
 }
 
-static char *compute_read(char **table, const Operand *object, const Operand *index, const int64_t *types) {
-    if (object->kind == VALUE_ARRAY) return read_element(table, object, check_place(table, object, read_index(table, OPERATION_READ, object, index, types)));
-    if (is_open_tuple_kind(object->kind)) return read_tuple_part(table, object, index);
-    bool is_whole = is_whole_kind(index->kind);
+static char *compute_read(char **table, bool has_method, const Operand *object, const Operand *index, const int64_t *types) {
+    if (object->kind == VALUE_ARRAY) {
+        if (!is_index_kind(index->kind) && has_method) return NULL;
+        return read_element(table, object, check_place(table, object, read_index(table, OPERATION_READ, object, index, types)));
+    }
+    if (is_open_tuple_kind(object->kind)) return read_tuple_part(table, has_method, object, index);
     // A number without a sign from 2^63 on is outside of each text.
-    if (object->kind == VALUE_TEXT && is_whole && index->kind != VALUE_BOOL)
+    if (object->kind == VALUE_TEXT && is_index_kind(index->kind))
         return box_character(table, types[TYPE_CHAR], read_text_character(table, (const Text *)object->value, read_operand_number(index).whole));
-    bool has_method = object->kind == VALUE_DATA_TYPE || is_julia_array(table, object) || (object->kind == VALUE_TEXT && holds_places(table, index)) ||
+    if (has_method) return NULL;
+    bool is_taken = object->kind == VALUE_DATA_TYPE || is_julia_array(table, object) || (object->kind == VALUE_TEXT && holds_places(table, index)) ||
                       (is_number_kind(index->kind) && is_struct_kind(object->kind) && is_entry_type(table, object->type, object->part, record_type_name)) ||
                       (is_julia_whole(table, index, types) && (is_julia_text(table, object, types) || is_julia_number(table, object, types)));
-    if (has_method) stop_operation(table, OPERATION_READ, object, index);
+    if (is_taken) stop_operation(table, OPERATION_READ, object, index);
     throw_missing_method(table, OPERATION_READ, object, index);
 }
 
@@ -1176,11 +1202,12 @@ static char *make_element_pair(char **table, char *element, char *state, const i
 }
 
 // `iterate(object)`, whose `state` is NULL, and `iterate(object, state)` for a value of the language. The state of an array, a tuple and a text is the index of the next element.
-static char *compute_iterate(char **table, const Operand *object, const Operand *state, const int64_t *types) {
+static char *compute_iterate(char **table, bool has_method, const Operand *object, const Operand *state, const int64_t *types) {
     int64_t kind = object->kind;
     bool has_places = kind == VALUE_ARRAY || is_open_tuple_kind(kind) || kind == VALUE_TEXT;
     bool is_character = kind == VALUE_CHAR || is_struct_below(table, object, types[TYPE_ABSTRACT_CHAR]);
     if (!has_places && !is_character && !is_julia_number(table, object, types)) {
+        if (has_method) return NULL;
         if (is_julia_array(table, object) || is_struct_below(table, object, types[TYPE_ABSTRACT_STRING])) stop_operation(table, OPERATION_ITERATE, object, state);
         throw_missing_method(table, OPERATION_ITERATE, object, state);
     }
@@ -1206,7 +1233,8 @@ static char *compute_iterate(char **table, const Operand *object, const Operand 
 }
 
 // Julia changes the value into the type of the elements before it looks at the index, and it looks at the type of the index before both.
-static void compute_write(char **table, const Operand *array, const Operand *index, char *value, const int64_t *types) {
+static char *compute_write(char **table, bool has_method, const Operand *array, const Operand *index, char *value, const int64_t *types) {
+    if ((array->kind != VALUE_ARRAY || !is_index_kind(index->kind)) && has_method) return NULL;
     if (array->kind != VALUE_ARRAY) {
         if (is_julia_array(table, array)) stop_operation(table, OPERATION_WRITE, array, index);
         write_missing_method(table, OPERATION_WRITE, array, index);
@@ -1217,10 +1245,12 @@ static void compute_write(char **table, const Operand *array, const Operand *ind
     place = check_place(table, array, place);
     write_open_value(table, array->part->count, ((const Array *)array->value)->elements + place * get_element_size(table, array), value);
     note_array_write(table, array, place + 1);
+    return array->value;
 }
 
-static void compute_push(char **table, const Operand *object, char *value, const int64_t *types) {
+static char *compute_push(char **table, bool has_method, const Operand *object, char *value, const int64_t *types) {
     if (object->kind != VALUE_ARRAY) {
+        if (has_method) return NULL;
         Operand operand = read_operand(table, value);
         if (is_julia_array(table, object)) stop_operation(table, OPERATION_PUSH, object, &operand);
         throw_missing_method(table, OPERATION_PUSH, object, &operand);
@@ -1232,12 +1262,16 @@ static void compute_push(char **table, const Operand *object, char *value, const
     write_open_value(table, object->part->count, array->elements + array->count * size, value);
     array->count++;
     note_array_write(table, object, array->count);
+    return object->value;
 }
 
 // `pop!` and `popfirst!`, as `write_pop!` and `write_popfirst!` of the compiler do them.
-static char *compute_pop(char **table, int64_t operation, const Operand *object) {
-    if (object->kind != VALUE_ARRAY && is_julia_array(table, object)) stop_operation(table, operation, object, NULL);
-    if (object->kind != VALUE_ARRAY) throw_missing_method(table, operation, object, NULL);
+static char *compute_pop(char **table, int64_t operation, bool has_method, const Operand *object) {
+    if (object->kind != VALUE_ARRAY) {
+        if (has_method) return NULL;
+        if (is_julia_array(table, object)) stop_operation(table, operation, object, NULL);
+        throw_missing_method(table, operation, object, NULL);
+    }
     Array *array = (Array *)object->value;
     bool is_first = operation == OPERATION_POP_FIRST;
     if (array->count == 0) stop(table, FAULT_EMPTY_ARRAY, 0, 0);
@@ -1277,7 +1311,7 @@ static int64_t count_characters(char **table, const Text *text) {
     return characters;
 }
 
-static char *compute_one_value(char **table, int64_t operation, const Operand *operand, const int64_t *types) {
+static char *compute_one_value(char **table, int64_t operation, bool has_method, const Operand *operand, const int64_t *types) {
     int64_t kind = operand->kind;
     bool is_number = is_number_kind(kind), is_other = is_julia_number(table, operand, types) || kind == VALUE_CHAR;
     bool takes_value = false;                                                    // whether Julia takes a value that the language does not take
@@ -1329,8 +1363,9 @@ static char *compute_one_value(char **table, int64_t operation, const Operand *o
         takes_value = kind == VALUE_CHAR;
         break;
     default:
-        return compute_pop(table, operation, operand);
+        return compute_pop(table, operation, has_method, operand);
     }
+    if (has_method) return NULL;
     if (takes_value) stop_operation(table, operation, operand, NULL);
     throw_missing_method(table, operation, operand, NULL);
 }
@@ -1351,21 +1386,19 @@ static bool is_array_of(char **table, const Operand *operand, int64_t kind) {
     return operand->kind == VALUE_ARRAY && find_julia_part((const TypeDescription *)table[operand->part->count])->kind == kind;
 }
 
-// Whether `T(x)` is a `String(x)` that only a method of the program can take: the language makes a text only from a text and from bytes.
-static bool needs_text_method(char **table, const Operand *operand, int64_t place) {
-    return place == TYPE_STRING && operand->kind != VALUE_TEXT && !is_array_of(table, operand, VALUE_UINT8);
-}
-
 // `T(x)` for a type of numbers, for `Bool`, `Char`, `Symbol` and `String`. `place` is the place of the type in `types`.
-static char *compute_change(char **table, const Operand *operand, int64_t place, const int64_t *types) {
+static char *compute_change(char **table, bool has_method, const Operand *operand, int64_t place, const int64_t *types) {
     int64_t type = types[place], kind = operand->kind;
     if (place == TYPE_STRING) {
         if (kind == VALUE_TEXT) return operand->value;
+        // The code of `String(bytes)` empties the array, so the run process does not do it for a value of an open type.
+        if (has_method && !is_array_of(table, operand, VALUE_UINT8)) return NULL;
         refuse_change(table, type, operand, kind == VALUE_SYMBOL || is_array_of(table, operand, VALUE_UINT8) || is_array_of(table, operand, VALUE_CHAR) ||
                       is_struct_below(table, operand, types[TYPE_ABSTRACT_STRING]));
     }
     if (place == TYPE_SYMBOL) {
         if (kind == VALUE_SYMBOL) return operand->value;
+        if (kind != VALUE_TEXT && has_method) return NULL;
         if (kind != VALUE_TEXT) refuse_change(table, type, operand, true);
         char *box = make_object(table, type, 8);
         *(const Text **)box = find_symbol(table, (const Text *)operand->value);
@@ -1377,13 +1410,16 @@ static char *compute_change(char **table, const Operand *operand, int64_t place,
         *(int64_t *)box = *(const int64_t *)operand->value;
         return box;
     }
+    if (has_method) return NULL;
     refuse_change(table, type, operand, place == TYPE_BOOL && is_struct_below(table, operand, types[TYPE_REAL]));
 }
 
 // `round(T, x)`, where the first value is the type.
-static char *compute_round_to(char **table, const Operand *first, const Operand *second, const int64_t *types) {
+static char *compute_round_to(char **table, bool has_method, const Operand *first, const Operand *second, const int64_t *types) {
     int place = 0;
-    if (first->kind != VALUE_DATA_TYPE || !is_number_kind(second->kind)) throw_missing_method(table, OPERATION_ROUND_TO, first, second);
+    bool is_known = first->kind == VALUE_DATA_TYPE && is_number_kind(second->kind);
+    if (!is_known && has_method) return NULL;
+    if (!is_known) throw_missing_method(table, OPERATION_ROUND_TO, first, second);
     while (place <= TYPE_BOOL && table[types[place]] != *(char *const *)first->value) place++;
     if (place > TYPE_BOOL || place == TYPE_SYMBOL) throw_missing_method(table, OPERATION_ROUND_TO, first, second);
     if (place == TYPE_CHAR) stop_operation(table, OPERATION_ROUND_TO, first, second);
@@ -1442,27 +1478,34 @@ static RARE void refuse_range(char **table, int64_t count, const char *const *va
     stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
 }
 
-// An operation that gives a value of an open type, or NULL when the code must look for an own method. An operation that gives no value returns its first
+// Whether an operation takes only whole numbers at a place with a float: the exponent of a power, and both values of `&`, of a shift and of the operations like them.
+static bool needs_whole_numbers(int64_t operation, const Operand *first, const Operand *second) {
+    if (operation < OPERATION_POWER || operation > OPERATION_SIGNED_SHIFT) return false;
+    return is_float_kind(second->kind) || (operation > OPERATION_WRITTEN_POWER && is_float_kind(first->kind));
+}
+
+// An operation that gives a value of an open type, or NULL when the code must look for a method of the program: for an own value, and for kinds of values for which the language
+// computes nothing. An operation that gives no value returns its first
 // value. `third` is the index of a write. For a change of a type, `second` is the place of the type in `types`. For another count of values, `second` is the
 // operation with the count of the language, `third` is the count, and the result is the function that the code calls with the values.
 static char *compute_operation(char **table, int64_t operation, char *first_value, char *second_value, char *third_value, const int64_t *types) {
     bool has_method = operation < OPERATION_WITHOUT_METHOD;
-    operation %= OPERATION_WITHOUT_METHOD;
+    operation = get_operation(operation);
     Operand first = read_operand(table, first_value);
-    if (has_method && (can_have_method(&first) || (operation == OPERATION_CHANGE && needs_text_method(table, &first, (int64_t)second_value)))) return NULL;
-    if (operation == OPERATION_CHANGE) return compute_change(table, &first, (int64_t)second_value, types);
+    if (has_method && can_have_method(&first)) return NULL;
+    if (operation == OPERATION_CHANGE) return compute_change(table, has_method, &first, (int64_t)second_value, types);
     if (operation == OPERATION_OTHER_COUNT) return refuse_count(table, (int64_t)second_value, (int64_t)third_value, &first, types);
-    if (operation == OPERATION_ITERATE && !second_value) return compute_iterate(table, &first, NULL, types);
-    if (!second_value) return compute_one_value(table, operation, &first, types);
+    if (operation == OPERATION_ITERATE && !second_value) return compute_iterate(table, has_method, &first, NULL, types);
+    if (!second_value) return compute_one_value(table, operation, has_method, &first, types);
     Operand second = read_operand(table, second_value);
-    // `x ^ y` with a float as the exponent is a call of a method, which the library has.
-    if (has_method && (can_have_method(&second) || (is_float_kind(second.kind) && operation >= OPERATION_POWER && operation <= OPERATION_WRITTEN_POWER))) return NULL;
-    if (operation < OPERATION_NEGATE) return compute_two_values(table, operation, &first, &second, types);
-    if (operation == OPERATION_READ) return compute_read(table, &first, &second, types);
-    if (operation == OPERATION_ITERATE) return compute_iterate(table, &first, &second, types);
-    if (operation == OPERATION_ROUND_TO) return compute_round_to(table, &first, &second, types);
+    if (has_method && (can_have_method(&second) || needs_whole_numbers(operation, &first, &second))) return NULL;
+    if (operation < OPERATION_NEGATE) return compute_two_values(table, operation, has_method, &first, &second, types);
+    if (operation == OPERATION_READ) return compute_read(table, has_method, &first, &second, types);
+    if (operation == OPERATION_ITERATE) return compute_iterate(table, has_method, &first, &second, types);
+    if (operation == OPERATION_ROUND_TO) return compute_round_to(table, has_method, &first, &second, types);
     if (operation == OPERATION_BYTE) {
         if (first.kind != VALUE_TEXT || !is_whole_kind(second.kind)) {
+            if (has_method) return NULL;
             // Julia has a method for each text, which changes the number first and then finds no other method.
             if (is_whole_kind(second.kind) && is_struct_below(table, &first, types[TYPE_ABSTRACT_STRING])) convert_number(table, read_operand_number(&second), VALUE_INT);
             throw_missing_method(table, operation, &first, &second);
@@ -1472,12 +1515,8 @@ static char *compute_operation(char **table, int64_t operation, char *first_valu
         if ((uint64_t)index - 1 >= (uint64_t)text->count) stop(table, FAULT_TEXT_BOUNDS, index, (int64_t)text);
         return box_result(table, make_whole(VALUE_UINT8, (uint8_t)text->bytes[index - 1]), types);
     }
-    if (operation == OPERATION_PUSH) {
-        compute_push(table, &first, second_value, types);
-        return first_value;
-    }
+    if (operation == OPERATION_PUSH) return compute_push(table, has_method, &first, second_value, types);
     Operand third = read_operand(table, third_value);
     if (has_method && can_have_method(&third)) return NULL;
-    compute_write(table, &first, &third, second_value, types);
-    return first_value;
+    return compute_write(table, has_method, &first, &third, second_value, types);
 }

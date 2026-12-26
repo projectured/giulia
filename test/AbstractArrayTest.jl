@@ -599,9 +599,9 @@ end
 @testset "the functions whose methods can take an `AbstractVector{T}`" begin
     accepted = ["Base.length(items::AbstractVector{T}) where {T}", "Base.length(items::AbstractArray)", "Base.length(items::AbstractArray{T,1}) where {T}", "Base.length(items::A) where {T,A<:AbstractVector{T}}",
                 "Base.copy(items::AbstractVector{T}) where {T}", "Base.iterate(items::AbstractVector{T}) where {T}", "Base.getindex(items::AbstractVector{T}, place::Label) where {T}",
-                "Base.isequal(items::AbstractVector{T}, others::AbstractVector{T}) where {T}", "Base.hash(items::AbstractVector{T}, seed::UInt64) where {T}", "Base.length(items::Union{Label,AbstractMatrix{Int}})"]
-    refused = ["Base.push!(items::AbstractVector{T}, item::T) where {T}", "Base.pop!(items::AbstractVector{T}) where {T}", "Base.:(+)(items::AbstractVector{T}, others::AbstractVector{T}) where {T}",
-               "Base.isless(items::AbstractVector{T}, others::AbstractVector{T}) where {T}", "Base.setindex!(items::AbstractVector{T}, item::T, place::Int) where {T}",
+                "Base.isequal(items::AbstractVector{T}, others::AbstractVector{T}) where {T}", "Base.hash(items::AbstractVector{T}, seed::UInt64) where {T}", "Base.length(items::Union{Label,AbstractMatrix{Int}})",
+                "Base.:(+)(items::AbstractVector{T}, others::AbstractVector{T}) where {T}", "Base.isless(items::AbstractVector{T}, others::AbstractVector{T}) where {T}"]
+    refused = ["Base.push!(items::AbstractVector{T}, item::T) where {T}", "Base.pop!(items::AbstractVector{T}) where {T}", "Base.setindex!(items::AbstractVector{T}, item::T, place::Int) where {T}",
                "Base.length(items::Vector{T}) where {T}", "Base.length(items::Union{Vector{Int},AbstractMatrix{Int}})", "Base.length(items)"]
     list_messages(head) = find_messages("struct Label\n size::Int\nend\nfunction $head\n return 1\nend")
     @test [head for head in accepted if !isempty(list_messages(head))] == []

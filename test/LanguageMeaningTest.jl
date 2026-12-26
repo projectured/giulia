@@ -121,3 +121,178 @@ end
     @test length(runs) > 10_000
     @test filter(!isnothing, different) == []
 end
+
+# The methods that a program writes for calls without a meaning in the language. Julia has most of them, so stock Julia runs only the calls.
+const WRITTEN_METHODS = """
+    function Base.isless(a::Tuple, b::Tuple)::Bool
+        index = 1
+        while index <= length(a) && index <= length(b)
+            if !isequal(a[index], b[index])
+                return isless(a[index], b[index])
+            end
+            index = index + 1
+        end
+        return length(a) < length(b)
+    end
+    function Base.:<(a::Tuple, b::Tuple)::Bool
+        index = 1
+        while index <= length(a) && index <= length(b)
+            if a[index] != b[index]
+                return a[index] < b[index]
+            end
+            index = index + 1
+        end
+        return length(a) < length(b)
+    end
+    function Base.isless(a::String, b::String)::Bool
+        index = 1
+        while index <= ncodeunits(a) && index <= ncodeunits(b)
+            if codeunit(a, index) != codeunit(b, index)
+                return codeunit(a, index) < codeunit(b, index)
+            end
+            index = index + 1
+        end
+        return ncodeunits(a) < ncodeunits(b)
+    end
+    function Base.isless(a::Symbol, b::Symbol)::Bool
+        return string(a) < string(b)
+    end
+    function Base.isless(a::Vector, b::Vector)::Bool
+        index = 1
+        while index <= length(a) && index <= length(b)
+            if !isequal(a[index], b[index])
+                return isless(a[index], b[index])
+            end
+            index = index + 1
+        end
+        return length(a) < length(b)
+    end
+    function Base.getindex(items::Vector{T}, places::Vector{Int})::Vector{T} where {T}
+        found = T[]
+        for place in places
+            push!(found, items[place])
+        end
+        return found
+    end
+    function Base.eachindex(items::Tuple)
+        places = Int[]
+        while length(places) < length(items)
+            push!(places, length(places) + 1)
+        end
+        return places
+    end
+    """
+const ORDERED_VALUES = [["(1, 2)", "(1, 3)", "(1,)", "()", "(1.0,)", "(NaN,)", "(-0.0,)", "(0.0,)", "(1, \"a\")", "((1, 2), 3)", "(\"a\", 1)"], ["\"\"", "\"a\"", "\"ab\"", "\"é\""], [":a", ":b"],
+    ["[1, 2]", "[1, 3]", "Int[]", "[1.0]", "[\"a\", \"b\"]"], ["1", "-0.0", "0.0", "NaN"], ["'b'"], ["nothing"]]
+
+@testset "a program writes the methods that the language does not have" begin
+    calls = [(is_open, a, b) for is_open in (false, true) for (group, values) in enumerate(ORDERED_VALUES) for (other_group, others) in enumerate(ORDERED_VALUES) for a in values, b in others
+             if is_open || group == other_group && group < 7]
+    text = """
+        function hide(value)::Any
+            return value
+        end
+        function hide_text(value)::Union{Int,String,Symbol,Nothing}
+            return value
+        end
+        function compare_known(a::A, b::B) where {A, B}
+            return string(a < b, " ", a <= b, " ", a > b, " ", a >= b, " ", isless(a, b))
+        end
+        function compare_open(a::Any, b::Any)
+            return string(a < b, " ", a <= b, " ", a > b, " ", a >= b, " ", isless(a, b))
+        end
+        function compare_texts(a::Union{Int,String,Symbol,Nothing}, b::Union{Int,String})
+            return string(a < b, " ", a <= b, " ", b > a, " ", b >= a, " ", isless(a, b))
+        end
+        function run_places(text::String)
+            items, places = [10, 20, 30], [3, 1, 3]
+            count = 0
+            for index in eachindex((1, "a", 2))
+                count = count + index
+            end
+            return string(items[places], hide(items)[places], items[hide(places)]::Vector{Int}, hide(items)[hide(places)], hide(items)[hide(2)], [text, "b"][hide([2, 1])], count, " ",
+                          length(eachindex(hide((1, 2)))))
+        end
+        function run_texts(text::String)
+            return string(compare_texts(hide_text("a"), hide_text(text)::String), compare_texts(hide_text("c"), "b"), compare_texts(1, 2))
+        end
+        function fail_texts(text::String)
+            return compare_texts(hide_text(:a), text)
+        end
+        function fail_index(text::String)
+            return hide([1, 2])[hide(text)]
+        end
+        function fail_place(text::String)
+            return hide([1, 2])[hide([1, 3])]
+        end
+        function fail_write(text::String)
+            hide([1, 2])[hide([1, 2])] = 3
+            return "no"
+        end
+        """ * join("function run_$index(text::String)\n    return compare_$(is_open ? "open" : "known")($a, $b)\nend\n" for (index, (is_open, a, b)) in enumerate(calls))
+    names = [["run_$index" => "" for index in eachindex(calls)]; "run_places" => "a"; "run_texts" => "b"; "run_texts" => "a"; "fail_texts" => "b"; "fail_index" => "a"; "fail_place" => ""]
+    for is_direct in (false, true)
+        @test find_differences(compile_program(WRITTEN_METHODS * text; is_direct), text, names) == []
+    end
+end
+
+# Methods for values for which Julia computes nothing either: the head, the body, the calls that select it, and the values `a`, `b` and `c` of the calls.
+const OTHER_METHODS = [
+    ("Base.length(x::Symbol)::Int", "return ncodeunits(string(x))", ["length(a)"], [":abc"]),
+    ("Base.length(x::Nothing)::Int", "return 0", ["length(a)"], ["nothing"]),
+    ("Base.getindex(x::Symbol, place::Int)::Char", "return string(x)[place]", ["a[b]"], [":abc", "2"]),
+    ("Base.getindex(x::Symbol, name::String)::String", "return string(x, name)", ["a[b]"], [":abc", "\"d\""]),
+    ("Base.setindex!(x::Symbol, value::Int, place::Int)", "requires_place(string(x, value), place)", ["write_place(a, b, c)"], [":abc", "2", "7"]),
+    ("Base.push!(x::Symbol, value::Int)::String", "return string(x, value)", ["push!(a::Symbol, b)"], [":abc", "2"]),
+    ("Base.pop!(x::Symbol)::String", "return string(x)", ["pop!(a)"], [":abc"]),
+    ("Base.:-(x::Symbol)::String", "return string(\"minus \", x)", ["-a"], [":abc"]),
+    ("Base.:-(x::Symbol, y::Symbol)::String", "return string(x, \" minus \", y)", ["a - b"], [":abc", ":d"]),
+    ("Base.:+(x::Nothing, y::Any)::String", "return string(\"nothing plus \", y)", ["a + b"], ["nothing", "1"]),
+    ("Base.:*(x::Symbol, y::Tuple)::Int", "return length(y)", ["a * b"], [":abc", "(1, 2)"]),
+    ("Base.:/(x::Symbol, y::Float64)::Float64", "return y / 2", ["a / b"], [":abc", "3.0"]),
+    ("Base.div(x::Symbol, y::Int)::Int", "return y", ["div(a, b)", "a ÷ b"], [":abc", "3"]),
+    ("Base.:&(x::Float64, y::Float64)::Float64", "return x * y", ["a & b"], ["1.5", "2.0"]),
+    ("Base.:<<(x::Symbol, y::Int)::Int", "return y", ["a << b"], [":abc", "3"]),
+    ("Base.:^(x::Symbol, y::Int)::Int", "return y", ["a ^ b"], [":abc", "3"]),
+    ("Base.:!(x::Symbol)::String", "return string(\"not \", x)", ["!a"], [":abc"]),
+    ("Base.sqrt(x::Symbol)::String", "return string(\"root \", x)", ["sqrt(a)"], [":abc"]),
+    ("Base.isless(x::Symbol, y::Int)::Bool", "return ncodeunits(string(x)) < y", ["isless(a, b)", "a < b", "b > a", "a <= b", "b >= a"], [":abc", "4"]),
+    ("Base.:<(x::Symbol, y::Nothing)::Bool", "return true", ["a < b", "b > a"], [":abc", "nothing"]),
+    ("Base.:<=(x::Symbol, y::Float64)::Bool", "return true", ["a <= b", "b >= a"], [":abc", "4.0"]),
+    ("Base.iterate(x::Symbol, place::Int = 1)::Union{Nothing,Tuple{Char,Int}}", "place > 3 && return nothing\n return (string(x)[place], place + 1)", ["iterate(a)", "iterate(a, 2)", "join_items(a)"], [":abc"]),
+    ("Base.codeunit(x::Symbol, place::Int)::UInt8", "return codeunit(string(x), place)", ["codeunit(a, b)"], [":abc", "2"]),
+    ("Base.ncodeunits(x::Symbol)::Int", "return ncodeunits(string(x))", ["ncodeunits(a)"], [":abc"]),
+    ("Base.copy(x::Symbol)::String", "return string(x)", ["copy(a)"], [":abc"]),
+    ("Base.Int(x::Symbol)::Int", "return ncodeunits(string(x))", ["Int(a)"], [":abc"]),
+    ("Base.Float64(x::Nothing)::Float64", "return 0.0", ["Float64(a)"], ["nothing"]),
+    ("Base.lastindex(x::Symbol)::Int", "return 3", ["lastindex(a)"], [":abc"])]
+
+# This set is the last one, because stock Julia gets the methods too.
+@testset "a method of each function takes values for which nothing computes the call" begin
+    functions = String[]
+    for (_, _, calls, values) in OTHER_METHODS, call in calls, change in (identity, value -> "hide($value)", value -> "hide($value)::Union{Symbol,Nothing,Int,Float64,String,Tuple}")
+        push!(functions, "function run_$(length(functions) + 1)(text::String)\n    $(join(["a", "b", "c"][1:length(values)], ", ")) = $(join(change.(values), ", "))\n    return string($call)\nend\n")
+    end
+    text = """
+        function hide(value)::Any
+            return value
+        end
+        function requires_place(text::String, place::Int)
+            throw(ArgumentError(string(text, " has no place ", place)))
+        end
+        function write_place(items::A, place::B, value::C) where {A, B, C}
+            items[place] = value
+            return "written"
+        end
+        function join_items(items::T)::String where {T}
+            found = ""
+            for item in items
+                found = string(found, item, ".")
+            end
+            return found
+        end
+        """ * join("function $head\n $body\nend\n" for (head, body, _, _) in OTHER_METHODS) * join(functions)
+    for is_direct in (false, true)
+        @test find_differences(text, ["run_$index" => "" for index in eachindex(functions)]; is_direct) == []
+    end
+end

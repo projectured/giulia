@@ -53,8 +53,9 @@ const OPERATION_PAIR = 44                     # so does `a => b`
 const OPERATION_ITERATE = 45                  # `iterate(items)` and `iterate(items, state)`
 const OPERATION_RANGE = 46                    # `first:last` and `eachindex(items)` as values need a method of the program, as `f ∘ g`
 const OPERATION_PLACES = 47
-# The code adds this to the number of an operation when no method of the program takes the values.
+# The code adds the first number to the number of an operation when no method of the program takes the values, and the second one to that of a comparison which has no tree either.
 const OPERATION_WITHOUT_METHOD = 256
+const OPERATION_WITHOUT_TREE = 512
 
 # The operation of a function of the language with `count` values, or 0 when Julia has no method for this count of values either.
 function find_open_operation(name::Int, count::Int)
@@ -177,10 +178,32 @@ function can_have_methods(program::Program, types::Vector{Int})
 end
 
 # Whether a method of the program can take the values of a call of a function of the language. The language gives the calls of `needs_program_method` no meaning, so there a
-# method can take a value of each type.
+# method can take a value of each type. For other values of the language, the code looks for a method only when there is one that can take them.
 function can_select_method(program::Program, call::Int)
-    types = get_selecting_types(program.names, call)
-    return can_have_methods(program, types) || needs_method_for(program.names, find_function_name(program, call), types)
+    names = program.names
+    name = find_function_name(program, call)
+    types = get_selecting_types(names, call)
+    return can_have_methods(program, types) || needs_program_method(name, length(types)) || can_lack_meaning(program, name, types) && length(find_possible_methods(program, call)) > 0
+end
+
+# Whether the language computes nothing for some of the values of the types `types`.
+function can_lack_meaning(program::Program, name::Int, types::Vector{Int})
+    lists = make_type_lists()
+    for type in types
+        members = list_language_types(program, type)
+        for member in get_member_types(program.names, type)
+            if is_open_tuple_type(program.names, member) || member == NAME_NAMED_TUPLE
+                push!(members, member)
+            end
+        end
+        lists = extend_type_lists(lists, members)
+    end
+    for list in lists
+        if !has_language_meaning(program.names, name, list)
+            return true
+        end
+    end
+    return false
 end
 
 # The type of the result of an operation of the language on one value of an exact type, or 0 when it has none. `name` is the function.
@@ -501,7 +524,17 @@ function is_ambiguous_for_array(program::Program, call::Int, method::Int)
     end
     place = length(types)
     can_be_whole = is_whole_type(given[place]) || is_open_type(program, given[place])
-    return can_be_whole && !is_own_type(names, types[place]) && !has_only_whole_types(names, types[place])
+    return can_be_whole && can_be_index(program, types[place]) && !has_only_whole_types(names, types[place])
+end
+
+# Whether a value of a type can be a whole number, which is the index of an element.
+function can_be_index(program::Program, type::Int)
+    for member in list_language_types(program, type)
+        if is_whole_type(member)
+            return true
+        end
+    end
+    return false
 end
 
 function has_array_member(names::TextTable, type::Int)
@@ -547,7 +580,7 @@ function find_open_tree(program::Program, call::Int)
         end
         return make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, NAME_HASH, [NAME_ANY, NAME_UINT64]))
     end
-    needs_tree = operation != OPERATION_EQUAL && operation != OPERATION_IS_EQUAL && can_have_methods(program, types)
+    needs_tree = operation != OPERATION_EQUAL && operation != OPERATION_IS_EQUAL && can_have_methods(program, types) || has_order_method(program, find_function_name(program, call), types)
     if operation == OPERATION_EQUAL || operation == OPERATION_NOT_EQUAL || operation == OPERATION_IS_EQUAL
         # The run process compares each two values with `==` itself, but not two arrays and not two tuples.
         needs_tree = needs_tree || can_be_collection(names, types[1]) && can_be_collection(names, types[2])
@@ -607,10 +640,15 @@ function can_compute_open_call(program::Program, call::Int)
     elseif find_open_tree(program, call) == 0
         return false
     end
+    return has_order_method(program, find_function_name(program, call), get_selecting_types(program.names, call))
+end
+
+# Whether the tree of an order, such as `isless(a, b)` for `a < b`, can call a method of the program for values of the types `types`.
+function has_order_method(program::Program, name::Int, types::Vector{Int})
     names = program.names
-    name = find_function_name(program, call)
-    types = get_selecting_types(names, call)
-    if name == NAME_GREATER || name == NAME_GREATER_EQUAL
+    if name < NAME_LESS || name > NAME_GREATER_EQUAL
+        return false
+    elseif name == NAME_GREATER || name == NAME_GREATER_EQUAL
         types = [types[2], types[1]]
     end
     called_names = [NAME_ISLESS]
@@ -723,6 +761,17 @@ function get_language_type_place(name::Int)
     return name - FIRST_TYPE
 end
 
+# The number of an operation in a code that looks for no method, or for no other one. The run process then computes the operation, or it ends the run. Only the test of `hash` keeps its
+# number: the other one says that the program has an own `==` for the value.
+function get_last_operation(operation::Int, tree::Int)
+    if operation == OPERATION_HASH
+        return operation
+    elseif is_comparison(operation) && tree == 0
+        return operation + OPERATION_WITHOUT_TREE
+    end
+    return operation + OPERATION_WITHOUT_METHOD
+end
+
 # The value of `select +(Any, Int)`, which has the type `result`. The code computes the operation itself for two values of the type `Int`, and else the run
 # process does. For a value that can have a method of the program, the run process gives the entry of the method that wins, or a null address when no method
 # takes the values. `keys` is the memory for the types of the values. Direct code calls the methods that it knows before it asks the run process.
@@ -751,7 +800,11 @@ function write_open_operation!(writer::LlvmWriter, call::Int, is_direct::Bool, k
     end
     has_language_way = operation != OPERATION_OTHER_COUNT && can_have_language_values(program, types)
     if has_language_way
-        write_language_way!(writer, call, operation, tree, result, number, "language", has_method, ways)
+        first_operation = operation
+        if !has_method
+            first_operation = get_last_operation(operation, tree)
+        end
+        write_language_way!(writer, call, first_operation, tree, result, number, "language", has_method, ways)
     end
     if has_method
         if has_language_way
@@ -775,7 +828,7 @@ function write_open_operation!(writer::LlvmWriter, call::Int, is_direct::Bool, k
             write_equality_question!(writer, call, is_direct, keys)
             add_way!(writer, ways, write_converted!(writer, write_open_hash!(writer), NAME_UINT64, result), "missing", number)
         else
-            write_language_way!(writer, call, operation + OPERATION_WITHOUT_METHOD, tree, result, number, "missing", false, ways)
+            write_language_way!(writer, call, get_last_operation(operation, tree), tree, result, number, "missing", false, ways)
         end
     end
     if tree != 0
