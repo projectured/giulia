@@ -82,7 +82,7 @@ function make_contents!(store::Store)
     for place in 1:length(things)
         if programs[place] != line_program
             line_program = programs[place]
-            line = read_line(store, QUERY_PROGRAM, PROGRAM_QUERY, line_program)
+            line = read_program_line(store, line_program)
         end
         thing = things[place]
         content = read_line_text(store, line, thing, PART_CONTENT)

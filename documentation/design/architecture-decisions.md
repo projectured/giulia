@@ -5485,8 +5485,10 @@ that wrote its machine code in the middle of its work got the newest state with 
 A `build` wrote such an executable and said that all is good. A test failed for this reason, and the store kept the result.
 
 - **One open transaction holds the state.** SQLite gives each reader in its mode WAL the state of its first read, and others write meanwhile. `collect` waits for no request, and no request waits for `collect`.
-- **A second connection writes what belongs to no program:** texts, slots, machine code and results. Their rows name texts and not programs, so they are right in each state. A connection of SQLite can not write in an
-  older state, so one connection is not enough.
+- **A write beside the state has only what belongs to no program:** texts, slots, machine code and results. Their rows name texts and not programs, so they are right in each state.
+- **The connection of the request writes while its state is the newest one.** An `UPDATE` that changes no row asks SQLite, which refuses it at once when another connection wrote or writes. A `SELECT` that has a row stays
+  open over the `COMMIT`, so SQLite keeps the state, and the next transaction reads the same one with the rows of the request. No other write can come between.
+- **Else a second connection writes, until the end of the request.** A connection of SQLite can not write in an older state, so one connection is not enough.
 - **A number in the memory never names another row.** `collect` deletes no text and no slot. Only the start of a server with other computed tables deletes texts, no request runs then, and the number of a deleted text
   is never used again. So the rows of the second connection name what the request means.
 - **After its first write, the second connection also reads these tables.** The request must see what it wrote, and the places of the blocks must fit the newest code file, because `collect` can write a new one.
@@ -5500,8 +5502,13 @@ A `build` wrote such an executable and said that all is good. A test failed for 
   without a sign. A request that ran code with an effect can not begin again.
 - **Rejected:** `collect` waits until no request runs. A program that runs and a test without an end hold it for ever.
 - **Not here:** a `collect` that changes no row of a program that stays. Then the memory of a program can read each later state, and the checks of a write and of a copy can go. It is a change of `collect` and of the lines.
-- **What it costs:** 0.19 ms for a request that makes or finds machine code, to open the second connection and prepare its statements, with a store of 112 MB. It was measured with the C library alone, on 2026-12-25.
-- **Shown by:** [CollectBesideRunTest.jl](../../test/CollectBesideRunTest.jl), which stops a request before its write until a `collect` ended.
+- **The pool of a connection has 120 places of 1,200 bytes for short allocations,** and not the 40 of SQLite, because all statements of a request share one connection. With 40 places, the report of a failed test in a
+  program where a call reaches 10,000 functions needed 2.7 % more instructions than with two connections, and a build 1.7 % more. With 120, the report needs 0.9 % less and a build 1.7 % less than with two connections.
+  400 places give no more. A larger page cache did not help: with 16 MB in place of 2 MB, the report still needed 2.2 % more. Measured on 2026-12-26.
+- **What it costs:** 0.19 ms for a request that needs the second connection, to open it and prepare its statements, with a store of 112 MB. It was measured with the C library alone, on 2026-12-25.
+- **Shown by:** [CollectBesideRunTest.jl](../../test/CollectBesideRunTest.jl), which stops a request before its write and directly after it, until a `collect` ended, and counts the connections of both ways.
+  [keep-state-over-commit.py](../../probe/keep-state-over-commit.py) shows the first way with SQLite 3.37.2, 3.45.1, 3.46.1 and 3.54.1: about 80,000 writes at random times lost no state, and a try that SQLite refuses
+  ends in 2.7 ms at most.
 
 ## 233. A call with a list is the call with its values
 
