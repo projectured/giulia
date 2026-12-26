@@ -50,6 +50,9 @@ function find_written_uses(text)
     elseif definition.head === :const && Meta.isexpr(definition.args[1].args[2], :call)
         # A set of restrictions names other sets.
         foreach(add, filter(is_set_name, definition.args[1].args[2].args[2:end]))
+    elseif definition.head === :call && definition.args[1] === :precompile
+        add(definition.args[2])
+        foreach(add_type, definition.args[3].args)
     elseif definition.head === :call
         # The line of a function with its set: `keeps(area, Algorithm)`.
         foreach(add, filter(is_set_name, definition.args[3:end]))
@@ -174,6 +177,8 @@ function compare_uses(checked)
                                        program.contents[other].definition.name == program.contents[method].definition.name, definitions)
         can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing")
         selects_in_run(user) = reaches(user, "select $(program.contents[method].definition.name)(", startswith)
+        # A `precompile` names the function, and it calls no method, so it is a use of each one.
+        is_precompile(user) = contains(get_definition_text(program, user), r"^precompile\("m)
         # The own check of a method with type parameters does not know the method for a value of the type `T`, so each use that can call the method is one. The condition of a struct
         # has the type parameters of the struct.
         function has_type_parameters(user)
@@ -183,7 +188,7 @@ function compare_uses(checked)
             holder = String(condition[1])
             return haskey(program.contents, holder) && contains(get_definition_text(program, holder), r"^(mutable )?struct var\"~\w+\"\{"m)
         end
-        is_expected(user) = !is_valid(checked.checks[Giulia.find_definition_slot(program, user)]) || has_type_parameters(user) ||
+        is_expected(user) = !is_valid(checked.checks[Giulia.find_definition_slot(program, user)]) || has_type_parameters(user) || is_precompile(user) ||
                             is_only_method && (can_have_dead_code(user) || selects_in_run(user))
         all(is_expected, others) ||
             error("$(exact(method)) has too many uses: $found")

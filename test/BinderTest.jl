@@ -450,6 +450,35 @@ const MOTION = """
         @test show_thing(start_program(show_thing(checked, "main.gl")), "main.gl") == show_thing(checked, "main.gl")
     end
 
+    @testset "the types for which a method has a code of its own" begin
+        lines = "# The cells of the window.\nprecompile(peek, (Cell{Any},))\n\nprecompile(peek, (Cell{Int},))\n"
+        checked = start_program("mutable struct Cell{T}\n    value::T\nend\n\nfunction peek(cell::Cell{T}) where {T}\n    return cell.value\nend\n\n" * lines)
+        @test isempty(get_errors(checked)) && endswith(show_thing(checked, "main.gl"), "\nend\n\n" * lines)
+        @test show_thing(checked, "precompile(peek, Cell{Any})") == "# The cells of the window.\nprecompile(peek, (Cell{Any},))"
+        # The line names the function and the types, so a new name of one of them changes no line.
+        next, edited = change(checked, "rename", "peek", "read")
+        @test count_parts(edited) == 1 && endswith(show_thing(next, "main.gl"), replace(lines, "peek" => "read"))
+        next, edited = change(next, "rename", "Cell", "Box")
+        @test count_parts(edited) == 1 && isempty(get_errors(next)) && endswith(show_thing(next, "main.gl"), replace(lines, "peek" => "read", "Cell" => "Box"))
+        # A line with another list is another definition, and the same list is the same one.
+        next, edited = change(checked, "set"; input = "precompile(peek, (Cell{String},))")
+        @test count_parts(edited) == 2 && endswith(show_thing(next, "main.gl"), lines * "\nprecompile(peek, (Cell{String},))\n")
+        @test count_parts(last(change(checked, "set"; input = "precompile(peek, (Cell{ Int },))"))) == 0
+        next, _ = change(checked, "delete", "precompile(peek, Cell{Any})")
+        @test isempty(get_errors(next)) && endswith(show_thing(next, "main.gl"), "\nend\n\nprecompile(peek, (Cell{Int},))\n")
+        next, _ = change(checked, "delete", "peek")
+        @test get_errors(next) == ["peekₙ was deleted", "peekₙ was deleted"]
+        next, _ = change(checked, "delete", "Cell")
+        @test count(==("Cellₙ was deleted"), get_errors(next)) == 3
+        for (arguments, message) in (
+                ("rename", "precompile(peek, Cell{Any})", "count") => "precompile(peek, Cell{Any}) is a method; its name is that of the function precompile",
+                ("rename", "peek", "precompile") => "`precompile` can not be a name here",
+                ("delete", "precompile") => "more than one thing has the name precompile: precompile(peek, Cell{Any}), precompile(peek, Cell{Int})")
+            @test startswith(refuse(checked, arguments...), message)
+        end
+        @test show_thing(start_program(show_thing(checked, "main.gl")), "main.gl") == show_thing(checked, "main.gl")
+    end
+
     @testset "a field of two structs is an error in both" begin
         start = start_program("struct Box\n size::Int\nend\nstruct Bag\n size::String\nend\nstruct Can\n size::Int\nend\nfunction read(value)\n return value.size\nend\n" *
                               "function test_read()\n return read(Box(1)) == 1\nend")
@@ -925,7 +954,7 @@ end
                     answer = Giulia.answer_request!(server, [arguments[1]; "main"; "--from"; from; arguments[2:end]], "const C = 1")
                     @test !answer.is_good && answer.text == """{"error": "the history of the branch main has no program $from; read the program again"}\n"""
                 end
-                @test Giulia.answer_request!(server, [arguments[1]; "main"; arguments[2:end]], "const C = 1").text == Giulia.USAGE
+                @test Giulia.answer_request!(server, [arguments[1]; "main"; arguments[2:end]], "const C = 1").text == Giulia.write_usage(arguments[1])
             end
             @test get_program_number(server.store, "main") == number
         end

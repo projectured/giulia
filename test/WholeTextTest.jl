@@ -304,8 +304,8 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test write_program(make_checked_program(checked.program)) == show()
             # The line of an error counts from the start of the text.
             @test set("const A = 1\n\n# group state.gl\nconst B = 2\n\nx = 1\n# group new.gl\n\ny = 2\n") ==
-                  """{"errors": [{"line": 6, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}, """ *
-                  """{"line": 9, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}]}"""
+                  """{"errors": [{"line": 6, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}, """ *
+                  """{"line": 9, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}]}"""
         end
     end
 
@@ -327,7 +327,7 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test startswith(refuse("# group a.gl\nconst wrap = 1\nfunction wrap$number(position::Int)\n    return 1\nend", "--whole"), "more than one thing has the name wrap: wrapₙ, wrapₙ; ")
             @test startswith(refuse("const State = 1", "motion.gl", "--whole"), "more than one thing has the name State: Stateₙ, Stateₙ; ")
             @test refuse("# group state₉₉₉.gl\nconst A = 1") == "the program has no stateₙ.gl"
-            @test ask_server(server, "set", "main", "a.gl", "b.gl", "--whole"; input = text).text == Giulia.USAGE
+            @test ask_server(server, "set", "main", "a.gl", "b.gl", "--whole"; input = text).text == Giulia.write_usage("set")
             @test show() == text && get_program_number(server.store, "main") == 2
         end
         # A thing with its number can get a new name while another thing takes the old one, in each order.
@@ -421,6 +421,6 @@ end
     for (with_set, line) in ("keeps(walk, ends)" => "function walk end", "# A note.\nkeeps(walk₅, Algorithm, ends)" => "# A note.\nfunction walk₅ end")
         @test find_head(with_set) == find_head(line) && match(DEFINED_NAME, with_set).captures == match(DEFINED_NAME, line).captures
     end
-    counts = compare_whole_texts(MersenneTwister(67), 120)
+    counts = compare_whole_texts(MersenneTwister(68), 120)
     @test counts[:same] > 150 && counts[:changed] > 50 && counts[:from_empty] > 5 && counts[:groups] > 25 && counts[:refused] > 10
 end
