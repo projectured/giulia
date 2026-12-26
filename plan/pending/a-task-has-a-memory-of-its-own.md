@@ -158,6 +158,35 @@ The random choice leaves out what the compiler refuses, such as a helper that ch
 
 **Not in the model:** closed arenas, `Owned` and `Counted`, `never_races`, the copy of the process, and the order of the memory accesses of two processors. An operation of a task is one step, and the others run before or after it.
 
+**The result (2026-12-26).** With all rules, 1.5 million random programs with 232 million operations break nothing (211 s on two processors). The operations include 1.3 million searches of arenas and 1.3 million of the common memory in each 400,000
+programs, and 240,000 helpers. With one rule taken out, the programs find the fault for each of the 45 rules, the rarest after some ten thousand programs.
+
+**The model found ten places where the design was wrong or silent,** after two reviews by a reader. The design has the rules now:
+
+| | What the design missed | What happened |
+| --- | --- | --- |
+| 1 | The end of a block must empty the table of the copied texts, and not only a search. | A new text at an old address got the contents of a dead one. |
+| 2 | The last exception of a task can lie in the arena of a block that ends. | The task named a free page. |
+| 3 | The arenas around a lent value can have no search either. | A helper read from the lent value into an outer arena, whose search moved the value. |
+| 4 | The words of a helper count in the search of the common memory, and not only the lent values. | A helper read a `WeakRef` of a lent value, and the search freed what the helper held. |
+| 5 | A search of an outer arena must empty a `WeakRef` to a dead value of an inner arena. | The program read a value whose parts were free. |
+| 6 | A `WeakRef` in the common memory must keep a text that was copied. | It became empty while the other copy lived. |
+| 7 | A task that nothing can wake can hold a value with a fixed address. | The value went away with the arena, while C could still use it. |
+| 8 | A long text of the parent can not leave its arena by the hand of a helper. | A helper changed the pages of another task. |
+| 9 | A block that opens inside of `make_beside` lies below the innermost arena, and not below the memory of `make_beside`. | A value of the inner arena referred to a memory that it was not below of. |
+| 10 | A helper that puts a value of its own into the common memory makes the arena of its parent join too. | The design did not say that a task can join the arena of another one. It can, because a join is one atomic write. |
+
+Three differences from Julia stay, all for a text whose address C gets after the program wrote it to another place, or for `fix_address!` after such a write. The guide must say: fix the address before the write.
+
 ### 9.2 The measured program
 
-It is written after the model holds, because the model can still change the rules.
+[probe/own-memory-times.c](../../probe/own-memory-times.c) has the shape of the checks of the compiler. All threads read one tree of 268 MB, "the program". They divide a fixed number of questions. A question makes 1 MB of values, of which 256 KB live
+at a time, and puts a result of 256 bytes into a common table under a lock. The memory has pages of 64 KB and a search that marks, frees the empty pages and moves the values out of the nearly empty ones, as in Giulia. Each write into a value that exists has the check.
+
+| Form | What it is |
+| --- | --- |
+| `common` | One memory. Its search stops all threads and runs on one of them. |
+| `own` | Each thread has one arena for all its questions and searches it alone. |
+| `blocks` | Each question has an arena that becomes free at its end. |
+| `alone` | As `common`, but processes with one thread each that share nothing, also not the program. |
+| `alone+` | As `blocks`, but processes with one thread each. No memory model can be faster than this. |

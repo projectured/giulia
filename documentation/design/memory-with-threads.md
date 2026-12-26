@@ -142,15 +142,18 @@ value at once, so the arena must not search or move it from this moment on. The 
   give away a page of 64 KB each time. The report names the first write as the cause.
 - **A new arena opens only at a [check of the code](../package/compiler/machine-code.md#the-checks),** and never while the machine makes a value. An array and its block of elements are two parts, and both must lie in one memory.
 - **Nothing stops a join in the middle,** also not the time limit of a run.
+- **A join is one atomic write.** Each page names the record of its arena, and the record says which memory it joined. So a [helper](#a-loan-to-other-tasks) can join the arena of its parent while the parent runs. The parent sees it at its next check of the code.
+- **An arena lies below the innermost one of its task,** also when it opens inside of `make_beside`. The result of a block goes into this memory too. So a block can use each variable around it.
 
 ### The copy of a text
 
-- **The task remembers the common copy of each text.** A program can write one text into many places, and in Julia they all have one text. Here they have one copy. Each search, of an arena or of the common memory, empties this table, because it can move a text or
+- **The task remembers the common copy of each text.** A program can write one text into many places, and in Julia they all have one text. Here they have one copy. Each search, of an arena or of the common memory, and each end of a block empties this table, because it can move a text or
   its copy, and a new text can get the address of a dead one. So a text gets at most one more copy for each search.
 - **The table holds only copies in the common memory.** For a container in an outer arena, a text of at most 64 bytes is copied each time, and with a longer one the inner arena joins.
 - **A text of more than 16 KB has pages of its own.** These pages alone leave the arena and become common pages, without a copy and without a join of the rest, because a text refers to nothing.
 - **A text whose address C has** is not copied, and neither is one with `fix_address!`. The arena joins.
-- **A `WeakRef` in the arena to such a value** keeps it. Else it would become empty while the common copy lives, which can not occur in Julia.
+- **A `WeakRef` to such a value** keeps it: each one in an arena, and in the common memory one to a text that was copied. Else it would become empty while the other copy lives, which can not occur in Julia.
+- **A helper copies a lent text of each length.** Only the task of an arena takes pages out of it.
 
 ### The containers of the library
 
@@ -180,7 +183,8 @@ A `Task`, a lock, a condition and a timer always lie in the common memory.
 2. The end waits for each open [loan](#a-loan-to-other-tasks).
 3. The result, or the exception, is copied out. Nothing else holds a value of the arena then, so no program can see the copy. It keeps shared parts, circles and the number of `objectid`. A `WeakRef` in the result gets the copy of its value when the result
    reaches this value in another way, and else `nothing`. When its value is a text, the arena joins in place of the copy.
-4. All pages become free.
+4. The touched values and the last exception of the task do not name a value of the arena any more, and the table of the copied texts is empty.
+5. All pages become free.
 
 A run that ends without a `catch`, such as at its time limit, leaves its arenas open. In an instance, the start of the next run frees them.
 
@@ -255,11 +259,14 @@ end
   guide must say it. The arena also counts its open loans, and the end of the block waits for them as a second safety.
 - **Everybody only reads a lent value,** also the task that lent it, from the start of the helper to the end of `@sync`. It can not give the variable another value either. So no two tasks can race on it.
 - **A helper that gets a loan runs in an arena of its own,** below the one of its parent. So a list of the helper can hold lent values, and the rule for references stays right.
-- **The arena has no search while a loan is open,** because the stacks of other tasks hold its addresses. For the search of the common memory, each lent value counts as in use.
+- **The arena and those around it have no search while a loan is open,** because the stacks of other tasks hold their addresses: a lent value can refer to an arena further out. The search of the common memory also frees no value of these arenas that a stack of a helper names.
+  The lent values alone are not enough for this, because a helper can read a `WeakRef` in one of them.
+- **The `@sync` stands in the innermost block around the `lend`.** Else the block could end before the helper.
+- **A helper that writes a value of its own into a common one** makes its arena join, and with it the arena of its parent, because its arena can refer to it. The normal ways for a helper are its result and `make_beside`.
 - **A variable of the block that a helper writes** is an error, because the helper would put a value of its own memory into the arena of its parent.
 - **The result of a helper is copied one time,** at the end of the helper. So `fetch(task) === fetch(task)` stays true. It can hold a lent value that can not change, such as a text of `index`, and the copy takes this value along.
 - **`make_beside` with a lent value is an error,** because the helper would take memory from the arena of its parent on another thread.
-- **An exception of a helper can hold a lent value,** such as the array of a wrong index. When it does, the arena of the parent joins at the end of the loan, before the parent takes any more memory.
+- **An exception of a helper can hold a lent value,** such as the array of a wrong index. When it does, the arena of the parent joins at the end of the helper.
 
 The compiler refuses a helper that changes a lent value, or that keeps one that can change. The facts of a method already say both: fact 2, what it changes, and fact 6, what it keeps. When it does not know a call of the helper, it refuses the loan. This replaces P17, which
 said that a block starts no task and does not wait. A task that can outlive the block gets no loan.
@@ -282,9 +289,9 @@ said that a block starts no task and does not wait. A task that can outlive the 
 | of the common memory | the words of each task that lives | the live values of the common memory and of the open arenas of these tasks | all threads, but not one that keeps `never_searches` in a closed arena |
 
 **The words of a task** are its whole stack, its registers, the values of each open `with`, the touched values, the last exception, and the values with a fixed address. The live values of an inner block count for the arena around it, and a search
-that moves a value of the outer arena corrects them.
+that moves a value of the outer arena corrects them. A `WeakRef` to a value of the inner block that this search did not reach becomes empty, because the search can free what the value refers to.
 
-**A task that nobody can wake** does not live ([tasks.md](../package/runtime/tasks.md#the-search-for-free-memory)). The search of the common memory frees it together with its arena. So the arena of a task that waits can be read only after the search reached the task.
+**A task that nobody can wake** does not live ([tasks.md](../package/runtime/tasks.md#the-search-for-free-memory)). The search of the common memory frees it together with its arena. When C can still use a value in it that has a fixed address, the arena joins first. So the arena of a task that waits can be read only after the search reached the task.
 
 `GC.gc()` starts the search of the common memory, also in a block, because a program can expect that a `WeakRef` to a common value becomes empty. `search_arena()` starts only the search of the arena.
 
