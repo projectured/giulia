@@ -126,7 +126,7 @@ function list_fitting_methods(program::Program, call::Int)
     types = get_slot_types(program.names, call)
     fitting = Int[]
     name = find_function_name(program, call)
-    for method in list_call_methods(program, name, length(types))
+    for method in list_reachable_methods(program, name, types)
         if fits_method(program, name, types, method)
             push!(fitting, method)
         end
@@ -143,7 +143,7 @@ function find_refused_method(program::Program, call::Int, fitting::Vector{Int})
             return 0
         end
     end
-    for method in list_call_methods(program, find_function_name(program, call), length(types))
+    for method in list_reachable_methods(program, find_function_name(program, call), types)
         if has_unchecked_type(program, method) && !has_number(fitting, method)
             return method
         end
@@ -445,9 +445,22 @@ end
 # number of values, a method of default values for each one with more arguments whose arguments after the first `count` all have a default value, those of the language, and the default constructor of a struct. Only the
 # trees of the methods with more arguments are read, so an edit of another method changes no selection.
 function list_call_methods(program::Program, name::Int, count::Int)
+    return add_made_methods(program, name, count, ask_methods(program, name))
+end
+
+# The methods of `list_call_methods` for a call with some types. For a function for properties, those that can take no value of the first type are not among them.
+function list_reachable_methods(program::Program, name::Int, types::Vector{Int})
+    if length(types) > 0 && is_property_function(name)
+        return add_made_methods(program, name, length(types), list_property_methods(program, name, types[1]))
+    end
+    return list_call_methods(program, name, length(types))
+end
+
+# The methods that a call with `count` values can call, when `own_methods` are those of the program.
+function add_made_methods(program::Program, name::Int, count::Int, own_methods::Vector{Int})
     names = program.names
     methods = Int[]
-    for method in ask_methods(program, name)
+    for method in own_methods
         types = get_slot_types(names, method)
         fixed_count = count_fixed_arguments(names, types)
         if fixed_count < length(types) && fixed_count <= count
@@ -893,7 +906,7 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
     written = list_written_places(names, call)
     possible = Int[]
     name = find_function_name(program, call)
-    for method in list_call_methods(program, name, length(types))
+    for method in list_reachable_methods(program, name, types)
         method_types = find_widest_types(program, method)
         can_fit = length(method_types) == length(types) && fits_called_type(program, name, method)
         for index in 1:length(types)
