@@ -3097,7 +3097,8 @@ What the language has for open values then does the work: a field by its name, a
       In the run of 1,000 keys and 200 draws, 1,625 of the 7,241 methods of the converted program have a code, with about 3,800 lists of argument types together, and 902 of them have one list. Julia compiled 1,913 codes, and the others are
       inside their callers. The executable has 17,174 functions, so the lists are at most 22 % more. Estimates with the walk of the measure, not measured: a draw needs 8.0 ms today, about 6.4 ms with a remembered type, and about 4 to 4.5 ms with
       exact codes, and 4.3 ms in stock Julia.
-    - *Proposal of the assistant: no remembered type before step 5.* With exact codes it helps only the 40,000 look ups that stay, about 0.2 ms of a draw. A new count after step 5 decides about it.
+    - *A remembered type is no question of this plan any more.* The exact codes of step 5 take its place. With them it helps only the 40,000 look ups that stay, about 0.2 ms of a draw. **The owner** approved on 2026-12-26 that the design of step 5
+      starts after the lands of the converter, of the JSON window and of the comparison command.
     - **Rejected: the size and the alignment of the parts of a tuple in a table.** One draw computes them 163,000 times. A table with 1,024 types saves 0.7 % of the instructions of a draw, and one with 128 types nothing, because each eighth look up
       misses it. No run shows a shorter time.
     - **Rejected: short ways for the frequent operations on open values.** Of 55,000 operations of a draw, 48,000 are the read of an element, `length`, `ncodeunits` or `push!`. A short way for each one saves 1.2 % of the instructions, and no run shows a

@@ -84,6 +84,24 @@ const USES = [
         push!(a, 9)
         return string(length(a), length(b), 9 in a, 1 in a)
         """,
+    "set of the same type" => """
+        a = Set{Int}(1:20)
+        filter!(x -> x % 3 != 0, a)
+        b = Set{Int}(a)
+        push!(b, 3)
+        delete!(b, 1)
+        push!(a, 30)
+        return string(length(a), 1 in a, 3 in a, 30 in a, length(b), 1 in b, 3 in b, 30 in b, length(union!(b, b)), a == Set(a), Set{Any}(a) == a)
+        """,
+    "identity set of the same type" => """
+        a = IdSet{Any}(Any[1, 1.0, :b, "a"])
+        delete!(a, 1)
+        b = IdSet{Any}(a)
+        push!(b, 1)
+        delete!(b, :b)
+        push!(a, 5)
+        return string(length(a), 1 in a, :b in a, length(b), 1 in b, :b in b, 5 in b, 1.0 in b)
+        """,
     "set as key" => """
         a = Set([Set([1, 2]), Set([2, 1]), Set([3])])
         return string(length(a), Set([2, 1]) in a, hash(Set([1, 2])) == hash(Set([2, 1])))
@@ -213,6 +231,48 @@ const USES = [
         c = sizehint!(IdDict{Any,Any}(), length(a))
         c[:a] = 5
         return string(a === b, length(a), a[1], a[3], length(c), c[:a])
+        """,
+    "dict of the same type" => """
+        a = Dict{Tuple{Symbol,Int},Int}()
+        for number in 1:20
+            a[(:a, number)] = number
+        end
+        for number in 1:3:20
+            delete!(a, (:a, number))
+        end
+        b = Dict{Tuple{Symbol,Int},Int}(a)
+        c = Dict{Tuple{Symbol,Int},Int}(Any[a][1])
+        b[(:a, 2)] = 50
+        delete!(b, (:a, 3))
+        for number in 30:60
+            c[(:c, number)] = number
+        end
+        a[(:a, 1)] = 7
+        return string(length(a), a[(:a, 1)], a[(:a, 2)], length(b), haskey(b, (:a, 1)), b[(:a, 2)], haskey(b, (:a, 3)), length(c), haskey(c, (:a, 1)), c[(:a, 3)], c[(:c, 60)], Dict(a) == a)
+        """,
+    "identity dict of the same type" => """
+        a = IdDict{Any,Int}()
+        a[1] = 2
+        a[1.0] = 3
+        a["a"] = 4
+        a[:b] = 5
+        delete!(a, 1)
+        b = IdDict{Any,Int}(a)
+        c = IdDict{Any,Int}(Any[a][1])
+        b[1] = 6
+        delete!(c, :b)
+        a[:e] = 7
+        return string(length(a), haskey(a, 1), length(b), b[1], b[1.0], b[:b], haskey(b, :e), length(c), haskey(c, 1), haskey(c, :b), c[1.0])
+        """,
+    "dict with the entries of one of another type" => """
+        a = Dict{Int,Int}([1 => 2, 2 => 3, 3 => 4])
+        delete!(a, 2)
+        b = Dict{Any,Any}(a)
+        c = Dict{Float64,Float64}(Any[a][1])
+        d = IdDict{Any,Any}(Any[b][1])
+        e = merge!(Dict{Float64,Int}([3.0 => 9, 5.0 => 6]), a)
+        merge!(a, a)
+        return string(length(a), length(b), b[3], haskey(b, 2), c[1.0], c[3.0], length(d), d[3], length(e), e[3.0], e[5.0], e[1.0])
         """,
     "dict in a field of an open value, with a tuple as the key" => """
         key = (UInt64(7104739804277045943), 1)
