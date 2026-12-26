@@ -191,7 +191,8 @@ function make_line_calls(random, name)
         patterns = [rand(random, LINE_PATTERNS) for _ in 1:rand(random, 1:2)]
         values = [parameter => "a$place$read" for (place, (_, uses)) in enumerate(patterns) for (parameter, read) in uses]
         parameters = sort!(unique(first.(values)))
-        takes_tuples = rand(random) < 0.4
+        # A parameter that stands at two places would select the method by the types in a tuple, which the language does not have yet.
+        takes_tuples = rand(random) < 0.4 && allunique(first.(values))
         steps = isempty(values) ? "" : join(make_line_step(random, rand(random, values)..., takes_tuples) for _ in 1:rand(random, 1:3))
         arguments = join(("a$place::$pattern" for (place, (pattern, _)) in enumerate(patterns)), ", ")
         push!(parts, "function lined$index($arguments)$(isempty(parameters) ? "" : " where {$(join(parameters, ","))}")\n    found = [\"$index\"]\n$(steps)    return join_texts(found, \" \")\nend\n")
