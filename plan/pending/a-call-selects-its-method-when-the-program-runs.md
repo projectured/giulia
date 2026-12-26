@@ -3076,6 +3076,8 @@ What the language has for open values then does the work: a field by its name, a
       can show the fault. The test in `BranchRuleTest` proves that the store is whole after a write that the branch refused and after writes that broke in their middle.
     - *The proof:* a server with a switch between the old way and the new one gave each answer byte for byte equal, and the rows of the `set` were equal with their numbers. Two servers without the switch gave equal rows by
       their texts, also with an edit of an older program, a merge, and a new start after signal 9.
+    - *The exact measures:* a `load` of 10,000 functions into an empty store needs 10.8 % fewer instructions, a new statement in a test with 110 closures 7.2 %, a new own `getproperty` beside 1,000 open uses 1.9 %, and the first
+      build of the compiler 0.8 %. No row is worse by more than its step.
     - **Rejected: one hash in the place of two for each stored text.** It gave no gain that the measure could show.
     - *Not repaired:* the plan of the tests needs 5.6 s, most of it for the order of the methods, which another branch repairs. The first edit that brings a central error and the first `test` after a new start get no gain.
     - `NumberMap.gl` moved from `server/` to `compiler/`, because the search for callers is a part of the compiler, which also runs in Julia.
