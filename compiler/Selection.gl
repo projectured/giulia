@@ -935,6 +935,52 @@ function find_possible_codes(program::Program, call::Int)
     return codes
 end
 
+# The slots that a call with values of open types can call, one in each line: each method that can fit it and its general code, the codes of the own methods for the name of a
+# property, the tree of the language for a comparison or a `hash`, and what these call.
+function compute_possible_slots(program::Program, call::Int)
+    slots = Int[]
+    add_possible_slots!(slots, program, call)
+    texts = String[]
+    for slot in slots
+        push!(texts, get_text(program.names, slot))
+    end
+    return join_texts(texts, "\n")
+end
+
+# Add these slots. `isequal(a, b)` calls `a == b`. The tree of `==`, `isequal` and `hash` calls the same function for the elements of an array or of a tuple. No question asks for the
+# body of the tree of `==`, so the calls are named here.
+function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
+    names = program.names
+    if is_property_call(program, call)
+        add_numbers!(slots, list_property_codes(program, call))
+    end
+    for method in find_possible_methods(program, call)
+        add_number!(slots, find_call_code(program, method, call))
+        if !is_method_code(names, method)
+            add_number!(slots, method)
+        end
+    end
+    equality = find_called_equality(program, call)
+    if equality != 0
+        add_possible_slots!(slots, program, get_inner_slot(names, equality))
+    end
+    tree = find_open_tree(program, call)
+    if tree != 0
+        add_number!(slots, tree)
+        element_call = get_inner_slot(names, tree)
+        if element_call != call
+            add_possible_slots!(slots, program, element_call)
+        end
+    end
+end
+
+# Whether the compiler makes the code of a slot from a method: for default values, for keywords or for type parameters. After an edit of the method, the store also has older slots of
+# it, which no call reaches. So such a slot is behind a selection only when the selection can call its code.
+function is_method_code(names::TextTable, slot::Int)
+    return !is_closure_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !has_slot_start(names, slot, SPREAD_SLOT_START) &&
+           (is_counted_method(names, slot) || has_keyword_part(names, slot) || is_exact_slot(names, slot))
+end
+
 # The slot whose code such a call runs for one of these methods. The general code of a method with keywords tests the values of the call.
 function find_call_code(program::Program, method::Int, call::Int)
     names = program.names

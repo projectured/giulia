@@ -3109,8 +3109,8 @@ end
 
 # Find the method for a call of the function `name` of the language with values of the types `types`: one of the program, or one that the language has as a
 # tree. The node then calls it, and the result is the type of the call. When only the types of the language are in the call, no method of the
-# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f`, `item in items`, `a => b` and `String(name)` of a symbol are always
-# calls of a method of the program.
+# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f`, `item in items`, `a => b`, `String(name)` of a symbol and `x ^ y`
+# with a float as the exponent are always calls of a method of the program.
 function find_method_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
@@ -3477,6 +3477,8 @@ function add_missing_operator!(checker::FunctionChecker, node::Node, types::Vect
         other = "; `first:last` as a value needs a method of the program, such as `function Base.:(:)(first::Int, last::Int)`, which the library has for numbers of the type Int and for characters"
     elseif node.name == NAME_EACHINDEX
         other = "; `eachindex(items)` as a value needs a method of the program, such as `function Base.eachindex(items::A) where {A<:AbstractVector}`, which the library has"
+    elseif node.name == NAME_POWER
+        other = "; `x ^ y` with a float as the exponent needs a method of the program, such as `function Base.:(^)(x::Float64, y::Float64)`, which the library has"
     end
     add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, get_slot!(names, node.name, types)), other]))
 end
@@ -3517,6 +3519,10 @@ end
 # before a constant becomes its value.
 function find_power_type!(checker::FunctionChecker, node::Node, type::Int, exponent_type::Int)
     exponent = node.children[2]
+    if is_real_type(type) && is_float_type(exponent_type)
+        add_missing_operator!(checker, node, [type, exponent_type])
+        return 0
+    end
     if exponent_type != NAME_BOOL
         check_whole_type!(checker, exponent, exponent_type, describe_operator(checker, node))
     end

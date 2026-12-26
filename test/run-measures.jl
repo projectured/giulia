@@ -13,7 +13,7 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `closures`, `open-calls`, `open-properties`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
+# `closures`, `open-calls`, `errors`, `open-properties`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, and stops when the job has fewer. Run `times` in a job with 8
 # cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
@@ -546,6 +546,38 @@ function measure_open_calls()
             measure_run!(() -> send_edit(server.folder, "set"; input = method(index)), samples, server, index, warm_count)
         end
         return make_request_results("a new method of a function with $OPEN_METHOD_COUNT methods that have an error", samples)
+    end
+end
+
+"The functions that one error stops."
+const STOPPED_COUNT = 2000
+
+"""
+A program as an editor in the middle of a change: `wait_for` has an error, each of the 20 methods of `read_cell` calls it, and `STOPPED_COUNT` functions call `read_cell` with a value of an open type and one
+function before them. All have written result types, so no other function has an error, and each one can not run.
+"""
+function make_stopped_program()
+    cell(index) = "struct Cell$index <: Cell\n    value::Int\nend\nfunction read_cell(cell::Cell$index)::Int\n    return wait_for(cell.value)\nend\n"
+    caller(index) = "function draw_$index(cell::Cell)::Int\n    return read_cell(cell) + $(index == 1 ? "1" : "draw_$(index ÷ 2)(cell)")\nend\n"
+    test(index) = "function test_draw_$index()\n    return draw_$index(Cell1(1)) == 1\nend\n"
+    return "abstract type Cell end\nfunction wait_for(value::Int)::Int\n    return missing_value\nend\n" * join(cell(index) for index in 1:20) * join(caller(index) for index in 1:STOPPED_COUNT) *
+           join(test(index) for index in 1:10)
+end
+
+"Give one of the stopped functions a new body, and ask for the tests again. Both answers name what can not run, and the second request changed nothing."
+function measure_stopped_functions()
+    with_counted_server(; program = make_stopped_program()) do server
+        edits, tests, answer = RequestSamples(), RequestSamples(), ""
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            input = "function draw_$STOPPED_COUNT(cell::Cell)::Int\n    return read_cell(cell) + $index\nend\n"
+            answer = measure_run!(() -> send_edit(server.folder, "set"; input), edits, server, index, warm_count)
+            measure_run!(() -> send_command(server.folder, "test", "main"), tests, server, index, warm_count)
+        end
+        # The 20 methods, the callers and the tests.
+        blocked_count = find_count(answer, "blocked_count")
+        blocked_count == STOPPED_COUNT + 30 || push!(CHECK_FAILURES, "one error stops $blocked_count functions, and not $(STOPPED_COUNT + 30)")
+        return [make_request_results("an edit beside an error that stops $STOPPED_COUNT functions", edits); make_request_results("the tests with no change and an error that stops $STOPPED_COUNT functions", tests)]
     end
 end
 
@@ -1097,7 +1129,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-properties" => [measure_open_properties], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],
