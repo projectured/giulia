@@ -44,7 +44,7 @@ design A is memory, and the open arenas make this price smaller. [Section 4.1](#
 | 2 | The plan must consider a design that shares only a controlled part of the memory. | the owner, 2026-12-26 |
 | 3 | A program of a user has tasks as in Julia: many tasks on a few threads, with shared memory. | the owner, 2026-12-17, [section 2 of the plan of the tasks](a-program-has-tasks-files-and-processes.md#2-what-is-decided) |
 | 4 | The compile processes take their work from one shared list, the longest text first. | the owner, 2026-12-26, section 5.10 of [the plan of the check](the-check-of-a-program-uses-all-processors.md) |
-| 5 | The build of the open arenas waits until the JSON editor and the check on all processors are done. Then a new measurement comes before the decision. | the owner, 2026-12-25, [the plan of the memory without a search](a-part-of-a-program-runs-without-a-search.md) |
+| 5 | The order is: the JSON editor, a new measurement with the whole editor, the open arenas on one thread, and then the check on all processors. This replaces the order of 2026-12-25, in which the check on all processors came before the arenas. | the owner, 2026-12-26: *"Yes to all"*, to a question that named both orders and recommended this one |
 | 6 | A check in copies of the process with the goal of 4 times faster is not possible. It needs a new reason before it comes back. | the owner, 2026-12-26, after [the probe](the-check-of-a-program-uses-all-processors.md#56-the-result-of-the-probe) |
 
 | 7 | The controlled common memory is only for the compiler and the server. Decision 3 stays for programs of users. | the owner, 2026-12-26, the answer to question 1 of section 11 |
@@ -62,7 +62,7 @@ All other decisions of this plan are proposals of the assistant:
 | P4 | Nobody waits for an answer. When an answer is not there, a process computes it, also when another one computes it now. | A process waits for the other one. Two processes in the same circle of functions would then wait for each other. |
 | P5 | The common part holds no answer of a circle of functions. Each process finds the circles that it meets itself. | One list of open questions for all processes. |
 | P6 | The store gets its rows in the order of a walk over the records, and only the questions that a kept answer reads. | The order of the work, as today. It differs when an answer is taken. |
-| P7 | This plan does not wait for the open arenas. Step 1 measures the memory of the helpers and how much of it is garbage, and these numbers decide which of the two is built first. |
+| P7 | ~~This plan does not wait for the open arenas.~~ Decision 5 replaces it: the open arenas come first. Step 1 still measures the memory of the helpers and how much of it is garbage, for the choice between copies and threads. |
 | P8 | After the probe, the owner chooses between copies and threads, with the time and the physical memory of both side by side ([section 4.2](#42-the-physical-memory-of-copies-and-of-threads)). | The plan decides it alone from the time. | The open arenas first in each case. They take less time away than the helpers (section 4.1). |
 
 **The new reason for copies.** The old probe had two losses that this design does not have:
@@ -385,7 +385,7 @@ Calculated from this share, for the questions of the checks after the repair of 
 | 8 copies with a common part (design A) | 1.8 s | 1.3 s | 12.7 s | 9.4 s |
 | 8 threads with one heap, and a search on one thread (design C) | 4.7 s | 2.1 s | 42 s | 19 s |
 
-**So eight processors give more than less garbage.** One process without a single search still needs 3 to 4 times as long as 8 copies that search as today. The order of the steps stays: the helpers first. Only the memory of the helpers can change it (P7). The plan of the tests has 51 % of its time in the search, and the same holds for it.
+**So eight processors give more than less garbage.** One process without a single search still needs 3 to 4 times as long as 8 copies that search as today. The order is still the arenas first, by decision 5: they help with one processor too, and each design for many processors needs them. The plan of the tests has 51 % of its time in the search, and the same holds for it.
 
 What this means for the three designs:
 
@@ -507,7 +507,7 @@ Helpers can not change a result, so the rule for their start can use the clock a
 
 | Work | State | What it means here |
 |---|---|---|
-| step 7 of [the plan of the memory without a search](a-part-of-a-program-runs-without-a-search.md): the open arenas | the design is approved, the build waits for the JSON editor and for this plan | Section 4.1. Both plans change [Question.gl](../../compiler/Question.gl) at the start and at the end of a computation, so they are not built at the same time. |
+| step 7 of [the plan of the memory without a search](a-part-of-a-program-runs-without-a-search.md): the open arenas | the design is approved, and the build comes before this plan (decision 5) | Section 4.1. Both plans change [Question.gl](../../compiler/Question.gl) at the start and at the end of a computation, so they are not built at the same time. |
 | branch `less-live-memory`: 32 % less memory in the check | on `main` since 2026-12-26 (101245b2a) | It changes [Question.gl](../../compiler/Question.gl) and [ProgramStore.gl](../../server/ProgramStore.gl), and keeps the form of a question and of a record. It can drop the text of an old answer, so a record in the common part holds the address of a text there, and never a number of a process. Step 1 starts from it. |
 | branch `one-compile-list`: the shared list for LLVM | on `main` with the same land | In the program it changes only [Code.gl](../../server/Code.gl). Step 4 starts from it. A compile process that ends with a fault gets a new one only while the request waits. While the request writes the store, the others do the rest of the list. |
 | the plan "a test makes only the machine code that it calls" | stopped by the owner on 2026-12-26, after its probe | LLVM makes the code of all functions as today, so this plan counts with the whole time of LLVM. |
