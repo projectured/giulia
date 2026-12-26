@@ -115,7 +115,7 @@ exponent from -4,096 to 24,576 it multiplies, and for each other one it computes
 - **The tables** are the two texts `LOG_TABLE` and `EXP_TABLE`, with 5 KB together. An entry has 64 bits in 13 digits. [PowerTest.jl](../../../test/PowerTest.jl) compares them with the tables of Julia.
 - **Each `muladd` of Julia is an `fma` here.** Julia lets the compiler join a multiplication and an addition into one operation, and its compiler does this on each processor that has it. So `x ^ y` has the bits of
   Julia there, and the library has the same bits on each processor. Without the join, 51 of 40,000,000 random powers have another last bit.
-- **`fma` is the function of the C library,** as `fmod` in `mod`. It is exact on each processor. An executable with a power of two floats needs `libm.so.6`, and each other one does not.
+- **`fma` is the function of the C library,** as `fmod` in `mod`. It is exact on each processor. An executable needs `libm.so.6` only when its program calls one of the two.
 - **A negative base with an exponent that is not whole** throws the `DomainError` of Julia.
 - **The time:** one power in a loop with 10,000,000 different bases needed 82 ns, and 17 ns in Julia. It calls `fma` 21 times and reads 39 digits of the tables.
 
