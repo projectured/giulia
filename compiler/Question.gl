@@ -60,9 +60,9 @@ const ASK_SHARED_FIELDS = 49                 # an input: the fields of a struct 
 const ASK_SUBTYPES = 50                      # an input: the types whose definition names a type as the one above it, one in each line; for `Any`, only the abstract
                                              # types without another one above them
 const ASK_TAKES_PROPERTY = 51                # whether an own method of a function for properties can take a value of a type, such as `getproperty(Item)`: "1", or "" for no
-const ASK_POSSIBLE_SLOTS = 54                # the slots that a call with values of open types can call, such as `measure(Any)`, one in each line; only the answers of the server
+const ASK_POSSIBLE_SLOTS = 52                # the slots that a call with values of open types can call, such as `measure(Any)`, one in each line; only the answers of the server
                                              # ask it, so the store does not keep it
-const KIND_COUNT = 54                        # the kinds 52 and 53 have no question
+const KIND_COUNT = 52
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
