@@ -72,8 +72,8 @@ An open arena belongs to a task, and not to a thread. A task that waits can go o
 holds what belongs to a task ([tasks.md](../package/runtime/tasks.md#the-task-and-its-record)), and the room for new values moves there.
 
 - **The same machine code** runs in each memory. The code takes memory from the room of the machine, and the start of a block exchanges the room.
-- **A search of an arena stops only its task.** It starts from the stack of this task, from the start of the block on. It marks and moves only values of the arena,
-  and it stops at each reference that goes out. No other task can hold an address in the arena, so all others run on.
+- **A search of an arena stops only its task.** It starts from the stack of this task, from the start of the block on, and from the other words that belong to the task: its exception, its scoped values, and its fixed
+  values. The live values of the blocks inside count too. It marks and moves only values of the arena, and it stops at each reference that goes out. No other task can hold an address in the arena, so all others run on.
 - **A long task** puts its whole work into one arena, and smaller blocks inside of it. The inner blocks free their garbage at once. The outer arena has a search.
 
 This is the first change of an approved text: today [the plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#104-the-end-of-a-block) says
@@ -99,7 +99,7 @@ There are four ways for a value to go into the common memory:
 | Way | What the program writes | What it does |
 | --- | --- | --- |
 | made outside | `make_beside(table) do … end` | the value lies in the common memory from its start. This is the normal way. |
-| a small value that can not change is copied | nothing | a text of at most 64 bytes, or a number in a place of an open type. Julia compares such values by their contents, so no program can see the copy. |
+| a small value that can not change is copied | nothing | a value of at most 64 bytes whose references all lead out of the arena: a short text, a number in a place of an open type, a small struct, or the function of a new task. Julia compares such values by their contents, so no program can see the copy. |
 | the whole arena joins | nothing | the pages of the arena become common pages at the write. No value moves, so `===` and each reference stay right. The garbage of the arena then waits for a search. |
 | a copy of a value that can change | `copy(entry)` in `make_beside` | a second value. The program can see the copy, so it says it itself. |
 
@@ -111,6 +111,8 @@ the write, and in a function that keeps `never_searches` it is an error.
   container lies in an outer arena of the same task, the inner one joins this arena and not the common memory.
 - **Inside `make_beside`,** the first values of the fields count as writes too. `make_beside(table) do; Entry(name) end` copies the text `name`, also a large one, because the program names the place. It joins
   the arena when `name` is an array of the arena.
+- **A container that gives itself a new array** writes such a value too. A `Dict` that grows makes a new list of its places. In an arena, this list would make the arena join, so the functions of the library
+  make it with `make_beside(index)`. A program with the same pattern needs the same word.
 - **Why only 64 bytes without a word:** a program can write the same text into many places. In Julia they all have one text. Copies of a large text could then need many times the memory.
 
 **Each way to another task is such a write.** These are all ways in the language of today (from the session that builds the tasks, 2026-12-26):
@@ -118,9 +120,10 @@ the write, and in a function that keeps `never_searches` it is an error.
 | The way | What happens with a value of the arena |
 | --- | --- |
 | a write into a field or an element of a common value, also by `push!` | the arena joins |
-| the function of a new task, with the variables that it uses | the function lies in the common memory. When one of its variables is a value of the arena, the arena joins, but not for [a loan](#a-loan-to-other-tasks). |
-| the result or the exception of a task that ends | it leaves the block first, so it is copied out. Nothing else holds a value of the arena then, so no program can see the copy. |
-| the exception that a task sends to another one, and that of `close(channel, exception)` | the arena joins |
+| the function of a new task, with the variables that it uses | the function is a small value that can not change, so it is copied. When one of its variables is a larger value of the arena, the arena joins, but not for [a loan](#a-loan-to-other-tasks). The compiler gives a warning at a line where this always occurs. |
+| a variable that the block shares with the code around it, or with a function that is a value | the variable lies in a cell outside of the block, so a write is the first row |
+| the result or the exception of a task that ends | it leaves the block first, so it is copied out. Nothing else holds a value of the arena then, so no program can see the copy. The copy keeps the number of `objectid`. |
+| the value or the exception that a task gives to another one, with `notify`, `schedule` or `close(channel, exception)` | the arena joins |
 | `put!` into a channel, also without room | the arena joins |
 | a scoped value that a new task gets | the arena joins |
 | a `WeakRef` outside of the arena | the arena joins |
@@ -213,6 +216,9 @@ said that a block starts no task and does not wait. A task that can outlive the 
 Each write of such a reference would then pay for the list. The live values of an arena are few, because its garbage goes early. Each stopped thread can read its own
 arenas, all at the same time. Then one thread reads the common memory.
 
+**The stop of all tasks waits for each search of an arena.** Such a search moves values, so it must end first. This holds for the search of the common memory, for a copy of the process and for the check before an update. So
+the longest stop of all tasks contains the longest search of an arena. A worker with a very large limit makes this stop longer for everyone.
+
 **The search of the common memory also frees the garbage of the open arenas.** It marked their live values already. So the arena of a task that waits for a long time does not keep its garbage for ever.
 
 ### The limits
@@ -255,7 +261,8 @@ memories without a common value. A `Counted` value lies in the common memory whe
 ## A copy of the process, and a program with one thread
 
 - **`fork` copies only one thread.** The arenas belong to the tasks, and the tasks stop before the copy (decisions 5 and 6 of the plan of the tasks). So the copy
-  makes new threads, and each task goes on with its stack and its arena.
+  makes new threads, and each task goes on with its stack and its arena. While both processes share a page, a search moves no value to which this page points.
+- **An update of a running program** reads all open and closed arenas too, because they can hold values of a struct that changes.
 - **A program without `run_in_arena`** has no check at a write, and the same machine code as today. With threads, the word of the machine belongs to a thread. Nobody measured this cost.
 
 ## The compiler as one user of the model
