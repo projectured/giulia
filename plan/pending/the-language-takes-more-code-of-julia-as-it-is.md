@@ -1,7 +1,7 @@
 # The language takes more code of Julia as it is
 
-> **Status (2026-12-26):** a proposal. The owner asked for this plan on 2026-12-26, and approved nothing of it yet. Nothing is built. Each proposal P1 to P12 and each
-> recommendation is one of the assistant. A row of a table names its commit and its cores. Where it names none, the number comes from the text of a program or of the converter.
+> **Status (2026-12-26):** a proposal. The owner asked for this plan on 2026-12-26, and did not approve the plan yet. Nothing is built. The owner decided question 1 of [section 12](#12-the-questions-that-only-the-owner-can-answer). Each other
+> proposal and recommendation is one of the assistant. A row of a table names its commit and its cores. Where it names none, the number comes from the text of a program or of the converter.
 
 ## 1. The goal
 
@@ -190,7 +190,7 @@ here can prove rule 1 for programs with errors before step 2 of that plan is on 
 
 ### What happens with a value that can change?
 
-This is the largest open question. 20 of the 73 constants hold a list or a table: 10 lists of gestures, 6 immutable lists or tables, and 4 palettes. The two font tables are among them.
+**The owner chose a on 2026-12-26.** 20 of the 73 constants hold a list or a table: 10 lists of gestures, 6 immutable lists or tables, and 4 palettes. The two font tables are among them.
 
 ```julia
 const FONTS = String["Sans", "Mono"]
@@ -203,7 +203,7 @@ push!(FONTS, "Emoji")                             # Julia changes the constant f
 | b | Refuse each type with a list, a table or a mutable struct inside | No surprise in the run, but 20 constants stay functions, with the font tables. |
 | c | Accept it, and a write changes it, as in Julia | The result of a test then depends on what ran before it. This breaks rule 3 and the kept results. |
 
-**I recommend a.** A program that runs to its end then gives the result of Julia.
+With a, a program that runs to its end gives the result of Julia.
 
 ### The questions about edits
 
@@ -408,7 +408,7 @@ Each step fills one more column. The command of the plan "the same JSON editor i
 
 The session "Giulia converter" asks them one at a time, in this order.
 
-1. **Can a constant hold a value of a type that can change, such as a list, when a write into it ends the run?** This also replaces the rule "A constant has a literal value". I recommend yes (P3).
+1. **Can a constant hold a value of a type that can change, such as a list, when a write into it ends the run?** *Decided: yes, by the owner on 2026-12-26 (P3).* The rule "A constant has a literal value" becomes "The value of a constant never changes", in step 2.
 2. **Does the first use compute the value, and not the start of the process?** Then a wrong constant shows later than in Julia. I recommend yes (P1).
 3. **Does a variable with values of two types stay an error, and `x::Any = 1` is the way to write it?** I recommend yes (P8).
 4. **Is `missing` only a mark,** and an operation on it ends the run? I recommend yes (P11).
