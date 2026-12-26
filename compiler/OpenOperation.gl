@@ -186,14 +186,17 @@ function can_select_method(program::Program, call::Int)
     return can_have_methods(program, types) || needs_program_method(name, length(types)) || can_lack_meaning(program, name, types) && length(find_possible_methods(program, call)) > 0
 end
 
-# Whether the language computes nothing for some of the values of the types `types`.
+# Whether the language computes nothing for some of the values of the types `types`. The value that a call puts into an array, the second one, says nothing about it.
 function can_lack_meaning(program::Program, name::Int, types::Vector{Int})
     lists = make_type_lists()
-    for type in types
-        members = list_language_types(program, type)
-        for member in get_member_types(program.names, type)
-            if is_open_tuple_type(program.names, member) || member == NAME_NAMED_TUPLE
-                push!(members, member)
+    for index in 1:length(types)
+        members = [NAME_INT]
+        if index != 2 || name != NAME_PUSH && name != NAME_SETINDEX
+            members = list_language_types(program, types[index])
+            for member in get_member_types(program.names, types[index])
+                if is_open_tuple_type(program.names, member) || member == NAME_NAMED_TUPLE
+                    push!(members, member)
+                end
             end
         end
         lists = extend_type_lists(lists, members)
