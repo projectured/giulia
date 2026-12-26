@@ -618,7 +618,9 @@ function compare_questions(random, edit_count; largest_memory = LARGEST_MEMORY)
             counts = compare_answers(questions, limit)
             answers += counts.answers
             different += counts.different
-            rand(random) < 0.2 && (different += compare_other_names(random, questions, limit))
+            # A copy of the random numbers, so the edits do not depend on this check.
+            names_random = copy(random)
+            rand(names_random) < 0.2 && (different += compare_other_names(names_random, questions, limit))
             facts = read_facts(questions)
             cycle_edits += facts.cycles != cycles
             cycles = facts.cycles
