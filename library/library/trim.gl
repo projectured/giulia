@@ -1,0 +1,140 @@
+# The functions that take characters away from the ends of a text. Each one gives a part of the text, and copies no byte.
+
+# The part from the byte `first` up to the byte `last`. A part without a byte has the place 0, as in Julia.
+function make_part₈₂₄₂(text::String, first::Int, last::Int)::SubString{String}
+    if first > last
+        return SubString(text, 1, 0)
+    end
+    return SubString(text, first, thisind(text, last))
+end
+
+# Without the characters at the start for which the test is `true`.
+function lstrip₈₂₄₃(test::F, text::S)::SubString{String} where {F<:Function,
+        S<:Union{String,SubString{String}}}
+    part = SubString(text)
+    last = part.offset + part.ncodeunits
+    place = part.offset + 1
+    while place <= last && test(part.string[place])
+        place = nextind(part.string, place)
+    end
+    return make_part(part.string, place, last)
+end
+
+function lstrip₈₂₄₃(text::S)::SubString{String} where {S<:Union{String,SubString{String}}}
+    return lstrip(isspace, text)
+end
+
+function lstrip₈₂₄₃(text::S,
+                    character::Char)::SubString{String} where {S<:Union{String,SubString{String}}}
+    return lstrip(==(character), text)
+end
+
+function lstrip₈₂₄₃(text::S,
+                    characters::C)::SubString{String} where {S<:Union{String,SubString{String}},
+        C<:Union{AbstractSet,AbstractVector,Tuple}}
+    return lstrip(character -> character in characters, text)
+end
+
+# Without the characters at the end for which the test is `true`.
+function rstrip₈₂₄₄(test::F, text::S)::SubString{String} where {F<:Function,
+        S<:Union{String,SubString{String}}}
+    part = SubString(text)
+    last = part.offset + part.ncodeunits
+    while last > part.offset
+        place = thisind(part.string, last)
+        test(part.string[place]) || break
+        last = place - 1
+    end
+    return make_part(part.string, part.offset + 1, last)
+end
+
+function rstrip₈₂₄₄(text::S)::SubString{String} where {S<:Union{String,SubString{String}}}
+    return rstrip(isspace, text)
+end
+
+function rstrip₈₂₄₄(text::S,
+                    character::Char)::SubString{String} where {S<:Union{String,SubString{String}}}
+    return rstrip(==(character), text)
+end
+
+function rstrip₈₂₄₄(text::S,
+                    characters::C)::SubString{String} where {S<:Union{String,SubString{String}},
+        C<:Union{AbstractSet,AbstractVector,Tuple}}
+    return rstrip(character -> character in characters, text)
+end
+
+# Without the characters at both ends for which the test is `true`. The end comes first, as in Julia.
+function strip₈₂₄₅(test::F, text::S)::SubString{String} where {F<:Function,
+        S<:Union{String,SubString{String}}}
+    return lstrip(test, rstrip(test, text))
+end
+
+function strip₈₂₄₅(text::S)::SubString{String} where {S<:Union{String,SubString{String}}}
+    return strip(isspace, text)
+end
+
+function strip₈₂₄₅(text::S,
+                   character::Char)::SubString{String} where {S<:Union{String,SubString{String}}}
+    return strip(==(character), text)
+end
+
+function strip₈₂₄₅(text::S,
+                   characters::C)::SubString{String} where {S<:Union{String,SubString{String}},
+        C<:Union{AbstractSet,AbstractVector,Tuple}}
+    return strip(character -> character in characters, text)
+end
+
+# Without `head` characters at the start and `tail` characters at the end.
+function chop₈₂₄₆(text::S; head::Int = 0,
+                  tail::Int = 1)::SubString{String} where {S<:Union{String,SubString{String}}}
+    part = SubString(text)
+    if part.ncodeunits == 0
+        return part
+    elseif head < 0 || tail < 0
+        throw(ArgumentError("a count of characters can not be negative"))
+    end
+    first = part.offset + 1
+    last = part.offset + part.ncodeunits
+    left = head
+    while left > 0 && first <= last
+        first = nextind(part.string, first)
+        left = left - 1
+    end
+    left = tail
+    while left > 0 && first <= last
+        last = thisind(part.string, last) - 1
+        left = left - 1
+    end
+    return make_part(part.string, first, last)
+end
+
+function has_bytes₈₂₄₇ end
+
+# Without a text at the start, or the whole text when it starts with something else.
+function chopprefix₈₂₄₈(text::S,
+                        prefix::P)::SubString{String} where {S<:Union{String,SubString{String}},
+        P<:Union{String,SubString{String}}}
+    part = SubString(text)
+    start = SubString(prefix)
+    first = part.offset + start.ncodeunits + 1
+    # The start can end in the middle of a character of the text.
+    if start.ncodeunits > part.ncodeunits || !has_bytes(part.string, part.offset, start) ||
+       thisind(part.string, first) != first
+        return part
+    end
+    return make_part(part.string, first, part.offset + part.ncodeunits)
+end
+
+# Without a text at the end, or the whole text when it ends with something else.
+function chopsuffix₈₂₄₉(text::S,
+                        suffix::P)::SubString{String} where {S<:Union{String,SubString{String}},
+        P<:Union{String,SubString{String}}}
+    part = SubString(text)
+    stop = SubString(suffix)
+    last = part.offset + part.ncodeunits - stop.ncodeunits
+    if stop.ncodeunits == 0 || last < part.offset || !has_bytes(part.string, last, stop) ||
+       thisind(part.string, last + 1) != last + 1
+        return part
+    end
+    return make_part(part.string, part.offset + 1, last)
+end

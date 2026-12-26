@@ -1,0 +1,128 @@
+# The sum of a list, with the results of Julia.
+
+# The sum of the items. A sum of small whole numbers is an `Int` or a `UInt64`, as in Julia. The type of `init` can decide the type of the result, so the result is open.
+function sum₈₂₆₅(items::A; init::Union{Nothing,Number} = nothing)::Any where {A<:AbstractVector}
+    if init !== nothing
+        return add_to(identity, items, init)
+    elseif length(items) == 0
+        return widen_number(zero(eltype(items)))
+    end
+    return add_part(identity, items, 1, length(items))
+end
+
+# The sum of the results of a function for the items.
+function sum₈₂₆₅(change::F, items::A; init::Union{Nothing,Number} = nothing)::Any where {F,
+        A<:AbstractVector}
+    if init !== nothing
+        return add_to(change, items, init)
+    end
+    check_not_empty(length(items))
+    return add_part(change, items, 1, length(items))
+end
+
+function sum₈₂₆₅(items::Tuple)::Any
+    check_not_empty(length(items))
+    total = widen_number(items[1])
+    for place in 2:length(items)
+        total = total + widen_number(items[place])
+    end
+    return total
+end
+
+# A list of floats has the order of the additions of Julia on a processor with rows of 8 floats, so a sum has the same bits on each processor.
+function sum₈₂₆₅(items::Vector{Float64}; init::Union{Nothing,Number} = nothing)::Any
+    if init !== nothing
+        return add_to(identity, items, init)
+    elseif length(items) == 0
+        return 0.0
+    elseif length(items) < 16
+        return add_part(identity, items, 1, length(items))
+    end
+    return add_floats(items, 1, length(items))
+end
+
+# The number that takes part in a sum.
+function widen_number₈₂₆₆(number::N) where {N}
+    return number
+end
+
+function widen_number₈₂₆₆(number::Bool)::Int
+    return Int(number)
+end
+
+function widen_number₈₂₆₆(number::Int32)::Int
+    return Int(number)
+end
+
+function widen_number₈₂₆₆(number::UInt8)::UInt64
+    return UInt64(number)
+end
+
+# Add the results one after the other to a first value.
+function add_to₈₂₆₇(change::F, items::A, init)::Any where {F, A<:AbstractVector}
+    total = init
+    for item in items
+        total = total + widen_number(change(item))
+    end
+    return total
+end
+
+# Add the results for a part of a list. A list with more than 1,024 items is added in halves, as in Julia, because the order decides the last bits of a sum of floats.
+function add_part₈₂₆₈(change::F, items::A, first::Int, last::Int)::Any where {F, A<:AbstractVector}
+    if last - first >= 1024
+        middle = first + (last - first) ÷ 2
+        return add_part(change, items, first, middle) + add_part(change, items, middle + 1, last)
+    end
+    total = widen_number(change(items[first]))
+    for place in (first + 1):last
+        total = total + widen_number(change(items[place]))
+    end
+    return total
+end
+
+function add_floats₈₂₆₉(items::Vector{Float64}, first::Int, last::Int)::Float64
+    if last - first < 1024
+        return add_rows(items, first, last)
+    end
+    middle = first + (last - first) ÷ 2
+    return add_floats(items, first, middle) + add_floats(items, middle + 1, last)
+end
+
+# Four rows of 8 floats, then one row of 4 floats, then one float after the other. At its end, a row becomes one float by the sum of its two halves.
+function add_rows₈₂₇₀(items::Vector{Float64}, first::Int, last::Int)::Float64
+    total = items[first] + items[first + 1]
+    place = first + 2
+    if last - place + 1 >= 32
+        rows = fill(-0.0, 32)
+        rows[1] = total
+        while place + 31 <= last
+            for lane in 1:32
+                rows[lane] = rows[lane] + items[place + lane - 1]
+            end
+            place = place + 32
+        end
+        for lane in 1:8
+            rows[lane] = rows[lane + 24] + (rows[lane + 16] + (rows[lane + 8] + rows[lane]))
+        end
+        total = rows[1] + rows[5] + (rows[3] + rows[7]) + (rows[2] + rows[6] + (rows[4] + rows[8]))
+    end
+    if last - place + 1 >= 4
+        a = total
+        b = -0.0
+        c = -0.0
+        d = -0.0
+        while place + 3 <= last
+            a = a + items[place]
+            b = b + items[place + 1]
+            c = c + items[place + 2]
+            d = d + items[place + 3]
+            place = place + 4
+        end
+        total = a + c + (b + d)
+    end
+    while place <= last
+        total = total + items[place]
+        place = place + 1
+    end
+    return total
+end

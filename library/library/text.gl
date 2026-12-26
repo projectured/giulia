@@ -8,17 +8,17 @@ const LIBC_memmem_is_pure₅ = true
 
 function isempty₆ end
 
-function isempty₆(text::String)
+function isempty₆(text::S)::Bool where {S<:AbstractString}
     return ncodeunits(text) == 0
 end
 
 # Throw the `BoundsError` of a place that a text does not have.
-function throw_bounds_error₇(text::String, index::Int)
+function throw_bounds_error₇(text::S, index::Int)::Int where {S<:AbstractString}
     return Int(codeunit(text, index))
 end
 
 # The place of the first byte of the character that has the byte at a place. A byte that belongs to no character is a character of its own.
-function thisind₈(text::String, index::Int)
+function thisind₈(text::S, index::Int)::Int where {S<:AbstractString}
     if index == 0 || index == ncodeunits(text) + 1
         return index
     end
@@ -42,7 +42,7 @@ function thisind₈(text::String, index::Int)
 end
 
 # Whether the byte at a place continues a character.
-function is_continuation₉(text::String, index::Int)
+function is_continuation₉(text::S, index::Int)::Bool where {S<:AbstractString}
     byte = Int(codeunit(text, index))
     return byte >= 128 && byte <= 191
 end
@@ -50,7 +50,7 @@ end
 const LARGEST_INT₃₆ = 9223372036854775807
 
 # The place of the first byte of the next character.
-function nextind₁₀(text::String, index::Int)
+function nextind₁₀(text::S, index::Int)::Int where {S<:AbstractString}
     if index == 0
         return 1
     end
@@ -65,7 +65,7 @@ function nextind₁₀(text::String, index::Int)
 end
 
 # The same `count` characters further. Behind the end of the text, each one counts as a byte.
-function nextind₁₀(text::String, index::Int, count::Int)
+function nextind₁₀(text::S, index::Int, count::Int)::Int where {S<:AbstractString}
     if count < 0
         throw(ArgumentError("the number of characters is negative"))
     elseif index < 0 || index > ncodeunits(text)
@@ -86,15 +86,15 @@ function nextind₁₀(text::String, index::Int, count::Int)
 end
 
 # The place itself, when a character starts there.
-function check_character_start₃₈(text::String, index::Int)
+function check_character_start₃₈(text::S, index::Int)::Int where {S<:AbstractString}
     if thisind(text, index) != index
-        throw(StringIndexError(text, index))
+        throw(StringIndexError(get_string(text), index))
     end
     return index
 end
 
 # The place of the first byte of the character before a place.
-function prevind₁₂(text::String, index::Int)
+function prevind₁₂(text::S, index::Int)::Int where {S<:AbstractString}
     if index < 1 || index > ncodeunits(text) + 1
         return throw_bounds_error(text, index)
     elseif index == 1
@@ -114,25 +114,42 @@ function startswith₁₃(text::String, start::String)
     return nextind(text, count) == count + 1
 end
 
-function startswith₁₃(text::String, character::Char)
+# The same for a part of a text, byte for byte.
+function startswith₁₃(text::S, start::T)::Bool where {S<:AbstractString, T<:AbstractString}
+    count = ncodeunits(start)
+    return count <= ncodeunits(text) && has_bytes(text, 0, start) &&
+           nextind(text, count) == count + 1
+end
+
+function startswith₁₃(text::S, character::Char)::Bool where {S<:AbstractString}
     return ncodeunits(text) > 0 && text[1] == character
 end
 
-function endswith₁₄(text::String, stop::String)
-    count = ncodeunits(stop)
-    offset = ncodeunits(text) - count
+function endswith₁₄(text::S, stop::T)::Bool where {S<:AbstractString, T<:AbstractString}
+    offset = ncodeunits(text) - ncodeunits(stop)
     if offset < 0
         return false
     end
-    for index in 1:count
-        if codeunit(text, offset + index) != codeunit(stop, index)
+    for place in 1:ncodeunits(stop)
+        if codeunit(text, offset + place) != codeunit(stop, place)
             return false
         end
     end
     return thisind(text, offset + 1) == offset + 1
 end
 
-function endswith₁₄(text::String, character::Char)
+# Whether the bytes of a text behind the first `offset` ones start with those of another text.
+function has_bytes₈₂₄₇(text::S, offset::Int, part::T)::Bool where {S<:AbstractString,
+        T<:AbstractString}
+    for place in 1:ncodeunits(part)
+        if codeunit(text, offset + place) != codeunit(part, place)
+            return false
+        end
+    end
+    return true
+end
+
+function endswith₁₄(text::S, character::Char)::Bool where {S<:AbstractString}
     return ncodeunits(text) > 0 && text[thisind(text, ncodeunits(text))] == character
 end
 
@@ -145,6 +162,15 @@ function occursin₁₅(pattern::String, text::String)
     # Julia finds a pattern with more than one character by its bytes, also in the middle of a character.
     return ccall((:memmem, LIBC), Ptr{UInt8}, (Ptr{UInt8}, UInt64, Ptr{UInt8}, UInt64), text,
                  UInt64(ncodeunits(text)), pattern, UInt64(ncodeunits(pattern))) != C_NULL
+end
+
+# A copy of a part is the text that C searches.
+function occursin₁₅(pattern::P, text::S)::Bool where {P<:AbstractString, S<:AbstractString}
+    return occursin(get_string(pattern), get_string(text))
+end
+
+function occursin₁₅(character::Char, text::S)::Bool where {S<:AbstractString}
+    return occursin(character, get_string(text))
 end
 
 function occursin₁₅(character::Char, text::String)
@@ -161,20 +187,21 @@ function occursin₁₅(character::Char, text::String)
     return false
 end
 
-function join₁₇(texts::Vector{String})
+function join₁₇(texts::Vector{S})::String where {S<:AbstractString}
     return join(texts, "", "")
 end
 
-function join₁₇(texts::Vector{String}, separator::String)
+function join₁₇(texts::Vector{S}, separator::T)::String where {S<:AbstractString, T<:AbstractString}
     return join(texts, separator, separator)
 end
 
-function join₁₇(texts::Vector{String}, separator::Char)
+function join₁₇(texts::Vector{S}, separator::Char)::String where {S<:AbstractString}
     return join(texts, get_character_text(separator))
 end
 
 # The last separator stands between the last two texts, as in "a, b and c".
-function join₁₇(texts::Vector{String}, separator::String, last_separator::String)
+function join₁₇(texts::Vector{S}, separator::T, last_separator::U)::String where {S<:AbstractString,
+        T<:AbstractString, U<:AbstractString}
     bytes = UInt8[]
     for index in 1:length(texts)
         if index > 1 && index == length(texts)
@@ -187,7 +214,7 @@ function join₁₇(texts::Vector{String}, separator::String, last_separator::St
     return String(copy(bytes))
 end
 
-function append_bytes!₁₈(bytes::Vector{UInt8}, text::String)
+function append_bytes!₁₈(bytes::Vector{UInt8}, text::S) where {S<:AbstractString}
     for index in 1:ncodeunits(text)
         push!(bytes, codeunit(text, index))
     end
@@ -203,7 +230,7 @@ function get_character_text₁₉(character::Char)
     return String(copy(bytes))
 end
 
-function repeat₂₀(text::String, count::Int)
+function repeat₂₀(text::S, count::Int)::String where {S<:AbstractString}
     if count < 0
         throw(ArgumentError("the number of copies of a text is negative"))
     end
@@ -221,7 +248,7 @@ function repeat₂₀(character::Char, count::Int)
 end
 
 # The number of columns that a text takes in a terminal.
-function textwidth₄₆(text::String)
+function textwidth₄₆(text::S)::Int where {S<:AbstractString}
     width = 0
     for character in text
         width = width + textwidth(character)
@@ -229,7 +256,7 @@ function textwidth₄₆(text::String)
     return width
 end
 
-function lowercase₄₇(text::String)
+function lowercase₄₇(text::S)::String where {S<:AbstractString}
     bytes = UInt8[]
     for character in text
         append_character!(bytes, lowercase(character))
@@ -237,7 +264,7 @@ function lowercase₄₇(text::String)
     return String(copy(bytes))
 end
 
-function uppercase₄₈(text::String)
+function uppercase₄₈(text::S)::String where {S<:AbstractString}
     bytes = UInt8[]
     for character in text
         append_character!(bytes, uppercase(character))
@@ -246,37 +273,37 @@ function uppercase₄₈(text::String)
 end
 
 # The text with spaces before it, so that it takes at least this number of columns.
-function lpad₅₄(text::String, width::Int)
+function lpad₅₄(text::S, width::Int)::String where {S<:AbstractString}
     return lpad(text, width, " ")
 end
 
-function lpad₅₄(text::String, width::Int, pad::Char)
+function lpad₅₄(text::S, width::Int, pad::Char)::String where {S<:AbstractString}
     return lpad(text, width, get_character_text(pad))
 end
 
-function lpad₅₄(text::String, width::Int, pad::String)
+function lpad₅₄(text::S, width::Int, pad::P)::String where {S<:AbstractString, P<:AbstractString}
     missing_width = width - textwidth(text)
     if missing_width <= 0
-        return text
+        return get_string(text)
     end
-    return join([make_pad(pad, missing_width), text])
+    return join([make_pad(get_string(pad), missing_width), get_string(text)])
 end
 
 # The text with spaces after it, so that it takes at least this number of columns.
-function rpad₅₅(text::String, width::Int)
+function rpad₅₅(text::S, width::Int)::String where {S<:AbstractString}
     return rpad(text, width, " ")
 end
 
-function rpad₅₅(text::String, width::Int, pad::Char)
+function rpad₅₅(text::S, width::Int, pad::Char)::String where {S<:AbstractString}
     return rpad(text, width, get_character_text(pad))
 end
 
-function rpad₅₅(text::String, width::Int, pad::String)
+function rpad₅₅(text::S, width::Int, pad::P)::String where {S<:AbstractString, P<:AbstractString}
     missing_width = width - textwidth(text)
     if missing_width <= 0
-        return text
+        return get_string(text)
     end
-    return join([text, make_pad(pad, missing_width)])
+    return join([get_string(text), make_pad(get_string(pad), missing_width)])
 end
 
 # Copies of a text that take this number of columns. The last copy ends with the character that fills the rest, and a wide one can take a column more.
@@ -324,7 +351,7 @@ function append_character!₅₇(bytes::Vector{UInt8}, character::Char)
 end
 
 # The bytes of a text from a place to a place. Both ends can be in the middle of a character.
-function copy_bytes₆₇₆₁(text::String, first::Int, last::Int)::String
+function copy_bytes₆₇₆₁(text::S, first::Int, last::Int)::String where {S<:AbstractString}
     bytes = UInt8[]
     for index in first:last
         push!(bytes, codeunit(text, index))
@@ -332,27 +359,42 @@ function copy_bytes₆₇₆₁(text::String, first::Int, last::Int)::String
     return String(copy(bytes))
 end
 
-function first₇₁₇₅(text::String)::Char
+function first₇₁₇₅(text::S)::Char where {S<:AbstractString}
     return text[1]
 end
 
-# The first characters of a text, or the whole text when it has fewer of them.
-function first₇₁₇₅(text::String, count::Int)::String
-    place = nextind(text, 0, count)
-    if place == 0
-        return ""
-    elseif place > ncodeunits(text)
-        return text
-    end
-    return copy_bytes(text, 1, nextind(text, place) - 1)
+function get_string₈₃₂₅ end
+
+# The text itself. For a part of a text it is a copy, which a function of C can read.
+function get_string₈₃₂₅(text::String)::String
+    return text
 end
 
-function last₇₁₇₆(text::String)::Char
+function take_characters₈₃₂₆ end
+
+# The characters of a text from the one at the byte `first` up to the one at the byte `last`. The result has the kind of the text: a text of its own here, and a part for a part.
+function take_characters₈₃₂₆(text::String, first::Int, last::Int)::String
+    if first > last
+        return ""
+    end
+    return copy_bytes(text, first, nextind(text, last) - 1)
+end
+
+# The first characters of a text, or the whole text when it has fewer of them.
+function first₇₁₇₅(text::S, count::Int) where {S<:AbstractString}
+    place = nextind(text, 0, count)
+    if place > ncodeunits(text)
+        place = thisind(text, ncodeunits(text))
+    end
+    return take_characters(text, 1, place)
+end
+
+function last₇₁₇₆(text::S)::Char where {S<:AbstractString}
     return text[thisind(text, ncodeunits(text))]
 end
 
 # The last characters of a text, or the whole text when it has fewer of them.
-function last₇₁₇₆(text::String, count::Int)::String
+function last₇₁₇₆(text::S, count::Int) where {S<:AbstractString}
     if count < 0
         throw(ArgumentError("a count of characters can not be negative"))
     end
@@ -362,5 +404,81 @@ function last₇₁₇₆(text::String, count::Int)::String
         start = prevind(text, start)
         left = left - 1
     end
-    return copy_bytes(text, start, ncodeunits(text))
+    return take_characters(text, start, thisind(text, ncodeunits(text)))
+end
+
+# The text with the title form of its first character.
+function uppercasefirst₈₂₃₈(text::S)::String where {S<:AbstractString}
+    if isempty(text)
+        return ""
+    end
+    first_one = titlecase(text[1])
+    if first_one == text[1]
+        return get_string(text)
+    end
+    return string(first_one, copy_bytes(text, nextind(text, 1), ncodeunits(text)))
+end
+
+function cmp₈₂₈₂ end
+
+# The bytes decide the order of two texts.
+function cmp₈₂₈₂(a::String, b::String)::Int
+    count = min(ncodeunits(a), ncodeunits(b))
+    order = Int(ccall((:memcmp, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, UInt64), a, b,
+                      UInt64(count)))
+    if order == 0
+        order = ncodeunits(a) - ncodeunits(b)
+    end
+    return sign(order)
+end
+
+# The same for a part of a text, byte for byte.
+function cmp₈₂₈₂(a::A, b::B)::Int where {A<:AbstractString, B<:AbstractString}
+    for place in 1:min(ncodeunits(a), ncodeunits(b))
+        first = codeunit(a, place)
+        second = codeunit(b, place)
+        if first < second
+            return -1
+        elseif first > second
+            return 1
+        end
+    end
+    return sign(ncodeunits(a) - ncodeunits(b))
+end
+
+function comes_before₈₂₈₃ end
+
+function comes_before₈₂₈₃(a::A, b::B)::Bool where {A<:AbstractString, B<:AbstractString}
+    return cmp(a, b) < 0
+end
+
+function comes_before₈₂₈₃(a::Symbol, b::Symbol)::Bool
+    return cmp(string(a), string(b)) < 0
+end
+
+# Whether each character is one of the first 128.
+function isascii₈₂₇₅(text::S)::Bool where {S<:AbstractString}
+    for place in 1:ncodeunits(text)
+        if codeunit(text, place) >= 128
+            return false
+        end
+    end
+    return true
+end
+
+# The answer of a test for the characters of a text.
+function any₆₈₇₃(test::F, text::S)::Bool where {F, S<:AbstractString}
+    for character in get_string(text)
+        if test(character)
+            return true
+        end
+    end
+    return false
+end
+
+function all₇₁₈₂(test::F, text::S)::Bool where {F, S<:AbstractString}
+    for character in get_string(text)
+        test(character) || return false
+    end
+    return true
 end

@@ -1,0 +1,64 @@
+# Functions that join the items of a list to one value, with the names and the results of Julia.
+
+# Join the items from the first one to the last one: `join(join(a, b), c)`.
+function foldl₈₃₁₄(join::F, items::A; init = use_first_item)::Any where {F,
+        A<:Union{AbstractVector,Tuple}}
+    if init !== use_first_item
+        return fold_part(join, items, 1, length(items), init)
+    end
+    check_not_empty(length(items))
+    return fold_part(join, items, 2, length(items), items[1])
+end
+
+# Join the items of a part of a list to a value, one after the other.
+function fold_part₈₃₁₅(join::F, items::A, first::Int, last::Int, start)::Any where {F,
+        A<:Union{AbstractVector,Tuple}}
+    total = start
+    for place in first:last
+        total = join(total, items[place])
+    end
+    return total
+end
+
+# Join the items from the last one to the first one: `join(a, join(b, c))`.
+function foldr₈₃₁₆(join::F, items::A; init = use_first_item)::Any where {F,
+        A<:Union{AbstractVector,Tuple}}
+    if init !== use_first_item
+        return fold_back(join, items, length(items), init)
+    end
+    check_not_empty(length(items))
+    return fold_back(join, items, length(items) - 1, items[length(items)])
+end
+
+function fold_back₈₃₁₇(join::F, items::A, last::Int, start)::Any where {F,
+        A<:Union{AbstractVector,Tuple}}
+    total = start
+    place = last
+    while place >= 1
+        total = join(items[place], total)
+        place = place - 1
+    end
+    return total
+end
+
+# Join the items in the order of Julia: from the first one to the last one, and a list with more than 1,024 items in halves when the call gives no `init`.
+function reduce₈₃₁₈(join::F, items::A; init = use_first_item)::Any where {F, A<:AbstractVector}
+    if init !== use_first_item
+        return fold_part(join, items, 1, length(items), init)
+    end
+    check_not_empty(length(items))
+    return fold_halves(join, items, 1, length(items))
+end
+
+function reduce₈₃₁₈(join::F, items::Tuple; init = use_first_item)::Any where {F}
+    return foldl(join, items; init)
+end
+
+function fold_halves₈₃₁₉(join::F, items::A, first::Int, last::Int)::Any where {F, A<:AbstractVector}
+    if last - first >= 1024
+        middle = first + (last - first) ÷ 2
+        return join(fold_halves(join, items, first, middle),
+                    fold_halves(join, items, middle + 1, last))
+    end
+    return fold_part(join, items, first + 1, last, items[first])
+end

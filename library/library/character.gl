@@ -123,3 +123,69 @@ end
 function codepoint₇₁₆₉(character::Char)::UInt32
     return UInt32(character)
 end
+
+# Whether a character is a space, a tab, or another character that stands for an empty place or for a new line.
+function isspace₈₂₃₆(character::Char)::Bool
+    if character < '\u80'
+        return character == ' ' || character >= '\t' && character <= '\r'
+    end
+    return character == '\u85' || character == '\ua0' || character == '\u1680' ||
+           character >= '\u2000' && character <= '\u200a' || character == '\u2028' ||
+           character == '\u2029' || character == '\u202f' || character == '\u205f' ||
+           character == '\u3000'
+end
+
+# The form of a character at the start of a word in a title. Some characters stand for two letters, such as `ǆ`, and only the first of the two is large there. The letters of
+# Georgian stay as they are.
+function titlecase₈₂₃₇(character::Char)::Char
+    code = Int(character)
+    if code >= 452 && code <= 460
+        return Char((code - 452) ÷ 3 * 3 + 453)
+    elseif code >= 497 && code <= 499
+        return Char(498)
+    elseif code >= 4304 && code <= 4351
+        return character
+    end
+    return uppercase(character)
+end
+
+# The characters for which the two case tables do not give the answer of `isuppercase`, in the form of the letters: those with a large form for
+# titles, and the large letters without a small one.
+const OTHER_UPPERCASE_BORDERS₈₂₇₁ = "000NB000NE007L8007L@007LH007M0007M8007M@007ML007MM007N<007N=007OL007OM008820088300887008880088;0088>0088@0088C0088E0088F0088I0088N008940089500898008990089<0089>0089@0089B0089C0089D0089N008:0008:5008:603E0003E0J03E1D03E2>03E3803E4203E4L03E4M03E4N03E5003E5203E5303E5503E5703E5903E5=03E5>03E5F03E6@03E7:03E8403E8603E8703E8;03E8=03E8E03E8F03E8M03E9H03E9J03E9K03E9O03E:003E:503E:603E:703E::03E:A03E;<03E<603E=003E=J03E>D03E?>03E@803EA203EAL03EBF03EC@03ED:03EE803EF103EG203EGK03EHL03EIE03EJF03EK?03EL@03EM903EN:03EN;03L9@03L::03L:@03L;:03L;@03L<:"
+
+# The same for `islowercase`: the small letters without a large one.
+const OTHER_LOWERCASE_BORDERS₈₂₇₂ = "0005:0005;0005J0005K0009H0009I000:9000::000<=000<>000=:000=<000=J000=K000=N000=O000?@000?A000A1000A2000AD000AJ000BE000BF000BH000BI000BJ000BK000BM000C0000C2000C3000C7000C8000C=000C?000C@000CA000CC000CE000CF000CG000CH000CL000CN000D0000D1000D2000D4000D7000D=000DB000DC000DD000DF000DM000DO000EI000F0000F2000G0000G5000KJ000KK000L@000LA000M@000MA000OL000OM001:H001:I001;0001;1001<7001<9001<;001<=0047L0047M00780007;I007;J007;M007;N007<>007<?007>0007DF007DK007DL007DN007DO007E0007J@007JA007JB007JC007JD007JE007JF007JG007MB007MC007MD007ME007MF007MH007N2007N3007N4007N5007N6007N8007NB007ND007NF007NH007O2007O5007O6007O8007OB007OC007OD007OE007OF007OH0083A0083B0083O008400084@008500088:0088;0088>0088@0088C0088D0089?0089@0089D0089E0089I0089J0089L0089N008:6008::00;3A00;3B00;3D00;3E00;3G00;3N00;7400;75019DL019DN019I@019IB019K@019KI019L>019L?019LE019LF019M?019M@019OA019OE019OH019OK01:I@01:J;01:J=01:JC01:JD01:JK01:JL01:K:01NH001NH701NHC01NHH021L0021L1021L3021L6021L7021MA021MB021N003E0J03E1D03E2>03E2E03E2F03E3803E4203E4L03E5F03E5J03E5K03E5L03E5M03E6403E6503E6@03E7:03E8403E8N03E9H03E:B03E;<03E<603E=003E=J03E>D03E?>03E@803EA203EAL03EBF03EC@03ED:03EE703EF203EFK03EFL03EG203EGL03EHE03EHF03EHL03EIF03EJ?03EJ@03EJF03EK@03EL903EL:03EL@03EM:03EN303EN403EN:03EN;03EN<03GH003GH:03GH;03GJ003GJ203GJ803GJ<03GJ=03GJ?03GJA03GJC03GK803GK@03GKB03GL@03GLG03GN=03H0003H1@03H3>"
+
+# Whether a character is a large letter.
+function isuppercase₈₂₇₃(character::Char)::Bool
+    code = get_code_point(character)
+    if code < 0
+        return false
+    end
+    # The bytes of a character can be longer than its code point needs, so the tables get the character of the code point.
+    letter = Char(code)
+    has_other = lowercase(letter) != letter && uppercase(letter) == letter
+    return has_other != is_in_ranges(OTHER_UPPERCASE_BORDERS, code)
+end
+
+# Whether a character is a small letter.
+function islowercase₈₂₇₄(character::Char)::Bool
+    code = get_code_point(character)
+    if code < 0
+        return false
+    end
+    letter = Char(code)
+    has_other = uppercase(letter) != letter && lowercase(letter) == letter
+    return has_other != is_in_ranges(OTHER_LOWERCASE_BORDERS, code)
+end
+
+# Whether a character is one of the first 128.
+function isascii₈₂₇₅(character::Char)::Bool
+    return character <= '\x7f'
+end
+
+# Whether a character is a digit of a number with the base 16.
+function isxdigit₈₂₇₆(character::Char)::Bool
+    return character >= '0' && character <= '9' || character >= 'a' && character <= 'f' ||
+           character >= 'A' && character <= 'F'
+end

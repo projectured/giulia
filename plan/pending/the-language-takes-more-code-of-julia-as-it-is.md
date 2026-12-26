@@ -357,6 +357,56 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
 - [ ] **Step 2: constants with a computed value** (P1 to P5). It changes the sentence "A constant has a literal value" of [GAR-NO-GLOBAL-STATE](../../documentation/rule/architecture-invariants.md#gar-no-global-state) into "The value of a constant never changes". *Done when* the 73 constants are constants in the text of the
   key press, each one is computed at most one time in a process, a draw needs no longer than with the form of the converter, and a test shows each error of P2, P3 and P5. *Needs* step 1.
 - [ ] **Step 3: small functions and forms:** the first three rows of section 7. *Done when* 10,000 random calls of each function give the result of stock Julia, and the converter names none of them as missing. *Needs* nothing.
+  - [x] *The first group,* in the order of what the functions free in the whole editor: `replace`, `strip`, `lstrip`, `rstrip`, `chop`, `chopprefix`, `chopsuffix`, `uppercasefirst`, `titlecase`, `isspace`, `findfirst`, `findnext`, `findlast` and `findall` for texts, `findnext`, `findlast`
+    and `findall` for lists, `argmin`, `sum`, `zeros`, `fill`. 10,000 random calls of each one agree with stock Julia, with known and with open types, and `isspace` and `titlecase` agree for each character. [The library](../../documentation/package/library/library.md#the-ends-of-a-text-the-search-and-replace) has the rules.
+  - *The sum of a list with 16 floats or more has two orders in stock Julia on one computer.* With Julia 1.14 and AVX-512, 2,522 of 4,000 random lists had another sum than rows of 8 floats in one process, and none in others. The cause is not known. Giulia keeps the rows of 8 floats, so
+    the comparison with stock Julia has up to 15 floats, and longer lists compare with a model of the order.
+  - *The result of `sum` is open,* because the value of a keyword gives a type parameter no type. A caller writes `sum(sizes)::Int`.
+  - *The size of an executable:* a program that calls none of the functions has the same bytes as before. A program that calls `findfirst` with an open function and an open list grows from 390 kB to 426 kB, because the run can select the methods for texts.
+  - *Not in this step:* `view`, which gets a design of its own; `codeunits` and `falses`, which need new types; `nonmissingtype`, which is a part of step 4; matrices and regular expressions.
+  - [x] *The second group:* `insert!`, `deleteat!`, `popat!`, `reverse!`, `fill!`, `ones`, `vcat`, `only`, `filter`, `count`, `any` and `all` without a function, `maximum`, `ntuple`, `foldl`, `foldr`, `reduce`, `sort`, `sortperm`, `issorted`, `searchsortedfirst`,
+    `searchsortedlast`, `cmp`, `unique`, `unique!`, `divrem`, `ndigits`, `isnan`, `isinf`, `isfinite`, `max` and `min` of an `Int` with a `Float64`, `isuppercase`, `islowercase`, `isascii`, `isxdigit`, `!test`, `f ∘ g` and the other comparisons with one value. 10,000 random calls of each
+    one agree with stock Julia, and the four functions of a character agree for each character.
+  - *`max` and `min` of an `Int` and a signaling NaN:* Giulia gives NaN, and stock Julia gives the number on a processor with AVX-512, in 1.12.7, 1.14.0-beta2.37 and 1.14.0-rc1. The cause is LLVM 20 to 23 ([max-of-a-signaling-nan.jl](../../probe/max-of-a-signaling-nan.jl)). The
+    comparison `library` found it and the test files did not, because they run stock Julia with `optimize = 0`.
+  - *The JSON editor with both groups* (2026-12-26, the same text before and after, 2 cores): it has 0 errors, and its 131 tests pass.
+
+    | What | Before | After | Change |
+    |---|---|---|---|
+    | the executable, bytes | 7,994,712 | 8,072,984 | +0.98 % |
+    | the functions in the executable | 15,979 | 16,158 | +1.1 % |
+    | the compile from nothing with all tests, instructions | 522.4 G | 522.9 G | +0.1 % |
+    | the functions that this compile makes | 19,766 | 19,953 | +0.9 % |
+    | the load of the library into a new store, instructions | 3.98 G | 4.67 G | +17 % |
+    | the same, time | 0.41 s | 0.50 s | +0.09 s |
+
+    No exact measure has a row for the load of the library.
+  - *The two groups free 273 methods of the whole editor,* 27,974 to 28,247 of 32,633: 175 with the first group and 98 with the second one. The converter counted it with this library (2026-12-26). 181 definitions get a text only because of it, and Giulia did not check
+    their types yet, so the number can become smaller.
+  - *Three support functions of the converter do not fit beside the library:* `vcat` of a list and a value, `findfirst` of a text, and `strip`, which gives a `String` there. The first two go away, and the third one needs a `String` around the call or a name of its own.
+  - *A method for values of all types needs a written result type when it calls another function that a program can extend.* `vcat` of three and four values had none, and a `vcat` of the program with `rest...` then waited for itself. Lists of one type have a method with an exact result.
+  - *The order of texts is in the library:* `comes_before` is the order of `sort` and of the others. The language has no `isless` for two texts, two symbols, two tuples and two lists, and only the compiler can add it. So `sort(names)` works now.
+  - *Each function stands in the group that has its types,* such as `sort` of a range in `library/range.gl`, because many tests and programs load only some groups.
+  - *What needs a change of the compiler, so it is not built:* a type as a function, as in `foldr(ConcreteReference, steps; init = rest)`, which the editor writes about 13 times; `in(items)` with one value; and the sign `∉`. The converter can write a closure for the first
+    two, and `!(a in b)` for the third one.
+  - *What the design of a list decides, so it is not here:* `map` of a list, whose element type follows the rule of the lists from a rule.
+  - [x] *The functions for parts of texts* (2026-12-26): 31 functions for texts, 9 for the names of files and 14 for files take a `SubString{String}`, as in Julia. The converter counted that 23 more methods of the editor are free with them. Most of them have one method for both kinds of text,
+    with `text::S` and `S<:AbstractString`. `startswith` and `cmp` have a method of their own for two `String`s, because one call of `memcmp` compares these. 10,000 random calls of each one agree with stock Julia, with parts that start and end at each character, also in texts that are not UTF-8.
+  - *The JSON editor with the functions for parts* (2026-12-26, the same text but for one support function that the library has now, 2 cores): it has 0 errors, and its 131 tests pass.
+
+    | What | Before | After | Change |
+    |---|---|---|---|
+    | the executable, bytes | 8,074,776 | 8,122,520 | +0.59 % |
+    | the compile from nothing with all tests, instructions | 525.4 G | 528.4 G | +0.57 % |
+    | the functions that this compile makes | 19,955 | 20,088 | +0.67 % |
+    | the build of the executable, instructions | 299.3 G | 300.7 G | +0.48 % |
+    | the load of the library into a new store, instructions | 4.65 G | 4.81 G | +3.4 % |
+
+  - *The time of a whole text is the same:* `startswith` 9.2 ns, `endswith` 7.1 ns, `cmp` 8.7 ns, `split` 180 ns, `lowercase` 0.30 µs. `startswith(part, text)` needs 15 ns, and `startswith(String(part), text)` 234 ns. `part[3:end]` needs 35 ns, and `text[3:end]` 234 ns, because the part copies nothing.
+  - *`get_string` and `take_characters` have one method for each kind of text.* The first one gives a `String` that a function of C can read, and copies only a part. The second one gives a `String` of a `String` and a part of a part, so `first(text, n)` and `text[a:b]` have one text for both kinds.
+  - *`parse`, `tryparse` and `*` take no part,* because they belong to the compiler. `codeunits(part)` and `eachindex(part)` need new types.
+  - [ ] *The next functions,* by the count of the methods of the whole editor that they free (2026-12-26): `Dict(a => b, c => d)`, `merge` of tuples with names, `eachindex` of a tuple, `parse` with a base, `join` of more kinds of lists, `eachsplit`, `log10` and `exp10`, `split` with a text, `lpad` of a
+    number, `isidentifier` and `summary`.
 - [ ] **Step 4: `missing`, `Union{}` and `MethodError(f, args)`** (P11). *Done when* no method of the program stops because of one of these forms, and an open `==` has the same machine code as before. *Needs* step 2 for `const missing = Missing()`.
 - [ ] **Step 5: own methods of `convert`** (P12). *Done when* each place where a number converts today also calls an own method, and a new method of `convert` compiles no function that had no error. *Needs* nothing.
 - [ ] **Step 6: methods that call themselves, and calls that never come back** (P6, P7). *Done when* the converter writes no result type for a method that calls itself or always throws, 1,000 random programs with circles give the same types in each order, and the limit for a circle of 100 methods holds. *Needs* step 2 of
