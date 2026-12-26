@@ -133,7 +133,8 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - The library has `isempty`, `startswith`, `endswith`, `occursin`, `join`, `repeat`, `lowercase`, `uppercase`, `lpad` and `rpad` for texts, and `max`, `min`, `clamp`, `abs`, `sign`,
   `mod`, `floor` and `ceil` for numbers. If `store/giulia list agent-a` does not show the group `library/text.gl`, add the library with two commands, where `<giulia>` is the clone of Giulia that contains this guide:
   `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`.
-- `split(text, ',')` splits at a character, not at a text. The parts have the type `SubString{String}`. A function for a `String` does not accept them, so write `lowercase(String(part))`.
+- `split(text, ',')` splits at a character, not at a text. The parts have the type `SubString{String}`. The functions for texts accept such a part too, as in `lowercase(part)`; only `parse`, `tryparse` and `*` need `String(part)`. `strip`, `replace` and
+  `findfirst` work as in Julia, but without regular expressions.
 - Files work as in Julia, with the library: `read(path, String)`, `readlines(path)`, `write(path, text)`, `readdir(path)`, `isfile(path)`, `isdir(path)`, `mkpath(path)`, `cp`, `mv` and `rm`, and
   `joinpath`, `dirname`, `basename` and `splitext` for paths. `open(path, "w") do file` … `end` keeps a file open for `println(file, text)`, and `open(path)` for `readline(file)` and `eof(file)`. There is no `cd`.
 - Every test has an empty folder of its own, and `mktempdir()` creates a new folder in it. A test that changes a file anywhere else is stopped. A test can read any file on the machine, and runs again when
