@@ -219,3 +219,23 @@ end
     layout = Compiler.ask_layout(program, Compiler.get_number!(program.names, "Sorted{Int8,Any}"))
     @test [Compiler.get_memory_place(layout, field) for field in Compiler.list_memory_order(layout)] == 1:9
 end
+
+@testset "the bytes of a struct follow the order in memory" begin
+    program = ask_about("""
+        mutable struct Padded{T}
+            a::T
+            b::Int8
+            c::Int
+        end
+        function make_small()
+            Padded{Int8}(Int8(1), Int8(2), 3)
+            return nothing
+        end
+        function make_wide()
+            Padded{Int}(1, Int8(2), 3)
+            return nothing
+        end
+        """)
+    # The number of the type needs 8 bytes. Then `b` is at 0, `c` at 8 and `a` at 16. In the order of the text, the fields of `Padded{Int8}` need 16 bytes and not 24.
+    @test read_made_bytes(program, ["make_small()", "make_wide()"]) == [32, 32]
+end
