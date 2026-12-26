@@ -47,3 +47,41 @@ So about half of the memory of a holder is there because this process checked th
 - [ ] **Step 1: a probe.** Which values make the difference between the old and the new holder, and the same measure with 9,200 functions. When the difference is one kind of value that nobody needs, the holder
   only drops this kind, and P1 falls away.
 - [ ] **Step 2: the design and the build,** after a word of the owner about the result of step 1.
+
+## 5. What a program with 36,356 definitions showed
+
+On 2026-12-26 a second `set` of a whole program with 36,356 definitions stopped at the limit of 4 GB, in a store where the first one ended. The text is that of an editor with its library, 21 MB. The numbers are
+of one run each, with 2 processors and beside other work.
+
+**The live memory of the server at the end of each part,** on `main` (7e2a2de20):
+
+| Part | First `set` | Second `set`, by a copy of the holder | Second `set`, after a new start |
+|---|---|---|---|
+| the program is open | 41 MB | 1,070 MB | 268 MB |
+| the text is read | 391 MB | 1,089 MB | 310 MB |
+| the first check ends | 783 MB | stopped, at 1,169 MB | 665 MB |
+| the edit is checked | 811 MB | | 675 MB |
+| the program is written | 886 MB | | 681 MB |
+| the answer is made | 1,189 MB | | 1,055 MB |
+| most pages in use at a search | 2,806 MB | 4,096 MB, the limit | 4,031 MB |
+
+**The cause was not the size of the program in memory.** At the stop, 1,169 MB lived. 2,464 MB were pages with only 72 MB of live values, which the search could not empty: an old object of the holder pointed to each of these
+values, and a part of the page of this object was still shared with the holder. After a new start, 1,569 MB of pages with 48 MB of live values stayed for the same reason.
+
+**The repair** is in the search, and it changes no rule of a holder: a pointer keeps its value in place only while the 4 KB with the pointer are shared, and not the page of 64 KB
+([decision 97](../../documentation/design/architecture-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)). Three `set` requests in one store then end, and the first two answers have the same
+bytes as without the repair:
+
+| | Time | Most pages in use at a search | Most pages that stay after a search | Live in the next holder |
+|---|---|---|---|---|
+| first `set` | 199 s | 2,679 MB | 1,464 MB | 1,050 MB |
+| second `set` | 81 s | 3,071 MB | 1,710 MB, before 4,094 MB | 1,188 MB |
+| third `set`, back to the first text | 34 s | 3,430 MB | 1,928 MB | 1,134 MB |
+
+The repair does not make the first `set` faster. Four more runs in turn took 244 and 239 s before it, and 254 and 224 s with it. A server that starts, reads the library and does this `set` runs 2,244 billion instructions
+before it and 2,228 billion with it, 0.7 % fewer.
+
+A search starts when the run took as many bytes as lived after the last one, so the pages in use before a search are about the sum of the two.
+
+**What this says about P1.** A holder that starts again has 268 MB of live values in place of 1,070 MB. But its next large `set` took 151 s, and a copy of the old holder needs 81 s, because the new one reads its answers from
+the store. It came as near to the limit as before the repair. So P1 saves memory while the holder waits, and it is no repair of this stop.

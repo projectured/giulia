@@ -207,7 +207,8 @@ end
 # Whether a number is no `NaN` and not infinite.
 function isfinite₈₂₇₉(number::N)::Bool where {N<:Number}
     if number isa AbstractFloat
-        difference = number - number
+        # With the written type, no method of a program for `==` of a tuple can fit.
+        difference = (number - number)::Number
         return difference == difference
     end
     return true

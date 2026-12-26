@@ -162,19 +162,17 @@ function make_status₆₇₉₄(path::String, result::Int, numbers::Vector{Int}
                       Float64(numbers[13]) + Float64(numbers[14]) * 1.0e-9, Int32(0))
 end
 
-function stat₆₇₉₅(path::S)::StatStruct where {S<:AbstractString}
-    name = get_string(path)
+function stat₆₇₉₅(path::String)::StatStruct
     numbers = Vector{Int}(undef, STATUS_COUNT)
-    result = call_system(:stat, name, numbers)
-    return make_status(name, result, numbers)
+    result = call_system(:stat, path, numbers)
+    return make_status(path, result, numbers)
 end
 
 # The same for a link itself, and not for what it names.
-function lstat₆₇₉₆(path::S)::StatStruct where {S<:AbstractString}
-    name = get_string(path)
+function lstat₆₇₉₆(path::String)::StatStruct
     numbers = Vector{Int}(undef, STATUS_COUNT)
-    result = call_system(:lstat, name, numbers)
-    return make_status(name, result, numbers)
+    result = call_system(:lstat, path, numbers)
+    return make_status(path, result, numbers)
 end
 
 # Whether the mode of a file has a kind: 4096 times 4 for a folder, 8 for a file and 10 for a link.
@@ -186,35 +184,34 @@ function isfile₆₇₉₈(status::StatStruct)::Bool
     return has_kind(status.mode, 8)
 end
 
-function isfile₆₇₉₈(path::S)::Bool where {S<:AbstractString}
-    return has_kind(read_mode(get_string(path)), 8)
+function isfile₆₇₉₈(path::String)::Bool
+    return has_kind(read_mode(path), 8)
 end
 
 function isdir₆₇₉₉(status::StatStruct)::Bool
     return has_kind(status.mode, 4)
 end
 
-function isdir₆₇₉₉(path::S)::Bool where {S<:AbstractString}
-    return has_kind(read_mode(get_string(path)), 4)
+function isdir₆₇₉₉(path::String)::Bool
+    return has_kind(read_mode(path), 4)
 end
 
 function islink₆₈₀₀(status::StatStruct)::Bool
     return has_kind(status.mode, 10)
 end
 
-function islink₆₈₀₀(path::S)::Bool where {S<:AbstractString}
-    return has_kind(read_link_mode(get_string(path)), 10)
+function islink₆₈₀₀(path::String)::Bool
+    return has_kind(read_link_mode(path), 10)
 end
 
 function ispath₆₈₀₁(status::StatStruct)::Bool
     return status.ioerrno == Int32(0)
 end
 
-function ispath₆₈₀₁(path::S)::Bool where {S<:AbstractString}
-    name = get_string(path)
-    result = call_system(:getmode, name)
+function ispath₆₈₀₁(path::String)::Bool
+    result = call_system(:getmode, path)
     if result < 0 && !is_missing(result)
-        throw_file_error(string("ispath(", quote_name(name), ")"), result, name)
+        throw_file_error(string("ispath(", quote_name(path), ")"), result, path)
     end
     return result >= 0
 end
@@ -223,9 +220,8 @@ function filesize₆₈₀₂(status::StatStruct)::Int
     return status.size
 end
 
-function filesize₆₈₀₂(path::S)::Int where {S<:AbstractString}
-    name = get_string(path)
-    return check_part(name, call_system(:getsize, name))
+function filesize₆₈₀₂(path::String)::Int
+    return check_part(path, call_system(:getsize, path))
 end
 
 function filemode₆₈₀₃(status::StatStruct)::UInt64
@@ -240,7 +236,7 @@ function mtime₆₈₀₄(status::StatStruct)::Float64
     return status.mtime
 end
 
-function mtime₆₈₀₄(path::S)::Float64 where {S<:AbstractString}
+function mtime₆₈₀₄(path::String)::Float64
     return mtime(stat(path))
 end
 
@@ -275,14 +271,13 @@ function pwd₆₈₀₇()::String
     end
 end
 
-function realpath₆₈₀₈(path::S)::String where {S<:AbstractString}
-    name = get_string(path)
+function realpath₆₈₀₈(path::String)::String
     size = NAME_SIZE
     while true
         bytes = Vector{UInt8}(undef, size)
-        result = call_system(:realpath, name, bytes)
+        result = call_system(:realpath, path, bytes)
         if result < 0
-            throw_file_error(string("realpath(", quote_name(name), ")"), result, name)
+            throw_file_error(string("realpath(", quote_name(path), ")"), result, path)
         elseif result <= size
             return String(copy(bytes))
         end
@@ -305,14 +300,14 @@ function readlink₆₈₀₉(path::String)::String
     end
 end
 
-function abspath₆₈₁₀(path::S)::String where {S<:AbstractString}
+function abspath₆₈₁₀(path::String)::String
     if isabspath(path)
         return normpath(path)
     end
     return normpath(joinpath(pwd(), path))
 end
 
-function abspath₆₈₁₀(path::S, name::T)::String where {S<:AbstractString, T<:AbstractString}
+function abspath₆₈₁₀(path::String, name::String)::String
     return abspath(joinpath(path, name))
 end
 
@@ -346,15 +341,13 @@ function relpath₆₈₁₁(path::String, start::String = ".")::String
 end
 
 # The names in a folder in the order of their bytes, also with `sort = false`, where Julia gives any order.
-function readdir₆₈₁₂(path::S; join::Bool = false,
-                     sort::Bool = true)::Vector{String} where {S<:AbstractString}
-    folder = get_string(path)
+function readdir₆₈₁₂(path::String; join::Bool = false, sort::Bool = true)::Vector{String}
     size = PART_SIZE
     while true
         bytes = Vector{UInt8}(undef, size)
-        result = call_system(:scandir, folder, bytes)
+        result = call_system(:scandir, path, bytes)
         if result < 0
-            throw_file_error(string("readdir(", quote_name(folder), ")"), result, folder)
+            throw_file_error(string("readdir(", quote_name(path), ")"), result, path)
         elseif result <= size
             names = String[]
             name = UInt8[]
@@ -362,7 +355,7 @@ function readdir₆₈₁₂(path::S; join::Bool = false,
                 if byte != UInt8(0)
                     push!(name, byte)
                 elseif join
-                    push!(names, joinpath(folder, String(copy(name))))
+                    push!(names, joinpath(path, String(copy(name))))
                     name = UInt8[]
                 else
                     push!(names, String(copy(name)))
@@ -745,15 +738,14 @@ function write_part₆₈₃₇(file::Int, place::Int, text::String, user::Strin
 end
 
 # All bytes of a file. A folder has none, as in Julia.
-function read₆₈₃₈(path::S)::Vector{UInt8} where {S<:AbstractString}
-    name = get_string(path)
-    file = open_to_read(name)
+function read₆₈₃₈(path::String)::Vector{UInt8}
+    file = open_to_read(path)
     try
-        if isdir(name)
+        if isdir(path)
             return UInt8[]
         end
         # One byte more than the size, so that the first read finds the end of a file that does not grow.
-        first = read_part(file, -1, max(filesize(name) + 1, 1024), "read")
+        first = read_part(file, -1, max(filesize(path) + 1, 1024), "read")
         bytes = first
         while length(first) > 0
             next = read_part(file, -1, PART_SIZE, "read")
@@ -771,7 +763,7 @@ function read₆₈₃₈(path::S)::Vector{UInt8} where {S<:AbstractString}
 end
 
 # The text of a file. The type must be `String`.
-function read₆₈₃₈(path::S, type::DataType)::String where {S<:AbstractString}
+function read₆₈₃₈(path::String, type::DataType)::String
     if type !== String
         throw(ArgumentError("the library reads a file only as a `String` or as its bytes"))
     end
@@ -792,7 +784,7 @@ function Base.write(path::String, bytes::Vector{UInt8})::Int
 end
 
 # The lines of a file. Without `keep`, a line has neither its `\n` nor a `\r` before it.
-function readlines₆₈₃₉(path::S; keep::Bool = false)::Vector{String} where {S<:AbstractString}
+function readlines₆₈₃₉(path::String; keep::Bool = false)::Vector{String}
     lines = String[]
     line = UInt8[]
     for byte in read(path)
@@ -814,7 +806,7 @@ function readlines₆₈₃₉(path::S; keep::Bool = false)::Vector{String} wher
     return lines
 end
 
-function eachline₆₈₄₀(path::S; keep::Bool = false)::Vector{String} where {S<:AbstractString}
+function eachline₆₈₄₀(path::String; keep::Bool = false)::Vector{String}
     return readlines(path; keep)
 end
 

@@ -322,20 +322,20 @@ function find_part₇₂₁₉(start::T, step::Int, count::Int)::StepRange{T,Int
     return start:step:(start + (count - 1) * step)
 end
 
-# The characters of a text from the one that starts at the first place to the one that starts at the last place. A part of a text gives a part.
-function Base.getindex(text::S, places::R) where {S<:AbstractString, R<:AbstractUnitRange{Int}}
+# The characters of a text from the one that starts at the first place to the one that starts at the last place.
+function Base.getindex(text::String, places::R)::String where {R<:AbstractUnitRange{Int}}
     if isempty(places)
-        return take_characters(text, 1, 0)
+        return ""
     elseif first(places) < 1 || last(places) > ncodeunits(text)
         throw(BoundsError(text, get_named_places(places)))
     end
     check_character_start(text, first(places))
     check_character_start(text, last(places))
-    return take_characters(text, first(places), last(places))
+    return copy_bytes(text, first(places), nextind(text, last(places)) - 1)
 end
 
 # The characters of a text that start at the places of a range with a step, as `text[end:-1:1]`.
-function Base.getindex(text::S, places::StepRange{Int,Int})::String where {S<:AbstractString}
+function Base.getindex(text::String, places::StepRange{Int,Int})::String
     output = IOBuffer()
     for place in places
         print(output, text[place])

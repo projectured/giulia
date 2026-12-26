@@ -47,6 +47,13 @@ function draw_float(random)
     return randn(random) * 10.0^rand(random, -5:17)
 end
 
+# LLVM 20 to 23 has a fault on a processor with AVX-512: `max` and `min` of an `Int` and a signaling NaN give the number in stock Julia, and Giulia gives NaN
+# (probe/max-of-a-signaling-nan.jl). So a NaN beside an `Int` is a quiet one here, and `LibraryFunctionTest` has the signaling one.
+function draw_quiet_float(random)
+    value = draw_float(random)
+    return isnan(value) ? reinterpret(Float64, reinterpret(UInt64, value) | 0x0008000000000000) : value
+end
+
 # A part of a text, so that a search and a comparison of the ends find something. It can start or end in the middle of a character.
 function draw_part(random, text)
     (ncodeunits(text) == 0 || rand(random) < 0.3) && return draw_pattern(random)
@@ -140,7 +147,7 @@ const LIBRARY_CALLS = [
     (make_float_call(name, 3) for name in ("max", "min", "clamp"))...,
     (make_float_call(name, 1) for name in ("abs", "sign", "floor", "ceil"))...,
     (LibraryCall(name, ["Int"], "Bool", draw_numbers(1)) for name in ("isodd", "iseven"))...,
-    (LibraryCall(name, types, "Float64", draw) for name in ("max", "min") for (types, draw) in ((["Int", "Float64"], random -> (draw_number(random), draw_float(random))), (["Float64", "Int"], random -> (draw_float(random), draw_number(random)))))...,
+    (LibraryCall(name, types, "Float64", draw) for name in ("max", "min") for (types, draw) in ((["Int", "Float64"], random -> (draw_number(random), draw_quiet_float(random))), (["Float64", "Int"], random -> (draw_quiet_float(random), draw_number(random)))))...,
     LibraryCall("divrem", ["Int", "Int"], "Tuple{Int,Int}", draw_numbers(2)),
     LibraryCall("ndigits", ["Int"], "Int", random -> (rand(random, Bool) ? draw_number(random) : rand(random, (1, -1)) * (10^rand(random, 0:18) - rand(random, 0:1)),)),
     LibraryCall("cmp", ["String", "String"], "Int", with_text((random, text) -> (text, rand(random, Bool) ? draw_end(random, text, true) : draw_text(random)))),
