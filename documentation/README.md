@@ -10,6 +10,7 @@ the question that it answers.
 | You want to | Read |
 | --- | --- |
 | know what Giulia is, in ten minutes | [concepts.md](design/concepts.md) |
+| look up a word | [the glossary](design/concepts.md#the-words) |
 | write a program with Giulia | [setup-guide.md](guide/setup-guide.md), then [command-reference.md](guide/command-reference.md) and [language.md](package/compiler/language.md) |
 | let an agent write a program with Giulia | [the front page](../README.md#set-up-your-agents), which gives your agent the [agent-guide.md](guide/agent-guide.md) |
 | change Giulia | [orientation.md](guide/orientation.md) |
@@ -47,7 +48,7 @@ The structure is that of the documentation of
 
 | Document | Kind | What it answers |
 | --- | --- | --- |
-| [concepts.md](design/concepts.md) | design | What are a program, an edit, a check, a test and a run, and what do the words mean? |
+| [concepts.md](design/concepts.md) | design | What are a program, an edit, a check, a test and a run? Its last section is the glossary. |
 | [system-anatomy.md](design/system-anatomy.md) | design | What is the system made of today, and how does an edit go through it? |
 | [communication-anatomy.md](design/communication-anatomy.md) | design | Which processes are there, how do they talk, and which files do they share? |
 | [architecture-decisions.md](design/architecture-decisions.md) | decision | Why is it built this way, which other way was rejected, and what shows that? |

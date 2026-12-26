@@ -104,29 +104,37 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - Write `x = x + 1` and not `x += 1`. Compare two values at a time.
 - `x ÷ y` is `div(x, y)`, and `x % y` is `rem(x, y)`. The store shows the sign, also when you wrote the name. Write `UInt8(x & 255)` and not `x % UInt8`.
 - `f ∘ g` and `x |> f` need a method of the program, such as the one of `|>` in the library. Write `f(x)` and not `x |> f`: it is faster, and the compiler knows its type.
-- `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `filter!`, `argmax`, `first`, `last`, `append!`, `pushfirst!`, `reverse`, `resize!`, `empty!` and `sort!` of an array come from the library, and so do `something` and `==(x)`. Write `for place in eachindex(items)` for the places of an array. `eachindex(items)` has no other place.
+- `item in items`, `isempty`, `any`, `foreach`, `findfirst`, `filter!`, `argmax`, `first`, `last`, `append!`, `pushfirst!`, `reverse`, `resize!`, `empty!` and `sort!` of an array come from the library, and so do `something` and `==(x)`. `for place in eachindex(items)` goes through the places of an array.
 - `Dict{K,V}()`, `Set{T}()`, `IdDict{K,V}()` and `IdSet{T}()` come from the library, with the functions of Julia. They keep the order of the new keys. A loop can remove keys, and after a new key its next step throws. `Dict("a" => 1)` takes one entry. For more entries, write `Dict(["a" => 1, "b" => 2])`, or fill it in a loop, because there is no `Dict(k => v for …)` yet.
 - `get(tiles, key, nothing)` gives a `Tile` or `nothing`. For a variable that takes values of other types too, write the default as a function: `tile = get(() -> nothing, tiles, key)` has the type `Any`.
 - Give each argument its type, also in a closure: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then works as in
   Julia, but the compiler can not find a wrong type, so the error comes only when a test runs.
 - A function that calls itself needs a written result type: `function count(x::Int)::Int`.
 - The top level holds only structs, abstract types, functions and constants. A constant is a number, a `Bool`, a character, a symbol or a text, and no computed value.
-- These work as in Julia: tuples and `a, b = pair`, tuples with names, keywords and default values, abstract types, methods, closures, `try` … `catch` … `finally`, `throw` and
+- These work as in Julia: tuples and `a, b = pair`, tuples with names, keywords and default values, `items::Int...` in a method and `f(items...)` in a call, abstract types, methods, closures, `try` … `catch` … `finally`, `throw` and
   `error`, and `1.5 + 1`.
+- `draw(text; options...)` takes the keywords from a tuple with names. In a method, `options...` as the last keyword takes each other keyword, and the body can only hand it on, as in the same call.
+- `Val(:dark)` selects a method with the argument `::Val{:dark}`. The value is a symbol, a whole number or a `Bool`.
+- A type is a value, also `Box` without its braces and `Union{Nothing,Int}`. A field or an argument that holds each of them has the type `Type`.
 - A struct can be a function, as in Julia: with `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. A command names it `"(::AtLeast)(Int)"`.
-- A struct and a method can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. A call of such a method needs a
-  value of an exact type for now. With a value of the type `Any`, the compiler refuses the call, so write the type: `get_first(values::Vector{Int})`.
+- A struct and a method can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. With a value of the type `Any`,
+  the call selects the method when the program runs. The compiler refuses a few of these calls, and its error says so.
 - There are no comprehensions, broadcasts, macros, modules and `using`.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`. `values[2:end]` makes a new array with the library. A loop is `for value in values`,
   `for index in 1:length(values)`, `for (index, value) in enumerate(values)`, `for (value, other) in zip(values, others)` or `while`. There is no `sum`, `map` and `sort`.
 - Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. `ncodeunits(text)` is the count of its bytes, and `length(text)` is the count of its characters.
   `String(name)` of a symbol comes from the library.
 - Read a number with `parse(Int, text)`, which throws for a wrong text, or with `tryparse(Int, text)`, which gives `nothing` then. Both also take the other types of numbers, and no `base`.
-- `print` and `println` write numbers, `Bool`s, characters, symbols, texts and `nothing`, and no array, tuple or struct. A call is a statement of its own, and there is no `println(stderr, …)`.
+- `print` and `println` write each value as Julia does, also an array, a tuple and a struct. `function Base.show(io::IO, item::Item)` … `end` changes the print of your struct. A call of them is a statement of its own, and there is no `println(stderr, …)`.
   In a test, the answer of `set` does not show the text. `explain` shows it for a test that does not pass, and `evaluate` for each call.
 - The library has `isempty`, `startswith`, `endswith`, `occursin`, `join`, `repeat`, `lowercase`, `uppercase`, `lpad` and `rpad` for texts, and `max`, `min`, `clamp`, `abs`, `sign`,
   `mod`, `floor` and `ceil` for numbers. When `store/giulia list agent-a` shows no group `library/text.gl`, two commands bring it. Here `<giulia>` is the clone of Giulia, which has this guide:
   `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`.
+- `split(text, ',')` takes one character, and no text. It gives parts of the type `SubString{String}`. A function for a `String` takes no part, so write `lowercase(String(part))`. There is no `strip` and no `replace`.
+- Files work as in Julia, with the library: `read(path, String)`, `readlines(path)`, `write(path, text)`, `readdir(path)`, `isfile(path)`, `isdir(path)`, `mkpath(path)`, `cp`, `mv` and `rm`, and
+  `joinpath`, `dirname`, `basename` and `splitext` for the names. `open(path, "w") do file` … `end` keeps a file open for `println(file, text)`, and `open(path)` for `readline(file)` and `eof(file)`. There is no `cd`.
+- A test has an empty folder of its own, and `mktempdir()` gives a new folder in it. A change of a file in another place ends the test. A test can read each file of the machine, and it runs again when
+  this file changes ([the files of a test](../package/library/library.md#the-files-of-a-test)).
 - Tasks work as in Julia, on one thread: `task = @async load(path)`, `wait(task)`, `fetch(task)::Shop`, `yield()` and `sleep(0.5)`. A test has a clock of its own, so a `sleep` in it takes no time. The library has `ReentrantLock`, `Event`, `Timer` and
   `Channel(8)`. A `fetch` and a `take!` give the type `Any`, so write the type that you need. There is no `Channel{Int}(8)`, `@lock`, `@sync` and `@spawn`: write `lock(owned) do` … `end`, and
   a `wait` for each task.
