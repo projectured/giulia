@@ -927,6 +927,9 @@ write(String, Vector{UInt8}) bppop5584i
 7157 r7eop81e2h
 7157(#1<:7140, #1) yol9kf0brl
 7157(Function, #1<:7140, #1) g4ta5jepjl
+7157(NamedTuple) bn34sx4vwq
+7157(NamedTuple, NamedTuple) e6vj670yc8
+7157(NamedTuple, NamedTuple, Vararg{NamedTuple}) z8hmvre2q4
 7158 onpv291b4l
 7158(7140, 7140, Bool) mpem1ruxrx
 7159 efccgp3u31
