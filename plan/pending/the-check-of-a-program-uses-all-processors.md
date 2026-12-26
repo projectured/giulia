@@ -470,7 +470,7 @@ branch, and a probe of an own idea.
 the promises. Called methods come first, and a method is solved again only when a summary that it reads changed. The facts no longer depend on the names of the methods, which was fault 184. *Not on `main`.*
 
 - **An edit of a method of the cycle:** 1.19 s in place of 2.69 s, the mean of 11 edits, and 21.9 G in place of 63.7 G instructions.
-- **The first `set` of the compiler as a program:** 14.0 and 14.8 s in place of 15.5 and 17.1 s.
+- **The first `set` of the compiler as a program:** 14.0 and 14.8 s in place of 15.5 and 17.1 s, 14 % less instructions, and 967 MB in place of 952 MB.
 - **The program for one key press:** no gain and no loss, neither for its first `set` nor for 11 small edits. Its largest cycle has 6 methods.
 - **The facts:** 5 facts of 4 of the 3,596 functions of the compiler differ. All 4 functions have more than 63 objects. In the program for one key press, no fact and no reason of its 4,826 functions differs.
 

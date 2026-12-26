@@ -5893,7 +5893,7 @@ end
 | | Before | Now |
 |---|---|---|
 | 11 edits of the compiler as a program that solve the large cycle again: the mean of the `set` | 2.69 s, 63.7 G instructions | 1.19 s, 21.9 G instructions |
-| the first `set` of the compiler as a program, 2 runs | 15.5 and 17.1 s | 14.0 and 14.8 s |
+| the first `set` of the compiler as a program | 300.0 G instructions, 952 MB; 15.5 and 17.1 s | 258.1 G instructions, 967 MB; 14.0 and 14.8 s |
 | the first `set` of the program for one key press | 29.7 s, 589.2 G instructions, 1,772 MB | 27.9 s, 588.7 G instructions, 1,787 MB |
 | 11 small edits of this program | 0.30 to 0.38 s, 3.1 to 3.3 G instructions | the same |
 
