@@ -34,7 +34,10 @@ An executable and the server have no profile yet ([profile.md](../package/runtim
 
 | You see | Cause | Do |
 | --- | --- | --- |
-| `the server gave no answer`, exit code 100 | no server has the store open, or the server ended | start the server ([setup-guide.md](setup-guide.md)) |
+| `no server has this store open`, exit code 100 | no server runs for this store, or another user started it (`Permission denied`) | start the server ([setup-guide.md](setup-guide.md)) |
+| `the server gave no answer`, exit code 100 | the server ended before it answered | start the server again ([operation-guide.md](operation-guide.md#after-a-crash-or-a-power-failure)) |
+| `database or disk is full`, or `No space left on device` | the disk is full | free some space, and start the server again ([operation-guide.md](operation-guide.md#when-the-disk-is-full)) |
+| `an offset is outside the code file` | the code file of the store is missing or is not the one of the database, as in an incomplete copy | restore the store from a complete copy or from git ([operation-guide.md](operation-guide.md#restoring)) |
 | an answer that names a signal, such as `a fault in the server: the process of the request ended with the signal 9` | the process of this request ended. The server in the language goes on, and the store has the state before the request or after it. | look with `show` whether the store has the edit, and else send the request again. For the signal 9, look at the memory of the machine. |
 | `the server gave only a part of the answer`, with the exit code 100 | the process of this request, or the server, ended while it sent the answer | the same as for a signal. |
 | `another server has this store open` | a second server for one store | use the first one |

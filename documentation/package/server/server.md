@@ -402,7 +402,7 @@ The random comparison `kills` ends the processes of a holder at each place. The 
 - A `collect` can delete the program of a request while the request has no state that holds it, for example before the process of its tests opens the store, when another agent moved the branch
   meanwhile. The answer then says so, and the same request after it gives the right answer.
 - The code of a request in an instance can not read the program after its own edit when a `collect` ended since this edit. The question of the code gets a refusal that says so.
-- The server does not start a new keeper when the keeper ends.
+- The server does not start a new keeper when the keeper ends, as it does on a full disk. A new start of the server gives it one.
 - The line of an error in the source of a clone is the line in the text of all files of the server together, and not the line of its file.
 - The server holds some limits of the measures only in part. Section 8.6 of
   [the plan of the compiler](../../../plan/pending/the-compiler-compiles-itself.md) and the plan of the holder have the numbers.
