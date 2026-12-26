@@ -5863,6 +5863,6 @@ their first type, as `ASK_SUBTYPES` has the types by the name of the type above 
 - **What it gives,** one run of each state, with the clocks of the questions. The whole editor as one text, on 1 processor with a limit of 8 GB and a load of 6 to 12: the layouts, the answers of `ASK_TAKES_PROPERTY` and the
   selections of property methods need 3.5 s in place of 96 s, all questions of the first check 66 s in place of 172 s, and the complete `set` 204 s in place of 454 s. The answer has the same 7.9 MB. The key press program, on 4 processors with a limit of 7 GB
   and a load of 6 to 9: the same questions need 0.12 s in place of 1.1 s, and an edit that adds a struct with an own method 2.0 s in place of 3.3 s. An edit that changes no own method, such as those
-  of `selection` and `cell` in this program, needs the same time as before.
+  of `selection` and `cell` in this program, needs the same time as before. The counts of instructions do not depend on the load: the first `set` of this program needs 545 G in place of 563 G, and the edit with the new struct 14 to 16 G in place of 30 to 33 G.
 - **Cost:** one row in the store for each type with such a method, and one for each struct that asks. A program without such methods has two more rows, for `getproperty(Any)` and `setproperty!(Any)`.
 - **Shown by:** the random edits of the comparison `properties`, which compare the found methods with all methods after each edit, and "a new own method starts only the layouts that it can change" in [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl).
