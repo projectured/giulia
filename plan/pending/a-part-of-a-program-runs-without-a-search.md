@@ -5,7 +5,8 @@
 >
 > **The open arenas** came to this plan on 2026-12-24: P12 to P18, step 7 and [section 10](#10-the-open-arenas). The owner approved them on the same day. The owner approved the probe of
 > step 7 before the JSON editor, and it is done ([section 9.9](#99-the-probe-of-the-open-arenas)): 63 % of the bytes become free at the end of a question. Nothing else of step 7 is built. **The owner,
-> 2026-12-25: the build of step 7 waits** until the JSON editor and the check on all processors are done, and a new measurement comes before the decision.
+> 2026-12-25: the build of step 7 waits** until the JSON editor and the check on all processors are done, and a new measurement comes before the decision. **The owner changed this order on 2026-12-26:** the JSON editor,
+> the new measurement, the open arenas on one thread, and then the check on all processors. The build is step 2 of [the plan of the memory with threads](a-task-has-a-memory-of-its-own.md#4-the-steps).
 
 ## 1. The goal
 
@@ -54,10 +55,13 @@ assistant. The owner approved them with the plan on 2026-12-22.
 | P15 | **A write that breaks the rule stays, and the arena gives up its early end.** Its memory becomes a part of the memory around the block and waits for a search. So memory is safe in each case. | An exception, or the end of the run. The result would then differ from stock Julia. |
 | P16 | **The result of the block is copied out,** and so is an exception that leaves it. The copy takes only the values of the arena, and it keeps each older value as it is. After a write as in P15, nothing is copied. | A result without references only. The program would then write each list out by hand. |
 | P17 | **Open arenas can lie in each other and in a closed one.** A block starts no task and does not wait: both are errors. | One open arena at a time. A question of the compiler asks other questions, so the inner work would have no arena. |
-| P18 | **A probe comes first,** and it stops the step when less than one half of the bytes become free. The step waits for the JSON editor, as steps 2 to 6, and for the divided check of [the check on all processors](the-check-of-a-program-uses-all-processors.md). | The work without a probe. Each process of the divided check gives all its memory back at its end, so the gain after it can be small. |
+| P18 | **A probe comes first,** and it stops the step when less than one half of the bytes become free. The step waits for the JSON editor, as steps 2 to 6, and for the divided check of [the check on all processors](the-check-of-a-program-uses-all-processors.md). **The owner changed the order on 2026-12-26:** the step comes before the divided check. | The work without a probe. Each process of the divided check gives all its memory back at its end, so the gain after it can be small. |
 
 **The probe proposes a change of P14** ([section 9.9](#99-the-probe-of-the-open-arenas)), which the owner decides together with the build of step 7: a check at each write of a reference that a block reaches, and no proof. All these checks cost 0.05 % of the
 instructions of the compiler, and a proof from the summaries costs much more than it saves. Nothing turns a check off, as the owner decided.
+
+**With threads, three of these points get another form.** The owner decided on 2026-12-26 that a task can wait inside of its arena and later lend values to other tasks, so P17 does not hold any more. A proposal of the
+assistant changes P15 and P14: the arena joins the older memory at the write, and not at its end, and each write of a reference has the check. [A task has a memory of its own](a-task-has-a-memory-of-its-own.md) has both, and it takes over parts 2 and 3 of step 7 when the owner approves it.
 
 ## 3. How difficult it is
 
@@ -161,7 +165,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   makes garbage beside them.
 - [ ] **Step 7: the open arenas.** It needs none of steps 2 to 6. Closures and the facts 6 and 11 are on `main`. Four parts:
   1. ~~*The probe* on the compiler: the questions of [section 10.6](#106-what-the-probe-must-answer), with the numbers in section 9. It changes no compiler.~~ Done on 2026-12-25, with the results in
-     [section 9.9](#99-the-probe-of-the-open-arenas). Parts 2 to 4 wait for the JSON editor, for the check on all processors, and for a new measurement of the same `set` after both.
+     [section 9.9](#99-the-probe-of-the-open-arenas). Parts 2 to 4 wait for the JSON editor and for a new measurement of the check of the whole editor. They come before the check on all processors (the owner, 2026-12-26).
   2. *The machine:* pages that belong to a block, the growth of an array where it lies, the end of a block, the end that gives up, a search that keeps the pages of each block apart, and the limit for a search, which decides
      whether the gain is memory or time.
   3. *The compiler:* `run_in_arena` and `make_beside`, the proof for a write, the check of each other write, the errors of P17, and the writes with a check in `explain`.
@@ -218,7 +222,7 @@ a page that becomes free. Faults on purpose in the proof of the compiler show th
 - **The library.** Functions such as `map` and `sort` must work with the wrappers, or say with an error why they do not.
 - **An open arena that always gives up.** One forgotten write in a block takes its whole gain away, and the program stays correct, so nobody sees it. So the answer of `explain` names the writes with a
   check, and a report of the run counts the blocks that gave up and names their writes.
-- **Open arenas give little after the divided check.** This is the reason for measure 9 and for the place of step 7 after the check on all processors. The probe measured a `set` in one process, so it does not answer this.
+- **Open arenas give little after the divided check.** This is the reason for measure 9. Since 2026-12-26 step 7 comes before the check on all processors, so this risk stays. The probe measured a `set` in one process, so it does not answer this.
 - **The memory does not get less by itself.** With the limit of today, the arenas save time and no memory. The limit for a search must change in the same step.
 - **A copy of the process.** An instance and a holder copy their process. The first write to each page is then slow, also in an arena. A request of an agent must wait for the end of a block that keeps `never_waits`.
 

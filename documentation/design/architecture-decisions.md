@@ -1091,8 +1091,14 @@ arguments of the command line. The function gives the exit code.
 ([decision 99](#99-an-executable-carries-only-the-code-of-a-run)) looks at the end of its own file. When a program is there, it starts it.
 
 - **Why:** a build needs no linker and no C compiler, and the run process comes from the same C files as `giulia`.
-- **Rejected:** a folder with the executable and its C libraries. It can come later without another form of the file.
-- **Cost:** `strip` removes the program. A person must install the libraries that the program uses.
+- **The libraries can lie beside the executable.** It looks for each C library first in the folder `lib` beside its own folder, and then in the system: `editor/bin/editor` looks in `editor/lib`. So a person can get
+  one folder with all parts. The **owner** approved this on 2026-12-26 for the JSON editor, and the libraries of the system stay the rule. The linker writes the folder into the small run process as `$ORIGIN/../lib`, so the
+  folder can move, and `giulia build` does nothing for it.
+- **The entry has the older form `RPATH`,** which also holds for the libraries that a library in `lib` needs. This is a **proposal.** The newer form `RUNPATH` holds only for those that the program opens itself: SDL2_ttf then does not
+  find its FreeType there. With the older form, `lib` also comes before the variable `LD_LIBRARY_PATH`.
+- **Rejected:** a build that copies the libraries. Giulia can not know whether a library of the system or of a package is the right one.
+- **Cost:** `strip` removes the program. A person must install the libraries that the program uses and that are not in `lib`. An executable in `~/tools` looks in `~/lib`, so a library with the same name there comes before the one
+  of the system. The folder `lib` costs no byte in the file, and 2,200 of 200,000 instructions at the start, because Linux also looks there for the C library. Measured on 2026-12-26.
 - **Shown by:** [program-in-own-file.c](../../probe/program-in-own-file.c), which needs 0.2 ms from start to end, and [BuildTest.jl](../../test/BuildTest.jl):
   the executable loads only the C library, and it runs in a container of bwrap that has only this library and its loader.
 
