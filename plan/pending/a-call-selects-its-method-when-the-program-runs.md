@@ -422,7 +422,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   of section 10.
   [Section 19](#19-the-design-of-step-4) has the design of this step and its six parts.
 - [ ] **Step 5: the exact codes of the tests, and the command `codes`.** It comes after the JSON editor, because it gives only speed (the owner, 2026-12-22).
-  *Done when* a second run of each test uses no general code, the set of the exact codes does not depend on the order of the
+  *Done when* a second run of each test, with the option that takes the codes of the records (question 3 of section 21), uses no general code, the set of the exact codes does not depend on the order of the
   tests, and `codes` finds three slow methods that the test put into a program of 1,000 functions.
 - [ ] **Step 6: the proof and the measures.** Section 13, with a report in this plan.
 
@@ -551,8 +551,8 @@ result was 1,820 kB then.
 - **The fast places move.** The 200 methods of section 3 come from one key press in one example. Other work can need others,
   and an agent finds them only when it uses `codes`.
 - **A test that runs in general code is slower.** After an edit of a method that runs very often, its tests can need several times
-  longer, until the exact code exists. So a test can end with `time_over` only because its exact code does not exist yet. The store keeps no
-  such result, and the next run uses the exact code.
+  longer, and a normal run ignores the exact codes of the records (question 3 of section 21). So a test can end with `time_over` only because it runs in general code. The store keeps no
+  such result, and a run with the option takes the exact codes.
 
 ## 16. The order of the language plans
 
