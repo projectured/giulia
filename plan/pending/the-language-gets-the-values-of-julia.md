@@ -1459,6 +1459,13 @@ The converter of the editor found 8 places with a form such as `NamedTuple{(name
 **What it does not give:** 4 of the 8 places have a rule for a list in the values, such as `Tuple(f(name) for name in names)`, which is [part 4.3](#the-parts-of-steps-4-and-5). The converter writes a loop there. `map(f, options)` with a tuple that only
 the run knows can now be a method of the library, but it is not built.
 
+**Two calls end the run, and no `catch` takes the end.** Both are choices that the owner can change:
+
+- **A read of a name that no part has.** Julia throws a `FieldError`, whose field `type` is the exact type of the tuple. The run has no such type as a value, so the rule for each open tuple with names, older than these forms, ends the run. A throw would
+  cost no time in a program that reads only names that exist. Its price is one difference to Julia: the field `type` would have to be `NamedTuple`, and the exception of Julia can hold only an exact type there.
+- **A name with a comma, such as `Symbol("a,b")`.** Julia throws nothing and makes the tuple. Here one symbol has all names with a comma between them, so the run can not tell this name from two names, and a throw would be no closer to Julia. The
+  repair is another form of the names in each open tuple, for example a list of symbols. It changes the compiler, the run process and the seed. No use in the editor has such a name.
+
 ## 15. The design of steps 4 and 5
 
 Written on 2026-12-22, before the code. It follows sections 4, 5 and 7. **The owner decided one point on this day** (decision 12): the library contains definitions as each other program, so it
