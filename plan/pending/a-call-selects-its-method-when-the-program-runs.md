@@ -3313,7 +3313,9 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
 
     Of the 31,566 look ups that are left, 13,048 ask for the `value::T` of a cell and 14,952 for the fields `index`, `keys` and `values` of a set or of a dictionary. The functions of the library take a `StoredSet` or a
     `StoredDict`, and `index` stands first in an `IdSet` and second in a `Set`. So a fixed place in each struct does not give one place for the abstract type.
-  - [ ] The exact measure against the record of `main`, and the size of each struct of the editor that changes.
+  - [ ] The exact measure against the record of `main`.
+  - [x] The size of each struct of the editor that changes. Of its 132 structs that can change, 11 have type parameters, and only `ReactiveCell` gets another order: `value` goes behind the seven other fields. `compute_fields_size` of
+    the compiler gives 40 bytes for the fields of a `ReactiveCell{Any}` in both orders. The ten others keep the order of the text.
   - **An instance ends with its server,** so no instance meets the compiler of another version of Giulia. The danger is in one version: `has_same_fields` compared only the names and the types of the fields. After an edit from `value::T` to
     `value::Int`, a `Cell{Int}` has the same names and types and other places. The update now compares the places too.
   - **The comparison of two runs** (`runtime/Comparison.c`) computes the places itself, so the server sends it the order.
@@ -3431,5 +3433,9 @@ The decisions are in the order of the questions, because each one needs the one 
 5. **What bounds the count of the codes of one method?** The limit 8 of the depth is not enough for a method that calls itself with two or more larger types (fault 169). The proposals of step 4.8 wait for this design: a wider type
    in a method that calls itself, and a warning that names the count.
 6. **How does `codes` search?** Section 7 lets it run the test one time for each method. With 1,625 methods this is slow. It can count the look ups in each method first, and then try only the first ones.
+
+7. **Do `Set` and `IdSet`, and `Dict` and `IdDict`, get their fields in one order?** 14,952 look ups of a draw ask for `index`, `keys` or `values` of a `StoredSet` or a `StoredDict`, after step 4.10. One order in the library does not take
+   them away alone: the compiler also needs a rule for a field that has one place in all structs below an abstract type. Then a new struct below the type can take this place away, and the functions that read the field compile again.
+   Nothing is built for it. The count of the look ups after the land of step 4.10 says how large this share is, and which share only exact codes can remove.
 
 **No decision is necessary for the rest of step 3.6:** a call that selects in the run takes the exact code when the text already has it. It is the smallest step, and it helps the 62 methods with a type parameter.
