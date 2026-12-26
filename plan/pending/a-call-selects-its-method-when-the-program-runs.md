@@ -3888,7 +3888,7 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 | 3 | the test of the type in the call | at most 65,600 look ups; a draw and a key press not slower |
 | 4 | the command that shows the missing lists, and the converter writes the lines for the editor | 1,000 keys equal to Julia; the compile from nothing at most 2 % more processor time |
 
-### Step 1: the places that must know the line
+### Step 1, built on the branch `precompile-lines`: the places that must know the line
 
 **The owner** agreed to the start of this step on 2026-12-26, and decided that a line that does nothing is an error: when no method fits, or when a type of the list is one that no value has as its own. The other points are choices of the assistant. The branch is `precompile-lines`.
 
@@ -3925,6 +3925,15 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 | `precompile(peek, Tuple{Cell{Any}})` or another form | `MethodError` | an error that shows the correct form |
 | the same list two times in one text | `true` | an error, as for two equal methods |
 | a list for a method without a type parameter | `true` | correct, without an effect: such a method has its code before the run |
+
+**What the step found.**
+
+- **Julia is less strict in one case.** It first cuts the list with the types of the method, so `(Cell{Int}, Any)` is right for `swap(cell::Cell{T}, value::T)`. The test in [CheckerTest.jl](../../test/CheckerTest.jl) gives 3,991 lines to
+  both: each of the 96 lines that Giulia takes compiles a method in Julia. Giulia refuses more lines only when a type is open, when only the language has the method (`getindex(Vector{Int}, Int)`), or when a
+  call of the struct always throws (`Dot("a")`).
+- **A line has no facts.** `explain --facts` gave a wrong answer about the line, and now it says that the line is no code.
+- **`uses peek(Cell)` names each line of the function `peek`,** also one whose list selects another method of `peek`. Step 2 needs the selected method of each line, and `uses` can then say it exactly.
+- **The random programs of the binder have such lines too,** so the comparisons `binder`, `merges`, `loads`, `texts`, `queries` and `histories` check them. Three tests have another seed, because the random programs are others now.
 
 **Two facts about the lists.**
 

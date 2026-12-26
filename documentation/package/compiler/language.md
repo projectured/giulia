@@ -2248,6 +2248,7 @@ reach the method.
 | ``write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: …`` | another form of `precompile`, such as one with `Tuple{Cell{Int}}`, or without the `,` after a single type |
 | `no value has the type Any itself, so no call has this list; …` | a list with `Any`, an abstract type, a union, or a struct without its types in braces |
 | ``there is no peek(Cell{Int}, Int); peek exists as peek(Cell)`` | a `precompile` whose types no method of the function takes. A call has the same message. |
+| ``no method of the program fits getindex(Vector{Int}, Int), so this `precompile` does nothing`` | a `precompile` for a call that the language computes itself |
 | ``more than one method fits join(Dot, Dot), and none wins, so this `precompile` does nothing`` | a `precompile` for a call that is an error too |
 | ``a `precompile` names a function whose methods a program can write, and typeof is a function of the language`` | a `precompile` for a function that only the language has |
 | `` `precompile` can not be a name here; a `precompile` stands only at the top level`` | a `precompile` inside a function, or another thing with this name. A field can have it. |

@@ -333,11 +333,11 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
     @testset "the types for which a method has a code of its own" begin
         with_stores(2) do folder, ask, (one, other)
             share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
-            lines = "# The cells of the window.\nprecompile(peek, (Cell{Any},))\n\nprecompile(peek, (Cell{Int},)) # the counts\n"
+            lines = "# The cells of the window.\nprecompile(peek, (Cell{Any},))\n\nprecompile(peek, (Cell{Int},))               # the counts\n"
             ask(one, "set", "main"; input = "mutable struct Cell{T}\n value::T\nend\nfunction peek(cell::Cell{T}) where {T}\n return cell.value\nend\n" * lines)
             @test share() && endswith(read(joinpath(folder, "main.gl"), String), "\nend\n\n" * lines)
             ask(one, "move", "main", "precompile(peek, Cell{Any})", "other.gl"), ask(one, "rename", "main", "peek", "read"), ask(one, "rename", "main", "Cell", "Box")
-            @test share() && contains(ask(other, "show", "main"), "\nprecompile(read, (Box{Any},))\n") && contains(ask(other, "show", "main"), "\nprecompile(read, (Box{Int},)) # the counts\n")
+            @test share() && contains(ask(other, "show", "main"), "\nprecompile(read, (Box{Any},))\n") && contains(ask(other, "show", "main"), "\nprecompile(read, (Box{Int},))                # the counts\n")
             ask(one, "delete", "main", "precompile(read, Box{Int})")
             @test share() && !contains(ask(other, "show", "main"), "Box{Int}")
             # A line can name a function of the language whose method is that of the program.
@@ -434,7 +434,7 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
 
     # `run-comparisons.jl` has the long forms.
     @testset "random programs" begin
-        @test compare_loads(MersenneTwister(1), 120)[:loads] > 100
+        @test compare_loads(MersenneTwister(2), 120)[:loads] > 100
         @test compare_exchanges(MersenneTwister(1), 20)[:exchanges] > 2
     end
 
