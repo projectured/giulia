@@ -362,22 +362,23 @@ The compiler needs no rule that another program does not have. If it gets thread
 - No worker waits for an answer of another one without an end, because two workers in one circle of functions would wait for ever. The model does not solve this.
 - One transaction writes the store, and its rows must not depend on the order of the threads.
 
-**The search of the common memory decides how much 8 threads can give,** because it runs on one thread and stops all. Calculated for the checks of the whole editor, after the repair of
-[section 3.5 of that plan](../../plan/pending/the-processors-share-the-answers-of-a-check.md#35-what-the-large-program-needs-before-any-helper), without any loss between the processors:
+**The search of the common memory decides how much 8 threads can give,** because it runs on one thread and stops all. [The probe with processes](../../plan/pending/the-processors-share-the-answers-of-a-check.md#38-what-the-probe-measures)
+measured both checks of the whole editor on 2026-12-26. One process needs 72 to 81 s, and the search takes 46 % of the processor cycles in the parts that can be divided. From a run of 73 s the times of 8 threads are calculated:
 
-| What lies in arenas | Bytes that become free there | 8 threads |
-| --- | --- | --- |
-| nothing | 0 % | 41 s |
-| each question | 84 % of the bytes of the checks | 12 s |
-| and the list of the parts that a question used (`find_marked_parts!`) | 94 % | 8 s |
+| What lies in arenas | Bytes that become free there | 8 threads | of it all threads stopped |
+| --- | --- | --- | --- |
+| nothing | 0 % | 40 s | 33 s |
+| each question, when the share is that of the whole `set` | 63 % | 19 s | 12 s |
+| each question, when the share is that of the checks | 84 % | 12 s | 5 s |
+| and the list of the parts that a question used (`find_marked_parts!`) | 94 % | 9 s | 2 s |
 
-One processor needs 85 s, and 8 copies of the process need 13 s by the same kind of calculation. The two shares come from [the probe](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#99-the-probe-of-the-open-arenas), whose
-program was not the editor. In the probe, 63 % of all bytes of the `set` became free, but the other bytes come mostly from parts outside of the checks, such as the read of the text.
+- The three shares come from [another probe](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#99-the-probe-of-the-open-arenas), whose program was not the editor.
+- The other work divides evenly, and each thread is 1.14 times slower beside 7 others. The factor is measured with processes that share nothing.
+- The searches of the arenas, the locks of the tables and the time until all threads stop are not in the table. So the real times are longer.
 
-**The model promises no speed.** In the trial with processes, 8 processes checked the whole editor 3.6 times faster, where the calculation said 6.7 times. Work done two times is not the
-cause: the 8 processes need about 156 s of processor time in the parallel parts, in place of 75 s. The comparison is not
-even: one process alone had enough free memory to delay its searches, and 8 processes together did not. How large this part is, and what causes the rest, nobody knows yet. If the cause is the memory that all processors share,
-threads have the same limit.
+**The model promises no speed.** In the probe, 8 processes checked the whole editor only 3.1 to 3.6 times faster than one, with 4.1 times its memory. The search is the largest part of the loss: 4.4 of 11 s, calculated from the cycles.
+The computer is not the main limit. A thread with an own memory also searches it, so the loss becomes smaller only as far as the arenas make the searches rare. The owner dropped the copies in the form of the probe on 2026-12-26.
+The choice between copies and threads comes after the same probe with the open arenas.
 
 ## What changes in earlier decisions
 
