@@ -220,8 +220,8 @@ const MANY_TYPES = """
             return new{typeof(first), typeof(second)}(first, second)
         end
     end
-    function count_right_types(start::Int)::Int
-        parts = Any[1, 2.5, "x", nothing, true, 'a', :name, UInt8(7), Int8(-7), UInt16(7), Int16(-7), UInt32(7), Int32(-7), UInt64(7), Float32(2.5), [1], [2.5], ["x"], [true], ['a'], Any[1], (1, 2), (1, "x"), ("x", 1)]
+    function count_right_types(start::Int)::String
+        parts = Any[1, 2.5, "x", nothing, true, 'a', :name, UInt8(7), Int8(-7), UInt16(7), Int16(-7), UInt32(7), Int32(-7), UInt64(7), Float32(2.5), [1], [2.5], ["x"], [true], ['a'], Any[1], [UInt8(7)], [Int8(-7)], [:name]]
         number = start
         count = 0
         for turn in 1:6000
@@ -233,7 +233,7 @@ const MANY_TYPES = """
                 count = count + 1
             end
         end
-        return count
+        return string(count)
     end
     """
 
