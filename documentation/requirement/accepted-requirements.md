@@ -255,6 +255,6 @@ A program can call external C and C++ libraries, as Julia can. The owner named t
 ### GR-EXECUTABLE
 
 An agent can make one file from a program, and a person starts it on a Linux system that has no Giulia. The owner asked for this on 2026-12-17. The system must
-have the C libraries that the program uses. `giulia build` of the server in the language makes such a file, by steps 2 to 4 of
+have the C libraries that the program uses, or they lie in the folder `lib` beside the folder of the file. The owner approved this folder on 2026-12-26. `giulia build` of the server in the language makes such a file, by steps 2 to 4 of
 [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md), with each end of a run, the proof and the measures for
 the language of today. The parts of the language that other plans add are open, in step 5.
