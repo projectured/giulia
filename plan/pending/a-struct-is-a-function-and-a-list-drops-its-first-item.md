@@ -241,7 +241,7 @@ at another place. With a closure, each place brings one more code of `findfirst`
   `!test` needs 34 ns. With a `Bool` it needs 1.8 ns. The difference to Julia is the type of `!test`, and that its result can not be `missing`. The result of `f ∘ g` is open, and the editor calls it at two places.
 - **A call of `Fix2` needs 1.0 ns,** and a call of a struct for `==` alone 0.7 ns. The library had this struct before, because a call of a function in a field was a call that the run selects. The type of the function is a type parameter now, so the compiler knows the call.
 - **Measure 5 holds for texts and for long lists, and not for 10 numbers.** The struct is not the cause: with the struct for `==` alone, the same search needs 45 ns. A loop by hand needs 3 ns, so the time goes into `findfirst` itself. Its result has the type
-  `Union{Nothing,Int}`, so the `Int` gets a box. [A value that can be nothing stays in registers](a-value-that-can-be-nothing-stays-in-registers.md) removes this box, and `findfirst` is in its step 1. The cost of the box alone is not measured. This is open for a decision of the owner.
+  `Union{Nothing,Int}`, so the `Int` gets a box. [A value that can be nothing stays in registers](a-value-that-can-be-nothing-stays-in-registers.md) removes this box, and `findfirst` is in its step 1. The cost of the box alone is not measured. **The owner, 2026-12-26: "Yes to all"** to the recommendation that this time waits for that plan.
 - **The sign `∘` between two values** is in the language since step 2 of [the language gets four more signs](../done/the-language-gets-four-more-signs.md): each `f ∘ g` calls a method of the program. The method of the library with
   `ComposedFunction` is in `library/function.gl`, beside the one of `|>`.
 
