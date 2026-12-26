@@ -366,15 +366,15 @@ function compute_value_size(checker::FunctionChecker, type::Int)::ValueSize
     if layout.is_mutable
         return ValueSize(8, 8)
     end
-    return compute_fields_size(checker, layout.field_types)
+    return compute_fields_size(checker, layout)
 end
 
-# The size of some fields one after the other.
-function compute_fields_size(checker::FunctionChecker, types::Vector{Int})::ValueSize
+# The size of the fields of a struct in memory.
+function compute_fields_size(checker::FunctionChecker, layout::Layout)::ValueSize
     bytes = 0
     alignment = 1
-    for type in types
-        field = compute_value_size(checker, type)
+    for index in list_memory_order(layout)
+        field = compute_value_size(checker, layout.field_types[index])
         bytes = round_bytes(bytes, field.alignment) + field.bytes
         alignment = get_larger(alignment, field.alignment)
     end

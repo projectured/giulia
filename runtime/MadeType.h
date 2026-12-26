@@ -14,7 +14,8 @@
 //
 // The block `forms Box` says how a type with the name `Box` looks. It is a list of words of 8 bytes: the kind of a value of such a type as an `enum ValueKind`, where
 // `VALUE_OPEN` is an abstract type; whether the program can call such a value; the number of the type parameters, and the form of the limit of each one; the number of the
-// types above the type, and their forms; and the number of the fields, and the form of the type of each one. `compiler/MadeType.gl` writes it.
+// types above the type, and their forms; the number of the fields, and the form of the type of each one; and the numbers of the fields in the order of the memory, from 1 on.
+// `compiler/MadeType.gl` writes it.
 
 enum { TYPE_FORM_MADE = TYPE_FORM_REPEATED + 1, TYPE_FORM_MADE_TUPLE };
 
@@ -46,6 +47,7 @@ typedef struct {
     FormTypes parts;                    // the types in the braces
     FormTypes above;                    // the types above the type, or the members of a union
     FormTypes fields;                   // the types of the fields or of the parts, or of the elements of an array
+    const int64_t *order;               // the numbers of the fields in the order of the memory in this block, or NULL for a tuple, whose parts have the order of the text
 } MadeType;
 
 static MadeType *made_types;            // the type with the number `SLOT_LIMIT + 1` has the place 0
@@ -433,6 +435,7 @@ static void read_type_parts(char **table, MadeType *made, int64_t type) {
     }
     if (made->kind == VALUE_OPEN) return;
     for (int64_t count = *word++; count > 0; count--) add_form_type(&made->fields, false, read_form(table, &word, made->parts.items).type);
+    made->order = word;
 }
 
 // The type of a form, and the word after the form in `form`.
@@ -821,8 +824,8 @@ static void write_description_words(char **table, int64_t number, const MadeType
         size = add_value_places(table, type->fields.items[0].type, 0, &places, &parts);
         parts.count = 0;
     } else {
-        for (int64_t index = 0; index < count; index++) {
-            int64_t field = type->fields.items[index].type, field_alignment = find_alignment(table, field);
+        for (int64_t place = 0; place < count; place++) {
+            int64_t index = type->order ? type->order[place] - 1 : place, field = type->fields.items[index].type, field_alignment = find_alignment(table, field);
             if (field_alignment > alignment) alignment = field_alignment;
             offsets[index] = (size + field_alignment - 1) / field_alignment * field_alignment;
             size = offsets[index] + add_value_places(table, field, offsets[index], &places, &parts);

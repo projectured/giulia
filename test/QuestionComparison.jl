@@ -61,7 +61,7 @@ const COMPILER_CHANGES = [
     "write_if!(LlvmWriter, Node)" => ("then" => "yes"),
     "find_equality_type!(FunctionChecker, Node, Int, Int)" => ("it gets" => "but it gets"),
     "add_missing_function!(FunctionChecker, Node, Int)" => ("there is no" => "the program has no"),
-    "compute_layout(Program, Int)" => ("\"{ \"" => "\"{  \""),
+    "set_fields_type!(Layout, Vector{String})" => ("\"{ \"" => "\"{  \""),
     "compute_copy(Program, Int)" => ("limit + 1" => "limit + 9"),
     "write_stop_helper()" => ("define " => "define  ")]
 const IS_CHANGED = fill(false, length(COMPILER_CHANGES))

@@ -950,15 +950,28 @@ function make_random_body_type(random, depth)
     return string(name, "{", join(parts, ","), "}")
 end
 
+"A struct whose fields have another order in memory than in the text, because the size of two of them depends on a type parameter."
+const SORTED_STRUCT = """
+    mutable struct Frame{T,S}
+        value::T
+        size::Int8
+        pair::Tuple{S,Int8}
+        next::Union{Nothing,Frame{T,S}}
+        values::Vector{S}
+        place::Int32
+    end
+    """
+
 """
 Let the run process make random types that a program also names, and compare its description of each one with that of the compiler. Return the differences, and the number of the
 types. A type that the compiler refuses, such as `ItemBox{Int}`, has no comparison.
 """
 function compare_made_types(random, count)
-    text = string(TYPE_DEFINITIONS, "function hide(value::Any)::Any\n return value\nend\n")
+    text = string(TYPE_DEFINITIONS, SORTED_STRUCT, "function hide(value::Any)::Any\n return value\nend\n")
     types = String[]
     for index in 1:count
         type = make_random_body_type(random, 4)
+        rand(random, 1:4) == 1 && (type = "Frame{$type,$(make_random_body_type(random, 2))}")
         (value, name), (other, other_name) = rand(random, PARAMETER_VALUES, 2)
         push!(types, replace(type, r"\bT\b" => name, r"\bS\b" => other_name))
         text *= """

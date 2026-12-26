@@ -574,6 +574,11 @@ static void read_input(SideInput *input) {
         type->kind = read_number();
         type->element = read_number();
         read_fields(type);
+        type->order = allocate(type->field_count, sizeof *type->order);
+        for (int64_t place = 0; place < type->field_count; place++) {
+            type->order[place] = read_number();
+            if (type->order[place] < 1 || type->order[place] > type->field_count) fail("the order of the fields names no field");
+        }
     }
     for (int64_t rest = read_number(); rest > 0; rest--) {
         Signature *signature = &input->signatures[read_slot()];

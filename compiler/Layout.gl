@@ -3,6 +3,9 @@
 #
 # A value of a struct that can not change is its fields. A value of a struct that can change is the address of its fields, and so a
 # text and an array are addresses too.
+#
+# The fields of a struct that can not change lie in memory in the order of the text. In a struct that can change, the fields whose size does not depend on a type parameter come
+# first, so each of them has one place in all types with the name of the struct. A code then reads the `size` of a `cell::Cell` without the type in the braces.
 
 mutable struct Layout
     error_nodes::Vector{Int}                 # the numbers of the nodes with an error
@@ -11,7 +14,8 @@ mutable struct Layout
     is_mutable::Bool
     field_names::Vector{Int}
     field_types::Vector{Int}
-    fields_type::String                      # the type of LLVM for the fields
+    fields_type::String                      # the type of LLVM for the fields, in the order of the memory
+    last_fields::Vector{Int}                 # the numbers of the fields that stand behind the others in memory (`list_last_fields`)
     has_data::Bool                           # whether a value has any byte
     is_abstract::Bool                        # the layout of an abstract type, of a set of restrictions, of a name for a type or of a scoped value,
                                              # which only holds the errors
@@ -22,7 +26,7 @@ mutable struct Layout
 end
 
 function make_layout(is_mutable::Bool)
-    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", is_mutable, false, false, false, false, 0)
+    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", Int[], is_mutable, false, false, false, false, 0)
 end
 
 function is_layout_valid(layout::Layout)
@@ -35,6 +39,44 @@ function get_layout_type(layout::Layout)
         return "ptr"
     end
     return layout.fields_type
+end
+
+# The place in memory of the field with a number, from 1 on.
+function get_memory_place(layout::Layout, field::Int)
+    requires(field >= 1 && field <= length(layout.field_types))
+    place = field
+    for index in 1:length(layout.last_fields)
+        if layout.last_fields[index] == field
+            return length(layout.field_types) - length(layout.last_fields) + index
+        elseif layout.last_fields[index] < field
+            place = place - 1
+        end
+    end
+    return place
+end
+
+# The numbers of the fields in the order of the memory.
+function list_memory_order(layout::Layout)
+    fields = Int[]
+    for field in 1:length(layout.field_types)
+        if !has_number(layout.last_fields, field)
+            push!(fields, field)
+        end
+    end
+    for field in layout.last_fields
+        push!(fields, field)
+    end
+    return fields
+end
+
+# Give a layout its type of LLVM. `types` are those of the fields, in the order of the text.
+function set_fields_type!(layout::Layout, types::Vector{String})
+    requires(length(types) == length(layout.field_types))
+    ordered = String[]
+    for field in list_memory_order(layout)
+        push!(ordered, types[field])
+    end
+    layout.fields_type = combine_texts(["{ ", join_texts(ordered, ", "), " }"])
 end
 
 # The layout of the struct, the abstract type or the set of restrictions with a name, of a name for a type or of a scoped value, as a text, or "" when
@@ -100,12 +142,52 @@ function compute_layout(program::Program, name::Int)
                 add_closure_part!(program, layout, field.children[1].name)
             end
         end
+        if layout.is_mutable
+            layout.last_fields = list_last_fields(program, tree, name)
+        end
         if length(types) == length(layout.field_types)
-            layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
+            set_fields_type!(layout, types)
         end
         layout.filled_count = count_filled_fields(program, tree, name)
     end
     return write_layout(program, layout)
+end
+
+# The numbers of the fields of a struct that can change whose size depends on a type parameter. `Cell{Int}` has the order of `Cell`. The tree of `Cell` itself has an unknown type
+# for each type parameter.
+function list_last_fields(program::Program, tree::Node, name::Int)
+    if has_braces(program.names, name)
+        return ask_stored_layout(program, get_type_family(program.names, name)).last_fields
+    end
+    fields = get_fields(tree)
+    found = Int[]
+    for index in 1:length(fields)
+        if !has_fixed_size(program, fields[index].children[1].name)
+            push!(found, index)
+        end
+    end
+    return found
+end
+
+# Whether a value in a field has the same size for each type that an unknown type in the type of the field can be. It is so for an address: an array, a struct that can change, and a
+# value of an open type. A tuple and a struct that can not change can hold a value of the unknown type, so the answer for them is `false`.
+function has_fixed_size(program::Program, type::Int)
+    names = program.names
+    if !names_unknown_type(names, type) || is_address_type(names, type) || is_vector_type(names, type)
+        return true
+    elseif is_unknown_type(names, type) || holds_tuples(names, type)
+        return false
+    elseif is_union_type(names, type)
+        # `Union{Nothing,T}` is `Nothing` for this `T`. A union with two members of other names is always a union.
+        families = Int[]
+        for member in get_member_types(names, type)
+            if !is_unknown_type(names, member)
+                add_number!(families, get_type_name(names, member))
+            end
+        end
+        return length(families) > 1
+    end
+    return is_open_type(program, type) || ask_tree_kind(program, type) == NODE_MUTABLE_STRUCT
 end
 
 # How many of the first fields of a struct always have a value: the least number of values that a call of `new` gives, as in Julia. A struct that can not change has
@@ -436,6 +518,10 @@ function write_layout(program::Program, layout::Layout)
     append_flag!(bytes, layout.has_getproperty)
     append_flag!(bytes, layout.has_setproperty)
     append_number_field!(bytes, layout.filled_count)
+    append_number_field!(bytes, length(layout.last_fields))
+    for field in layout.last_fields
+        append_number_field!(bytes, field)
+    end
     append_number_field!(bytes, length(layout.field_names))
     for index in 1:length(layout.field_names)
         append_name_field!(bytes, program, layout.field_names[index])
@@ -556,6 +642,9 @@ function read_layout_part!(reader::TextReader, program::Program)
     layout.has_getproperty = read_number_field!(reader) == 1
     layout.has_setproperty = read_number_field!(reader) == 1
     layout.filled_count = read_number_field!(reader)
+    for index in 1:read_number_field!(reader)
+        push!(layout.last_fields, read_number_field!(reader))
+    end
     count = read_number_field!(reader)
     for index in 1:count
         push!(layout.field_names, read_name_field!(reader, program))

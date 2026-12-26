@@ -795,6 +795,9 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
                 append_sized_text!(bytes, name)
                 append_word!(bytes, get_type_slot_number!(program, layout.field_types[index]))
             end
+            for field in list_memory_order(layout)
+                append_word!(bytes, field)
+            end
         else
             append_word!(bytes, get_type_kind(text))
             if starts_with(text, "Vector{")
