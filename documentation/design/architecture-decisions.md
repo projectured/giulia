@@ -5736,6 +5736,6 @@ circle, the computation stops, and the loop around it finds the answer as before
 - **Only these two kinds:** they have 91 % of the time of the computations that stop. The facts ask for many answers together with `ask_each`, and the loop chooses their order, so nothing changes for them.
 - **Rejected: a deeper limit.** With 32 loops, the check of the same text needs 0.4 s less, and the stack that a chain of calls can use doubles.
 - **Rejected: the callees before the callers,** in an order from the names in the texts. Most of the lost time, 5.6 s, waited for the result type of a call whose types only the check of the body knows.
-- **An exception** in a computation ends the process of the server, as before, and the next process reads the store. So no question stays open.
+- **An exception** in a computation ends the process of the server, as before, and the next process reads the store. So no question stays open. This follows from the code. No test makes such an exception.
 - **Shown by:** the tests "behind a chain of each length" in [CheckerTest.gl](../../test/CheckerTest.gl), where random circles start at each depth up to the limit and behind it, the chain of 10,000 functions in
   [CheckerTest.jl](../../test/CheckerTest.jl), and the random comparisons `questions`, `servers` and `store`.

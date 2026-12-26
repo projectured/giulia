@@ -2,7 +2,8 @@
 
 > **Status (2026-12-23):** approved by the owner on 2026-12-23, with the proposals of section 2. Step 1 is done, and the owner approved its land on 2026-12-24. The owner approved the start of step 2
 > on 2026-12-24, and on 2026-12-25 also while the queue of the lands has entries. **Step 2 ended at its first point on 2026-12-25: a check that is 4 times faster is not possible with copies.** Section 5.6
-> has the result, and the plan waits for a decision of the owner, as P8 says. Section 2 says which decisions are the owner's, and
+> has the result. The owner then approved part R1 of section 5.7 on 2026-12-25, which makes one check of two smaller. It is built, and the owner approved its land on 2026-12-25. **The measure on the program of the editor for one key press, on 2026-12-26, shows no gain,** so the land stopped before the seed and waits for the owner. Section 5.8 has the parts
+> of this `set`, and two repairs of the largest ones. Section 2 says which decisions are the owner's, and
 > which are proposals of the assistant that the owner approved with the plan.
 
 ## 1. The goal
@@ -273,7 +274,7 @@ The first change needs no copies and no more processors, and it also helps each 
 
 ### 5.7 One check in place of two
 
-A proposal of the assistant from 2026-12-25. It comes from the code of 5d3e31b6, and nothing of it is built or measured. The times are calculated from section 5.6.
+A proposal of the assistant from 2026-12-25. It comes from the code of 5d3e31b6. The times of the proposal are calculated from section 5.6. The owner approved R1 on 2026-12-25, and its result is at the end of this section. R2 is not approved.
 
 **The way of today,** in `finish_edit!` of [Binder.gl](../../compiler/Binder.gl):
 
@@ -308,6 +309,79 @@ A use of a name also reads the names of the other fields of the struct, and a us
 **The assistant recommends way 1, and first only R1.** R1 is small, needs no more processors and no more memory, and also makes an edit of one function shorter when its text uses a field without a number. Way 2 gives more for a first `set` on a free machine, but it needs 16 processors, about 0.9 GB of
 answers between the processes, and the same work on the store afterwards. R1 and R2 also make the check smaller that the copies would divide, so way 2 stays possible later.
 
+**The result of R1,** built on 2026-12-25 on the local branch `binder-before-code`, which is not on `main`. `finish_edit!` calls the new function `update_bodies!` until no definition gets a number any more, and then `update_program!` one time. `update_bodies!` answers the first layer, with `ASK_BODY` for each slot that changed.
+[questions.md](../../documentation/package/compiler/questions.md) describes it. `read_method_answer` stays as it was, because `ShownText.gl` uses it, and the binder has `read_body_answer`.
+
+One run for each server on ac1e2e513, with one processor and a late search, of the second form of section 6 with 6 parts. The compiler has more functions than for section 5.6, so the program has 18,620:
+
+| | Before | With R1 | Difference |
+|---|---|---|---|
+| the first `set`, instructions | 330.4 billion | 289.8 billion | -12.3 % |
+| the first `set`, time, on a machine with other work | 36.3 s | 31.1 s | -14 % |
+| 21 edits of one function, instructions | 187.4 billion | 175.0 billion | -6.6 % |
+
+- **The gain is a little larger than calculated:** 12 % in place of 9 %.
+- **The answers are equal.** `binder`, `merges`, `texts` and `loads` found no difference in 56 rounds, and `questions` none in 8 rounds. `questions` did not reach `update_bodies!`, so it now asks for the bodies alone, two times and with a change of definitions between, for each second edit.
+- **Not done before the land:** `servers` and `store`, which compare the rows of the store. The commit of the land must name them.
+- **An edit costs more than on 2026-12-24, and R1 is not the cause.** The server before R1 needs 2.3 s and about 10 billion instructions for an edit of one function in the first form of the program with 26,233 functions, which is 89 µs for each function
+  of the program. The measure of step 1 on 2026-12-24 gave 22 µs, on 4 processors. The instructions were not counted then, and the cause is not known.
+
+**On a real program R1 gives no gain.** Measured on 2026-12-26, on main 34d4f2231 and on the merge b9223467c: the first `set` of the program of the editor for one key press, which the converter makes, 5,515 definitions without an error. Two runs for each
+server in turns, 8 processors, a late search, a machine with other work (load 9 to 12):
+
+| | main | With R1 | Difference |
+|---|---|---|---|
+| time | 43.4 and 44.4 s | 43.6 and 44.1 s | none |
+| processor time | 85.7 and 89.5 s | 86.8 and 88.2 s | none |
+| instructions | 824.3 and 823.9 billion | 820.8 and 820.2 billion | -0.4 % |
+
+The two servers give the same answer, 1.5 MB. This program needs about 150 million instructions for each definition, and the artificial one about 17 million for each function. So most of its work is not in the artificial program, and the shares of section 5.6 do not hold for it.
+[Section 5.8](#58-the-parts-of-the-real-program) has the parts of this `set`.
+
+On the branch, `julia --project probe/large-check-times.jl --shared --count 6` counts the instructions of the artificial program again.
+
+### 5.8 The parts of the real program
+
+Measured on 2026-12-26 on main 34d4f2231, with clocks in a server that does not land. It is the program of section 5.7 for one key press: 5,515 definitions, which give 20,707 codes. One run with 4 processors, 48.95 s, 824 billion instructions:
+
+| Part | Time | Processors |
+|---|---|---|
+| read the text and give the names their numbers | 0.9 s | 1 |
+| the first check | 17.9 s | 1 |
+| the second check, after the binder gave the fields their numbers | 2.0 s | 1 |
+| the store | 6.7 s | 1 |
+| the plan of the tests, which makes 17,365 of the codes | 5.3 s | 1 |
+| the texts for LLVM | 0.9 s | 1 |
+| LLVM, 48.7 s of the processor | 14.2 s | 4 |
+| the rest | 1.0 s | 1 |
+
+So 35 of 49 s use one processor, and R1 gives nothing because the second check is only 2.0 s. The compiler did two things there more than one time for the same input:
+
+- **Computations that start again,** 8.9 s. 37,600 computations stopped at a missing answer and started again later, one of them 77 times. [Decision 256](../../documentation/design/architecture-decisions.md#256-the-check-of-a-body-finds-a-missing-answer-inside-itself)
+  repairs this: the check of a body finds the missing answer inside itself. The same `set` needs 707 billion instructions with it.
+- **The order of two methods,** 8.4 s. Each call with values of open types compared each pair of the methods of its function again, 515,000 pairs in all, and only 12 of the pairs that the search for a call without a winner reached had a common type. The compiler now looks first at the
+  names of the types, which decide almost each pair. The same `set` needs 697 billion instructions with this change alone.
+
+Both change no answer and no rule of the language. The other parts stay: the store, the plan of the tests, and the small codes, of which 9,590 have a text of less than 1,000 bytes and need 6.8 s of the processor in LLVM.
+
+**What shows that decision 256 is right, and what does not.** One fault was put into the compiler on purpose: a question stays open when a search inside a computation gives up. 20 tests in Giulia find it. Five rounds of the random comparison `questions` do not find it, so the
+comparison alone is not enough for a change of these loops. The third one of this list is in [CheckedProgramTest.gl](../../test/CheckedProgramTest.gl) and the others are in [CheckerTest.gl](../../test/CheckerTest.gl). Each name starts with `test_`:
+
+- `checker_gives_the_same_answers_in_each_order_for_the_programs_of_start_1` to `_8`,
+- `checker_gives_the_same_answers_behind_a_chain_of_each_length_for_start_1` to `_4`,
+- `checked_program_gives_no_type_to_functions_that_begin_to_call_each_other`,
+- `checker_finds_the_errors_of_a_condition_that_reaches_its_method`,
+- `checker_gives_no_other_error_after_a_recursion_without_a_result_type`,
+- `checker_gives_only_the_errors_of_an_operation_after_a_recursion_without_a_result_type`,
+- `checker_gives_the_error_of_a_cycle_through_operators_to_the_definition`,
+- `checker_gives_the_error_of_a_recursion_whose_method_the_run_selects`,
+- `checker_needs_a_result_type_of_a_function_that_calls_itself`,
+- `checker_needs_a_result_type_of_a_recursive_method_with_keywords`.
+
+**Not tested:** an exception inside a computation. The code says that it ends the process of the server, and that the next process reads the store, so no question can stay open. No test makes such an exception.
+
+**The longest code** limits step 4: the constructor of a struct with many fields of open types needs 2.6 s of LLVM alone, and all others at most 0.6 s. With many processors, LLVM can not end before it.
+
 ## 6. The steps
 
 Each step lands alone, after its own word of the owner.
@@ -315,9 +389,11 @@ Each step lands alone, after its own word of the owner.
 - [x] **Step 1: the later search.** *Built on 2026-12-23. Measures 1 to 3 hold. The owner approved the land on 2026-12-24.* A script in `probe/` makes the artificial program of section 3 and measures `set`, so that each later step uses the same one. Then P1 and P2. The script also measures the memory of the
   check with 36,800 functions, which is more than the simulation IDE has without the library. *Done when* measures 1 to 3 hold, and the plan has the number of the memory. When the check needs more than 4 GB, the plan
   stops for a decision of the owner about the region.
-- [ ] **Step 2: the probe of the divided check.** *Its design is in [section 5.5](#55-the-design-of-the-probe). It ended on 2026-12-25 with the result of [section 5.6](#56-the-result-of-the-probe): the goal is not possible, and the owner decides how the plan goes on.* A changed server in a worktree, which does not land. Its program is another form of the artificial one: the files from `Text.gl` to `Type.gl` exist one time, and each
+- [x] **Step 2: the probe of the divided check.** *Its design is in [section 5.5](#55-the-design-of-the-probe). It ended on 2026-12-25 with the result of [section 5.6](#56-the-result-of-the-probe): the goal is not possible. The owner decided on 2026-12-25 to build R1.* A changed server in a worktree, which does not land. Its program is another form of the artificial one: the files from `Text.gl` to `Type.gl` exist one time, and each
   part calls them. The probe measures the three ways of section 5.4 with 2, 4, 8 and 16 copies: the whole time, the time of the join, how many bodies more than one copy checked, and the memory of all copies together. It also finds the smallest
   number of functions for which copies save time. *Done when* the plan has these numbers, and measure 4 holds or the owner decided.
+- [ ] **R1: the binder runs before the facts and the code.** Section 5.7. *Built and measured on 2026-12-25: the first `set` of the artificial program needs 12 % less instructions, and that of the program for one key press only 0.4 % less.* The owner approved the land on 2026-12-25, before the second number. *Done when* it is on `main`, or the owner decides against it.
+- [x] **The two repairs of section 5.8.** *Built on 2026-12-26: decision 256, and the names of the types before the order of two methods.* The owner approved repairs of this kind, which change no result and no rule, for the night of 2026-12-26.
 - [ ] **Step 3: the divided check.** Section 5 in the compiler and in the server, with the best way of step 2, for each request that checks many functions. *Done when* measures 4 to 6 hold, and the comparison of section 7 passes 1,000 rounds.
 - [ ] **Step 4: one list for the compile processes.** P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each `read` of 8 bytes gives the next number
   to one process. The blocks go into the code file in the same order as today. *Done when* measure 7 holds, and the code file has the same bytes with 1, 4 and 32 processes.
