@@ -1,10 +1,10 @@
 # A test makes only the machine code that it calls
 
-> **Status (2026-12-26): step 1, the probe, is done, and the assistant recommends to stop here for now.** The owner approved step 1 on 2026-12-26. Steps 2 to 4 are not approved, and nothing of them is built.
+> **Status (2026-12-26): stopped by the owner after step 1, the probe.** The words of the owner: "yes, stop the test plan and land the three plan files". The gain of the first `set` with 8 processors is just above the limit of the plan, and a small edit gains nothing. The price is a large change and another rule about machine code in decision 42. Steps 2 to 4 are not built.
 >
 > - **A small edit gains nothing.** An edit of one function gives one function new code in most cases, and LLVM has 2 % of the time of the `set`.
 > - **The first `set` of a large program gains 2.4 to 2.6 s of 28 s with 8 processors,** at most 0.5 s with 16, and 7 s with 4. This is calculated from the measured order of the calls.
-> - Section 3 has the numbers, and its last part says why the assistant recommends to wait. Section 7 has the questions for the owner.
+> - Section 3 has the numbers, and its last part says why the assistant recommended to stop, and what can change this. Sections 4 to 7 describe the design for that case.
 
 ## 1. The goal
 
@@ -124,7 +124,7 @@ Form 3:
 3. The free compile processes make the functions that a function of the list can call: its known calls, and the methods of its open calls.
 4. When the last test ends, the compile processes stop. The codes that they finished go into the store, and nobody makes the others.
 
-**The assistant recommends to build no form now.**
+**The assistant recommended to build no form now, and the owner stopped the plan.**
 
 - **The gain is just above the limit of step 1.** This limit is 2 s of the first `set` with 8 processors and 15 s of the processor. Form 3 saves 2.4 to 2.6 s of 28 s, and 20 to 23 s of the processor. The cost of each question comes from this gain, and the calculation has none: with 8 processors, all tests together wait 2,100 to 2,200 times.
 - **Each work that uses more processors makes the gain smaller.** With 16 processors it is 0.5 s or a loss.
@@ -197,7 +197,7 @@ gives the function to the compile processes, and the entry writes the address in
 
 ## 7. The questions for the owner
 
-**First: does the work stop here, or does it go on with step 2?** The assistant recommends to stop, for the reasons at the end of section 3, and to look at the plan again when the whole editor runs in Giulia. The three questions below matter only when the work goes on.
+The owner stopped the plan before an answer to these questions. They matter only when the work goes on, for example after a measure with the whole editor.
 
 1. **Can a test wait for the compiler at the first call of a function, while a program, an instance and an executable never wait?** Section 5 has the two sentences of decision 42 that change. The assistant recommends yes: a test does not see the wait.
 2. **Can the `set` say nothing about a function that LLVM can not compile, when no test calls it?** The assistant recommends yes. It is a fault of Giulia and not of the program, and `build`, `run` and `start` still name the function.
@@ -212,7 +212,7 @@ These points are proposals that the owner approves with the plan:
 
 Four steps. Each one lands alone, after its own word of the owner, and step 1 does not land.
 
-- [x] **Step 1: the probe.** Done on 2026-12-26. The numbers are in sections 2 and 3. The gain is just above the limit below, and the assistant recommends to stop. The probe was a copy of the source, and no branch has it. It counts, without a change of the compiler, how many of the new codes run after an edit: 100 random edits of one function and 20 edits of a struct, in the program for one key press and in the compiler as a program. It also writes down the order in which each test calls its functions for the first time, and
+- [x] **Step 1: the probe.** Done on 2026-12-26. The numbers are in sections 2 and 3. The gain is just above the limit below, and the owner stopped the plan after this step. The probe was a copy of the source, and no branch has it. It counts, without a change of the compiler, how many of the new codes run after an edit: 100 random edits of one function and 20 edits of a struct, in the program for one key press and in the compiler as a program. It also writes down the order in which each test calls its functions for the first time, and
   calculates section 3 again with this order.
   *Done when* the plan has these numbers. If the best form then saves less than 2 s of the first `set` with 8 processors, or less than 15 s of the processor, the plan goes back to the owner.
 - [ ] **Step 2: a run of tests asks for a missing function.** The small entry, the question to the process of the request, and the data that comes with a function. Only a setting of the tests of Giulia uses it. *Done when* a random comparison finds no difference between a run with all code and a run that starts with no code: the results, the
