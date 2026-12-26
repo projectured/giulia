@@ -367,6 +367,8 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - [x] *The second group:* `insert!`, `deleteat!`, `popat!`, `reverse!`, `fill!`, `ones`, `vcat`, `only`, `filter`, `count`, `any` and `all` without a function, `maximum`, `ntuple`, `foldl`, `foldr`, `reduce`, `sort`, `sortperm`, `issorted`, `searchsortedfirst`,
     `searchsortedlast`, `cmp`, `unique`, `unique!`, `divrem`, `ndigits`, `isnan`, `isinf`, `isfinite`, `max` and `min` of an `Int` with a `Float64`, `isuppercase`, `islowercase`, `isascii`, `isxdigit`, `!test`, `f ∘ g` and the other comparisons with one value. 10,000 random calls of each
     one agree with stock Julia, and the four functions of a character agree for each character.
+  - *`max` and `min` of an `Int` and a signaling NaN:* Giulia gives NaN, and stock Julia gives the number on a processor with AVX-512, in 1.12.7, 1.14.0-beta2.37 and 1.14.0-rc1. The cause is LLVM 20 to 23 ([max-of-a-signaling-nan.jl](../../probe/max-of-a-signaling-nan.jl)). The
+    comparison `library` found it and the test files did not, because they run stock Julia with `optimize = 0`.
   - *The JSON editor with both groups* (2026-12-26, the same text before and after, 2 cores): it has 0 errors, and its 131 tests pass.
 
     | What | Before | After | Change |
