@@ -45,12 +45,12 @@ function Dict₇₁₄₁(entries::D) where {K, V, D<:AbstractDict{K,V}}
 end
 
 mutable struct IdDict₇₁₄₂{K, V} <: StoredDict{K,V}
+    index₇₁₆₅::KeyIndex
     keys₇₁₆₃::Vector{K}
     values₇₁₆₄::Vector{V}
-    index₇₁₆₅::KeyIndex
 
     function IdDict₇₁₄₂{K,V}() where {K, V}
-        return new(K[], V[], KeyIndex())
+        return new(KeyIndex(), K[], V[])
     end
 end
 
@@ -171,7 +171,7 @@ end
 function put_entry!₇₁₄₅(dictionary::IdDict{K,V}, key::S, value::W) where {S, W, K, V}
     number = find_same_key(dictionary.keys, dictionary.index, key)
     if number == 0
-        add_entry!(dictionary, key, value, make_key_hash(objectid(key)))
+        add_entry!(dictionary, key, value, make_object_hash(objectid(key)))
     else
         dictionary.values[number] = value
     end
