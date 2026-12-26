@@ -58,6 +58,29 @@ end
         end
     end
 
+    @testset "the help needs no server and no store" begin
+        mktempdir() do folder
+            # `set` reads its input, and the help of `set` does not.
+            function ask(words...)
+                output, errors = IOBuffer(), IOBuffer()
+                process = run(pipeline(Cmd(`$(get_runtime_path()) $(collect(String, words))`; dir = folder, ignorestatus = true); stdin = devnull, stdout = output, stderr = errors))
+                return process.exitcode, String(take!(output)), String(take!(errors))
+            end
+            general = Giulia.write_usage("giulia")
+            @test ask() == (1, general, "")
+            @test ask("help") == ask("--help") == ask("-h") == ask("help", "help") == ask("help", "giulia") == (0, general, "")
+            for command in setdiff(keys(Giulia.HELP_PAGES), ["giulia"])
+                @test ask("help", command) == ask(command, "--help") == ask(command, "-h") == (0, Giulia.write_usage(command), "")
+            end
+            code, text, errors = ask("help", "--all")
+            @test (code, errors) == (0, "") && startswith(text, general) && all(page -> contains(text, page), values(Giulia.HELP_PAGES))
+            @test ask("help", "tset") == ask("tset", "--help") == (1, "", "giulia: there is no command tset; 'giulia help' lists the commands\n")
+            # At a later place, the word is a text of the command, which needs a server.
+            @test ask("list", "main", "--help") == (100, "", "no server has this store open: No such file or directory\n")
+            @test isempty(readdir(folder))
+        end
+    end
+
     @testset "two C compilers give one version, and a change of a source gives another one" begin
         mktempdir() do folder
             sources = cp(Giulia.RUNTIME_FOLDER, joinpath(folder, "sources"))

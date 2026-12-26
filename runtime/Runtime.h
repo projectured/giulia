@@ -1141,6 +1141,8 @@ float compute_single_power(float x, int64_t n);
 int64_t compute_whole_power(int64_t x, int64_t p);
 void compare_test_runs(const char *code_path, const char *agent_folder);
 int run_client(int argument_count, char **arguments);
+int answer_help(int count, char **words);
+const char *find_help_page(const char *command, int64_t *size);
 _Noreturn void run_program(int connection, const char *folder);
 // The server puts the fault of a process after all that the process sent: a zero byte, and the answer with the error. A comment of a program can have a zero
 // byte too, so the first bytes of the error belong to the mark.
