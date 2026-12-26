@@ -1164,6 +1164,44 @@ end
             end
             return join_texts([make_number_text(grown), make_number_text(count)], ",")
         end
+        # A copy of the process shares the pages of 20,000 links with it. Then this process writes a new link into each of the first 2,000 links, and
+        # makes 64 KB of short-lived boxes for each new link. The pages of 4 KB of the system that it wrote are no longer shared, but others in
+        # the same page of 64 KB are. The run has 64 MB, and each new link lies in a page of its own, so the run ends only when the new links move.
+        function fill_beside_copy(text::String)
+            links = Link[]
+            for index in 1:20000
+                push!(links, Link(index, nothing))
+            end
+            GC.gc()
+            ends = [Int32(0), Int32(0)]
+            ccall((:pipe, LIBC), Int32, (Ptr{UInt8},), ends)
+            process = ccall((:fork, LIBC), Int32, ())
+            if process == Int32(0)
+                ccall((:close, LIBC), Int32, (Int32,), ends[2])
+                byte = [UInt8(0)]
+                ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), ends[1], byte, 1)
+                ccall((:_exit, LIBC), Cvoid, (Int32,), Int32(0))
+            end
+            sum = 0
+            for index in 1:2000
+                links[index].next = Link(index, nothing)
+                boxes = Box[]
+                for value in 1:2700
+                    push!(boxes, Box(value))
+                end
+                sum = sum + boxes[2700].value
+            end
+            ccall((:close, LIBC), Int32, (Int32,), ends[2])
+            status = [Int32(0)]
+            ccall((:waitpid, LIBC), Int32, (Int32, Ptr{UInt8}, Int32), process, status, Int32(0))
+            for index in 1:2000
+                next = links[index].next
+                if next !== nothing
+                    sum = sum + next.value
+                end
+            end
+            return make_number_text(sum)
+        end
         # Makes 48 MB of short-lived boxes, and then one box that C keeps, so free pages lie below a page in use. A copy of the process shares
         # each page with it, and the search writes little memory of its own: it clears only the marks of the pages in use.
         function search_beside_copy_with_free_pages(text::String)
@@ -1256,6 +1294,12 @@ end
     grown, sum_of_boxes = parse.(Int, split(with_free_pages.text, ","))
     @test grown < 384
     @test sum_of_boxes == sum(1:3000000) + 7
+    # The new links take 48 kB. When each link that a page with a shared part points to stays, they hold 125 MB of pages, and the run has 64 MB.
+    (filled,) = withenv("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing) do
+        run_calls(compile_program(program), ["fill_beside_copy" => ""]; memory_limit = 2^26)
+    end
+    @test filled.outcome == Giulia.passed
+    @test filled.text == string(2000 * 2700 + sum(1:2000))
     # The run grows by 2 MB. When the page of zeros counts as shared, the kept boxes do not move, and it grows by 29 MB.
     (few_boxes,) = run_calls(compile_program(program), ["keep_few_boxes" => ""]; memory_limit = 2^28)
     @test few_boxes.outcome == Giulia.passed
