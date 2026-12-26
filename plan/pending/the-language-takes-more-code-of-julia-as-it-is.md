@@ -68,13 +68,27 @@ Giulia would accept the text of Julia in all three cases.
 
 | Change | What it removes in the key press program |
 |---|---|
-| a computed constant | 73 functions that compute a value at each use. Two of them, the font tables, cost 19 % of a draw: 19.1 ms with them, 15.5 ms without (measured by the session "Giulia projectured"; step 1 measures again, with its commit and cores) |
+| a computed constant | 73 functions that compute a value at each use. Two of them, the font tables, cost 37 % of a draw of the window: 13.9 ms, and 8.8 ms when each table is computed one time ([the numbers](#the-two-font-tables)) |
 | a method that calls itself | 24 written result types in 4,712 methods, 4 of them `Any`. 12 more are in methods that always throw. 38 methods of a print have one too, but a small program needs it no more |
 | a place with two types | 18 calls that give a list its type when the program runs, and no variable |
 | a local function with more methods | 1 function; 18 methods in the whole editor (converter f9d0c0a96, Giulia cfcf3a96) |
 | the simple forms of this plan | 45 of the 209 refused definitions, 3 of them by the constants |
 
 **So the constants give the most, and the open types give less than we expected.** Giulia accepts most forms for open values today.
+
+### The two font tables
+
+The session "Giulia projectured" measured these times on 2026-12-26. The tables are the list of the font faces and the path of each file (`_FONT_FACES` and `_FONT_FACE_PATHS`).
+
+| One draw of the window | Giulia | The same text in Julia 1.12.7 |
+|---|---:|---:|
+| each use computes the table (converter 12a9a8d41) | 13.9 ms | 10.8 ms |
+| the start of the program computes each table one time (converter e32fd0f9d) | 8.8 ms | 6.9 ms |
+
+*How:* Giulia 6c73b2d24, a local merge, as an executable at the safety level 2, on 2 cores. SDL drew into memory. Each number is the median of 101 draws, and the middle one of 9 such runs.
+
+**The converter has a form for these two tables already,** on the branch `json-window` of the editor: a scoped value beside the function, which a `with` sets at the start. It works only for the constants that a person names in the rules, after a profile showed
+them. Each start computes them, and so does each test that can reach them. Computed constants take its place.
 
 ## 2. What other plans have
 
@@ -128,7 +142,8 @@ here can prove rule 1 for programs with errors before step 2 of that plan is on 
 | A | **At the first use, one time in each process** | A process pays only for what it uses. A test records what the computation ran. | Each use needs a load and a comparison, about 1 ns, as the read of the first value of a scoped value. |
 | B | At the start of each process, in the order of the dependencies | A use is one load. | Each test is a process of its own, so each one pays for all constants. The packages of the editor have 1,471 constants with 6.8 MB of values. One exception stops every start. Open calls hide a part of the order. |
 | C | In the server after the edit, and the value is stored | A process pays nothing. | The server runs code of the program at an edit, which breaks rule 2 when the check has a gap. It needs a new kind of stored data with addresses, and [GAR-CODE-HOLDS-NO-ADDRESS](../../documentation/rule/architecture-invariants.md) forbids addresses in the code. |
-| D | At each use, as the converter does | Nothing to build. | 19 % of a draw. |
+| D | At each use, as the converter does | Nothing to build. | 37 % of a draw. |
+| E | A scoped value that the start sets, as the converter does for the two font tables | Nothing to build in Giulia. | A person must find and name each constant. Each start and each test pays for it. |
 
 **I recommend A.** It is the mechanism of the scoped values with one more use. So the record of a test, the edit of a live program and the report of a fault need few new rules.
 
@@ -287,23 +302,23 @@ value, such as `==(::Missing, ::Any)`, has a written result type.
 
 ## 8. What the converter no longer needs
 
-Counted in the converter at caa3c7382, with the comments of each function.
+Counted in the converter at caa3c7382, with the comments of each function. Another branch is named in its row.
 
 | After | What goes away | Lines | Special cases |
 |---|---|---:|---|
-| constants | `find_computed_constants!` 12, `has_same_value_again` 19, the branch in `write_constant!` 7 | 38 | 73 functions in the text |
+| constants | `find_computed_constants!` 12, `has_same_value_again` 19, the branch in `write_constant!` 7; `StartConstant.jl` 45, on the branch `json-window` (e32fd0f9d) | 83 | 73 functions in the text, and the list `start_constants` of the rules |
 | methods that call themselves, or always throw | `write_missing_result!` 33, `find_stopping_functions!` 23, `never_returns` 17, `ends_with_throw` 6, the circles in `write_other_forms!` 7 | 86 | 3 of the 11 entries of `ANSWER_FORMS` |
 | places with two types | `narrow_list` 7, `narrow_to_first` 10, `find_shared_type` 13, and 3 calls | 33 | 1 entry |
 | local functions | `join_local_methods` 17, `join_methods` 30, the support for its error 9 | 56 | 1 |
 | the small functions | `iscntrl` 4, `isspace` 10, `write_in_base` 26, which is not needed today | 40 | 3 |
-| **This plan** | | **253** | |
+| **This plan** | | **298** | |
 | plan A, for comparison | `ElementType.jl` 161, `ListFunctions.gl` 486 without the 30 lines above | 617 | |
 
 - **`open_name!` 6, `write_first_value!` 11 and `open_value` 4 change their form and stay,** because P8 keeps one case.
 - **`StoredValue.jl` with 128 lines stays** until Giulia can run the computation of each constant, with 16 lines of `ComputedConstant.jl` and the 4 types of the list `fixed_types`. It writes a value that Julia
   computed, such as the four palettes with 256 lines in the text.
 - **13 of the 34 rows of `MESSAGE_ROWS`** lead to a form of `ANSWER_FORMS`. They can go with the last form, and so can `write_other_form!` 17 and the rest of `write_other_forms!` 12.
-- **These lines are only 3 % of the converter.** The gain is the speed of a draw, 45 definitions, and a text that is nearer to the source.
+- **These lines are only 3 % of the converter.** The gain is that each constant is fast without a rule for it, 45 definitions, and a text that is nearer to the source.
 
 ## 9. The steps
 
@@ -312,7 +327,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
 - [ ] **Step 1: the comparison `orders` and the numbers before.** It changes nothing in the compiler. It also counts the facts of the 73 computations, so P2 has its share of *yes*, *no* and *unknown*. *Done when* the comparison of section 10 runs 1,000 programs of the language of today, each difference has a known cause, the table of section 11 has its numbers, and the circles of the editor
   are counted by size.
 - [ ] **Step 2: constants with a computed value** (P1 to P5). It changes the sentence "A constant has a literal value" of [GAR-NO-GLOBAL-STATE](../../documentation/rule/architecture-invariants.md#gar-no-global-state) into "The value of a constant never changes". *Done when* the 73 constants are constants in the text of the
-  key press, each one is computed at most one time in a process, and a test shows each error of P2, P3 and P5. *Needs* step 1.
+  key press, each one is computed at most one time in a process, a draw needs no longer than with the form of the converter, and a test shows each error of P2, P3 and P5. *Needs* step 1.
 - [ ] **Step 3: small functions and forms:** the first three rows of section 7. *Done when* 10,000 random calls of each function give the result of stock Julia, and the converter names none of them as missing. *Needs* nothing.
 - [ ] **Step 4: `missing`, `Union{}` and `MethodError(f, args)`** (P11). *Done when* the 17 definitions that only these stop are accepted, and an open `==` has the same machine code as before. *Needs* step 2 for `const missing = Missing()`.
 - [ ] **Step 5: own methods of `convert`** (P12). *Done when* each place where a number converts today also calls an own method, and a new method of `convert` compiles no function that had no error. *Needs* nothing.
@@ -358,7 +373,7 @@ Each step fills one more column. The command of the plan "the same JSON editor i
 | 2 | one small change of one method of it | step 1 | 2 % more |
 | 3 | the six edits of section 3 | the table there (3e5588f5c, 2 cores) | equal counts; a computed constant as the row of the scoped value |
 | 4 | the machine code of the program, and its count of functions | step 1 | not larger |
-| 5 | one draw of the window | 19.1 ms, and 15.5 ms with the two font tables computed one time | 15.5 ms or less |
+| 5 | one draw of the window | 13.9 ms, and 8.8 ms with the two font tables computed one time ([how](#the-two-font-tables)) | 8.8 ms or less, without the form of the converter |
 | 6 | one key press | step 1 | not slower |
 | 7 | one search for free memory with the constants of the program | step 1 | not slower |
 | 8 | an edit in a circle of 100 methods, on one core | step 1, with written types | 100 ms |
@@ -372,7 +387,7 @@ The session "Giulia converter" asks them one at a time, in this order.
 2. **Does the first use compute the value, and not the start of the process?** Then a wrong constant shows later than in Julia. I recommend yes (P1).
 3. **Does a variable with values of two types stay an error, and `x::Any = 1` is the way to write it?** I recommend yes (P8).
 4. **Is `missing` only a mark,** and an operation on it ends the run? I recommend yes (P11).
-5. **Which steps come before the JSON editor?** I recommend steps 1 and 2, because step 2 makes a draw about 19 % shorter. If the converter sets the two font tables one time in another form for now, all steps can come after the editor.
+5. **Which steps come before the JSON editor?** I recommend none. The converter computes the two font tables one time already, so the draw does not wait for step 2.
 
 ## 13. Risks
 
