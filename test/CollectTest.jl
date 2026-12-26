@@ -233,9 +233,13 @@ end
         mktempdir() do folder
             with_new_server(folder; seed = 1) do send
                 read_readers() = Set(Tuple.(run_store_query(folder, "SELECT question, reader FROM readers")))
-                for input in (EXAMPLE, "function wrap(x::Int)\n    return x - 40\nend")
+                # The third program has so many rows that the check sorts them before it writes them.
+                many = join("function work_$index(x::Int)\n    return wrap(x) + $index\nend\n" for index in 1:3200)
+                for (input, least) in (EXAMPLE => 100, "function wrap(x::Int)\n    return x - 40\nend" => 0, many => 50_000)
+                    before = read_readers()
                     @test first(send("set", "main"; input)) == 0
                     written = read_readers()
+                    @test length(setdiff(written, before)) >= least
                     # `collect` makes the table again from the reads of each record that stays.
                     @test first(send("collect")) == 0
                     @test length(read_readers()) > 100 && issubset(read_readers(), written)
