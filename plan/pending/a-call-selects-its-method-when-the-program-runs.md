@@ -3938,6 +3938,10 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 - **A line has no facts.** `explain --facts` gave a wrong answer about the line, and now it says that the line is no code.
 - **`uses peek(Cell)` names each line of the function `peek`,** also one whose list selects another method of `peek`. Step 2 needs the selected method of each line, and `uses` can then say it exactly.
 - **The random programs of the binder have such lines too,** so the comparisons `binder`, `merges`, `loads`, `texts`, `queries` and `histories` check them. Three tests have another seed, because the random programs are others now.
+- **Fault 190, a fault that `main` had too, is repaired with this step.** GitHub found it in the round 1006 of `store` and of `servers`, because the random programs are others now. A struct loses the field `size`, and a use
+  such as `label.size` keeps the number and the name of the field. No part of the field changes then, so the server did not refresh the owner of the field in the program that it keeps in its memory. When the last such
+  use went away later, the answer to this edit, or to its merge, said a second time that the struct lost the field, with a wrong entry in `open_uses` or `texts`. Nothing is refused or accepted by these lists. Now a field
+  counts as changed when it gets another owner (`add_field_owner!` and `remove_field_owner!` in [Thing.gl](../../compiler/Thing.gl)). The test is in [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl).
 - **The checks at bad4e7c2e and before it, on this computer:** 14 near test files pass. The random comparisons `binder` (8 rounds), `merges` (16), `texts` (200), `queries` (120), `histories` (8), `loads` (200),
   `git-merges` (24), `program-merges` (16) and `field-renames` (24) show no difference. With a seed from the branch that was thrown away after it, `reader` (8 rounds, 80,000 texts), `printer` (2) and
   `language` (2) show no difference to stock Julia. The exact measures and the seed for the land are open.

@@ -37,7 +37,7 @@ A second look at the repairs found five more. So a reader alone does not find al
 |---|---|
 | [A part of a program runs without a search](a-part-of-a-program-runs-without-a-search.md) | Step 7, the open arenas, is built in the form of step 2 here. Step 3, the closed arenas, gets step 4 here in place of its part 4. P14, P15 and P17 have the new form. Steps 4 to 6 stay, and the count of a `Counted` is atomic. |
 | [A program has tasks, files and processes](a-program-has-tasks-files-and-processes.md) | Step 5, the threads, stays as it is. Only the search of the common memory stops all threads. The room for new values belongs to a task that has an arena, and else to the thread. |
-| [The processors share the answers of a check](the-processors-share-the-answers-of-a-check.md) | Its decision 7 said that the controlled common part is only for the compiler and the server. The rules are for all programs now. Its probe and its choice between copies and threads stay. |
+| [The processors share the answers of a check](the-processors-share-the-answers-of-a-check.md) | Its decision 7 said that the controlled common part is only for the compiler and the server. The rules are for all programs now. Its first probe is done. The same probe runs again after step 2 here, and then the owner chooses between copies and threads. |
 
 **What step 5 of the plan of the tasks must prepare** (the session that builds the tasks checked this in the code on 2026-12-26):
 
@@ -54,7 +54,7 @@ No step starts before the JSON editor runs. Then a new measurement of the check 
 The owner chose this order on 2026-12-26. It replaces the order of 2026-12-25, where the open arenas came after the check on all processors. The reasons of the assistant: open arenas already help with one processor, and
 the check on all processors needs them with threads and with copies. The price: the check on all processors comes later, and it can make a part of the gain smaller.
 The owner also agreed on 2026-12-26 to wait for the measures of [the processors](the-processors-share-the-answers-of-a-check.md) of that evening. They belong to the new measurement. If they show that the memory is not the cause of
-the lost time, the order goes back to the owner.
+the lost time, the order goes back to the owner. They show the opposite: the search for free memory is the largest part of the lost time, 4.4 of 11 s with 8 processes ([its section 3.8](the-processors-share-the-answers-of-a-check.md#38-what-the-probe-measures)). So the order stays.
 
 - [ ] **Step 1: the probe.** Two parts, both without the compiler.
   1. *A model of the rules,* a small program in stock Julia. Its values, memories, tasks and loans are plain data. Random steps write, join, copy, search, lend and throw. After each step it checks that no value refers to a memory that the rule forbids, or to a value that is free.
@@ -116,7 +116,9 @@ The limits are proposals of the assistant, approved with the plan.
 
 ## 8. Risks
 
-- **The gain is small when the processors share the memory of the machine.** In the trial with processes, 8 processes were only 3.6 times faster, and the cause is not known yet. This is the reason for step 1.
+- **The searches of the own memories eat the gain.** In the probe with processes, 8 processes were only 3.1 to 3.6 times faster, and the search was the largest part of the loss. A task with an own memory also searches it. The gain comes only when most
+  garbage becomes free at the end of a block. This is the reason for step 1.
+- **The processors share the memory of the machine.** This limit is smaller: 8 processes that share nothing slow each other by a factor of 1.15, and 16 by 1.30.
 - **An arena that always joins.** One forgotten write takes the gain away, and the program stays correct, so nobody sees it. The report of a run counts the joins and names their writes. A program such as the compiler needs a test that fails when this count grows.
 - **A write in the C code without a check.** Then a common value refers to a page that becomes free. The walk of the proof finds it, and [the table of the ways](../../documentation/design/memory-with-threads.md#a-write-that-breaks-the-rule) lists the places.
 - **Many tasks with arenas** need a page of 64 KB each.
