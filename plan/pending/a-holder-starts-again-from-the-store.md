@@ -74,9 +74,12 @@ bytes as without the repair:
 
 | | Time | Most pages in use at a search | Most pages that stay after a search | Live in the next holder |
 |---|---|---|---|---|
-| first `set` | 199 s, before 233 s | 2,679 MB | 1,464 MB | 1,050 MB |
+| first `set` | 199 s | 2,679 MB | 1,464 MB | 1,050 MB |
 | second `set` | 81 s | 3,071 MB | 1,710 MB, before 4,094 MB | 1,188 MB |
 | third `set`, back to the first text | 34 s | 3,430 MB | 1,928 MB | 1,134 MB |
+
+The repair does not make the first `set` faster. Four more runs in turn took 244 and 239 s before it, and 254 and 224 s with it. A server that starts, reads the library and does this `set` runs 2,244 billion instructions
+before it and 2,228 billion with it, 0.7 % fewer.
 
 A search starts when the run took as many bytes as lived after the last one, so the pages in use before a search are about the sum of the two.
 
