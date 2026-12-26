@@ -4,6 +4,10 @@ function test_full_stack_run_array()
     return run_array("") == "good"
 end
 
+function test_full_stack_run_kept_array()
+    return run_kept_array("") == "good"
+end
+
 function test_full_stack_run_code()
     return run_code("") == "good"
 end

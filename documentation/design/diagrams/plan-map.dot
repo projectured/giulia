@@ -7,6 +7,8 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  MJ [label="More code of Julia as it is\n0 of 9 steps\n(in work)"];
+  SA [label="The processors share the\nanswers of a check\n0 of 5 steps\n(in work)"];
   N [label="Same answers in each store\n0 of 3 steps\n(in work)"];
   S7 [label="Stage 7 · the copy between\ntwo stores\n1 of 6 steps\n(in work)"];
   TL [label="The limits of the tests\n1 of 5 steps\n(in work)"];
@@ -41,7 +43,7 @@ digraph plan_map {
   HO [label="A holder starts again\nfrom the store\n0 of 2 steps"];
   SF [label="The simple forms of Julia\n0 of 4 steps"];
   WH [label="Memory without a search\n1 of 6 steps"];
-  CO [label="A collect changes no\nprogram that stays\n0 of 4 steps"];
+  CO [label="A collect changes no\nprogram that stays\n1 of 4 steps"];
   S8 [label="Stage 8 · the common\nprogram of a team\n3 of 6 steps"];
   H [label="A struct as a function,\nfirst item of a list\n2 of 3 steps"];
   S1 [label="Stage 1 · one server, no Julia\ncompiler 6 of 8,\nno Julia 4 of 6 steps"];
@@ -93,4 +95,6 @@ digraph plan_map {
   Y -> TL [style=invis];
   N -> GA [style=invis];
   GA -> HO [style=invis];
+  LO -> MJ [style=invis];
+  JT -> SA [style=invis];
 }
