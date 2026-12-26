@@ -62,12 +62,13 @@ mutable struct ProgramStore
     unnumbered::Vector{Int}                  # the questions that a write took out of `program.answered`, and that can name an answer whose number is
                                              # above `NEW_ANSWER`
     safety_level::Int                        # the level that a request gave the program, or -1 for the level of the process; only -1 writes states
+    kept_obstacles::KeptObstacles            # the functions that can not run, as the last search found them
     turn::Int                                # how many times the memory took what other requests can have written into the store
 end
 
 function make_program_store()
     return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], make_number_map(),
-                        0, String[], make_number_map(), StoredQuestion[], StoredThing[], Int[], Int[], 0, 0, Int[], -1, 0)
+                        0, String[], make_number_map(), StoredQuestion[], StoredThing[], Int[], Int[], 0, 0, Int[], -1, make_kept_obstacles(), 0)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lines
