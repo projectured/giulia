@@ -257,6 +257,16 @@ SetMisses: processor time of a round in Julia	µs	time		10 %
 SetMisses: memory of the work in Julia	kB	time		10 %		
 SetMisses: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
 SetMisses: memory of the work, Giulia against Julia	ratio	time	1	10 %		
+DictionaryCopies: the size of its file	bytes	exact		1 %	479_905	
+DictionaryCopies: instructions of a round in Giulia	instructions	exact		0.5 %	568_130	
+DictionaryCopies: memory of the work in Giulia	kB	exact		2 % 2_048	66_816	
+DictionaryCopies: longest search for free memory	ms	time		10 %		
+DictionaryCopies: processor time of a round in Giulia	µs	time		10 %		
+DictionaryCopies: instructions of a round in Julia	instructions	time		10 %		
+DictionaryCopies: processor time of a round in Julia	µs	time		10 %		
+DictionaryCopies: memory of the work in Julia	kB	time		10 %		
+DictionaryCopies: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
+DictionaryCopies: memory of the work, Giulia against Julia	ratio	time	1	10 %		
 Hanoi: the size of its file	bytes	exact		1 %	321_633	1.7 % more on 2026-12-24 with `hash` and `isequal`: the run process has their code, about 1,800 bytes, and the file has one page of 4,096 bytes more; 1.7 % more on 2026-12-24 with the fields without a value and the renames of a field: the run process is longer, and the file has one page of 4,096 bytes more; 16.5 % more on 2026-12-25 with the questions about types and the general codes: the run process makes the types that only the run knows, and each executable carries it; the questions about types are about 8 kB of it; landed with the word of the owner; 1.4 % more on 2026-12-25 with the second shared entry of repairs: the run process has 1,576 bytes more for `UnionAll` and `isbitstype`, and the file has one page of 4,096 bytes more; 1.4 % more on 2026-12-25 with the fourth shared entry: the run process has more code for a type that selects a method and for an own property, so the file has one page of 4,096 bytes more; 4.1 % more on 2026-12-25 with the ranges as values, the own lists and the second group of the library: the run process has more code, so the file has 12,288 bytes more; the shares are not measured apart; landed with the word of the owner; 1.3 % more on 2026-12-25 with the calls with a list, the keywords from a value and the forms of the tuples with names: the run process selects the methods for a list whose types only the run knows, so the file has one page of 4,096 bytes more; 2.6 % more on 2026-12-26 with `Val`, the types with only their first types as values, the parts of a tuple by name and the savings in the time of the whole editor: the run process has more code for `Val`, with the print of a symbol in the text of a `MethodError`, so the file has two pages of 4,096 bytes more; landed with the word of the owner
 Hanoi: instructions of a round in Giulia	instructions	exact		0.5 %	2_465_456	the first record; a round had 2_506_406 instructions on 39fd2f2b, before the print in the language of the own show methods; 9.5 % fewer on 2026-12-24: a print goes through its parts one time
 Hanoi: memory of the work in Giulia	kB	exact		2 % 2_048	0	

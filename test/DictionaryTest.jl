@@ -168,7 +168,10 @@ const STEPS = """
             other = copy(first)
             other[key] = step
             delete!(other, key)
-            return add_entries(9, other) + length(first)
+            again = Dict(first)
+            again[key] = step
+            delete!(again, pool[1])
+            return add_entries(9, other) + add_entries(9, again) + length(first)
         elseif action == 26
             return describe_equal(first, second) + 10 * describe_equal(first, copy(first))
         elseif action == 27
@@ -239,7 +242,10 @@ const STEPS = """
             empty!(first)
             return length(first)
         elseif action == 26
-            return add_keys(3, Set(first)) + length(collect(first))
+            other = Set(first)
+            push!(other, key)
+            delete!(other, pool[1])
+            return add_keys(3, other) + length(collect(first))
         end
         return 0
     end
