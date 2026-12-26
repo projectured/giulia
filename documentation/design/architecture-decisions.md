@@ -3437,10 +3437,11 @@ test files are in [decision 211](#211-a-test-file-has-a-limit-and-the-sum-of-all
 
 - **Why:** each plan adds tests, and no single test is the cause when all of them are slow. On 2026-12-20, the test jobs of all sessions took 442
   minutes, and 326 of them were random comparisons and runs with faults.
-- **Fourteen test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
+- **Fifteen test files run only on GitHub,** because they cost much and most of them test a part that few branches change: `CloneTest`, `KeptAnswerTest`, `ProofTest`,
   `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest`, `ReaderComparisonTest`, `TestProgramTest`, `CheckedProgramTest`,
-  `FaultsTest`, `LanguageProgramTest`, `BuildTest`, `ProfileTest` and `ReaderProgramTest`. **The owner**, on
-  2026-12-23, for the first ten, and on 2026-12-24 for the last four. `ReaderProgramTest` has a part of the tests of `TestProgramTest`.
+  `FaultsTest`, `LanguageProgramTest`, `BuildTest`, `ProfileTest`, `ReaderProgramTest` and `KeptBoundTest`. **The owner**, on
+  2026-12-23, for the first ten, and on 2026-12-24 for the next four. `ReaderProgramTest` has a part of the tests of `TestProgramTest`, and `KeptBoundTest` has
+  a part of the rounds of `KeptAnswerTest`.
 - **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
   the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
 - **The exact measures stay before the land and on this machine,** one time for a branch, because a loss then has a branch that must explain it.

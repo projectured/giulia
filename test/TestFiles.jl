@@ -1,9 +1,10 @@
 # The test files, and the process that runs one of them.
 
 # The files start in this order: the one that takes the longest with 8 processes comes first, so that no long file starts near the end of a
-# run. A new file takes the place of its time.
+# run. A new file takes the place of its time. `KeptBoundTest` starts later than its time says, so that it does not run beside `KeptAnswerTest`: each one can
+# use 5,000 MB.
 const TEST_FILES = ["CloneTest", "LanguageTest", "TestProgramTest", "NewServerTest", "WorkersTest", "InstanceCommandTest", "BinderTest",
-                    "SelfCompileTest", "TaskTest", "RandomTest", "FileTest", "StreamTest", "TestFolderTest", "TestInputTest", "TaskLibraryTest", "ClosureTest", "DefaultClosureTest", "StructCheckTest", "TupleTest", "NamedTupleTest", "OpenTupleTest", "ShortTupleTest", "NamedTupleMapTest", "OpenPartTest", "ListArrayTest", "ListArgumentTest", "ListConstructorTest", "ListKeywordTest", "ExceptionFieldTest", "TypeParameterTest", "InstanceTest", "OldValueTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "LanguageProgramTest", "FaultsTest", "EmptyFieldTest", "FieldNameTest", "FieldNumberTest", "PropertyTest", "OwnPropertyTest", "TypeQuestionTest", "FieldNameServerTest", "ListCallServerTest", "TypeQuestionServerTest", "OpenFieldTest", "OpenOperationTest", "HashTest", "IterateTest", "JoinedLoopTest", "TypeParameterFormTest", "GeneralCodeTest", "MadeTypeTest", "ComputedTypeTest", "TypeSelectionTest", "ValTest", "OpenStructTest", "StructIdentityTest", "UnionValueTest", "HiddenComparisonTest", "GeneralConditionTest", "ProgramRunTest", "StopTest", "TypeParameterServerTest", "CodeTest",
+                    "SelfCompileTest", "TaskTest", "RandomTest", "FileTest", "StreamTest", "TestFolderTest", "TestInputTest", "TaskLibraryTest", "ClosureTest", "DefaultClosureTest", "StructCheckTest", "TupleTest", "NamedTupleTest", "OpenTupleTest", "ShortTupleTest", "NamedTupleMapTest", "OpenPartTest", "ListArrayTest", "ListArgumentTest", "ListConstructorTest", "ListKeywordTest", "ExceptionFieldTest", "TypeParameterTest", "InstanceTest", "OldValueTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "LanguageProgramTest", "FaultsTest", "EmptyFieldTest", "FieldNameTest", "FieldNumberTest", "PropertyTest", "OwnPropertyTest", "TypeQuestionTest", "FieldNameServerTest", "ListCallServerTest", "TypeQuestionServerTest", "OpenFieldTest", "OpenOperationTest", "HashTest", "IterateTest", "JoinedLoopTest", "TypeParameterFormTest", "GeneralCodeTest", "MadeTypeTest", "ComputedTypeTest", "TypeSelectionTest", "ValTest", "OpenStructTest", "StructIdentityTest", "UnionValueTest", "HiddenComparisonTest", "GeneralConditionTest", "ProgramRunTest", "StopTest", "TypeParameterServerTest", "CodeTest", "KeptBoundTest",
                     "MergeTest", "BuildTest", "ExecutableTaskTest", "PrintTest", "WriteTest", "ShowTest", "TextOrderTest", "TextLengthTest", "OpenArrayTest", "ShowErrorTest", "OwnPrintTest", "OwnComparisonTest", "SmallFormTest", "AbstractArrayTest", "ManyAgentsTest", "CollectTest", "ExplanationTest", "ProfileTest",
                     "ReaderProgramTest", "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest", "GitBranchTest", "BranchRuleTest",
                     "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "SavedOriginsTest", "CollectBesideRunTest", "StoreFormTest", "ScopedValueTest", "StoreTest", "CheckerTest", "SeedTest",
@@ -16,15 +17,15 @@ const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest",
 
 # A run without a name and without a part leaves these files to GitHub, which runs all files at each land. They cost much, and most of them test a part
 # that few branches change. The testing guide says which branch runs one of them by its name before its land.
-const FILES_ONLY_ON_GITHUB = ["CloneTest", "TestProgramTest", "ReaderProgramTest", "LanguageProgramTest", "BuildTest", "ProfileTest", "ProofTest", "KeptAnswerTest", "CollectTest",
+const FILES_ONLY_ON_GITHUB = ["CloneTest", "TestProgramTest", "ReaderProgramTest", "LanguageProgramTest", "BuildTest", "ProfileTest", "ProofTest", "KeptAnswerTest", "KeptBoundTest", "CollectTest",
                               "ManyAgentsTest", "InstanceComparisonTest", "ReaderComparisonTest", "CheckedProgramTest", "FaultsTest"]
 const LOCAL_FILES = setdiff(TEST_FILES, FILES_ONLY_ON_GITHUB)
 
 # The files that can use more memory than the others, in MB. These files hold the program of the whole compiler, which grows with the compiler: it needs about
-# 1,900 MB with 2,748 functions. The summaries of `SelfCompileTest` need 850 MB more and its two edits 350 MB. Before a round, the process of `KeptAnswerTest`
+# 1,900 MB with 2,748 functions. The summaries of `SelfCompileTest` need 850 MB more and its two edits 350 MB. Before a round, a process of `KeptAnswerTest` or `KeptBoundTest`
 # has about 3,180 MB with 4,461 functions and 3,230 MB with 4,543, and a round needs 300 to 1,650 MB more, as its random edits are. The rest is the memory of Julia.
 # The peaks are about 3,500 MB and 4,600 MB. `QuestionTest` needs 3,250 to 3,500 MB, so the common limit is too near.
-const MEMORY_OF_FILES = Dict("KeptAnswerTest" => 5000, "QuestionTest" => 4500, "SelfCompileTest" => 4500)
+const MEMORY_OF_FILES = Dict("KeptAnswerTest" => 5000, "KeptBoundTest" => 5000, "QuestionTest" => 4500, "SelfCompileTest" => 4500)
 
 issetequal(TEST_FILES, chopsuffix.(filter(endswith("Test.jl"), readdir(@__DIR__)), ".jl")) || error("the list of the test files is not the one of the folder")
 

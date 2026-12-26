@@ -170,6 +170,8 @@ branch with own `==` and `hash` (bead666e):
 - One build of the package needs 624 G instructions, 18.9 % of the old budget. A test process builds the package when a source file changed after the start of the run. This fits the 28.7 %, but the log of that run is gone, so it is not proven.
 - **`KeptAnswerTest` has only 5 to 7 % of room on this branch,** and its cost grows with the program of the compiler, which it edits. Step 3 does not help it, because it runs few test programs. When it is over the limit, the
   session whose land made it so moves edits to the comparison `questions`, or divides the file.
+- **`KeptAnswerTest` is two files since 2026-12-26.** It needed 451 G instructions on `main` 34d4f2231, 105 % of its limit. `KeptBoundTest` took 4 of its 8 seeds. The two files need 257 G and 274 G
+  instructions, 60 % and 64 % of the limit. Each one has a peak of about 4,800 MB, because each one holds the program of the whole compiler, so both have the memory limit of 5,000 MB.
 
 **The machine code of the tests has a folder of its own in each worktree.** Julia keeps the machine code of single functions in one file for all projects of the machine. This file reached its largest size, 17.2 GB, on
 2026-12-24, and `BuildTest` was over its limit without a change. The shares of the limit of a file, on the branch of step 1:

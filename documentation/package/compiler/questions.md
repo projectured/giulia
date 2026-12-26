@@ -240,5 +240,5 @@ reader: the stored answers read the value that the process has
 | [CodeText.gl](../../../compiler/CodeText.gl) | `ASK_COPY`, `ASK_CODE` and `ASK_TRACED_CODE` |
 | [Request.gl](../../../compiler/Request.gl) | `ASK_REQUEST` |
 
-[KeptAnswerTest.jl](../../../test/KeptAnswerTest.jl) compares each kept answer and each record with a new one, after random edits of a program and of
+[KeptAnswerTest.jl](../../../test/KeptAnswerTest.jl) and [KeptBoundTest.jl](../../../test/KeptBoundTest.jl) compare each kept answer and each record with a new one, after random edits of a program and of
 the compiler. The random comparison `questions` does the same with more work ([The tests](../../guide/testing-guide.md#the-random-comparisons)).
