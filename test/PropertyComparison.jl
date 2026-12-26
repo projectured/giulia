@@ -263,9 +263,9 @@ end
 
 """
 The answers that differ after an edit from those of a new program, each one with the text of the new program. `edit!` changes the program in the test and returns its definitions, and it does this `edit_count` times. The text
-`start` stays.
+`start` stays. `types` are those whose own methods it also compares with all methods.
 """
-function compare_edited_answers(random, start, definitions, edit!, edit_count)
+function compare_edited_answers(random, start, definitions, edit!, edit_count; types = String[])
     found = Any[]
     program, slots = ask_about(start * join(definitions)), read_property_slots(definitions)
     for _ in 1:edit_count
@@ -282,7 +282,8 @@ function compare_edited_answers(random, start, definitions, edit!, edit_count)
         other = ask_about(text)
         expected = collect_property_answers(other)
         free_program!(other)
-        different = [key for (key, answer) in expected if get_answer(program, key...) != answer]
+        different = Any[key for (key, answer) in expected if get_answer(program, key...) != answer]
+        append!(different, find_lost_methods(program, types))
         isempty(different) || push!(found, text => different)
     end
     free_program!(program)
@@ -308,6 +309,14 @@ end
 
 const OPEN_TYPES = ["A1", "A2", "A3", "S1", "S2", "S3", "S4"]
 const PROPERTY_HEADS = ["getproperty(value::#, name::Symbol)", "setproperty!(value::#, name::Symbol, other)", "hasproperty(value::#, name::Symbol)", "propertynames(value::#)"]
+# Heads of methods whose first type is more than the name of a type, or whose value has a type of the program. `Known` is a name for a type, so its method can take a tuple or a type as a value.
+const WIDE_PROPERTY_HEADS = ["getproperty(value::S4{Int}, name::Symbol)", "getproperty(value::S3{Known}, name::Symbol)", "getproperty(value::Union{S1,A3}, name::Symbol)", "getproperty(value::T, name::Symbol) where {T<:A2}",
+                             "getproperty(value::S3{T}, name::Symbol) where {T}", "getproperty(value::S3{T}, name::Symbol) where {T<:A1}", "getproperty(value::Known, name::Symbol)",
+                             "setproperty!(value::S1, name::Symbol, other::S2)", "setproperty!(value::S1, name::Symbol, other::Known)", "setproperty!(value::S2, name::Symbol, other::Type{Int})",
+                             "setproperty!(value::Known, name::Symbol, other)", "hasproperty(value::Known, name::Symbol)", "hasproperty(value::Union{S1,S2}, name::Symbol)", "propertynames(value::Known)",
+                             "propertynames(value::S2, private::Bool = false)"]
+const ASKED_TYPES = [OPEN_TYPES; "S3{Int}"; "S4{S1}"; "S4{Int}"; "Any"; "Int"; "Nothing"; "Exception"; "Union{S1,A2}"; "Union{Nothing,S3}"; "Type{S1}"; "Tuple{S1,Int}"; "Vector{S1}"]
+const KNOWN_MEANINGS = ["S1", "A2", "S4{Int}", "Union{S2,A3}", "Type{S1}", "Tuple{S1,Int}"]
 
 "A random definition of a type: its abstract type is one before it, and a struct can have a type parameter with a limit."
 function write_open_type(random, name)
@@ -316,6 +325,21 @@ function write_open_type(random, name)
     startswith(name, 'A') && return "abstract type $name$base end\n"
     parameter = rand(random, ["", "{T}", "{T<:$(rand(random, OPEN_TYPES[1:3]))}"])
     return "mutable struct $name$parameter$base\n    size::$(parameter == "" ? "Any" : rand(random, ("T", "Any")))\nend\n"
+end
+
+"""
+The own methods for properties that the list by the name of the type leaves out although they can take a value of the type, or although the checker refuses a type of them. The list must also have the order
+of all methods.
+"""
+function find_lost_methods(program, types)
+    found = String[]
+    for name in ("getproperty", "setproperty!", "hasproperty", "propertynames"), type in types
+        number, type_number = Compiler.get_number!(program.names, name), Compiler.get_number!(program.names, type)
+        methods, listed = Compiler.ask_methods(program, number), Compiler.list_property_methods(program, number, type_number)
+        needed = filter(method -> Compiler.has_unchecked_type(program, method) || Compiler.can_meet(program, type_number, first(Compiler.find_widest_types(program, method))), methods)
+        needed == filter(in(needed), listed) && listed == filter(in(listed), methods) || push!(found, "$name for $type: $(program.names.texts[needed]) are not in $(program.names.texts[listed])")
+    end
+    return found
 end
 
 """
@@ -330,22 +354,26 @@ function compare_open_property_edits(random, count, edit_count)
     end
     return reduce(vcat, map(1:count) do _
         types = Dict(name => write_open_type(random, name) for name in OPEN_TYPES)
-        methods = Dict{Tuple{String,String},String}()
+        methods = Dict{String,String}()
         write_program() = [collect(values(types)); collect(values(methods)); uses]
         edit! = function ()
             for _ in 1:rand(random, 1:2)
-                name, head = rand(random, OPEN_TYPES), rand(random, PROPERTY_HEADS)
-                if rand(random) < 0.4
+                name, head = rand(random) < 0.6 ? (rand(random, OPEN_TYPES), rand(random, PROPERTY_HEADS)) : ("", rand(random, WIDE_PROPERTY_HEADS))
+                choice = rand(random)
+                if choice < 0.1
+                    haskey(types, "Known") ? delete!(types, "Known") : (types["Known"] = "const Known = $(rand(random, KNOWN_MEANINGS))\n")
+                elseif choice < 0.4 && name != ""
                     types[name] = write_open_type(random, name)
-                elseif haskey(methods, (name, head))
-                    delete!(methods, (name, head))
                 else
-                    methods[name, head] = "function Base.$(replace(head, '#' => name))\n    return $(rand(random, ("1", "true")))\nend\n"
+                    # Two heads can have one slot, as `value::S3` and `value::S3{T}` have.
+                    text = "function Base.$(replace(head, '#' => name))\n    return $(rand(random, ("1", "true")))\nend\n"
+                    slot = only(keys(read_property_slots([text])))
+                    haskey(methods, slot) ? delete!(methods, slot) : (methods[slot] = text)
                 end
             end
             return write_program()
         end
-        return compare_edited_answers(random, "", write_program(), edit!, edit_count)
+        return compare_edited_answers(random, "", write_program(), edit!, edit_count; types = ASKED_TYPES)
     end; init = Any[])
 end
 

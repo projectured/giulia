@@ -451,6 +451,8 @@ end
 # The methods of `list_call_methods` for a call with some types. For a function for properties, those that can take no value of the first type are not among them.
 function list_reachable_methods(program::Program, name::Int, types::Vector{Int})
     if length(types) > 0 && is_property_function(name)
+        # The search for the callers of a method looks among the readers of this question (`list_name_questions!`).
+        ask(program, ASK_METHODS, name)
         return add_made_methods(program, name, length(types), list_property_methods(program, name, types[1]))
     end
     return list_call_methods(program, name, length(types))
