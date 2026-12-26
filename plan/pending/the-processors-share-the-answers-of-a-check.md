@@ -272,6 +272,19 @@ A small program wrote exactly the rows of the check again, in the same order and
 
 Step 5 sorts the rows of `readers`. It is a small change of its own, because it needs no helper and no walk.
 
+### 3.7 The same programs after the repair of the property methods
+
+The repair of section 3.5 is on `main` since 2026-12-26 (d287effae). The tables above come from the time before it. These numbers come from `main` 122120b7a, with 1 processor and a limit of 8 GB, while other work used 8 to 13 of the 32 hardware threads:
+
+| | key press | whole editor |
+|---|---|---|
+| the first check | 8.0 and 8.1 s | 90.8 and 94.5 s |
+| the second check | 1.3 s | 15.9 and 16.4 s, and 15.2 and 15.7 s of them are for the bodies |
+| the answers about functions that the compiler makes | 0.51 and 0.53 s | 7.3 and 7.9 s |
+| the write of the states | 1.39 and 1.43 s | 10.7 and 11.9 s |
+| rows of `readers` in this write | not counted | 4,397,160, in place of 6,957,528 |
+| the largest memory in the check | 0.56 GB | 1.83 GB |
+
 ## 4. Three designs
 
 ```julia
@@ -486,6 +499,18 @@ Five steps. Each one lands alone, after its own word of the owner. Step 1 does n
   own, and the compile processes start before the request writes the program. The program is in the store before the tests run, as today. *Done when* the first `set` of the key press needs at most 16.5 s with 8 processors in place of 32 s, and a server that ends with signal 9 at random moments always leaves a store that is right.
 - [ ] **Step 5: the rows of `readers` go in sorted.** Approved by the owner on 2026-12-26, for the time after the JSON editor runs. The land needs its own word. The request keeps the pairs of a check in a list, and writes them in the order of the table before the end of the transaction (section 3.6). It changes only `write_states!` and `store_record!` in [StoreWrite.gl](../../server/StoreWrite.gl). *Done when* the states of the
   whole editor need at least 7 s less on one processor (calculated: 9.2 s), the store has the same rows as before in the comparison of the stores, and no exact measure of an edit gets worse by more than 0.5 %.
+  **Built on 2026-12-26 on the branch `sorted-readers`, not landed. The first goal is not reached: the gain is 4.5 s, and not 7 s.** Two runs of each side, with 1 processor:
+
+  | The write of the states | as before | sorted | less |
+  |---|---|---|---|
+  | key press | 1.39 and 1.43 s | 1.16 and 1.19 s | 0.24 s |
+  | whole editor | 10.7 and 11.9 s | 6.9 and 6.7 s | 4.5 s |
+
+  The goal came from the time before the repair of the property methods. The whole editor now has 4.4 million of these rows in place of 7.0 million. All of them together need 2.0 s when they are sorted, so another form of this step can save at most 2 s more. The other 5 s are for the texts, the records and the states.
+  - The list has at most 1,048,576 pairs, which need 32 MB with the second list for the sort. A full list is sorted and written, and starts again. One list for all pairs is not faster (7.5 s) and needs 0.3 GB more.
+  - The exact measures of 06754b084 against `main` 97da649ec: no measure of an edit has more than 0.2 % more instructions. At first the write sorted each list, and three edits had 2.4 to 3.4 % more, because a sort of a short list costs more than it saves. So a write with fewer than 50,000 pairs writes them as they come. The first `load` of 10,000 functions has 0.45 % more instructions than on `main`, and 0.54 % more than its record. The write of the states of such a program needs 0.62 to 0.65 s in place of 0.68 to 0.73 s (three runs each).
+  - The comparisons `store`, `forms` and `collect` found no difference. Eight near test files passed before the limit of 50,000 pairs came, and `CollectTest` passes with it. The test files of GitHub before the land run all of them again.
+  - `CollectTest` compares the rows of `readers` after a check with those that `collect` makes again from the records.
 
 ## 8. The proof
 
