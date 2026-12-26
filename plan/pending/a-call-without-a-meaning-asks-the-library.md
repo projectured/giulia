@@ -1,6 +1,6 @@
 # A call without a meaning in the language asks the library
 
-> **Status (2026-12-26):** the steps 1 and 2 are in work. **The owner** asked for this short design on 2026-12-26 ("Yes"), and answered "I agree" to the report about it, which recommends one rule
+> **Status (2026-12-27):** the steps 1 and 2 are done on the local branch `call-without-a-meaning`, and step 3 waits for a word of the owner. **The owner** asked for this short design on 2026-12-26 ("Yes"), and answered "I agree" to the report about it, which recommends one rule
 > (B). It is decision 264. The points 2 and 3 of [section 7](#7-the-decisions) are proposals of the assistant in this design, and so are all other points. The owner approved the build of the steps 1 and 2 on 2026-12-26 ("Yes, start to build steps 1 and 2"). Step 3 and the land need a word of the owner. The facts come from the code of `main`
 > 615b5a0a2 and from the source of Julia, and no program ran for them. A number with the word *estimate* is not measured.
 
@@ -97,7 +97,7 @@ The branches `line-codes`, `commands` and `computed-names` change `Checker.gl`, 
   - The comparison found three faults in the types of the results, which are repaired: `codeunit(1, 1)` and `round(1, 1)` had the type `Int`, and a tuple without names took a symbol as an index. They made the result type of an open call wider than
     needed. A wrong result came from none of them.
   - The run process walks over a number and a character, as Julia does, and the checker refuses this walk. The function says that `iterate(5)` has a meaning, so a program writes no `iterate` for `Int`.
-- [ ] **Step 2: the rule** in the five places of section 1, with methods in a test program, for exact and for open types. An error keeps its text when no method exists. *Stop:* the numbers of the trial go to the owner before step 3. If the
+- [x] **Step 2: the rule** in the five places of section 1, with methods in a test program, for exact and for open types. An error keeps its text when no method exists. *Stop:* the numbers of the trial go to the owner before step 3. If the
   open read is slower, or a row is more than 1 % worse, the build waits for the word of the owner.
   - **The checker:** `find_method_type!` asks for a method when `has_language_meaning` says no. `a < b` of two texts, two symbols, two lists or two tuples with names calls the `isless` of the program by the tree of the language, and
     a `for` calls the `iterate` of the program.
@@ -113,6 +113,11 @@ The branches `line-codes`, `commands` and `computed-names` change `Checker.gl`, 
     `items[place] = 5` 300 and 302, `a ^ b` 501 and 504, `a + b` 352 and 354. The library, and a method for a list of places, change none of them. The first form needed 15 more for `items[place]`, because it read the table of the
     kinds before the usual index. A `&` in the place of the remainder of a signed number pays for the new test.
   - **The trial, a sort of 10,000 tuples with two numbers:** 5,911 million instructions with `comes_before` of the library, and 3,109 million with an own `isless` of tuples.
+  - **The trial, the exact rows** against `main` 2f92472a, measured on the same day: each row of instructions, sizes and memory is less than 0.5 % worse, but three. "Memory that one of 16 programs has alone" moves from run to run: 244 kB on `main`, and 264 and 248 kB here, with a record of 300. "The compiler as a file compiles its source" has 3.75 % more
+    instructions (15,380 and 15,958 million), and "CompilerRounds: memory of the work" has 1.77 % more memory.
+  - **The cause of the 3.75 % is a tenth search for free memory,** and not the rule. The compiler of `main` compiles the source of this branch with 10 searches and 15,953 million instructions, and the compiler of this branch compiles
+    the source of `main` with 9 searches and 15,384 million. So 8 kB more source reach the next search. The branch `commands` has the same jump of both rows. Both compilers give the same machine code for both sources.
+  - **The first build of the compiler** has 0.35 to 0.45 % more instructions, the compiler as a file has 0.28 % more bytes. `giulia` has the same size as on `main`, 843,608 bytes.
 - [ ] **Step 3: the methods in the library.** 10,000 random calls of each form give the value or the error of stock Julia, with `NaN`, `-0.0`, an empty tuple, tuples of different lengths, and places outside of the list.
 - [ ] **Step 4: the documents,** the records and the land. After it, the session of the converter removes its forms.
 
