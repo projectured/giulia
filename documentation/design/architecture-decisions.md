@@ -5891,4 +5891,4 @@ TIMES
 - **Rejected: more objects.** A bit of a number stands for each object. More objects need a second number in each value, and a method with still more steps has the same fault.
 - **Rejected: the names of the methods in another order,** such as the order of the text. The order of the text changes when a function moves to another place, and then the facts change too.
 - **Shown by:** "methods with many values have the same facts under other names" and "the reason of a fact stays the same under other names" in [QuestionTest.gl](../../test/QuestionTest.gl), and the random comparison `questions`, which gives the
-  functions of its programs other names. Each of the three fails with the solver from before.
+  functions of its programs other names. With the solver from before, both tests fail, and 5 of 60 random programs have another summary under other names.
