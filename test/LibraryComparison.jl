@@ -165,15 +165,15 @@ describe_call(call::LibraryCall) = "$(call.name)($(join(call.argument_types, ", 
 
 """
 The kinds of calls that the library has a method for, by the heads of its methods. A type below `AbstractString` counts as `String`, and `PartFunctionTest` has the parts of texts. A helper has no function
-that Julia exports, `OrderFunctionTest` has the methods for a number of each type `N`, and `PartFunctionTest` has those with a function of the type `F`. `CollectionFunctionTest` has the methods for values of
-any type, those for items of the type `I`, those with a `Float32`, and the keywords.
+that Julia exports, `OrderFunctionTest` has the methods for a number of each type `N`, and `PartFunctionTest` has those with a function of the type `F`. `CollectionFunctionTest` has the methods for a value of
+any type `V`, those for items of the type `I`, those with a `Float32`, and the keywords.
 """
 function list_library_methods()
     heads = eachmatch(r"^function (\w+)\(([^()]*)\)(.*(?:\n.*<:.*)*)"m, LIBRARY_TEXT)
     write_type(argument, limits) = replace(last(split(argument, "::")), r"\b[A-Z]\b" => letter -> occursin("$letter<:AbstractString", limits) ? "String" : letter)
     methods = [(name, split(first(split(arguments, ";")), r",\s+"), limits) for (name, arguments, limits) in heads]
     typed_methods = [(name, write_type.(arguments, limits)) for (name, arguments, limits) in methods if all(contains("::"), arguments)]
-    return unique("$name($(join(types, ", ")))" for (name, types) in typed_methods if Base.isexported(Base, Symbol(name)) && types != ["N"] && !(first(types) in ("F", "I")) && !("Float32" in types))
+    return unique("$name($(join(types, ", ")))" for (name, types) in typed_methods if Base.isexported(Base, Symbol(name)) && types != ["N"] && !(first(types) in ("F", "I", "V")) && !("Float32" in types))
 end
 
 # A program in the language that reads the arguments of many calls from one text, makes the calls, and writes the results into one text.
