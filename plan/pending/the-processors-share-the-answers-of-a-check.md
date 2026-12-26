@@ -1,6 +1,6 @@
 # The processors share the answers of a check
 
-> **Status (2026-12-26): a proposal of the assistant.** The owner ordered the plan on 2026-12-26 and decided question 1 of section 11 on the same day. No step is approved, and nothing is built. Each number says if it is measured or calculated.
+> **Status (2026-12-26): a proposal of the assistant.** The owner ordered the plan on 2026-12-26 and decided questions 1 and 2 of section 11 on the same day. **Step 1, the probe, is approved: it starts after the JSON editor runs.** No other step is approved, and nothing is built. Each number says if it is measured or calculated.
 > A place with "open" waits for a run. Section 11 has the questions for the owner.
 
 ## 1. The answer in short
@@ -48,6 +48,7 @@ design A is memory, and the open arenas make this price smaller. [Section 4.1](#
 | 6 | A check in copies of the process with the goal of 4 times faster is not possible. It needs a new reason before it comes back. | the owner, 2026-12-26, after [the probe](the-check-of-a-program-uses-all-processors.md#56-the-result-of-the-probe) |
 
 | 7 | The controlled common memory is only for the compiler and the server. Decision 3 stays for programs of users. | the owner, 2026-12-26, the answer to question 1 of section 11 |
+| 8 | The probe of step 1 is built and runs after the JSON editor runs, on a local branch that never lands. | the owner, 2026-12-26, the answer to question 2 of section 11 |
 
 All other decisions of this plan are proposals of the assistant:
 
@@ -449,7 +450,7 @@ Helpers can not change a result, so the rule for their start can use the clock a
 
 Five steps. Each one lands alone, after its own word of the owner. Step 1 does not land. Step 5 needs no other step and no thread, so it can come at any time, also first.
 
-- [ ] **Step 1: the probe.** A changed server that never lands: the common part, helpers for the two checks, and the request that takes answers. Its store can have other numbers than today. It measures the time of the check with 1, 2, 4, 8 and 16 processes for both programs, the work done two times, and the memory of all processes together. For the memory it says how much is garbage, because the open arenas would take a large part of the garbage away.
+- [ ] **Step 1: the probe.** Approved by the owner on 2026-12-26, for the time after the JSON editor runs. A changed server that never lands: the common part, helpers for the two checks, and the request that takes answers. Its store can have other numbers than today. It measures the time of the check with 1, 2, 4, 8 and 16 processes for both programs, the work done two times, and the memory of all processes together. For the memory it says how much is garbage, because the open arenas would take a large part of the garbage away.
   *Done when* this plan has the numbers. **The plan stops and goes back to the owner when the two checks of the key press are less than 3 times faster with 8 processes,** or those of the whole editor less than 4 times. The calculation says 5.4 times and 6.9 times, or 3.6 times for the key press with slow common caches. **When all processes together need more than 2.5 times the memory of today,** the plan does not stop, but the open arenas come before step 3.
 - [ ] **Step 2: the store does not depend on the order of the work.** The walk of section 5.2, point 5. It lands without helpers and is useful alone: a store then has no question that nobody reads. *Done when* a check that answers its questions in random orders gives a store and a code file with the same bytes, in 200 random programs, and the walk costs at most 0.1 s in the
   first `set` of the key press.
@@ -492,7 +493,8 @@ Design C would cost each program with one thread the entry into the run process 
 ## 11. The questions for the owner
 
 1. ~~**Does the controlled common part concern only the compiler and the server?**~~ Yes, the owner, 2026-12-26. Programs of users keep the decision of 2026-12-17: tasks as in Julia, with shared memory, in step 5 of the plan of the tasks.
-2. **Can step 1 start, and when?** It is a probe that never lands. The assistant recommends to start it after the JSON editor runs, because no step on the way to the editor needs it.
+2. ~~**Can step 1 start, and when?**~~ After the JSON editor runs, the owner, 2026-12-26.
+3. **Can step 5, the sorted rows of `readers`, be built after the JSON editor too?** It needs no other step and no thread. The assistant recommends yes: it saves about 9 s for the whole editor and 0.3 s for the key press.
 
 ## 12. Not in this plan
 
