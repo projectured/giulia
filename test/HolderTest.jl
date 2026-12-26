@@ -161,23 +161,59 @@ end
         end
     end
 
+    @testset "a new branch gets a copy of the holder of its source" begin
+        with_holders() do send, server, folder
+            has_holders(count) = wait_until(() -> filter(in(("holder", "request")), [process.name for process in list_process_tree(getpid(server))]) == fill("holder", count))
+            send("set", "main"; input = EXAMPLE)
+            @test wait_until(() -> has_one_holder(server))
+            holder_of_main = only(list_holders(server))
+            @test first(send("branch", "agent-a", "main")) == 0 && has_holders(2)
+            holders = list_holders(server)
+            @test holder_of_main in holders
+            # A read of the branch needs no new holder, and an edit changes only its own branch.
+            @test send("show", "agent-a") == send("show", "main") && list_holders(server) == holders
+            @test first(send("set", "agent-a"; input = "const A = 1")) == 0 && has_holders(2)
+            @test contains(last(send("show", "agent-a")), "const A = 1") && !contains(last(send("show", "main")), "const A = 1")
+            @test holder_of_main in list_holders(server)
+            # A branch that goes away at once, and then others with its name: one from a newer program, and one from an older program.
+            @test first(send("branch", "agent-b", "main")) == 0 && first(send("delete-branch", "agent-b")) == 0
+            @test first(send("show", "agent-b")) == 1
+            @test first(send("branch", "agent-b", "agent-a")) == 0 && contains(last(send("show", "agent-b")), "const A = 1")
+            @test first(send("delete-branch", "agent-b")) == 0 && first(send("branch", "agent-b", "main")) == 0
+            @test send("show", "agent-b") == send("show", "main")
+            # A refused request makes no branch and no holder.
+            @test has_holders(3) && first(send("branch", "agent-b", "main")) == 1 && has_holders(3)
+            # After a `collect`, the holder of the new branch must not answer from its program.
+            @test first(send("branch", "agent-c", "main")) == 0 && first(send("collect")) == 0
+            @test contains(last(send("set", "agent-c"; input = "function test_own()\n    return wrap(1) == wrap(1)\nend\n")), "\"problems\": []")
+            @test contains(last(send("show", "agent-c")), "test_own()") && !contains(last(send("show", "main")), "test_own()")
+        end
+        # A source without a holder gives none to the new branch.
+        mktempdir() do folder
+            with_new_server(send -> send("set", "main"; input = EXAMPLE), folder)
+            with_new_server(folder) do send
+                @test first(send("branch", "agent-a", "main")) == 0 && send("show", "agent-a") == send("show", "main")
+            end
+        end
+    end
+
     # An edit with the text of `get_size` gives the method another tree until the field has its struct. Then the method has its old tree and its old answer again.
     # The holder of main read the records of the method for this, and after it agent-a stores one more.
     @testset "a holder finds an answer that another branch stored" begin
         size = "struct Item\n    size::Int\nend\n\nfunction get_size(item::Item)\n    return item.size + get_step()\nend\n\n"
         step(value) = "function get_step()\n    return $value\nend\n"
-        # The number behind each command is the count of the branches that got an edit.
-        in_an_edit = [("set main", size * step("1"), 1), ("branch agent-a main", "", 1), ("set main", size * "const AFTER = 1\n", 1),
+        # The number behind each command is the count of the branches.
+        in_an_edit = [("set main", size * step("1"), 1), ("branch agent-a main", "", 2), ("set main", size * "const AFTER = 1\n", 2),
                       ("set agent-a", step("1.5"), 2), ("set main", step("1.5"), 2)]
         # `uses` checks a caller again when the function has two methods. Each holder computes the same answer for it, and the next edit of each branch keeps it.
         other_method = "function get_step(scale::Int)\n    return scale\nend\n"
-        in_a_read = [("set main", size * step("1") * other_method, 1), ("branch agent-a main", "", 1), ("set agent-a", "const FIRST = 1\n", 2), ("uses main get_step()", "", 2),
+        in_a_read = [("set main", size * step("1") * other_method, 1), ("branch agent-a main", "", 2), ("set agent-a", "const FIRST = 1\n", 2), ("uses main get_step()", "", 2),
                      ("uses agent-a get_step()", "", 2), ("set agent-a", "const NEXT = 1\n", 2), ("set main", "const OTHER = 1\n", 2)]
         for commands in (in_an_edit, in_a_read)
             with_holders() do send, server, folder
                 for (command, input, count) in commands
                     @test (command, first(send(split(command)...; input))) == (command, 0)
-                    # Each branch that got an edit has its holder, and no next one is on its way.
+                    # Each branch has its holder, and no next one is on its way.
                     has_holders() = filter(in(("holder", "request")), [process.name for process in list_process_tree(getpid(server))]) == fill("holder", count)
                     @test (command, wait_until(has_holders)) == (command, true)
                 end
@@ -236,7 +272,7 @@ end
         end
     end
 
-    @testset "what the tests of an edit need stays in the memory of the next holder" begin
+    @testset "what the tests of an edit need stays in the memory of the next holder of the branch $branch" for branch in ("main", "agent-a")
         with_holders() do send, server, folder
             # The answers about the code that selects a method for a call. Only the search for what the tests reach asks for this code.
             count_selections() = only(only(run_store_query(folder, "SELECT COUNT(*) FROM states JOIN texts ON number = question / 64 WHERE question % 64 = ? AND text LIKE 'select %'",
@@ -268,7 +304,9 @@ end
                 """
             @test contains(last(send("set", "main"; input)), "\"passed\": 1, \"problems\": []")
             @test count_selections() == 0
-            @test contains(last(send("set", "main"; input = "const LIMIT = 3")), "\"passed\": 1, \"problems\": []")
+            # A new branch gets the memory of its source, so its first edit writes the answer.
+            branch == "main" || @test first(send("branch", branch, "main")) == 0
+            @test contains(last(send("set", branch; input = "const LIMIT = 3")), "\"passed\": 1, \"problems\": []")
             @test count_selections() == 1
         end
     end
@@ -399,9 +437,9 @@ end
         end
     end
 
-    @testset "a holder that gets SIGKILL before a system call gives the agent one answer, and the store one edit or none" begin
+    @testset "a holder that gets SIGKILL before a system call gives the agent one answer, and the store one edit or one branch, or none" begin
         # Only one call of a read lies between the last byte of its answer and the word that it is done, so the test takes each call.
-        for case in ("read", "copy")
+        for case in ("read", "copy", "branch")
             (; counts, differences) = check_kills(case)
             @test differences == String[]
             @test counts["the fault"] > 0 && counts["a good answer"] > 0
@@ -620,16 +658,25 @@ end
         end
     end
 
-    @testset "the holder that waited longest ends when a new one would be holder N + 1" begin
+    @testset "the holder that waited longest ends when a new one would be holder N + 1, but first one that had no request" begin
         with_holders(; holders = "2") do send, server, folder
-            send("set", "main"; input = EXAMPLE), send("branch", "agent-a", "main"), send("branch", "agent-b", "main")
+            send("set", "main"; input = EXAMPLE)
             @test wait_until(() -> has_one_holder(server))
             holder_of_main = only(list_holders(server))
-            send("show", "agent-a")
+            send("branch", "agent-a", "main")
             @test wait_until(() -> length(list_holders(server)) == 2)
+            holders = list_holders(server)
+            # The holder of agent-a had no request, so it ends before that of main.
+            send("branch", "agent-b", "main")
+            @test wait_until(() -> length(list_holders(server)) == 2 && list_holders(server) != holders)
+            @test holder_of_main in list_holders(server)
+            # Now both holders had a request, so another new branch gets no holder.
             send("show", "agent-b")
+            holders = list_holders(server)
+            @test first(send("branch", "agent-c", "main")) == 0 && wait_until(() -> list_holders(server) == holders)
+            send("show", "agent-c"), send("show", "agent-a")
             @test wait_until(() -> length(list_holders(server)) == 2 && !(holder_of_main in list_holders(server)))
-            @test all(branch -> startswith(last(send("show", branch)), "# program 2"), ("main", "agent-a", "agent-b"))
+            @test all(branch -> startswith(last(send("show", branch)), "# program 2"), ("main", "agent-a", "agent-b", "agent-c"))
         end
     end
 end
