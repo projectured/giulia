@@ -53,6 +53,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 No step starts before the JSON editor runs. Then a new measurement of the check of the whole editor comes, and the owner decides about step 2 with its numbers. Step 2 comes before the check on all processors.
 The owner chose this order on 2026-12-26. It replaces the order of 2026-12-25, where the open arenas came after the check on all processors. The reasons of the assistant: open arenas already help with one processor, and
 the check on all processors needs them with threads and with copies. The price: the check on all processors comes later, and it can make a part of the gain smaller.
+The owner also agreed on 2026-12-26 to wait for the measures of [the processors](the-processors-share-the-answers-of-a-check.md) of that evening. They belong to the new measurement. If they show that the memory is not the cause of
+the lost time, the order goes back to the owner.
 
 - [ ] **Step 1: the probe.** Two parts, both without the compiler.
   1. *A model of the rules,* a small program in stock Julia. Its values, memories, tasks and loans are plain data. Random steps write, join, copy, search, lend and throw. After each step it checks that no value refers to a memory that the rule forbids, or to a value that is free.
