@@ -5502,6 +5502,9 @@ A `build` wrote such an executable and said that all is good. A test failed for 
   without a sign. A request that ran code with an effect can not begin again.
 - **Rejected:** `collect` waits until no request runs. A program that runs and a test without an end hold it for ever.
 - **Not here:** a `collect` that changes no row of a program that stays. Then the memory of a program can read each later state, and the checks of a write and of a copy can go. It is a change of `collect` and of the lines.
+- **The pool of a connection has 120 places of 1,200 bytes for short allocations,** and not the 40 of SQLite, because all statements of a request share one connection. With 40 places, the report of a failed test in a
+  program where a call reaches 10,000 functions needed 3.7 % more instructions than with two connections, and a build 1.7 % more. With 120, the report needs the same and the build 1.7 % less. 400 places give no more.
+  A larger page cache did not help: with 16 MB in place of 2 MB, the report needed 3.1 % more. Measured on 2026-12-26.
 - **What it costs:** 0.19 ms for a request that needs the second connection, to open it and prepare its statements, with a store of 112 MB. It was measured with the C library alone, on 2026-12-25.
 - **Shown by:** [CollectBesideRunTest.jl](../../test/CollectBesideRunTest.jl), which stops a request before its write and directly after it, until a `collect` ended, and counts the connections of both ways.
   [keep-state-over-commit.py](../../probe/keep-state-over-commit.py) shows the first way with SQLite 3.37.2, 3.45.1, 3.46.1 and 3.54.1: about 80,000 writes at random times lost no state, and a try that SQLite refuses

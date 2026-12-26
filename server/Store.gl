@@ -292,9 +292,17 @@ function prepare_shared_query!(store::Store, place::Int, query::String)
     return store.second_statements[place]
 end
 
+# The pool of a connection for its short allocations. Each prepared statement keeps places of it until the connection closes. A request with many statements uses
+# all 40 places that SQLite makes, and then each run of a statement calls `malloc` and `free`.
+const SQLITE_DBCONFIG_LOOKASIDE = 1001
+const POOL_PLACE_SIZE = 1200
+const POOL_PLACE_COUNT = 120
+
 # Open a connection to the store in the working folder.
 function open_store()
     database = open_database(STORE_FILE)
+    check_database(database, Int(ccall((:sqlite3_db_config, SQLITE), Int32, (Int, Int32, Int, Int32, Int32), database, Int32(SQLITE_DBCONFIG_LOOKASIDE), 0,
+                                       Int32(POOL_PLACE_SIZE), Int32(POOL_PLACE_COUNT))))
     ccall((:sqlite3_busy_timeout, SQLITE), Int32, (Int, Int32), database, Int32(600000))
     # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database. After that, the log gets smaller again
     # when it is larger than 16 MB.
