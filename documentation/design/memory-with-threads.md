@@ -375,7 +375,9 @@ One processor needs 85 s, and 8 copies of the process need 13 s by the same kind
 program was not the editor. In the probe, 63 % of all bytes of the `set` became free, but the other bytes come mostly from parts outside of the checks, such as the read of the text.
 
 **The model promises no speed.** In the trial with processes, 8 processes checked the whole editor 3.6 times faster, where the calculation said 6.7 times. Work done two times is not the
-cause: the 8 processes need about 156 s of processor time in the parallel parts, in place of 75 s. Nobody knows the reason yet. If it is the memory that all processors share, threads have the same limit.
+cause: the 8 processes need about 156 s of processor time in the parallel parts, in place of 75 s. The comparison is not
+even: one process alone had enough free memory to delay its searches, and 8 processes together did not. How large this part is, and what causes the rest, nobody knows yet. If the cause is the memory that all processors share,
+threads have the same limit.
 
 ## What changes in earlier decisions
 
