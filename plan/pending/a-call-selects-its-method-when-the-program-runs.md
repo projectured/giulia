@@ -3854,13 +3854,16 @@ In the trial, two methods, `_recompute!` and `_check_constructed_value`, became 
 
 **The reasons for B.** The compiler already does this for methods without type parameters, with up to 32 lists of types. The expected gain is 0.11 to 0.13 ms of a draw, computed from the cost of a look up. `peek` and `getindex` make up to 7,077 more such look ups, and no measure shows how many of them B takes away.
 
-### Decision 3, made by the owner: at most 256 exact codes for one method
+### Decision 3, made by the owner: at most 256 lines give one method an exact code
 
 **The owner** decided on 2026-12-26 for a fixed limit for each method with a warning, then for the number 256 and for the codes that stay.
 
 - **The number is 256.** The method with the most exact codes has 69 today, and they all come from the text of its callers. A limit of 64 would make this method slower than now. At 256, one method needs at most about 1.3 s of processor time for all its codes. The other choice was 128.
-- **The codes that stay:** first those that the text of a caller needs, then those of the lines, each group in the order of the names. So the order of the lines and of the tests changes nothing. The general code does the work for each other type.
-- **The warning** names the method, the count of its lists, the limit, and the lines that get no code.
+- **The limit counts only the lines `precompile` of the method.** The owner decided this on 2026-12-26 at 19:35 ("I agree with all", to the question "A or B for the limit"). It takes the place of the first
+  decision of the same day, by which the codes of the callers came first and the lines filled the rest up to 256. The compiler can count the lines of one method without a look at the whole program, and an agent
+  sees from the lines alone which ones give a code. A new caller in another place then never takes the code of a line away.
+- **The codes that stay:** each code that the text of a caller needs, and those of the first 256 lines in the order of the names. So the order of the lines and of the tests changes nothing. The general code does the work for each other type.
+- **The warning** stands at each line that gives no code. It names the method, the count of its lines and the limit.
 - **One case stays an error,** as section 21 proposes: a method that calls itself with larger and larger types, until the general code knows all forms (fault 169).
 
 ### Decision 4, made by the owner: an edit compiles the new exact codes at once
@@ -3935,6 +3938,9 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 - **A line has no facts.** `explain --facts` gave a wrong answer about the line, and now it says that the line is no code.
 - **`uses peek(Cell)` names each line of the function `peek`,** also one whose list selects another method of `peek`. Step 2 needs the selected method of each line, and `uses` can then say it exactly.
 - **The random programs of the binder have such lines too,** so the comparisons `binder`, `merges`, `loads`, `texts`, `queries` and `histories` check them. Three tests have another seed, because the random programs are others now.
+- **The checks at bad4e7c2e and before it, on this computer:** 14 near test files pass. The random comparisons `binder` (8 rounds), `merges` (16), `texts` (200), `queries` (120), `histories` (8), `loads` (200),
+  `git-merges` (24), `program-merges` (16) and `field-renames` (24) show no difference. With a seed from the branch that was thrown away after it, `reader` (8 rounds, 80,000 texts), `printer` (2) and
+  `language` (2) show no difference to stock Julia. The exact measures and the seed for the land are open.
 
 **Two facts about the lists.**
 

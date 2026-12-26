@@ -1998,9 +1998,20 @@ precompile(peek, (Cell{Any},))           # one type in the list has a `,` after 
 - **Each type is one that a value has itself,** such as `Int`, `Dot` or `Cell{Any}`, and no type above it, such as `Any`, an abstract type, a union or `Cell`. An argument that the method declares as `Any` needs
   such a type too: `precompile(put, (Cell{Int}, String))`.
 - **The first value is a function of the program, a struct, or a function of the language whose methods a program can write,** such as `getindex`. A line without a method that fits is an error.
-- **In stock Julia** the same line compiles the method before its first call. For most lines that are an error here, Julia gives `false` and says nothing, or it stops because a name is missing. Julia is less
-  strict in one case: it takes an open type such as `Any` when only one exact type fits the method there, as `precompile(swap, (Cell{Int}, Any))` for `swap(cell::Cell{T}, value::T)`. Here, this line is
-  an error that names the type to write, `Int`, so each line says the types of the code that it asks for.
+- **In stock Julia** the same line compiles the method before its first call. For most lines that are an error here, Julia gives `false` and says nothing, or it stops because a name is missing.
+- **Julia is less strict in one case.** It takes an open type such as `Any` when only one exact type fits the method there. Here, write this exact type. The error names it, and the line with it is right in both
+  languages:
+
+  ```julia
+  function swap(cell::Cell{T}, value::T) where {T}
+      return value
+  end
+
+  precompile(swap, (Cell{Int}, Any))     # Julia takes it. Here: no value has the type Any itself, so no call has this list; write Int, the only type that fits the method here
+  precompile(swap, (Cell{Int}, Int))     # right in both languages
+  ```
+
+  So each line says the exact types of the call.
 - A list can not name the type of a function, `typeof(f)`.
 
 ## The check of the condition of a struct
