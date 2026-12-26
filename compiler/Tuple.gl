@@ -167,7 +167,7 @@ function add_part_types!(program::Program, layout::Layout)
     for type in layout.field_types
         push!(types, add_part_type!(program, layout, type))
     end
-    layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
+    set_fields_type!(layout, types)
 end
 
 # The names of the fields of a tuple type: the names of its parts, or their numbers.

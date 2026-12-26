@@ -3741,7 +3741,39 @@ function find_open_use_type!(checker::FunctionChecker, node::Node, type::Int)
     end
     node.target = 0
     checker.uses_condition = checker.uses_condition || length(ask_field_conditions(program, node.name, type)) > 0
+    # The code of the use needs the layout, and a layout says whether the struct has a condition. The checks of a condition need this answer before the code.
+    find_fixed_place(checker, node)
     return find_type!(checker, found.type, node)
+end
+
+# The type of the object of a use, with an unknown type for each type parameter that only the run knows: `Cell{#1 {Any}}` for `cell::Cell`.
+function get_filled_type(program::Program, node::Node)
+    return fill_open_parts(program, node.children[1].type)
+end
+
+# The field of a use whose object is of one struct that can change, when only the run knows its type parameters and the field has one place in memory for all of them. The type of
+# the field can have an unknown type, as `Vector{#1 {Any}}`. The type is 0 for each other use: the run process finds its field.
+function find_fixed_place(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    none = FoundField(0, 0, 0)
+    type = node.children[1].type
+    if type == 0 || !is_own_type(names, type) || is_union_type(names, type) || !leaves_part_open(program, type)
+        return none
+    end
+    filled = get_filled_type(program, node)
+    if !has_layout(program, filled)
+        return none
+    end
+    layout = get_layout!(checker, filled)
+    if !layout.is_mutable || !is_layout_valid(layout)
+        return none
+    end
+    found = ask_field(program, node.name, filled)
+    if found.place == 0 || has_number(layout.last_fields, found.place)
+        return none
+    end
+    return found
 end
 
 function add_field_use!(checker::FunctionChecker, node::Node, field::Int)

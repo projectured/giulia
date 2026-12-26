@@ -5,7 +5,7 @@
 # The block `forms Box` says how each type with the name `Box` looks, for a struct or an abstract type with type parameters. It is a list of numbers of 8 bytes: the kind of a
 # value of such a type, where `VALUE_OPEN` is an abstract type; the list of the calls of such a value, as in the description of a type; the number of the type
 # parameters, and the form of the limit of each one; the number of the types above the type, and their forms; and the number of the fields, and the form of the type of
-# each one. In these forms, a type parameter is one of the type. Only the code that makes such a type reaches the block, so a program without general code has none.
+# each one; and the numbers of the fields in the order of the memory. In these forms, a type parameter is one of the type. Only the code that makes such a type reaches the block, so a program without general code has none.
 
 const FORMS_SLOT_START = "forms "
 
@@ -51,12 +51,17 @@ function compute_forms_block(program::Program, slot::Int)
         add_form!(checker, words, match, supertype, true)
     end
     field_types = Int[]
+    order = Int[]
     if kind != VALUE_OPEN
         field_types = list_field_types(tree)
+        order = list_memory_order(ask_stored_layout(program, type))
     end
     push!(words, make_number_text(length(field_types)))
     for field_type in field_types
         add_form!(checker, words, match, replace_parameters(names, field_type, parameters, parts), true)
+    end
+    for field in order
+        push!(words, make_number_text(field))
     end
     if program.needed != 0
         return ""

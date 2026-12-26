@@ -5825,3 +5825,20 @@ circle, the computation stops, and the loop around it finds the answer as before
 - **Rejected: the place of the next function in memory that the copies share.** The language has no atomic values.
 - **Rejected: a message from the process of the request for each function.** It waits for the copies one after the other today, and would need a loop over the events of all of them.
 - **Shown by:** "the machine code and the fault of a request do not depend on the count of the compile processes" in [NewServerTest.jl](../../test/NewServerTest.jl).
+
+## 259. The fields with a fixed size stand first in a struct that can change
+
+**Built** ([Layout.gl](../../compiler/Layout.gl)). **Approved by the owner on 2026-12-26 at 09:13** ("yes, build both changes on a branch with the new sentence"). In a struct that can change, the fields whose size does not depend on a type parameter
+stand first in memory, in the order of the text. So a code for `cell::Cell` reads and writes them at a constant place, and asks the run process for no field.
+
+- **Why:** without the fixed places, a draw of the converted JSON editor asks for the place of a field 202,624 times. 104,418 of these look ups are for the fields of a `ReactiveCell`, whose first field is `value::T`. The fixed places take
+  away 110,732 look ups, and the draw needs 7.1 ms in place of 8.3 ms.
+- **The order of the text stays the order for the program:** `fieldnames`, `getfield` by a number, the print, and the order in which `new` takes its values. Only a program that reads the memory itself could see the difference, and the
+  address of a struct that can change is no pointer for C.
+- **A struct that can not change keeps the order of the text in memory,** because C reads such a struct as Julia lays it out.
+- **The price is memory for some structs:** `(a::T, b::Int8, c::Int)` needs 24 bytes in place of 16 when `T` is `Int8`. An edit of the struct also compiles each function again that reads a field at a constant place, as for a struct without type parameters.
+- **One rule in one place:** the layout has the list of the fields that stand last, and the server and the run process get the order from it.
+- **Rejected: another order in the text of the program,** with `value` as the last field. The converter then changes the order of `new` and of `fieldnames`, and each other program has the same cost.
+- **Rejected: all fields in the order of their sizes,** to save memory. The fields before the first `T` would then get other places too, and nothing asks for it.
+- **Shown by:** [FieldPlaceTest.jl](../../test/FieldPlaceTest.jl), where open codes read and write the fields of random structs and stock Julia gives the same texts, the random structs of [TypeParameterTest.jl](../../test/TypeParameterTest.jl), whose
+  descriptions are the same in the compiler and in the run process, and the tests of an update, of the old values and of `explain`.

@@ -1013,9 +1013,19 @@ end
 # number of the elements changed, or -1 when each element can have changed.
 function note_write!(writer::LlvmWriter, type::Int, object::String, index::String)
     if writer.is_traced
-        add_line!(writer, ["call void ", use_helper!(writer, HELPER_NOTE_WRITE), "(ptr %table, ptr ", object, ", i64 ", index, ", i64 ",
-            get_type_number!(writer, type), ")"])
+        write_note!(writer, get_type_number!(writer, type), object, index)
     end
+end
+
+# The same for an object whose type only the run knows.
+function note_open_write!(writer::LlvmWriter, object::String, index::String)
+    if writer.is_traced
+        write_note!(writer, write_value_type_number!(writer, object), object, index)
+    end
+end
+
+function write_note!(writer::LlvmWriter, type_number::String, object::String, index::String)
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_NOTE_WRITE), "(ptr %table, ptr ", object, ", i64 ", index, ", i64 ", type_number, ")"])
 end
 
 # The number of a type in the text.
@@ -1518,11 +1528,19 @@ function write_place!(writer::LlvmWriter, place::Node, array::String, value::Str
 end
 
 # Give the field of an object a value of a type, where a number changes into the type of the field. As in Julia, the search for the field comes before this
-# change. `node` is the one that throws when the number does not fit. The run process finds the field of an open use. Return the value that the field then has.
+# change. `node` is the one that throws when the number does not fit. The run process finds the field of an open use, when the field has no fixed place. Return the value that the field then has.
 function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object::String, value::String, type::Int)
     program = writer.checker.program
     struct_type = find_field_struct(program, place.children[1].type)
-    if struct_type == 0
+    fixed_place = find_fixed_place(writer.checker, place)
+    if fixed_place.type == place.type && fixed_place.type != 0
+        placed = write_placed!(writer, node, value, type, place.type)
+        write_field_touch!(writer, place, object, 0)
+        address = write_place_address!(writer, object, get_filled_type(program, place), fixed_place.place)
+        add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address])
+        note_open_write!(writer, object, make_number_text(fixed_place.place))
+        return placed
+    elseif struct_type == 0
         if find_placed_type(program, type, place.type) != 0 || needs_run_change(program, type, place.type)
             write_field_search!(writer, HELPER_FIND_FIELD, place, object)
         end
@@ -2460,7 +2478,7 @@ end
 # The address of the field with a place in an object that is of a struct for sure.
 function write_place_address!(writer::LlvmWriter, object::String, struct_type::Int, place::Int)
     layout = get_layout!(writer.checker, struct_type)
-    return add_value!(writer, ["getelementptr ", layout.fields_type, ", ptr ", object, ", i32 0, i32 ", make_number_text(place - 1)])
+    return add_value!(writer, ["getelementptr ", layout.fields_type, ", ptr ", object, ", i32 0, i32 ", make_number_text(get_memory_place(layout, place) - 1)])
 end
 
 # Give a variable a value of a type, as an assignment does.
@@ -2474,25 +2492,41 @@ function write_given_value!(writer::LlvmWriter, variable::Int, value::String, ty
     end
 end
 
-# The value of a field that the run process finds by its name. When all fields that it can find have one type, the code reads the value itself. Each other
-# value lies in memory as its own field says, also when a use gives the tuple type `Tuple{Any, Int}` for fields of this type and of `Tuple{Int, Int}`.
+# The value of a field of an object with an open type. A field with a fixed place needs no search. The run process finds each other field by its name. When all fields that it can find have
+# one type, the code reads the value itself. Each other value lies in memory as its own field says, also when a use gives the tuple type `Tuple{Any, Int}` for fields of this type and of
+# `Tuple{Int, Int}`.
 function write_open_field!(writer::LlvmWriter, node::Node, object::String)
-    if !is_exact_type(writer.checker.program, node.type)
+    program = writer.checker.program
+    fixed_place = find_fixed_place(writer.checker, node)
+    # The address of an array and of a struct that can change is also its value for an open type, such as `Vector`.
+    if fixed_place.type != 0 && (fixed_place.type == node.type || is_pointer_type(program, fixed_place.type))
+        struct_type = get_filled_type(program, node)
+        value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", write_place_address!(writer, object, struct_type, fixed_place.place)])
+        if can_be_empty(writer.checker, struct_type, fixed_place.place)
+            write_open_field_check!(writer, node, object, value)
+        end
+        return value
+    elseif !is_exact_type(program, node.type)
         return write_converted!(writer, write_field_read!(writer, node, object, node.type == NAME_ANY), NAME_ANY, node.type)
     end
     address = write_field_search!(writer, HELPER_FIND_FIELD, node, object)
     value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
     if can_be_undefined(writer.checker, node.type)
-        # Only the run process knows the struct of the object, so it reads an empty field again and throws the `UndefRefError`.
-        is_full = add_value!(writer, write_address_test!(writer, value, node.type))
-        number = make_label_number!(writer)
-        add_line!(writer, ["br i1 ", is_full, ", label %full", number, ", label %empty", number])
-        add_label!(writer, "empty", number)
-        write_field_read!(writer, node, object, false)
-        add_line!(writer, ["unreachable"])
-        add_label!(writer, "full", number)
+        write_open_field_check!(writer, node, object, value)
     end
     return value
+end
+
+# Write the check that a field of an object with an open type has a value. Only the run process knows the struct of the object, so it reads an empty field again and throws the
+# `UndefRefError`.
+function write_open_field_check!(writer::LlvmWriter, node::Node, object::String, value::String)
+    is_full = add_value!(writer, write_address_test!(writer, value, node.type))
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", is_full, ", label %full", number, ", label %empty", number])
+    add_label!(writer, "empty", number)
+    write_field_read!(writer, node, object, false)
+    add_line!(writer, ["unreachable"])
+    add_label!(writer, "full", number)
 end
 
 # Let the run process write a value of an open type into the field that it finds. Return the value that the field then has.
@@ -2945,7 +2979,7 @@ function write_struct!(writer::LlvmWriter, node::Node, arguments::Vector{String}
         object = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_OBJECT), "(ptr %table, i64 ", get_type_number!(writer, node.type), ", i64 ",
             get_size(type), ")"])
         for index in 1:length(values)
-            address = add_value!(writer, ["getelementptr ", type, ", ptr ", object, ", i32 0, i32 ", make_number_text(index - 1)])
+            address = add_value!(writer, ["getelementptr ", type, ", ptr ", object, ", i32 0, i32 ", make_number_text(get_memory_place(layout, index) - 1)])
             add_line!(writer, ["store ", values[index], ", ptr ", address])
         end
         if !leaves_field_empty(writer.checker, node)

@@ -2098,7 +2098,8 @@ end
 ### The general code
 
 - **It gets one more argument,** the list of the types. The row in the table of selections holds it. A value of type `T` is one pointer, as each value of an open type.
-- **A field of a `Box{T}`** has its place in the description of the type. A field that stands before the first field with a `T` has a fixed place.
+- **A field of a `Box{T}`** has its place in the description of the type. In a struct that can change, each field whose size does not depend on a type parameter has a fixed place. In another struct, only the fields before the
+  first one that depends on it have a fixed place. (Changed on 2026-12-26. The owner approved the sentence at 09:13: "yes, build both changes on a branch with the new sentence".)
 - **An array of `T`** has the size of its elements in its description. A read puts a small element into a box, and a write copies it from the box. The index of an array of unknown
   elements, which step 5 of [the operations](an-operation-is-a-call-of-a-function.md) needs, is this code.
 - **A closure in such a method** holds the list too, as one more field.
@@ -3294,6 +3295,40 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - Two counts of `main` are 3 to 4 % above their records and below their steps: `show main wrap` with 1,849,268 instructions (3.27 %) and `show main wrap State work_1` with 2,636,781 (4.33 %). Ten exact runs of other commits on
     2026-12-25 have 1,830,798 to 1,852,769 and 2,610,904 to 2,633,012, so these two steps did not make the difference.
   - Three rows of memory are 24 to 264 kB above their records and below their steps. They had these values on 2026-12-25 too, or they move by this much between two runs of nearly the same code.
+- [x] **Step 4.10: the fields with a fixed size stand first in a struct that can change** ([decision 259](../../documentation/design/architecture-decisions.md#259-the-fields-with-a-fixed-size-stand-first-in-a-struct-that-can-change)). It is
+  built on the branch `fixed-field-places`. The owner approved the build on 2026-12-26 at 09:13, and the land at 10:10 ("yes, land the field order when all conditions hold"):
+  all tests and all 52 random comparisons pass, and no exact number is more than 2 % worse than on `main`. It does not depend on the steps 4.5 and 4.6.
+  - [x] The compiler, the server and the run process have the order. The rule is in `list_last_fields` of `compiler/Layout.gl` only.
+  - [x] An open use reads and writes a field with a fixed place without the run process.
+  - [x] The tests, with the update of an instance whose struct gets other places. Seven planted faults, one for each place that uses the order, are all found: in the compiler, in the run process, in the comparison of two runs and in the
+    update of an instance. The first run missed the size of an object for the bytes of a call, and a test for it came after that.
+  - [x] The draw before and after, with the same walk as for the 8.0 ms, and the count of the look ups again. Two executables of the same text, one with the compiler before the change and one after it, ran on 2026-12-26
+    in turn on one machine with other work. The least time of 9 runs of a draw is 7.15 ms in place of 8.23 ms, and in a second trial 7.07 ms in place of 8.36 ms. Stock Julia needs 4.3 ms.
+
+    | What a draw asks for | Before | After |
+    |---|---:|---:|
+    | all look ups | 288,636 | 177,904 |
+    | a field of an object of a known struct or abstract type | 142,298 | 31,566 |
+    | a field of an object of the type `Any`: 32,462 of them in the two closures of the converter | 43,388 | 43,388 |
+    | a method | 86,013 | 86,013 |
+    | the others | 16,937 | 16,937 |
+
+    Of the 31,566 look ups that are left, 13,048 ask for the `value::T` of a cell and 14,952 for the fields `index`, `keys` and `values` of a set or of a dictionary. The functions of the library take a `StoredSet` or a
+    `StoredDict`, and `index` stands first in an `IdSet` and second in a `Set`. So a fixed place in each struct does not give one place for the abstract type.
+  - [x] The exact measure against the record of `main`. 19 rows have a new record: 16 files are 4 kB larger, at most 1.5 %, because the code of the run process goes over one more page. The rename of a field with 1,000 open uses has 1.6 %
+    more instructions than on `main`, a round of the compiler in the language 0.6 %, and the first build of the compiler has ten more functions.
+  - **The row "an edit of an older program, 1 edits by others" has two values,** about 173.5 and 179.5 million, and the exact run gave the higher one, 3.5 % over the record. Three more runs on each tree gave both values on `main` (173.4,
+    179.5 and 179.4) and on the branch (173.7, 173.5 and 179.5). So the branch does not make it worse, and the record stays. What decides between the two values is not known.
+  - [x] The size of each struct of the editor that changes. Of its 132 structs that can change, 11 have type parameters, and only `ReactiveCell` gets another order: `value` goes behind the seven other fields. `compute_fields_size` of
+    the compiler gives 40 bytes for the fields of a `ReactiveCell{Any}` in both orders. The ten others keep the order of the text.
+  - **An instance ends with its server,** so no instance meets the compiler of another version of Giulia. The danger is in one version: `has_same_fields` compared only the names and the types of the fields. After an edit from `value::T` to
+    `value::Int`, a `Cell{Int}` has the same names and types and other places. The update now compares the places too.
+  - **The comparison of two runs** (`runtime/Comparison.c`) computes the places itself, so the server sends it the order.
+  - **The code of a traced run writes at the fixed place too,** and tells the comparison about the write with the type number of the object. The first version let the run process write in this code only. Then `explain` ended with
+    "the process does not have the names of the fields", because the server takes the names from the normal code, which names no field. The new test of `explain` found it.
+  - **The server in Julia took a struct type without its type parameters,** such as `Cell`, as an exact struct, and each `explain` with such an argument ended with a crash of the run process. This fault does not come from this
+    step. `src/Explanation.jl` now has the rule of the server in the language, because the new test runs with it.
+  - **The second change of this approval,** the type `_Dependency` in two closures of the converter, is a change of projectured-julia and has a branch there.
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
@@ -3362,11 +3397,11 @@ place of a field, and 86,013 for a method.
 |---|---:|---:|---|
 | a field of a `ReactiveCell` | 104,418 | 36 % | A fixed place of the field. The program has only `ReactiveCell{Any}`, but the methods take `c::ReactiveCell`, and `value::T` stands before all other fields. |
 | the fields `place` and `cell` of a dependency | 32,462 | 11 % | A type in the text of two closures: `(d::_Dependency) -> d.place`. The first one is the `by` of a `sort!`. |
-| a field of a set or of a dictionary of the library | 37,482 | 13 % | A fixed place. All fields of these structs are addresses, so `T` moves none of them. |
+| a field of a set or of a dictionary of the library | 37,482 | 13 % | A fixed place, when the text names the struct. For a `StoredSet` or a `StoredDict`, the structs below it also need the same order. |
 | other fields | 28,262 | 10 % | exact codes |
 | a method | 86,013 | 30 % | exact codes, when the caller knows the types |
 
-**So the largest part needs no exact code.** Section 19 says that a field before the first field with a `T` has a fixed place, but the code asks the run for each field of a `ReactiveCell` with an open `T`. The first three rows are 174,362 look ups, or 60 %.
+**So the largest part needs no exact code.** Before [step 4.10](#the-steps-of-part-4), section 19 gave a fixed place only to a field before the first field with a `T`, and the code asked the run for each field of a `ReactiveCell` with an open `T`. The first three rows are 174,362 look ups, or 60 %.
 They need three changes: the fixed place in the compiler, `value` as the last field of `ReactiveCell`, and the types in the two closures.
 
 | Way | Look ups that go away | A draw, 8.0 ms today | New codes |
@@ -3377,7 +3412,9 @@ They need three changes: the fixed place in the compiler, `value` as the last fi
 | in 200 methods | 76,000 to 159,000 | 6.1 to 7.6 ms | about 1,200 |
 | in 50 methods, after the three changes | 8,500 to 17,000 | at most 0.2 ms less | about 600 |
 
-These are estimates from the counts, and no build shows them. A look up counts as 5.9 ns, the time of the search alone, or as 11.8 ns, with the read of the field. The low count of the look ups holds when each caller knows only open types, because its call
+**The first change is built and measured** ([step 4.10](#the-steps-of-part-4)): it takes away 110,732 look ups and 1.1 to 1.3 ms, so a look up with its read needs about 10 to 12 ns. The types in the two closures can then take away 32,462 more, or about 0.3 ms.
+
+The rows of the table are estimates from the counts, and no build shows them. A look up counts as 5.9 ns, the time of the search alone, or as 11.8 ns, with the read of the field. The low count of the look ups holds when each caller knows only open types, because its call
 then needs a look up of its own. The estimates leave out the look ups for a method: with exact codes for all methods, 28,557 calls and 11,549 reads of a field stay in Julia.
 
 **An example that has type parameters already: the copy of a dictionary into another type.** `Dict{Any,Any}(table)` with 56 entries of the type `Dict{Tuple{Symbol,Symbol},Symbol}` needs 28.1 µs when only the run knows the type of
@@ -3401,5 +3438,9 @@ The decisions are in the order of the questions, because each one needs the one 
 5. **What bounds the count of the codes of one method?** The limit 8 of the depth is not enough for a method that calls itself with two or more larger types (fault 169). The proposals of step 4.8 wait for this design: a wider type
    in a method that calls itself, and a warning that names the count.
 6. **How does `codes` search?** Section 7 lets it run the test one time for each method. With 1,625 methods this is slow. It can count the look ups in each method first, and then try only the first ones.
+
+7. **Do `Set` and `IdSet`, and `Dict` and `IdDict`, get their fields in one order?** 14,952 look ups of a draw ask for `index`, `keys` or `values` of a `StoredSet` or a `StoredDict`, after step 4.10. One order in the library does not take
+   them away alone: the compiler also needs a rule for a field that has one place in all structs below an abstract type. Then a new struct below the type can take this place away, and the functions that read the field compile again.
+   Nothing is built for it. The count of the look ups after the land of step 4.10 says how large this share is, and which share only exact codes can remove.
 
 **No decision is necessary for the rest of step 3.6:** a call that selects in the run takes the exact code when the text already has it. It is the smallest step, and it helps the 62 methods with a type parameter.

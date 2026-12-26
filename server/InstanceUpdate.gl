@@ -336,7 +336,8 @@ function list_closure_texts(program::Program, method::Int)
     return texts
 end
 
-# Whether a struct has the same fields in two programs: the same flag `mutable`, and the same names and types in the same order.
+# Whether a struct has the same fields in two programs: the same flag `mutable`, and the same names and types in the same order. The order in memory is also the same: `Cell{Int}` has the
+# same fields for `value::T` and for `value::Int`, and in memory only the second one stands before `size::Int`.
 function has_same_fields(old::Program, layout::Layout, new::Program, newer::Layout)
     if !is_layout_valid(newer) || layout.is_mutable != newer.is_mutable || length(layout.field_types) != length(newer.field_types)
         return false
@@ -345,7 +346,7 @@ function has_same_fields(old::Program, layout::Layout, new::Program, newer::Layo
         if get_text(old.names, layout.field_names[index]) != get_text(new.names, newer.field_names[index])
             return false
         end
-        if get_text(old.names, layout.field_types[index]) != get_text(new.names, newer.field_types[index])
+        if get_text(old.names, layout.field_types[index]) != get_text(new.names, newer.field_types[index]) || get_memory_place(layout, index) != get_memory_place(newer, index)
             return false
         end
         type = layout.field_types[index]
