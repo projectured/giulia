@@ -42,7 +42,8 @@
 #              stock Julia
 #   questions  75 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and
 #              some give a method a declaration, or a method or a function a set of restrictions: each kept answer is equal to a new one, the
-#              rule of a set agrees with the facts, and the code of a method with exact types selects no method and makes no box
+#              rule of a set agrees with the facts, the code of a method with exact types selects no method and makes no box, and each summary stays
+#              the same when the functions get other names
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
 #   loads      200 edits: the files for git give the same program again, whatever program was there before
