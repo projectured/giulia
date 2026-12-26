@@ -347,13 +347,27 @@ function store_answer!(program::Program, answer::Int)
     return store_text!(link.store, get_new_answer_text(program, answer))
 end
 
+# A row of the table `readers`: a question that another one read.
+struct ReaderPair
+    question::Int
+    reader::Int
+end
+
+const PAIR_LIST_SIZE = 1048576               # a write of the states sorts and writes this many pairs at a time, which need 32 MB of memory
+const SMALLEST_SORTED_LIST = 50000           # the sort of fewer pairs costs more than it saves, because SQLite keeps their pages in its memory
+
 # One write of the states of a check. A new answer is in the state of its question and in the records of its readers, so the write stores its text one time and keeps the number. The numbers end with
 # the write: the store has these texts only when the write ends.
-struct StateWrite
+# The rows of `readers` are most of the rows of a large check, and their table is sorted. In the order of the check, SQLite would write the same pages many times. So the write keeps the pairs, and
+# writes many pairs in the order of the table.
+mutable struct StateWrite
     check::Int
     line::Int                                # of the check
     has_parent::Bool
     answer_numbers::NumberMap                # the numbers in the store of the answers above `NEW_ANSWER`
+    pairs::Vector{ReaderPair}                # the first `pair_count` are not in the store yet
+    spare_pairs::Vector{ReaderPair}          # at least as many when a sort ran, else none
+    pair_count::Int
 end
 
 # As `store_answer!`, for an answer that this write can have stored.
@@ -377,7 +391,7 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
     end
     link.written_states = Int[]
     answer_made_slots!(program)
-    write = StateWrite(check, line, has_parent, make_number_map())
+    write = StateWrite(check, line, has_parent, make_number_map(), ReaderPair[], ReaderPair[], 0)
     written = make_number_map()
     for number in program.answered
         question = program.questions[number]
@@ -387,6 +401,7 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
         end
         push!(link.unnumbered, number)
     end
+    write_pairs!(write, link.store)
     program.answered = Int[]
 end
 
@@ -503,7 +518,7 @@ function store_record!(write::StateWrite, program::Program, place::Int, number::
         push!(reads, read_number)
         push!(reads, read_answer)
         if has_stored_readers(read.kind)
-            write_reader!(link.store, read_number, number)
+            add_pair!(write, link.store, ReaderPair(read_number, number))
         end
         index = index + 2
     end
@@ -532,6 +547,79 @@ function store_record!(write::StateWrite, program::Program, place::Int, number::
         return 0 - record
     end
     return record
+end
+
+# Keep a row of `readers` for the end of the write, or until the list is full.
+function add_pair!(write::StateWrite, store::Store, pair::ReaderPair)
+    write.pair_count = write.pair_count + 1
+    if write.pair_count > length(write.pairs)
+        push!(write.pairs, pair)
+    else
+        write.pairs[write.pair_count] = pair
+    end
+    if write.pair_count == PAIR_LIST_SIZE
+        write_pairs!(write, store)
+    end
+end
+
+# Write the kept rows of `readers`, many of them in the order of the table.
+function write_pairs!(write::StateWrite, store::Store)
+    pairs = write.pairs
+    if write.pair_count >= SMALLEST_SORTED_LIST
+        if length(write.spare_pairs) < write.pair_count
+            write.spare_pairs = copy(write.pairs)
+        end
+        pairs = sort_pairs!(write.pairs, write.spare_pairs, write.pair_count)
+    end
+    for index in 1:write.pair_count
+        write_reader!(store, pairs[index].question, pairs[index].reader)
+    end
+    write.pair_count = 0
+end
+
+# Whether a pair comes before another one in the table `readers`.
+function is_pair_before(pair::ReaderPair, other::ReaderPair)
+    if pair.question != other.question
+        return pair.question < other.question
+    end
+    return pair.reader < other.reader
+end
+
+# Sort the first `count` pairs by merges of sorted parts, each two times as long as the ones before. The result is one of the two lists, and the other one has no meaning then.
+function sort_pairs!(pairs::Vector{ReaderPair}, spare_pairs::Vector{ReaderPair}, count::Int)
+    source = pairs
+    target = spare_pairs
+    width = 1
+    while width < count
+        start = 1
+        while start <= count
+            middle = start + width
+            if middle > count + 1
+                middle = count + 1
+            end
+            stop = middle + width
+            if stop > count + 1
+                stop = count + 1
+            end
+            left = start
+            right = middle
+            for place in start:(stop - 1)
+                if left < middle && (right >= stop || !is_pair_before(source[right], source[left]))
+                    target[place] = source[left]
+                    left = left + 1
+                else
+                    target[place] = source[right]
+                    right = right + 1
+                end
+            end
+            start = stop
+        end
+        other = source
+        source = target
+        target = other
+        width = width * 2
+    end
+    return source
 end
 
 function write_reader!(store::Store, question::Int, reader::Int)
