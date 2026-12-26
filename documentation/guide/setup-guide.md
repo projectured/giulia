@@ -16,7 +16,7 @@ This guide says what a machine needs for Giulia, how to start a server for a sto
 | Julia 1.14 | the tests of Giulia, and the server in Julia | A person who only uses Giulia does not need it. |
 | SDL2 | the test of a window | the library `libSDL2-2.0.so.0`. Ubuntu has it in the package `libsdl2-2.0-0`. Without it, the tests skip this one. |
 
-An executable that `giulia build` wrote needs none of these. It needs the GNU C library 2.34 or newer and the C libraries that its program calls.
+An executable that `giulia build` wrote needs none of these. It needs the GNU C library 2.34 or newer and the C libraries that its program calls. These can also lie in the folder `lib` beside the folder of the executable.
 
 ## Start the server
 

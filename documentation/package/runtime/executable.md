@@ -10,6 +10,15 @@ An executable is one file that runs a program without Giulia. Only the server in
 system with the processor of the build and the C libraries that the program uses. The system needs no Giulia, no LLVM and no SQLite
 ([decision 68](../../design/architecture-decisions.md#68-an-executable-is-the-run-process-with-a-program-behind-its-end)).
 
+The executable looks for each C library first in the folder `lib` beside its own folder, and then in the system. So a program can come as one folder with its libraries, and the folder can lie at each place:
+
+```
+editor/bin/editor
+editor/lib/libSDL2-2.0.so.0
+```
+
+Do not put `libc.so.6` into `lib`. The loader of the program comes from the system, and it must fit to this library.
+
 ## The file
 
 The file is the small run process with a program behind its end:
