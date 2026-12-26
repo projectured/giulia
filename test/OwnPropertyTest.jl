@@ -1215,6 +1215,32 @@ end
     end
 end
 
+# The layout of a struct says whether an own method takes its values. The method for one type is a reason to compute only the layouts of this type and of the types below it.
+@testset "a new own method starts only the layouts that it can change" begin
+    types = "abstract type Item end\nabstract type Shape <: Item end\nstruct Ring <: Shape\n    size::Int\nend\nstruct Line <: Shape\n    size::Int\nend\nstruct Label <: Item\n    size::Int\nend\n" *
+            "struct Box{T}\n    size::T\nend\nstruct Page\n    size::Int\nend\nconst Known = Page\nfunction use(a::Ring, b::Line, c::Label, d::Box{Int}, e::Page)\n    return a.size + b.size + c.size + d.size + e.size\nend\n"
+    first_method = "function Base.getproperty(page::Page, name::Symbol)\n    return getfield(page, name)\nend\n"
+    program = ask_about(types * first_method)
+    structs = ["Ring", "Line", "Label", "Box{Int}", "Page"]
+    get_layouts() = [get_answer(program, Compiler.ASK_LAYOUT, name) for name in structs]
+    # The first type of a new method, and the structs whose layout the compiler computes again. The list for `Known` counts for each struct, because only the definition of the constant says what it means.
+    for (type, asked) in ("Ring" => ["Ring"], "Shape" => ["Ring", "Line"], "Item" => ["Ring", "Line", "Label"], "Box{Int}" => ["Box{Int}"], "Box{T}" => ["Box{Int}"], "Union{Ring,Label}" => structs, "Known" => structs)
+        slot, before = "getproperty($(replace(type, "{T}" => "{#1}")), Symbol)", get_layouts()
+        parameters = endswith(type, "{T}") ? " where {T}" : ""
+        for text in ("function Base.getproperty(value::$type, name::Symbol)$parameters\n    return getfield(value, name)\nend\n", "")
+            empty!(program.computed)
+            Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+            Compiler.update_program!(program)
+            layouts = get_layouts()
+            found = [program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == Compiler.ASK_LAYOUT]
+            # The check of the method for `Box{T}` also asks for the layout of its own value.
+            @test (type, issubset(intersect(found, structs), asked)) == (type, true)
+            changed = structs[layouts .!= before]
+            @test (type, changed) == (type, text == "" ? [] : type == "Union{Ring,Label}" ? ["Ring", "Label"] : type == "Known" ? [] : asked)
+        end
+    end
+end
+
 # Own methods of `hasproperty` and `propertynames`: a list with the names of the value inside, a list for each type below an abstract type, one for a struct with a type parameter, and a test of a name alone.
 const PROPERTY_LIST_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Item end

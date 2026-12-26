@@ -283,7 +283,7 @@ function compare_edited_answers(random, start, definitions, edit!, edit_count; t
         expected = collect_property_answers(other)
         free_program!(other)
         different = Any[key for (key, answer) in expected if get_answer(program, key...) != answer]
-        append!(different, find_lost_methods(program, types))
+        append!(different, find_lost_methods(program, types), find_lost_selections(program))
         isempty(different) || push!(found, text => different)
     end
     free_program!(program)
@@ -338,6 +338,20 @@ function find_lost_methods(program, types)
         methods, listed = Compiler.ask_methods(program, number), Compiler.list_property_methods(program, number, type_number)
         needed = filter(method -> Compiler.has_unchecked_type(program, method) || Compiler.can_meet(program, type_number, first(Compiler.find_widest_types(program, method))), methods)
         needed == filter(in(needed), listed) && listed == filter(in(listed), methods) || push!(found, "$name for $type: $(program.names.texts[needed]) are not in $(program.names.texts[listed])")
+    end
+    return found
+end
+
+"The selections of own methods for properties that the search for the callers of a method does not find. It must find each selection that has an answer, because the count of the functions that can not run comes from it."
+function find_lost_selections(program)
+    found = String[]
+    for name in ("getproperty", "setproperty!", "hasproperty", "propertynames")
+        listed = Compiler.list_name_questions!(program, Compiler.get_number!(program.names, name))
+        for (number, question) in enumerate(program.questions)
+            slot = program.names.texts[question.name]
+            question.kind == Compiler.ASK_SELECTION && startswith(chopprefix(slot, "select "), "$name(") && Compiler.get_question_state(program, number) == Compiler.STATE_VALID || continue
+            number in listed || push!(found, "the search for callers does not find $slot")
+        end
     end
     return found
 end

@@ -68,14 +68,11 @@ function find_property_list(names::TextTable, slot::Int)
     end
     list = NAME_ANY
     for name in named
-        if get_byte(get_text(names, name), 1) == UNKNOWN_TYPE_START
-            # A type parameter alone, such as `#1`, names no type.
-            if find_byte(get_text(names, name), 60) != 0
+        # A type parameter, such as `#1` or `#1<:Item`, is no name of a type.
+        if get_byte(get_text(names, name), 1) != UNKNOWN_TYPE_START
+            if name != get_type_name(names, types[1])
                 return NAME_ANY
             end
-        elseif name != get_type_name(names, types[1])
-            return NAME_ANY
-        else
             list = name
         end
     end
