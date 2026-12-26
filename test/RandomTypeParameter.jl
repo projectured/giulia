@@ -157,16 +157,23 @@ const LINE_PATTERNS = ["K1{T}" => ["T" => ".x1"], "K2{T,S}" => ["T" => ".x1", "S
 const LINE_VALUES = ["K1{Int}" => "K1{Int}(1)", "K1{Any}" => "K1{Any}(2.5)", "K1{String}" => "K1{String}(text)", "K1{Vector{Int}}" => "K1{Vector{Int}}([3])", "K1{Vector{Any}}" => "K1{Vector{Any}}(Any[text])",
                      "K2{Int,String}" => "K2{Int,String}(1, text)", "K2{String,Int}" => "K2{String,Int}(text, 1)", "K2{Any,Int}" => "K2{Any,Int}(true, 4)", "K2{K1{Int},Int}" => "K2{K1{Int},Int}(K1{Int}(1), 4)",
                      "Vector{Int}" => "[1, 2]", "Vector{Any}" => "Any[1, text]", "Vector{K1{Int}}" => "[K1{Int}(6)]", "Int" => "5", "String" => "text", "Float64" => "2.5", "Bool" => "true", "Nothing" => "nothing"]
+const LINE_TUPLES = ["Tuple{Int,Int}" => "(1, 2)", "Tuple{Int,String}" => "(7, text)", "Tuple{K1{Int},Int}" => "(K1{Int}(8), 9)", "@NamedTuple{a::Int}" => "(a = 3,)", "K1{Tuple{Int,Int}}" => "K1{Tuple{Int,Int}}((3, 4))"]
 
-"Some statements of a method that use a value of a type parameter. They add texts to `found`."
-function make_line_step(random, parameter, value)
+"""
+Some statements of a method that use a value of a type parameter. They add texts to `found`. With `takes_tuples`, they do not use the parameter as a type: the language does not
+have this yet for a tuple whose type only the run knows.
+"""
+function make_line_step(random, parameter, value, takes_tuples)
+    takes_tuples && return rand(random, ["    push!(found, string($value))\n", "    if $value isa Int\n        push!(found, \"a number\")\n    end\n", "    push!(found, string($value == $value))\n",
+                                         "    push!(found, string($value + 1))\n"])
     return rand(random, ["    push!(found, string($value))\n", "    if $value isa $parameter\n        push!(found, \"of the type\")\n    end\n", "    if $value isa Int\n        push!(found, \"a number\")\n    end\n",
                          "    items = $parameter[]\n    push!(items, $value)\n    push!(found, make_number_text(length(items)))\n", "    push!(found, string(K1{$parameter}($value).x1))\n",
                          "    push!(found, string($value == $value))\n", "    push!(found, string($value + 1))\n", "    push!(found, later1($value))\n", "    push!(found, later1(K1{$parameter}($value)))\n"])
 end
 
 "A type and a value of it for an argument. Most of the time, the argument takes this value."
-function choose_line_value(random, pattern)
+function choose_line_value(random, pattern, takes_tuples)
+    takes_tuples && rand(random) < 0.4 && return rand(random, LINE_TUPLES)
     start = pattern == "Any" ? "" : first(split(pattern, r"[TS]"))
     return rand(random, rand(random) < 0.7 ? filter(value -> startswith(first(value), start), LINE_VALUES) : LINE_VALUES)
 end
@@ -184,14 +191,15 @@ function make_line_calls(random, name)
         patterns = [rand(random, LINE_PATTERNS) for _ in 1:rand(random, 1:2)]
         values = [parameter => "a$place$read" for (place, (_, uses)) in enumerate(patterns) for (parameter, read) in uses]
         parameters = sort!(unique(first.(values)))
-        steps = isempty(values) ? "" : join(make_line_step(random, rand(random, values)...) for _ in 1:rand(random, 1:3))
+        takes_tuples = rand(random) < 0.4
+        steps = isempty(values) ? "" : join(make_line_step(random, rand(random, values)..., takes_tuples) for _ in 1:rand(random, 1:3))
         arguments = join(("a$place::$pattern" for (place, (pattern, _)) in enumerate(patterns)), ", ")
         push!(parts, "function lined$index($arguments)$(isempty(parameters) ? "" : " where {$(join(parameters, ","))}")\n    found = [\"$index\"]\n$(steps)    return join_texts(found, \" \")\nend\n")
         # `lined1(a1::T, a2::S)` takes the same values as this method, and Julia would replace one with the other.
         (any(pattern -> startswith(pattern, r"K|V"), first.(patterns)) || first.(patterns) in (["T", "T"], ["S", "S"])) &&
             push!(parts, "function lined$index($(join(("a$place::Any" for place in eachindex(patterns)), ", ")))\n    return \"any\"\nend\n")
         for _ in 1:rand(random, 3:8)
-            chosen = [choose_line_value(random, pattern) for (pattern, _) in patterns]
+            chosen = [choose_line_value(random, pattern, takes_tuples) for (pattern, _) in patterns]
             push!(calls, "    try\n        push!(texts, lined$index($(join(("hide_type($value)" for (_, value) in chosen), ", "))))\n    catch exception\n        push!(texts, string(typeof(exception)))\n    end\n")
             rand(random) < 0.5 && push!(lines, write_line("lined$index", first.(chosen)))
         end
