@@ -475,6 +475,21 @@ end
     end
 
     # With enough free memory in the machine, the process of a request takes 1 GB before its first search, and the search of another process starts after 256 MB.
+    @testset "a request that gives one function many methods drops the old lists of them, and its program has all methods" begin
+        # Each method gives the function a longer list. The lists of 1,300 methods have 22 MB together, and those of 650 methods have less than `REPLACED_SIZE_LIMIT`.
+        methods = ["function measure(::Val{:case_$index})\n    return $index\nend\n" for index in 1:1300]
+        test = "function test_measure()\n    return measure(Val{:case_7}()) + measure(Val{:case_1300}()) == 1307\nend\n"
+        list_methods(text) = [parse(Int, found[1]) for found in eachmatch(r"function measure\(::Val\{:case_(\d+)\}\)", text)]
+        for parts in ((methods,), (methods[1:650], methods[651:end]))
+            with_holders(; searches_seldom = true) do send, server, folder
+                foreach(part -> @test(first(send("set", "main"; input = join(part))) == 0), parts)
+                answer = last(send("set", "main"; input = test * replace(methods[7], "return 7" => "return 0 + 7")))
+                @test contains(answer, "\"passed\": 1") && contains(answer, "\"errors\": []")
+                @test sort(list_methods(last(send("show", "main")))) == 1:1300
+            end
+        end
+    end
+
     @testset "a request searches late when the machine has the free memory, and its answer stays the same" begin
         program = join("function work_$index(x::Int)\n    return x + $index\nend\n" for index in 1:4000)
         results = map(("0", "100000000")) do search_reserve
