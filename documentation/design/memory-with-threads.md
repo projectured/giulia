@@ -1,0 +1,206 @@
+# Memory with threads
+
+> **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [memory-without-a-search.md](memory-without-a-search.md), [memory.md](../package/runtime/memory.md), [tasks.md](../package/runtime/tasks.md)
+
+This document says which memory the tasks of a program share, which memory belongs to one task, and how a value can go from one to the other. **Nothing of
+it is built, and it is a draft.** The owner ordered it on 2026-12-26. Each choice is a proposal of the assistant, but for the table of the decisions.
+
+## The model in short
+
+A program has one common memory, as in Julia. A piece of work can have a memory of its own, which only its task sees. References go only from the own memory to
+the common one, and never back. So a task can search or free its own memory while all other tasks run.
+
+| Memory | Who reaches it | How it becomes free | Who waits then |
+| --- | --- | --- | --- |
+| the common memory, the default | all tasks | a search | all tasks |
+| an [open arena](memory-without-a-search.md#an-open-arena): the own memory of a block or of a whole task | one task. Its values can refer to the common memory. | all at once at the end of the block, and a search of its own before | only this task |
+| a [closed arena](memory-without-a-search.md#an-arena): data with its lock | one task at a time, on any thread. It refers to nothing outside. | all at once with `close`, and a search of its own before | only the task inside |
+| an `Owned` value | one place | at its last use | nobody |
+| a `Counted` value | each place that has a share, and only to read | when the last share goes | nobody |
+
+The model has no new kind of memory beside those that the owner approved for [memory without a search](memory-without-a-search.md). New is what they mean when a
+program has many threads.
+
+```julia
+function count_words(files::Vector{String})::Dict{String,Int}
+    counts = Dict{String,Int}()                      # the common memory: all tasks see it
+    counts_lock = ReentrantLock()
+    @sync for file in files
+        Threads.@spawn run_in_arena() do             # an own memory for this task
+            words = split(read(file, String))        # much garbage, which only this task sees
+            @lock counts_lock for word in words
+                add_count!(counts, word)             # makes a new word with `make_beside(counts)`, so it lies in the common memory
+            end
+        end                                          # all else of this task becomes free here
+    end
+    return counts
+end
+```
+
+## What is decided
+
+| Decision | Source |
+| --- | --- |
+| The compiler and the programs go the way of threads. The form is open. | the owner, 2026-12-26 |
+| The memory model has separate and shared memory, arenas that become free in a time that does not depend on their size, searches that are shared or private, and values with a proved life and loans. All of them work together. | the owner, 2026-12-26 |
+| The rules are general rules of Giulia. The compiler is only one program that uses them. | the owner, 2026-12-26 |
+| Tasks run as in Julia, with shared memory. | the owner, 2026-12-17 ([the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md#2-what-is-decided)) |
+| The arenas, the wrappers and their rules, P1 to P18 | the owner, 2026-12-22 and 2026-12-24 ([the plan of the memory without a search](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#2-what-is-decided)) |
+
+## One rule for all references
+
+**A reference can point only to a value that lives at least as long as the value that holds it.** With threads, the rule has a second effect: what no reference
+from outside can reach, no other thread can see.
+
+| The value that holds | A value of the common memory | A value of the own open arena | A value of the open arena of another task | A value in a closed arena |
+| --- | --- | --- | --- | --- |
+| in the common memory | yes | no: [the arena joins](#a-write-that-breaks-the-rule) | can not occur | no, only the `Arena` itself |
+| in an open arena | yes | yes, also of the blocks around it | only as [a loan](#a-loan-to-other-tasks) | no, only the `Arena` itself |
+| in a closed arena | no, a copy | no, a copy | no, a copy | yes, in the same one |
+
+The memories of a program are a tree. The common memory is the root. The arena of a task lies below it, and the arena of a block inside this task lies below that
+one. Each reference goes toward the root. A closed arena stands alone, so it can go from one thread to another.
+
+## The own memory of a task
+
+An open arena belongs to a task, and not to a thread. A task that waits can go on with another thread, and it takes its arena along. The record of a task already
+holds what belongs to a task ([tasks.md](../package/runtime/tasks.md#the-task-and-its-record)), and the room for new values moves there.
+
+- **The same machine code** runs in each memory. The code takes memory from the room of the machine, and the start of a block exchanges the room.
+- **A search of an arena stops only its task.** It starts from the stack of this task, from the start of the block on. It marks and moves only values of the arena,
+  and it stops at each reference that goes out. No other task can hold an address in the arena, so all others run on.
+- **A long task** puts its whole work into one arena, and smaller blocks inside of it. The inner blocks free their garbage at once. The outer arena has a search.
+
+This is the first change of an approved text: today [the plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#104-the-end-of-a-block) says
+that a search in a block reads the whole memory.
+
+## A write that breaks the rule
+
+```julia
+run_in_arena() do
+    entry = Entry("a")            # a value of the arena
+    push!(table.entries, entry)   # `table` is common, so `entry` must stay
+end
+```
+
+There are three ways for a value to go into the common memory:
+
+| Way | What the program writes | What it does |
+| --- | --- | --- |
+| made outside | `make_beside(table) do … end` | the value lies in the common memory from its start. This is the normal way. |
+| the whole arena joins | nothing | the pages of the arena become common pages at the write. No value moves, so `===` and each reference stay right. The garbage of the arena then waits for a search. |
+| a copy | `copy(entry)` in `make_beside` | a second value. The program sees the copy, so it says it itself. |
+
+**The arena joins before the write happens.** With one thread it was enough that the block frees nothing at its end (P15). With threads, another task can read the
+value at once, so the arena must not search or move it from this moment on. After it, the task goes on with a new and empty arena. The report of a run names
+the write, and in a function that keeps `never_searches` it is an error.
+
+**No copy without a word of the program.** A hidden copy of a value that can change gives two values. A change of one does not reach the other, and Julia has only one.
+A text can not change, so `make_beside` copies it without a word.
+
+## When two tasks can use the same value
+
+| The value | Two tasks at the same time | Who makes sure |
+| --- | --- | --- |
+| no part of it can change | safe | its type |
+| it lies in the own memory of one task | no second task reaches it | the rule for references |
+| it lies in a closed arena | one after the other: `enter` is the lock | the type `Arena` |
+| it is an atomic field | safe, one step at a time | the language |
+| a `Counted` value | safe, because each share only reads | the type `Counted` |
+| an `Owned` value that goes through a channel | the sender loses it, so one task has it | the move |
+| a common value that can change, with a lock beside it | safe when each use takes the lock | the program, as in Julia |
+| a common value that can change, without a lock | a race: a fault of the program, as in Julia | the program |
+
+The last two rows stay, because a program from Julia must run without a change. [Fact 8](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), no shared
+state, already gives a warning for them at the start of a task on another thread (step 5 of the plan of the tasks).
+
+## A loan to other tasks
+
+A task can lend a value of its arena to tasks that end before the block:
+
+```julia
+run_in_arena() do
+    index = build_index(folder)                       # lies in the own memory
+    parts = @sync [Threads.@spawn(find_all(lend(index), word)) for word in words]
+    return join_parts(parts)
+end
+```
+
+- The loan ends with `@sync`, which waits for each task, also after an exception. So the value lives longer than each reader.
+- A lent value is only read, as a `Counted`. So no two tasks can race on it.
+- The arena has no search while the loan is open, because other tasks hold its addresses.
+- The result of each task is copied into the memory of the task that waits.
+
+This changes P17, which says that a block starts no task and does not wait. A wait is no problem when the arena belongs to the task. A task that outlives the
+block stays an error.
+
+## Who searches, and who stops
+
+| Search | It starts from | It reads | It stops |
+| --- | --- | --- | --- |
+| of an open arena | the stack of its task | the live values of this arena | its task |
+| of a closed arena | the stack of the task inside, and the first value | the live values of this arena | the task inside |
+| of the common memory | all stacks | the live values of the common memory and of all open arenas | all tasks, but not one that keeps `never_searches` in a closed arena |
+
+**The search of the common memory must read the open arenas,** because their values hold common values. The other way is a list of all references that go out of an arena.
+Each write of such a reference would then pay for the list. The live values of an arena are few, because its garbage goes early. Each stopped thread can read its own
+arenas, all at the same time. Then one thread reads the common memory.
+
+**Each memory has its own limit.** The next search of a memory comes when this memory grew by a part of what lives in it, as today for the whole. So a common memory that
+only gets finished results grows slowly, and all threads stop rarely.
+
+## What becomes free in the same time for each size
+
+The pages of an arena are a chain. The end of the block hangs the chain into the chain of the free pages. This takes the same few steps for 64 KB and for 1 GB.
+
+- **A page is cleared when it is used again,** as today. So the cost comes later, and only for pages that are used again.
+- **Linux gets pages back later,** in large pieces, and this time follows the size.
+- **An arena takes at least one page of 64 KB.** 10,000 tasks with an arena need 655 MB, so small tasks must share the memory of their parent.
+- **A count does not go down.** A value of the arena can have a share of a `Counted` value outside. The end of the arena reads no value, so this count stays too high, and
+  the counted value waits for a search.
+
+## One value with one owner, between two memories
+
+An `Owned` value has no other reference. So nobody can see if it was copied, and a move into another memory can copy it. A channel of `Owned` values carries them between two own
+memories without a common value. A `Counted` value lies in the common memory when tasks share it, and its count is atomic.
+
+## A copy of the process, and a program with one thread
+
+- **`fork` copies only one thread.** The arenas belong to the tasks, and the tasks stop before the copy (decisions 5 and 6 of the plan of the tasks). So the copy
+  makes new threads, and each task goes on with its stack and its arena.
+- **A program without `run_in_arena`** has no check at a write, and the same machine code as today. With threads, the word of the machine belongs to a thread. Nobody measured this cost.
+
+## The compiler as one user of the model
+
+```julia
+function answer_question!(program::Program, number::Int)
+    return run_in_arena() do                              # the work of one question
+        text = compute_text(program, number)              # reads the common program, without a copy
+        @lock program.answers_lock add_answer!(program.answers, number, text)     # `make_beside` puts the text into the common memory
+    end
+end
+```
+
+The program and the finished answers are common. The work of one question is in an arena, and 63 % of the bytes of a large `set` become free at the end of their question
+([the probe](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#99-the-probe-of-the-open-arenas)). The compiler needs no rule that another program does not have.
+
+**The model promises no speed.** The trial with processes shows 3.6 times with 8 processes, where the calculation said 6.7 times. Threads can have the same limit.
+
+## What changes in earlier decisions
+
+| Earlier | Now |
+| --- | --- |
+| The controlled common part is only for the compiler and the server ([decision 7](../../plan/pending/the-processors-share-the-answers-of-a-check.md#2-what-is-decided), the owner, 2026-12-26) | The rules are for all programs. The common memory stays the default. |
+| A search stops all threads ([the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md#5-tasks-and-threads)) | Only the search of the common memory does. |
+| After a write that breaks the rule, the block frees nothing at its end (P15) | The arena joins the common memory at the write. |
+| A block starts no task and does not wait (P17) | It can wait, and it can start tasks that end before it. |
+| A search in a block reads the whole memory (section 10.4 of the plan) | It reads only the arena. |
+
+## Open questions
+
+They go to the owner one at a time:
+
+1. Does each task get an own memory by itself, or only where the program says it?
+2. Can an open arena wait, and lend to tasks that end before it?
+3. How does a program promise that it has no race: only a warning, or also a word that makes a race an error?
+4. Who sets the limit of a memory: the system, the program, or both?
