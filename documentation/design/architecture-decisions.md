@@ -5912,7 +5912,7 @@ end
 | `write_object_id!(LlvmWriter, String, Int)` | fresh result | yes | no |
 | `write_open_operation!(LlvmWriter, Int, Bool, String, Int, Bool)` | keeps nothing | yes | no |
 
-- **What it gives,** measured on 2026-12-26 against 655f5f9b4. Both servers ran at the same time and got the same edits in turn. The first `set` of the key press ran with 8 processors:
+- **What it gives,** measured on 2026-12-26 against 655f5f9b4. Both servers ran at the same time and got the same edits in turn. The compiler as a program has ten tests of its own here. The first `set` of the key press ran with 8 processors:
 
 | | Before | Now |
 |---|---|---|
@@ -5921,6 +5921,7 @@ end
 | the first `set` of the program for one key press | 29.7 s, 589.2 G instructions, 1,772 MB | 27.9 s, 588.7 G instructions, 1,787 MB |
 | 11 small edits of this program | 0.30 to 0.38 s, 3.1 to 3.3 G instructions | the same |
 
+- **A `set` and a build of the compiler without tests gain nothing,** because only tests ask for these facts.
 - **The key press gains nothing,** because its largest cycle of calls has 6 methods. The difference of its first `set` in seconds is noise, because the instructions are equal.
 - **Rejected: more objects.** A bit of a number stands for each object. More objects need a second number in each value, and a method with still more steps has the same fault.
 - **Rejected: the names of the methods in another order,** such as the order of the text. The order of the text changes when a function moves to another place, and then the facts change too.
