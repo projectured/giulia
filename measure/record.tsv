@@ -89,6 +89,8 @@ a new statement in a test with 110 closures	ms	time		10 %
 a new statement in a test with 110 closures, instructions	instructions	exact		1 %	639_518_905	1.1 % more on 2026-12-26 with `Val`, the types with only their first types as values, the parts of a tuple by name and the savings in the time of the whole editor: the cause is not measured
 a new method of a function with 300 methods that have an error	ms	time		10 %		
 a new method of a function with 300 methods that have an error, instructions	instructions	exact		1 %	308_038_535	
+a ring of 300 functions without written result types	ms	time		10 %		
+a ring of 300 functions without written result types, instructions	instructions	exact		1 %		
 an edit beside an error that stops 2000 functions	ms	time		10 %		
 an edit beside an error that stops 2000 functions, instructions	instructions	exact		1 %	68_360_920	
 the tests with no change and an error that stops 2000 functions	ms	time		10 %		

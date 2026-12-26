@@ -136,8 +136,9 @@ computation, and the computation continues with the answer ([decision 256](../..
 In these cases the computation stops as described above, and the loop around it takes the same way:
 
 - At most 16 loops run inside each other (`INSIDE_LIMIT`), so a long chain of calls needs no deep stack.
-- The questions of a circle must stand in one list. A loop that meets an open question outside of its own list ends without an answer, and so does each loop around it, up to the one with this
-  question. Until that loop sees the circle, no other loop starts inside a computation (`Program.outer_circle`).
+- The questions of a circle must stand in one list. A loop that meets an open question outside of its own list ends without an answer and hands its open questions over (`Program.handed`). The computation around it
+  stops, and the next loop puts them behind its own ones. This goes on up to the loop with the question where the circle ends (`Program.outer_circle`). Its list is then the same as without loops inside of computations, and
+  no loop goes over the circle again.
 - A list of questions from `ask_each` goes to the loop, which chooses their order.
 
 A computation that reads many answers asks them with `ask_each`, which takes a list of names of one kind. When answers are missing, the
