@@ -1442,6 +1442,31 @@ The steps of part 6:
   With 2 keywords, the tuple with the marks needs 0.17 us, each read of a part 0.08 us and the mark 0.07 us. Julia compiles a code for each list of names, so the same loops need under 1 ns there. The call becomes faster only when
   the key press of the editor shows that this time matters. Then the first step is to give the values of the keywords to the small code without a tuple.
 
+#### Names that only the run knows
+
+The converter of the editor found 8 places with a form such as `NamedTuple{(name,)}((value,))`, and methods that wait for them. The owner answered on 2026-12-26 that the language gets the form as Julia has it.
+
+- [x] **The form:** `NamedTuple{names}(values)` and `NamedTuple()`, with [decision 262](../../documentation/design/architecture-decisions.md#262-a-tuple-whose-names-only-the-run-knows-has-the-open-type-namedtuple). Done on 2026-12-26. It needs no new rule
+  and no new type in the run: it is `(names, values...)` with a mark, and the run process has one more function, `name_values`.
+- [x] **`merge` of tuples with names** in the library, for one tuple and more. Done on 2026-12-26. The first form had the result type `::A` for one tuple, and a run with an open tuple ended there, because the type of such a tuple can be no value
+  of a type parameter yet.
+- [x] **The random comparison** `keyword-lists` has computed names in one of five lists. Done on 2026-12-26.
+- [x] **A name that is no word:** a print writes `(var"a b" = 1,)` and `(+ = 1,)`, and the type of the tuple has `var"+"`, as in Julia. Done on 2026-12-26. The rule of Julia for such names stands in one place, `is_plain_name` of `runtime/Print.c`.
+- [x] **The print of a definition** keeps both forms as the text has them. Done on 2026-12-26. The first form printed `NamedTuple{names}(values)` as `(names, values...)`, which is another value, and `ReaderProgramTest` found it. The tree of
+  `NamedTuple()` has the name `NamedTuple`, because `(;)` can not be a statement or stand behind a minus.
+- [x] **The land.** On 2026-12-26, the owner wrote: "You can land if tests pass". Nine small executables need one page of 4 kB more, because the run process has 960 bytes more of read-only data. The compiler as a file needs 0.19 % more
+  instructions for its own source, which has five functions more, and the same for the source of an older commit. The size, the functions and the compile of the JSON editor did not change beyond the spread of two runs.
+
+**What it does not give:** 4 of the 8 places have a rule for a list in the values, such as `Tuple(f(name) for name in names)`, which is [part 4.3](#the-parts-of-steps-4-and-5). The converter writes a loop there. `map(f, options)` with a tuple that only
+the run knows can now be a method of the library, but it is not built.
+
+**Two calls end the run, and no `catch` takes the end.** Both are choices that the owner can change:
+
+- **A read of a name that no part has.** Julia throws a `FieldError`, whose field `type` is the exact type of the tuple. The run has no such type as a value, so the rule for each open tuple with names, older than these forms, ends the run. A throw would
+  cost no time in a program that reads only names that exist. Its price is one difference to Julia: the field `type` would have to be `NamedTuple`, and the exception of Julia can hold only an exact type there.
+- **A name with a comma, such as `Symbol("a,b")`.** Julia throws nothing and makes the tuple. Here one symbol has all names with a comma between them, so the run can not tell this name from two names, and a throw would be no closer to Julia. The
+  repair is another form of the names in each open tuple, for example a list of symbols. It changes the compiler, the run process and the seed. No use in the editor has such a name.
+
 ## 15. The design of steps 4 and 5
 
 Written on 2026-12-22, before the code. It follows sections 4, 5 and 7. **The owner decided one point on this day** (decision 12): the library contains definitions as each other program, so it

@@ -5,8 +5,8 @@
 #
 # Both come from one set of object files. The small run process is `ExecutableMain.c` and each other file but `Main.c` and the two files of a
 # profile, and the linker keeps only the code that `run_executable` reaches. It needs no exported names. `giulia` is `Main.c` and each other file
-# but `ExecutableMain.c`, and `ExecutableBytes.S` puts the small run process into it. The server calls functions of `giulia` by name, so `giulia`
-# exports its names.
+# but `ExecutableMain.c`, and `ExecutableBytes.S` puts the small run process into it. `HelpBytes.S` puts the text of the help into it. The server calls
+# functions of `giulia` by name, so `giulia` exports its names.
 #
 # An executable looks for each C library first in the folder `lib` beside the folder of its file, such as `bin/editor` and `lib/libSDL2.so`, and then in the
 # system. Without `--disable-new-dtags`, the linker writes the newer form of this entry, which does not hold for the libraries that such a library needs.
@@ -40,5 +40,6 @@ objects=$(ls "$work"/*.o | grep -v -e '/Main\.o$' -e '/ExecutableMain\.o$')
 
 cc $options "$@" -Wl,--gc-sections '-Wl,--disable-new-dtags,-rpath,$ORIGIN/../lib' -o "$work/executable" "$work/ExecutableMain.o" $(echo "$objects" | grep -v -e '/ProfileRun\.o$' -e '/Samples\.o$')
 cc "$@" -DEXECUTABLE_PATH="\"$work/executable\"" -c "$folder/ExecutableBytes.S" -o "$work/ExecutableBytes.o"
-cc $options "$@" -rdynamic -o "$path.new" "$work/Main.o" $objects "$work/ExecutableBytes.o"
+cc "$@" -DHELP_PATH="\"$folder/Help.txt\"" -c "$folder/HelpBytes.S" -o "$work/HelpBytes.o"
+cc $options "$@" -rdynamic -o "$path.new" "$work/Main.o" $objects "$work/ExecutableBytes.o" "$work/HelpBytes.o"
 mv -f "$path.new" "$path"

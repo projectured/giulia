@@ -137,8 +137,17 @@ function describe_definition(expression)
                           describe_type_parameters(parameters)...)
     elseif head === :call && args[1] === :maintains
         return describe_maintained_condition(args)
+    elseif head === :call && args[1] === :precompile
+        return describe_precompile_line(args)
     end
     reject()
+end
+
+"`precompile(peek, (Cell{Int},))`: a method of `precompile` without a body, whose arguments have no name: the function or the struct, and then each type of the list."
+function describe_precompile_line(args)
+    check(length(args) == 3 && Meta.isexpr(args[3], :tuple) && (args[2] isa Symbol || Meta.isexpr(args[2], :curly)))
+    called = args[2] isa Symbol ? describe_value(args[2]) : describe_type(args[2])
+    return join_parts("function", "precompile", join_parts(join_parts("-", called), (join_parts("-", describe_type(type)) for type in args[3].args)...), "-", "(block)")
 end
 
 "`maintains(List, list -> condition)`: a method of `maintains` with the argument `list::List`, which returns the condition. The struct can have types in braces."
@@ -549,7 +558,8 @@ function describe_value(value)
             check(length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], :kw) && !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
             return join_parts(describe_type(args[1]), describe_value(args[3]))
         end
-        check(!(family in (:Union, :Tuple, :NTuple, :NamedTuple, :Type)) && (family !== :Ptr || length(args) == 2) && (family !== :Val || length(args) == 1))
+        family === :NamedTuple && return describe_computed_names(args)
+        check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || length(args) == 2) && (family !== :Val || length(args) == 1))
         check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
         # `new{typeof(a), T}(a, b)`.
         any(part -> Meta.isexpr(part, :call), args[1].args) && return join_parts("call", describe_computed_type(args[1]), map(describe_value, args[2:end])...)
@@ -559,6 +569,7 @@ function describe_value(value)
         return join_parts("call", map(describe_call_value, args)...)
     end
     args[1] === :ccall && return describe_c_call(args)
+    args == [:NamedTuple] && return "(named)"
     args[1] === :hasmethod && return describe_question(args)
     args[1] === :with && return describe_with(args)
     args[1] === :disable_sigint && check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
@@ -578,6 +589,12 @@ function describe_value(value)
     check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Vector, :Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(get(C_TYPES, args[1], args[1]), values...)
+end
+
+"`NamedTuple{names}(values)`: the names, and the elements of one list. The types of the parts are not in the text."
+function describe_computed_names(args)
+    check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters, :...)) && length(args[1].args) == 2 && !Meta.isexpr(args[1].args[2], :(<:)))
+    return join_parts("NamedTuple", describe_value(args[1].args[2]), join_parts("...", describe_value(args[2])))
 end
 
 "`rand()` has at most two values, and the first one can be a range without a step."
@@ -768,7 +785,7 @@ function describe_node(names, node)
     kind in (Compiler.NODE_VALUE_CALL, Compiler.NODE_LIST_CALL) && return children[1].kind == Compiler.NODE_NAME ? join_parts(parts...) : join_parts("call", parts...)
     kind == Compiler.NODE_TYPED_VALUE && return join_parts("::", parts...)
     kind in (Compiler.NODE_NAMED_TUPLE, Compiler.NODE_SPLAT_NAMED_TUPLE) && return join_parts("named", parts...)
-    kind in (Compiler.NODE_TUPLE, Compiler.NODE_SPLAT_TUPLE) && return join_parts("tuple", parts...)
+    kind in (Compiler.NODE_TUPLE, Compiler.NODE_SPLAT_TUPLE) && return join_parts(name == "" ? "tuple" : name, parts...)
     kind == Compiler.NODE_SPLAT && return join_parts("...", parts...)
     kind == Compiler.NODE_REQUIRES && return join_parts("requires", parts...)
     kind == Compiler.NODE_PROVIDES && return join_parts("provides", name == "" ? "-" : name, parts...)

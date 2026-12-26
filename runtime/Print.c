@@ -336,6 +336,8 @@ static void show_tuple(Printer *printer, int64_t type, const char *value, int64_
 
 static void put_tuple_type(Printer *printer, int64_t type, const Tuple *tuple);
 
+static void put_part_name(Printer *printer, const char *name, size_t size, bool is_in_type);
+
 // Shows `(a = 1, b = "a")`. A part with a written open type does not show its type, so the type of the tuple stands before the parts, which then have no names, as
 // in `@NamedTuple{a}((1,))`.
 static RARE void show_named_tuple(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
@@ -359,7 +361,7 @@ static RARE void show_named_tuple(Printer *printer, int64_t type, const char *va
     while (read_next_part(printer, &walk)) {
         if (walk.index > 1) put(printer, ", ");
         size_t size = strcspn(name, ",");
-        put_bytes(printer, name, size);
+        put_part_name(printer, name, size, false);
         name += size + 1;
         put(printer, " = ");
         // An array with elements of the type `NamedTuple` says nothing about the parts.
@@ -395,7 +397,7 @@ static RARE void put_named_tuple_type(Printer *printer, const Tuple *tuple) {
     while (find_next_part(printer->table, &part)) {
         if (part.index > 2) put(printer, ", ");
         size_t size = strcspn(name, ",");
-        put_bytes(printer, name, size);
+        put_part_name(printer, name, size, true);
         name += size + 1;
         if (is_any(printer, part.type)) continue;
         put(printer, "::");
@@ -718,6 +720,50 @@ static void show_symbol(Printer *printer, const Text *symbol) {
         show_text(printer, symbol);
         put(printer, ")");
     }
+}
+
+// `is_valid_identifier` of Julia: a print writes a name that is no word of the language, and each operator that can stand alone. A type has only the names.
+static bool is_plain_name(const Text *name, bool is_in_type) {
+    static const char words[] = "\nbaremodule\nbegin\nbreak\ncatch\nconst\ncontinue\ndo\nelse\nelseif\nend\nexport\nfinally\nfor\nfunction\nglobal\nif\nimport\nlet\nlocal\n"
+                                "macro\nmodule\npublic\nquote\nreturn\nstruct\ntry\nusing\nwhile\n";
+    static const char syntax[] = "\n'\n::\n?\n:=\n$=\n.\n...\n->\n";
+    static const char dotted_syntax[] = "\n&&\n||\n=\n+=\n-=\n*=\n/=\n//=\n\\=\n^=\n÷=\n%=\n<<=\n>>=\n>>>=\n|=\n&=\n⊻=\n";
+    if (is_identifier(name)) return !has_line(words, name->bytes, name->count, "");
+    int64_t dot = name->count > 1 && name->bytes[0] == '.';
+    return !is_in_type && is_operator(name) && !has_line(syntax, name->bytes, name->count, "") && !has_line(dotted_syntax, name->bytes + dot, name->count - dot, "");
+}
+
+// The name of a part of a tuple. Another name than a plain one stands as `var"a b"`, with a `\` before each `"`, and two in the place of each `\` before a `"`.
+static void put_part_name(Printer *printer, const char *name, size_t size, bool is_in_type) {
+    // `is_operator` needs zero bytes after the text.
+    int64_t words[(sizeof(Text) + size) / 8 + 2];
+    memset(words, 0, sizeof words);
+    Text *text = (Text *)words;
+    text->count = (int64_t)size;
+    memcpy(text->bytes, name, size);
+    if (is_plain_name(text, is_in_type)) {
+        put_bytes(printer, name, size);
+        return;
+    }
+    put(printer, "var\"");
+    size_t escape_count = 0;
+    for (size_t place = 0; place <= size; place++) {
+        bool is_end = place == size || name[place] == '"';
+        if (is_end) {
+            for (size_t index = 0; index < escape_count; index++) put(printer, "\\");
+            if (place < size) put(printer, "\\");
+        }
+        escape_count = !is_end && name[place] == '\\' ? escape_count + 1 : 0;
+        if (place < size) put_bytes(printer, name + place, 1);
+    }
+    put(printer, "\"");
+}
+
+char *make_part_name_text(const char *name, size_t name_size, size_t *size) {
+    Printer printer = {0};
+    put_part_name(&printer, name, name_size, false);
+    *size = printer.size;
+    return printer.text;
 }
 
 // `Val{:dark}`, from the 8 bytes of a `Val`.
