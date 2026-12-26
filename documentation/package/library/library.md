@@ -24,6 +24,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64` |
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `isodd`, `iseven`, `prevpow` | `Int` |
+| [library/power.gl](../../../library/library/power.gl) | `x ^ y` with a float as the exponent | [two values of the type `Float64`](#the-power-of-two-floats), or one of them and an `Int` or a `Float32` |
+| | `fma` | three values of the type `Float64` |
 | [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the types `Int`, `Int32` and `Float64` |
 | | `zero` | the types `Int` and `Float64`, and a value of them |
 | | `floor(Int, x)`, `ceil(Int, x)` | `Int`, or `Float64` |
@@ -104,6 +106,18 @@ constants of `library/character.gl`, which are texts of 18 KB together. [make-ch
 - **The form:** a table is a list of ranges in their order, and each number has five digits. So `find_table_entry` halves the table until one entry is left, and it reads the text in its place. ASCII needs no table.
 - **The test** compares each number up to 2,097,151 with Julia. The last code point of Unicode is 1,114,111, and Julia answers for the numbers above it too. When a new version of Julia knows more characters, the
   test fails, and the script writes the tables again.
+
+## The power of two floats
+
+`x ^ 2.4` is a call of a method of `library/power.gl`. The language itself has the power only for a whole number as the exponent. The method follows `^(::Float64, ::Float64)` of Julia line by line: for a whole
+exponent from -4,096 to 24,576 it multiplies, and for each other one it computes `exp(y * log(x))`, where the logarithm has two parts and about 68 bits.
+
+- **The tables** are the two texts `LOG_TABLE` and `EXP_TABLE`, with 5 KB together. An entry has 64 bits in 13 digits. [PowerTest.jl](../../../test/PowerTest.jl) compares them with the tables of Julia.
+- **Each `muladd` of Julia is an `fma` here.** Julia lets the compiler join a multiplication and an addition into one operation, and its compiler does this on each processor that has it. So `x ^ y` has the bits of
+  Julia there, and the library has the same bits on each processor. Without the join, 51 of 40,000,000 random powers have another last bit.
+- **`fma` is the function of the C library,** as `fmod` in `mod`. It is exact on each processor. An executable with a power of two floats needs `libm.so.6`, and each other one does not.
+- **A negative base with an exponent that is not whole** throws the `DomainError` of Julia.
+- **The time:** one power in a loop with 10,000,000 different bases needed 82 ns, and 17 ns in Julia. It calls `fma` 21 times and reads 39 digits of the tables.
 
 ## The functions for arrays
 

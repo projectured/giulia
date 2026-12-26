@@ -5667,3 +5667,16 @@ type of `item`. The answer is a question of the compiler with the name `getprope
 - **Cost:** one more kind of question, so the table with a place for each name and kind is 2 % larger, and one row in the store for each type of an open use.
 - **Shown by:** [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl), which counts the checked functions after an edit, [TypeParameterTest.jl](../../test/TypeParameterTest.jl), the random edits of the comparison `properties`, and the
   row "a new own `getproperty` beside 1000 open uses that it can not take" of [record.tsv](../../measure/record.tsv).
+
+## 255. A power with a float as the exponent is a method of the library
+
+**Built** ([Reader.gl](../../compiler/Reader.gl), `needs_method_for`, and [power.gl](../../library/library/power.gl)). `x ^ 2.4` calls a method of `^`, as `String(symbol)` and `write(path, text)` call methods of the library
+([decision 204](#204-the-functions-for-arrays-are-code-of-the-library-and-two-forms-of-the-language)). The language computes a power only with a whole number as the exponent, so a method for two numbers with a float as the second one changes
+no meaning. A method of `^` for each other pair of numbers is still refused.
+
+- **Why:** the window of the editor computes the lightness of a colour with `((c + 0.055) / 1.055) ^ 2.4`. The result needs the bits of Julia, which come from two tables of 2 KB and from the logarithm and the exponential function around them.
+- **Rejected: a function of the run process,** as for a whole exponent. Each executable carries the small run process, so each one gets the tables, also when it has no such power.
+- **Rejected: `pow` of the C library.** Its last bit differs from that of Julia for some powers, and another version of the library can give another one.
+- **Each `muladd` of Julia is an `fma`.** The other copies from Julia have a multiplication and then an addition in its place, because Julia does not join them there. In the power of two floats it does. Of 40,000,000 random powers, 51 differ
+  between the two forms, and Julia 1.14 and Julia 1.12.7 have the joined form in all 51. With the setting `-C generic`, for a processor without this operation, Julia 1.12.7 has the other form in all 6 of 4,000,000. The library has one result on each processor.
+- **Shown by:** [PowerTest.jl](../../test/PowerTest.jl), and the comparison `numbers`, which has the four pairs of types with known and with open types.
