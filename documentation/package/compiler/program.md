@@ -72,6 +72,8 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
 - **The condition of a struct,** `maintains(List, list -> …)`, is a method of the function `maintains` of the language, with one argument of the type of the struct. So it is a thing of its own beside the
   struct: it has its own place and comment, `move` and `delete` take it alone, and a new condition is no edit of the struct. Two branches that write a condition for one struct have a conflict.
   The methods that can break the condition are its callers, so `show` names them, and `uses` gives the lines of their steps.
+- **A line `precompile(peek, (Cell{Int},))`** is a method of the function `precompile` of the language, whose arguments are the function and each type of the list. So each list is a thing of its own: two
+  branches can add lines for one function without a conflict, and `delete` takes one line. The line names the function and the types, so a new name of one of them changes the line, and `uses` finds it.
 - **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
   one, so a thing that moves changes no other thing. The keys of new things have two digits by chance. When a thing of the group has such a key

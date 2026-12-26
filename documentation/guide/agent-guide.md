@@ -149,6 +149,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - A struct can have a condition that all its values keep: `maintains(List, list -> list.count <= length(list.items))`, a definition of its own next to the struct. A method may break it temporarily. The run
   stops if the condition is false when the method ends, or when the method passes the value to another method. After a `catch` has caught this error, the value is not checked again until a method
   changes it.
+- `precompile(peek, (Cell{Any},))`, a definition of its own, names the types for which a method gets code of its own. It never changes a result, and no program needs it.
 - `keeps(reads_only, ends)` at the start of a method forbids any code for which the compiler cannot prove these facts. `keeps(area, reads_only)` outside a function does the same for every method of
   `area`, including later ones. If your edit breaks such a rule, you get an error: change your code, not the rule. `keeps(condition)` means that conditions may call the method.
 - To call a C library, write `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and

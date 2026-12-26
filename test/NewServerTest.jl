@@ -1709,6 +1709,17 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a line `precompile` has no facts" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = "function draw(size::Int)\n return size\nend\nprecompile(draw, (Int,))")
+                @test first(send("explain", "main", "draw", "--facts")) == 0
+                @test last(send("explain", "main", "precompile(draw, Int)", "--facts")) ==
+                      "{\"error\": \"precompile(draw, Int) has no facts, because it is no code: it names the types for which a method has a code of its own\"}\n"
+            end
+        end
+    end
+
     @testset "explain gives the condition of a struct, with each step that can break it" begin
         program = """
             mutable struct List

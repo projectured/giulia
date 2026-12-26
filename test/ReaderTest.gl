@@ -1583,6 +1583,54 @@ function test_reader_takes_maintains_as_a_field()
     return is_read("struct Rule\n maintains::Int\nend\nfunction f(rule::Rule)\n return rule.maintains\nend")
 end
 
+# A `precompile` names a function and the types of a call
+
+function make_precompile_form()::String
+    return "write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: the function, and the types in parentheses with a `,` after a single one"
+end
+
+function test_reader_gives_each_precompile_its_own_slot()
+    return read_slot_lines("# the cells of the window\nprecompile(peek, (Cell{Any},)); precompile(peek, (Cell{Int}, Tuple{Int, String}))\nprecompile(start, ())") ==
+           "precompile(peek, Cell{Any})\nprecompile(peek, Cell{Int}, Tuple{Int,String})\nprecompile(start)" &&
+           read_slot_lines("precompile(Cell{Any}, (Int,))\nprecompile(getindex, (Cell{Any},))") == "precompile(Cell{Any}, Int)\nprecompile(getindex, Cell{Any})"
+end
+
+function test_reader_refuses_a_bad_form_of_a_precompile()
+    return are_rejected([
+        "precompile()", "precompile(peek)", "precompile(peek, Int)", "precompile(peek, (Int))", "precompile(peek, Int, Int)", "precompile(peek, Tuple{Int})", "precompile(peek, [Int])",
+        "precompile(peek, (Int,), 1)", "precompile(peek, (Int,); all = true)", "precompile(\"peek\", (Int,))", "precompile(x -> x, (Int,))", "precompile((Int,), peek)", "precompile",
+        "precompile = 1", "precompile(peek, (Int,)) && true", "function precompile(a::Int)\n return a\nend"], 1, make_precompile_form())
+end
+
+function test_reader_refuses_a_precompile_with_a_value_as_a_type()
+    return are_refused([
+        RefusedText("precompile(peek, (1,))", 1, "`1`: "), RefusedText("precompile(peek, (Int, x + 1))", 1, "`x + 1`: "), RefusedText("precompile(peek, (typeof(peek),))", 1, "`typeof(peek)`: "),
+        RefusedText("precompile(peek, (Cell{T} where {T},))", 1, "")])
+end
+
+# The language has the code of such a function, so no program needs a line for it.
+function test_reader_refuses_a_precompile_of_a_function_without_methods_of_a_program()
+    return is_rejected("precompile(typeof, (Int,))", 1, "`typeof`: a `precompile` names a function whose methods a program can write, and typeof is a function of the language") &&
+           is_rejected("precompile(maintains, (Int,))", 1, "`maintains` can not be a name here; a `maintains` stands only at the top level")
+end
+
+function test_reader_refuses_two_equal_precompiles()
+    return is_rejected("precompile(peek, (Vector{ Int },))\nprecompile(peek, (Vector{Int},))", 2, "the text defines precompile(peek, Vector{Int}) two times")
+end
+
+function test_reader_ends_an_error_before_the_next_precompile()
+    return length(read_definitions("struct List\n count::\nend\nprecompile(peek, )", make_names()).error_lines) == 2
+end
+
+# The word is no other name, but a field can have it.
+function test_reader_refuses_precompile_as_a_name()
+    message = "`precompile` can not be a name here"
+    return are_refused([
+        make_refused_body("return precompile(a, (Int,))", 2, combine_texts([message, "; a `precompile` stands only at the top level"])),
+        make_refused_body("precompile = a\nreturn a", 2, message), RefusedText("const precompile = 1", 1, message), RefusedText("function precompile end", 1, message)]) &&
+        is_read("struct Rule\n precompile::Int\nend\nfunction f(rule::Rule)\n return rule.precompile\nend")
+end
+
 # A text with an error gives each error with its line
 
 function test_reader_gives_each_error_with_its_line()
