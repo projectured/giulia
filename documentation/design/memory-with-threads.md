@@ -3,7 +3,8 @@
 > **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [memory-without-a-search.md](memory-without-a-search.md), [memory.md](../package/runtime/memory.md), [tasks.md](../package/runtime/tasks.md)
 
 This document says which memory the tasks of a program share, which memory belongs to one task, and how a value can go from one to the other. **Nothing of
-it is built, and it is a draft.** The owner ordered it on 2026-12-26. Each choice is a proposal of the assistant, but for the table of the decisions.
+it is built.** The owner ordered it on 2026-12-26 and answered four questions on the same day. Each other choice is a proposal of the assistant, which the owner did not approve
+yet. [The plan](../../plan/pending/a-task-has-a-memory-of-its-own.md) has the steps.
 
 ## The model in short
 
@@ -29,7 +30,7 @@ function count_words(files::Vector{String})::Dict{String,Int}
         Threads.@spawn run_in_arena() do             # an own memory for this task
             words = split(read(file, String))        # much garbage, which only this task sees
             @lock counts_lock for word in words
-                add_count!(counts, word)             # makes a new word with `make_beside(counts)`, so it lies in the common memory
+                add_count!(counts, word)             # only the words that stay go into the common memory
             end
         end                                          # all else of this task becomes free here
     end
@@ -47,6 +48,7 @@ end
 | A task has an own memory only where the program says `run_in_arena`. An own memory for each task by itself comes later, after a measurement. | the owner, 2026-12-26 |
 | A task can compute, wait and lend values inside its own memory. The wait comes first, and the loan later. | the owner, 2026-12-26 |
 | A race is a fault of the program, as in Julia, and the compiler gives a warning. A function can promise with `never_races` that it has none. | the owner, 2026-12-26 |
+| The system sets the limit of each memory, and a program can give its own number. | the owner, 2026-12-26 |
 | Tasks run as in Julia, with shared memory. | the owner, 2026-12-17 ([the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md#2-what-is-decided)) |
 | The arenas, the wrappers and their rules, P1 to P18 | the owner, 2026-12-22 and 2026-12-24 ([the plan of the memory without a search](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#2-what-is-decided)) |
 
@@ -92,29 +94,37 @@ run_in_arena() do
 end
 ```
 
-There are three ways for a value to go into the common memory:
+There are four ways for a value to go into the common memory:
 
 | Way | What the program writes | What it does |
 | --- | --- | --- |
 | made outside | `make_beside(table) do … end` | the value lies in the common memory from its start. This is the normal way. |
+| a small value that can not change is copied | nothing | a text of at most 64 bytes, or a number in a place of an open type. Julia compares such values by their contents, so no program can see the copy. |
 | the whole arena joins | nothing | the pages of the arena become common pages at the write. No value moves, so `===` and each reference stay right. The garbage of the arena then waits for a search. |
-| a copy | `copy(entry)` in `make_beside` | a second value. The program sees the copy, so it says it itself. |
+| a copy of a value that can change | `copy(entry)` in `make_beside` | a second value. The program can see the copy, so it says it itself. |
 
 **The arena joins before the write happens.** With one thread it was enough that the block frees nothing at its end (P15). With threads, another task can read the
 value at once, so the arena must not search or move it from this moment on. After it, the task goes on with a new and empty arena. The report of a run names
 the write, and in a function that keeps `never_searches` it is an error.
+
+- **With blocks in each other,** each arena between the two values joins. A value of the inner arena can refer to the outer one, so the inner one can not join alone. When the
+  container lies in an outer arena of the same task, the inner one joins this arena and not the common memory.
+- **Inside `make_beside`,** the first values of the fields count as writes too. `make_beside(table) do; Entry(name) end` copies the text `name`, also a large one, because the program names the place. It joins
+  the arena when `name` is an array of the arena.
+- **Why only 64 bytes without a word:** a program can write the same text into many places. In Julia they all have one text. Copies of a large text could then need many times the memory.
 
 **Each way to another task is such a write.** These are all ways in the language of today (from the session that builds the tasks, 2026-12-26):
 
 | The way | What happens with a value of the arena |
 | --- | --- |
 | a write into a field or an element of a common value, also by `push!` | the arena joins |
-| the function of a new task, with the variables that it uses | the arena joins, but not for [a loan](#a-loan-to-other-tasks) |
+| the function of a new task, with the variables that it uses | the function lies in the common memory. When one of its variables is a value of the arena, the arena joins, but not for [a loan](#a-loan-to-other-tasks). |
 | the result or the exception of a task that ends | it leaves the block first, so it is copied out. Nothing else holds a value of the arena then, so no program can see the copy. |
 | the exception that a task sends to another one, and that of `close(channel, exception)` | the arena joins |
 | `put!` into a channel, also without room | the arena joins |
 | a scoped value that a new task gets | the arena joins |
 | a `WeakRef` outside of the arena | the arena joins |
+| an address that C keeps, with `fix_address!` | when the value is still fixed at the end of the block, the arena joins |
 
 Some of these writes are in the C code of the run process, which must have the same check. The `Task` itself, a lock, a condition and a timer always lie in the common memory.
 
@@ -188,8 +198,8 @@ end
 - A variable of the block that such a task writes is an error, because the task would put a value of its own memory into the arena of its parent.
 - The result of each task is copied into the memory of the task that waits.
 
-The compiler refuses a helper that changes a lent value or keeps it. The facts of a method already say both: fact 2, what it changes, and fact 6, what it keeps. This replaces P17, which
-said that a block starts no task and does not wait. A task that outlives the block stays an error.
+The compiler refuses a helper that changes a lent value or keeps it. The facts of a method already say both: fact 2, what it changes, and fact 6, what it keeps. When it does not know a call of the helper, it refuses the loan. This replaces P17, which
+said that a block starts no task and does not wait. A task that can outlive the block gets no loan.
 
 ## Who searches, and who stops
 
@@ -203,8 +213,29 @@ said that a block starts no task and does not wait. A task that outlives the blo
 Each write of such a reference would then pay for the list. The live values of an arena are few, because its garbage goes early. Each stopped thread can read its own
 arenas, all at the same time. Then one thread reads the common memory.
 
-**Each memory has its own limit.** The next search of a memory comes when this memory grew by a part of what lives in it, as today for the whole. So a common memory that
-only gets finished results grows slowly, and all threads stop rarely.
+**The search of the common memory also frees the garbage of the open arenas.** It marked their live values already. So the arena of a task that waits for a long time does not keep its garbage for ever.
+
+### The limits
+
+Each memory has a limit of its own: the bytes that it can take until its next search. A limit changes no result, only the time and the memory of a run.
+
+| Memory | The limit that the system sets |
+| --- | --- |
+| common | the rule of today ([memory.md](../package/runtime/memory.md#when-a-search-starts)), with only the bytes of the common memory. So a common memory that only gets finished results grows slowly, and all tasks stop rarely. |
+| all arenas together | the garbage that one memory can have today. Each of 8 tasks then searches after about 32 MB, and not after 256 MB. |
+| one arena | at least 1 MB, and at least as much as lives in it. So very many arenas can go over the common number. |
+
+A program can give its own number, which then counts in place of the one of the system:
+
+```julia
+run_in_arena(search_after = 512 * 2^20) do      # a worker with a large cache
+    run_jobs!(jobs)
+end
+```
+
+The closed arena takes the same word: `Arena(make_index; search_after = 64 * 2^20)`. For the common memory, a program calls `set_search_limit!(bytes)`. In stock Julia, these words do nothing.
+
+The memory of the whole run still has one limit. When the pages are short, the search of the common memory comes early, also when a program gave a larger number.
 
 ## What becomes free in the same time for each size
 
@@ -239,7 +270,7 @@ end
 ```
 
 The program and the finished answers are common. The work of one question is in an arena, and 63 % of the bytes of a large `set` become free at the end of their question
-([the probe](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#99-the-probe-of-the-open-arenas)). The compiler needs no rule that another program does not have.
+([the probe](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#99-the-probe-of-the-open-arenas)). The compiler needs no rule that another program does not have. If it gets threads at all is a decision of [another plan](../../plan/pending/the-processors-share-the-answers-of-a-check.md).
 
 **The model promises no speed.** In the trial with processes, 8 processes checked the whole editor 3.6 times faster, where the calculation said 6.7 times. Work done two times is not the
 cause: the 8 processes need about 156 s of processor time in the parallel parts, in place of 75 s. Nobody knows the reason yet. If it is the memory that all processors share, threads have the same limit.
@@ -253,12 +284,21 @@ cause: the 8 processes need about 156 s of processor time in the parallel parts,
 | After a write that breaks the rule, the block frees nothing at its end (P15) | The arena joins the common memory at the write. |
 | A block starts no task and does not wait (P17) | It can wait. Later it can also lend values to tasks that end before it (the owner, 2026-12-26). |
 | A search in a block reads the whole memory (section 10.4 of the plan) | It reads only the arena. |
+| Only a text that comes out of `make_beside` is copied (section 10.2 of the plan) | Small values that can not change are copied at each write into an older value. |
 
-## Open questions
+## What was rejected
 
-They go to the owner one at a time:
+- **A memory for each thread in place of each task.** A task that waits can go on with another thread. Its values would then lie in the memory of a thread that does not run it any more.
+- **An own memory for each task by itself from the start.** Each write of a reference then pays for a check also in programs that gain nothing. It comes later, after a measurement.
+- **A hidden copy at each write into a common value.** A value that can change would exist two times, and `===` would give another answer than in Julia.
+- **A list of all references from the arenas into the common memory.** The search of the common memory would then not read the arenas, but each such write would pay for it.
+- **An error for each race.** The editor has 257 lines with locks and 51 with atomic values on common values, and each of them would need a new form.
 
-1. ~~Does each task get an own memory by itself, or only where the program says it?~~ Only where the program says it, and by itself later after a measurement (the owner, 2026-12-26).
-2. ~~Can an open arena wait, and lend to tasks that end before it?~~ Both, the wait first and the loan later (the owner, 2026-12-26).
-3. ~~How does a program promise that it has no race: only a warning, or also a word that makes a race an error?~~ Both (the owner, 2026-12-26).
-4. Who sets the limit of a memory: the system, the program, or both?
+## The answers of the owner
+
+All are from 2026-12-26:
+
+1. Does each task get an own memory by itself, or only where the program says it? *"run_in_arena first, automatic own memory later after a measurement"*
+2. What can a task do inside its own memory? *"compute, wait and lend, with the wait first and the loan later"*
+3. How does a program make sure that it has no race? *"the warning, and never_races as a word for a promise"*
+4. Who sets the limit of each memory? *"both, the system sets limits and a program can override"*

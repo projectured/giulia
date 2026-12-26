@@ -55,7 +55,7 @@ The structure is that of the documentation of
 | [architecture-decisions.md](design/architecture-decisions.md) | decision | Why is it built this way, which other way was rejected, and what shows that? |
 | [agent-tools.md](design/agent-tools.md) | design | How does an agent read, change and try a program, and why do the tools have their form? |
 | [memory-without-a-search.md](design/memory-without-a-search.md) | design | How could a program get memory back before a search, and how could a part of it run without one? Not built. |
-| [memory-with-threads.md](design/memory-with-threads.md) | design | Which memory do the tasks of a program share, which one belongs to one task, and how does a value go from one to the other? It is a draft, and nothing of it is built. |
+| [memory-with-threads.md](design/memory-with-threads.md) | design | Which memory do the tasks of a program share, which one belongs to one task, and how does a value go from one to the other? Nothing of it is built. |
 
 The folder [design/diagrams/](design/diagrams/) holds the pictures of these documents, as files of Graphviz with their SVG files.
 
