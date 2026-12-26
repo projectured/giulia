@@ -66,6 +66,8 @@ function describe_condition_type(program::Program, slot::Int, type::Int)
         return combine_texts(["a `maintains` names each type in the braces or none, as `maintains(", get_text(names, family), ", …)`"])
     elseif family != type && slot == get_slot!(names, NAME_MAINTAINS, [type]) && ask_tree_kind(program, get_slot!(names, NAME_MAINTAINS, [family])) == NODE_FUNCTION
         return combine_texts(["a value has one condition, and `maintains(", get_text(names, family), ", …)` is that of each value of ", text])
+    elseif has_property_method(program, NAME_GETPROPERTY, type) || has_property_method(program, NAME_SETPROPERTY, type)
+        return combine_texts(["a `maintains` of ", text, ", which has an own `getproperty` or `setproperty!`, is not in the language yet"])
     end
     return ""
 end
@@ -100,6 +102,12 @@ function check_held_reads!(checker::FunctionChecker, node::Node)::Int
     program = checker.program
     if node.kind == NODE_NAME && node.target != 0
         return HELD_VALUE
+    elseif node.kind == NODE_NONE
+        # The object of an index, for its `end`. The check of the index says what is wrong with its object.
+        if !can_change(program, node.type)
+            return HELD_NOTHING
+        end
+        return HELD_PART
     elseif node.kind == NODE_FIELD || node.kind == NODE_INDEX && !calls_method(node)
         return check_part_read!(checker, node)
     elseif asks_for_field(node) && !calls_method(node)

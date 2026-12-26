@@ -121,7 +121,7 @@ function update_libraries!(bound::BoundProgram)
     check = link.check
     if is_changed
         check = add_check!(store, link.check_line, link.program, link.check)
-        write_states!(program, check, read_line(store, QUERY_CHECK, CHECK_QUERY, check).lines[1], true)
+        write_states!(program, check, read_check_line(store, check).lines[1], true)
     end
     end_writing!(store)
     set_check_number!(link, check)

@@ -119,6 +119,30 @@ const KIND_PROGRAM = """
     function read_open_number(place::Union{Place, Other})
         return place.number
     end
+
+    mutable struct Holder{T}
+        value::T
+        number::Int
+    end
+
+    # The code does not know `T`. `number` has a fixed place, because its size does not depend on `T`.
+    function read_fixed_number(holder::Holder)
+        return holder.number
+    end
+
+    function write_fixed_number!(holder::Holder, number::Int)
+        holder.number = number
+        return
+    end
+
+    mutable struct Two
+        first::Int
+        second::Int
+    end
+
+    function read_numbered_field(two::Two, number::Int)
+        return getfield(two, number)
+    end
     """
 
 @testset "each read and write of an array, of a field and of a mark has its kind" begin
@@ -140,6 +164,9 @@ const KIND_PROGRAM = """
                           "write_number!(Place, Int)" => ["field"],
                           "write_called_number!(Place, Int)" => ["field"],
                           "read_open_number(Union{Other,Place})" => ["field"],
+                          "read_fixed_number(Holder)" => ["field"],
+                          "write_fixed_number!(Holder, Int)" => ["field"],
+                          "read_numbered_field(Two, Int)" => ["field"],
                           "read_label(Slot)" => ["field"],
                           "write_label!(Slot, String)" => ["field"],
                           "has_label(Slot)" => ["field"]]
@@ -226,6 +253,31 @@ const WRITE_PROGRAM = """
         return 10 * before + place.number
     end
 
+    mutable struct Holder{T}
+        value::T
+        number::Int
+    end
+
+    # One name has a code that knows `T`, and the other one has a code that does not.
+    function see_fixed_field(holder::Holder, same::Holder{Int})
+        before = same.number
+        holder.number = before + 4
+        between = same.number
+        same.number = between + 1
+        return 100 * before + 10 * between + holder.number
+    end
+
+    mutable struct Two
+        first::Int
+        second::Int
+    end
+
+    function see_numbered_field(two::Two, same::Two, number::Int)
+        before = getfield(two, number)
+        same.second = before + 2
+        return 10 * before + getfield(two, number)
+    end
+
     function see_other_array(place::Place, same::Place)
         before = length(same.values)
         place.values = [1, 2, 3, 4, 5, 6]
@@ -306,10 +358,13 @@ const WRITE_PROGRAM = """
 
     function run_writes(argument::String)
         place = make_place()
+        holder = Holder{Int}(1, 2)
+        two = Two(3, 4)
         text = ""
         for result in [see_element(place.values, place.values), see_push(place.values, place.values), see_pop(place.values, place.values),
                        see_popfirst(place.values, place.values), see_field(place, place), see_called_field(place, place), see_open_field(place, place),
-                       see_grown(place.values, place.values), see_other_array(place, place), see_counted(place, place.values)]
+                       see_grown(place.values, place.values), see_other_array(place, place), see_counted(place, place.values),
+                       see_fixed_field(holder, holder), see_numbered_field(two, two, 2)]
             text = string(text, result, " ")
         end
         values = [3, 1, 2]

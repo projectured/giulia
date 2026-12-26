@@ -1,0 +1,306 @@
+# The own methods of `getproperty` and `setproperty!` where only the run knows the method: `item.size` with `item::Item` when a struct below `Item` has an own
+# `getproperty`, and `sheet.size = value` when the type of `value` selects the own `setproperty!`.
+#
+# Such a use is a call that selects its method. Its slot has the name of the use: `select getproperty(Item, Symbol) where {.size}`. A name that is a value has no such part:
+# `select getproperty(Item, Symbol)`. The code of the slot asks the run process, which looks one time for the struct and for the name. A plain struct gives its field. For a struct with an own
+# method, the run process gives the entry of one of two codes:
+#   - the code of the method for this name and this struct, as a use of a known struct calls it (`OwnProperty.gl`). The block `properties …` lists these codes.
+#   - the ordinary code of the method, which gets the name as a value. It runs for a name that is a value, for a name that the struct does not have, for a struct with type
+#     parameters, and for a new value whose type selects the method. The block `methods getproperty(Item, Symbol)` lists these codes, as for each other call.
+#
+# The value of such a use has the type `Any`, as in Julia. The types of the methods do not count, because a method that uses a property of another object could not have its own type else.
+
+# The call of a property with values of some types. `field` is the name in the text of the use, or the number of a field, or 0 for a name that is a value.
+function make_property_slot(names::TextTable, name::Int, types::Vector{Int}, field::Int)
+    requires(is_property_name(name))
+    call = get_slot!(names, name, types)
+    if field == 0
+        return call
+    end
+    text = get_text(names, call)
+    return get_number!(names, combine_texts([get_text_part(text, 1, ncodeunits(text) - 1), EXACT_SLOT_PART, NAME_ENTRY_START, get_text(names, field), "}"]))
+end
+
+# The name in such a slot, or 0 for a name that is a value.
+function find_property_name(names::TextTable, call::Int)
+    entry = get_name_entry(names, call)
+    if entry == ""
+        return 0
+    end
+    return get_number!(names, entry)
+end
+
+# Whether a call is one of a property, so the slot `select …` of this call has the code of this file.
+function is_property_call(program::Program, call::Int)
+    return is_property_name(find_function_name(program, call))
+end
+
+# The structs with a field of a name that a value of a type can be, and whose own method has a code for each name. A struct with type parameters is none of them.
+function list_property_structs(program::Program, field::Int, type::Int)
+    struct_type = find_field_struct(program, type)
+    if struct_type != 0
+        return [struct_type]
+    end
+    found = Int[]
+    for listed in list_field_structs(program, field, type)
+        if !takes_type_parts(program, listed) && is_subtype(program, listed, type)
+            push!(found, listed)
+        end
+    end
+    return found
+end
+
+# The slot of the name of a call, whose use finds the field of a struct.
+function get_property_field_slot(names::TextTable, call::Int)
+    field = find_property_name(names, call)
+    if field == 0
+        return get_number!(names, VALUE_FIELD_SLOT)
+    end
+    return make_field_slot(names, field)
+end
+
+# The slot of the block with the ordinary codes of the own methods, which has no name.
+function get_property_methods_slot(names::TextTable, call::Int)
+    return make_selection_slot(names, METHODS_SLOT_START, get_general_slot(names, call))
+end
+
+# The data that the code of a slot `select f(T)` reads in the run: the block of its methods, and for a property also its own block and the name of the field.
+function list_selection_data(program::Program, slot::Int)
+    names = program.names
+    call = get_inner_slot(names, slot)
+    if is_property_call(program, call)
+        return [make_selection_slot(names, PROPERTIES_SLOT_START, call), get_property_field_slot(names, call), get_property_methods_slot(names, call)]
+    end
+    return [make_selection_slot(names, METHODS_SLOT_START, call)]
+end
+
+# The codes for the name of a call, one for each struct with an own method that wins for each value of the call.
+function list_property_codes(program::Program, call::Int)
+    names = program.names
+    codes = Int[]
+    field = find_property_name(names, call)
+    if field == 0
+        return codes
+    end
+    types = get_slot_types(names, call)
+    for struct_type in list_property_structs(program, field, types[1])
+        code = find_property_code(program, find_function_name(program, call), struct_type, field, types)
+        if code != 0
+            push!(codes, code)
+        end
+    end
+    return codes
+end
+
+# The code of the own method of a struct for a name, or 0 when the struct has no such method or no such field, when the type of the new value selects the method in the run, and when the
+# method gives its argument `name` another value.
+function find_property_code(program::Program, name::Int, struct_type::Int, field::Int, types::Vector{Int})
+    names = program.names
+    layout = ask_fields(program, struct_type)
+    own_field = find_struct_field(program, ask_shown_name(program, field), struct_type).field
+    if own_field == 0 || name == NAME_GETPROPERTY && !layout.has_getproperty || name == NAME_SETPROPERTY && !layout.has_setproperty
+        return 0
+    end
+    selecting = copy(types)
+    selecting[1] = struct_type
+    call = get_slot!(names, name, selecting)
+    method = 0
+    if name == NAME_SETPROPERTY && is_open_type(program, types[3])
+        method = find_sure_method(program, call)
+    else
+        methods = ask_selected_methods(program, call)
+        if length(methods) == 1
+            method = methods[1]
+        end
+    end
+    if method == 0
+        return 0
+    end
+    code = make_name_slot(names, method, own_field, struct_type)
+    if ask_tree(program, code).kind != NODE_FUNCTION
+        return 0
+    end
+    return code
+end
+
+# --------------------------------------------------------------------------------------------------------------------------------- the check
+
+# Whether only the run knows the struct of a value whose property a use reads or writes, and one of these structs can have an own method. `name` is `getproperty` or
+# `setproperty!`. The methods of the language, such as `show` of a struct, read the fields themselves.
+function selects_property(checker::FunctionChecker, name::Int, type::Int)
+    place = find_number_place(checker.layout_names, type)
+    if place > 0 && !checker.layouts[place].is_abstract
+        return false
+    end
+    program = checker.program
+    names = program.names
+    if type == 0 || type == NAME_NAMED_TUPLE || find_field_struct(program, type) != 0 || names_unknown_type(names, type) || has_slot_start(names, checker.slot, LANGUAGE_SLOT_START)
+        return false
+    end
+    return can_have_property_method(program, name, type)
+end
+
+# The type of the use of a property of such a value. `type` is that of the object, and `value_type` that of the new value, or 0 after an error in it.
+function find_open_property_type!(checker::FunctionChecker, node::Node, type::Int, value_type::Int)::Int
+    program = checker.program
+    names = program.names
+    name = node.children[2]
+    field = 0
+    if name.kind == NODE_FIELD_NAME
+        field = name.name
+        if is_thing_number(get_text(names, field)) && !names_open_field(checker, field, type)
+            # The use holds the field of one struct, which is an error for each open object.
+            find_symbol_field_type!(checker, node, type)
+            return 0
+        end
+        checker.uses_condition = checker.uses_condition || length(ask_field_conditions(program, field, type)) > 0
+    else
+        checker.uses_condition = checker.uses_condition || length(list_conditioned_structs(program, type)) > 0
+    end
+    types = [type, NAME_SYMBOL]
+    if node.name == NAME_SETPROPERTY
+        push!(types, value_type)
+    end
+    return select_property!(checker, node, field, types)
+end
+
+# Let the use of a property select its method in the run. `types` are those of the object, of the name and of the new value.
+function select_property!(checker::FunctionChecker, node::Node, field::Int, types::Vector{Int})::Int
+    program = checker.program
+    names = program.names
+    if has_number(types, 0)
+        return 0
+    end
+    call = get_slot!(names, node.name, types)
+    if has_run_tuple(program, types) && !check_tuple_selection!(checker, node, call)
+        return 0
+    end
+    if field != 0
+        node.children[2].type = NAME_NOTHING_TYPE
+    end
+    add_call!(checker, node, make_selection_slot(names, SELECT_SLOT_START, make_property_slot(names, node.name, types, field)))
+    if checker.obstacle != 0
+        return 0
+    end
+    add_winner_warning!(checker, node, call, "the call ")
+    return NAME_ANY
+end
+
+# Whether a checked node is the use of a property that selects its method in the run.
+function selects_in_run(checker::FunctionChecker, node::Node)
+    return node.kind == NODE_CALL && is_property_name(node.name) && calls_method(node) && has_slot_start(checker.program.names, checker.called_slots[node.target], SELECT_SLOT_START)
+end
+
+# The use of a field that such a use of a property is for a plain struct, whose condition can read the field.
+function make_plain_use(node::Node)
+    use = make_field_use(node)
+    use.type = NAME_ANY
+    return use
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the machine code
+
+# Check the object and the new value of a use before an own method gets them, as before each call of a method (`write_given_check!`). For a plain struct there is no check: the use of its field
+# calls no method, so the conditions can be broken there.
+function write_property_check!(writer::LlvmWriter, node::Node, object::String, type::Int, arguments::Vector{String})
+    checker = writer.checker
+    program = checker.program
+    if writer.touch_mark == ""
+        return
+    end
+    note_node!(writer, node)
+    slot = checker.called_slots[node.target]
+    types = get_called_types(checker, slot)
+    if find_field_struct(program, type) == type
+        write_given_check!(writer, types, arguments)
+        return
+    end
+    is_own = "false"
+    for method in find_possible_methods(program, get_inner_slot(program.names, slot))
+        test = write_type_test!(writer, object, find_widest_types(program, method)[1])
+        is_own = add_value!(writer, ["or i1 ", is_own, ", ", test])
+    end
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", is_own, ", label %own", number, ", label %plain", number])
+    add_label!(writer, "own", number)
+    write_given_check!(writer, types, arguments)
+    add_line!(writer, ["br label %plain", number])
+    add_label!(writer, "plain", number)
+end
+
+# The code of a slot `select getproperty(Item, Symbol) where {.size}` or `select setproperty!(Item, Symbol, Int)`. The run process gives the value of a plain field, or
+# the entry of the own method, which gives its result in a box, or a null address when the method gives no value.
+function compute_property_code(program::Program, slot::Int, is_traced::Bool, is_direct::Bool)
+    names = program.names
+    call = get_inner_slot(names, slot)
+    types = get_slot_types(names, call)
+    checker = make_slot_checker(program, slot)
+    if !can_have_call(checker, types, NAME_ANY)
+        return ""
+    end
+    writer = make_slot_writer(checker, is_traced)
+    pointers = make_pointer_types(length(types))
+    if is_traced
+        write_call_record!(writer, pointers, "ptr")
+        add_line!(writer, ["store volatile i64 ", make_number_text(SELECTION_NODE), ", ptr %node"])
+    end
+    if !is_direct
+        write_slot_mark!(writer)
+    end
+    list = make_number_text(add_slot!(checker, make_selection_slot(names, PROPERTIES_SLOT_START, call)))
+    name = "null"
+    if find_property_name(names, call) == 0
+        name = "%a2"
+    end
+    new_value = "null"
+    language_types = "null"
+    passed = ""
+    if length(types) == 3
+        new_value = "%a3"
+        language_types = write_language_types!(writer)
+        passed = ", ptr %a3"
+    end
+    field = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_TAKE_PROPERTY), "(ptr %table, i64 \$", list, ", ptr %a1, ptr ", name, ", ptr ", new_value, ", ptr ", language_types, ")"])
+    method = add_value!(writer, ["load ptr, ptr ", get_machine_entry!(writer, PROPERTY_METHOD_PLACE)])
+    number = make_label_number!(writer)
+    is_plain = add_value!(writer, ["icmp eq ptr ", method, ", null"])
+    add_line!(writer, ["br i1 ", is_plain, ", label %plain", number, ", label %own", number])
+    add_label!(writer, "plain", number)
+    write_property_end!(writer, field)
+    add_label!(writer, "own", number)
+    given = add_value!(writer, ["load ptr, ptr ", get_machine_entry!(writer, PROPERTY_NAME_PLACE)])
+    write_property_end!(writer, add_value!(writer, ["call ptr ", method, "(ptr %table, ptr %a1, ptr ", given, passed, ")"]))
+    return write_slot_module(program, slot, checker, writer, "ptr", pointers, write_slot_callers(checker), is_traced)
+end
+
+function write_property_end!(writer::LlvmWriter, value::String)
+    if writer.is_traced
+        add_line!(writer, ["store ptr ", value, ", ptr %result"])
+    end
+    write_call_end!(writer)
+    add_line!(writer, ["ret ptr ", value])
+end
+
+# The block of a slot `properties getproperty(Item, Symbol) where {.size}`, which the run process reads: the slot of the name of the field, the slot of the block with the ordinary codes of the
+# methods, the slot of the type `Symbol`, and the count of the codes for this name. Then for each one the slot of the type of its struct, and the slot of its entry.
+function compute_property_block(program::Program, slot::Int)
+    names = program.names
+    call = get_inner_slot(names, slot)
+    checker = make_slot_checker(program, slot)
+    codes = list_property_codes(program, call)
+    words = String[]
+    for named in [get_property_field_slot(names, call), get_property_methods_slot(names, call), get_type_slot(names, NAME_SYMBOL)]
+        push!(words, combine_texts(["i64 \$", make_number_text(add_slot!(checker, named))]))
+    end
+    push!(words, combine_texts(["i64 ", make_number_text(length(codes))]))
+    for code in codes
+        for named in [get_type_slot(names, get_slot_struct(names, code)), make_selection_slot(names, BOXED_SLOT_START, code)]
+            push!(words, combine_texts(["i64 \$", make_number_text(add_slot!(checker, named))]))
+        end
+    end
+    slots = [slot]
+    for called in checker.called_slots
+        push!(slots, called)
+    end
+    return write_code(program, slots, combine_texts(["; the properties ", get_text(names, get_shown_call(names, call)), "\n@f\$0 = constant ", write_list(words), ", align 8\n"]))
+end

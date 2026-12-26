@@ -153,7 +153,7 @@ end
 @testset "a program moves to other memory with all that it holds" begin
     (; CompilerMemory) = Giulia
     program = ask_about(EXAMPLE)
-    describe_program(program) = (collect(program.names.texts), collect(program.answers.texts), collect(program.numbers),
+    describe_program(program) = (collect(program.names.texts), collect(program.answers.texts), collect(program.newest_questions), collect(program.older_questions),
                                  [(question.kind, question.name, question.answer, collect(question.reads), collect(question.readers),
                                    [(collect(record.reads), record.answer, record.number) for record in question.records]) for question in program.questions])
     # A question and one of its records hold the same array.

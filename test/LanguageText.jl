@@ -7,6 +7,17 @@ const LANGUAGE_PROGRAM = DESCRIPTION_FUNCTIONS * read(joinpath(@__DIR__, "Langua
 "The text of a group of the library without the numbers of the names and without the first comment, which belongs to the group."
 read_library_group(name) = replace(read(joinpath(dirname(@__DIR__), "library", "library", name), String), r"[₀-₉]+" => "", r"^(#.*\n)+\n" => "")
 
+# The struct of a pair and the method of `a => b`, for a program that needs nothing more of the group of the library. Stock Julia has its own ones.
+const PAIR_TEXT = """
+    struct Pair{A, B}
+        first::A
+        second::B
+    end
+    function Base.:(=>)(first::A, second::B)::Pair{A,B} where {A, B}
+        return Pair{A,B}(first, second)
+    end
+    """
+
 # Each form of a closure, of a local function, of the call of a value, of the type of a value, and of a scoped value.
 const CLOSURE_PROGRAM = """
     # How deep the walk is.
@@ -91,6 +102,11 @@ const TYPE_PARAMETER_PROGRAM = """
         function Couple(first::K) where {K}
             return new{K,Item}(first, nothing, Couple{K,<:Item}[])
         end
+
+        function Couple(first, others::Vector{Couple{K,<:Item}}) where {K}
+            second = others[1].second
+            return new{K, typeof(second)}(first, second, others) # the second type is that of a value
+        end
     end
 
     abstract type Base{K, V} end
@@ -112,16 +128,16 @@ const TYPE_PARAMETER_PROGRAM = """
         return Box{T}(other)
     end
 
-    function draw(::Val{K}, theme::Val{:dark}, places::Val{-1}, flag::Val{true}, any::Val, type::Type, box::Box, items::Vector) where {K}
-        values = Vector{K}[]
-        push!(values, K[])
+    function draw(::Val{K}, theme::Val{:dark}, places::Val{-1}, flag::Val{true}, any::Val, type::Type, box::Box, items::Vector{T}) where {K, T}
+        values = Vector{T}[]
+        push!(values, T[])
         name = K
-        kind = Box{Vector{K}}
-        draw(Val(:dark), Val{:dark}(), Val{K}(), Val{12}(), Couple{K,Item}(name; size = 3), kind)
-        is_known = hasmethod(draw, Tuple{Box{K}, Type{Int}, Val{:dark}, Val{K}, Vector{<:K}})
-        first = invoke(draw, Tuple{Val{K},Vector{<:K}}, kind, (values, name)::Tuple{Vector,Type{K}})
-        return Couple{K,Item}(1) do value::Box{K}
-            return K(value)
+        kind = Box{Vector{T}}
+        draw(Val(:dark), Val{:dark}(), Val{K}(), Val{12}(), Couple{T,Item}(name; size = 3), kind)
+        is_known = hasmethod(draw, Tuple{Box{T}, Type{Int}, Val{:dark}, Val{K}, Vector{<:T}})
+        first = invoke(draw, Tuple{Val{K},Vector{<:T}}, kind, (values, name)::Tuple{Vector,Type{T}})
+        return Couple{T,Item}(1) do value::Box{T}
+            return T(value)
         end
     end
 
@@ -299,6 +315,72 @@ const NAMED_TUPLE_PROGRAM = """
     end
     """
 
+# Each form of an argument and of a keyword that takes each other value of a call, and of a call, an array and a tuple with names with the elements of a list.
+const LIST_CALL_PROGRAM = """
+    struct Row
+        cells::Vector{Int}
+    end
+
+    function Row(cells::Int...)
+        return new(collect_cells(cells...))
+    end
+
+    struct Box{T}
+        value::T
+    end
+
+    function collect_cells(cells...)
+        return Int[]
+    end
+
+    function count_cells(title::String, ::Vector{Int}, cells::Union{Nothing,Int}...; limit::Int = 3,
+                         name = title)::Int
+        return length(cells) + limit
+    end
+
+    function join_cells(first::T, second::T = first, rest::T...) where {T}
+        return (first, second, rest...)
+    end
+
+    function (row::Row)(values::Tuple{Vararg{Int}}...)
+        return length(values)
+    end
+
+    function skip_cells(::Int...)
+    end
+
+    function count_all(title::String, items::Vector{Int}, pair, row::Row, callback)
+        skip_cells(items...)
+        collect_cells(items...)
+        callback(pair...)
+        count = count_cells(title, items, pair..., 3, (1, 2)...; limit = items[1])
+        total = count_cells(title, items, (items..., 2)[2]...; limit = 4)
+        box = Box{Int}(pair...)
+        made = [Row(items...), Row(row.cells..., count)]
+        texts = join_cells([1, 2]..., pair[1]...)
+        arrays = [[count, items...], Int[items..., total], Vector{Int}[[items...], made...],
+                  [row.cells..., (1, 2)...]]
+        pick = value -> collect_cells(value, items...)
+        row.cells(items...)
+        callback(pair..., collect_cells(items...)...)
+        return row(pair...) + count_cells(title, items, items..., (1, pair...)...) +
+               collect_cells(x -> x, items...)
+    end
+
+    function draw_cells(title::String, cells...; limit::Int = 3, options...)
+        return count_cells(title, Int[], cells...; limit, options...)
+    end
+
+    function draw_all(title::String, items::Vector{Int}, options::NamedTuple; others...)
+        style = (; limit = 3, options..., (name = title,)...)
+        draw_cells(title; options...)
+        draw_cells(title, items...; name = title, style..., limit = 5)
+        pick = value -> draw_cells(value; (; others...)...)
+        return draw_cells(title; limit = items[1], (; options..., others...)...) +
+               draw_cells(title, 1, 2; others..., limit = 4)
+    end
+    """
+
 # The server finds the library by its name, so a program names one that each machine has.
 const C_PROGRAM = """
     const LIBC = "libc.so.6"
@@ -392,6 +474,12 @@ const PIECES = [
     "with(x, A => 1)", " with(x, A => 1, B => x + 1)", "with(A => 1) do\n f(A[])\nend", " with(A => x) do f(x) end", "with(f, A => 1) do\nend", "with(A => 1) do y\n f(y)\nend", "with()", "with(x)", "with(x, 1)", "with", " = with",
     "with(x; A => 1)", "disable_sigint(x)", "disable_sigint() do\n f(x)\nend", " disable_sigint() do f(x) end", "disable_sigint(() -> x)", "disable_sigint()", "disable_sigint(x, 1)", "disable_sigint(x; a = 1)", "disable_sigint(a = 1)", "disable_sigint", ":disable_sigint", "disable_sigint(x)[1]", "x.disable_sigint",
     "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
+    "if x => 2\n end", "if x\nelseif x => 2\nend", "while x => 2\nend", "if (x => 2)\nend", "for y in x => 2\nend", "for y in (x => 2)\nend", " x => 2 => 3", " (x => 2) => 3",
+    " x =>\n2", " x\n=> 2", " x=>2", " :x=>:y", " x == 1 => y == 2", " x && y => 2", " x => y || 2", " !x => -y", " x in y => 2", " x |> f => 2", " x => y |> f", " x => (1, 2)",
+    " (x => 2,)", " x, y => 2", " [x => 2, y => 3]", " x -> x => 2", " (x -> x) => 2", " x => y -> y", "f(a = x => 2)", "f(; a = x => 2)", " =>", " (=>)", " =>(x, 2)",
+    " (=>)(x, 2)", " x .=> 2", " x ==> 2", " => x", " x =>", "x, y = 1 => 2", "for (x, y) in [1 => 2] end", "function Base.:(=>)(x::A, y::B) where {A, B}\nend",
+    "function =>(x, y)\nend", " x[y => 2]", "x[y => 2] = 3", " \"\$(x => 2)\"", " Int => String", " :(=>)", " x::Int => 2", " x => 2::Int", " IOContext(io, :limit => true)",
+    " IOContext(io, x => 2 => 3)",
     "with(x, A\n=> 1)", "with(x, A =>\n1)", "with(x, A => 1,)", "with(x, A = > 1)", "with(x, A=>1)", "with(() -> x, A => 1)[1]", "with(x, 1 => A)", "with(x, A => x ? 1 : 2)", "A[]", " A[]", "A[] + 1", "A => 1", " => 1", "[A => 1]", "f(A => 1)",
     "const A = ScopedValue(1)", "const A = ScopedValue(-1)", "const A = ScopedValue(nothing)", "const A = ScopedValue(\"a\")", "const A = ScopedValue(:a)", "const A = ScopedValue{Int}(1)", "const A = ScopedValue{Union{Int, Nothing}}(-1)",
     "const A = ScopedValue{Vector{Int}}(nothing)", "const A = ScopedValue(x)", "const A = ScopedValue()", "const A = ScopedValue(1, 2)", "const A = ScopedValue{Int}", "const A = ScopedValue{}(1)", "const A = ScopedValue{Int, Int}(1)", "const A = ScopedValue",
@@ -421,7 +509,7 @@ const PIECES = [
     "::Box{Item,<:Any}", "::Vector", "::Type", "::Type{Int}", "::Type{<:Item}", "::Type{Int, Int}", "::Val", "::Val{:a}", "::Val{1}", "::Val{-1}", "::Val{true}", "::Val{Int}", "::Val{1.5}", "::Val{:a, :b}", "::Val{x}", "::Val{<:Int}", "::Ptr{<:Int}", "::Ptr", "::Union", "::Union{Int,<:Item}", "::Union{}",
     "::Union{Box{Int},Box{Bool},Nothing}", "::Int{Int}", "::Any{Int}", "::Nothing{Int}", "::Tuple{Int}", "::length{Int}", "::Cint{Int}", "::Box{Cint}", "::Vector{Cint}", "::Box{Vector}", "::Type{Type{Int}}", "::Box{Val{:a}}", "::Box{:a}", "::Vector{:a}", "::Vector{<:Any}", "::x{Int}",
     "Val(:a)", "Val(1)", "Val(x)", "Val()", "Val(x, x)", "Val{:a}()", "Val{:a}(x)", "Val{:a}(; x)", "Val{1}()", "Val{x}()", "Val{:a}", "Vector{Int}()", "Union{Int,Bool}(x)", "Type{Int}(x)", "Type(x)", "Int{Int}(x)", "Type", "Val", "Vector", "Vector[]", "Type = 1", "Val = 1", "Val -> 1",
-    "new{Int}(x)", "new{Int}(x; a = 1)", "new{<:Int}(x)", "new{Int}", "new{}(x)", "new{Int,Bool}(x, x)", "x isa Box{Int}", "x isa Box{<:Int}", "x isa Box{T} where T", "x isa Vector", "x isa Type{Int}", "x isa Val{:a}", "x <: Int", "Int <: x", "<:(x, x)", "<:(x)", "<:x", "x <: Int <: Any", "<:Box{Int}",
+    "new{Int}(x)", "new{Int}(x; a = 1)", "new{<:Int}(x)", "new{Int}", "new{}(x)", "new{Int,Bool}(x, x)", "new{typeof(x)}(x)", "new{ typeof( x ) , Int }(x, x)", "new{Int,typeof(x)}(x)", "new{typeof(x)}()", "new{typeof(x)}", "new{typeof(1)}(x)", "new{typeof(f)}(x)", "new{typeof(x, x)}(x)", "new{typeof()}(x)", "new{f(x)}(x)", "new{typeof(x),<:Int}(x, x)", "new{typeof(x),1}(x)", "new{typeof(x)}(x; a = 1)", "new{Vector{typeof(x)}}(x)", "Box{typeof(x)}(x)", "Box{typeof(x)}", "::Box{typeof(x)}", "Vector{typeof(x)}(undef, 1)", "x isa typeof(x)", "x isa Box{Int}", "x isa Box{<:Int}", "x isa Box{T} where T", "x isa Vector", "x isa Type{Int}", "x isa Val{:a}", "x <: Int", "Int <: x", "<:(x, x)", "<:(x)", "<:x", "x <: Int <: Any", "<:Box{Int}",
     "hasmethod(f, Tuple{Box{Int}})", "hasmethod(f, Tuple{<:Int})", "hasmethod(f, Tuple{Val{:a}, Type{Int}})", "hasmethod(f, Tuple{Int}) where T", "ccall((:f, L), Ptr{Box{Int}}, ())",
     "const A = Int", "const A = Cint", "const A = Box{Int}", "const A = Box{<:Int}", "const A = Union{Int,Bool}", "const A = Vector", "const A = Vector{T} where T", "const A = Vector{T} where {T}", "const A = nothing", "const A = length", "const A = Box{Int}(1)", "const A = Tuple{Int}", "const A{T} = Vector{T}",
     "abstract type A{T} end", "abstract type A{T} <: B{T} end", "abstract type A{T<:B} <: C end", "abstract type A{} end", "abstract type A{T, T} end", "abstract type A{T} x end", "struct B{T} x::T end", "struct B{T}x::T end", "struct B{T}<:A{T}x::T end", "struct B{T}<:A x::T end", "struct B{T}\n x::T\nend", "mutable struct B{K, V<:Item} <: C{K,V}\n x::Vector{V}\nend",

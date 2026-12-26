@@ -31,7 +31,34 @@ function check_general_method(program::Program, slot::Int, tree::Node)
     for index in 1:length(lost_nodes)
         add_check_error!(checker, lost_nodes[index], lost_messages[index])
     end
+    parameter = find_hidden_braces(program, ask_signature(program, slot))
+    if parameter != 0
+        add_check_error!(checker, tree, combine_texts([get_text(program.names, parameter), " is the type of two arguments, and stands in braces only in an argument with `...`. ",
+            "A call without a value there is not in the language yet; write another argument with ", get_text(program.names, parameter), " in braces, or a method for this call"]))
+    end
     return checker
+end
+
+# The first type parameter that is the type of two values or more, and that stands in braces only in the part that repeats, or 0. For Julia, `T` stands in braces in
+# `f(a::T, b::T, rest::Vector{T}...)` also when a call gives no value for `rest`, so `f(1, "a")` fits. The match of a call sees only the arguments that have a value.
+function find_hidden_braces(program::Program, signature::MethodSignature)
+    names = program.names
+    repeated = find_repeated_place(names, signature.types)
+    if repeated == 0
+        return 0
+    end
+    match = make_match(program, signature, Int[])
+    fixed = copy_first_types(signature.types, repeated - 1)
+    for parameter in signature.parameters
+        count = 0
+        for type in fixed
+            count = count + count_uses(names, type, parameter.name, USE_ALONE)
+        end
+        if count > 1 && stands_in_braces(match, parameter.name, signature.types) && !stands_in_braces(match, parameter.name, fixed)
+            return parameter.name
+        end
+    end
+    return 0
 end
 
 # The limit of each type parameter is a type. It can name another type parameter, which has its unknown type in the tree already.
@@ -291,7 +318,7 @@ function find_parameter_use(names::TextTable, tree::Node, name::Int)
 end
 
 function find_name_use(names::TextTable, node::Node, name::Int)::Node
-    if (node.kind == NODE_NAME || node.kind == NODE_CALL) && node.name != 0 && count_uses(names, node.name, name, USE_AT_EACH_PLACE) != 0
+    if (node.kind == NODE_NAME || is_named_call(node)) && node.name != 0 && count_uses(names, node.name, name, USE_AT_EACH_PLACE) != 0
         return node
     end
     for child in node.children
@@ -345,14 +372,12 @@ function has_hidden_value(checker::FunctionChecker, node::Node)
     return false
 end
 
-# Whether a value of a call has an open type, in the own check of a method. When the type of another value names an unknown type, only the exact code knows which methods
-# the run can select, and what the language computes.
+# Whether a value of a call has an open type, where another value has an error or a type that only an exact code knows. The run then selects the method, so the open value
+# has no error of its own.
 function has_open_value(checker::FunctionChecker, types::Vector{Int})
-    if checker.has_unknown_types
-        for type in types
-            if type != 0 && is_open_type(checker.program, type)
-                return true
-            end
+    for type in types
+        if type != 0 && is_open_type(checker.program, type)
+            return true
         end
     end
     return false
@@ -529,7 +554,11 @@ function find_unknown_space(text::String, start::Int)
     return ncodeunits(text)
 end
 
-# A text with the names of the type parameters in the place of the unknown types: `Box{T}` for `Box{#T {Item}}`. The hidden type is `Any` there.
+# The start of the name of the unknown type for `typeof(a)` in the braces of `new`, before the name of the variable.
+const COMPUTED_TYPE_START = "typeof:"
+
+# A text with the names of the type parameters in the place of the unknown types: `Box{T}` for `Box{#T {Item}}`, and `Box{typeof(a)}` for `Box{#typeof:a {Any}}`. The hidden
+# type is `Any` there.
 function show_unknown_types(text::String)
     bytes = UInt8[]
     place = 1
@@ -539,6 +568,8 @@ function show_unknown_types(text::String)
         space = find_unknown_space(text, next)
         if space == next + 1
             append_text!(bytes, "Any")
+        elseif has_text_at(text, next + 1, COMPUTED_TYPE_START)
+            append_text!(bytes, combine_texts(["typeof(", get_text_part(text, next + 1 + ncodeunits(COMPUTED_TYPE_START), space - 1), ")"]))
         else
             append_text!(bytes, get_text_part(text, next + 1, space - 1))
         end

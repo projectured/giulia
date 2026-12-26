@@ -1,0 +1,156 @@
+# The power of two floats, `x ^ 2.4`, with the results of Julia. The logarithm, the exponential function and their two tables follow `base/special/pow.jl`, `log.jl` and `exp.jl` of
+# Julia line by line.
+
+const LIBM_fma_is_pure₈₁₂₆ = true
+const LOG_TABLE₈₁₂₇ = ";OEA<@;I;CB5E3INED4@D3>ED0;OE>AGFOE@25D;J75513<>1MI0;OE;F>L;D:F5C;J8K2DC:K<D3=;OE8JEF3BKN5B;IID4LB?;0INE;OE5N;N:G>N5A;J10K=69BB?G0;OE31A?11HH5@3J4NH5M44I16<;OE046238=:5?3IG22N?FH42IJ;ODM69A:FBB5>3J85AHJ353530;ODJ7KF=9A05=3J9:I9G:<;04B;ODG8L:M>285<3J9CK3J<K>:NH;ODD9;89MM25;3J5>:2BK<O<1O;ODD9;89MM25;3J5>:2BK<O<1O;ODA987MLNN5:;J5BJ4@D57FCF;OD>8C30FC659;J7M?GAD>>E04;OD;7;BEJG:583J7HOHHIH5:7@;OD85A?LJLB57;J9E8HCN@:FC6;OD534CA77456;J33;MIO?80H>;OD204F:;9D55;IL1FG2??8;;O;OD204F:;9D55;IL1FG2??8;;O;OCMI31FEL@543J3:G5:EIB?47;OCG@EG5MHH533J:I6FN>8=;I4;OCA70MG2EL52;J5I?9M:3OOH@;OC:L45EDO@513J8=JB6MLDJ0K;OC4?NO3IE8503J9KI9MD9O11D;OC4?NO3IE8503J9KI9MD9O11D;OBN2@IJ2K44O3J6:>F0HHG=L?;OBGCI5781@4N3I>B><<OLK436;OBA3G@?N5<4M;J9<<<C>4=@?:;OBA3G@?N5<4M;J9<<<C>4=@?:;OB:B;:>?8D4L;J:FAK42<3E73;OB3OD1BB1D4K3J:MMGMOMGN@9;OAM;A4111H4J3J:NKB1I56BBH;OAM;A4111H4J3J:NKB1I56BBH;OAFF1OCACD4I;J474=:AK5HC6;OA?O61H:?44H;J7DN8>?A0D1I;OA?O61H:?44H;J7DN8>?A0D1I;OA96LGAJ3<4G;J86NA>80>FL?;OA2=5=F<G04F3J5H<H5@C:N1L;OA2=5=F<G04F3J5H<H5@C:N1L;O@KAO@@1M44E3IL;H@I6B>E1J;O@DE:;L1OL4D;J94=60;G3A08;O@=G5;:BNH4C;J;D0D@<138LF;O@=G5;:BNH4C;J;D0D@<138LF;O@6G?IN=144B3J2C9BJ4>@FOD;O@6G?IN=144B3J2C9BJ4>@FOD;O?O<B4HMGH4A;J9;E:A>:6<OB;O?A70MG2F04@3J:AD5@E?001L;O?A70MG2F04@3J:AD5@E?001L;O?2N:B7EG@4?;J78<:M<5O?@6;O>DB=DM4EH4>3J99I6GD5G:F8;O>DB=DM4EH4>3J99I6GD5G:F8;O>638G;3384=3J4KL556BNEC8;O>638G;3384=3J4KL556BNEC8;O=G@J:5>:H4<;J9DG6O4C6LNJ;O=8K0LO@<84;3J7H2;=@L<GBG;O=8K0LO@<84;3J7H2;=@L<GBG;O<J1JN;1GH4:3J;2NK;6?B4NO;O<J1JN;1GH4:3J;2NK;6?B4NO;O<;56KG:70493J53L;IK8O8H9;O;H:630130483J;:ICJ1C=3DA;O;H:630130483J;:ICJ1C=3DA;O:J2KEHAC0473J742?;BM<L2<;O:J2KEHAC0473J742?;BM<L2<;O9KD;3K35@46;J;7L8HJ?58?>;O9KD;3K35@46;J;7L8HJ?58?>;O8LN@NLOM@453IM82FOJB=OE:;O8LN@NLOM@453IM82FOJB=OE:;O7L2C<77@044;J:<04IN7L2?4;O7L2C<77@044;J:<04IN7L2?4;O5MI3<3M;043;J:4=:B9OE9AI;O3N0E2H?H042;IGHN?CK=79DL;O3N0E2H?H042;IGHN?CK=79DL;NOO059EA0041;J6?27L6MD@74;NOO059EA0041;J6?27L6MD@7400000000000400000000000000000000000004000000000000003O00@2EJHB03N;J467=><IJ:O83O410:I<9703L;J8NL;<3>5MNB3O6294DD<B03J;J:E0G8I5D31D3O821;F4N>@3H3J08AH1>?3EJC3O936EK:2L03F;J;0F>=JKKO983O:4DE8:9O@3D;J6;IBG85D9CM3O;6;>?6MK@3B;J6C8N93M@:073O;G:6700=@3A;J3@A7I7LB>KK3O<<G7?8D<H3?;J99B;E;0K7DK3O<MMNFCM3H3=3J;68;JBMFCFG3O=?9;96I?83;;J;390HN5J78N3O=H0J<5>E@3:3IK0NAFDIKK9B3O>9C;I>EB@383J8HA;@M;JANJ3O>K:I26JJH36;J4L@@0EO>J753O?48;00KH@353J9B6J735E;6C3O?F7761@D833;J;>0=2GN<A?03O?O8B4LMGH32;J99DJI7J22GM3O@8GAJ12?H303J8???372J1OB3O@=:5=O27L2O3J;57AI23A69D3O@FA<468=02M3J0LM=C5H3=513O@K5OBH1;42L3IAA?E0ADFLD93OA4A7F1C7<2J3J9<3?5:?K=CH3OA97LGB:3<2I3J9ACM3BFBO>73OABG9JO8H42G3J6>?A<F3H;CH3OAG@2:5G:L2F;J98AAGBIH8?13OAL9AF2D8D2E;J73621H92@H53OB5NEOECB02C;J1IM:BE>B;6A3OB:J;;>?>02B3J1OB51<:1OK?3OBDCMDN8EH2@;J:3B8=85<8;93OBIAK1;EGD2?;J31EAE7:IH=:3OBN@@LL3GH2>;J;:;HA<E84EF3OC3?O?3?042=;IL?<>;2I<:NB3OC=A7FH=942;;J:GO5;KA;<1E3OCBC1KON>42:3I@@B4M@43M1@3OCGEEGB=J029;IBA12EBKG3@A3OCLI3AF;7<283J6N;MC50IGI@3OD3A71@4JF263IN4LK<;>JCDA3OD645ECF2H253J9HHA<;3IJG93OD8GAJ12?J24;J;111IAJ;L0L3OD;;;C5JIN233J:LJIGKJ:5D13OD=OC5AEDJ223J;56ME8D??=G3OD@D8EF@M>213J2D7KJM4=>G:3ODENN1N=I41O3J:DLO955017D3ODHDN7@M6H1N;J:72?;9B2?5H3ODK;<MK;L41M3J4;>IFH?2MN83ODN2:9KC6<1L3J61K:BK0=?:L3OE0IF@AM;J1K3J2746KF91H4M3OE3AAG173B1J;J;I7IH4F?ECE3OE69L2?1><1I;J;A0A4=@EF543OE92EH3CA81H3J;EN>20F9AJI3OE;KNM9LAD1G3J7M=MGG5J@7?3OE>EGG?EBH1F;J2@;584:8I>L"
+const EXP_TABLE₈₁₂₈ = "0000000000000:E@0;3;M5E?5N9FH0F7FDOF<IE:FD11=0:3F0D0:K@1<C8O7?0306:H1GJ@G13>N<:?8232GD6LOL489@2>;MI?<E5A8JL2IF39A;1;D::4351873H7L8:AD3@=<DMKMFM8683KJ@EG5:1F630478D<7;6N8:9<4BGGK6<1NO92@4N7K5<=LL38;D59HN=AN>8I9A85E;1F?C28?99L60N52N8K459046<B8EG4AOG:446H7<ACBG?;40<73M@I=7D=2:;<7?DE?MO:>4:L@7K<JGOMDHJ8J@8760D=>8IN:948C07814FJ@:388NK>EEL:EE:NL9:GG06H<>;:M09FE0:?415::<H:2C:G:B;>O:B4:>BF9DN<9=84@:JC34:;3BA5AL;6DA:73@N2:G4;BG0N7JD;J714;NJB39;>N0:>L<:O4L8I3?9998<G4I<3>G9?8LD=3;?EFOBKE9?<=?C7L172@L:6D=KL2208G6C900>85N:B@73;9L0>D@LHFA>=::90?0LM?;8@16:>4?=:0A?IF8L:40?IH623ACB<8K@@67>46536F96D@BGHJGA:0I858@O968GKG4F8J<A;KFA7B4FA9C<AH?9G7:HAH8E@B53OMH450:8E@BAII7K59AO97HBN@EHAMCCE85<C;8EBN4O6M9L0CH1HJ1KGI9:5DD4KO@O:HL0:F@DAG9JI3>K?8<4DNCGJAOGG1:6DE;A9C=23HB:O<EH?O8=EF<?::LF5?HLG>6I>900FB@FC>80H;9J4FOBH?F85<973@G<ENDCL;JF:M8GIJ95;K23:8=LH6OH533=HE8BDHD6;FNM<GM8E4I1>3N4IF1A:3DI>G0MJAJAA968IL12I685GO:F8J9<9C>7NA<:B8JFHE?I57O@:ALK466A=M21J:9HKADLKCE:>::60KO4HAALM:9:1<L<EIF@;F35:68LJ80=G2@7>:J@M7K<J>;7OF9:@ME?NONHK7D:10N35G1A7:747OHN@LE2>KH;C8EDNNDI614=12:B@O<>3?AHD;D:84OJ8D2:I00K8GE084;1F?814:N10F18@O>;A9:7E13O<C@BAD9:G11ANG<E1:4F8A11OO8OH9>>D4A52>11@6329=:LM2L411:?DAA9I53:87FAJ02G:3I3H=EC8F<AF77A46D:JL2?6@:F54DL7@I5;FA9CA535;H=?DNN:G=5A?GE6K=NF7JA5OK;:C<:A790E6>86L1?@8D9AI6LF:<OKG8=::I7;5F0MA:ON:;97IF9K9J;567D98885OD:<?>:@98FK:A<NIB1:HI95?GD3NCG>:GI9D5=;9JCL18?5:2L;J?=;97:A9:ADC55K4@>:?1;0>3>NB46A9C=;?8LK;:9NJ:?9;N4O=N5A6>855<=2;:9?AOM:81<L10CON1N;9<==;0O>D@E19:4A=J27MJ@N@23HA>94J55BAEG:35>H8F89C2LB9G9?7=L:JJ8:8:C1?FD<@=IJK@:<1@5L6LG=G089LA@E5;C<KMGD:<=A4?JH3DE<49@AACKD>AB:?M:AIB38HJ<I@HO:51BBG7O;I3MF:49C27215:8A4:@ECAH73@@<OE60=D1:G:4I:;C8@1D@NBHIM59H:45E0CIC7N>N<7D=E@:;M7:5IN:K9F029J@GFEN9HMF?KC>M8MB5:LAFOF8N6:6A>:?9G?B:<5B>G4:CMGO?GLE35435CEH?>AC?8;D7:G9HO>GD>HGKC:=MI?@:3>ED49:?9IOC94:;0;C90AJ?GDJM?BOM:?IJOM=;44IN89FMK@4BHJFK@99@IL0=57MLG9O96AL@G4L:H77F:EMM12AINF0<6:41MA?<4G=CNJ9N5N1MD0C1@9B93=NB=9A?O1G@70EO2N<K<NCC2:GIOC@N293A4@:=B044M:3L6@A98J0DJ:FM21FI:2F15A6<DIC@B9C61F9@?;B@?G:CB2739327AM<:N:2GN@;INFI0:0638K6=D94G<8;F3II;<C391F9C64:HO<HDIDI9JF4KJ2B7@F0?9=J5<LE12E86K9MB5N0FM=<5KH:KJ6?68;;:A4;:8N70=9?0@IFH8;B7AEJ<A:MIF9;682OK82@;4::268D;<5I3ON5:F:95H=9JD;O1:M29G6NH<KA?4:A2:8G0EEO674:J>:J8C5L@D@>:N:;;KF=7<L5B:2N;M@:?MLCB?7I:<?6?B7D8E2:>B=0N5H<D1MI:26=BG=6E7O@<7HN>4B61:7L4@::N>F>@<DG>6D7@:?8<<<N68I3:EF?J;J6@?LDM:<F@<<IMEKI;49HJ@N?;FHM>5K9<>A@C?F4D;9C:5:B2I604<2FG:2JBE0>I3L9:L6:2C79:5?8H2B9GBCICH9C1<JH:;2D;OI9L2;BH91NDN==:GCO=O8A6E@LD@C:KEJ:@6F3=>OM7LKI9?JFEOLM3H9KD9?:G8CN<EEDM=:;:GK9CC25LGN:46H>0LDHK=C599FI0IIF9E2:B:MFICD:L4N5?J:H6J6@@:K>B=@:3BJI>:6N:F9I95:K<=HDO3A9::JFKO>KI?FGB6:4BLBACI2>B?3:12M5F0H:21B9:OBMHL2KIDKHN84>N<3J84G@>B:OBNO=71O78@6:12OBH9=M>7@8:A70651@D3<IL8270IC?>H:DDL:931=3C<ODI9;9FC20E=?OOD3J92;2D8ML?ENI295337N4G5?D:;:@K3KE24HAB9B73;4?=F:0=IME:D35381;E3A6J7:35G43>>O439:HG6;1LG6J5CD:A36O1=:EK@OI:5O7C2E=EG:KC:3;875E50?2;K9:G8K:<E@AB;8:2G9?@L40K2?A97G:3I3E<E8>F85K:H33>?G9475OK;<>KD65IFC:>O<0L<;<C0LG9D3<E;EHONH3E9H;=9LH1MF<D5:4C=N?C;3E0HD95G>C47I@3=30:3;?7JEB1H1BG:>;?LBLIGG6JN:K;@A<MEABO8F:8;A68H:?;898:63AK6<MA=K@A877B@5KCHF?OF:DOC574B6>K;E95GCJ:7ML>C43:>OD??5KLK=IO:1?E4ENA:946I993EINB37IBC>:3?F?90FHLIO@93CG4E:A1A18@9KCGJ3?G62FA7:<KH?C@>;<@9997;I55<KFG>DG:IGIJI54=JLCC9CGJ@>I=FLA:09O;K669LH@A7H:2;KKOFFII?@C:MKLAK0128?488>CM7H60IM46H:IGMMG8K95E8C65KNCH8EHNL?A79;O9K5EBD8NI"
+
+function Base.:(^)(x::Float64, y::Float64)
+    return raise_to_float(x, y)
+end
+
+function Base.:(^)(x::Int, y::Float64)
+    return raise_to_float(Float64(x), y)
+end
+
+function Base.:(^)(x::Float32, y::Float64)
+    return raise_to_float(Float64(x), y)
+end
+
+function Base.:(^)(x::Float64, y::Float32)
+    return raise_to_float(x, Float64(y))
+end
+
+# `x * y + z` with one rounding.
+function fma₈₁₂₉(x::Float64, y::Float64, z::Float64)
+    return ccall((:fma, LIBM), Float64, (Float64, Float64, Float64), x, y, z)
+end
+
+# The power of two floats. Julia joins each `muladd` in these functions into one operation on a processor that can do it, so `fma` stands in its place.
+function raise_to_float₈₁₃₀(x::Float64, y::Float64)
+    if x == 1.0
+        return 1.0
+    elseif y != y
+        return y
+    end
+    # Each larger exponent gives 0 or `Inf` too.
+    exponent = clamp(y, -6.917529027641082e18, 6.917529027641082e18)
+    is_whole = floor(exponent) == exponent
+    number = 0
+    if is_whole
+        number = Int(exponent)
+        if number >= -4096 && number <= 24576
+            return x ^ number
+        end
+    end
+    if x == 0.0
+        if y > 0.0
+            return 0.0
+        end
+        return Inf
+    elseif x < 0.0 && !is_whole
+        throw(DomainError(x,
+                          "Exponentiation yielding a complex result requires a complex argument.
+Replace x^y with (x+0im)^y, Complex(x)^y, or similar."))
+    elseif x != x
+        return x
+    end
+    size = abs(x)
+    result = 0.0
+    if size < Inf
+        result = raise_positive(size, exponent)
+    elseif y > 0.0
+        result = Inf
+    end
+    if x < 0.0 && isodd(number)
+        return -result
+    end
+    return result
+end
+
+# `exp(y * log(x))` for a finite `x` above 0. The logarithm and the product have two parts, of which the second one is the rest of the first one.
+function raise_positive₈₁₃₁(x::Float64, y::Float64)
+    bits = reinterpret(Int, x)
+    if bits < 4503599627370496
+        # A number without its first bit gets it, and an exponent that is lower by 52.
+        bits = reinterpret(Int, x * 4.503599627370496e15) - 234187180623265792
+    end
+    logarithm, rest = compute_log_parts(bits)
+    product = logarithm * y
+    product_rest = fma(rest, y, fma(logarithm, y, -product))
+    sum = product + product_rest
+    return compute_exp_of_parts(sum, product_rest - (sum - product))
+end
+
+# The logarithm of the float with these bits, as the sum of two floats. The number is `2^exponent * fraction`. An entry of the table has a number near `1 / fraction` in its last 8 bits, and
+# the logarithm of its inverse in the others. The next entry has the rest of this logarithm.
+function compute_log_parts₈₁₃₂(bits::Int)
+    # The fraction is from 0.7057 to 1.4115, and 4604531861337669632 are the bits of the first of these numbers.
+    moved = bits - 4604531861337669632
+    fraction = reinterpret(Float64, (moved & 4503599627370495) + 4604531861337669632)
+    exponent = Float64(moved >> 52)
+    place = 2 * ((moved >> 45) & 127)
+    entry = read_table_bits(LOG_TABLE, place)
+    table_rest = reinterpret(Float64, read_table_bits(LOG_TABLE, place + 1))
+    inverse = reinterpret(Float64, ((entry & 255) | 130816) << 45)
+    table_logarithm = reinterpret(Float64, entry - (entry & 255))
+    r = fma(fraction, inverse, -1.0)
+    start = fma(exponent, 0.6931471805598903, table_logarithm)
+    sum = start + r
+    start_rest = fma(exponent, 5.497923018708371e-14, table_rest)
+    sum_rest = start - sum + r
+    half = -0.5 * r
+    square = r * half
+    square_rest = fma(r, half, -square)
+    result = sum + square
+    result_rest = sum - result + square
+    p = fma(r, 0.25001038159188854, -0.28572740711487526)
+    p = fma(r, p, 0.33333333317438696)
+    p = fma(r, p, -0.3999999997661988)
+    p = fma(r, p, 0.5000000000000007)
+    p = fma(r, p, -0.6666666666666679)
+    return (result, start_rest + sum_rest + square_rest + fma(r * square, p, result_rest))
+end
+
+# `exp(x + rest)`. The result is `2^k * 2^(place / 256) * (1 + kernel)`. An entry of the table has the last 52 bits of the second factor, and before them 12 bits of its rest.
+function compute_exp_of_parts₈₁₃₃(x::Float64, rest::Float64)
+    if x >= 709.7827128933841
+        return Inf
+    elseif x <= -745.1332191019412
+        return 0.0
+    end
+    # A float of this size has no bits behind the point, so the sum is a whole number, which stands in its last bits.
+    moved = fma(x, 369.3299304675746, 6.755399441055744e15)
+    count = reinterpret(Int, moved) - 4843621399236968448
+    steps = moved - 6.755399441055744e15
+    r = fma(steps, -0.002707606173999011, x)
+    r = fma(steps, -6.327543041662719e-14, r)
+    k = count >> 8
+    entry = read_table_bits(EXP_TABLE, count & 255)
+    factor = reinterpret(Float64, 4607182418800017408 | (entry & 4503599627370495))
+    factor_rest = reinterpret(Float64, 4323455642275676160 | (entry >>> 8))
+    p = fma(r, 0.04166666857598777, 0.1666666857598779)
+    p = fma(r, p, 0.4999999999999997)
+    p = fma(r, p, 0.9999999999999912)
+    kernel = r * p
+    small = fma(kernel, factor * rest, factor_rest)
+    near_one = 1.0 + kernel
+    near_one_rest = 1.0 - near_one + kernel
+    result = reinterpret(Int, fma(factor, near_one, fma(factor, near_one_rest + rest, small)))
+    if x < -708.3964185322641 && k <= -53
+        # The result has fewer bits than another float, so the last step is a multiplication, which rounds it.
+        return reinterpret(Float64, result + ((k + 53) << 52)) * 1.1102230246251565e-16
+    elseif k == 1024
+        return reinterpret(Float64, result) * 2.0 * 8.98846567431158e307
+    end
+    return reinterpret(Float64, result + (k << 52))
+end
+
+# The 64 bits of an entry of a table, from 0 on. An entry has 13 digits, and a digit is one of the 32 characters from `0` to `O`.
+function read_table_bits₈₁₃₄(table::String, entry::Int)
+    bits = 0
+    for place in (13 * entry + 1):(13 * entry + 13)
+        bits = (bits << 5) | (Int(codeunit(table, place)) - 48)
+    end
+    return bits
+end

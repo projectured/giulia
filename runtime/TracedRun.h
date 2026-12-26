@@ -11,9 +11,10 @@
 // `Tuple`, the type of each tuple in a place of an open type: a value of it is the address of a `Tuple` of `Runtime.h`.
 // `TYPE_NAMED_TUPLE` is the kind of a type such as `@NamedTuple{width::Int}`: a struct whose fields have the names of the parts. `TYPE_OPEN_NAMED_TUPLE` is the
 // kind of `NamedTuple`: a value of it is the address of a `Tuple`, whose first part is the symbol of the names, such as `width,height`.
+// `TYPE_VAL` is the kind of `Val`: a value of it is the 8 bytes that say what stands in the braces.
 enum TypeKind { TYPE_NOTHING = 1, TYPE_INT, TYPE_UINT8, TYPE_INT32, TYPE_UINT32, TYPE_UINT64, TYPE_INT8, TYPE_INT16, TYPE_UINT16, TYPE_FLOAT64,
                 TYPE_FLOAT32, TYPE_CHAR, TYPE_SYMBOL, TYPE_BOOL, TYPE_TEXT, TYPE_POINTER, TYPE_ARRAY, TYPE_STRUCT, TYPE_MUTABLE_STRUCT, TYPE_OPEN,
-                TYPE_DATA_TYPE, TYPE_FUNCTION, TYPE_TUPLE, TYPE_OPEN_TUPLE, TYPE_NAMED_TUPLE, TYPE_OPEN_NAMED_TUPLE };
+                TYPE_DATA_TYPE, TYPE_FUNCTION, TYPE_TUPLE, TYPE_OPEN_TUPLE, TYPE_NAMED_TUPLE, TYPE_OPEN_NAMED_TUPLE, TYPE_VAL };
 
 // A field of a struct or an argument of a function. `other` is its place in the program of the other run, or -1.
 typedef struct {
@@ -30,6 +31,7 @@ typedef struct {
     int64_t element;                    // the type of the elements of an array
     int64_t field_count, shown_count;
     Field *fields;
+    int64_t *order;                     // the numbers of the fields in the order of the memory, from 1 on, or NULL for the arguments of a function, which have the order of the text
 } Type;
 
 typedef struct {
