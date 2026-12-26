@@ -3,8 +3,8 @@
 > **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [memory-without-a-search.md](memory-without-a-search.md), [memory.md](../package/runtime/memory.md), [tasks.md](../package/runtime/tasks.md)
 
 This document says which memory the tasks of a program share, which memory belongs to one task, and how a value can go from one to the other. **Nothing of
-it is built.** The owner ordered it on 2026-12-26 and answered four questions on the same day. Each other choice is a proposal of the assistant, which the owner did not approve
-yet. [The plan](../../plan/pending/a-task-has-a-memory-of-its-own.md) has the steps.
+it is built.** The owner ordered it, answered four questions and approved it with its plan, all on 2026-12-26. Each other choice is a proposal of the assistant, approved with
+the plan. [The plan](../../plan/pending/a-task-has-a-memory-of-its-own.md) has the steps.
 
 ## The model in short
 
@@ -49,6 +49,8 @@ end
 | A task can compute, wait and lend values inside its own memory. The wait comes first, and the loan later. | the owner, 2026-12-26 |
 | A race is a fault of the program, as in Julia, and the compiler gives a warning. A function can promise with `never_races` that it has none. | the owner, 2026-12-26 |
 | The system sets the limit of each memory, and a program can give its own number. | the owner, 2026-12-26 |
+| This design and its plan are the model for all programs of Giulia. The approval starts no step. | the owner, 2026-12-26 |
+| The own memory on one thread comes before the check on all processors. The JSON editor and a new measurement come before both. | the owner, 2026-12-26 |
 | Tasks run as in Julia, with shared memory. | the owner, 2026-12-17 ([the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md#2-what-is-decided)) |
 | The arenas, the wrappers and their rules, P1 to P18 | the owner, 2026-12-22 and 2026-12-24 ([the plan of the memory without a search](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#2-what-is-decided)) |
 
@@ -403,3 +405,8 @@ All are from 2026-12-26:
 2. What can a task do inside its own memory? *"compute, wait and lend, with the wait first and the loan later"*
 3. How does a program make sure that it has no race? *"the warning, and never_races as a word for a promise"*
 4. Who sets the limit of each memory? *"both, the system sets limits and a program can override"*
+
+Then the assistant asked two more questions in one message. The owner answered both with *"Yes to all"*:
+
+5. Does the own memory on one thread come before the check on all processors, as the assistant recommends, or after it?
+6. Are the design and the plan approved as the model for all programs of Giulia, with the other proposals of the assistant? This starts no step and allows no land.

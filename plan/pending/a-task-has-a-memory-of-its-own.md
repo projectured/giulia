@@ -1,6 +1,7 @@
 # A task has a memory of its own
 
-> **Status (2026-12-26): a proposal of the assistant.** The owner ordered the design on 2026-12-26 and answered its four questions on the same day. No step is approved, and nothing is built.
+> **Status (2026-12-26): the design and the plan are approved, and no step is started.** The owner ordered the design, answered its four questions and approved both with *"Yes to all"* on 2026-12-26.
+> Each step needs a word of the owner of its own. Nothing is built.
 > The design is in [memory with threads](../../documentation/design/memory-with-threads.md).
 
 ## 1. The goal
@@ -11,7 +12,7 @@ With threads as planned today, all tasks share one memory, and each search for f
 
 ## 2. What is decided
 
-[The design](../../documentation/design/memory-with-threads.md#what-is-decided) has the decisions of the owner, and [their words](../../documentation/design/memory-with-threads.md#the-answers-of-the-owner). These are proposals of the assistant:
+[The design](../../documentation/design/memory-with-threads.md#what-is-decided) has the decisions of the owner, and [their words](../../documentation/design/memory-with-threads.md#the-answers-of-the-owner). These are proposals of the assistant, approved with the plan:
 
 | | Proposal | Rejected |
 |---|---|---|
@@ -22,7 +23,6 @@ With threads as planned today, all tasks share one memory, and each search for f
 | M5 | All arenas together get the garbage that one memory can have today, and each one at least 1 MB. | The limit of today for each arena: 8 tasks could hold 2 GB of garbage (calculated). |
 | M6 | A start of a task that is no loan is allowed in an arena. When it takes a value of the arena, the arena joins. | An error, as in P17. A function of a library that starts a task would then stop the program. |
 | M7 | `never_races` refuses a call that the compiler does not know. | A check in the run. It would find a race only when it occurs. |
-
 | M8 | Each write of a reference that can run while a block is open has a check, also in code that C calls. | The proof of P14. It is wrong after a join in the middle of a block. |
 | M9 | After a join, the task takes the memory that its arena joined, until it took as much as the join gave away, and at least 1 MB. A new arena opens only at a check of the code. | A new arena at once. A loop with 100,000 passes would give away 6.5 GB of pages (calculated). |
 | M10 | A `@sync` with a `lend` inside always waits for each lent task, and so the loan ends at one place. | The `@sync` of Julia. It does not wait when its own body throws. |
@@ -50,7 +50,9 @@ A second look at the repairs found five more. So a reader alone does not find al
 ## 4. The steps
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and its commits. A step starts only after a word of the owner, and it writes its exact design here first.
-The order of the owner stays: no step starts before the JSON editor runs. Step 2 also waits for the check on all processors and for a new measurement, as the owner decided for the open arenas on 2026-12-25.
+No step starts before the JSON editor runs. Then a new measurement of the check of the whole editor comes, and the owner decides about step 2 with its numbers. Step 2 comes before the check on all processors.
+The owner chose this order on 2026-12-26. It replaces the order of 2026-12-25, where the open arenas came after the check on all processors. The reasons of the assistant: open arenas already help with one processor, and
+the check on all processors needs them with threads and with copies. The price: the check on all processors comes later, and it can make a part of the gain smaller.
 
 - [ ] **Step 1: the probe.** Two parts, both without the compiler.
   1. *A model of the rules,* a small program in stock Julia. Its values, memories, tasks and loans are plain data. Random steps write, join, copy, search, lend and throw. After each step it checks that no value refers to a memory that the rule forbids, or to a value that is free.
@@ -91,7 +93,7 @@ The C code also runs with the thread sanitizer of the C compiler.
 
 ## 6. The measures
 
-The limits are proposals of the assistant.
+The limits are proposals of the assistant, approved with the plan.
 
 | | Measure | Limit |
 |---|---|---|
