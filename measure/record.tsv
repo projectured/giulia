@@ -257,9 +257,9 @@ SetMisses: processor time of a round in Julia	µs	time		10 %
 SetMisses: memory of the work in Julia	kB	time		10 %		
 SetMisses: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
 SetMisses: memory of the work, Giulia against Julia	ratio	time	1	10 %		
-DictionaryCopies: the size of its file	bytes	exact		1 %		
-DictionaryCopies: instructions of a round in Giulia	instructions	exact		0.5 %		
-DictionaryCopies: memory of the work in Giulia	kB	exact		2 % 2_048		
+DictionaryCopies: the size of its file	bytes	exact		1 %	479_905	
+DictionaryCopies: instructions of a round in Giulia	instructions	exact		0.5 %	568_130	
+DictionaryCopies: memory of the work in Giulia	kB	exact		2 % 2_048	66_816	
 DictionaryCopies: longest search for free memory	ms	time		10 %		
 DictionaryCopies: processor time of a round in Giulia	µs	time		10 %		
 DictionaryCopies: instructions of a round in Julia	instructions	time		10 %		
