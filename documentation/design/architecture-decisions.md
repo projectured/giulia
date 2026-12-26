@@ -5781,7 +5781,8 @@ circle, the computation stops, and the loop around it finds the answer as before
   whole editor, 186 MB of such lists stayed until the end of the `set`.
 
 - **Why:** the first `set` of the whole editor stopped. A run has 4 GB of memory, and an array of more than 16 KB needs pages in a row and never moves. The `set` wanted 129 pages in a row. 24,844 pages were free, but the longest row had 90.
-- **What it gives,** measured on 2026-12-26 with a clock for the live values. `main` is 21791fbb0. At the same place of the check, with the same number of questions:
+- **What it gives,** measured on 2026-12-26 with a clock for the live values. `main` is 21791fbb0. The runs had a limit of 8 GB or less for the memory of all processes, so no run had the late searches of
+  [decision 187](#187-a-request-of-the-server-searches-for-free-memory-late). At the same place of the check, with the same number of questions:
 
 | | `main` | With the four changes |
 |---|---|---|
@@ -5808,7 +5809,8 @@ circle, the computation stops, and the loop around it finds the answer as before
 - **The list is the order of the lengths of the texts.** The process of the request makes it before the copies, so each copy has it. The copies share one file in memory without bytes, and its place is the count of the functions that they took. The system moves the place in one step, so no two copies get the same function.
 - **The result does not depend on the copies.** The blocks go into the code file in the order of the request. When some functions have a fault, the answer names the first one in this order, and how many more there are. So one processor and many give the same bytes.
 - **A copy that ends early loses at most one function.** The others take the rest of the list. A new copy starts only when functions are left.
-- **What it gives,** measured on 2026-12-26 with the first `set` of the program for one key press: 5,527 definitions, 21,207 functions for LLVM, 131 tests. One run each:
+- **What it gives,** measured on 2026-12-26 with the first `set` of the program for one key press: 5,527 definitions, 21,207 functions for LLVM, 131 tests. One run each, with a limit of 7 GB for 8 processors
+  and of 6 GB for the others, so without the late searches:
 
 | Processors | Fixed shares | One list |
 |---|---|---|
