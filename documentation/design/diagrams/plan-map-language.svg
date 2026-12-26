@@ -21,7 +21,7 @@
 <title>P4</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M1051.03,-49.14C1051.03,-49.14 932.38,-49.14 932.38,-49.14 926.38,-49.14 920.38,-43.14 920.38,-37.14 920.38,-37.14 920.38,-12 920.38,-12 920.38,-6 926.38,0 932.38,0 932.38,0 1051.03,0 1051.03,0 1057.03,0 1063.03,-6 1063.03,-12 1063.03,-12 1063.03,-37.14 1063.03,-37.14 1063.03,-43.14 1057.03,-49.14 1051.03,-49.14"/>
 <text xml:space="preserve" text-anchor="middle" x="991.7" y="-34.37" font-family="Helvetica,sans-Serif" font-size="11.00">Port 4 · the JSON editor</text>
-<text xml:space="preserve" text-anchor="middle" x="991.7" y="-20.87" font-family="Helvetica,sans-Serif" font-size="11.00">(124 of 127 tests</text>
+<text xml:space="preserve" text-anchor="middle" x="991.7" y="-20.87" font-family="Helvetica,sans-Serif" font-size="11.00">(all 131 tests</text>
 <text xml:space="preserve" text-anchor="middle" x="991.7" y="-7.37" font-family="Helvetica,sans-Serif" font-size="11.00">of a key press)</text>
 </g>
 <!-- A3&#45;&gt;P4 -->
