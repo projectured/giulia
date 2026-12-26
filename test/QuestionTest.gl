@@ -2180,6 +2180,9 @@ function make_open_value_steps()::Vector{OpenStep}
         OpenStep("function set_argument(count::Int)\n if count > 1\n  count = nothing\n end\n return count === nothing\nend", STEP_BOX, "Int"),
         OpenStep("function give_open(count::Int)::Any\n return count\nend", STEP_BOX, "Int"),
         OpenStep("function compare(value::Any, other::Any)\n return value === other\nend", STEP_OPEN_USE, "==="),
+        OpenStep("function compare_holders(holder::Holder, other::Holder)\n return holder === other\nend", STEP_OPEN_USE, "==="),
+        OpenStep("function compare_open_holder(value::Any, holder::Holder)\n return value === holder\nend", STEP_OPEN_USE, "==="),
+        OpenStep("function compare_held(holder::Tuple{Holder,Int}, other::Tuple{Holder,Int})\n return holder !== other\nend", STEP_OPEN_USE, "!=="),
         OpenStep("function get_number(value::Any)\n return objectid(value)\nend", STEP_OPEN_USE, "objectid"),
         OpenStep("function get_part_number(holder::Holder)\n return objectid(holder)\nend", STEP_OPEN_USE, "objectid"),
         OpenStep("function has_description(value::Any)\n return hasmethod(describe, Tuple{typeof(value)})\nend", STEP_OPEN_USE, "hasmethod")]
@@ -2278,6 +2281,7 @@ function make_exact_method_texts()::Vector{String}
         "function read_pair(value::Any)\n if value isa Tuple{Int,Int}\n  return value[1] + value[2]\n end\n return 0\nend",
         "function pass_part(value::Any, pair::Tuple{Int,Any})\n if value isa Tuple{Int,Any}\n  return nothing\n end\n return pair[2]\nend",
         "function compare_exact_pair(value::Any, pair::Tuple{Int,String})\n return value === pair || pair === (1, \"a\")\nend",
+        "function compare_boxes(box::Box, other::Box, holder::Holder)\n return box === other || box === holder\nend",
         combine_texts(["function read_names(value::Any, names::@NamedTuple{a::Int, b::Int})\n if value isa @NamedTuple{a::Int, b::Int}\n",
                        "  names = value\n end\n return names.a\nend"]),
         "function test_names(value::Any, names::@NamedTuple{a, b::Int})\n if value isa @NamedTuple{a, b::Int}\n  return nothing\n end\n return names.a\nend",

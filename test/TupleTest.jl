@@ -1275,7 +1275,6 @@ const WRONG_BODIES = [
     "for (a, b) in [1, 2]\nend\nreturn 1" => ["only a tuple, a pair or an array gives its parts, each pass of the loop gives Int"],
     "for (a, b, c) in [(1, 2)]\nend\nreturn 1" => ["each pass of the loop gives Tuple{Int,Int}, which has fewer than 3 parts"],
     "return (1, 2) < (1, 2)" => ["`<` needs two numbers, it gets Tuple{Int,Int} and Tuple{Int,Int}"],
-    "return (Odd(1), 1) === (Odd(1), 1)" => ["`===` compares no struct with a field of an open type, and Odd has one"],
     "return use((x, get_open(1)))" =>
         ["only the run knows whether use(Tuple{Int,Any}) fits use(Tuple{Int,Int}), and a call selects no method by the types in a tuple yet; " *
          "test value 1 with `isa Tuple{Int,Int}` first"],

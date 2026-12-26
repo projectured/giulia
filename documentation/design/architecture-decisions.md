@@ -2041,9 +2041,12 @@ assistant.
   after a store.
 - **Rejected:** a function of the compiler for each type that compares two of its values. Each type then needs one more slot, and its description
   the slot of the function.
-- **Cost:** a call of the run process for each `===` of two values of open types. A description has two numbers more, and two for each part.
+- **Two values of a struct with a field of an open type** need the run process only for these fields. The code compares the fields of exact types itself, and calls the same function
+  with the addresses of the two fields. So a struct such as `PaintKey(text::String, paint::Paint)` is a key of a set and of a dictionary.
+- **Cost:** a call of the run process for each `===` of two values of open types, and for each field of an open type. A description has two numbers more, and two for each part.
 - **Shown by:** `run_open_identity` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which compares each two of 21 values with `===` and
   gives the result of stock Julia. It found that a field of type `Any` must count as a pointer, not as a part.
+  [StructIdentityTest.jl](../../test/StructIdentityTest.jl) compares structs with such fields.
 
 ## 109. A method of a type is a method of its struct, and the default constructor is one of them
 
@@ -3660,7 +3663,7 @@ end
 - **`exact_types` is a fact for restrictions only.** No step of the method, and none of what it calls, has a cost that depends on a type that only the run knows: a call that
   selects its method ([decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)), a call of a value whose code the run finds
   ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)), a value that gets a box
-  ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)), a `===` of two values of open types, an `objectid` of a value whose type is open, a
+  ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)), a `===` of two values or of two fields of open types, an `objectid` of a value whose type is open, a
   `hasmethod` that asks the run, and a field that the run finds by its name ([decision 158](#158-a-run-gets-the-names-of-the-fields-beside-its-table)). The compiler sees each such step, so no `declares` has this word. An exception is in a box each time, so a throw is no such step. The same is true for
   a value that a `with` gives a scoped value of an exact type ([decision 159](#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set)). A value without
   data, such as one of a struct without fields, needs no box, and neither does a number of the text.
@@ -4313,8 +4316,14 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
 - **Rejected:** a tree with type parameters in each later step, with the types beside it. The layout, the description, the checker and the writer of the code would each need a second form of the rules.
 - **Rejected:** a check of the exact codes only. A method that nothing calls would then have no check, and one fault would give one error for each type.
 - **Rejected:** a new type for each such union, as another type than in Julia. A value of the one would then not fit a place of the other, and the message would not say why.
-- **Cost:** a method has one code for each list of types that a call gives, so more code to make and to keep. A call above 5 types inside each other stops the run. A call with a value of an open type waits for
+- **Cost:** a method has one code for each list of types that a call gives, so more code to make and to keep. A call with a value of an open type waits for
   part 3, with the general code.
+- **A call above 8 types inside each other stops the run,** because a method that calls itself with `Box(x)` else gives codes without an end. **The owner** set the 8 on 2026-12-25. The deepest written type of the JSON editor,
+  `Dict{Symbol,Vector{Tuple{Float64,Vector{NTuple{4,Int}}}}}`, has 6, and `keys` of a dictionary of such dictionaries makes a type with 8. A method that calls itself with one larger type has 8 codes. With two such calls it has 255,
+  which need 1.1 to 1.7 s with their machine code. With three it has 3,280, and an edit with it needs about 32 s (fault 169). With two arguments and four such calls it has 65,025, and the process of the request ends without memory.
+  The store and the branch stay as they were. No program comes near this: in the key press program of the editor, a method has at most 27 exact codes. **The owner** accepted it on 2026-12-26.
+  **Rejected:** a limit for the count of the codes of a method, or the depth of the types in the fields of the program. An edit at another place then changes which calls are right. **Rejected:** the limit 5 only for a method that
+  calls itself directly, because two methods that call each other pass around it.
 - **Shown by:** [TypeParameterTest.jl](../../test/TypeParameterTest.jl) and the random comparison `type-parameters`, which compare random types, selections, constructors and equal methods with stock Julia, [StopTest.jl](../../test/StopTest.jl) for the
   stops and the warnings, [TypeParameterServerTest.jl](../../test/TypeParameterServerTest.jl) for the answers of both servers, and the random programs of
   [RandomTypeParameter.jl](../../test/RandomTypeParameter.jl).

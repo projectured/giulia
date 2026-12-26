@@ -455,60 +455,6 @@ function add_loop_parts!(checker::FunctionChecker, loop::Node, type::Int)
     end
 end
 
-# ------------------------------------------------------------------------------------------------------------------------------- comparison
-
-# `===` compares two tuples part by part. Two parts of different exact types are never the same. Return whether there is no error.
-function check_identical_tuples!(checker::FunctionChecker, node::Node, left::Int, right::Int)::Bool
-    program = checker.program
-    names = program.names
-    left_parts = get_part_types(names, left)
-    right_parts = get_part_types(names, right)
-    if !can_tuples_be_same(program, left, right)
-        return true
-    end
-    for index in 1:length(left_parts)
-        type = left_parts[index]
-        other = right_parts[index]
-        if is_tuple_type(names, type) && is_tuple_type(names, other)
-            if !check_identical_tuples!(checker, node, type, other)
-                return false
-            end
-        elseif (type == other || is_open_type(program, type) || is_open_type(program, other)) && !check_comparable!(checker, node, [type, other])
-            return false
-        end
-    end
-    return true
-end
-
-# Whether `===` can compare values of some types. Else it adds an error.
-function check_comparable!(checker::FunctionChecker, node::Node, types::Vector{Int})
-    for type in types
-        wrong = find_incomparable_type!(checker, type)
-        if wrong != 0
-            add_check_error!(checker, node, combine_texts([describe_operator(checker, node), " compares no struct with a field of an open type, and ",
-                get_text(checker.program.names, wrong), " has one"]))
-            return false
-        end
-    end
-    return true
-end
-
-# The first struct in a type and in the parts of a tuple whose values the code can not compare, or 0.
-function find_incomparable_type!(checker::FunctionChecker, type::Int)::Int
-    if is_tuple_type(checker.program.names, type)
-        for part in get_part_types(checker.program.names, type)
-            wrong = find_incomparable_type!(checker, part)
-            if wrong != 0
-                return wrong
-            end
-        end
-        return 0
-    elseif is_open_type(checker.program, type) || can_compare_identity(checker, type)
-        return 0
-    end
-    return type
-end
-
 # The parts of an argument of a closure, such as `((a, b)::Tuple{Int,Int}, c) -> a + b`, are variables that an assignment gives their values at the start of the
 # code: `a, b = argument 1`. The tree of the code of the closure has the same statement.
 function make_part_statement(names::TextTable, argument::Node, place::Int)

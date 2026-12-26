@@ -676,24 +676,13 @@ function list_type_questions(generator, make_value_part)
     return questions
 end
 
-"""
-Whether `===` compares two values of a tuple type or of a part of one: the compiler compares no struct with a field of an open type. A program can write a
-value of a struct in a part of an open type, and then the compiler knows its type. So each type below an open one counts.
-"""
-function has_identity(generator, type, seen = Set{String}())
-    type in seen && return true
-    push!(seen, type)
-    parts = is_tuple(type) ? get_parts(type) : is_open_tuple(type) ? vcat(read_open_tuple(type)...) : is_open(type) ? list_types_below(generator, type) : return !has_open_field(generator, type)
-    return all(part -> has_identity(generator, part, seen), parts)
-end
-
 "Questions about tuples whose types the compiler knows: `==`, `===`, `isa` and `typeof`."
 function list_tuple_questions(generator, make_value_part)
     questions = Function[]
     types = unique(filter(is_tuple, generator.types))
     ask(form, asked) = isempty(asked) || push!(questions, () -> (type = choose(generator, asked); form(type, () -> make_value_part(type))))
     ask((_, part) -> "($(part()) $(choose(generator, ("==", "!="))) $(part()))", filter(type -> !holds_open_values(type) && can_compare(can_be_same(generator), generator, "==", type, type), types))
-    ask((_, part) -> "($(part()) $(choose(generator, ("===", "!=="))) $(part()))", filter(type -> !has_parameter(type) && !has_float(generator, type) && has_identity(generator, type), types))
+    ask((_, part) -> "($(part()) $(choose(generator, ("===", "!=="))) $(part()))", filter(type -> !has_parameter(type) && !has_float(generator, type), types))
     ask((type, part) -> write_type_test(part(), choose(generator, types)), types)
     # The language compares two tuples of each length with `==` when all parts have one exact type. This is a call with values of open types.
     signs = generator.open_share > 0 ? filter(sign -> is_open_name(generator, sign), ["==", "!="]) : String[]
@@ -1576,8 +1565,7 @@ end
 
 """
 Whether two values without an own `==` are the same in each system. The bits of a `NaN` are not the same in each compiler (decision 9), so two structs with a
-float in them are not compared, and the language compares no struct with a field of an open type. Two arrays and two tuples compare their elements with the
-function `name`, `==` or `isequal`, and the elements can have an own one.
+float in them are not compared. Two arrays and two tuples compare their elements with the function `name`, `==` or `isequal`, and the elements can have an own one.
 """
 function can_be_same(generator, name, type, other)
     check(part, other) = can_compare(can_be_same(generator), generator, name, part, other)
@@ -1590,7 +1578,7 @@ function can_be_same(generator, name, type, other)
         return length(parts) != length(others) || all(((part, other),) -> check(part, other), zip(parts, others))
     end
     find_struct_of(generator, type) === nothing && find_struct_of(generator, other) === nothing && return true
-    return type != other || !has_float(generator, type) && !has_open_field(generator, type)
+    return type != other || !has_float(generator, type)
 end
 can_be_same(generator) = (name, type, other) -> can_be_same(generator, name, type, other)
 
@@ -1611,13 +1599,6 @@ function find_upper_type(generator::LanguageGenerator, type)
     owner = find_struct_of(generator, type)
     name = Symbol(owner === nothing ? type : isempty(owner.supertypes) ? "Any" : get(generator.language_types, first(owner.supertypes), "Any"))
     return isdefined(Base, name) ? getfield(Base, name) : Any
-end
-
-"Whether a struct that can not change has a field of an open type, also in a struct in it. The language compares no two values of such a struct with `===`."
-function has_open_field(generator::LanguageGenerator, type)
-    is_tuple(type) && return any(part -> !is_exact(part) || has_open_field(generator, part), get_parts(type))
-    owner = find_struct_of(generator, type)
-    return owner !== nothing && !owner.is_mutable && any(field -> !is_exact(field) || has_open_field(generator, field), owner.field_types)
 end
 
 "A change of a number into another type. Most often, the number fits."

@@ -237,7 +237,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `fix_address`, `free_address`, `search` | for `fix_address!`, `free_address!` and `GC.gc()` |
 | `note_c_address` | for a `ccall` with the address of a text or of the elements of an array |
 | `compute_object_number` | for `objectid` of a value that can change |
-| `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values of open types, and for `hasmethod` with `typeof` of such a value |
+| `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values or of two fields of open types, and for `hasmethod` with `typeof` of such a value |
 | `refuse_call` | gives the function that throws the `MethodError` of a call and gets its values: for the call of a value that is no function, for a keyword that a method does not have, and for a call that no method takes. The code gives the slot of the name of the function, and the text of `showerror` gets the types from the values |
 | `find_field`, `read_field`, `write_field` | for a field of a value of an open type ([A field that the run finds](#a-field-that-the-run-finds)) |
 | `take_called_field`, `write_called_field`, `ask_fields`, `list_field_names` | for `getfield` and `getproperty`, for `setfield!` and `setproperty!`, for `hasfield`, `isdefined`, `hasproperty`, `fieldtype` and `fieldcount`, and for `fieldnames` and `propertynames` ([A name that is a value](#a-name-that-is-a-value)) |

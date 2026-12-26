@@ -166,8 +166,9 @@ function count_exact_types(names::TextTable, slot::Int)
 end
 
 # The largest number of types inside each other in the list of an exact code: `Box{Box{Int}}` has 3. A method can call itself with `Box(x)`, then with `Box(Box(x))`,
-# and so on, so without a limit the list of its exact codes has no end.
-const TYPE_DEPTH_LIMIT = 5
+# and so on, so without a limit the list of its exact codes has no end. The deepest written type of the JSON editor has 6, and a function of the library puts it into 2 more. A method with
+# two such calls has up to 255 exact codes.
+const TYPE_DEPTH_LIMIT = 8
 
 # In the slot of an exact code, the mark of a type parameter that is the type of a `Val`, as `T` of `f(x::T)` for `f(Val(:dark))`. In Julia, `T` is then `Val{:dark}`.
 const TYPE_OF_VAL_MARK = "Val{?}"

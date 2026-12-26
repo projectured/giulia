@@ -2089,7 +2089,7 @@ end
 - **A code has a slot of its own:** the method and the list of its types. The definition is the content for each of them.
 - **The text names the lists.** A call with known types names one, and the check for this list names the lists behind it. The codes that a test reaches are compiled before it runs, as today.
 - **A list with a type that is nested too deep gets no exact code,** because a method can call itself with `Box(x)`, then with `Box(Box(x))`, without an end. The general code does the work
-  there. The limit is 5 types inside each other, and part 6 checks this number. It depends only on the type. So an edit at another place never changes it.
+  there. The limit is 8 types inside each other (step 4.8). It depends only on the type. So an edit at another place never changes it.
 - **A call that selects its method in the run** takes the exact code when the test reaches this code by its text, and else the general code. So the codes of a test never depend on what
   ran before it.
 
@@ -2309,7 +2309,7 @@ the questions keep an answer for each made thing.
   values and closures. *Done when* random calls select the method that stock Julia selects, with the same types.
 - [x] **Step 2.3: the two checks and the warning.** The check of the method itself has the unknown types, and an exact code with a fault stops at its place with the exception of Julia. *Done when* a warning compiles no caller.
 - [x] **Step 2.4: a method of a type in braces,** `function Box{T}(value) where {T}`, from its text to its code.
-- [x] **Step 2.5: the ends.** The limit of 5 types inside each other, the errors for two slots with one type in Julia, the random comparisons, the documents and the decision.
+- [x] **Step 2.5: the ends.** The limit of the types inside each other, the errors for two slots with one type in Julia, the random comparisons, the documents and the decision.
 
 **The numbers for the last merge,** from the session "Giulia coordinator" on 2026-12-23. They change one time, at this merge, after one more question to that session: node kinds 55 and 56, `FAULT_NOT_YET` 34 as
 the last kind, question kinds 44 and 45 with their place in `list_row_constants()` of `server/ComputedTables.gl`, and decision 174.
@@ -2716,7 +2716,7 @@ calls of 15 forms have no other difference. The source of the editor has no limi
 - **The warning comes from a walk from the exact code up to its callers.** Each definition that leads to the stop gets one warning at its first call, and the message has each step of the way. So a warning needs
   no question of its own, and it compiles no caller. An exact code that no definition reaches gives no warning.
 - **The facts of a method with type parameters are those of each exact code** that a call reaches.
-- **An exact code has at most 5 types inside each other.** The limit stands here, because `grow(Box(x))` in `grow` else gives exact codes without end. The braces count, also those in the type of a closure. A
+- **An exact code has at most 8 types inside each other,** and had at most 5 before step 4.8. The limit stands here, because `grow(Box(x))` in `grow` else gives exact codes without end. The braces count, also those in the type of a closure. A
   call above the limit is a stop "not in the language yet", and the slot has no tree, so no question goes deeper.
 
 **The checks of steps 2.2 and 2.3:** 727 calls of methods with type parameters gave the results and the exceptions of stock Julia, with 66 differences. Each difference is a stop "not in the language yet", such as
@@ -3201,6 +3201,53 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
     member below, and Giulia does not do this yet. The message gives the type to write.
   - *`Union` is a plain type now,* right behind `UnionAll` in the list of the fixed names, so `Any`, `Vector` and `Ptr` have the next numbers. A block that selects by a type has three numbers before its methods.
   - *`Union{Nothing,T}` in a general code has the type `Type`,* because it is `Nothing` when `T` is.
+- [x] **Step 4.8: at most 8 types inside each other, in place of 5.** The owner decided it on 2026-12-25: "yes, raise the limit to 8 and land it after entry 5". *Done when* a dictionary such as the field `recent_repaints` of the window
+  gives the results of stock Julia. The changes:
+  - **The reason:** this field has 6 types inside each other, so `delete!(backend.recent_repaints, id)` was refused, and with it the function that draws each frame. It is the deepest of about 3,350 written types in the source of the
+    editor. The library puts such a type into 2 more: `keys` of a dictionary of these dictionaries makes `KeySet{Int,Dict{Int,Dict{Symbol,…}}}` with 8.
+  - **The cost:** nothing for a program without a method that calls itself with a larger type. With such a method, the count of the codes at the limits 5 and 8 is 5 and 8 for one call, 31 and 255 for two calls, and 121 and 3,280 for three.
+    Two type parameters with three calls, of which one changes their places, give 682 and 43,690, which no normal program has. 255 codes need 1.1 s with one type parameter and 1.6 s with two, with their machine code.
+  - **Known limit: the count of the exact codes of a method has no bound** (fault 169). It grows with the power of the depth. The times are single runs of `set` with one method that calls itself with larger types:
+
+    | Limit | Such calls in the method | Exact codes | Time of `set` |
+    | --- | --- | --- | --- |
+    | 5 | 3 | 121 | 0.6 s |
+    | 5 | 6 | 1,555 | 19.9 s |
+    | 5 | 9 | 7,381 | more than 100 s |
+    | 8 | 2 | 255 | 0.7 s |
+    | 8 | 3 | 3,280 | 31.7 s |
+
+    With two arguments and four such calls, the limit 8 gives 65,025 codes, and the process of the request ends at 4.4 GB. Only this process ends: the branch and the store stay, and the next `set` works. So the fault is older than the
+    limit 8, which makes it easier to reach.
+    **The place of the time:** for the last row of the table, one process of the request works for the first 12 s on one processor. After that, processes make the machine code, and 91 % of the samples of the busiest one are in LLVM. The
+    compiler alone, which checks the same program from a file, needs 4.7 s. So most of the time belongs to the machine code of each exact code, and a smaller part to the server. No sample of the first 12 s was taken.
+  - **How far real programs are from it:** in the key press program of the editor with its library, `Dict{K,V}()` has the most exact codes, 27. 650 methods have about 1,400 exact codes together, and 3 of these have 6 types inside each
+    other. The compiler has no type parameters. The owner decided on 2026-12-26 that this work lands with the known fault.
+  - **For after the JSON editor, with the rest of step 3.6:** a call above a smaller depth goes to the general code of the method, and a method that calls itself gets a wider type, as in Julia. Only the second one bounds the count. Today a
+    call reaches a general code only when it selects its method in the run, and a general code still refuses some forms.
+  - **For after the JSON editor:** a warning at the definition of a method with many exact codes, which names the count and the largest type.
+- [x] **Step 4.9: `===` of two structs with a field of an open type (fault 161).** The owner decided it on 2026-12-26: "yes, build 161 and land it with entry 6". *Done when* such a struct is a key of a dictionary with the
+  results of stock Julia. The changes:
+  - **The reason:** the window of the JSON editor has dictionaries whose key is `PaintKey(text::String, paint::Paint)` with an abstract type `Paint`. The search for a key asks `===`, and the compiler refused it for each struct with a field
+    of an open type. The first new key passed, and the next one with the same hash stopped the run.
+  - **The machine code** calls `is_same_value` of the run process for a field of an open type, as it does for two values of open types. The run process had this function, so it does not change. `hash` has the number of such a field from
+    `objectid`, which also asked the run process already.
+  - **The fact `exact_types`** is a no for such a comparison, because its cost depends on a type that only the run knows.
+  - **The random programs** compare such structs now. They left them out before.
+  - **The checks** on 2026-12-26: [StructIdentityTest.jl](../../test/StructIdentityTest.jl) compares each two values of 8 kinds of structs with stock Julia, and uses such structs as keys. 34 near files pass, and 6 rounds of `language` give
+    no difference.
+  - **Two differences that the comparisons did not expect.** The new form in the random programs gives each seed another series of edits, and the first run on GitHub found two programs that `main` can make too:
+    - `proof` seed 1003: a field that a `new` leaves empty, whose type is a struct with a field `Union{Nothing,Int}`. The language throws an `UndefRefError` for a read, and Julia gives a value, as
+      ["A field without a value"](../../documentation/package/compiler/language.md#a-field-without-a-value) says. `keep_empty_fields!` of [JuliaComparison.jl](../../test/JuliaComparison.jl) now loads such a field
+      into Julia as a union with a type without a value. Julia then keeps an address and throws too, so no test is left out.
+    - `programs` seed 1019: an edit changes `1:ncodeunits(text)` to `0:ncodeunits(text)`, and a step throws a `BoundsError`. The comparison now asks that the process names the fault `stopped` for the same step.
+  - **`ProofTest`** has the seed 3364, because its old seed made no move of a function and no start of the server any more.
+- **The measures of steps 4.8 and 4.9,** with the dictionaries whose keys are tuples, on 2026-12-26: the exact run of 8faf19209 has 103 rows.
+  - Two rows are beyond their step, and both are below 1 %. A round of `CompilerRounds` needs 0.70 % more instructions, and the report of a failed test with 10,000 functions 0.51 %. The rows have the reasons.
+  - One row is better: the first build of the compiler compiles 3,186 functions in place of 3,189.
+  - Two counts of `main` are 3 to 4 % above their records and below their steps: `show main wrap` with 1,849,268 instructions (3.27 %) and `show main wrap State work_1` with 2,636,781 (4.33 %). Ten exact runs of other commits on
+    2026-12-25 have 1,830,798 to 1,852,769 and 2,610,904 to 2,633,012, so these two steps did not make the difference.
+  - Three rows of memory are 24 to 264 kB above their records and below their steps. They had these values on 2026-12-25 too, or they move by this much between two runs of nearly the same code.
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
