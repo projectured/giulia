@@ -172,10 +172,10 @@ function write_random_call!(writer::LlvmWriter, node::Node)::String
         end
         index = write_drawn_number!(writer, node, "1", write_length!(writer, values))
         type = get_llvm_type!(checker, node.type)
-        elements = add_value!(writer, ["load ptr, ptr ", values])
+        elements = add_value!(writer, ["load ptr, ptr ", values, HEADER_KIND])
         place = add_value!(writer, ["sub i64 ", index, ", 1"])
         address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
-        element = add_value!(writer, ["load ", type, ", ptr ", address])
+        element = add_value!(writer, ["load ", type, ", ptr ", address, ELEMENT_KIND])
         write_defined_check!(writer, element, node.type)
         return element
     end

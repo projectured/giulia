@@ -73,8 +73,10 @@ old address there would keep a dead value alive.
 1. It reads each word of the stack of the run, from its own frame to the start of the run, and the registers that the callers keep. The stack of another task counts
    only when a value that lives names this task ([tasks.md](tasks.md#the-search-for-free-memory)). In an instance,
    it also reads the words of the variables. The value of each `with` that waits counts as such a word. A word counts
-   when it points into a value, with the 8 bytes before the value, or exactly to its end. In a page that got values after the last search, the values
-   lie one after the other, so the search walks from the start of the page to the word. In another page, only a value with a mark of the last search
+   when it points into a value, with the 8 bytes before the value, or exactly to its end. The last mark up to the word says where the value starts
+   (`find_mark_before`). In a page that got values after the last search, the values lie one after the other and have no marks. So the first word that
+   points into such a page makes a walk through it, which writes a mark at the start of each value (`mark_starts`). A deep recursion with an array in
+   each frame has many words for one page, and only the first one pays for the walk. In another page, only a value with a mark of the last search
    counts, because a value without one was dead then.
 2. It clears the marks of the pages in use, because a page is free only with clear marks. Then it marks these values, each fixed value, and each
    value that a pointer of a marked value names. The description of the type says where the pointers are. A tuple in the place of an open type says it

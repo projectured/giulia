@@ -99,8 +99,9 @@ function compile_stored_block(text::String, machine::Ptr{Cvoid})
 end
 
 function parse_llvm_text(context::Ptr{Cvoid}, text::String)
+    whole = text * CompilerInJulia.LLVM_TEXT_END
     # The parser takes the buffer and frees it.
-    buffer = @ccall libllvm.LLVMCreateMemoryBufferWithMemoryRangeCopy(text::Ptr{UInt8}, sizeof(text)::Csize_t, "text"::Cstring)::Ptr{Cvoid}
+    buffer = @ccall libllvm.LLVMCreateMemoryBufferWithMemoryRangeCopy(whole::Ptr{UInt8}, sizeof(whole)::Csize_t, "text"::Cstring)::Ptr{Cvoid}
     llvm_module, message = Ref{Ptr{Cvoid}}(C_NULL), Ref{Cstring}(C_NULL)
     status = @ccall libllvm.LLVMParseIRInContext(context::Ptr{Cvoid}, buffer::Ptr{Cvoid}, llvm_module::Ptr{Ptr{Cvoid}}, message::Ptr{Cstring})::Cint
     status == 0 || throw(LlvmException(take_llvm_message!(message[])))
