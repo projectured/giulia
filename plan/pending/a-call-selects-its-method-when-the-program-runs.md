@@ -3353,7 +3353,32 @@ All numbers are of the converted JSON editor, one core.
 The first row has more lists than methods because the type of a closure in Julia also has the types of the values that it holds.
 
 **So the exact codes of the tests alone reach little of the editor.** By decision 1, only the 62 methods with a type parameter can have them, with 422 of the 3,755 lists. The look ups in the run come down by 86 % only when the
-1,170 methods without a type parameter have exact codes too. Nobody counted yet how the look ups divide among the three kinds.
+1,170 methods without a type parameter have exact codes too.
+
+**The look ups of one draw by method,** counted on 2026-12-26 with the walk of the measure left out: 288,636 look ups in 499 methods and entries. 12 of these have 50 %, 38 have 80 % and 140 have 95 %. 202,624 look ups ask for the
+place of a field, and 86,013 for a method.
+
+| What the look up asks for | Look ups | Share | What removes it |
+|---|---:|---:|---|
+| a field of a `ReactiveCell` | 104,418 | 36 % | A fixed place of the field. The program has only `ReactiveCell{Any}`, but the methods take `c::ReactiveCell`, and `value::T` stands before all other fields. |
+| the fields `place` and `cell` of a dependency | 32,462 | 11 % | A type in the text of two closures: `(d::_Dependency) -> d.place`. The first one is the `by` of a `sort!`. |
+| a field of a set or of a dictionary of the library | 37,482 | 13 % | A fixed place. All fields of these structs are addresses, so `T` moves none of them. |
+| other fields | 28,262 | 10 % | exact codes |
+| a method | 86,013 | 30 % | exact codes, when the caller knows the types |
+
+**So the largest part needs no exact code.** Section 19 says that a field before the first field with a `T` has a fixed place, but the code asks the run for each field of a `ReactiveCell` with an open `T`. The first three rows are 174,362 look ups, or 60 %.
+They need three changes: the fixed place in the compiler, `value` as the last field of `ReactiveCell`, and the types in the two closures.
+
+| Way | Look ups that go away | A draw, 8.0 ms today | New codes |
+|---|---:|---:|---:|
+| the three changes | 174,362 | 5.9 to 7.0 ms | 0 |
+| type parameters in the 30 methods with the most look ups for fields | 70,000 to 145,000 | 6.3 to 7.6 ms | about 200 |
+| in 50 methods | 74,000 to 154,000 | 6.2 to 7.6 ms | about 360 |
+| in 200 methods | 76,000 to 159,000 | 6.1 to 7.6 ms | about 1,200 |
+| in 50 methods, after the three changes | 8,500 to 17,000 | at most 0.2 ms less | about 600 |
+
+These are estimates from the counts, and no build shows them. A look up counts as 5.9 ns, the time of the search alone, or as 11.8 ns, with the read of the field. The low count of the look ups holds when each caller knows only open types, because its call
+then needs a look up of its own. The estimates leave out the look ups for a method: with exact codes for all methods, 28,557 calls and 11,549 reads of a field stay in Julia.
 
 **An example that has type parameters already: the copy of a dictionary into another type.** `Dict{Any,Any}(table)` with 56 entries of the type `Dict{Tuple{Symbol,Symbol},Symbol}` needs 28.1 µs when only the run knows the type of
 `table`, 16.7 µs when the text knows it, and 0.86 µs in stock Julia. The first difference is the general code of `merge!`, which an exact code replaces. The rest stays with an exact code of `merge!` too: each key becomes an `Any`, and
@@ -3363,17 +3388,18 @@ then the run selects `hash` and the comparison for it. In a profile of the secon
 
 The decisions are in the order of the questions, because each one needs the one before it. The recommendations are those of the assistant.
 
-1. **Which methods can have exact codes?**
+1. **Do the three changes come first?** *Recommended:* yes. They need no change of a decision and no new code for a type, and they take away 60 % of the look ups. After them, a new count says what exact codes can still give.
+2. **Which methods can have exact codes?**
    - *Only those with a type parameter,* as decided. The editor then needs type parameters in the text of its slow methods. The converter can write them for the methods that `codes` names. Decision 1 stays as it is, and the text says
      where the codes are.
    - *Each method, for each list of types of the tests,* as in Julia. The editor needs no change of its text. A new body of one method then compiles up to 185 codes, which is the largest count in this editor.
-   - *Recommended:* the first one, after a count of the look ups in each method. If a few methods have most of them, as the 50 methods of section 3, the type parameters in the text are few.
-2. **Where does an executable get its lists?** It has no tests, so the lists come from the text and from the records of the tests of its branch. Open is whether `build` first runs the tests that have no kept result, or whether it
+   - *Recommended:* no answer before the count after the three changes. Before them, type parameters in the 50 first methods give about as much as the three changes. After them, they give at most 0.2 ms.
+3. **Where does an executable get its lists?** It has no tests, so the lists come from the text and from the records of the tests of its branch. Open is whether `build` first runs the tests that have no kept result, or whether it
    takes only the records that exist. The second way gives two different files for one program, so *recommended* is the first one.
-3. **When does a test take the exact codes of its record?** Two places of this plan differ. Section 7 says that a process takes such a code as soon as it exists. Section 19 says that the codes of a test never depend on what ran
+4. **When does a test take the exact codes of its record?** Two places of this plan differ. Section 7 says that a process takes such a code as soon as it exists. Section 19 says that the codes of a test never depend on what ran
    before it. The result is the same in both cases, but the time and the count of instructions are not. A test that ends with `time_over` in general code makes this visible.
-4. **What bounds the count of the codes of one method?** The limit 8 of the depth is not enough for a method that calls itself with two or more larger types (fault 169). The proposals of step 4.8 wait for this design: a wider type
+5. **What bounds the count of the codes of one method?** The limit 8 of the depth is not enough for a method that calls itself with two or more larger types (fault 169). The proposals of step 4.8 wait for this design: a wider type
    in a method that calls itself, and a warning that names the count.
-5. **How does `codes` search?** Section 7 lets it run the test one time for each method. With 1,625 methods this is slow. It can count the look ups in each method first, and then try only the first ones.
+6. **How does `codes` search?** Section 7 lets it run the test one time for each method. With 1,625 methods this is slow. It can count the look ups in each method first, and then try only the first ones.
 
 **No decision is necessary for the rest of step 3.6:** a call that selects in the run takes the exact code when the text already has it. It is the smallest step, and it helps the 62 methods with a type parameter.
