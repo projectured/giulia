@@ -382,6 +382,41 @@ comparison alone is not enough for a change of these loops. The third one of thi
 
 **The longest code** limits step 4: the constructor of a struct with many fields of open types needs 2.6 s of LLVM alone, and all others at most 0.6 s. With many processors, LLVM can not end before it.
 
+### 5.9 The parts after the two repairs, and what LLVM does
+
+Measured on 2026-12-26 on cf8b0b2e8, which has both repairs, with clocks in a server that does not land. The same `set` as in section 5.8, one run with 8 processors, on a machine with other work (load about 8): **28.3 s, 70.4 s of the processor, 582 billion instructions,** and at most 3.0 GB. The answer has
+the same bytes as before the repairs.
+
+| Part | Time | Processors |
+|---|---|---|
+| read the text and give the names their numbers | 0.9 s | 1 |
+| the first check | 6.4 s | 1 |
+| the second check | 0.8 s | 1 |
+| the store | 6.9 s | 1 |
+| the plan of the tests | 2.3 s | 1 |
+| the texts for LLVM | 0.6 s | 1 |
+| LLVM, 51.5 s of the processor | 9.4 s | 8 |
+| the rest | 1.0 s | 1 |
+
+**Most of the codes never run.** A trap in the first byte of each function wrote down its first call, while the 130 tests ran:
+
+| Codes | Count | LLVM, processor |
+|---|---|---|
+| functions that ran | 1,119 | 4.9 s |
+| functions that did not run | 12,192 | 42.5 s |
+| data without a function | 6,549 | 2.8 s |
+| small functions that the probe did not watch | 846 | 0.9 s |
+
+So 83 % of the time of LLVM is for functions that no test calls. The server makes them because a call with values of open types can reach them. By calculation, LLVM needs 8.5 s of the processor without them, and the `set` about 20 s. That is the best case, because the server does not know before the run which functions
+it calls. A server that compiles a function when a run needs it is another design, and this plan does not decide it.
+
+**Inside LLVM,** measured with a program that makes the same calls on the same 20,707 texts: the machine code 60 %, the optimizer 36 %, the parser 3 %, and the start of a process about 1 ms. No pass costs an unusual part: the instruction selection needs 13.6 % and InstCombine 6.5 %. But each code has a fixed cost. LLVM
+builds its list of the passes for machine code again for each one, which is 11.7 % of all, and an empty function needs about 0.66 ms.
+
+- **The fixed shares of the processes** cost more than expected here. The processes ended after 5.1 to 9.2 s. By calculation from the times of the codes, one shared list with the largest text first ends after 6.4 s with 8 processors, and after 3.2 s with 16 in place of 6.1 s. So step 4 must also sort the list.
+- **The data needs no optimizer.** With the pass `verify` alone and level 0 of the code generator, all 6,549 objects have the same bytes, and LLVM needs 0.9 s of the processor for them in place of 2.1 s. That is about 0.15 s of the `set`.
+- **Rejected: level 0 for functions.** It saves about two thirds of the time for the machine code, but the programs become slower.
+
 ## 6. The steps
 
 Each step lands alone, after its own word of the owner.
