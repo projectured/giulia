@@ -432,7 +432,10 @@ code generator gives them the same bytes, and saves 1.2 s of the processor.
 - **The bytes:** the code file is the same with 1, 4 and 8 processors, and with both ways in one server.
 - **With the late searches of step 1** in the same server: 24.5 and 24.6 s with a peak of 2,820 MB, against 29.8 and 28.9 s with 1,733 and 1,795 MB. The numbers above are all without them, because the jobs had less than 8 GB.
 
-The codes without a function are not in this change. A measure with 16 and 32 processors is still open.
+- **16 processors,** measured later on the same day: 23.5 s in place of 25.8 s, with a peak of 1,877 MB in place of 1,674 MB. The code file has the same bytes. The step from 8 to 16 processors saves only 4 to 6 s, because the check runs on one processor.
+- **The shares,** calculated from the measured times of the 21,207 codes: with 16 processes, the longest share is as long as the mean. With 32, it is 1.26 times the mean, because one code alone needs 2.3 s. The limit of measure 7 is 1.3.
+
+The codes without a function are not in this change. A measure with 32 processors is still open. The computer of the measures has 16 cores with two threads each.
 
 ### 5.11 The memory of the check
 
@@ -466,7 +469,10 @@ branch, and a probe of an own idea.
 **The repair,** built on the branch `facts-without-order` ([decision 261](../../documentation/design/architecture-decisions.md#261-the-facts-of-a-cycle-of-calls-do-not-depend-on-the-names-of-its-methods)). The objects of all methods come first, then the values and their reasons, then
 the promises. Called methods come first, and a method is solved again only when a summary that it reads changed. The facts no longer depend on the names of the methods, which was fault 184. *Not on `main`.*
 
-TIMES512
+- **An edit of a method of the cycle:** 1.19 s in place of 2.69 s, the mean of 11 edits, and 21.9 G in place of 63.7 G instructions.
+- **The first `set` of the compiler as a program:** 14.0 and 14.8 s in place of 15.5 and 17.1 s.
+- **The program for one key press:** no gain and no loss, neither for its first `set` nor for 11 small edits. Its largest cycle has 6 methods.
+- **The facts:** 5 facts of 4 of the 3,596 functions of the compiler differ. All 4 functions have more than 63 objects. In the program for one key press, no fact and no reason of its 4,826 functions differs.
 
 **The idea of the owner:** start from the old solution, because it often still fits. The probe ran 95 edits of the compiler as a program: 10 that change nothing, 30 that add an exception or a write, 30 that take one away, 15 that remove a call, and 10 that change an operator. Each time, a changed server also
 compared the old solution with the exact one:
@@ -504,7 +510,7 @@ Each step lands alone, after its own word of the owner.
 - [x] **The four repairs of the memory, section 5.11.** *On `main` since 2026-12-26 (101245b2a), with the word of the owner.*
 - [ ] **Step 3: the divided check.** Section 5 in the compiler and in the server, with the best way of step 2, for each request that checks many functions. *Done when* measures 4 to 6 hold, and the comparison of section 7 passes 1,000 rounds.
   **This step waits for the plan of the threads.** Its probe reached 2.7 times with copies, and its goal was 4 times. If the owner approves the plan of the threads, that plan replaces this step.
-- [ ] **Step 4: one list for the compile processes.** *On `main` since 2026-12-26 (101245b2a), [section 5.10](#510-step-4-one-shared-list-the-largest-text-first). The measure with 16 and 32 processors is open.* P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each process moves the place by one
+- [ ] **Step 4: one list for the compile processes.** *On `main` since 2026-12-26 (101245b2a), [section 5.10](#510-step-4-one-shared-list-the-largest-text-first). That section has the measure with 16 processors, and one with 32 is open.* P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each process moves the place by one
   and gets the place of its next function. The blocks go into the code file in the same order as today. *Done when* measure 7 holds, and the code file has the same bytes with 1, 4 and 32 processes.
 - [ ] **Step 5: projectured and the simulation IDE.** The program comes from the converter of
   [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md).

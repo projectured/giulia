@@ -5815,14 +5815,15 @@ circle, the computation stops, and the loop around it finds the answer as before
 
 | Processors | Fixed shares | One list |
 |---|---|---|
+| 16 | 25.8 s, 587.5 G instructions | 23.5 s, 593.0 G instructions |
 | 8 | 31.6 s, 587.7 G instructions | 27.8 s, 593.2 G instructions |
 | 8, both ways in one server | 29.5 and 30.0 s | 27.4 s |
 | 4 | 35.6 s, 588.1 G instructions | 33.0 s, 588.3 G instructions |
 | 1 | – | 65.7 s, 587.0 G instructions |
 
-- **The memory is the price.** With 8 processors, the largest memory of all processes together is 1,780 MB in place of 1,565 MB. A process grows until its end, and the longest texts make it grow most. With the list, each process starts
+- **The memory is the price.** With 8 processors, the largest memory of all processes together is 1,780 MB in place of 1,565 MB. With 16, it is 1,877 MB in place of 1,674 MB. A process grows until its end, and the longest texts make it grow most. With the list, each process starts
   with such a text, and all of them end at the same moment. Then they have 525 MB of their own together, and with the fixed shares 318 MB at the largest moment.
-- **The bytes are equal.** The code file is the same with 1, 4 and 8 processors, and in one server it is the same with the fixed shares and with the list. With planted faults, the answer is the same with 1 and with 4 processors.
+- **The bytes are equal.** The code file is the same with 1, 4, 8 and 16 processors, and in one server it is the same with the fixed shares and with the list. With planted faults, the answer is the same with 1 and with 4 processors.
 - **Rejected: the place of the next function in memory that the copies share.** The language has no atomic values.
 - **Rejected: a message from the process of the request for each function.** It waits for the copies one after the other today, and would need a loop over the events of all of them.
 - **Shown by:** "the machine code and the fault of a request do not depend on the count of the compile processes" in [NewServerTest.jl](../../test/NewServerTest.jl).
@@ -5887,7 +5888,16 @@ end
 | `write_object_id!(LlvmWriter, String, Int)` | fresh result | yes | no |
 | `write_open_operation!(LlvmWriter, Int, Bool, String, Int, Bool)` | keeps nothing | yes | no |
 
-TIMES
+- **What it gives,** measured on 2026-12-26 against 655f5f9b4. Both servers ran at the same time and got the same edits in turn. The first `set` of the key press ran with 8 processors:
+
+| | Before | Now |
+|---|---|---|
+| 11 edits of the compiler as a program that solve the large cycle again: the mean of the `set` | 2.69 s, 63.7 G instructions | 1.19 s, 21.9 G instructions |
+| the first `set` of the compiler as a program, 2 runs | 15.5 and 17.1 s | 14.0 and 14.8 s |
+| the first `set` of the program for one key press | 29.7 s, 589.2 G instructions, 1,772 MB | 27.9 s, 588.7 G instructions, 1,787 MB |
+| 11 small edits of this program | 0.30 to 0.38 s, 3.1 to 3.3 G instructions | the same |
+
+- **The key press gains nothing,** because its largest cycle of calls has 6 methods. The difference of its first `set` in seconds is noise, because the instructions are equal.
 - **Rejected: more objects.** A bit of a number stands for each object. More objects need a second number in each value, and a method with still more steps has the same fault.
 - **Rejected: the names of the methods in another order,** such as the order of the text. The order of the text changes when a function moves to another place, and then the facts change too.
 - **Shown by:** "methods with many values have the same facts under other names" and "the reason of a fact stays the same under other names" in [QuestionTest.gl](../../test/QuestionTest.gl), and the random comparison `questions`, which gives the
