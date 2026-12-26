@@ -5992,3 +5992,18 @@ precompile(peek, (Cell{Any},))
 - **Shown by:** the tests with `precompile` in [ReaderTest.gl](../../test/ReaderTest.gl), [PrinterTest.gl](../../test/PrinterTest.gl) and [CheckerTest.gl](../../test/CheckerTest.gl), "the types for which a method has a code of its own" in
   [BinderTest.jl](../../test/BinderTest.jl), [MergeTest.jl](../../test/MergeTest.jl) and [LoadTest.jl](../../test/LoadTest.jl), "each right line `precompile` compiles a method in stock Julia" in [CheckerTest.jl](../../test/CheckerTest.jl), which
   compares 3,991 lines, and the random comparison of the readers in [LanguageComparison.jl](../../test/LanguageComparison.jl).
+
+## 265. The help of the command line is a text in the program `giulia`
+
+**Built** ([Help.txt](../../runtime/Help.txt), [Help.c](../../runtime/Help.c), [Usage.gl](../../server/Usage.gl)). **That the program has a help on the command line: the owner,
+2026-12-26. The way: a proposal.** `giulia help`, `giulia help <command>` and `giulia <command> --help` print a page of one text file, which `compile.sh` puts into the program
+([the help](../package/runtime/runtime.md#the-help)).
+
+- **Why in the program:** a person asks for the help first in a new clone, where no store exists. Before, only a server had the help, so `giulia --help` gave
+  `no server has this store open`, and `giulia start --help` made a store in a folder with the name `--help`.
+- **Why one text:** the server in the language and the server in Julia had a copy each. Now the first one calls `find_help_page` in the program that it runs in, and the second one reads the file.
+- **A wrong command gives the page of this command,** and not the text of all commands, which had 108 lines. An agent reads only what it needs for its next try. `giulia help --all` prints all pages.
+- **Rejected: the help from a table that gives each command its function.** [Decision 87](#87-the-tools-are-a-program-of-their-own) names this table. It would be a part of the server, so it needs a store.
+- **Rejected: the text outside of `runtime/`,** so that a change of the help keeps the version of the run process. Then a build of the program could have an old help under the same version, and
+  `build_runtime` would keep it.
+- **Cost:** 20 KB in `giulia`, and 24 bytes in an executable, for the name of the C file. A change of the help changes the version of the run process, as each change in `runtime/` does, so a store runs its tests again.

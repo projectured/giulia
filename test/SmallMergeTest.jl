@@ -457,7 +457,7 @@ end
             # The name of a thing that both have, and that the source deleted, means the thing of the target.
             ask("delete", "alice", "LIMIT")
             @test contains(ask("merge", "alice", "bob", "--only", "LIMIT"), r"\"changes\": \[\{\"slot\": \"LIMIT[₀-₉]+\", \"change\": \"removed\"\}\]")
-            @test ask("merge", "alice", "bob", "--only") == ask("merge", "alice", "bob", "--only", "-") == chomp(Giulia.USAGE)
+            @test ask("merge", "alice", "bob", "--only") == ask("merge", "alice", "bob", "--only", "-") == chomp(Giulia.write_usage("merge"))
         end
     end
 end
@@ -684,7 +684,7 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
             answer = ask("merge", "far-2", "far-3", "far", "--only", "far", "-")
             @test is_good(answer) && read_report(answer) == make_report(; only = ["far(Int)" => "far-2 deleted it"]) && !contains(show("far-3"), "function far(")
             for words in (["--with-used"], ["--replace"], ["--known", "--replace"], ["--known", "--only", "wrap"], ["--only", "--replace"])
-                @test ask("merge", "alice", "bob", words...) == chomp(Giulia.USAGE)
+                @test ask("merge", "alice", "bob", words...) == chomp(Giulia.write_usage("merge"))
             end
             # A long answer says how many entries it left out.
             names = ["name_" * "x"^150 * "_$index" for index in 1:60]

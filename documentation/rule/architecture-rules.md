@@ -54,7 +54,7 @@ A command has one function that answers it in each server. The steps:
 
 1. Put the work that says what the program means into `compiler/`.
 2. Add the answer to [Command.gl](../../server/Command.gl), and to [Commands.jl](../../src/Commands.jl) while the server in Julia has the command.
-3. Add the line of the command to the help of both servers ([Usage.gl](../../server/Usage.gl)).
+3. Write the page of the command in [Help.txt](../../runtime/Help.txt), and add its line to the page of `giulia` there ([the help](../package/runtime/runtime.md#the-help)).
 4. Decide whether the command goes to the holder of a branch or to a copy of the server ([server.md](../package/server/server.md#a-holder)).
 5. Add the command to [command-reference.md](../guide/command-reference.md), and to the random comparison `servers`.
 
