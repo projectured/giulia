@@ -402,6 +402,9 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
     | the build of the executable, instructions | 299.3 G | 300.7 G | +0.48 % |
     | the load of the library into a new store, instructions | 4.65 G | 4.81 G | +3.4 % |
 
+    The owner accepted the row of the load. In the exact measures, no row is more than 0.3 % over the run of `main` without this change.
+    The row "from an edit of an older program to its results, 1 edits by others" is 178.1 M, and its record is 173.6 M. This is no loss of the functions for parts: `main` without them has the same value, and the same row can show 172 M or 178 M.
+
   - *The time of a whole text is the same:* `startswith` 9.2 ns, `endswith` 7.1 ns, `cmp` 8.7 ns, `split` 180 ns, `lowercase` 0.30 µs. `startswith(part, text)` needs 15 ns, and `startswith(String(part), text)` 234 ns. `part[3:end]` needs 35 ns, and `text[3:end]` 234 ns, because the part copies nothing.
   - *`get_string` and `take_characters` have one method for each kind of text.* The first one gives a `String` that a function of C can read, and copies only a part. The second one gives a `String` of a `String` and a part of a part, so `first(text, n)` and `text[a:b]` have one text for both kinds.
   - *`parse`, `tryparse` and `*` take no part,* because they belong to the compiler. `codeunits(part)` and `eachindex(part)` need new types.

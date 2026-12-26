@@ -1,7 +1,7 @@
 # A `collect` changes no program that stays
 
-> **Status (2026-12-25):** approved by the owner on 2026-12-25 ("Yes, I approve the plan. Yes to question 1 and yes to question 2."). Step 1 is in work on the branch
-> `lines-of-programs`. The design and the proposals of section 3 are the assistant's, and the owner approved them with the plan. "Giulia coordinator" checked the plan against the roadmap, the decisions and the
+> **Status (2026-12-26):** approved by the owner on 2026-12-25 ("Yes, I approve the plan. Yes to question 1 and yes to question 2."). Step 1 is on `main` since
+> 2026-12-26 (122120b7a). Steps 2 to 4 wait until the JSON editor is an executable. The design and the proposals of section 3 are the assistant's, and the owner approved them with the plan. "Giulia coordinator" checked the plan against the roadmap, the decisions and the
 > other plans on the same day. Each land needs a word of the owner.
 
 ## 1. The goal
@@ -215,7 +215,7 @@ So one program costs about 20 bytes for ever. The time is the reason for `near_o
 
 Each step ends on `main` with all its tests, and the store is good after each one.
 
-- [ ] **Step 1: the lines.** The table `lines` with P3 and P5, and the line of a new program in the command that writes its row.
+- [x] **Step 1: the lines.** The table `lines` with P3 and P5, and the line of a new program in the command that writes its row.
   *Done when* no branch has more than 10 lines after 2,000 merges of 4 agents in the real server without a `collect`, `show` and `set` take the time that they take now after a `collect`, and the time of an
   edit that copies a whole program is measured. When this time is over 200 ms with 10,000 functions, the plan stops and asks the owner.
   - [x] The table `lines`, P5, and the line of a new program or check in the command that writes its row. `collect` still writes programs again, and it writes `lines` with them. So the start of each line is a
@@ -248,6 +248,7 @@ Each step ends on `main` with all its tests, and the store is good after each on
   - [x] The seed and the exact measures (2026-12-26). The faster write alone made the report of a failed test in a program where a call reaches 10,000 functions 2.7 % worse, because all statements of a request then
     share the pool of one connection. The larger pool repairs this ([decision 230](../../documentation/design/architecture-decisions.md)). 19 records are better by 1.4 to 5.7 %, and `evaluate` is one of them. The first
     edit of an older program is above its record by 2.7 %, but `main` has 0.7 % more there: this measure has two values.
+  - **For the next change of the server:** `CloneTest` needed 89 % of its limit of instructions in the last run before the land, so a small loss in the first start of a clone can stop a land.
 - [ ] **Step 2: `collect` only deletes programs.** P1, P2, P4, P6, P7, P8 and P10. `explain` skips a program that is gone. Four functions of step 1 rely on the rows of all programs of a line, and must change:
   `find_new_line` looks at the starts in `lines` too (section 4.1), `start_line!`, `take_changes!` and `add_line_things!` find the changes of a line without the table `programs` (an index of `changes` by its line),
   `has_parent_place` can get a parent that is gone, and `add_missing_lines!` runs only for a store that has no table `lines`.
