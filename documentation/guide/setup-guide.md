@@ -46,7 +46,7 @@ Do not start two servers for one store. The second one ends with the message `an
 ## The first commands
 
 Each store has a command of its own: the file `giulia` in its folder. A new store has the branch `main` with an empty program,
-and the branches `server` and `tools` with the programs of the server and of the tools of an agent. Leave these two as they are.
+and the branch `server` with the program of the server. The first instance adds the branch `tools` with the tools of an agent. Leave `server` and `tools` as they are.
 
 ```
 store/giulia branch agent-a main
@@ -97,6 +97,8 @@ Move disk 1 from A to C
 
 A server has no command that stops it. End its process with a signal. The keeper and the instances of the server end with it. A
 program that runs ends its step first, and then it stops.
+
+[operation-guide.md](operation-guide.md) explains how to run the server as a service, how to back up and restore a store, and how to limit its disk space and memory.
 
 ## The server in Julia
 
