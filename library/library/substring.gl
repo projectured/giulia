@@ -113,3 +113,36 @@ function split₇₁₉₇(text::String, separator::Char; limit::Int = 0,
     end
     return parts
 end
+
+# The part of a text from the character at the byte `first` to its end.
+function SubString₇₁₉₅(text::String, first::Int)::SubString{String}
+    return SubString(text, first, thisind(text, ncodeunits(text)))
+end
+
+# The whole text as a part.
+function SubString₇₁₉₅(text::String)::SubString{String}
+    return SubString(text, 1)
+end
+
+function SubString₇₁₉₅(part::SubString{String})::SubString{String}
+    return part
+end
+
+function uppercasefirst₈₂₃₈(part::SubString{String})::String
+    return uppercasefirst(String(part))
+end
+
+# The bytes decide the order of a part of a text too.
+function cmp₈₂₈₂(a::A, b::B)::Int where {A<:Union{String,SubString{String}},
+                                         B<:Union{String,SubString{String}}}
+    return cmp(String(a), String(b))
+end
+
+function comes_before₈₂₈₃(a::A, b::B)::Bool where {A<:Union{String,SubString{String}},
+        B<:Union{String,SubString{String}}}
+    return cmp(a, b) < 0
+end
+
+function isascii₈₂₇₅(part::SubString{String})::Bool
+    return isascii(String(part))
+end

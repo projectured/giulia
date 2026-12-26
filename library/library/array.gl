@@ -127,3 +127,247 @@ function Base.in(item::X, items::I)::Bool where {X, I<:Union{NamedTuple,Tuple}}
     end
     return false
 end
+
+# An array with one value at each of its `count` places.
+function fill₈₂₃₉(item::T, count::Int)::Vector{T} where {T}
+    if count < 0
+        throw(ArgumentError("an array can not have a negative number of items"))
+    end
+    items = Vector{T}(undef, count)
+    for place in 1:count
+        items[place] = item
+    end
+    return items
+end
+
+# An array with `count` zeros. Each type has a method of its own, so a call with a type that only the run knows finds it too.
+function zeros₈₂₄₀(count::Int)::Vector{Float64}
+    return fill(0.0, count)
+end
+
+function zeros₈₂₄₀(::Type{Float64}, count::Int)::Vector{Float64}
+    return fill(0.0, count)
+end
+
+function zeros₈₂₄₀(::Type{Int}, count::Int)::Vector{Int}
+    return fill(0, count)
+end
+
+function zeros₈₂₄₀(::Type{Int32}, count::Int)::Vector{Int32}
+    return fill(Int32(0), count)
+end
+
+function zeros₈₂₄₀(::Type{UInt8}, count::Int)::Vector{UInt8}
+    return fill(UInt8(0), count)
+end
+
+# Put an item at a place, and move the items from there on by one place.
+function insert!₈₂₈₄(items::Vector{T}, place::Int, item::S)::Vector{T} where {T, S}
+    count = length(items)
+    if place < 1 || place > count + 1
+        throw(BoundsError(items, place))
+    end
+    push!(items, item)
+    # The array holds the item with its own type.
+    added = items[count + 1]
+    index = count
+    while index >= place
+        items[index + 1] = items[index]
+        index = index - 1
+    end
+    items[place] = added
+    return items
+end
+
+# Remove the item at a place.
+function deleteat!₈₂₈₅(items::Vector{T}, place::Int)::Vector{T} where {T}
+    if place < 1 || place > length(items)
+        throw(BoundsError(items, place))
+    end
+    return remove_items!(items, place, place)
+end
+
+# Remove the items at some places. Each place must be larger than the one before it. The items move while the places are read, so a wrong place throws after some of them moved, as in Julia.
+function deleteat!₈₂₈₅(items::Vector{T}, places::P)::Vector{T} where {T, P<:AbstractVector{Int}}
+    if length(places) == 0
+        return items
+    end
+    count = length(items)
+    free = places[1]
+    if free < 1 || free > count
+        throw(BoundsError(items, free))
+    end
+    next = free + 1
+    for index in 2:length(places)
+        place = places[index]
+        if place < next
+            throw(ArgumentError("indices must be unique and sorted"))
+        elseif place > count
+            throw(BoundsError(items, place))
+        end
+        while next < place
+            items[free] = items[next]
+            free = free + 1
+            next = next + 1
+        end
+        next = place + 1
+    end
+    while next <= count
+        items[free] = items[next]
+        free = free + 1
+        next = next + 1
+    end
+    return resize!(items, free - 1)
+end
+
+# Remove the items from one place to another one. The items at the start leave one after the other, because the array then moves no item.
+function remove_items!₈₂₈₆(items::Vector{T}, first::Int, last::Int)::Vector{T} where {T}
+    count = last - first + 1
+    if first == 1 && 2 * count <= length(items)
+        for index in 1:count
+            popfirst!(items)
+        end
+        return items
+    end
+    for place in (last + 1):length(items)
+        items[place - count] = items[place]
+    end
+    return resize!(items, length(items) - count)
+end
+
+# Remove the item at a place, and give it.
+function popat!₈₂₈₇(items::Vector{T}, place::Int)::T where {T}
+    item = items[place]
+    remove_items!(items, place, place)
+    return item
+end
+
+# The other value is the result when the array has no such place.
+function popat!₈₂₈₇(items::Vector{T}, place::Int, other::S)::Union{S,T} where {T, S}
+    if place < 1 || place > length(items)
+        return other
+    end
+    return popat!(items, place)
+end
+
+# Turn the order of the items around.
+function reverse!₈₂₈₈(items::Vector{T})::Vector{T} where {T}
+    first = 1
+    last = length(items)
+    while first < last
+        item = items[first]
+        items[first] = items[last]
+        items[last] = item
+        first = first + 1
+        last = last - 1
+    end
+    return items
+end
+
+# Put one value at each place.
+function fill!₈₂₈₉(items::Vector{T}, item::S)::Vector{T} where {T, S}
+    # The conversion can throw, also for an array without items.
+    converted = T[item]
+    for place in 1:length(items)
+        items[place] = converted[1]
+    end
+    return items
+end
+
+function ones₈₂₉₀(count::Int)::Vector{Float64}
+    return fill(1.0, count)
+end
+
+function ones₈₂₉₀(::Type{Float64}, count::Int)::Vector{Float64}
+    return fill(1.0, count)
+end
+
+function ones₈₂₉₀(::Type{Int}, count::Int)::Vector{Int}
+    return fill(1, count)
+end
+
+# The only item of a list.
+function only₈₂₉₁(items::A)::T where {T, A<:AbstractVector{T}}
+    if length(items) == 0
+        throw(ArgumentError("Collection is empty, must contain exactly 1 element"))
+    elseif length(items) > 1
+        throw(ArgumentError("Collection has multiple elements, must contain exactly 1 element"))
+    end
+    return items[1]
+end
+
+function only₈₂₉₁(items::I) where {I<:Tuple}
+    if length(items) != 1
+        throw(ArgumentError(string("Tuple contains ", length(items),
+                                   " elements, must contain exactly 1 element")))
+    end
+    return items[1]
+end
+
+# The items of two lists, one after the other. The type of the items of the one contains the type of the items of the other.
+function vcat₈₂₉₂(items::A, others::B)::Vector{T} where {T, A<:AbstractVector{T},
+        B<:AbstractVector{T}}
+    return append!(append!(T[], items), others)
+end
+
+function vcat₈₂₉₂(items::A, others::B)::Vector{T} where {T, S<:T, A<:AbstractVector{T},
+        B<:AbstractVector{S}}
+    return append!(append!(T[], items), others)
+end
+
+function vcat₈₂₉₂(items::A, others::B)::Vector{T} where {T, S<:T, A<:AbstractVector{S},
+        B<:AbstractVector{T}}
+    return append!(append!(T[], items), others)
+end
+
+# A list is also an item of the type `Any`, and these three methods take it as a list.
+function vcat₈₂₉₂(items::A, others::B)::Vector{Any} where {A<:AbstractVector{Any},
+        B<:AbstractVector}
+    return append!(append!(Any[], items), others)
+end
+
+function vcat₈₂₉₂(items::A, others::B)::Vector{Any} where {A<:AbstractVector,
+        B<:AbstractVector{Any}}
+    return append!(append!(Any[], items), others)
+end
+
+function vcat₈₂₉₂(items::A, others::B)::Vector{Any} where {A<:AbstractVector{Any},
+        B<:AbstractVector{Any}}
+    return append!(append!(Any[], items), others)
+end
+
+# A list and an item.
+function vcat₈₂₉₂(items::A, item::X)::Vector{T} where {T, X<:T, A<:AbstractVector{T}}
+    if item isa AbstractVector
+        error("`vcat` of a list and a list of its items has no type yet; write `push!` for the item")
+    end
+    joined = append!(T[], items)
+    push!(joined, item)
+    return joined
+end
+
+function vcat₈₂₉₂(item::X, items::A)::Vector{T} where {T, X<:T, A<:AbstractVector{T}}
+    if item isa AbstractVector
+        error("`vcat` of a list of items and a list has no type yet; write `pushfirst!` for the item")
+    end
+    return append!(T[item], items)
+end
+
+# More than two values with other types. The result is open: a program can have an own method of `vcat`, and a method that calls it needs a written result type.
+function vcat₈₂₉₂(first::A, second::B, third::C)::Any where {A, B, C}
+    return vcat(vcat(first, second), third)
+end
+
+function vcat₈₂₉₂(first::A, second::B, third::C, fourth::D)::Any where {A, B, C, D}
+    return vcat(vcat(first, second, third), fourth)
+end
+
+function vcat₈₂₉₂(first::A, second::B, third::C)::Vector{T} where {T, A<:AbstractVector{T},
+        B<:AbstractVector{T}, C<:AbstractVector{T}}
+    return vcat(vcat(first, second), third)
+end
+
+function vcat₈₂₉₂(first::A, second::B, third::C, fourth::D)::Vector{T} where {T,
+        A<:AbstractVector{T}, B<:AbstractVector{T}, C<:AbstractVector{T}, D<:AbstractVector{T}}
+    return vcat(vcat(first, second), vcat(third, fourth))
+end

@@ -2172,8 +2172,8 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
     name of the type in front of the text of a tuple, because all tuples have one number of their type. The server took this name off, and the executable did not. [BuildTest.jl](../../test/BuildTest.jl) has the case.
   - *Fault 134, found by the session "Giulia adversarial":* `value[range]` with two open values threw a `MethodError` for a tuple, and for a text and a range with a step. Julia gives the parts. The library has both methods now. For an
     array or an own list as such an index, and for the index of a pair, the run ends with "Giulia has no `getindex` of … yet, and Julia has one", which no `catch` takes. `RangeLibraryTest.jl` has these values.
-- [ ] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. The struct and `split` with a character are built ([group 4](#what-the-functions-for-the-json-window-found)). A function of the library for texts takes an `AbstractString` where the one of Julia does.
-  - `strip`, `lstrip`, `rstrip` and `chop` stay open here.
+- [x] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. The struct and `split` with a character are built ([group 4](#what-the-functions-for-the-json-window-found)). A function of the library for texts takes an `AbstractString` where the one of Julia does.
+  - `strip`, `lstrip`, `rstrip` and `chop` are built in [the step of the small functions](the-language-takes-more-code-of-julia-as-it-is.md#9-the-steps).
 - [ ] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other.
 - [ ] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`.
 - [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**
@@ -2453,8 +2453,8 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
 - **Names inside each other,** as in `for (i, (a, b)) in enumerate(pairs)`, are not in the language. About 35 of the 422 loops of the editor use them. They are no part of this group.
 - **A method for `Tuple{}` beside one for each tuple** makes a call with an open type an error. So `first`, `last` and `argmax` of a tuple have one method, which asks for the length.
 - **`something` has no written type of the result.** With `::T`, a tuple at a place with an open type stopped the run. So the result of a call with an open type is `Any`, and the call needs 30 to 60 ns.
-- **A struct for `==(x)` alone is faster** than one struct that holds the operator, because a call of a function in a field is a call that the run selects. So the library has `EqualTo` and no `Fix2`. The other comparisons with one value
-  can come in the same form when a method of the editor needs them.
+- **A struct for `==(x)` alone is faster** than one struct that holds the operator, because a call of a function in a field is a call that the run selects. So the library had `EqualTo` and no `Fix2` until 2026-12-26. The compiler knows the call since the function of the field is a type
+  parameter, and [the library has `Fix2`](a-struct-is-a-function-and-a-list-drops-its-first-item.md#what-step-3-found) for each comparison.
 - **`in` with type parameters is the fastest form for a tuple.** `name in (:left, :right, :top)` needs 16 ns with `items::I` and `I<:Union{NamedTuple,Tuple}`, and 78 ns with `items::Tuple`, because the
   tuple then needs memory. 15 of the 16 ns are the search of the three symbols in the table of the process. `name === :left || …` needs the same time, and stock Julia needs 2 to 5 ns.
 - **`map` of a tuple with names is not built.** The language has no form for a tuple whose names only the run knows, so it needs a change of the compiler. `get_stored_value` of the editor has the only

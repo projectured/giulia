@@ -1,0 +1,346 @@
+# The functions that find something in a text, and `replace`. A place in a text is the one of the first byte of a character.
+
+# Throw the error of a place where no search can start. The place behind the last byte is one where a search finds nothing.
+function check_search_place₈₂₅₁(text::String, place::Int)::Nothing
+    if place < 1 || place > ncodeunits(text) + 1
+        throw(BoundsError(text, place))
+    end
+    check_character_start(text, place)
+    return nothing
+end
+
+function findnext₈₂₅₂ end
+
+# The place of the first character from a place on for which the test is `true`, or `nothing`.
+function findnext₈₂₅₂(test::F, text::S, place::Int)::Union{Nothing,Int} where {F<:Function,
+        S<:Union{String,SubString{String}}}
+    whole = String(text)
+    check_search_place(whole, place)
+    next = place
+    while next <= ncodeunits(whole)
+        if test(whole[next])
+            return next
+        end
+        next = nextind(whole, next)
+    end
+    return nothing
+end
+
+function findnext₈₂₅₂(character::Char, text::S,
+                      place::Int)::Union{Nothing,Int} where {S<:Union{String,SubString{String}}}
+    return findnext(==(character), text, place)
+end
+
+# The places of a text in another one, from a place on, or `nothing`.
+function findnext₈₂₅₂(pattern::P, text::S,
+                      place::Int)::Union{Nothing,UnitRange{Int}} where {P<:Union{String,SubString{String}},
+        S<:Union{String,SubString{String}}}
+    whole = String(text)
+    wanted = String(pattern)
+    first = find_text(whole, wanted, place)
+    if first == 0
+        return nothing
+    end
+    return first:(first + get_last_offset(wanted))
+end
+
+# The distance from the first byte of a text to the first byte of its last character. It is -1 for a text without a character.
+function get_last_offset₈₂₅₃(text::String)::Int
+    return thisind(text, ncodeunits(text)) - 1
+end
+
+# The place of a text in another one, from a place on, or 0. A pattern with one character is found as a character, and a longer one by its bytes, also in the
+# middle of a character, as in Julia. A pattern without a character is at each place.
+function find_text₈₂₅₄(text::String, pattern::String, place::Int)::Int
+    count = ncodeunits(pattern)
+    if count == 0
+        if place < 1 || place > ncodeunits(text) + 1
+            throw(BoundsError(text, place))
+        end
+        return place
+    end
+    check_search_place(text, place)
+    if nextind(pattern, 1) > count
+        return something(findnext(==(pattern[1]), text, place), 0)::Int
+    end
+    first = codeunit(pattern, 1)
+    for start in place:(ncodeunits(text) - count + 1)
+        if codeunit(text, start) == first && has_bytes(text, start - 1, SubString(pattern))
+            return start
+        end
+    end
+    return 0
+end
+
+function findfirst₆₈₇₅(test::F, text::S)::Union{Nothing,Int} where {F<:Function,
+        S<:Union{String,SubString{String}}}
+    return findnext(test, text, 1)
+end
+
+function findfirst₆₈₇₅(character::Char,
+                       text::S)::Union{Nothing,Int} where {S<:Union{String,SubString{String}}}
+    return findnext(==(character), text, 1)
+end
+
+function findfirst₆₈₇₅(pattern::P,
+                       text::S)::Union{Nothing,UnitRange{Int}} where {P<:Union{String,SubString{String}},
+        S<:Union{String,SubString{String}}}
+    return findnext(pattern, text, 1)
+end
+
+function findlast₈₂₅₅ end
+
+# The place of the last character for which the test is `true`, or `nothing`. The search starts at the end.
+function findlast₈₂₅₅(test::F, text::S)::Union{Nothing,Int} where {F<:Function,
+        S<:Union{String,SubString{String}}}
+    whole = String(text)
+    place = thisind(whole, ncodeunits(whole))
+    while place >= 1
+        if test(whole[place])
+            return place
+        end
+        place = prevind(whole, place)
+    end
+    return nothing
+end
+
+function findlast₈₂₅₅(character::Char,
+                      text::S)::Union{Nothing,Int} where {S<:Union{String,SubString{String}}}
+    return findlast(==(character), text)
+end
+
+# The last places of a text in another one, or `nothing`.
+function findlast₈₂₅₅(pattern::P,
+                      text::S)::Union{Nothing,UnitRange{Int}} where {P<:Union{String,SubString{String}},
+        S<:Union{String,SubString{String}}}
+    whole = String(text)
+    wanted = String(pattern)
+    count = ncodeunits(wanted)
+    if count == 0
+        last = max(thisind(whole, ncodeunits(whole)), 1)
+        return last:(last - 1)
+    elseif nextind(wanted, 1) > count
+        found = findlast(==(wanted[1]), whole)
+        if found === nothing
+            return nothing
+        end
+        return found:found
+    end
+    start = ncodeunits(whole) - count + 1
+    while start >= 1
+        if has_bytes(whole, start - 1, SubString(wanted))
+            return start:(start + get_last_offset(wanted))
+        end
+        start = start - 1
+    end
+    return nothing
+end
+
+function findall₈₂₅₆ end
+
+# The places of all characters for which the test is `true`.
+function findall₈₂₅₆(test::F, text::S)::Vector{Int} where {F<:Function,
+        S<:Union{String,SubString{String}}}
+    places = Int[]
+    whole = String(text)
+    place = 1
+    while place <= ncodeunits(whole)
+        if test(whole[place])
+            push!(places, place)
+        end
+        place = nextind(whole, place)
+    end
+    return places
+end
+
+# The places of a text each time that it stands in another one. With `overlap`, the next one can start inside of the one before.
+function findall₈₂₅₆(pattern::P, text::S;
+                     overlap::Bool = false)::Vector{UnitRange{Int}} where {P<:Union{String,SubString{String}},
+        S<:Union{String,SubString{String}}}
+    ranges = UnitRange{Int}[]
+    whole = String(text)
+    wanted = String(pattern)
+    offset = get_last_offset(wanted)
+    place = 1
+    while true
+        first = find_text(whole, wanted, place)
+        first == 0 && return ranges
+        push!(ranges, first:(first + offset))
+        last = first
+        if !overlap && offset > 0
+            last = first + offset
+        end
+        last > thisind(whole, ncodeunits(whole)) && return ranges
+        place = nextind(whole, last)
+    end
+end
+
+# The first and the last place of a pattern of `replace` from a place on. A pattern that is nowhere has a place behind the end of the text.
+function find_pattern₈₂₅₇(pattern::P, text::String,
+                          place::Int)::Tuple{Int,Int} where {P<:Union{String,SubString{String}}}
+    wanted = String(pattern)
+    first = find_text(text, wanted, place)
+    if first == 0
+        return (ncodeunits(text) + 2, 0)
+    end
+    return (first, first + get_last_offset(wanted))
+end
+
+function find_pattern₈₂₅₇(test::F, text::String, place::Int)::Tuple{Int,Int} where {F<:Function}
+    found = findnext(test, text, place)
+    if found === nothing
+        return (ncodeunits(text) + 2, 0)
+    end
+    return (found, found)
+end
+
+function find_pattern₈₂₅₇(character::Char, text::String, place::Int)::Tuple{Int,Int}
+    return find_pattern(==(character), text, place)
+end
+
+function find_pattern₈₂₅₇(characters::C, text::String,
+                          place::Int)::Tuple{Int,Int} where {C<:Union{AbstractSet,AbstractVector,Tuple}}
+    return find_pattern(character -> character in characters, text, place)
+end
+
+# Write what stands in the place of a pattern. A function gets the text that was there.
+function write_change₈₂₅₈(output::IOBuffer, pattern::P, change::C, text::String, first::Int,
+                          last::Int)::Nothing where {P, C}
+    print(output, change)
+    return nothing
+end
+
+function write_change₈₂₅₈(output::IOBuffer, pattern::P, change::F, text::String, first::Int,
+                          last::Int)::Nothing where {P<:Union{String,SubString{String}},
+        F<:Function}
+    print(output, change(SubString(text, first, last)))
+    return nothing
+end
+
+# A pattern for one character gives the character to the function.
+function write_change₈₂₅₈(output::IOBuffer, pattern::P, change::F, text::String, first::Int,
+                          last::Int)::Nothing where {P, F<:Function}
+    print(output, change(text[first]))
+    return nothing
+end
+
+# A text with a change at each place of a pattern, at most `count` times.
+function replace₈₂₅₉(text::S, change::Pair{A,B};
+                     count::Int = typemax(Int))::String where {S<:Union{String,SubString{String}},
+        A, B}
+    whole = String(text)
+    count == 0 && return whole
+    check_change_count(count)
+    size = ncodeunits(whole)
+    first, last = find_pattern(change.first, whole, 1)
+    first > size + 1 && return whole
+    output = IOBuffer()
+    start = 1
+    left = count
+    while first <= size + 1
+        # A pattern without a character does not stand directly behind the change before.
+        if start == 1 || start <= last
+            print(output, copy_bytes(whole, start, first - 1))
+            write_change(output, change.first, change.second, whole, first, last)
+        end
+        left = left - 1
+        if first > size
+            start = first
+            break
+        end
+        next = nextind(whole, max(first, last))
+        start = next
+        if last < first
+            start = first
+        end
+        left == 0 && break
+        first, last = find_pattern(change.first, whole, next)
+    end
+    print(output, copy_bytes(whole, start, size))
+    return String(take!(output))
+end
+
+function check_change_count₈₂₆₀(count::Int)::Nothing
+    if count < 0
+        throw(DomainError(count, "`count` must be non-negative."))
+    end
+    return nothing
+end
+
+# A text with two or more changes. The pattern that comes first in the text counts, and of two patterns at one place the first one of the call.
+function replace₈₂₅₉(text::S, one::Pair, other::Pair, more::Pair...;
+                     count::Int = typemax(Int))::String where {S<:Union{String,SubString{String}}}
+    whole = String(text)
+    count == 0 && return whole
+    check_change_count(count)
+    size = ncodeunits(whole)
+    changes = Any[one, other, more...]
+    found = Tuple{Int,Int}[]
+    for change in changes
+        push!(found, find_pattern(change.first, whole, 1))
+    end
+    place = find_first_change(found)
+    found[place][1] > size + 1 && return whole
+    output = IOBuffer()
+    start = 1
+    left = count
+    while found[place][1] <= size + 1
+        first, last = found[place]
+        if start == 1 || start <= last
+            print(output, copy_bytes(whole, start, first - 1))
+            write_change(output, changes[place].first, changes[place].second, whole, first, last)
+        end
+        left = left - 1
+        if first > size
+            start = first
+            break
+        end
+        next = nextind(whole, max(first, last))
+        start = next
+        if last < first
+            start = first
+        end
+        left == 0 && break
+        for number in 1:length(changes)
+            if found[number][1] < next
+                found[number] = find_pattern(changes[number].first, whole, next)
+            end
+        end
+        place = find_first_change(found)
+    end
+    print(output, copy_bytes(whole, start, size))
+    return String(take!(output))
+end
+
+# The number of the change that comes first, and of two at one place the first one.
+function find_first_change₈₂₆₁(found::Vector{Tuple{Int,Int}})::Int
+    best = 1
+    for place in 2:length(found)
+        if found[place][1] < found[best][1]
+            best = place
+        end
+    end
+    return best
+end
+
+# The characters of a text for which the test is `true`, in a new text.
+function filter₇₁₂₄(test::F, text::S)::String where {F, S<:Union{String,SubString{String}}}
+    kept = UInt8[]
+    for character in String(text)
+        if test(character)
+            append_character!(kept, character)
+        end
+    end
+    return String(copy(kept))
+end
+
+# The number of the characters for which the test is `true`.
+function count₈₃₀₄(test::F, text::S)::Int where {F<:Function, S<:Union{String,SubString{String}}}
+    total = 0
+    for character in String(text)
+        if test(character)
+            total = total + 1
+        end
+    end
+    return total
+end

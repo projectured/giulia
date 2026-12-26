@@ -1668,14 +1668,20 @@ owner agreed on 2026-12-19, after part 5 of the plan found it. The other points:
 [part 4 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2).** When a process makes a copy of
 itself, both share each page until one of them writes it, gives it back, or ends. Before it marks, the search reads `/proc/self/pagemap`, which has
 8 bytes for each page of 4 KB: bit 63 says that the page is in memory, and bit 56 that only this process maps it. A page of 64 KB is shared when one of
-its 16 pages is, and that page is not the page of zeros of the kernel. The search moves no value out of a shared page, and no value that a value in a
-shared page points to.
+its 16 pages is, and that page is not the page of zeros of the kernel. The search moves no value out of a shared page, and no value that a pointer in
+4 KB that are still shared points to.
 
 - **Why:** a move writes into the old page, and the kernel then makes a second copy of it. A holder makes a copy of itself for each edit.
 - **Why the kernel, and not the moment of the copy:** the machine does not learn that a copy was made, because the holder makes it with `clone3`
   through a `ccall`. A rule for all pages until the copy ends would stop the moves of all older pages for the whole life of a copy, such as the next
   holder. With the kernel, the rule ends for each page when it stops being shared, also in the parent.
-- **Why the pages that a shared page points to:** the correction of a pointer to a moved value would write into the shared page.
+- **Why the values that a pointer in shared memory names:** the correction of a pointer to a moved value would write there, and the kernel would copy
+  these 4 KB.
+- **Why 4 KB for a pointer, and not the page of 64 KB:** the kernel copies 4 KB at a write. A process that wrote a new pointer has these 4 KB alone, so
+  its correction takes no memory. While each page with one shared part held all values that it names, each new value that an old object named kept
+  its page of 64 KB. A second `set` of a program with 36,356 definitions in one store stopped then at the limit of 4 GB with 1,169 MB of live values:
+  2,464 MB of pages with 72 MB of live values stayed only for this reason. Memory that is still shared has only values from before the copy, so it
+  can not name a new value.
 - **Why not the page of zeros:** the kernel maps one page of zeros into each process where it read memory that it never wrote, and
   `/proc/self/pagemap` gives it as shared. The search reads such memory itself, because it follows each place of the room of a block of elements, also
   the places behind the last element. So the page of a block of a growing array counted as shared at the next search, and no value that the block
@@ -4739,7 +4745,7 @@ work on the step. [language.md](../package/compiler/language.md#the-signs-withou
 
 - **`f ∘ g` and `x |> f` are calls of methods of the program,** with the rule of `==(x)` in [decision 177](#177-a-comparison-with-one-value-and-the-opposite-of-a-function-are-calls-of-methods-of-the-program): a method can take
   each type, and no edit changes what the language means. One function, `needs_program_method`, has the rule for the three forms.
-- **The library has the method of `|>`** in the group `library/function.gl`. The method of `∘` needs a struct with the types of its two functions, so it waits for the type parameters.
+- **The library has the methods of both signs** in the group `library/function.gl`. `f ∘ g` gives a `ComposedFunction` with the types of its two functions, as in Julia.
 - **`x |> f` can be a statement,** because it is a call of `f`, as `f(x)` is. `f ∘ g` as a statement makes a function that nothing uses, so it is an error.
 - **At run time, a call without a method ends the run** as each operation that only Julia has, and no `catch` takes it. Julia has a method for all values, so a `MethodError` would send the program another way.
 - **Rejected:** the reader makes `f(x)` of `x |> f`. Julia computes `x` first and then `f`, and the call `f(x)` computes `f` first. Also rejected: a thing of the program with the name `∘`, because a sign is no name, and a

@@ -467,7 +467,7 @@ In the compiler as a program, 1,244 methods call each other in one cycle. A smal
 branch, and a probe of an own idea.
 
 **The repair,** built on the branch `facts-without-order` ([decision 261](../../documentation/design/architecture-decisions.md#261-the-facts-of-a-cycle-of-calls-do-not-depend-on-the-names-of-its-methods)). The objects of all methods come first, then the values and their reasons, then
-the promises. Called methods come first, and a method is solved again only when a summary that it reads changed. The facts no longer depend on the names of the methods, which was fault 184. *Not on `main`.*
+the promises. Called methods come first, and a method is solved again only when a summary that it reads changed. The facts no longer depend on the names of the methods, which was fault 184. On `main` since 2026-12-26 (7e2a2de20), with the word of the owner.
 
 - **An edit of a method of the cycle:** 1.19 s in place of 2.69 s, the mean of 11 edits, and 21.9 G in place of 63.7 G instructions.
 - **The first `set` of the compiler as a program with ten tests:** 14.0 and 14.8 s in place of 15.5 and 17.1 s, 14 % less instructions, and 967 MB in place of 952 MB.

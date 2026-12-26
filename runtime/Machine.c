@@ -4232,7 +4232,8 @@ typedef struct {
     bool is_dirty;                      // it can have bytes other than 0
     bool has_starts;                    // in a search: the marks have the start of each value of this new page, until `clear_marks`
     bool is_fixed;                      // in a search: a word of the stack points into it, so its values stay
-    bool is_shared;                     // in a search: a copy of the process, or the process that this is a copy of, still has it
+    bool is_shared;                     // in a search: a copy of the process, or the process that this is a copy of, still has a part of it
+    uint16_t shared_parts;              // in a search: a bit for each page of 4 KB of the system in it that the other process still has
     bool has_weak_reference;            // in a search: a marked `WeakRef` lies in it
     bool is_target;                     // in a search: it gets the moved values
     bool is_emptied;                    // in a search: its values moved, and the 8 bytes before each one hold its new address
@@ -4485,7 +4486,10 @@ static void find_zero_pages(int file, const char *start, int64_t count, bool *is
 // of 4 KB: bit 63 says that the page is in memory, and bit 56 that only this process maps it. The page of zeros of the kernel does not count. A
 // large value counts as shared when one of its pages is. Without the file, each page counts as only here.
 static void find_shared_pages(void) {
-    for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_shared = false;
+    for (int64_t page = 0; page < memory.page_count; page++) {
+        memory.pages[page].is_shared = false;
+        memory.pages[page].shared_parts = 0;
+    }
     int file = open_pagemap();
     if (file < 0) return;
     uint64_t entries[GROUP * PARTS];
@@ -4503,8 +4507,10 @@ static void find_shared_pages(void) {
             if (memory.pages[page].state != PAGE_LARGE_REST) first = page;
             for (int64_t part = 0; part < PARTS; part++) {
                 uint64_t entry = entries[index * PARTS + part];
-                if ((entry >> 63 & 1) && !(entry >> 56 & 1) && !is_zero[index * PARTS + part])
+                if ((entry >> 63 & 1) && !(entry >> 56 & 1) && !is_zero[index * PARTS + part]) {
                     memory.pages[page].is_shared = memory.pages[first].is_shared = true;
+                    memory.pages[page].shared_parts |= 1 << part;
+                }
             }
             if (memory.pages[page].is_shared) memory.pages[page].is_fixed = true;
         }
@@ -4526,23 +4532,32 @@ static bool has_fields(const TypeDescription *description) {
     return description->kind == DESCRIPTION_STRUCT || description->kind == DESCRIPTION_WEAK || description->kind == DESCRIPTION_TASK;
 }
 
-// A weak reference does not mark its value. Its page gets a sign, so that `empty_references` finds the reference without a list. The correction of
-// a reference in a shared page would write into the page, so its value does not move.
-static void note_weak_reference(const char *reference, const TypeDescription *description, bool is_shared) {
-    memory.pages[find_page(reference - HEADER_SIZE)].has_weak_reference = true;
-    const char *value = *(const char *const *)(reference + description->places[0]);
-    if (is_shared && is_value_in_pages(value)) memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
+// Whether the other process still has the 4 KB with the pointer at `place`. A correction of the pointer would then make a second copy of them. The
+// other parts of the page belong to this process alone, for example because it wrote the pointer, and a write there takes no memory.
+static inline bool is_place_shared(const char *place) {
+    int64_t offset = place - memory.region;
+    return memory.pages[offset / PAGE_SIZE].shared_parts >> offset % PAGE_SIZE / SYSTEM_PAGE & 1;
 }
 
-static inline void add_followed_value(char *value, bool is_fixed) {
-    if (is_fixed) memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
+// A weak reference does not mark its value. Its page gets a sign, so that `empty_references` finds the reference without a list. The correction of
+// a reference in a shared part would write into it, so its value does not move.
+static void note_weak_reference(const char *reference, const TypeDescription *description, bool is_shared) {
+    memory.pages[find_page(reference - HEADER_SIZE)].has_weak_reference = true;
+    const char *place = reference + description->places[0], *value = *(const char *const *)place;
+    if (is_shared && is_value_in_pages(value) && is_place_shared(place)) memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
+}
+
+// Adds the value that the pointer at `place` names to the work. `is_shared` says if the page with the pointer has a shared part. The correction of a
+// pointer in a shared part would write into it, so its value does not move.
+static inline void add_followed_value(char *value, const char *place, bool is_shared) {
+    if (is_shared && is_place_shared(place)) memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
     add_work(value);
 }
 
 static RARE void follow_tuple(char **table, const char *tuple, bool is_shared) {
     TuplePart part = {.tuple = (const Tuple *)tuple};
     for (char **place; (place = find_next_pointer(table, &part));)
-        if (is_value_in_pages(*place)) add_followed_value(*place, is_shared);
+        if (is_value_in_pages(*place)) add_followed_value(*place, (const char *)place, is_shared);
 }
 
 // A task that did not end lives, so the values that its stack holds live too.
@@ -4564,7 +4579,6 @@ static void follow_values(char **table, int64_t most_live) {
         memory.pages[find_page(value - HEADER_SIZE)].live += size;
         memory.live_values++;
         if (type > 0 && *get_flags(value) & C_ADDRESS_BIT) fix_pages(value, description);
-        // The correction of a pointer in a shared page would write into it, so a value that it points to does not move.
         bool is_shared = memory.pages[find_page(value - HEADER_SIZE)].is_shared;
         const char *data = value;
         int64_t count = 0, step = 0;
@@ -4581,14 +4595,15 @@ static void follow_values(char **table, int64_t most_live) {
             note_weak_reference(value, description, is_shared);
         } else if (description->kind == DESCRIPTION_ARRAY) {
             char *block = find_block((const Array *)value, description);
-            if (block) add_followed_value(block, is_shared);
+            if (block) add_followed_value(block, (const char *)&((const Array *)value)->elements, is_shared);
         } else if (description->kind == DESCRIPTION_TUPLE) {
             follow_tuple(table, value, is_shared);
         }
         for (int64_t element = 0; element < count; element++)
             for (int64_t index = 0; index < description->place_count; index++) {
-                char *pointer = *(char *const *)(data + element * step + description->places[index]);
-                if (is_value_in_pages(pointer)) add_followed_value(pointer, is_shared);
+                const char *place = data + element * step + description->places[index];
+                char *pointer = *(char *const *)place;
+                if (is_value_in_pages(pointer)) add_followed_value(pointer, place, is_shared);
             }
     }
 }

@@ -666,3 +666,45 @@ function show_items₇₁₃₀(io::IO, container::S, items::Vector{T}, is_known
     end
     return nothing
 end
+
+# The items without the ones that are equal to an item before them, in a new array.
+function unique₈₃₀₀(items::A)::Vector{T} where {T, A<:Union{AbstractVector{T},StoredSet{T}}}
+    seen = Set{T}()
+    kept = T[]
+    for item in items
+        if !(item in seen)
+            push!(seen, item)
+            push!(kept, item)
+        end
+    end
+    return kept
+end
+
+# The items for which the function gives a value that it gave for no item before them.
+function unique₈₃₀₀(measure::F, items::A)::Vector{T} where {F, T, A<:AbstractVector{T}}
+    seen = Set{Any}()
+    kept = T[]
+    for item in items
+        value = measure(item)
+        if !(value in seen)
+            push!(seen, value)
+            push!(kept, item)
+        end
+    end
+    return kept
+end
+
+# Remove the items that are equal to an item before them.
+function unique!₈₃₀₁(items::Vector{T})::Vector{T} where {T}
+    seen = Set{T}()
+    count = 0
+    for place in 1:length(items)
+        item = items[place]
+        if !(item in seen)
+            push!(seen, item)
+            count = count + 1
+            items[count] = item
+        end
+    end
+    return resize!(items, count)
+end
