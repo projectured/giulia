@@ -3480,7 +3480,7 @@ recommendations and the order in which the owner answers.
 
 ## 21. The design of step 5: exact codes from the tests
 
-Written on 2026-12-26. The owner decided questions 1 to 4 on this day, and approved no build of the exact codes. [The questions](#the-questions) holds the answers. Each number about the editor comes from [section 20](#20-what-the-design-of-step-5-starts-from) or from the
+Written on 2026-12-26. The owner decided questions 1 to 4 on this day, and approved only trials, which land nothing. [The questions](#the-questions) holds the answers. Each number about the editor comes from [section 20](#20-what-the-design-of-step-5-starts-from) or from the
 comparison of the JSON editor with Julia of the same day, in the repository projectured-julia. Each recommendation is a proposal of the assistant.
 
 ### The problem
@@ -3540,7 +3540,7 @@ keys and 200 draws. The size takes 0.7 kB for each code, which is the mean of to
 **The owner decided for way B** (2026-12-26). It keeps decision 41, and the text shows where the codes are. The converter writes the type parameters for the methods that a count names, at most 50. A count of the look ups finds these methods in one run. So the command `codes`
 does not need to run a test one time for each method.
 
-**The order.** First the trial of the mark in the cell, which the owner approved on 2026-12-26 without a land: it changes which methods are the first ones. In the list of today, the set makes most of the look ups of 5 of the first 6 names. Then a trial with 20 names, and a measure of all rows of the table above. Only then the other names. No build of the exact codes starts before the owner approves this trial.
+**The order.** First the trial of the mark in the cell, which the owner approved on 2026-12-26 without a land: it changes which methods are the first ones. In the list of today, the set makes most of the look ups of 5 of the first 6 names. Then a trial with 20 names, and a measure of all rows of the table above. Only then the other names, after a new word of the owner.
 
 ### The trial of the mark in the cell
 
@@ -3606,7 +3606,7 @@ The trial is a success when all of these hold. The base is the state with the ty
 
 If one does not hold, the change does not land, and this section gets the numbers and the reason. The trial ends then: it gets no second form without a new word of the owner.
 
-**The result, on 2026-12-26: a success.** The change is on the branch `mark-in-a-cell` of projectured-julia, 6b58c8447, and waits for the word of the owner.
+**The result, on 2026-12-26: each condition that has a number holds.** The random graphs have no result yet. The change is on the branch `mark-in-a-cell` of projectured-julia, 6b58c8447. It does not land without a new word of the owner.
 
 | What | Before | With the mark | Holds |
 |---|---:|---:|---|
@@ -3620,7 +3620,7 @@ If one does not hold, the change does not land, and this section gets the number
 | the suite of the kernel | | 5,783 pass, 0 fail, 0 error, 5 known faults | yes |
 | the tests of the converter and of the window, with the 1,000 inputs | | all pass, one check is skipped because the system hides no folder | yes |
 | the 131 tests of the program of the measure in Giulia | 131 pass | 131 pass | yes |
-| 10,000 random graphs of cells in both languages | equal | GRAPHS | GRAPHS |
+| 10,000 random graphs of cells in both languages | equal | no result yet | open |
 
 - **A draw and a key press hold a walk through the picture in both programs,** as in the comparison with Julia. So the share that the mark saves is larger without the walk.
 - **The scan for up to 32 entries stays.** The design above took it away. In stock Julia, a read or a write of `is_met` finds the place of the field in the run, because the type of the value in the cell is not known there. A mark for each entry then needs 35 ns, and the end of a run with 10 entries 381 ns in place of 70 ns.
@@ -3639,7 +3639,7 @@ If one does not hold, the change does not land, and this section gets the number
 
 ### The trial with 20 names
 
-A proposal, without the word of the owner. It lands nothing. It shows if the shares of the table above are real, and what the codes cost.
+The owner approved this trial on 2026-12-26 ("start the exact codes trial after the mark"), and read its parts and its two numbers for a success. It lands nothing. It shows if the shares of the table above are real, and what the codes cost.
 
 **What exists.** `open f(M)` gets each argument as a pointer and calls the method `f(M)`, and `M` can have the types of an exact code. The record of a test holds the types of each call that selected its method in the run. So a list needs no new record, and an exact code needs no new way in.
 
@@ -3654,7 +3654,7 @@ A proposal, without the word of the owner. It lands nothing. It shows if the sha
 
 **Left out:** the server that compiles the codes after the tests, the options of `build` and of a run of a test, the limit with its warning and its error, an open instance, the command `codes`, `collect`, the rule of the converter that writes the type parameters, and the random programs. These come after the trial, when it is a success.
 
-**A success needs a number before the build.** *Proposed:* at least half of the share that the table gives for 20 names after the mark, so at most 72,000 look ups in a draw, and at least 0.5 ms less for a draw in both of two runs.
+**A success needs a number before the build:** at least half of the share that the table gives for 20 names after the mark, so at most 72,000 look ups in a draw, and at least 0.5 ms less for a draw in both of two runs. If one of them does not hold, this section gets the numbers and the work stops there.
 
 ### A small edit stays small
 
