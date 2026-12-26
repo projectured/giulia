@@ -2426,7 +2426,8 @@ rule of step 4 of the conditions, that a summary reads the local facts of each m
   group, and of each slot without a definition that a method reaches, such as a method of default values.
 - `ASK_CYCLE` gives the cycle of one method, or nothing.
 - `ASK_CYCLE_FACTS` solves the local facts of the methods of one cycle together, with the summary of each method that they call outside of the
-  cycle, until no summary changes.
+  cycle, until no summary changes. [Decision 261](#261-the-facts-of-a-cycle-of-calls-do-not-depend-on-the-names-of-its-methods) has the
+  order of this work.
 - `ASK_SUMMARY` of a method in no cycle solves its local facts one time, with the summary of each method that it calls. For a method in a cycle,
   it is its part of the facts of the cycle.
 
@@ -5814,14 +5815,15 @@ circle, the computation stops, and the loop around it finds the answer as before
 
 | Processors | Fixed shares | One list |
 |---|---|---|
+| 16 | 25.8 s, 587.5 G instructions | 23.5 s, 593.0 G instructions |
 | 8 | 31.6 s, 587.7 G instructions | 27.8 s, 593.2 G instructions |
 | 8, both ways in one server | 29.5 and 30.0 s | 27.4 s |
 | 4 | 35.6 s, 588.1 G instructions | 33.0 s, 588.3 G instructions |
 | 1 | – | 65.7 s, 587.0 G instructions |
 
-- **The memory is the price.** With 8 processors, the largest memory of all processes together is 1,780 MB in place of 1,565 MB. A process grows until its end, and the longest texts make it grow most. With the list, each process starts
+- **The memory is the price.** With 8 processors, the largest memory of all processes together is 1,780 MB in place of 1,565 MB. With 16, it is 1,877 MB in place of 1,674 MB. A process grows until its end, and the longest texts make it grow most. With the list, each process starts
   with such a text, and all of them end at the same moment. Then they have 525 MB of their own together, and with the fixed shares 318 MB at the largest moment.
-- **The bytes are equal.** The code file is the same with 1, 4 and 8 processors, and in one server it is the same with the fixed shares and with the list. With planted faults, the answer is the same with 1 and with 4 processors.
+- **The bytes are equal.** The code file is the same with 1, 4, 8 and 16 processors, and in one server it is the same with the fixed shares and with the list. With planted faults, the answer is the same with 1 and with 4 processors.
 - **Rejected: the place of the next function in memory that the copies share.** The language has no atomic values.
 - **Rejected: a message from the process of the request for each function.** It waits for the copies one after the other today, and would need a loop over the events of all of them.
 - **Shown by:** "the machine code and the fault of a request do not depend on the count of the compile processes" in [NewServerTest.jl](../../test/NewServerTest.jl).
@@ -5866,3 +5868,62 @@ their first type, as `ASK_SUBTYPES` has the types by the name of the type above 
   of `selection` and `cell` in this program, needs the same time as before. The counts of instructions do not depend on the load: the first `set` of this program needs 545 G in place of 563 G, and the edit with the new struct 14 to 16 G in place of 30 to 33 G.
 - **Cost:** one row in the store for each type with such a method, and one for each struct that asks. A program without such methods has two more rows, for `getproperty(Any)` and `setproperty!(Any)`.
 - **Shown by:** the random edits of the comparison `properties`, which compare the found methods with all methods after each edit, and "a new own method starts only the layouts that it can change" in [OwnPropertyTest.jl](../../test/OwnPropertyTest.jl).
+
+## 261. The facts of a cycle of calls do not depend on the names of its methods
+
+**Built** ([Cycle.gl](../../compiler/Cycle.gl), [Summary.gl](../../compiler/Summary.gl)). **The owner** approved the build on 2026-12-26. The compiler lists the methods of a cycle of calls in the order of their names. A function can have
+any name, so the facts of a method and the reasons of the facts must not depend on this order. `ASK_CYCLE_FACTS` now solves a cycle in three parts:
+
+1. **The objects:** what each value can be and hold, and what each method changes and keeps. Called methods come first, and a method is solved again only when a summary that it reads changed. Each step only adds something, so the end is the same for
+   each order. A solution gives its objects out in the order of the steps. When a called method later needs an object of its own, the solution starts again with this object at its place.
+2. **The values of the facts and their reasons,** when all objects are complete. The work goes in rounds, and a round reads only the summaries of the round before. So the reason of a fact is the first step of the method that has one in the
+   earliest round, and the way from a method to its last reason never comes back to the method.
+3. **The promises,** which are the values that rest on a declaration.
+
+- **Why:** a solution has room for 63 objects, and the later steps share the last one. Before, the objects came in the order in which the summaries of the called methods arrived, which was the order of the names. So a method with more than 63 objects
+  could get another fact under another name. This program shows it with 32 lines `item = Holder([…])` in `first_part`. The names `a` and `b` for the two methods, and then `b` and `a`, gave "keeps nothing" the values yes and no:
+
+```julia
+mutable struct Holder
+    values::Vector{Int}
+end
+function first_part(values::Vector{Int}, count::Int)::Holder
+    start = second_part(count)
+    start.values = values
+    item_1 = Holder([1])                     # and 31 more of them
+    return item_1
+end
+function second_part(count::Int)::Holder
+    if count == 0
+        return Holder([0])
+    end
+    return first_part([1], count - 1)
+end
+```
+
+- **What changes in the compiler as a program,** with 3,596 functions, of which 1,244 are one cycle. Four functions have another value in five facts. Each of the four has more than 63 objects. When values share an object, the compiler
+  counts too much and never too little: a yes is right, and a no can be too careful. Three facts are more careful now, and the two of `make_rest_tree` are less careful. No fact of another function changes, and the `set` gives the same answer.
+
+| Function | Fact | Before | Now |
+|---|---|---|---|
+| `compute_layout(Program, Int)` | keeps nothing | yes | no |
+| `make_rest_tree(Program, Int)` | keeps nothing | no | yes |
+| `make_rest_tree(Program, Int)` | fresh result | no | unknown |
+| `write_object_id!(LlvmWriter, String, Int)` | fresh result | yes | no |
+| `write_open_operation!(LlvmWriter, Int, Bool, String, Int, Bool)` | keeps nothing | yes | no |
+
+- **What it gives,** measured on 2026-12-26 against 655f5f9b4. Both servers ran at the same time and got the same edits in turn. The compiler as a program has ten tests of its own here. The first `set` of the key press ran with 8 processors:
+
+| | Before | Now |
+|---|---|---|
+| 11 edits of the compiler as a program that solve the large cycle again: the mean of the `set` | 2.69 s, 63.7 G instructions | 1.19 s, 21.9 G instructions |
+| the first `set` of the compiler as a program | 300.0 G instructions, 952 MB; 15.5 and 17.1 s | 258.1 G instructions, 967 MB; 14.0 and 14.8 s |
+| the first `set` of the program for one key press | 29.7 s, 589.2 G instructions, 1,772 MB | 27.9 s, 588.7 G instructions, 1,787 MB |
+| 11 small edits of this program | 0.30 to 0.38 s, 3.1 to 3.3 G instructions | the same |
+
+- **A `set` and a build of the compiler without tests gain nothing,** because only tests ask for these facts.
+- **The key press gains nothing,** because its largest cycle of calls has 6 methods. The difference of its first `set` in seconds is noise, because the instructions are equal.
+- **Rejected: more objects.** A bit of a number stands for each object. More objects need a second number in each value, and a method with still more steps has the same fault.
+- **Rejected: the names of the methods in another order,** such as the order of the text. The order of the text changes when a function moves to another place, and then the facts change too.
+- **Shown by:** "methods with many values have the same facts under other names" and "the reason of a fact stays the same under other names" in [QuestionTest.gl](../../test/QuestionTest.gl), and the random comparison `questions`, which gives the
+  functions of its programs other names. With the solver from before, both tests fail, and 5 of 60 random programs have another summary under other names.

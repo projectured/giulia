@@ -3674,6 +3674,66 @@ function test_question_edit_that_changes_the_cycles_reaches_the_methods_of_these
     return get_cycle_of(program, 1) == "" && get_cycle_of(program, 2) == ""
 end
 
+# The facts of a cycle of calls do not depend on the names of its methods
+
+# All that the compiler knows about a method, with a number for each step that is a cause or a promise. The names of other methods are not there.
+function describe_facts(program::Program, slot::String)::String
+    summary = read_slot_summary(program, slot)
+    objects = [summary.changed, summary.array_changed, summary.given, summary.held, summary.new_result]
+    return join_texts([describe_numbers(summary.values), describe_numbers(summary.causes), describe_numbers(summary.promises), describe_numbers(objects),
+                       describe_numbers(summary.keepers), describe_numbers(summary.kept_objects), join_texts(summary.thrown, " "),
+                       make_flag_text(summary.is_kept_known)], " / ")
+end
+
+# Two methods that call each other. The first one makes so many values that some of them share the last object of its solution.
+function make_many_values_text(first::String, second::String, count::Int)::String
+    lines = ["mutable struct Holder", "    values::Vector{Int}", "end", combine_texts(["function ", first, "(values::Vector{Int}, count::Int)::Holder"]),
+             combine_texts(["    start = ", second, "(count)"]), "    start.values = values"]
+    for index in 1:count
+        number = make_number_text(index)
+        push!(lines, combine_texts(["    item_", number, " = Holder([", number, "])"]))
+    end
+    push!(lines, combine_texts(["    return item_", make_number_text(count), "\nend"]))
+    push!(lines, combine_texts(["function ", second, "(count::Int)::Holder\n    if count == 0\n        return Holder([0])\n    end"]))
+    push!(lines, combine_texts(["    return ", first, "([1], count - 1)\nend"]))
+    return join_texts(lines, "\n")
+end
+
+function describe_many_values(first::String, second::String, count::Int)::String
+    program = make_program_of_text(make_many_values_text(first, second, count))
+    return join_texts([describe_facts(program, combine_texts([first, "(Vector{Int}, Int)"])), describe_facts(program, combine_texts([second, "(Int)"]))], "\n")
+end
+
+# The order of the names is the order in which the compiler lists the methods of a cycle.
+function test_question_methods_with_many_values_have_the_same_facts_under_other_names()
+    for count in [1, 8, 12, 25, 31, 32, 33]
+        if describe_many_values("a", "b", count) != describe_many_values("b", "a", count)
+            return false
+        end
+    end
+    return true
+end
+
+# A method that calls two others, which both call it and give another result each time.
+function describe_two_reasons(caller::String, first::String, second::String)::String
+    program = make_program_of_text(combine_texts([
+        "function ", caller, "(values::Vector{Int}, count::Int)::Bool\n return count == 0 || ", first, "(values, count) || ", second, "(values, count)\nend\n",
+        "function ", first, "(values::Vector{Int}, count::Int)::Bool\n return objectid(values) == UInt64(1) || ", caller, "(values, count - 1)\nend\n",
+        "function ", second, "(values::Vector{Int}, count::Int)::Bool\n return objectid(values) == UInt64(2) || ", caller, "(values, count - 1)\nend"]))
+    parts = String[]
+    for name in [caller, first, second]
+        push!(parts, describe_facts(program, combine_texts([name, "(Vector{Int}, Int)"])))
+    end
+    return join_texts(parts, "\n")
+end
+
+# The reason is the first step that has one, and not the step whose method comes first in the list of the cycle.
+function test_question_reason_of_a_fact_stays_the_same_under_other_names()
+    facts = describe_two_reasons("a", "b", "c")
+    return describe_two_reasons("a", "c", "b") == facts && describe_two_reasons("b", "a", "c") == facts && describe_two_reasons("b", "c", "a") == facts &&
+           describe_two_reasons("c", "a", "b") == facts && describe_two_reasons("c", "b", "a") == facts
+end
+
 # The calls of a group
 
 function test_question_group_has_the_calls_of_each_of_its_methods()
