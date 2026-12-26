@@ -382,6 +382,48 @@ comparison alone is not enough for a change of these loops. The third one of thi
 
 **The longest code** limits step 4: the constructor of a struct with many fields of open types needs 2.6 s of LLVM alone, and all others at most 0.6 s. With many processors, LLVM can not end before it.
 
+### 5.9 The parts after the two repairs, and what LLVM does
+
+Measured on 2026-12-26 on cf8b0b2e8, which has both repairs, with clocks in a server that does not land. The same `set` as in section 5.8, one run with 8 processors, on a machine with other work (load about 8): **28.3 s, 70.4 s of the processor, 582 billion instructions,** and at most 3.0 GB. The answer has
+the same bytes as before the repairs.
+
+| Part | Time | Processors |
+|---|---|---|
+| read the text and give the names their numbers | 0.9 s | 1 |
+| the first check | 6.4 s | 1 |
+| the second check | 0.8 s | 1 |
+| the store | 6.9 s | 1 |
+| the plan of the tests | 2.3 s | 1 |
+| the texts for LLVM | 0.6 s | 1 |
+| LLVM, 51.5 s of the processor | 9.4 s | 8 |
+| the rest | 1.0 s | 1 |
+
+**Most of the codes never run.** A trap in the first byte of each function wrote down its first call, while the 130 tests ran:
+
+| Codes | Count | LLVM, processor |
+|---|---|---|
+| functions that ran | 1,119 | 4.9 s |
+| functions that did not run | 12,192 | 42.5 s |
+| data without a function | 6,549 | 2.8 s |
+| small functions that the probe did not watch | 846 | 0.9 s |
+
+So 83 % of the time of LLVM is for functions that no test calls. The server makes them because a call with values of open types can reach them. By calculation, LLVM needs 8.5 s of the processor without them, and the `set` about 20 s. That is the best case, because the server does not know before the run which functions
+it calls. A server that compiles a function when a run needs it is another design, and this plan does not decide it.
+
+**Inside LLVM,** measured with a program that makes the same calls on the same 20,707 texts: the machine code 60 %, the optimizer 36 %, the parser 3 %, and the start of a process about 1 ms. No pass costs an unusual part: the instruction selection needs 13.6 % and InstCombine 6.5 %. But each code has a fixed cost. LLVM
+builds its list of the passes for machine code again for each one, which is 11.7 % of all, and an empty function needs about 0.66 ms.
+
+- **The fixed shares of the processes** cost more than expected here. The processes ended after 5.1 to 9.2 s. By calculation from the times of the codes, one shared list with the largest text first ends after 6.4 s with 8 processors, and after 3.2 s with 16 in place of 6.1 s. So step 4 must also sort the list.
+- **The data needs no optimizer.** With the pass `verify` alone and level 0 of the code generator, all 6,549 objects have the same bytes, and LLVM needs 0.9 s of the processor for them in place of 2.1 s. That is about 0.15 s of the `set`.
+- **Rejected: level 0 for functions.** It saves about two thirds of the time for the machine code, but the programs become slower.
+
+### 5.10 The proposal for step 4: one shared list, the largest text first
+
+A proposal of the assistant from 2026-12-26. It needs only a yes of the owner. Today each compile process gets a fixed share of the codes: with 8 processors, the first one gets the codes 1, 9, 17 and so on. When a share has a few large codes, its process works alone at the end. In the `set` of section 5.9, the
+first process ended after 5.1 s and the last one after 9.2 s. With one shared list, each process takes the next code when it is ready, and the list starts with the largest text. By calculation from the measured times of the codes, LLVM then ends after 6.4 s, so this `set` needs about 2.8 of 28.3 s less, which is
+10 %. The time of the processor stays the same. No machine code changes, and the blocks go into the code file in the order of today, so its bytes stay the same too. A small edit with one or two codes gains nothing. **The assistant recommends a yes.** The codes without a function can come with it: level 0 of the
+code generator gives them the same bytes, and saves 1.2 s of the processor.
+
 ## 6. The steps
 
 Each step lands alone, after its own word of the owner.
@@ -394,6 +436,9 @@ Each step lands alone, after its own word of the owner.
   number of functions for which copies save time. *Done when* the plan has these numbers, and measure 4 holds or the owner decided.
 - [ ] **R1: the binder runs before the facts and the code.** Section 5.7. *Built and measured on 2026-12-25: the first `set` of the artificial program needs 12 % less instructions, and that of the program for one key press only 0.4 % less.* The owner approved the land on 2026-12-25, before the second number. *Done when* it is on `main`, or the owner decides against it.
 - [x] **The two repairs of section 5.8.** *Built on 2026-12-26: decision 256, and the names of the types before the order of two methods.* The owner approved repairs of this kind, which change no result and no rule, for the night of 2026-12-26.
+  *A repair of the second one, built on 2026-12-26:* rings of 100 to 600 functions needed 1.6 to 2.4 times as many instructions, because each inner loop gave up its open questions at a circle. Now a loop hands them to the loop
+  around it ([decision 256](../../documentation/design/architecture-decisions.md#256-the-check-of-a-body-finds-a-missing-answer-inside-itself)). Each program that was slower has errors, so only the error messages came later. The
+  `set` of section 5.8 needs 583.7 G instructions with it, and 581.0 G without it.
 - [ ] **Step 3: the divided check.** Section 5 in the compiler and in the server, with the best way of step 2, for each request that checks many functions. *Done when* measures 4 to 6 hold, and the comparison of section 7 passes 1,000 rounds.
 - [ ] **Step 4: one list for the compile processes.** P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each `read` of 8 bytes gives the next number
   to one process. The blocks go into the code file in the same order as today. *Done when* measure 7 holds, and the code file has the same bytes with 1, 4 and 32 processes.
