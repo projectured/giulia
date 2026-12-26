@@ -1793,4 +1793,37 @@ The row `show main wrap` with 10,000 functions looked 9.7 % worse in this pair o
   2. Read what the session "Giulia adversarial" found in 35abd24f, the change of the search.
   3. [x] Ask the owner for the land, with the numbers above. The owner approved it on 2026-12-25 ("Yes, I approve the land"), with the new records and the push, when four conditions hold: the look of step 2 finds no fault; the team
      entry and `processes` are on `main`; a new exact run on that `main` shows no row more than 2 % worse, else the owner decides again; all tests are green at GitHub.
-  4. At its turn, after the team entry (`third-shared-entry`) and `processes`: merge `main`, make the seed again, make the exact run again, and write the records. Then land it as an entry of its own.
+  4. [x] At its turn: merge `main`, make the seed again, and make the exact run again. The team entry and `processes` are not on `main`. **The owner dropped this condition on 2026-12-26** ("Yes to the landings"): the branch lands before
+     them when its tests pass and no number is more than 2 % worse.
+  5. Merge `main` with `moves-beside-a-copy`, which changes the same search, run the tests of the memory again, and measure the rows of the memory again. Then write the records and land.
+
+**The branch on the `main` of 2026-12-26 (97da649e).** The merge (5ef7997c) had one conflict, in the list of the test files. `main` had three new places that read or write a field: two for a field with a fixed place in a struct with type
+parameters, and one for `getfield(value, number)`. They have the kind of a field now, and `MemoryKindTest` has their forms in both of its parts. The seed (1adcef40) stayed equal in the next two. The exact run of the branch and of `main`, one
+after the other:
+
+| Row | `main` | Branch | Against `main` | Against the record |
+|---|---|---|---|---|
+| `Fannkuch`, instructions of a round | 2,071,743 | 1,822,755 | -12.0 % | -12.0 % |
+| `show main wrap` after an edit of 100 functions of another branch | 17,160,185 | 16,352,810 | -4.7 % | -4.5 % |
+| `CompilerRounds`, memory of the work, kB | 515,032 | 493,788 | -4.1 % | -5.9 % |
+| `Bodies`, instructions of a round | 357,207 | 342,707 | -4.1 % | -4.1 % |
+| `SetHits`, instructions of a round | 6,389,243 | 6,153,743 | -3.7 % | -3.7 % |
+| `Quicksort`, instructions of a round | 1,335,396 | 1,288,566 | -3.5 % | -3.5 % |
+| the report of a failed test with 100 names of fields, instructions | 232,835,424 | 225,440,747 | -3.2 % | -3.2 % |
+| the first build of the compiler, instructions | 219,218,187,303 | 222,310,557,039 | +1.4 % | +1.1 % |
+| an edit of 100 definitions by code, instructions | 1,325,162,398 | 1,339,069,986 | +1.0 % | +0.9 % |
+| `DictionaryCopies`, instructions of a round | 570,130 | 571,259 | +0.2 % | +0.6 % |
+| `CompilerRounds`, instructions of a round | 15,839,905,290 | 15,926,093,250 | +0.5 % | +0.5 % |
+
+The last four are the only rows that are worse than their record by more than their step.
+
+**The JSON editor gains 1.0 % of the instructions of 1,000 keys, and nothing that the time shows.** One text of the converted editor (38c3d160c916d354), compiled by both compilers with 4 processors, and two runs of each in turn:
+
+| | `main` | Branch |
+|---|---|---|
+| 1,000 keys with a walk through the picture after each, instructions | 16.89 G | 16.73 G (-1.0 %) |
+| 1,000 keys without the walks, instructions | 6.15 G | 6.07 G (-1.4 %) |
+| one key press, the middle one | 0.83 and 0.86 ms | 0.85 and 0.85 ms |
+| one full draw | 6.74 and 6.74 ms | 6.54 and 6.91 ms |
+
+A probable reason, which no measure shows yet: the kinds help a loop that writes the elements of an array, and the editor mostly reads and writes fields of many objects.
