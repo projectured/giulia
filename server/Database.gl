@@ -3,6 +3,7 @@
 
 const SQLITE = "libsqlite3.so.0"
 
+const SQLITE_BUSY = 5
 const SQLITE_ROW = 100
 const SQLITE_DONE = 101
 
@@ -76,6 +77,16 @@ function run_statement!(statement::Int)
     if next_row!(statement)
         error("the store: a command gave a row")
     end
+end
+
+# The same for a write that SQLite can refuse, because another connection wrote or writes now. Return whether it ran.
+function try_statement!(statement::Int)
+    status = Int(ccall((:sqlite3_step, SQLITE), Int32, (Int,), statement))
+    ccall((:sqlite3_reset, SQLITE), Int32, (Int,), statement)
+    if status != SQLITE_DONE && status != SQLITE_BUSY
+        check_database(ccall((:sqlite3_db_handle, SQLITE), Int, (Int,), statement), status)
+    end
+    return status == SQLITE_DONE
 end
 
 # The number of the row that a statement added, which was the last one of its connection to add one.

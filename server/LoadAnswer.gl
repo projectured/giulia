@@ -908,23 +908,31 @@ end
 
 # The place of a thing in the newest program that gave it one and that one of `origins` was made from, or "".
 function find_former_place(store::Store, thing::Int, origins::Vector{Int})
-    statement = prepare_query!(store, QUERY_FORMER_PLACES, "SELECT program, version FROM changes WHERE thing = ? AND part = ? AND version != 0 ORDER BY program DESC")
+    statement = prepare_query!(store, QUERY_FORMER_PLACES, "SELECT program, version, line FROM changes WHERE thing = ? AND part = ? AND version != 0 ORDER BY program DESC")
     bind_number!(statement, 1, thing)
     bind_number!(statement, 2, PART_PLACE)
     programs = Int[]
     versions = Int[]
+    lines = Int[]
     while next_row!(statement)
         push!(programs, read_number_column(statement, 1))
         push!(versions, read_number_column(statement, 2))
+        push!(lines, read_number_column(statement, 3))
     end
     for index in 1:length(programs)
         for origin in origins
-            if is_behind(store, programs[index], origin)
+            if is_behind(store, programs[index], origin) && (programs[index] != lines[index] || !has_parent_place(store, programs[index], thing, versions[index]))
                 return read_text(store, versions[index])
             end
         end
     end
     return ""
+end
+
+# Whether the parent of a program has a thing at the same place. The first program of a line can have the place from there, and then it did not give it.
+function has_parent_place(store::Store, program::Int, thing::Int, version::Int)
+    parent = find_parent_program(store, program)
+    return parent != 0 && read_line_version(store, read_program_line(store, parent), thing, PART_PLACE) == version
 end
 
 # Add the places that the program `source` gave to some things: to one that the program `own` does not have, and to one that only `source` moved. `numbers` are

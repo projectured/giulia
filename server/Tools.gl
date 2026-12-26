@@ -74,6 +74,10 @@ end
 
 # The program of the branch from which the program of an instance was made, which is the parent of the merge. An agent sees this number.
 function find_instance_branch_program(store::Store, number::Int)
+    return find_parent_program(store, number)
+end
+
+function find_parent_program(store::Store, number::Int)
     statement = prepare_query!(store, QUERY_PROGRAM_PARENT, "SELECT parent FROM programs WHERE number = ?")
     bind_number!(statement, 1, number)
     return take_number!(statement)

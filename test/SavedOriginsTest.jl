@@ -153,6 +153,30 @@ end
         end
     end
 
+    # The first program of a line can also have places of its parent, and it can be newer than the program that moved the definition.
+    @testset "a definition that both parents of a merge deleted comes back to its newest place" begin
+        stores = String[]
+        with_shared_branches(2; stores) do ask, commit, load, read_file, folder
+            make_constants(names, value) = join("const $name = $value\n" for name in names)
+            save(branch; start = "main") = (commit(1, branch; start), load(2, branch))
+            edit(branch, names, value; start = "main") = (ask(1, "set", branch; input = make_constants(names, value)), save(branch; start))
+            branch(name, source) = foreach(store -> ask(store, "branch", name, source), 1:2)
+            ask(1, "set", "main", "other.gl"; input = make_constants(("LEFT", "RIGHT"), 1)), edit("main", ["START$index" for index in 1:9], 1)
+            # `main` and then `first` go on with their lines, so each other branch starts one. That of `copied` takes the small change of `first` that added `BACK`.
+            branch("first", "main"), edit("main", ["START1"], 2), edit("first", ["BACK"], 1; start = "main~1")
+            branch("moved", "first"), branch("copied", "first"), edit("first", ["START2"], 2)
+            ask(1, "move", "moved", "BACK", "other.gl", "LEFT"), save("moved"; start = "first~1")
+            edit("copied", ["START$index" for index in 3:8], 2; start = "first~1")
+            branch("both", "moved"), ask(1, "set", "both"; input = make_constants(["START9"], 2))
+            foreach(name -> (ask(1, "delete", name, "BACK"), save(name)), ("moved", "copied"))
+            commit(1, "both", "moved"; start = "copied")
+            @test contains(load(2, "both"), "\"commits\": 1, \"errors\": []")
+            # The programs of the other store that gave `BACK` a place or took it away: `first`, `moved`, `copied`, the two that deleted it, and the merge.
+            versions = only.(run_store_query(stores[2], "SELECT version FROM changes WHERE part = 2 AND thing IN (SELECT thing FROM changes WHERE part = 2 AND version = 0) ORDER BY program"))
+            @test versions == versions[[1, 2, 1, 4, 4, 2]] && allunique(versions[[1, 2, 4]])
+        end
+    end
+
     @testset "the lines of an entry that waits" begin
         stores = String[]
         with_shared_branches(2; stores) do ask, commit, load, read_file, folder

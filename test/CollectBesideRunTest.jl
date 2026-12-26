@@ -58,7 +58,7 @@ const RUN_PROGRAM = """
     end
     """
 
-# The tables whose rows belong to no program. The second connection of a request writes them (`Store.gl`).
+# The tables whose rows belong to no program. A request writes them beside its state (`Store.gl`).
 const SHARED_TABLES = ["texts", "slots", "code", "code_file", "runs", "results", "libraries"]
 
 "The first text in each call of some functions in a source of the server, behind the name of the function."
@@ -84,11 +84,12 @@ end
 "Give `give_zero()` another text with the same result. So a `collect` has a program to delete, and the next request has code to compile."
 edit_zero(round) = "function give_zero()\n    return $round - $round\nend\n"
 
+passes(answer; count = 2) = contains(answer, "\"passed\": $count") && !contains(answer, "fault")
+
 @testset "a request that runs code reads one state of the store" begin
     mktempdir() do folder
         with_new_server(folder; seed = 1) do send
             send("set", "main"; input = RUN_PROGRAM)
-            passes(answer) = contains(answer, "\"passed\": 2") && !contains(answer, "fault")
             @testset "build" begin
                 send("set", "main"; input = edit_zero(1))
                 path = joinpath(folder, "program")
@@ -115,6 +116,56 @@ edit_zero(round) = "function give_zero()\n    return $round - $round\nend\n"
                 answer = collect_before_write(folder, "explain", "main", "test_caught")
                 @test contains(answer, "\"passed_in\": ") && !contains(answer, "null") && !contains(answer, "fault")
             end
+        end
+    end
+end
+
+# The test waits in the middle of its run, after the request wrote its machine code. The run has the file `started` then, and it goes on with the file `go`.
+make_wait_program(started, go) = """
+    const LIBC = "libc.so.6"
+    function test_wait()
+        declares(outside_effect)
+        ccall((:mkdir, LIBC), Int32, (Ptr{UInt8}, UInt32), $(repr(started)), UInt32(448))
+        while ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), $(repr(go)), Int32(0)) != Int32(0)
+            ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(2000))
+        end
+        return test_field()
+    end
+    """
+
+"The most connections to the store that one process below this one opened itself: a copy also has the files of its request."
+function count_own_connections()
+    names_store(link) = endswith(link, "store.sqlite")
+    counts = map(list_process_tree(getpid())) do process
+        folder = "/proc/$(process.id)/fd"
+        return count(name -> names_store(try readlink(joinpath(folder, name)) catch; "" end), try readdir(folder) catch; String[] end)
+    end
+    return maximum(counts; init = 0)
+end
+
+# The state of a request stays over its own write. A `collect` directly after this write changes the lines of the program, and the request then reads more of it.
+@testset "a request writes with its first connection while nobody else wrote, and a collect after this write changes nothing for it" begin
+    mktempdir() do folder
+        with_new_server(folder; seed = 1) do send
+            started, go = joinpath(folder, "started"), joinpath(folder, "go")
+            write(go, "")                     # an edit runs the test too, and then it does not wait
+            send("set", "main"; input = RUN_PROGRAM * make_wait_program(started, go))
+            connections = Dict{Bool,Int}()
+            # With another write before the one of the request, it needs its second connection.
+            for has_other_write in (false, true)
+                send("set", "main"; input = edit_zero(10 + has_other_write))
+                rm(started; recursive = true), rm(go)
+                command = ("test", "main", "--again", "--all", "test_wait", "test_caught")
+                waiting = @async has_other_write ? act_before_write(() -> send("branch", "other", "main"), folder, command...) : last(send(command...))
+                @test wait_until(() -> isdir(started))
+                connections[has_other_write] = count_own_connections()
+                code, answer = send("collect")
+                @test code == 0 && !contains(answer, "{\"deleted\": {\"programs\": 0,")
+                write(go, "")
+                @test passes(fetch(waiting))
+                @test passes(last(send("test", "main", "--all")); count = 3)
+            end
+            @test connections[true] == connections[false] + 1
         end
     end
 end
