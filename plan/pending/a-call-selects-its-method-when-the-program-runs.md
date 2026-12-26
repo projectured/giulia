@@ -3480,7 +3480,7 @@ recommendations and the order in which the owner answers.
 
 ## 21. The design of step 5: exact codes from the tests
 
-Written on 2026-12-26. The owner approved the design on this day, and no build. Each number about the editor comes from [section 20](#20-what-the-design-of-step-5-starts-from) or from the
+Written on 2026-12-26. The owner decided question 1 on this day, and approved no build of the exact codes. [The questions](#the-questions) holds the answers. Each number about the editor comes from [section 20](#20-what-the-design-of-step-5-starts-from) or from the
 comparison of the JSON editor with Julia of the same day, in the repository projectured-julia. Each recommendation is a proposal of the assistant.
 
 ### The problem
@@ -3537,14 +3537,14 @@ keys and 200 draws. The size takes 0.7 kB for each code, which is the mean of to
 
 **Way C gives 5 to 7 % more than B with 50 names,** or 0.1 ms of a draw. It needs four times the codes. Each edit of a struct or of a method with many lists also has more work after its tests. The method `_check_constructed_value` has 181 lists in Julia.
 
-***Recommended:* way B.** It keeps decision 41, and the text shows where the codes are. The converter writes the type parameters for the methods that a count names, at most 50. A count of the look ups finds these methods in one run. So the command `codes`
+**The owner decided for way B** (2026-12-26). It keeps decision 41, and the text shows where the codes are. The converter writes the type parameters for the methods that a count names, at most 50. A count of the look ups finds these methods in one run. So the command `codes`
 does not need to run a test one time for each method.
 
-**The order.** First the mark in the cell, if the owner approves its trial: it changes which methods are the first ones. In the list of today, the set makes most of the look ups of 5 of the first 6 names. Then a trial with 20 names, and a measure of all rows of the table above. Only then the other names.
+**The order.** First the trial of the mark in the cell, which the owner approved on 2026-12-26 without a land: it changes which methods are the first ones. In the list of today, the set makes most of the look ups of 5 of the first 6 names. Then a trial with 20 names, and a measure of all rows of the table above. Only then the other names. No build of the exact codes starts before the owner approves this trial.
 
 ### The trial of the mark in the cell
 
-Written before the build. The owner wants to see this design first (2026-12-26, 13:26: "The design questions I want to see first.").
+Written before the build. The owner approved the trial on 2026-12-26 ("yes, build the mark"). A land needs a new word of the owner.
 
 **The problem.** A computation can read one cell more than one time, and each read adds an entry to the list of its dependencies. At the end of the run, `_remove_repeated_dependencies!` of projectured-julia keeps the first entry of each cell. It has two ways to find a repeat:
 
@@ -3626,9 +3626,9 @@ no measure shows how much. So it is not known if exact codes alone reach the tim
 
 ### The questions
 
-The owner answers them one at a time, in this order.
+The owner answers them one at a time, in this order. Question 1 has its answer; the others are open.
 
-1. **Which methods can have exact codes?** *Recommended:* way B, only those that the text names with a type parameter, and the converter writes it for at most 50 methods of the editor.
+1. **Which methods can have exact codes?** Way B, only those that the text names with a type parameter. The owner decided this on 2026-12-26 ("yes, only methods with a type parameter"). The converter writes it for at most 50 methods of the editor.
 2. **Where does an executable get its lists?** *Recommended:* `build` first runs the tests that have no kept result, so one program always gives one file.
 3. **When does a test take the exact codes of its record?** Sections 7 and 19 differ. *Recommended:* the codes from the text always, and the codes of the tests only in an executable, in an open instance and in a run that asks for them. Then the count of instructions of a test never depends on what ran before. The price: a slow test stays as slow as today.
 4. **What bounds the count of the codes of one method?** *Recommended:* a fixed limit for each method. Above it, the general code does the work, and a warning names the method and the count. The number comes from the trial.
