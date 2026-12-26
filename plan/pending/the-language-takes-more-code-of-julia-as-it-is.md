@@ -367,6 +367,22 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - [x] *The second group:* `insert!`, `deleteat!`, `popat!`, `reverse!`, `fill!`, `ones`, `vcat`, `only`, `filter`, `count`, `any` and `all` without a function, `maximum`, `ntuple`, `foldl`, `foldr`, `reduce`, `sort`, `sortperm`, `issorted`, `searchsortedfirst`,
     `searchsortedlast`, `cmp`, `unique`, `unique!`, `divrem`, `ndigits`, `isnan`, `isinf`, `isfinite`, `max` and `min` of an `Int` with a `Float64`, `isuppercase`, `islowercase`, `isascii`, `isxdigit`, `!test`, `f ∘ g` and the other comparisons with one value. 10,000 random calls of each
     one agree with stock Julia, and the four functions of a character agree for each character.
+  - *The JSON editor with both groups* (2026-12-26, the same text before and after, 2 cores): it has 0 errors, and its 131 tests pass.
+
+    | What | Before | After | Change |
+    |---|---|---|---|
+    | the executable, bytes | 7,994,712 | 8,072,984 | +0.98 % |
+    | the functions in the executable | 15,979 | 16,158 | +1.1 % |
+    | the compile from nothing with all tests, instructions | 522.4 G | 522.9 G | +0.1 % |
+    | the functions that this compile makes | 19,766 | 19,953 | +0.9 % |
+    | the load of the library into a new store, instructions | 3.98 G | 4.67 G | +17 % |
+    | the same, time | 0.41 s | 0.50 s | +0.09 s |
+
+    No exact measure has a row for the load of the library.
+  - *The two groups free 273 methods of the whole editor,* 27,974 to 28,247 of 32,633: 175 with the first group and 98 with the second one. The converter counted it with this library (2026-12-26). 181 definitions get a text only because of it, and Giulia did not check
+    their types yet, so the number can become smaller.
+  - *Three support functions of the converter do not fit beside the library:* `vcat` of a list and a value, `findfirst` of a text, and `strip`, which gives a `String` there. The first two go away, and the third one needs a `String` around the call or a name of its own.
+  - *A method for values of all types needs a written result type when it calls another function that a program can extend.* `vcat` of three and four values had none, and a `vcat` of the program with `rest...` then waited for itself. Lists of one type have a method with an exact result.
   - *The order of texts is in the library:* `comes_before` is the order of `sort` and of the others. The language has no `isless` for two texts, two symbols, two tuples and two lists, and only the compiler can add it. So `sort(names)` works now.
   - *Each function stands in the group that has its types,* such as `sort` of a range in `library/range.gl`, because many tests and programs load only some groups.
   - *What needs a change of the compiler, so it is not built:* a type as a function, as in `foldr(ConcreteReference, steps; init = rest)`, which the editor writes about 13 times; `in(items)` with one value; and the sign `∉`. The converter can write a closure for the first

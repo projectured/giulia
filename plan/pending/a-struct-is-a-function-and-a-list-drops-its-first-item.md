@@ -235,14 +235,15 @@ at another place. With a closure, each place brings one more code of `findfirst`
 - **Julia refuses `for index in 1:<(x)`,** and the reader accepted it. The random comparison `reader` found it at the land. Julia takes `:<` and `:>` for a wrong `<:` and `>:`, and reads `:==` as `:=` and `=`. The reader now
   refuses the three forms, and it accepts them with a space behind the `:`. The first test of the forms had ranges behind `return`, where the language has none, so it showed nothing. A check of 4,032 texts with other pairs of signs
   found no difference.
-- **Not built, because it needs the type parameters:** `library/function.gl` with `Fix2` and `ComposedFunction`, the last two rows of [section 7](#7-what-an-edit-costs) and measure 5.
-- **`library/function.gl` has the text of this section since 2026-12-26,** with three differences. The compiler has no `typeof(==)` as a written type, so the methods have no written result, and the method of `!` for a `ComposedFunction` asks if `outer` is `!`. `in(items)` with one value is
-  refused by the compiler, so it is not there. A `ComposedFunction` has a method for one value and one for two.
+- **`library/function.gl` has the text of this section since 2026-12-26,** with four differences. The compiler has no `typeof(==)` as a written type, so the methods of the comparisons have no written result. `in(items)` with one value is
+  refused by the compiler, so it is not there. A `ComposedFunction` has a method for one value and one for two. `!test` gives an `OppositeFunction`.
+- **`!test` is an `OppositeFunction` with a `Bool` as its result.** A library method that calls a closure of its caller needs a written result type, and the compiler refuses `!(n -> n > size)` without one. With the open result of a `ComposedFunction`, a call of
+  `!test` needs 34 ns. With a `Bool` it needs 1.8 ns. The difference to Julia is the type of `!test`, and that its result can not be `missing`. The result of `f ∘ g` is open, and the editor calls it at two places.
 - **A call of `Fix2` needs 1.0 ns,** and a call of a struct for `==` alone 0.7 ns. The library had this struct before, because a call of a function in a field was a call that the run selects. The type of the function is a type parameter now, so the compiler knows the call.
-- **Measure 5 holds for texts and for long lists, and not for 10 numbers.** The struct is not the cause: with the struct for `==` alone, the same search needs 45 ns. A loop by hand needs 3 ns, so the time goes into `findfirst` itself. Its result can be `nothing`, but I did not look for the
-  cause. This is open for a decision of the owner.
+- **Measure 5 holds for texts and for long lists, and not for 10 numbers.** The struct is not the cause: with the struct for `==` alone, the same search needs 45 ns. A loop by hand needs 3 ns, so the time goes into `findfirst` itself. Its result has the type
+  `Union{Nothing,Int}`, so the `Int` gets a box. [A value that can be nothing stays in registers](a-value-that-can-be-nothing-stays-in-registers.md) removes this box, and `findfirst` is in its step 1. The cost of the box alone is not measured. This is open for a decision of the owner.
 - **The sign `∘` between two values** is in the language since step 2 of [the language gets four more signs](../done/the-language-gets-four-more-signs.md): each `f ∘ g` calls a method of the program. The method of the library with
-  `ComposedFunction` stays in this plan. It goes into `library/function.gl`, which has the method of `|>` already.
+  `ComposedFunction` is in `library/function.gl`, beside the one of `|>`.
 
 ## 6. The first item of a list
 
