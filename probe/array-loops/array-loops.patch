@@ -1,0 +1,149 @@
+diff --git a/compiler/LlvmHelper.gl b/compiler/LlvmHelper.gl
+index 8ac4ccf83..1fe3c29f8 100644
+--- a/compiler/LlvmHelper.gl
++++ b/compiler/LlvmHelper.gl
+@@ -192,6 +192,11 @@ const ELEMENT_KIND = ", !tbaa !6"           # an element of an array
+ const FIELD_KIND = ", !tbaa !7"             # a field of an object
+ const MARK_KIND = ", !tbaa !8"              # the byte of a function that says that it ran
+ 
++# The three numbers of an array can always be read, so LLVM can read them before the check of an index. The first word is for the address of an array as an argument or
++# as the result of a call, and the second one for an address that the code reads from memory, where a place without a value has the address 0.
++const ARRAY_WORD = " dereferenceable(24)"
++const ARRAY_NOTE = ", !dereferenceable_or_null !9"
++
+ # Why a run ended. `runtime/Runtime.h` has the same numbers.
+ const FAULT_ERROR = 1                        # `error(text)`
+ const FAULT_INDEX = 2                        # an index outside of an array: the index, and the address of the array
+diff --git a/compiler/LlvmText.gl b/compiler/LlvmText.gl
+index 598e6e78e..2de1bcda9 100644
+--- a/compiler/LlvmText.gl
++++ b/compiler/LlvmText.gl
+@@ -151,7 +151,7 @@ function write_function_code!(writer::LlvmWriter)
+     write_boxes!(writer, 0)
+     types = String[]
+     for index in 1:length(arguments)
+-        push!(types, get_llvm_type!(checker, checker.argument_types[index]))
++        push!(types, combine_texts([get_llvm_type!(checker, checker.argument_types[index]), get_array_word(writer, checker.argument_types[index])]))
+         write_store_argument!(writer, index, combine_texts(["%a", make_number_text(index)]))
+     end
+     write_memory_marks!(writer)
+@@ -2042,7 +2042,7 @@ function write_range_loop!(writer::LlvmWriter, node::Node)
+     block_first = add_value!(writer, ["load i64, ptr ", counter])
+     rest = add_value!(writer, ["sub i64 ", last, ", ", block_first])
+     is_long = add_value!(writer, ["icmp ugt i64 ", rest, ", ", make_number_text(CHECK_PASSES - 1)])
+-    ahead = add_value!(writer, ["add i64 ", block_first, ", ", make_number_text(CHECK_PASSES - 1)])
++    ahead = add_value!(writer, ["add nsw i64 ", block_first, ", ", make_number_text(CHECK_PASSES - 1)])
+     block_last = add_value!(writer, ["select i1 ", is_long, ", i64 ", ahead, ", i64 ", last])
+     add_line!(writer, ["br label %body", number])
+     add_label!(writer, "body", number)
+@@ -2056,7 +2056,7 @@ function write_range_loop!(writer::LlvmWriter, node::Node)
+     add_label!(writer, "step", number)
+     passed = add_value!(writer, ["load i64, ptr ", counter])
+     is_block_end = add_value!(writer, ["icmp eq i64 ", passed, ", ", block_last])
+-    next = add_value!(writer, ["add i64 ", passed, ", 1"])
++    next = add_value!(writer, ["add nsw i64 ", passed, ", 1"])
+     add_line!(writer, ["store i64 ", next, ", ptr ", counter])
+     add_line!(writer, ["br i1 ", is_block_end, ", label %after", number, ", label %body", number])
+     add_label!(writer, "after", number)
+@@ -2134,7 +2134,7 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
+         type = get_llvm_type!(writer.checker, element_type)
+         elements = add_value!(writer, ["load ptr, ptr ", values, HEADER_KIND])
+         address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", index])
+-        element = add_value!(writer, ["load ", type, ", ptr ", address, ELEMENT_KIND])
++        element = add_value!(writer, ["load ", type, ", ptr ", address, ELEMENT_KIND, get_array_note(writer, element_type)])
+         if can_be_undefined(writer.checker, element_type)
+             note_node!(writer, node.children[1])
+             write_defined_check!(writer, element, element_type)
+@@ -2226,7 +2226,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
+             return add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_READ_CHARACTER), "(ptr %table, ptr ", array, ", i64 ", index, ")"])
+         end
+         address = write_element_address!(writer, node, array, index)
+-        element = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, ELEMENT_KIND])
++        element = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, ELEMENT_KIND, get_array_note(writer, node.type)])
+         write_defined_check!(writer, element, node.type)
+         return element
+     elseif node.kind == NODE_LAST_INDEX
+@@ -2359,7 +2359,7 @@ function write_field!(writer::LlvmWriter, node::Node)
+         if struct_type == NAME_WEAK_REFERENCE
+             write_run_read_check!(writer, node)
+         end
+-        value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, FIELD_KIND])
++        value = add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address, FIELD_KIND, get_array_note(writer, node.type)])
+         if can_be_empty(checker, struct_type, node.target)
+             write_field_check!(writer, node, value, struct_type)
+         end
+@@ -2541,6 +2541,21 @@ function write_address_test!(writer::LlvmWriter, value::String, type::Int)::Vect
+     return write_address_test!(writer, field, get_layout!(checker, type).field_types[place])
+ end
+ 
++# What LLVM gets to know about the address of an array of a type: `ARRAY_WORD` at an argument or a result, and `ARRAY_NOTE` at a read. Other types have none.
++function get_array_word(writer::LlvmWriter, type::Int)
++    if is_vector_type(writer.checker.program.names, type)
++        return ARRAY_WORD
++    end
++    return ""
++end
++
++function get_array_note(writer::LlvmWriter, type::Int)
++    if is_vector_type(writer.checker.program.names, type)
++        return ARRAY_NOTE
++    end
++    return ""
++end
++
+ # An array is the address of three numbers: the address of its elements, how many there are, and how many have room.
+ function write_length!(writer::LlvmWriter, array::String)
+     address = add_value!(writer, ["getelementptr i64, ptr ", array, ", i64 1"])
+@@ -2824,7 +2839,7 @@ end
+ # Write a call. A function that gives no bytes has the type `void` in LLVM.
+ function add_call_line!(writer::LlvmWriter, node::Node, call::String)
+     if has_data(writer.checker, node.type)
+-        return add_value!(writer, ["call ", get_value_type(writer, node), call])
++        return add_value!(writer, ["call", get_array_word(writer, node.type), " ", get_value_type(writer, node), call])
+     end
+     add_line!(writer, ["call void", call])
+     return "zeroinitializer"
+diff --git a/server/CodeBlock.gl b/server/CodeBlock.gl
+index 9e5e6386a..5c29f092b 100644
+--- a/server/CodeBlock.gl
++++ b/server/CodeBlock.gl
+@@ -23,6 +23,7 @@ const LLVM_TEXT_END = "attributes #0 = { nounwind \"no-builtins\" \"no-realign-s
+ !6 = !{!2, !2, i64 0}
+ !7 = !{!3, !3, i64 0}
+ !8 = !{!4, !4, i64 0}
++!9 = !{i64 24}
+ "
+ 
+ # A section of an object file in the 64-bit ELF format. `first` is the offset of its first byte in the file, and `place` is its offset in the block, or -1.
+diff --git a/src/Llvm.jl b/src/Llvm.jl
+index 15196f148..65e81f758 100644
+--- a/src/Llvm.jl
++++ b/src/Llvm.jl
+@@ -73,7 +73,7 @@ function compile_llvm_text(text::String, machine::Ptr{Cvoid}, chains::Union{Vect
+         llvm_module = parse_llvm_text(context, text)
+         main_function = chains === nothing ? C_NULL : number_calls!(context, llvm_module)
+         # Other threads can collect their memory during the two long calls.
+-        failure = @ccall gc_safe = true libllvm.LLVMRunPasses(llvm_module::Ptr{Cvoid}, "verify,default<O2>"::Cstring, machine::Ptr{Cvoid}, options::Ptr{Cvoid})::Ptr{Cvoid}
++        failure = @ccall gc_safe = true libllvm.LLVMRunPasses(llvm_module::Ptr{Cvoid}, get(ENV, "GIULIA_PROBE_PASSES", "verify,default<O2>")::Cstring, machine::Ptr{Cvoid}, options::Ptr{Cvoid})::Ptr{Cvoid}
+         failure == C_NULL || throw(LlvmException(unsafe_string(@ccall libllvm.LLVMGetErrorMessage(failure::Ptr{Cvoid})::Cstring)))
+         chains === nothing || number_chains!(chains, context, main_function)
+         buffer, message = Ref{Ptr{Cvoid}}(C_NULL), Ref{Cstring}(C_NULL)
+@@ -98,8 +98,17 @@ function compile_stored_block(text::String, machine::Ptr{Cvoid})
+     return make_stored_block(object, chains)
+ end
+ 
++# For a probe: the text of a compiler that has only some of the notes. Without `kinds`, all memory has one kind. Without `numbers`, LLVM does not know that the three numbers
++# of an array can always be read. Without `counter`, it does not know that the counter of a loop does not wrap.
++function select_notes(whole::String, notes)
++    "kinds" in notes || (whole = replace(whole, r"^!([678]) = !\{!\d, !\d, i64 0\}$"m => s"!\1 = !{!1, !1, i64 0}"))
++    "numbers" in notes || (whole = replace(whole, " dereferenceable(24)" => "", ", !dereferenceable_or_null !9" => ""))
++    "counter" in notes || (whole = replace(whole, "add nsw i64" => "add i64"))
++    return whole
++end
++
+ function parse_llvm_text(context::Ptr{Cvoid}, text::String)
+-    whole = text * CompilerInJulia.LLVM_TEXT_END
++    whole = select_notes(text * CompilerInJulia.LLVM_TEXT_END, split(get(ENV, "GIULIA_PROBE_NOTES", "kinds numbers counter")))
+     # The parser takes the buffer and frees it.
+     buffer = @ccall libllvm.LLVMCreateMemoryBufferWithMemoryRangeCopy(whole::Ptr{UInt8}, sizeof(whole)::Csize_t, "text"::Cstring)::Ptr{Cvoid}
+     llvm_module, message = Ref{Ptr{Cvoid}}(C_NULL), Ref{Cstring}(C_NULL)
