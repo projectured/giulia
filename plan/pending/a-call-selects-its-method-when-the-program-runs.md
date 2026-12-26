@@ -3295,7 +3295,7 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - Two counts of `main` are 3 to 4 % above their records and below their steps: `show main wrap` with 1,849,268 instructions (3.27 %) and `show main wrap State work_1` with 2,636,781 (4.33 %). Ten exact runs of other commits on
     2026-12-25 have 1,830,798 to 1,852,769 and 2,610,904 to 2,633,012, so these two steps did not make the difference.
   - Three rows of memory are 24 to 264 kB above their records and below their steps. They had these values on 2026-12-25 too, or they move by this much between two runs of nearly the same code.
-- [ ] **Step 4.10: the fields with a fixed size stand first in a struct that can change** ([decision 257](../../documentation/design/architecture-decisions.md#257-the-fields-with-a-fixed-size-stand-first-in-a-struct-that-can-change)). It is
+- [ ] **Step 4.10: the fields with a fixed size stand first in a struct that can change** ([decision 259](../../documentation/design/architecture-decisions.md#259-the-fields-with-a-fixed-size-stand-first-in-a-struct-that-can-change)). It is
   built on the branch `fixed-field-places`. The owner approved the build on 2026-12-26 at 09:13, and the land at 10:10 ("yes, land the field order when all conditions hold"):
   all tests and all 52 random comparisons pass, and no exact number is more than 2 % worse than on `main`. It does not depend on the steps 4.5 and 4.6.
   - [x] The compiler, the server and the run process have the order. The rule is in `list_last_fields` of `compiler/Layout.gl` only.

@@ -296,7 +296,7 @@ another type, with the slot `field ~k3f9a2m7qd`, and the machine then throws the
 ### A field with a fixed place
 
 A struct that can change and that has type parameters is one struct for each list of types: `Cell{Int8}` and `Cell{Any}` have a `value::T` of another size. A code for `cell::Cell` does not know which one it gets. So the fields
-whose size does not depend on a type parameter stand first in memory, in the order of the text, and the others stand behind them ([decision 257](../../design/architecture-decisions.md#257-the-fields-with-a-fixed-size-stand-first-in-a-struct-that-can-change)):
+whose size does not depend on a type parameter stand first in memory, in the order of the text, and the others stand behind them ([decision 259](../../design/architecture-decisions.md#259-the-fields-with-a-fixed-size-stand-first-in-a-struct-that-can-change)):
 
 ```julia
 mutable struct Cell{T}

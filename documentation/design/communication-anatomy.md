@@ -37,7 +37,8 @@ Only the server in the language has the next ways:
 | server | instance | the control socket of the instance, a pair of sockets | `MESSAGE_END`, and `MESSAGE_PLACE` with the new name of the instance |
 | instance | server | the same pair | `MESSAGE_BRANCH` after an update to another branch. The server also sees the end of the instance here |
 | server | the process of a request | a file that stands for the process (`pidfd`), in `epoll` | the end of the process. A second file holds the reason of a fault. |
-| request | compile processes | `fork` | a share of the functions for each process. The blocks go into the code file. |
+| request | compile processes | `fork`, and a file in memory whose place all of them share | the list of the functions. The place of the file is the count of the functions that a process took. |
+| compile process | request | a file in memory for each process | the place of each function in the list, and its block. The blocks go into the code file. |
 | request | instance | the socket file `instances/<name>` | a request of the instance, and its answer. One connection at a time. ([InstanceRun.c](../../runtime/InstanceRun.c)) |
 | instance | the copy of the holder of the request | the same connection | during the code, a question of a tool with the words of a command, and its answer with JSON; after the answer of a request with an edit, the word `KEEP` or `DROP` of the copy ([instance.md](../package/runtime/instance.md#code-that-reads-and-changes-the-program)) |
 | instance | its backup | `fork`, and a pipe | `d` when the code ended well, or `f` with the outcome, the time and the fault: its kind, two numbers and a text; `w` before the answer of a request with an edit |
