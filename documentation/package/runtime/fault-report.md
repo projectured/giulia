@@ -91,6 +91,13 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
   one of their methods names `Shape`. The report then names, for example, `read_shape(Box(2))`.
 - **A function that finds a field by its name** is a changed call when the name finds another field in one of the types that both runs can have, although its
   code is the same. For a name that is a value, as in `getfield(item, name)`, each other list of the names of a type makes it a changed call. Each of the two programs has names of its own for its types and fields, because a field can have another name in each.
+- **The names of fields are compared by type.** The server first finds the types whose fields, names or own property methods differ between the two programs, and looks up each name
+  only in these. A name that has another text in each program, and the names that are values, are looked up in each type. So the work of a report grows with the names and
+  with the types, and not with the names times the types.
+- **An argument without a name,** such as the first one of `pick(::Int, y::Int)`, has a value in the call as each other one: `pick(1, 2)`. The way to a place in it starts with
+  its number: `argument 1`.
+- **An argument that selects its method by a type or by a value** is compared as the value that it holds: a `DataType` for `::Type{Label}`, and a `Val` for `::Val{:dark}`. The report shows
+  them as `Label` and `Val{:dark}()`. Two values of `Val` are the same when the same symbol, number or `Bool` stands in the braces.
 - **The callers** list a call that selects only once: its record and the record of the method that it selected are one call of the program.
 - **The call of a closure** is a call of its own, such as `closure 1 of make_adder(Int)(4)`. A place in the variables of the closure is the name of the variable, such
   as `limit`, also when the closure and its method share it. The expression comes from the text of the method. A value whose type is that of a closure or of a

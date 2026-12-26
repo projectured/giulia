@@ -91,11 +91,15 @@ this program, and reads from the store only what the holder does not have.
   answer when the agent takes no byte for 100 ms.
 - **`test`, `explain` and `profile` run in a copy,** because they run code of the program, which can take long.
 - **Which commands go to a holder.** `show`, `test`, `uses`, `list`, `compare`, `explain`, `profile`, `save`, each edit, `start`, `merge` for its target, and
-  `evaluate`, `copy-instance`, `update` and `exchange-instances` for the branch of their instance, which is the copy for `exchange-instances`. Each other command goes to a copy of the server: `branch`, `delete-branch`, `run`,
+  `evaluate`, `copy-instance`, `update` and `exchange-instances` for the branch of their instance, which is the copy for `exchange-instances`. `branch` goes to the holder of the source of
+  the new branch, when the source has one. Each other command goes to a copy of the server: `delete-branch`, `run`,
   `load`, `collect`, `forget`, `stop`, `instances`, `write-seed` and `build`.
 - **After an edit.** The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the
   old one. First the copy takes the written program as the one in the store (`keep_written_parts!` in
   [StoreWrite.gl](../../../server/StoreWrite.gl)), because the answer of the edit reads the program before the edit.
+- **A new branch.** The copy that made a branch of the program of its holder makes a copy of itself as the first holder of the new branch (`answer_branch` in
+  [BranchAnswer.gl](../../../server/BranchAnswer.gl)). So the first request of the branch reads nothing again, and has the answers that only the memory of the source has. The holder of the
+  source stays, and both share the memory that none of them writes. When the source has no holder, or another program than its holder, the first request of the new branch starts a holder.
 - **A holder keeps no connection to the store.** It closes its connection after it read its program. Each copy connects again. A copy takes the
   program of its holder only when the branch still has it with its newest check, and no `collect` changed the store since. Else it reads from the
   store, and the server ends the holder. For a read, the holder takes the newest program itself, and stays.
@@ -105,7 +109,8 @@ this program, and reads from the store only what the holder does not have.
   holder drops the texts of the answers that no question names, and after it the holder gives its free pages back to the system.
 - **What can not run.** The program in the memory keeps the functions that can not run because of an error, with the error that stops each one. The next request of the branch uses them again, until an answer of the
   compiler changes ([decision 254](../../design/architecture-decisions.md#254-the-memory-of-a-program-keeps-the-functions-that-can-not-run)).
-- **How many.** A holder ends after 10 minutes without a request. The holder that waited longest ends when a new one would be one more than 8.
+- **How many.** A holder ends after 10 minutes without a request. The holder that waited longest ends when a new one would be one more than 8. A holder without a request ends before each other one,
+  and that of a new branch does not begin when each of the 8 had a request. Then the first request of the branch starts a holder.
   A branch with a name longer than 200 bytes gets no holder.
 
 ## A request
@@ -144,7 +149,8 @@ this program, and reads from the store only what the holder does not have.
   other tests run, and the first field of the answer about the tests is `error` with the name of the function. Each other request that needs the function ends with this fault
   ([decision 210](../../design/architecture-decisions.md#210-one-function-without-machine-code-takes-the-result-only-from-the-tests-that-reach-it)).
 - **The tests.** A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit
-  says why under `tests`. The request itself finds which tests must run and what they reach, before it makes the copy (`keep_test_plan!`). The answers of the compiler for this stay
+  says why under `tests`. The request itself finds which tests must run and what they reach, before it makes the copy (`keep_test_plan!`), and which own methods for properties
+  the types have that the run can make (`ask_run_names!`), because the names of their fields depend on them. The answers of the compiler for this stay
   in the next holder, and the next edit answers only what it changed. The store has one list of the possible tests of all branches, and the search records no answer about a test that
   the program does not have. After a fault in this search, the copy and each later request read the program from the store again, so
   the edit and its answer hold. For named tests and for another safety level, the copy makes the search. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran, and for the answers of the machine to [the questions about files](../runtime/runtime.md#the-inputs-of-a-test) that
@@ -399,7 +405,7 @@ The random comparison `kills` ends the processes of a holder at each place. The 
 ## Limits of today
 
 - **The tests of a branch with the setting `tests` hold its lock.** A test that does not end holds it until the limit of its time. Two merges into one branch run their tests one after the other.
-- The first request of a branch, and the first one after a `collect`, waits while a new holder reads each thing from the store: with 10,000
+- The first request of a branch without a holder, and the first one after a `collect`, waits while a new holder reads each thing from the store: with 10,000
   functions, `show main` takes 193 ms without a holder.
 - The reads of one branch wait for each other. An edit waits for the reads before it, and then runs beside them.
 - `list main <text>` with 10,000 functions takes 8 to 21 ms, and its goal is 10 ms.

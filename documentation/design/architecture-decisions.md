@@ -1584,10 +1584,19 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   400 methods meets the search for free memory at each 31st edit, which then takes about 215 ms. With a pause of 0.6 s, none does. **The owner** decided on 2026-12-24, after a probe,
   that the request searches. The search has a `catch`, because the branch has the edit already, and a fault must not take the answer of the edit. The memory then counts as one
   from before a `collect`, so no later request uses it.
+  For the same reason the request asks which own methods for properties the types have that the run can make: the process of the tests writes the names of their fields for the run. In a JSON
+  editor whose tests reach 21,000 functions, each edit computed 148 such answers again, 0.15 s of its 0.5 to 0.6 s.
+- **A new branch gets a copy of the holder of its source.** The owner approved it on 2026-12-26. The server gives `branch` to the holder of the source, and the copy that made the
+  branch makes its first holder, as the copy of an edit makes the next one. An agent makes a branch for its work, so its first edits are the ones that wait for a new holder. That holder reads the
+  whole program, and does not have the answers for the plan of the tests, which only the memory of the source has. In a JSON editor whose tests reach 21,000 functions, the first edit of a new
+  branch took 1.9 to 2.4 s, and the second one 2.8 to 3.5 s. With the copy they take 0.9 to 1.1 s and 0.4 to 0.6 s. `branch` takes 0.01 to 0.07 s in place of 0.04 s and less, and a holder
+  without a request has less than 1 MB of its own. It counts in the largest number of holders, but it ends before each holder that had a request, so new branches
+  take no holder away from a branch with work.
 - **What a holder does not change:** the report of a failed test spends its time in the traced runs, and `save` spends 25 % of its time in the SHA-256 of the language.
 - **Shown by:** [HolderTest.jl](../../test/HolderTest.jl): each command gives the answer that it gives without holders, an edit makes the next holder, two
   edits at the same time both hold, a request reads the program that a `load` gave, and the two ends. A read after a refused read and after a fault, an
-  agent that does not take its answer or leaves, and the memory after many edits and after 1,000 reads. The next holder has what the tests of the edit need, and a fault in the
+  agent that does not take its answer or leaves, and the memory after many edits and after 1,000 reads. A new branch gets a copy of the holder of its source, also before a
+  `collect` and after a branch with the same name. The next holder has what the tests of the edit need and what the names of their run need, and a fault in the
   search for them loses no edit. The kinds `servers` and `store` of
   [run-comparisons.jl](../../test/run-comparisons.jl) find no difference with N = 2 and a pause of 1 s. The probes
   [holder-server.patch](../../probe/holder-server.patch), [holder-times.jl](../../probe/holder-times.jl), [holder-pass.c](../../probe/holder-pass.c) and
@@ -5233,6 +5242,14 @@ on 2026-12-24, and ordered the build. The other points are proposals of the assi
 - **A place holds the tag of a key:** its number in the low bits, and the high bits of its hash. The count of the places says how many bits are low, and no number of a key needs more. So a search reads the places and the keys, and no list of hashes. The list of the hashes
   is for a growth and for a remove, which then need no `hash` of a key. In the measure, a look up in a dictionary with 10,000 texts needed 14.8 ns with tags and 18.8 ns without them.
 - **A search is one pass over the places** up to an empty one, so many keys with one hash cost each search one pass and not one pass for each key.
+- **The hash of an object is a mix of its number** (`make_object_hash`). A run gives its objects the numbers 1, 2, 3 and so on ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)).
+  Numbers without a mix would fill one row of places without a gap, and a search for another object would read this row to its end. In the JSON editor, a walk through 6,000 objects then compared 28 keys for each search, and one key press with this walk needed
+  3.5 ms in place of 1.1 ms (measured on 2026-12-26).
+  The mix has a cost for a search that finds its key: with 10,000 objects made one after the other, `push!` or `in` needs 21 ns in place of 13 ns, where stock Julia needs 32 ns. A search for another object needs 15 ns in place of 1,256 ns.
+  Two programs of the measures keep both sides: a round of `SetHits` with 10,000 `push!` and 10,000 `in` needs 6.4 M in place of 5.4 M instructions, and a round of `SetMisses` with 10,000 searches for other objects needs 1.7 M in place of 475 M.
+- **A change of this hash needs a change of the fields of `IdSet` and `IdDict` too.** An instance keeps its tables over an update, and a search with another hash would not find their keys. An update refuses a value of a struct whose fields changed, so it names the place of
+  such a table and changes nothing. A person then keeps the contents in another form, forgets the variable, updates, and makes the table again, or starts the instance again
+  ([instance.md](../package/runtime/instance.md)).
 - **`push!` asks for the type of the key first,** with `key::T`. So a wrong key gives a `TypeError`, as in Julia, and changes nothing.
 - **A program can not make a set from an array and an index,** because both structs have only an inner constructor without values.
 - **A removed key leaves a gap,** whose hash is 0, and the index counts the keys and all new keys ([decision 224](#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key)).
@@ -5275,6 +5292,10 @@ entries, that a loop can remove entries and ends with an exception after a new k
   function is a method of the struct. The reader sees one text and not the program, so the binder and the checker decide this. The server also stores and saves each constructor without `new` as a definition behind the struct.
 - **Rejected:** a table that holds the entries, as in Julia. A remove in a loop then can show an entry two times, and the order changes at each growth.
 - **`dictionary[key]` of a `Dict` has a method of its own,** which calls the hash and the search directly. The method for both kinds of dictionaries has one call more, and needed 1.23 times the time of Julia in place of 1.12.
+- **A new dictionary from one of the same type is a copy of its lists and of its index,** as in Julia, so no key is hashed again. The gaps of the source are in the copy too. `Set{T}(set)` and `IdSet{T}(set)` do the same. Without these methods, a source whose type only the
+  run knows gave each entry to the general code. `Dict{K,V}(table)` with 56 entries and `table::AbstractDict` then needed 40 µs in place of 0.6 µs, and 778,000 in place of 5,700 instructions, where stock Julia needs 0.6 µs. The measure `DictionaryCopies` keeps this.
+- **`merge!` and `union!` read a source of the library by number,** and put in one key after the other. **Rejected:** a list of all entries before the first one. It needs memory, and 28 % more time when only the run knows the type of the source: 36 µs in place of 28 µs for
+  a copy into a `Dict{Any,Any}`. `merge!(combine, dictionary, other)` and `setdiff!` keep the list, because `combine` can change the source, and a set can lose its own keys.
 - **Limit: a removed key or value stays alive** until its gap closes, because an array has no way to empty one element. Julia has `Base._unsetindex!` for this.
 - **Cost for a program without a dictionary:** a program with exact types only keeps its code. An executable leaves out each method that no value of the program can reach. So a program that calls `length`, `push!` or `==` with a value of an open type, or prints one, gets at most
   3,520 bytes more from the library, the dictionaries included. [The plan](../../plan/pending/the-program-gets-its-memory-back.md#the-size-of-a-program-that-makes-no-dictionary) has the table.
@@ -5692,6 +5713,12 @@ edit and each `test` looks for the callers of each function with an error, and f
 - **`ASK_POSSIBLE_SLOTS` is a question with an answer in the memory only:** the slots that a call with values of open types can call. An edit that changes the methods of `measure` makes the answers of the calls of `measure` old, and only
   the next search computes them again. So an edit of a program without an error does no work for it. The store does not keep these answers ([decision 226](#226-a-search-for-callers-computes-the-slots-of-an-open-call-once)), so the first
   search after a new start of a holder computes them all.
+- **The uses of a property for all names share one list of methods** (a proposal of the assistant). The types of `item.size` select the methods of `getproperty` that can fit it, and the name `size` does not. So the answer for
+  `getproperty(Item, Symbol) where {.size}` has the codes for this name, and then the lines of the answer for `getproperty(Item, Symbol)`. When a method comes or goes, the answers of all names become old together with the shared one.
+  For the whole text of the JSON editor and an edit that changes two structs, 505 uses of a property have 110 different types. Before, these uses needed 1.5 s of the 1.6 s for all 5,710 open calls. With the shared list, this edit goes from
+  5.2 s to 4.0 s, in two runs with 4 processors.
+- **Shown by, for the shared list:** the comparison `properties`, which asks for each open use of a property after each random edit and in a new program. When the shared answer gives no news to the answers of the names, it finds old
+  answers. The list by the code before, beside the new one, is the same in 3,405 comparisons with random programs and in 1,554 of the whole text.
 - **The memory of a program keeps the result of its last search.** An edit and its tests need the same functions, and so does the next request. The search reads only the faults, the answers of questions and their inputs. So the result
   is old when `change_count` of the program grew: a question got an answer or another input, or an answer that waited for a check holds. A new name of a function is an input too, and it can change which error counts first.
 - **Rejected: the search goes one time over all functions of the program,** with a list of the callers of each one. It needs no reads twice, but it reads the answers of all functions, also for one error that stops nothing: 2.8 s for the

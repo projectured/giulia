@@ -52,7 +52,7 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
     end
     count = length(parameters)
     if command == "branch" && count == 2
-        return answer_branch(store, parameters[1], parameters[2])
+        return answer_branch(store, holder, parameters[1], parameters[2])
     elseif command == "delete-branch" && count == 1
         return answer_branch_end(store, parameters[1])
     elseif command == "branches" && count == 0

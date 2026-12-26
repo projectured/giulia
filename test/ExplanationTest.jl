@@ -1,6 +1,6 @@
 # The command `giulia explain`: the first call that gives something else than in the last program where the test passed.
 
-load_helpers("Example", "NamedProgram", "OpenValueProgram", "ServerUse")
+load_helpers("Example", "NamedProgram", "NewServerUse", "OpenValueProgram", "ServerUse")
 
 """
 Give a server each of some edits of one branch, run the tests after each one, and ask for the report of a test. An edit is a program, or a command with
@@ -512,6 +512,58 @@ const TASK_CASES = [
         answer = explain_edits("test_next()", change_shapes("return area(shape)" => "return 2 * area(shape)")...)
         @test contains(answer, "\"callers\": [{\"call\": \"add_area(Ring(1), 1)\", \"expression\": \"invoke(add_area, Tuple{Shape, Any}, ring, item)\"}, " *
                                "{\"call\": \"test_next()\", \"expression\": \"add_area(shape, 1)\"}]")
+    end
+
+    @testset "an argument without a name, and a type as a value" begin
+        with_both_servers() do ask
+            ask("set"; input = """
+                struct Holder
+                    type::Type
+                end
+                function pick(::Int, y::Int)
+                    return y
+                end
+                function name_type(type::Type, count::Int)
+                    return string(type, count)
+                end
+                function count_items(::Type{T}, holder::Holder) where {T}
+                    if holder.type === T
+                        return 1
+                    end
+                    return 0
+                end
+                function get_tone(::Val{K}, count::Int) where {K}
+                    return count
+                end
+                function make_tone(count::Int)
+                    return Val(:dark)
+                end
+                function test_made_tone()
+                    return string(make_tone(1)) == "Val{:dark}()"
+                end
+                function test_tone()
+                    return get_tone(Val(:dark), 3) == 3
+                end
+                function test_pick()
+                    return pick(1, 2) == 2
+                end
+                function test_name()
+                    return name_type(String, 3) == "String3"
+                end
+                function test_count()
+                    return count_items(Int, Holder(Int)) == 1
+                end
+                """)
+            answer = ask("set"; input = "function pick(::Int, y::Int)\n    return y + 1\nend\nfunction name_type(type::Type, count::Int)\n    return string(count, type)\nend\n" *
+                                        "function count_items(::Type{T}, holder::Holder) where {T}\n    if holder.type === T\n        return 2\n    end\n    return 0\nend\n" *
+                                        "function get_tone(::Val{K}, count::Int) where {K}\n    return count + 1\nend\nfunction make_tone(count::Int)\n    return Val(:light)\nend\n")
+            @test contains(answer, "\"errors\": []")
+            @test contains(ask("explain", "test_pick()"), "\"first_difference\": {\"call\": \"pick(1, 2)\", \"place\": \"result\", \"before\": \"2\", \"now\": \"3\"")
+            @test contains(ask("explain", "test_name()"), "\"first_difference\": {\"call\": \"name_type(String, 3)\", \"place\": \"result\"")
+            @test contains(ask("explain", "test_count()"), "\"first_difference\": {\"call\": \"count_items(Int, Holder(Int))\", \"place\": \"result\", \"before\": \"1\", \"now\": \"2\"")
+            @test contains(ask("explain", "test_tone()"), "\"first_difference\": {\"call\": \"get_tone(Val{:dark}(), 3)\", \"place\": \"result\", \"before\": \"3\", \"now\": \"4\"")
+            @test contains(ask("explain", "test_made_tone()"), "\"first_difference\": {\"call\": \"make_tone(1)\", \"place\": \"result\", \"before\": \"Val{:dark}()\", \"now\": \"Val{:light}()\"")
+        end
     end
 
     @testset "an exception of the language as an argument" begin

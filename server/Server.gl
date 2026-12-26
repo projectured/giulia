@@ -255,6 +255,9 @@ function route_request(state::ServerState, connection::Int, flags::Int)
         pop!(arguments)                      # the folder of the agent
     end
     branch = find_request_branch(arguments)
+    if length(arguments) >= 3 && arguments[1] == "branch" && find_branch_row(list_holder_rows(state), arguments[3]) != 0
+        branch = arguments[3]                # a new branch gets a copy of the holder of its source
+    end
     if branch == "" && length(arguments) >= 2
         branch = use_instance_row!(state, arguments[1], arguments[2])
         if arguments[1] == "exchange-instances" && length(arguments) >= 3

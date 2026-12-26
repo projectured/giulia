@@ -141,6 +141,25 @@ function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Ve
     return SlotNames(numbers, texts)
 end
 
+# Compute the answers that `make_run_names` needs for the types that a run makes. A copy of a request that runs code loses its memory at its end, so the request
+# computes them before it makes the copy, and the next holder of the branch has them.
+function ask_run_names!(program::Program, reached::Vector{Int})
+    blocks = Int[]
+    finds_fields = false
+    for slot in reached
+        if has_slot_start(program.names, slot, FORMS_SLOT_START)
+            push!(blocks, slot)
+        elseif has_slot_start(program.names, slot, FIELD_SLOT_START)
+            finds_fields = true
+        end
+    end
+    if finds_fields
+        for block in blocks
+            make_made_field_names(program, block)
+        end
+    end
+end
+
 # Whether a type can be a struct with a definition: one of the program, or one of the language such as `BoundsError`.
 function can_have_layout(names::TextTable, type::Int)
     return type != NAME_ANY && type != NAME_TUPLE && type != NAME_NAMED_TUPLE && !is_plain_or_address(names, type) && !is_vector_type(names, type) &&

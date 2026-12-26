@@ -741,6 +741,14 @@ char *make_symbol_text(const Text *symbol, size_t *size) {
     return printer.text;
 }
 
+char *make_val_text(int64_t key, size_t *size) {
+    Printer printer = {0};
+    put_val_type(&printer, key);
+    put(&printer, "()");
+    *size = printer.size;
+    return printer.text;
+}
+
 // ----------------------------------------------------------------------------------------------------------------------- the print
 
 // Whether a `Bool` or a `Float32` stands where its type is known, also as `Union{Nothing,Bool}`. An array and a tuple need exactly their type.

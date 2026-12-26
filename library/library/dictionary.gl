@@ -24,6 +24,11 @@ function Dict₇₁₄₁{K,V}(entries::I) where {K, V, I}
     return merge!(Dict{K,V}(), entries)
 end
 
+# A dictionary of the same type takes the places of the keys as they are, so no key is hashed again.
+function Dict₇₁₄₁{K,V}(entries::Dict{K,V}) where {K, V}
+    return copy(entries)
+end
+
 function Dict₇₁₄₁{K,V}(entry::Pair{A,B}) where {K, V, A, B}
     return push!(Dict{K,V}(), entry)
 end
@@ -45,12 +50,12 @@ function Dict₇₁₄₁(entries::D) where {K, V, D<:AbstractDict{K,V}}
 end
 
 mutable struct IdDict₇₁₄₂{K, V} <: StoredDict{K,V}
+    index₇₁₆₅::KeyIndex
     keys₇₁₆₃::Vector{K}
     values₇₁₆₄::Vector{V}
-    index₇₁₆₅::KeyIndex
 
     function IdDict₇₁₄₂{K,V}() where {K, V}
-        return new(K[], V[], KeyIndex())
+        return new(KeyIndex(), K[], V[])
     end
 end
 
@@ -60,6 +65,11 @@ end
 
 function IdDict₇₁₄₂{K,V}(entries::I) where {K, V, I}
     return merge!(IdDict{K,V}(), entries)
+end
+
+# A dictionary of the same type takes the places of the keys as they are, so no key is hashed again.
+function IdDict₇₁₄₂{K,V}(entries::IdDict{K,V}) where {K, V}
+    return copy(entries)
 end
 
 function IdDict₇₁₄₂{K,V}(entry::Pair{A,B}) where {K, V, A, B}
@@ -171,7 +181,7 @@ end
 function put_entry!₇₁₄₅(dictionary::IdDict{K,V}, key::S, value::W) where {S, W, K, V}
     number = find_same_key(dictionary.keys, dictionary.index, key)
     if number == 0
-        add_entry!(dictionary, key, value, make_key_hash(objectid(key)))
+        add_entry!(dictionary, key, value, make_object_hash(objectid(key)))
     else
         dictionary.values[number] = value
     end
@@ -420,7 +430,13 @@ function merge!₇₁₅₆(dictionary::D, entries::I)::D where {D<:StoredDict, 
 end
 
 function merge!₇₁₅₆(dictionary::D, other::E)::D where {D<:StoredDict, E<:StoredDict}
-    return merge!(dictionary, collect(other))
+    added = other.index.added
+    number = find_next_key(other.index, 0, added)
+    while number != 0
+        dictionary[other.keys[number]] = other.values[number]
+        number = find_next_key(other.index, number, added)
+    end
+    return dictionary
 end
 
 # `combine` gives the value for a key that both have, from the two values.
