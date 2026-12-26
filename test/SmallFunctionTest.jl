@@ -61,6 +61,8 @@ const TEXT_PROGRAM = """
         for result in results
             push!(texts, string(result))
         end
+        # The bytes decide the order, also in a text that is not UTF-8.
+        push!(texts, string(cmp(part, wanted), cmp(part, other), cmp(other, part), cmp(text, other), cmp(open_value(part), open_value(wanted)), sort([part, wanted, part]) == sort([wanted, part, part])))
         push!(texts, try_call(() -> findnext(other, text, place)))
         push!(texts, try_call(() -> findnext(wanted, part, place)))
         push!(texts, try_call(() -> findnext(character, text, place)))
