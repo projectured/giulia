@@ -104,6 +104,59 @@ end
     @test find_call_differences(COMPUTED_NAMES, calls) == []
 end
 
+# The library for Giulia. Stock Julia has its own functions.
+const MERGE_LIBRARY = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl"]), "\n")
+const MERGED = COMPUTED_NAMES * """
+    struct Address
+        scheme::String
+        host::Union{Nothing,String}
+        path::String
+    end
+    # The functions of an editor that use the form.
+    function with_object_field(object::NamedTuple, name::Symbol, value)
+        return merge(object, NamedTuple{(name,)}((value,)))
+    end
+    function find_pieces(address::Address)
+        return NamedTuple{(:scheme, :host, :path)}((address.scheme, address.host, address.path))
+    end
+    function change_piece(address::Address, piece::Symbol, value)::String
+        pieces = merge(find_pieces(address), NamedTuple{(piece,)}((value,)))
+        if piece === :path && value !== nothing && pieces.host === nothing
+            pieces = merge(pieces, (; host = ""))
+        end
+        return string(pieces, " ", pieces.host === nothing, " ", length(pieces))
+    end
+    function read_theme(names, theme, changes...)
+        values = Any[]
+        for name in names
+            if haskey(theme, name)
+                push!(values, theme[name])
+            else
+                push!(values, nothing)
+            end
+        end
+        return merge(NamedTuple{names}(values), changes...)
+    end
+    """
+
+"The calls of a program with the library whose result is not that of stock Julia."
+function find_merge_differences(calls)
+    text, runs = make_call_program(MERGED, calls)
+    @test find_errors(ask_about(MERGE_LIBRARY * text)) == []
+    return [calls[parse(Int, chopprefix(call, "run_"))] => (expected, result.text) for ((call, _), expected, result) in find_differences(text, runs; known_text = MERGE_LIBRARY)]
+end
+
+@testset "merge of tuples with names" begin
+    tuples = ["(a = 1, b = 2)", "(b = 3,)", "(c = \"x\", a = nothing)", "(;)", "NamedTuple()", "constrain(:b, 5)", "constrain(:d, nothing)", "name_many((:b, :a), [1, 2])"]
+    calls = ["string($call, \" \", typeof($call))" for first in tuples[1:4] for call in ["merge($first)"; ["merge($first, $other)" for other in tuples[1:4]]]]
+    append!(calls, ["string(merge($hide($first), $hide($other)))" for first in tuples for other in tuples for hide in ("", "hide")])
+    append!(calls, ["string(merge($first, $second, $third))" for first in tuples[1:6] for second in tuples[2:4] for third in tuples[3:7]], ["string(merge($(join(tuples, ", "))))", "string(merge(Dict(:a => 1), Dict(:b => 2))[:b])"])
+    append!(calls, ["string(with_object_field((a = 1, b = \"b\"), $name, $value))" for name in (":a", ":b", ":c") for value in NAMED_VALUES])
+    append!(calls, ["change_piece(Address(\"http\", $host, \"/a\"), $piece, $value)" for host in ("nothing", "\"h\"") for piece in (":scheme", ":host", ":path", ":port") for value in ("nothing", "\"x\"", "8080")])
+    append!(calls, ["string(read_theme((:a, :b), (a = 1, c = 2)))", "string(read_theme((:b, :a), (a = 1, b = 2), (b = 5, d = 1)))", "string(read_theme((), (;), (;)))"])
+    @test find_merge_differences(calls) == []
+end
+
 @testset "wrong names and wrong counts give the exceptions of Julia" begin
     program = COMPUTED_NAMES * """
         function show_exception(names, values)::String

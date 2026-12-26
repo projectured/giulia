@@ -1079,10 +1079,13 @@ static int64_t read_given_names(char **table, const char *names, const int64_t *
             snprintf(fault_text, sizeof fault_text, "a part of a tuple with the name `%s` is not in the language yet, because the name has a comma", name->bytes);
             stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
         }
-        if (put_named_part(parts, count, (NamedPart){.name = name->bytes, .size = name->count}) == count) {
+        // Two equal names are one symbol, so they have one address.
+        for (int64_t place = 0; place < count; place++) {
+            if (parts[place].name != name->bytes) continue;
             snprintf(fault_text, sizeof fault_text, "duplicate field name in NamedTuple: \"%s\" is not unique", name->bytes);
             stop(table, FAULT_C_FUNCTION, 0, 0);
         }
+        parts[count] = (NamedPart){.name = name->bytes, .size = name->count};
     }
     return count;
 }
