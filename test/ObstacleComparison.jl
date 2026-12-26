@@ -1,0 +1,121 @@
+# The random comparison of the functions that can not run. The memory of a holder keeps them until something changes that they come from. So after each step, a branch must give what a new
+# branch with the same text gives. The functions of the programs have written result types. So a caller of a function with an error has no error of its own, and only the search for the
+# callers blocks it.
+
+load_helpers("NamedProgram", "NewServerUse", "ServerUse")
+
+const OBSTACLE_HELPERS = """
+    function open_it(x)::Any
+        return x
+    end
+    function apply(action, x, depth::Int)::Int
+        return action(x, depth)
+    end
+    struct Box{T}
+        item::T
+    end
+    """
+const OBSTACLE_NAMES = ["step_$letter" for letter in 'a':'l']
+"The arguments of a method, in one list for each type. A call with a value of an open type can select each of them, and a method replaces the one with the same type."
+const OBSTACLE_HEADS = [["(x::Int, depth::Int)::Int", "(x::Int, depth::Int = 2)::Int", "(x::Int, depth::Int; shift::Int = 0)::Int"], ["(x::String, depth::Int)::Int"],
+                        ["(x, depth::Int)::Int", "(x::T, depth::Int)::Int where {T}"], ["(x::Integer, depth::Int)::Int"], ["(x::Box{T}, depth::Int)::Int where {T}"],
+                        ["(x::Box{T}, depth::Int)::Int where {T<:Integer}"], ["(x::T, depth::Int)::Int where {T<:AbstractString}"]]
+"What a method calls: a function with an exact value or with a value of an open type, or a function that is a value. The name `missing_number` is an error of the method."
+const OBSTACLE_CALLS = ["NAME(x, depth - 1)", "NAME(open_it(x), depth - 1)", "NAME(1, depth - 1)", "NAME(open_it(\"a\"), depth - 1)", "NAME(open_it(Box(1)), depth - 1)",
+                        "apply(NAME, open_it(1), depth - 1)", "apply(open_it(NAME), open_it(x), depth - 1)", "apply((y, d) -> NAME(y, d), open_it(x), depth - 1)", "missing_number"]
+"After so many steps, a new server goes on with the same store."
+const STEPS_BEFORE_NEW_SERVER = 20
+
+function make_obstacle_method(random, name, heads = rand(random, OBSTACLE_HEADS); can_fail = rand(random) < 0.05)
+    calls = [replace(rand(random, OBSTACLE_CALLS[1:end-!can_fail]), "NAME" => rand(random, OBSTACLE_NAMES)) for _ in 1:rand(random, (0, 0, 1, 1, 2))]
+    return "function $name$(rand(random, heads))\n    if depth < 1\n        return 0\n    end\n    return $(join(["0"; calls], " + "))\nend\n"
+end
+
+function make_obstacle_program(random)
+    methods = [make_obstacle_method(random, name, heads) for name in OBSTACLE_NAMES for heads in shuffle(random, OBSTACLE_HEADS)[1:2]]
+    tests = ["function test_$(name)_$place()\n    return $name($value, 3) >= 0\nend\n" for name in OBSTACLE_NAMES for (place, value) in enumerate(("1", "open_it(\"a\")", "open_it(Box(2))"))]
+    return "# group main.gl\n" * OBSTACLE_HELPERS * join(methods) * join(tests)
+end
+
+"Change a branch by one edit: a method with a new body or with new types, a method less, or another name of a function, which can change the order of the names."
+function change_obstacles(random, send, branch)
+    way = rand(random)
+    way < 0.65 && return send("set", branch; input = make_obstacle_method(random, rand(random, OBSTACLE_NAMES)))
+    if way < 0.8
+        methods = unique(found.match for found in eachmatch(r"step_\w+\([^\"()]*\)", last(send("list", branch, "step_", "--all"))))
+        return isempty(methods) ? (1, "") : send("delete", branch, String(rand(random, sort!(methods))))
+    end
+    return send("rename", branch, rand(random, OBSTACLE_NAMES), "step_$(rand(random, 'a':'z'))_$(rand(random, 1:9))")
+end
+
+"The errors and the number of the blocked functions, which the answer to an edit has, and what the tests give, with the function that stops each blocked one."
+function read_obstacles(send, branch, answer)
+    errors = match(r"\"errors\": (\[.*?\]), \"blocked_count\": (\d+)"s, answer)
+    tests = last(send("test", branch, "--all"))
+    problems = sort!([(String(found[1]), String(found[2])) for found in eachmatch(r"\"test\": \"(\w+)\(\)\", \"outcome\": \"([^\"]*)\"", tests)])
+    blocked = sort!([(String(found[1]), String(found[2])) for found in eachmatch(r"\"test\": \"(\w+)\(\)\", \"error_in\": \"([^\"]*)\"", tests)])
+    return (; errors = errors === nothing ? "" : String(errors[1]), blocked_count = errors === nothing ? -1 : parse(Int, errors[2]), problems, blocked)
+end
+
+"""
+Compare after each of some random steps. A step edits the branch `main`, or a new branch from the same holder, which can come back with a merge. `blocked` counts the states with a blocked
+test, and `moved` those with the errors of the state before and with other blocked tests, where only the search can say what changed.
+"""
+function compare_obstacles(random, step_count)
+    counts = Dict(name => 0 for name in (:steps, :refused, :merges, :held, :blocked, :moved, :different))
+    before = nothing
+    mktempdir() do folder
+        for steps in Iterators.partition(1:step_count, STEPS_BEFORE_NEW_SERVER)
+            with_new_server(folder) do send
+                if first(steps) == 1
+                    send("branch", "empty", "main")
+                    code, answer = send("set", "main", "--whole"; input = make_obstacle_program(random))
+                    code == 0 || error("the first program was refused: $answer")
+                end
+                for step in steps
+                    counts[:steps] += 1
+                    changed = [("main", change_obstacles(random, send, "main"))]
+                    if rand(random) < 0.2
+                        side = "side_$step"
+                        send("branch", side, "main")
+                        push!(changed, (side, change_obstacles(random, send, side)))
+                        if rand(random) < 0.5
+                            changed[1] = ("main", change_obstacles(random, send, "main"))
+                            read_obstacles(send, "main", "")
+                            push!(changed, ("main", send("merge", side, "main")))
+                            counts[:merges] += 1
+                        end
+                    end
+                    for (branch, (code, answer)) in unique(first, reverse(changed))
+                        counts[:refused] += code != 0
+                        now = read_obstacles(send, branch, code == 0 ? answer : "")
+                        text = last(send("show", branch))
+                        if contains(text, r"\w[₀-₉]")
+                            # Two things have one name after a merge. That is another text.
+                            counts[:held] += 1
+                            continue
+                        end
+                        new_branch = "new_$(step)_$branch"
+                        send("branch", new_branch, "empty")
+                        code_of_new, answer_of_new = send("set", new_branch, "--whole"; input = text)
+                        fresh = read_obstacles(send, new_branch, code_of_new == 0 ? answer_of_new : "")
+                        if now.blocked_count == -1
+                            fresh = (; fresh..., errors = now.errors, blocked_count = -1)
+                        end
+                        if code_of_new != 0 || now != fresh
+                            counts[:different] += 1
+                            println("step $step, branch $branch:\n$text\nthe branch: $now\na new branch: $(code_of_new == 0 ? fresh : answer_of_new)\n")
+                        end
+                        counts[:blocked] += !isempty(now.blocked)
+                        if branch == "main"
+                            counts[:moved] += before !== nothing && before.errors == fresh.errors && first.(before.blocked) != first.(now.blocked)
+                            before = fresh
+                        end
+                        send("delete-branch", new_branch)
+                    end
+                end
+            end
+        end
+    end
+    return counts
+end

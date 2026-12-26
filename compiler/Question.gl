@@ -1017,7 +1017,11 @@ function answer_waiting!(program::Program, layer::Int, later::Vector{Int})
     provides(length(program.waiting) == 0)
     while length(program.waiting) > 0
         number = pop!(program.waiting)
-        if get_layer(program.questions[number].kind) > layer
+        kind = program.questions[number].kind
+        if kind == ASK_POSSIBLE_SLOTS
+            # Only the next search for the functions that can not run asks for them, and a program without an error has no search.
+            set_question_state!(program, number, STATE_NEW)
+        elseif get_layer(kind) > layer
             push!(later, number)
         else
             find_answer!(program, number)
