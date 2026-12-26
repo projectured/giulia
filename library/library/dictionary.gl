@@ -603,3 +603,24 @@ function Base.show(io::IO, values::ValueIterator{D})::Nothing where {D<:Abstract
     show_items(io, values, collect(values), false)
     return nothing
 end
+
+function summary₈₃₃₈(io::IO, dictionary::D)::Nothing where {D<:AbstractDict}
+    ending = " entries"
+    if length(dictionary) == 1
+        ending = " entry"
+    end
+    print(io, typeof(dictionary), " with ", length(dictionary), ending)
+    return nothing
+end
+
+function summary₈₃₃₈(io::IO, keys::KeySet{K,D})::Nothing where {K, D<:AbstractDict{K}}
+    print(io, "KeySet for a ")
+    summary(io, keys.dict)
+    return nothing
+end
+
+function summary₈₃₃₈(io::IO, values::ValueIterator{D})::Nothing where {D<:AbstractDict}
+    print(io, "ValueIterator for a ")
+    summary(io, values.dict)
+    return nothing
+end

@@ -203,6 +203,10 @@ function Base.in(item::Int, range::R)::Bool where {R<:AbstractUnitRange{Int}}
     return first(range) <= item && item <= last(range)
 end
 
+function searches_items₈₃₄₂(others::R)::Bool where {R<:AbstractRange}
+    return false
+end
+
 function Base.:(==)(range::R, other::S)::Bool where {R<:OrdinalRange{Int,Int},
         S<:OrdinalRange{Int,Int}}
     count = length(range)

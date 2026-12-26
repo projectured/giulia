@@ -344,3 +344,31 @@ function count₈₃₀₄(test::F, text::S)::Int where {F<:Function, S<:Union{S
     end
     return total
 end
+
+# The parts of a text between the places of another text.
+function split₇₁₉₇(text::S, separator::T; limit::Int = 0,
+                   keepempty::Bool = true)::Vector{SubString{String}} where {S<:AbstractString,
+        T<:AbstractString}
+    parts = SubString{String}[]
+    first = 1
+    place = 1
+    while length(parts) != limit - 1
+        found = findnext(separator, text, place)
+        if found === nothing || found.start > ncodeunits(text)
+            break
+        end
+        next = nextind(text, found.stop)
+        if first < next
+            if keepempty || first < found.start
+                push!(parts, SubString(text, first, prevind(text, found.start)))
+            end
+            first = next
+        end
+        # A separator without a character stands between each two characters.
+        place = max(next, nextind(text, found.start))
+    end
+    if keepempty || first <= ncodeunits(text)
+        push!(parts, SubString(text, first, thisind(text, ncodeunits(text))))
+    end
+    return parts
+end

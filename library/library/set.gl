@@ -542,12 +542,20 @@ function issubset₇₁₂₂(first::U, other::W)::Bool where {U<:IndexedSet, W<
     return true
 end
 
+# Whether `item in others` goes through the items one after the other, so that a set of them finds each item faster.
+function searches_items₈₃₄₂(others::J)::Bool where {J}
+    return false
+end
+
+function searches_items₈₃₄₂(others::J)::Bool where {J<:Union{AbstractVector,Tuple}}
+    return true
+end
+
 # Whether each item of a list, of a tuple or of a set is in the other one.
 function issubset₇₁₂₂(items::I, others::J)::Bool where {I, J}
     if items isa AbstractSet && length(items) > length(others)
         return false
-    elseif length(others) > 70 &&
-           (others isa Tuple || others isa AbstractVector && !(others isa AbstractRange))
+    elseif length(others) > 70 && searches_items(others)
         # A long list becomes a set, which finds an item at once.
         return issubset(items, Set(others))
     end
@@ -736,4 +744,13 @@ function unique!₈₃₀₁(items::Vector{T})::Vector{T} where {T}
         end
     end
     return resize!(items, count)
+end
+
+function summary₈₃₃₈(io::IO, set::S)::Nothing where {S<:AbstractSet}
+    ending = " elements"
+    if length(set) == 1
+        ending = " element"
+    end
+    print(io, typeof(set), " with ", length(set), ending)
+    return nothing
 end
