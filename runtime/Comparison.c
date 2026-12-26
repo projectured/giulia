@@ -64,7 +64,8 @@ static void compute_size(SideInput *input, Type *type) {
     if (type->alignment != 0) return;
     type->alignment = 1;
     int64_t offset = 0;
-    for (int64_t index = 0; index < type->field_count; index++) {
+    for (int64_t place = 0; place < type->field_count; place++) {
+        int64_t index = type->order ? type->order[place] - 1 : place;
         Type *field_type = &input->types[type->fields[index].type];
         // A struct that can change can hold itself, so its own size is not needed here.
         if (field_type->kind != TYPE_MUTABLE_STRUCT) compute_size(input, field_type);

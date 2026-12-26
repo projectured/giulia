@@ -2712,7 +2712,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         layout = ask_layout(program, node.type)
         source = 1
         if layout.is_mutable
-            add_make_step!(facts, checker, STEP_MAKE, node.type, node, get_object_bytes(compute_fields_size(checker, layout.field_types).bytes))
+            add_make_step!(facts, checker, STEP_MAKE, node.type, node, get_object_bytes(compute_fields_size(checker, layout).bytes))
             source = 0
         end
         value = 0

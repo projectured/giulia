@@ -192,7 +192,7 @@ function add_checked_types!(checker::FunctionChecker, layout::Layout)
         push!(types, get_llvm_type!(checker, type))
         layout.has_data = layout.has_data || has_data(checker, type)
     end
-    layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
+    set_fields_type!(layout, types)
 end
 
 # ------------------------------------------------------------------------------------------------------------------- the parts of a tuple

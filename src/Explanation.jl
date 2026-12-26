@@ -202,6 +202,15 @@ function list_type_fields(checked::CheckedProgram, type::String)
     end
 end
 
+"The numbers of the fields of a type in the order of the memory. Only a struct with a type parameter can have another order than that of the text."
+function list_memory_order(checked::CheckedProgram, type::String, count::Int)
+    find_type_definition(checked.program, type) isa StructDefinition && '{' in type || return 1:count
+    return @lock COMPILER_LOCK begin
+        (; program) = use_questions!(checked)
+        Compiler.list_memory_order(Compiler.ask_layout(program, Compiler.get_number!(program.names, type)))
+    end
+end
+
 "The parts of a tuple type. The name of each one is its place in a tuple without names."
 list_tuple_parts(checked::CheckedProgram, type::String) = @lock COMPILER_LOCK begin
     (; names) = use_questions!(checked).program
@@ -457,7 +466,9 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
         write(io, get_type_number!(type))
         write_text(io, Compiler.show_function_types(replace(type, r"~\w+" => number -> get(type_names, number, number))))
         write(io, kind, kind == KIND_ARRAY ? get_type_number!(get_element_type(type)) : 0)
-        write_fields(list_type_fields(traced.checked, type))
+        fields = list_type_fields(traced.checked, type)
+        write_fields(fields)
+        foreach(number -> write(io, number), list_memory_order(traced.checked, type, length(fields)))
     end
     write(io, length(signature_slots))
     for slot in signature_slots

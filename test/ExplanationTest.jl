@@ -340,6 +340,32 @@ const TASK_CASES = [
               ("table.last", "\\\"a\\\"", "\\\"x\\\"")
     end
 
+    @testset "a field of a struct with a type parameter, whose fields have another order in memory" begin
+        program = """
+            mutable struct Cell{T}
+                value::T
+                size::Int8
+                next::Union{Nothing,Cell{T}}
+                place::Int
+            end
+            function change_cell!(cell::Cell, place::Int)
+                cell.place = place + 1
+                cell.size = 3
+                return nothing
+            end
+            function test_cell()
+                cell = Cell{Tuple{Int8,Int}}((Int8(1), 2), Int8(0), nothing, 5)
+                change_cell!(cell, 7)
+                return cell.place == 8 && cell.size == 3 && cell.value === (Int8(1), 2)
+            end
+            """
+        call = "change_cell!(Cell{Tuple{Int8, Int64}}((1, 2), 0, nothing, 5), 7)"
+        @test explain_edit("test_cell()", program, replace(program, "place + 1" => "place + 2")) == (call, "cell.place", "8", "9")
+        @test explain_edit("test_cell()", program, replace(program, "size = 3" => "size = 4")) == (call, "cell.size", "3", "4")
+        # The struct has another order in memory in each of the two programs.
+        @test explain_edit("test_cell()", program, replace(program, "value::T" => "value::Tuple{Int8,Int}", "place + 1" => "place + 2"))[2:4] == ("cell.place", "8", "9")
+    end
+
     @testset "a value that C wrote into a `Ref`" begin
         edit = replace(SPLIT_PROGRAM, "number, exponent)" => "number * 2.0, exponent)")
         @test explain_edit("test_exponent()", SPLIT_PROGRAM, edit) == ("split_number!(Ref{Int32}(Int32(0)), 40.0)", "exponent.x", "Int32(6)", "Int32(7)")

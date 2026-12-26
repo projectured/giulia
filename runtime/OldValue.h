@@ -76,7 +76,9 @@ static void walk_fields(OldSearch *search, const PartStep *outer, int64_t type, 
         int64_t offset = part->fields[2 * index], field_type = part->fields[2 * index + 1];
         PartStep step = make_step(search, outer, type, index + 1, false);
         walk_place(search, &step, field_type, data + offset);
-        end = offset + (holds_address(find_type_part(search->table, field_type)) ? (int64_t)sizeof(char *) : ((const TypeDescription *)search->table[field_type])->size);
+        // The last field of the text can stand before others in memory.
+        int64_t field_end = offset + (holds_address(find_type_part(search->table, field_type)) ? (int64_t)sizeof(char *) : ((const TypeDescription *)search->table[field_type])->size);
+        if (field_end > end) end = field_end;
     }
     for (int64_t index = 0; index < description->place_count; index++) {
         if (description->places[index] < end) continue;

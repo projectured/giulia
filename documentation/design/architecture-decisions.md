@@ -5763,3 +5763,20 @@ circle, the computation stops, and the loop around it finds the answer as before
 - **An exception** in a computation ends the process of the server, as before, and the next process reads the store. So no question stays open. This follows from the code. No test makes such an exception.
 - **Shown by:** the tests "behind a chain of each length" in [CheckerTest.gl](../../test/CheckerTest.gl), where random circles start at each depth up to the limit and behind it, the chain of 10,000 functions in
   [CheckerTest.jl](../../test/CheckerTest.jl), the random comparisons `questions`, `servers` and `store`, and the row "a ring of 300 functions without written result types" of [record.tsv](../../measure/record.tsv).
+
+## 257. The fields with a fixed size stand first in a struct that can change
+
+**Built** ([Layout.gl](../../compiler/Layout.gl)). **Approved by the owner on 2026-12-26 at 09:13** ("yes, build both changes on a branch with the new sentence"). In a struct that can change, the fields whose size does not depend on a type parameter
+stand first in memory, in the order of the text. So a code for `cell::Cell` reads and writes them at a constant place, and asks the run process for no field.
+
+- **Why:** a draw of the converted JSON editor asks for the place of a field 202,624 times. 104,418 of these look ups are for the fields of a `ReactiveCell`, whose first field is `value::T`, and 37,482 for the fields of the sets and the
+  dictionaries of the library.
+- **The order of the text stays the order for the program:** `fieldnames`, `getfield` by a number, the print, and the order in which `new` takes its values. Only a program that reads the memory itself could see the difference, and the
+  address of a struct that can change is no pointer for C.
+- **A struct that can not change keeps the order of the text in memory,** because C reads such a struct as Julia lays it out.
+- **The price is memory for some structs:** `(a::T, b::Int8, c::Int)` needs 24 bytes in place of 16 when `T` is `Int8`. An edit of the struct also compiles each function again that reads a field at a constant place, as for a struct without type parameters.
+- **One rule in one place:** the layout has the list of the fields that stand last, and the server and the run process get the order from it.
+- **Rejected: another order in the text of the program,** with `value` as the last field. The converter then changes the order of `new` and of `fieldnames`, and each other program has the same cost.
+- **Rejected: all fields in the order of their sizes,** to save memory. The fields before the first `T` would then get other places too, and nothing asks for it.
+- **Shown by:** [FieldPlaceTest.jl](../../test/FieldPlaceTest.jl), where open codes read and write the fields of random structs and stock Julia gives the same texts, the random structs of [TypeParameterTest.jl](../../test/TypeParameterTest.jl), whose
+  descriptions are the same in the compiler and in the run process, and the tests of an update, of the old values and of `explain`.

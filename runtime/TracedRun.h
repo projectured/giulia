@@ -30,6 +30,7 @@ typedef struct {
     int64_t element;                    // the type of the elements of an array
     int64_t field_count, shown_count;
     Field *fields;
+    int64_t *order;                     // the numbers of the fields in the order of the memory, from 1 on, or NULL for the arguments of a function, which have the order of the text
 } Type;
 
 typedef struct {

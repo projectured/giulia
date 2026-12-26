@@ -2098,7 +2098,8 @@ end
 ### The general code
 
 - **It gets one more argument,** the list of the types. The row in the table of selections holds it. A value of type `T` is one pointer, as each value of an open type.
-- **A field of a `Box{T}`** has its place in the description of the type. A field that stands before the first field with a `T` has a fixed place.
+- **A field of a `Box{T}`** has its place in the description of the type. In a struct that can change, each field whose size does not depend on a type parameter has a fixed place. In another struct, only the fields before the
+  first one that depends on it have a fixed place. (Changed on 2026-12-26. The owner approved the sentence at 09:13: "yes, build both changes on a branch with the new sentence".)
 - **An array of `T`** has the size of its elements in its description. A read puts a small element into a box, and a write copies it from the box. The index of an array of unknown
   elements, which step 5 of [the operations](an-operation-is-a-call-of-a-function.md) needs, is this code.
 - **A closure in such a method** holds the list too, as one more field.
@@ -3294,6 +3295,17 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - Two counts of `main` are 3 to 4 % above their records and below their steps: `show main wrap` with 1,849,268 instructions (3.27 %) and `show main wrap State work_1` with 2,636,781 (4.33 %). Ten exact runs of other commits on
     2026-12-25 have 1,830,798 to 1,852,769 and 2,610,904 to 2,633,012, so these two steps did not make the difference.
   - Three rows of memory are 24 to 264 kB above their records and below their steps. They had these values on 2026-12-25 too, or they move by this much between two runs of nearly the same code.
+- [ ] **Step 4.10: the fields with a fixed size stand first in a struct that can change** ([decision 257](../../documentation/design/architecture-decisions.md#257-the-fields-with-a-fixed-size-stand-first-in-a-struct-that-can-change)). It is
+  built on the branch `fixed-field-places`. The owner approved the build on 2026-12-26 at 09:13, and no land. It does not depend on the steps 4.5 and 4.6.
+  - [x] The compiler, the server and the run process have the order. The rule is in `list_last_fields` of `compiler/Layout.gl` only.
+  - [x] An open use reads and writes a field with a fixed place without the run process.
+  - [ ] The tests, with the update of an instance whose struct gets other places.
+  - [ ] The draw before and after, with the same walk as for the 8.0 ms, and the count of the look ups again.
+  - [ ] The exact measure against the record of `main`, and the size of each struct of the editor that changes.
+  - **An instance ends with its server,** so no instance meets the compiler of another version of Giulia. The danger is in one version: `has_same_fields` compared only the names and the types of the fields. After an edit from `value::T` to
+    `value::Int`, a `Cell{Int}` has the same names and types and other places. The update now compares the places too.
+  - **The comparison of two runs** (`runtime/Comparison.c`) computes the places itself, so the server sends it the order.
+  - **The second change of this approval,** the type `_Dependency` in two closures of the converter, is a change of projectured-julia and has a branch there.
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
@@ -3366,7 +3378,7 @@ place of a field, and 86,013 for a method.
 | other fields | 28,262 | 10 % | exact codes |
 | a method | 86,013 | 30 % | exact codes, when the caller knows the types |
 
-**So the largest part needs no exact code.** Section 19 says that a field before the first field with a `T` has a fixed place, but the code asks the run for each field of a `ReactiveCell` with an open `T`. The first three rows are 174,362 look ups, or 60 %.
+**So the largest part needs no exact code.** Before [step 4.10](#the-steps-of-part-4), section 19 gave a fixed place only to a field before the first field with a `T`, and the code asked the run for each field of a `ReactiveCell` with an open `T`. The first three rows are 174,362 look ups, or 60 %.
 They need three changes: the fixed place in the compiler, `value` as the last field of `ReactiveCell`, and the types in the two closures.
 
 | Way | Look ups that go away | A draw, 8.0 ms today | New codes |

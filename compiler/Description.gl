@@ -419,7 +419,7 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_t
             count = TASK_FIELD_COUNT
         end
         for index in 1:count
-            push!(part, combine_texts(["ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, i32 0, i32 ", make_number_text(index - 1), ") to i64)"]))
+            push!(part, combine_texts(["ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, i32 0, i32 ", make_number_text(get_memory_place(layout, index) - 1), ") to i64)"]))
             push!(part, add_type_slot!(names, slots, layout.field_types[index]))
         end
         if kind == VALUE_NAMED_TUPLE
@@ -782,16 +782,16 @@ function add_parts!(program::Program, parts::Vector{String}, type::Int, llvm_typ
     end
 end
 
-# Add the place of each pointer in the fields of a struct. `llvm_type` is the type of the value whose places these are, and `path` leads to the
+# Add the place of each pointer in the fields of a struct, in the order of the memory. `llvm_type` is the type of the value whose places these are, and `path` leads to the
 # fields of the struct in it.
 function add_places!(program::Program, places::Vector{String}, type::Int, llvm_type::String, path::String)
     if is_plain_or_address(program.names, type) || is_vector_type(program.names, type)
         return
     end
     layout = ask_layout(program, type)
-    for index in 1:length(layout.field_types)
+    for index in list_memory_order(layout)
         field_type = layout.field_types[index]
-        field_path = combine_texts([path, ", i32 ", make_number_text(index - 1)])
+        field_path = combine_texts([path, ", i32 ", make_number_text(get_memory_place(layout, index) - 1)])
         if is_pointer_type(program, field_type)
             push!(places, combine_texts(["i64 ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, ", field_path, ") to i64)"]))
         elseif !is_plain_type(field_type)
