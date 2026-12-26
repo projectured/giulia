@@ -366,16 +366,21 @@ function make_refused_type_case(text::String, slot::String, line::Int, type::Str
 end
 
 # A type that is refused in an argument, a keyword, a result, a field and each expression that names a type. `slot` is the slot of the method with
-# the type as its argument. The bare type is no value here when `is_bare_value` is false.
+# the type as its argument, or "" for a type that an argument can have. The bare type is no value here when `is_bare_value` is false. `hasmethod` can ask for a `Val{:a}`.
 function find_wrong_refused_type(type::String, refused::String, slot::String, is_bare_value::Bool)::String
-    cases = [make_refused_type_case(combine_texts(["function f(x::", type, ")\n return 1\nend"]), slot, 1, refused),
-             make_refused_type_case(combine_texts(["function f(x::Int; y::", type, " = x)\n return 1\nend"]), "f(Int)", 1, refused),
+    cases = [make_refused_type_case(combine_texts(["function f(x::Int; y::", type, " = x)\n return 1\nend"]), "f(Int)", 1, refused),
              make_refused_type_case(combine_texts(["function f()::", type, "\n return 1\nend"]), "f()", 1, refused),
              make_refused_type_case(combine_texts(["struct Bag\n x::", type, "\nend"]), "Bag", 2, refused)]
     values = [combine_texts(["x isa ", type]), combine_texts(["x::", type]), combine_texts(["(y::", type, ") -> 1"]), combine_texts([type, "[]"]),
-              combine_texts(["hasmethod(f, Tuple{", type, "})"]), combine_texts(["invoke(f, Tuple{", type, "}, x)"]), combine_texts(["(1, x::", type, ")"])]
+              combine_texts(["invoke(f, Tuple{", type, "}, x)"]), combine_texts(["(1, x::", type, ")"])]
     if is_bare_value
         push!(values, type)
+    end
+    if type != "Val{:a}"
+        push!(values, combine_texts(["hasmethod(f, Tuple{", type, "})"]))
+    end
+    if slot != ""
+        push!(cases, make_refused_type_case(combine_texts(["function f(x::", type, ")\n return 1\nend"]), slot, 1, refused))
     end
     for value in values
         push!(cases, make_refused_type_case(combine_texts(["function f(x)\n return ", value, "\nend"]), "f(Any)", 2, refused))
@@ -384,9 +389,15 @@ function find_wrong_refused_type(type::String, refused::String, slot::String, is
 end
 
 function test_checker_refuses_the_type_of_a_type_and_of_a_value()
-    return combine_texts([find_wrong_refused_type("Type{Box}", "Type{Box}", "f(Type{Box})", true),
-                          find_wrong_refused_type("Val{:a}", "Val{:a}", "f(Val{:a})", true),
-                          find_wrong_refused_type("Union{Nothing,Type{Box}}", "Type{Box}", "f(Union{Nothing,Type{Box}})", false)]) == ""
+    return combine_texts([find_wrong_refused_type("Type{Box}", "Type{Box}", "", true),
+                          find_wrong_refused_type("Val{:a}", "Val{:a}", "", true),
+                          find_wrong_refused_type("Union{Nothing,Type{Box}}", "Type{Box}", "", false)]) == ""
+end
+
+function test_checker_takes_an_argument_that_is_a_type()
+    text = combine_texts([make_box_text(), "function f(::Type{Box})\n return 1\nend\nfunction f(::Type{T}, x) where {T}\n return T(x)\nend\n",
+                          "function f(x::Union{Nothing,Type{Box}}, y::Int, z::Int)\n return x\nend\nfunction g()\n return f(Box, 3)\nend"])
+    return is_each_slot_valid(text)
 end
 
 function test_checker_refuses_a_refused_type_in_an_array_and_in_a_tuple()
@@ -402,18 +413,30 @@ end
 
 # The error stands at the method, and each caller waits for the method.
 function test_checker_blocks_each_caller_of_a_method_with_a_refused_type()
-    text = combine_texts([make_box_text(), "function f(::Type{T}, x) where {T}\n return T(x)\nend\nfunction g()\n return f(Box, 3)\nend"])
-    slot = "f(Type, Any)"
+    text = combine_texts([make_box_text(), "function f(::Vector{Type{T}}, x) where {T}\n return T(x)\nend\nfunction g()\n return f([Box], 3)\nend"])
+    slot = "f(Vector{Type{#1}}, Any)"
     return find_wrong_check_errors(text, [SlotError(slot, 1, combine_texts(["the type Type{T}", make_not_yet_text()])),
-                                          make_blocked_slot("f(Type, Any) where {_}", slot), make_blocked_slot("g()", slot)]) == ""
+                                          make_blocked_slot("f(Vector{Type{#1}}, Any) where {_}", slot), make_blocked_slot("g()", slot)]) == ""
 end
 
 function test_checker_refuses_a_value_of_a_refused_type()
     return find_first_wrong_case([
-        make_refused_type_case("function f(x)\n return Val(:a)\nend", "f(Any)", 2, "Val"),
-        make_refused_type_case("function f(x)\n return Val{:a}()\nend", "f(Any)", 2, "Val{:a}"),
-        make_refused_type_case("function f(x)\n return typeof(x) === Val{1}\nend", "f(Any)", 2, "Val{1}"),
-        make_refused_type_case("function f(x)\n return f(Val(:a))\nend", "f(Any)", 2, "Val")]) == ""
+        make_refused_type_case("function f(x)\n return Val\nend", "f(Any)", 2, "Val as a value"),
+        make_refused_type_case("function f(x)\n return typeof(x) === Val{1}\nend", "f(Any)", 2, "Val{1}")]) == ""
+end
+
+function test_checker_takes_a_val()
+    text = combine_texts(["function f(::Val{:dark})\n return 1\nend\nfunction f(::Val{K}, x) where {K}\n return K === x\nend\nfunction f(x::Union{Nothing,Val{3}}, y::Int, z::Int)\n return x\nend\n",
+                          "function g(name::Symbol, x)\n return f(Val(:dark)) == 1 && f(Val(name), x) && f(Val(x), x) && f(Val{true}(), x)\nend"])
+    return is_each_slot_valid(text)
+end
+
+function test_checker_refuses_a_wrong_val()
+    needs = "`Val` needs a symbol, a whole number or a `Bool`, "
+    return find_wrong_check_errors("function f(x::String)\n return Val(x)\nend", [SlotError("f(String)", 2, combine_texts([needs, "x gives String"]))]) == "" &&
+           find_wrong_check_errors("function f()\n return Val(288230376151711744)\nend",
+                                   [SlotError("f()", 2, "a whole number in a `Val` is from -288230376151711744 to 288230376151711743 here")]) == "" &&
+           find_errors_of_slot("function f()\n return [Val(:a)]\nend", "f()") != "" && find_errors_of_slot("function f(x::Val)\n return typeof(x)\nend", "f(Val)") != ""
 end
 
 # A call with a value of an open type can select a method with type parameters
@@ -721,9 +744,9 @@ function find_block_of_call(methods::String, call::String)::String
 end
 
 function test_checker_blocks_a_call_by_the_method_with_a_type_that_is_not_in_the_language()
-    return find_block_of_call("function h(x::Type{Int}) where {P} while P > 0 end; return x end", "h(5)") == "h(Type{Int})" &&
-           find_block_of_call("function h(x::Type{Int}; size::Int = 1) where {P} return P end", "h(5; size = 2)") == "h(Type{Int})" &&
-           find_block_of_call("function Bag{T}(x::Type{Int}) where {T} return Bag{T}(3) end", "Bag{Int}(\"a\")") == "Bag{#1}(Type{Int})" &&
+    return find_block_of_call("function h(x::Vector{Type{Int}}) where {P} while P > 0 end; return x end", "h(5)") == "h(Vector{Type{Int}})" &&
+           find_block_of_call("function h(x::Vector{Type{Int}}; size::Int = 1) where {P} return P end", "h(5; size = 2)") == "h(Vector{Type{Int}})" &&
+           find_block_of_call("function Bag{T}(x::Vector{Type{Int}}) where {T} return Bag{T}(3) end", "Bag{Int}(\"a\")") == "Bag{#1}(Vector{Type{Int}})" &&
            find_block_of_call("", "Kind(5, 6)") == "Kind" && find_block_of_call("", "Kind{String}(5, 6)") == "Kind"
 end
 
@@ -886,7 +909,9 @@ function test_checker_finds_the_errors_of_the_values_of_a_type_in_braces()
         make_type_error_case("function f(value)\n return Box{Int}()\nend", "f(Any)", 2, "Box{Int} has 1 fields, it gets 0 values"),
         make_type_error_case("function f(value)\n return Box{Int}(3).size\nend", "f(Any)", 2, "Box{Int} has no field size"),
         make_type_error_case("function f(value)\n return Box{Int}(\"a\")\nend", "f(Any)", 2, "field value needs Int, the value gives String"),
-        make_type_error_case("function f(value)\n return Vector\nend", "f(Any)", 2, combine_texts(["the type Vector as a value", make_not_yet_text()])),
+        make_type_error_case("function f(value)\n return Box{<:Item}\nend", "f(Any)", 2, combine_texts(["the type Box{<:Item} as a value", make_not_yet_text()])),
+        make_valid_type_case("function f(value)\n return Vector\nend"),
+        make_valid_type_case("function f(value)\n return Box\nend"),
         make_valid_type_case("function f(value)\n return value isa Vector{<:Item}\nend")]) == ""
 end
 
@@ -1269,16 +1294,14 @@ function test_checker_refuses_an_open_value_without_a_test_with_isa()
     message = "Ptr{UInt8} needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"
     cases = [
         make_error_case("function f(x)\n return Ptr{UInt8}(x)\nend", "f(Any)", 2, "Ptr{UInt8} needs a value of an exact type, x gives Any; test it with `isa` first"),
-        make_error_case("function f(x)\n return [x]\nend", "f(Any)", 2, "an array takes the type of its values, x gives the open type Any; write `Any[]` and `push!`"),
-        make_error_case("function f()\n return Union{Box,Circle}\nend", "f()", 2, "a union is no value in the language; write each of its types"),
+        make_valid_case("function f(x)\n return length([x])\nend"),
+        make_valid_case("function f()\n return Union{Box,Circle}\nend"),
         make_error_case("function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return Ptr{UInt8}(x)\nend", "f(Bool)", 6, message),
         make_error_case("struct Wrong <: Box\n size::Int\nend", "Wrong", 1, "Box is a struct, so it can not be a supertype"),
         make_error_case("abstract type Loop <: Loop end", "Loop", 1, "Loop is above itself in its supertypes"),
         make_error_case("function f()\n items = Shape[]\n push!(items, 1)\n return 0\nend", "f()", 3, "this array needs Shape, the value gives Int"),
         make_error_case("function f(x::Union{Nothing,Int}, y::Union{Nothing,Int})\n if x !== y\n  Ptr{UInt8}(x)\n end\n return 0\nend",
                         "f(Union{Nothing,Int}, Union{Nothing,Int})", 3, message),
-        make_error_case("struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Holder)\n return x === y\nend", "f(Holder, Holder)", 2,
-                        "`===` compares no struct with a field of an open type, and Holder has one"),
         # A `finally` can start after each statement of the block and of the `catch`.
         make_error_case(combine_texts(["function f(x::Union{Int,Nothing})\n x === nothing && return \"\"\n y = \"\"\n try\n x = nothing\n finally\n",
                                        " Ptr{UInt8}(x)\n end\n return y\nend"]), "f(Union{Nothing,Int})", 7, message),
@@ -1314,7 +1337,8 @@ function test_checker_takes_an_open_value_after_a_test_with_isa()
         make_valid_case("function f(x)\n return \"\$x\"\nend"),
         make_valid_case("function f(x::Shape)\n return repr(x)\nend"),
         make_valid_case("function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return \"\$x\"\nend"),
-        make_valid_case("struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Box)\n return x === nothing || y === x\nend")]
+        make_valid_case("struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Box)\n return x === nothing || y === x\nend"),
+        make_valid_case("struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Holder)\n return x === y\nend")]
     return find_first_wrong_case(add_text_before(make_round_shapes_text(), cases)) == ""
 end
 
@@ -1650,7 +1674,7 @@ end
 function test_checker_finds_the_errors_of_calls_of_own_methods()
     cases = [
         OwnMethodCase("return s[c]", "there is no getindex(Stack, Color); the methods for these values are getindex(Stack, Int)"),
-        OwnMethodCase("return length(c)", "length needs an array, c gives Color"),
+        OwnMethodCase("return length(c)", "length needs an array or a text, c gives Color"),
         OwnMethodCase("s[1] = 1.5", "there is no setindex!(Stack, Float64, Int); the methods for these values are setindex!(Stack, Int, Int)"),
         OwnMethodCase("return c + 1", "`+` needs two numbers, it gets Color and Int"),
         OwnMethodCase("return length(s; depth = 1)", "length(Stack) has no keyword depth"),
@@ -2456,7 +2480,10 @@ function test_checker_finds_what_the_run_does_for_a_word()
                                "function f(count::Int)\n keeps(throws_nothing)\n return part(count)\nend"])
     choose = "function f(pair::Tuple{Int,String}, index::Int)\n keeps(exact_types)\n return pair[index]\nend"
     weak = "function f(reference::WeakRef)\n keeps(same_result, reads_only)\n return reference.value\nend"
+    same = "struct Holder\n value::Any\nend\nfunction f(a::Holder, b::Holder)\n keeps(exact_types)\n return a === b\nend"
     return find_first_wrong_case([
+        make_error_case(same, "f(Holder, Holder)", 3, "`f(Holder, Holder)` keeps `exact_types`, and `===` works with a type that only the run knows"),
+        make_valid_case(replace_text(same, "value::Any", "value::Int")),
         make_error_case(condition, "f(Int)", 3,
                         "`f(Int)` keeps `throws_nothing`, and this call can throw an exception: part(Int) can throw before its body, as for a broken `requires`"),
         make_valid_case(combine_texts([make_promise_text(),
@@ -4722,7 +4749,7 @@ function test_checker_finds_the_errors_of_operators()
         StatementCase("y = \"a\" < \"b\"", "`<` needs two numbers, it gets String and String"),
         StatementCase("y = \"a\" << 1", "`<<` needs two whole numbers, it gets String and Int"),
         StatementCase("y = x << 1.0", "`<<` needs two whole numbers, it gets Int and Float64"),
-        StatementCase("y = x ^ 0.5", "`^` needs Int, the value gives Float64"), StatementCase("y = sqrt('a')", "`sqrt` needs a number, the value gives Char"),
+        StatementCase("y = x ^ 0.5", "there is no method ^(Int, Float64); `x ^ y` with a float as the exponent needs a method of the program, such as `function Base.:(^)(x::Float64, y::Float64)`, which the library has"), StatementCase("y = sqrt('a')", "`sqrt` needs a number, the value gives Char"),
         StatementCase("y = 'a' < 1", "`<` needs two numbers, it gets Char and Int"),
         StatementCase("y = 'a' + 'b'", "`+` needs two numbers, it gets Char and Char"),
         StatementCase("y = :a < :b", "`<` needs two numbers, it gets Symbol and Symbol")]) == ""
@@ -4748,12 +4775,12 @@ function test_checker_finds_the_errors_of_operators_on_structs_and_texts()
         StatementCase("y = isless(\"a\", \"b\")", order),
         StatementCase("y = s + s", "`+` needs two numbers, it gets State and State"),
         StatementCase("y = s[1]", index), StatementCase("s[1] = 2", index),
-        StatementCase("y = s[end]", "an `end` in an index needs an array or a text, s gives State"),
-        StatementCase("s[1, end - 1] = 2", "an `end` in an index needs an array or a text, s gives State"),
+        StatementCase("y = s[end]", "an `end` in an index needs an array, a text or a value with a method of `Base.lastindex`, s gives State"),
+        StatementCase("s[1, end - 1] = 2", "an `end` in an index needs an array, a text or a value with a method of `Base.lastindex`, s gives State"),
         StatementCase("y = \"a\"[1, end]", "an `end` with two or more indexes needs an array, the value gives String"),
         StatementCase("y = (1, 2)[end, 1]", "an `end` with two or more indexes needs an array, the value gives Tuple{Int,Int}"),
         StatementCase("y = x[end]", "an index needs an array or a text, x gives Int"),
-        StatementCase("y = length(s)", "length needs an array, s gives State"),
+        StatementCase("y = length(s)", "length needs an array or a text, s gives State"),
         StatementCase("y = s < s", "there is no method isless(State, State) for the order of two values; write `Base.isless`"),
         StatementCase("y = [s] < [s]", "`<` needs two numbers, it gets Vector{State} and Vector{State}")]) == ""
 end
@@ -4761,7 +4788,7 @@ end
 function test_checker_finds_the_errors_of_conversions_and_calls()
     return find_first_wrong_statement([
         StatementCase("y = Int(\"1\")", "Int needs a number or a character, the value gives String"),
-        StatementCase("y = String(copy(v))", "String needs Vector{UInt8}, copy gives Vector{Int}"),
+        StatementCase("y = String(copy(v))", "there is no method String(Vector{Int}); `String(value)` needs a method of the program, such as `function Base.String(name::Symbol)::String`, which the library has, and `string(value)` gives the text of each value"),
         StatementCase("error(1)", "error needs String, the value gives Int"), StatementCase("y = codeunit(v, 1)", "codeunit needs String, v gives Vector{Int}"),
         StatementCase("\"ab\"[1] = 'c'", "the characters of a text can not change; make a new text"),
         StatementCase("y = Char(\"a\")", "Char needs a number or a character, the value gives String"),
@@ -5427,12 +5454,29 @@ function describe_expected_answer(graph::RandomCalls, known::Vector{Bool}, index
     return describe_answer("", 0, combine_texts(["f", make_number_text(find_waited_callee(graph, known, index)), "()"]))
 end
 
-# The answers of a new program that gets the functions in a random order of the checks, or "" when each one is the expected one.
-function find_wrong_answer_in_an_order(source::NumberSource, graph::RandomCalls, text::String, known::Vector{Bool})::String
+# The functions `c1` to the last one of a chain, which calls `f1`.
+function make_chain_before_calls(chain_length::Int)::String
+    parts = String[]
+    for index in 1:chain_length
+        next = "f1"
+        if index < chain_length
+            next = combine_texts(["c", make_number_text(index + 1)])
+        end
+        push!(parts, combine_texts(["function c", make_number_text(index), "()\n return ", next, "()\nend\n"]))
+    end
+    return combine_texts(parts)
+end
+
+# The answers of a new program that gets the functions in a random order of the checks, or "" when each one is the expected one. With a chain, the program first asks for the start of the
+# chain, so the search for `f1` starts inside of as many other computations.
+function find_wrong_answer_in_an_order(source::NumberSource, graph::RandomCalls, text::String, known::Vector{Bool}, chain_length::Int)::String
     program = make_program()
-    reading = read_definitions(text, program.names)
+    reading = read_definitions(combine_texts([text, make_chain_before_calls(chain_length)]), program.names)
     for index in 1:length(reading.definitions)
         set_definition!(program, reading.definitions[index].slot, get_read_definition_text(reading, index))
+    end
+    if chain_length > 0
+        get_answer_of(program, ASK_FUNCTION, "c1()")
     end
     order = [1, 2, 3, 4, 5, 6, 7, 8]
     for last in 2:8
@@ -5467,7 +5511,7 @@ function find_wrong_answer_of_random_calls(start::Int, program_count::Int)::Stri
         text = make_random_calls_text(graph)
         known = find_known_functions(graph)
         for order in 1:3
-            wrong = find_wrong_answer_in_an_order(source, graph, text, known)
+            wrong = find_wrong_answer_in_an_order(source, graph, text, known, 0)
             if wrong != ""
                 return wrong
             end
@@ -5514,6 +5558,37 @@ end
 
 function test_checker_gives_the_same_answers_in_each_order_for_the_programs_of_start_8()
     return find_wrong_answer_of_random_calls(8, 25) == ""
+end
+
+# A search inside a computation ends at the depth `INSIDE_LIMIT`, and in a circle that starts outside of it. So the circles of these programs start at each depth up to the limit and
+# behind it.
+function find_wrong_answer_behind_a_chain(start::Int)::String
+    source = NumberSource(start)
+    for chain_length in 1:(INSIDE_LIMIT + 2)
+        graph = make_random_calls(source)
+        text = make_random_calls_text(graph)
+        wrong = find_wrong_answer_in_an_order(source, graph, text, find_known_functions(graph), chain_length)
+        if wrong != ""
+            return combine_texts(["a chain of ", make_number_text(chain_length), " functions, ", wrong])
+        end
+    end
+    return ""
+end
+
+function test_checker_gives_the_same_answers_behind_a_chain_of_each_length_for_start_1()
+    return find_wrong_answer_behind_a_chain(1) == ""
+end
+
+function test_checker_gives_the_same_answers_behind_a_chain_of_each_length_for_start_2()
+    return find_wrong_answer_behind_a_chain(2) == ""
+end
+
+function test_checker_gives_the_same_answers_behind_a_chain_of_each_length_for_start_3()
+    return find_wrong_answer_behind_a_chain(3) == ""
+end
+
+function test_checker_gives_the_same_answers_behind_a_chain_of_each_length_for_start_4()
+    return find_wrong_answer_behind_a_chain(4) == ""
 end
 
 # A long chain of calls

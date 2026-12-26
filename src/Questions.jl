@@ -79,7 +79,8 @@ function set_program!(questions::Questions, new::Program)
         return set_known!(questions, new, Set{String}())
     end
     things = questions.before === new ? questions.changed_things : find_changed_things(known, new)
-    foreach(thing -> set_thing!(bound, new, thing), things)
+    # The long number of a method can be that of a field in the other program. So the things without a definition lose the old one first.
+    foreach(is_empty -> foreach(thing -> set_thing!(bound, new, thing), filter(thing -> haskey(new.contents, thing) != is_empty, things)), (true, false))
     return set_known!(questions, new, things)
 end
 
@@ -201,7 +202,7 @@ function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
 end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
-                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.FORMS_SLOT_START, Compiler.ENDED_SLOT_START)) ||
+                                          Compiler.HAS_SLOT_START, Compiler.PROPERTIES_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.FORMS_SLOT_START, Compiler.ENDED_SLOT_START)) ||
     is_type_list_slot(slot) || slot == Compiler.CALL_NAMES_SLOT
 
 "Whether the entry of a slot is a list of types that only the run process reads, such as `below Item`."
@@ -254,17 +255,18 @@ is_selected_name(name::AbstractString) = any(start -> startswith(name, start), (
 
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default
-constructor of a struct, a method of the language, a method of default values, a slot with keywords, an exact code of a method with type parameters, the
+constructor of a struct, a method of the language, a method of default values or for a number of values, a call with the parts of a tuple, a slot with keywords, an exact code of a method with type parameters, the
 code of a closure, or the first value of a scoped value.
 """
 is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) || has_made_tree(slot)
 
 """
-Whether the compiler makes the tree of a slot: a method of the language, a method of default values, a slot with keywords, an exact code of a method with
-type parameters, the code of a closure, or the first value of a scoped value. A slot behind a call with values of open types has none.
+Whether the compiler makes the tree of a slot: a method of the language, a method of default values or for a number of values, a call with the parts of a tuple, a slot with keywords, an exact code of a
+method with type parameters, the code of a closure, or the first value of a scoped value. A slot behind a call with values of open types has none.
 """
 has_made_tree(slot::String) = is_closure_slot(slot) || is_exact_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) ||
-    startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
+    startswith(slot, Compiler.DEFAULT_SLOT_START) || startswith(slot, Compiler.REST_SLOT_START) || startswith(slot, Compiler.SPREAD_SLOT_START) ||
+    !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
 
 """
 Whether a slot is that of an exact code, such as `f(Vector) where {Int}`, or of a general code, `f(Vector) where {*}`. The text of a type can also end with a brace, but it has no

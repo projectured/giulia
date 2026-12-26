@@ -19,13 +19,22 @@ end
 """
 Start the server of a folder. Return its process when it is ready. With a seed, each edit gives the same numbers to its new things in each run. `settings` are
 those of the compiler. With others than before, the server checks each program again. `search_each` is the count of new values between two searches for free
-memory, in the server and in its run processes. `server` is the path of the server, and `errors` gets what it prints about its own faults.
+memory, in the server and in its run processes. `server` is the path of the server, and `errors` gets what it prints about its own faults. With `has_one_processor`, the
+server and all its processes use one processor, so one process at a time makes machine code.
 """
 function start_new_server(folder; seed = 0, settings = get(ENV, "GIULIA_SETTINGS", ""), search_each = get(ENV, "GIULIA_SEARCH_EACH", nothing),
-                          server = get_server_program(), errors = stderr)
-    process = open(pipeline(addenv(`$server start $folder`, "GIULIA_SEED" => string(seed), "GIULIA_SETTINGS" => settings, "GIULIA_SEARCH_EACH" => search_each); stderr = errors))
+                          server = get_server_program(), errors = stderr, has_one_processor = false)
+    place = has_one_processor ? `taskset -c $(first(list_processors()))` : ``
+    process = open(pipeline(addenv(`$place $server start $folder`, "GIULIA_SEED" => string(seed), "GIULIA_SETTINGS" => settings, "GIULIA_SEARCH_EACH" => search_each); stderr = errors))
     startswith(with_time_limit(() -> readline(process), process), "The server is ready.") || error("the server did not start")
     return process
+end
+
+"The numbers of the processors that this process can use."
+function list_processors()
+    words = split(only(filter(startswith("Cpus_allowed_list:"), readlines("/proc/self/status"))))[2]
+    ranges = [parse.(Int, split(range, "-")) for range in split(words, ",")]
+    return reduce(vcat, [collect(first(range):last(range)) for range in ranges])
 end
 
 "Call a function with a function that sends a command to the server of a folder. The options are those of `start_new_server`."
@@ -51,11 +60,42 @@ function run_store_query(folder, query, values...)
     end
 end
 
-"The parts that things got with a program: the long number of the thing, the part, and its version, or `nothing` when the thing lost it."
+"""
+The parts that things got with a program: the long number of the thing, the part, and its version, or `nothing` when the thing lost it. The first program of a line can
+also have rows with the versions of its parent, which are not here.
+"""
 read_new_parts(folder, number) = Set(run_store_query(folder, """
+    WITH RECURSIVE pieces (line, last) AS (SELECT parents.line, parents.number FROM programs JOIN programs AS parents ON parents.number = programs.parent WHERE programs.number = ?1
+        UNION ALL SELECT start_line, start FROM pieces JOIN lines USING (line) WHERE start != 0)
     SELECT (SELECT text FROM texts WHERE number = thing), part,
-           CASE WHEN version = 0 THEN NULL WHEN part = ? THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
-    FROM changes WHERE program = ?""", Giulia.PART_SHORT_NUMBER, number))
+           CASE WHEN version = 0 THEN NULL WHEN part = ?2 THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
+    FROM changes AS own WHERE program = ?1 AND (line != program OR version IS NOT (SELECT version FROM changes AS old JOIN pieces ON old.line = pieces.line AND old.program <= last
+        WHERE old.thing = own.thing AND old.part = own.part ORDER BY old.program DESC LIMIT 1))""", number, Giulia.PART_SHORT_NUMBER))
+
+"The number of a question in the store of the server in the language is that of its name, times this, and its kind, as `server/StoredQuestion.gl` says."
+const KIND_ROOM = 64
+
+"""
+The answer of each question in the newest check of a program in a store of the server in the language, by the text of the name of the question and its kind. The
+answer is the newest row of the question in the line of the check.
+"""
+function read_check_answers(folder, program)
+    check = only(only(run_store_query(folder, "SELECT MAX(number) FROM checks WHERE program = ?", program)))
+    line = Int[]
+    while check != 0
+        push!(line, check)
+        check = only(only(run_store_query(folder, "SELECT parent FROM checks WHERE number = ?", check)))
+    end
+    newest = Dict{Tuple{String,Int},Tuple{Int,String}}()
+    for (question, check, name, answer) in run_store_query(folder, """SELECT states.question, states.check_number, names.text, answers.text FROM states
+            JOIN texts AS names ON names.number = states.question / $KIND_ROOM LEFT JOIN texts AS answers ON answers.number = states.answer
+            WHERE states.check_number IN ($(join(line, ", ")))""")
+        key = (name, question % KIND_ROOM)
+        haskey(newest, key) && first(newest[key]) > check && continue
+        newest[key] = (check, something(answer, ""))
+    end
+    return Dict(key => last(value) for (key, value) in newest)
+end
 
 "The processes under a process: the number, the depth, the parent, the command line and the name of each one. A holder has the name `holder`."
 function list_process_tree(process_id, depth = 1)
@@ -69,6 +109,64 @@ function list_process_tree(process_id, depth = 1)
         end
     end
     return found
+end
+
+"The numbers of the processes that hold the lock of SQLite for a write into the store of a folder: a lock of byte 120 of its file `store.sqlite-shm`."
+function find_store_writers(folder)
+    file = stat(joinpath(folder, "store.sqlite-shm")).inode
+    writers = Int[]
+    for line in eachline("/proc/locks")
+        words = split(line)
+        length(words) == 8 && words[2] == "POSIX" && words[4] == "WRITE" && words[7] == "120" &&
+            parse(Int, last(split(words[6], ':'))) == file && push!(writers, parse(Int, words[5]))
+    end
+    return writers
+end
+
+"Stop a process with `SIGSTOP`. Return false when it ended before it could stop."
+function stop_process(process_id)
+    ccall(:kill, Cint, (Cint, Cint), process_id, 19)
+    while true
+        status = try read("/proc/$process_id/stat", String) catch; return false end
+        # The file is empty when the process ends during the read.
+        name_end = findlast(')', status)
+        name_end === nothing && return false
+        state = split(status[name_end+2:end])[1]
+        state in ("T", "t") && return true
+        state in ("Z", "X") && return false
+    end
+end
+
+"""
+Wait between two looks at the processes of the server, so that a loop sees a process that lives for less than a millisecond. The request task can send its
+input. The short sleep gives the core away: on a machine with one free core, the system then wakes the loop while the process works, and a loop that keeps
+the core sees nearly no short process.
+"""
+function pause_look()
+    yield()
+    Libc.systemsleep(0.00005)
+end
+
+"""
+Wait for a process at a depth under the server that holds the lock of a write into the store, and send `SIGKILL` to it while it holds the lock. A process
+that the loop sees with the lock can have ended its write before the signal, so the loop stops it first, and reads the locks again. Return the process, or
+`nothing` when the request task ended.
+"""
+function kill_first_writer(folder, depth, server, request)
+    while !istaskdone(request)
+        writers = find_store_writers(folder)
+        for process in list_process_tree(server)
+            if process.depth == depth && process.id in writers && stop_process(process.id)
+                if process.id in find_store_writers(folder)
+                    ccall(:kill, Cint, (Cint, Cint), process.id, 9)
+                    return process
+                end
+                ccall(:kill, Cint, (Cint, Cint), process.id, 18)                  # `SIGCONT`
+            end
+        end
+        pause_look()
+    end
+    return nothing
 end
 
 "Call a function with a function that sends a command for the branch `main` to both servers, checks that the answers are equal, and returns the answer."

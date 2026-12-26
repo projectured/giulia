@@ -372,7 +372,7 @@ function make_expression(generator, variables, type, depth)
             if generator.has_operations && !isempty(generator.structs)
                 left = first(rand(random, generator.structs))
                 right = rand(random) < 0.8 ? left : choose_type(generator)
-                operators = list_comparisons((_, type, other) -> type != other || !has_open_field(generator, type), generator, left, right)
+                operators = list_comparisons(Returns(true), generator, left, right)
                 isempty(operators) || append!(choices, fill(() -> write_call(rand(random, operators), [part(left), part(right)]), 3))
             end
         end
@@ -430,11 +430,4 @@ function find_smallest_members(generator, members)
     end
     smallest = minimum(find_height, members; init = typemax(Int))
     return smallest == typemax(Int) ? String[] : filter(member -> find_height(member) == smallest, members)
-end
-
-"Whether a struct has a field of an open type, also in a struct in it. The language compares no two values of such a struct with `===`."
-function has_open_field(generator::ProgramGenerator, type)
-    position = findfirst(==(type) ∘ first, generator.structs)
-    position === nothing && return false
-    return any(((_, field_type),) -> is_open_type(generator, field_type) || has_open_field(generator, field_type), last(generator.structs[position]))
 end

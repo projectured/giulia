@@ -166,7 +166,7 @@ function write_memory_function(program::Program, slot::Int)
         end
     end
     append_text!(bytes, combine_texts(["define void @f\$0(ptr %table) #0 {\n  %k = getelementptr i8, ptr %table, i64 -\$0\n  store i8 1, ptr %k\n", checks,
-        "  ret void\n}\n", LLVM_ATTRIBUTES]))
+        "  ret void\n}\n"]))
     return make_text(bytes)
 end
 

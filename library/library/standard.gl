@@ -3,7 +3,7 @@
 
 # `stdout` is the stream 1, where each `print` goes, and `stderr` is the stream 2.
 struct StandardOutput₇₀₆₉ <: IO
-    number₇₀₉₅::Int
+    number₈₄₆₁::Int
 end
 
 struct StandardInput₇₀₇₀ <: InputStream
@@ -180,10 +180,10 @@ function eachline₆₈₄₀(stream::StandardInput; keep::Bool = false)
 end
 
 # The lines of a stream, each one when a loop asks for it. So a loop can work on a line before the next one is there. `ondone` runs after the last one.
-struct EachLine₇₀₈₂{T<:InputStream}
-    stream₇₀₉₆::T
-    ondone₇₁₁₇::Function
-    keep₇₀₉₇::Bool
+struct EachLine₈₄₆₈{T<:InputStream}
+    stream₈₃₅₃::T
+    ondone₈₃₇₉::Function
+    keep₈₃₉₀::Bool
 end
 
 function Base.iterate(lines::EachLine{T}) where {T<:InputStream}

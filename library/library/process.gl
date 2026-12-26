@@ -2,45 +2,45 @@
 # program that ended, and many tasks can wait for one end.
 
 # The numbers of the signals. Julia has them as `Base.SIGTERM`.
-const SIGHUP₇₁₄₇ = 1
-const SIGINT₇₁₄₈ = 2
-const SIGQUIT₇₁₄₉ = 3
-const SIGKILL₇₁₅₀ = 9
-const SIGUSR1₇₁₅₁ = 10
-const SIGUSR2₇₁₅₂ = 12
-const SIGPIPE₇₁₅₃ = 13
-const SIGALRM₇₁₅₄ = 14
-const SIGTERM₇₁₅₅ = 15
-const SIGCHLD₇₁₅₆ = 17
-const SIGCONT₇₁₅₇ = 18
-const SIGWINCH₇₁₅₈ = 28
+const SIGHUP₈₃₆₆ = 1
+const SIGINT₈₄₂₆ = 2
+const SIGQUIT₈₃₃₆ = 3
+const SIGKILL₈₄₀₄ = 9
+const SIGUSR1₈₃₅₁ = 10
+const SIGUSR2₈₄₀₈ = 12
+const SIGPIPE₈₄₂₇ = 13
+const SIGALRM₈₄₄₈ = 14
+const SIGTERM₈₄₀₇ = 15
+const SIGCHLD₈₄₆₉ = 17
+const SIGCONT₈₄₄₀ = 18
+const SIGWINCH₈₄₀₀ = 28
 
 # The event of an open file with room for more bytes, and the end of a pipe that never waits.
-const WRITE_EVENT₇₁₅₉ = 4
-const READER_IS_OURS₇₁₆₀ = 1
-const WRITER_IS_OURS₇₁₆₁ = 2
+const WRITE_EVENT₈₄₄₇ = 4
+const READER_IS_OURS₈₄₆₇ = 1
+const WRITER_IS_OURS₈₄₆₄ = 2
 
 # How many times the number of a signal stands in the answer of `:waitid`.
-const SIGNAL_UNIT₇₁₆₂ = 256
+const SIGNAL_UNIT₈₃₆₁ = 256
 
 # The numbers of errors of Linux that a function here looks for, and two flags of `open`.
-const NO_PROCESS₇₁₆₃ = 3
-const NO_READER₇₁₆₄ = 32
-const OPEN_READ_WRITE₇₁₆₅ = 2
-const OPEN_AT_END₇₁₆₆ = 1024
+const NO_PROCESS₈₃₂₉ = 3
+const NO_READER₈₃₇₇ = 32
+const OPEN_READ_WRITE₈₃₉₁ = 2
+const OPEN_AT_END₈₄₄₁ = 1024
 
 # ----------------------------------------------------------------------------------------------------------------------------------- the pipes
 #
 # One end of a pipe. A program or a `Pipe` gives it an open file, and then a read or a write waits while other tasks run. At the end of the bytes, it closes.
-mutable struct PipeEndpoint₇₁₆₇ <: InputStream
-    file₇₂₂₁::Int                            # the number of the open file, or -1
-    status₇₂₂₂::Symbol                       # `:init`, `:open` or `:closed`
-    is_writable₇₂₂₃::Bool
-    part₇₂₂₄::Vector{UInt8}
-    next₇₂₂₅::Int                            # the index of the next byte in `part`
+mutable struct PipeEndpoint₈₃₂₈ <: InputStream
+    file₈₃₅₉::Int                            # the number of the open file, or -1
+    status₈₄₁₅::Symbol                       # `:init`, `:open` or `:closed`
+    is_writable₈₃₇₈::Bool
+    part₈₄₅₁::Vector{UInt8}
+    next₈₃₄₉::Int                            # the index of the next byte in `part`
     writer₇₂₂₆::ReentrantLock                # of the task that writes, so that no other text comes into the middle of its text
 
-    function PipeEndpoint₇₁₆₇()
+    function PipeEndpoint₈₃₂₈()
         return new(-1, :init, false, UInt8[], 1, ReentrantLock())
     end
 end
@@ -50,14 +50,14 @@ function Base.show(io::IO, stream::PipeEndpoint)
           " bytes waiting)")
 end
 
-function describe_end₇₁₆₈(stream::PipeEndpoint)::String
+function describe_end₈₃₇₀(stream::PipeEndpoint)::String
     if stream.file < 0
         return string("RawFD(-1) ", stream.status)
     end
     return string("RawFD(", stream.file, ") ", stream.status)
 end
 
-function open_end!₇₁₆₉(stream::PipeEndpoint, file::Int, is_writable::Bool)
+function open_end!₈₄₁₂(stream::PipeEndpoint, file::Int, is_writable::Bool)
     if stream.status !== :init
         error("pipe is already in use or has been closed")
     end
@@ -68,7 +68,7 @@ function open_end!₇₁₆₉(stream::PipeEndpoint, file::Int, is_writable::Boo
 end
 
 # The two open files of a new pipe: the end for the reads, and the end for the writes. `flags` says which of them never waits.
-function make_pipe_files₇₁₇₀(flags::Int)::Vector{Int}
+function make_pipe_files₈₃₅₆(flags::Int)::Vector{Int}
     files = [0, 0]
     result = call_system(:pipe, files, flags)
     if result < 0
@@ -84,7 +84,7 @@ function isopen₈₀(stream::PipeEndpoint)::Bool
     return stream.status === :open
 end
 
-function check_open₇₁₇₁(stream::PipeEndpoint)
+function check_open₈₄₂₄(stream::PipeEndpoint)
     if !isopen(stream)
         throw(IOError("stream is closed or unusable", Int32(0)))
     end
@@ -110,7 +110,7 @@ function close₈₁(stream::PipeEndpoint)::Nothing
     return nothing
 end
 
-function closewrite₇₁₇₂(stream::PipeEndpoint)::Nothing
+function closewrite₈₃₉₇(stream::PipeEndpoint)::Nothing
     if iswritable(stream)
         close(stream)
     end
@@ -194,7 +194,7 @@ function readavailable₇₀₈₀(stream::PipeEndpoint)::Vector{UInt8}
 end
 
 # How many bytes the pipe took. Without room for one, it waits, and then another call writes them.
-function take_write_result!₇₁₇₃(stream::PipeEndpoint, result::Int)::Int
+function take_write_result!₈₃₇₄(stream::PipeEndpoint, result::Int)::Int
     if result >= 0
         return result
     elseif result == NOT_READY
@@ -243,13 +243,13 @@ end
 # ----------------------------------------------------------------------------------------------------------- a stream of two streams, as in Julia
 #
 # A stream with one stream for the reads and another one for the writes. Its own methods of `pipe_reader` and `pipe_writer` give them.
-abstract type AbstractPipe₇₁₇₄ <: InputStream end
+abstract type AbstractPipe₈₄₃₃ <: InputStream end
 
-function pipe_reader₇₁₇₅ end
+function pipe_reader₈₄₂₁ end
 
-function pipe_writer₇₁₇₆ end
+function pipe_writer₈₃₈₁ end
 
-function get_input₇₁₇₇(pipe::T)::InputStream where {T<:AbstractPipe}
+function get_input₈₃₈₃(pipe::T)::InputStream where {T<:AbstractPipe}
     stream = pipe_reader(pipe)
     if stream isa InputStream
         return stream
@@ -300,7 +300,7 @@ function close₈₁(pipe::T)::Nothing where {T<:AbstractPipe}
     return nothing
 end
 
-function closewrite₇₁₇₂(pipe::T)::Nothing where {T<:AbstractPipe}
+function closewrite₈₃₉₇(pipe::T)::Nothing where {T<:AbstractPipe}
     closewrite(pipe_writer(pipe))
     return nothing
 end
@@ -323,11 +323,11 @@ function Base.write(pipe::T, byte::UInt8)::Int where {T<:AbstractPipe}
 end
 
 # A pipe for a program: the program writes into `in`, and this process reads from `out`.
-mutable struct Pipe₇₁₇₈ <: AbstractPipe
+mutable struct Pipe₈₄₁₉ <: AbstractPipe
     in₇₂₂₇::PipeEndpoint
     out₇₂₂₈::PipeEndpoint
 
-    function Pipe₇₁₇₈()
+    function Pipe₈₄₁₉()
         return new(PipeEndpoint(), PipeEndpoint())
     end
 end
@@ -337,20 +337,20 @@ function Base.show(io::IO, pipe::Pipe)
           bytesavailable(pipe), " bytes waiting)")
 end
 
-function pipe_reader₇₁₇₅(pipe::Pipe)::IO
+function pipe_reader₈₄₂₁(pipe::Pipe)::IO
     return pipe.out
 end
 
-function pipe_writer₇₁₇₆(pipe::Pipe)::IO
+function pipe_writer₈₃₈₁(pipe::Pipe)::IO
     return pipe.in
 end
 
-function closewrite₇₁₇₂(pipe::Pipe)::Nothing
+function closewrite₈₃₉₇(pipe::Pipe)::Nothing
     close(pipe.in)
     return nothing
 end
 
-function link_pipe!₇₁₇₉(pipe::Pipe)::Pipe
+function link_pipe!₈₄₅₃(pipe::Pipe)::Pipe
     files = make_pipe_files(READER_IS_OURS + WRITER_IS_OURS)
     open_end!(pipe.out, files[1], false)
     open_end!(pipe.in, files[2], true)
@@ -360,7 +360,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------ the pipelines
 #
 # The number of an open file, as Julia has it. The files 0, 1 and 2 are those of this process.
-struct RawFD₇₁₈₀
+struct RawFD₈₃₆₈
     fd₇₂₂₉::Int32
 end
 
@@ -375,13 +375,13 @@ function Base.show(io::IO, redirect::FileRedirect)
 end
 
 # What a program can get in the place of one of its three files.
-const Redirectable₇₁₈₂ = Union{FileRedirect,IO,RawFD}
+const Redirectable₈₃₇₃ = Union{FileRedirect,IO,RawFD}
 const INPUT_NUMBER₇₁₈₃ = 0
-const OUTPUT_NUMBER₇₁₈₄ = 1
-const ERROR_NUMBER₇₁₈₅ = 2
+const OUTPUT_NUMBER₈₄₂₅ = 1
+const ERROR_NUMBER₈₄₅₇ = 2
 
 # A command with another stream in the place of one of its files.
-struct CmdRedirect₇₁₈₆ <: AbstractCmd
+struct CmdRedirect₈₃₇₂ <: AbstractCmd
     cmd₇₂₃₂::AbstractCmd
     handle₇₂₃₃::Redirectable
     stream_no₇₂₃₄::Int
@@ -389,13 +389,13 @@ struct CmdRedirect₇₁₈₆ <: AbstractCmd
 end
 
 # Two commands: the output of the first one is the input of the second one.
-struct OrCmds₇₁₈₇ <: AbstractCmd
+struct OrCmds₈₃₉₉ <: AbstractCmd
     a₇₂₃₆::AbstractCmd
     b₇₂₃₇::AbstractCmd
 end
 
 # The same for the text of the errors of the first one.
-struct ErrOrCmds₇₁₈₈ <: AbstractCmd
+struct ErrOrCmds₈₄₀₁ <: AbstractCmd
     a₇₂₃₈::AbstractCmd
     b₇₂₃₉::AbstractCmd
 end
@@ -420,16 +420,16 @@ function Base.show(io::IO, redirect::CmdRedirect)
     print(io, ")")
 end
 
-function ignorestatus₇₁₂₇(commands::OrCmds)::AbstractCmd
+function ignorestatus₈₄₆₆(commands::OrCmds)::AbstractCmd
     return OrCmds(ignorestatus(commands.a), ignorestatus(commands.b))
 end
 
-function ignorestatus₇₁₂₇(redirect::CmdRedirect)::AbstractCmd
+function ignorestatus₈₄₆₆(redirect::CmdRedirect)::AbstractCmd
     return CmdRedirect(ignorestatus(redirect.cmd), redirect.handle, redirect.stream_no,
                        redirect.readable)
 end
 
-function redirect_output₇₁₈₉(command::AbstractCmd, target::Union{AbstractCmd,Redirectable,String},
+function redirect_output₈₃₄₇(command::AbstractCmd, target::Union{AbstractCmd,Redirectable,String},
                              number::Int, append::Bool)::AbstractCmd
     if target isa String
         return CmdRedirect(command, FileRedirect(target, append), number, false)
@@ -444,7 +444,7 @@ function redirect_output₇₁₈₉(command::AbstractCmd, target::Union{Abstrac
     return CmdRedirect(command, target::Redirectable, number, false)
 end
 
-function pipeline₇₁₉₀(command::AbstractCmd;
+function pipeline₈₄₃₇(command::AbstractCmd;
                       stdin::Union{Nothing,AbstractCmd,Redirectable,String} = nothing,
                       stdout::Union{Nothing,AbstractCmd,Redirectable,String} = nothing,
                       stderr::Union{Nothing,AbstractCmd,Redirectable,String} = nothing,
@@ -469,16 +469,16 @@ function pipeline₇₁₉₀(command::AbstractCmd;
     return result
 end
 
-function pipeline₇₁₉₀(command::AbstractCmd,
+function pipeline₈₄₃₇(command::AbstractCmd,
                       target::Union{AbstractCmd,Redirectable,String})::AbstractCmd
     return pipeline(command; stdout = target)
 end
 
-function pipeline₇₁₉₀(source::Union{Redirectable,String}, command::AbstractCmd)::AbstractCmd
+function pipeline₈₄₃₇(source::Union{Redirectable,String}, command::AbstractCmd)::AbstractCmd
     return pipeline(command; stdin = source)
 end
 
-function pipeline₇₁₉₀(source::Union{AbstractCmd,Redirectable,String}, command::AbstractCmd,
+function pipeline₈₄₃₇(source::Union{AbstractCmd,Redirectable,String}, command::AbstractCmd,
                       target::Union{AbstractCmd,Redirectable,String})::AbstractCmd
     if source isa AbstractCmd
         return pipeline(pipeline(source, command), target)
@@ -491,34 +491,34 @@ end
 # ------------------------------------------------------------------------------------------------------------------------ the files of a program
 #
 # An open file for a program. `task` moves the bytes between it and a stream that has no open file, such as an `IOBuffer`. A file that is ours closes after the start.
-struct ProgramFile₇₁₉₁
+struct ProgramFile₈₃₈₂
     file₇₂₄₀::Int
     is_ours₇₂₄₁::Bool
     task₇₂₄₂::Union{Nothing,Task}
 end
 
 # The open file for a stream of Julia. A read takes its bytes from the stream, and a write gives them to it.
-function open_program_file₇₁₉₂(target::RawFD, is_read::Bool)::ProgramFile
+function open_program_file₈₄₂₂(target::RawFD, is_read::Bool)::ProgramFile
     return ProgramFile(Int(target.fd), false, nothing)
 end
 
-function open_program_file₇₁₉₂(target::StandardInput, is_read::Bool)::ProgramFile
+function open_program_file₈₄₂₂(target::StandardInput, is_read::Bool)::ProgramFile
     return ProgramFile(0, false, nothing)
 end
 
-function open_program_file₇₁₉₂(target::StandardOutput, is_read::Bool)::ProgramFile
+function open_program_file₈₄₂₂(target::StandardOutput, is_read::Bool)::ProgramFile
     return ProgramFile(target.number, false, nothing)
 end
 
-function open_program_file₇₁₉₂(target::DevNull, is_read::Bool)::ProgramFile
+function open_program_file₈₄₂₂(target::DevNull, is_read::Bool)::ProgramFile
     return ProgramFile(open_file("/dev/null", OPEN_READ_WRITE), true, nothing)
 end
 
-function open_program_file₇₁₉₂(target::IOStream, is_read::Bool)::ProgramFile
+function open_program_file₈₄₂₂(target::IOStream, is_read::Bool)::ProgramFile
     return ProgramFile(share_file!(target), false, nothing)
 end
 
-function open_program_file₇₁₉₂(target::FileRedirect, is_read::Bool)::ProgramFile
+function open_program_file₈₄₂₂(target::FileRedirect, is_read::Bool)::ProgramFile
     flags = 0
     mode = 0
     if !is_read && target.append
@@ -537,7 +537,7 @@ function open_program_file₇₁₉₂(target::FileRedirect, is_read::Bool)::Pro
 end
 
 # A new end of a pipe gets the end of this process, and the program gets the other one.
-function open_program_file₇₁₉₂(target::PipeEndpoint, is_read::Bool)::ProgramFile
+function open_program_file₈₄₂₂(target::PipeEndpoint, is_read::Bool)::ProgramFile
     if target.status !== :init
         return ProgramFile(target.file, false, nothing)
     elseif is_read
@@ -550,7 +550,7 @@ function open_program_file₇₁₉₂(target::PipeEndpoint, is_read::Bool)::Pro
     return ProgramFile(files[2], true, nothing)
 end
 
-function open_program_file₇₁₉₂(target::Pipe, is_read::Bool)::ProgramFile
+function open_program_file₈₄₂₂(target::Pipe, is_read::Bool)::ProgramFile
     if target.in.status === :init && target.out.status === :init
         link_pipe!(target)
     end
@@ -560,21 +560,21 @@ function open_program_file₇₁₉₂(target::Pipe, is_read::Bool)::ProgramFile
     return ProgramFile(target.in.file, false, nothing)
 end
 
-function open_program_file₇₁₉₂(target::T, is_read::Bool)::ProgramFile where {T<:AbstractPipe}
+function open_program_file₈₄₂₂(target::T, is_read::Bool)::ProgramFile where {T<:AbstractPipe}
     if is_read
         return open_program_file(pipe_reader(target), is_read)
     end
     return open_program_file(pipe_writer(target), is_read)
 end
 
-function open_program_file₇₁₉₂(target::IO, is_read::Bool)::ProgramFile
+function open_program_file₈₄₂₂(target::IO, is_read::Bool)::ProgramFile
     stream = PipeEndpoint()
     file = open_program_file(stream, is_read)
     task = @async copy_program_bytes(stream, target, is_read)
     return ProgramFile(file.file, true, task)
 end
 
-function copy_program_bytes₇₁₉₃(stream::PipeEndpoint, target::IO, is_read::Bool)
+function copy_program_bytes₈₄₅₅(stream::PipeEndpoint, target::IO, is_read::Bool)
     try
         if !is_read
             while has_byte!(stream)
@@ -590,14 +590,14 @@ function copy_program_bytes₇₁₉₃(stream::PipeEndpoint, target::IO, is_rea
     end
 end
 
-function close_program_file₇₁₉₄(file::ProgramFile)
+function close_program_file₈₄₁₀(file::ProgramFile)
     if file.is_ours
         call_system(:close, file.file)
     end
     return nothing
 end
 
-function replace_file₇₁₉₅(files::Vector{ProgramFile}, number::Int,
+function replace_file₈₃₆₅(files::Vector{ProgramFile}, number::Int,
                           file::ProgramFile)::Vector{ProgramFile}
     others = copy(files)
     others[number + 1] = file
@@ -607,7 +607,7 @@ end
 # --------------------------------------------------------------------------------------------------------------------------------- the programs
 #
 # A program that runs or that ended. `exitcode` and `termsignal` are the smallest numbers of their types until its end.
-mutable struct Process₇₁₉₆ <: AbstractPipe
+mutable struct Process₈₄₆₅ <: AbstractPipe
     cmd₇₂₄₃::Cmd
     in₇₂₄₄::IO
     out₇₂₄₅::IO
@@ -619,25 +619,25 @@ mutable struct Process₇₁₉₆ <: AbstractPipe
     number₇₂₅₁::Int
     file₇₂₅₂::Int                            # the open file that is ready at the end of the program, or -1 after it
 
-    function Process₇₁₉₆(command::Cmd, syncd::Vector{Task}, number::Int, file::Int)
+    function Process₈₄₆₅(command::Cmd, syncd::Vector{Task}, number::Int, file::Int)
         return new(command, devnull, devnull, devnull, syncd, 1 << 63, Int32(-2147483648),
                    Base.Condition(), number, file)
     end
 end
 
 # All programs of a pipeline, as one stream.
-mutable struct ProcessChain₇₁₉₇ <: AbstractPipe
+mutable struct ProcessChain₈₄₄₄ <: AbstractPipe
     processes₇₂₅₃::Vector{Process}
     in₇₂₅₄::IO
     out₇₂₅₅::IO
     err₇₂₅₆::IO
 
-    function ProcessChain₇₁₉₇()
+    function ProcessChain₈₄₄₄()
         return new(Process[], devnull, devnull, devnull)
     end
 end
 
-const AnyProcess₇₁₉₈ = Union{Process,ProcessChain}
+const AnyProcess₈₄₅₄ = Union{Process,ProcessChain}
 
 function Base.show(io::IO, chain::ProcessChain)
     print(io, "Base.ProcessChain(Base.Process[")
@@ -650,23 +650,23 @@ function Base.show(io::IO, chain::ProcessChain)
     print(io, "], ", chain.in, ", ", chain.out, ", ", chain.err, ")")
 end
 
-function pipe_reader₇₁₇₅(process::Process)::IO
+function pipe_reader₈₄₂₁(process::Process)::IO
     return process.out
 end
 
-function pipe_writer₇₁₇₆(process::Process)::IO
+function pipe_writer₈₃₈₁(process::Process)::IO
     return process.in
 end
 
-function pipe_reader₇₁₇₅(chain::ProcessChain)::IO
+function pipe_reader₈₄₂₁(chain::ProcessChain)::IO
     return chain.out
 end
 
-function pipe_writer₇₁₇₆(chain::ProcessChain)::IO
+function pipe_writer₈₃₈₁(chain::ProcessChain)::IO
     return chain.in
 end
 
-function add_program_text!₇₁₉₉(bytes::Vector{UInt8}, text::String)
+function add_program_text!₈₃₈₇(bytes::Vector{UInt8}, text::String)
     for index in 1:ncodeunits(text)
         byte = codeunit(text, index)
         if byte == UInt8(0)
@@ -679,7 +679,7 @@ function add_program_text!₇₁₉₉(bytes::Vector{UInt8}, text::String)
     return nothing
 end
 
-function start_program₇₂₀₀(command::Cmd, files::Vector{ProgramFile})::Process
+function start_program₈₃₉₃(command::Cmd, files::Vector{ProgramFile})::Process
     if length(command.exec) == 0
         throw(ArgumentError("cannot spawn empty command"))
     end
@@ -715,7 +715,7 @@ function start_program₇₂₀₀(command::Cmd, files::Vector{ProgramFile})::Pr
 end
 
 # Wait for the end of a program and note how it ended.
-function watch_program₇₂₀₁(process::Process)
+function watch_program₈₄₅₂(process::Process)
     file = process.file
     result = call_system(:waitid, file)
     while result == NOT_READY || result == -INTERRUPTED
@@ -734,12 +734,12 @@ function watch_program₇₂₀₁(process::Process)
     return nothing
 end
 
-function start_commands!₇₂₀₂(chain::ProcessChain, command::Cmd, files::Vector{ProgramFile})::Nothing
+function start_commands!₈₄₃₆(chain::ProcessChain, command::Cmd, files::Vector{ProgramFile})::Nothing
     push!(chain.processes, start_program(command, files))
     return nothing
 end
 
-function start_commands!₇₂₀₂(chain::ProcessChain, redirect::CmdRedirect,
+function start_commands!₈₄₃₆(chain::ProcessChain, redirect::CmdRedirect,
                              files::Vector{ProgramFile})::Nothing
     file = open_program_file(redirect.handle, redirect.readable)
     try
@@ -750,19 +750,19 @@ function start_commands!₇₂₀₂(chain::ProcessChain, redirect::CmdRedirect,
     return nothing
 end
 
-function start_commands!₇₂₀₂(chain::ProcessChain, commands::OrCmds,
+function start_commands!₈₄₃₆(chain::ProcessChain, commands::OrCmds,
                              files::Vector{ProgramFile})::Nothing
     start_both!(chain, commands.a, commands.b, OUTPUT_NUMBER, files)
     return nothing
 end
 
-function start_commands!₇₂₀₂(chain::ProcessChain, commands::ErrOrCmds,
+function start_commands!₈₄₃₆(chain::ProcessChain, commands::ErrOrCmds,
                              files::Vector{ProgramFile})::Nothing
     start_both!(chain, commands.a, commands.b, ERROR_NUMBER, files)
     return nothing
 end
 
-function start_both!₇₂₀₃(chain::ProcessChain, source::AbstractCmd, target::AbstractCmd, number::Int,
+function start_both!₈₃₄₆(chain::ProcessChain, source::AbstractCmd, target::AbstractCmd, number::Int,
                          files::Vector{ProgramFile})::Nothing
     ends = make_pipe_files(0)
     try
@@ -778,14 +778,14 @@ function start_both!₇₂₀₃(chain::ProcessChain, source::AbstractCmd, targe
 end
 
 # Whether a command starts one program only. Then the result is this program, and no chain.
-function has_one_program₇₂₀₄(command::AbstractCmd)::Bool
+function has_one_program₈₄₂₀(command::AbstractCmd)::Bool
     if command isa CmdRedirect
         return has_one_program(command.cmd)
     end
     return command isa Cmd
 end
 
-function start_commands₇₂₀₅(command::AbstractCmd, targets::Vector{Redirectable})::AnyProcess
+function start_commands₈₄₃₅(command::AbstractCmd, targets::Vector{Redirectable})::AnyProcess
     chain = ProcessChain()
     files = ProgramFile[]
     try
@@ -805,11 +805,11 @@ function start_commands₇₂₀₅(command::AbstractCmd, targets::Vector{Redire
 end
 
 # ----------------------------------------------------------------------------------------------------------------------------- the end of a program
-function process_running₇₂₀₆(process::Process)::Bool
+function process_running₈₄₀₅(process::Process)::Bool
     return process.file >= 0
 end
 
-function process_running₇₂₀₆(processes::Vector{Process})::Bool
+function process_running₈₄₀₅(processes::Vector{Process})::Bool
     for process in processes
         if process_running(process)
             return true
@@ -818,23 +818,23 @@ function process_running₇₂₀₆(processes::Vector{Process})::Bool
     return false
 end
 
-function process_running₇₂₀₆(chain::ProcessChain)::Bool
+function process_running₈₄₀₅(chain::ProcessChain)::Bool
     return process_running(chain.processes)
 end
 
-function process_exited₇₂₀₇(process::Process)::Bool
+function process_exited₈₃₆₉(process::Process)::Bool
     return !process_running(process)
 end
 
-function process_exited₇₂₀₇(chain::ProcessChain)::Bool
+function process_exited₈₃₆₉(chain::ProcessChain)::Bool
     return !process_running(chain)
 end
 
-function process_signaled₇₂₀₈(process::Process)::Bool
+function process_signaled₈₄₃₀(process::Process)::Bool
     return process.termsignal > Int32(0)
 end
 
-function describe_process₇₂₀₉(process::Process)::String
+function describe_process₈₄₀₉(process::Process)::String
     if process_running(process)
         return "ProcessRunning"
     elseif process_signaled(process)
@@ -866,16 +866,16 @@ function Base.wait(chain::ProcessChain, syncd::Bool = true)
     return nothing
 end
 
-function has_success₇₂₁₀(process::Process)::Bool
+function has_success₈₄₄₉(process::Process)::Bool
     return process.exitcode == 0 && process.termsignal == Int32(0)
 end
 
-function success₇₂₁₁(process::Process)::Bool
+function success₈₃₃₄(process::Process)::Bool
     wait(process)
     return has_success(process)
 end
 
-function success₇₂₁₁(chain::ProcessChain)::Bool
+function success₈₃₃₄(chain::ProcessChain)::Bool
     result = true
     for process in chain.processes
         result = success(process) && result
@@ -883,11 +883,11 @@ function success₇₂₁₁(chain::ProcessChain)::Bool
     return result
 end
 
-function success₇₂₁₁(command::AbstractCmd)::Bool
+function success₈₃₃₄(command::AbstractCmd)::Bool
     return success(start_commands(command, Redirectable[devnull, devnull, devnull]))
 end
 
-struct ProcessFailedException₇₂₁₂ <: Exception
+struct ProcessFailedException₈₃₅₅ <: Exception
     procs₇₂₅₇::Vector{Process}
 end
 
@@ -905,14 +905,14 @@ function Base.showerror(io::IO, exception::ProcessFailedException)
 end
 
 # Wait for the end, and throw the exception of Julia when a program failed that must not fail.
-function check_success₇₂₁₃(process::Process)
+function check_success₈₄₀₃(process::Process)
     if !success(process) && !process.cmd.ignorestatus
         throw(ProcessFailedException([process]))
     end
     return nothing
 end
 
-function check_success₇₂₁₃(chain::ProcessChain)
+function check_success₈₄₀₃(chain::ProcessChain)
     if success(chain)
         return nothing
     end
@@ -929,7 +929,7 @@ function check_success₇₂₁₃(chain::ProcessChain)
 end
 
 # Send a signal to a program. One that ended already gets none.
-function kill₇₂₁₄(process::Process, signal::Int = SIGTERM)
+function kill₈₃₅₀(process::Process, signal::Int = SIGTERM)
     if process_running(process)
         result = call_system(:kill, process.file, signal)
         if result < 0 && result != -NO_PROCESS
@@ -939,14 +939,14 @@ function kill₇₂₁₄(process::Process, signal::Int = SIGTERM)
     return nothing
 end
 
-function kill₇₂₁₄(chain::ProcessChain, signal::Int = SIGTERM)
+function kill₈₃₅₀(chain::ProcessChain, signal::Int = SIGTERM)
     for process in chain.processes
         kill(process, signal)
     end
     return nothing
 end
 
-function getpid₇₀₉₄(process::Process)::Int32
+function getpid₈₃₉₅(process::Process)::Int32
     if !process_running(process)
         throw_file_error("getpid", -NO_PROCESS, "")
     end
@@ -956,21 +956,21 @@ end
 # --------------------------------------------------------------------------------------------------------------------------------- the calls
 #
 # Run a command and wait for its end. The program uses the three files of this process. Without the wait, it gets no files, or the streams that stand behind it.
-function run₇₂₁₅(command::AbstractCmd; wait::Bool = true)::AnyProcess
+function run₈₄₁₁(command::AbstractCmd; wait::Bool = true)::AnyProcess
     if wait
         return run_to_end(command, Redirectable[RawFD(Int32(0)), RawFD(Int32(1)), RawFD(Int32(2))])
     end
     return start_with_streams(command, Redirectable[devnull, devnull, devnull])
 end
 
-function run₇₂₁₅(command::AbstractCmd, input::Redirectable; wait::Bool = true)::AnyProcess
+function run₈₄₁₁(command::AbstractCmd, input::Redirectable; wait::Bool = true)::AnyProcess
     if wait
         return run_to_end(command, Redirectable[input, RawFD(Int32(1)), RawFD(Int32(2))])
     end
     return start_with_streams(command, Redirectable[input, devnull, devnull])
 end
 
-function run₇₂₁₅(command::AbstractCmd, input::Redirectable, output::Redirectable;
+function run₈₄₁₁(command::AbstractCmd, input::Redirectable, output::Redirectable;
                  wait::Bool = true)::AnyProcess
     if wait
         return run_to_end(command, Redirectable[input, output, RawFD(Int32(2))])
@@ -978,7 +978,7 @@ function run₇₂₁₅(command::AbstractCmd, input::Redirectable, output::Redi
     return start_with_streams(command, Redirectable[input, output, devnull])
 end
 
-function run₇₂₁₅(command::AbstractCmd, input::Redirectable, output::Redirectable,
+function run₈₄₁₁(command::AbstractCmd, input::Redirectable, output::Redirectable,
                  errors::Redirectable; wait::Bool = true)::AnyProcess
     if wait
         return run_to_end(command, Redirectable[input, output, errors])
@@ -986,13 +986,13 @@ function run₇₂₁₅(command::AbstractCmd, input::Redirectable, output::Redi
     return start_with_streams(command, Redirectable[input, output, errors])
 end
 
-function run_to_end₇₂₁₆(command::AbstractCmd, targets::Vector{Redirectable})::AnyProcess
+function run_to_end₈₄₂₉(command::AbstractCmd, targets::Vector{Redirectable})::AnyProcess
     process = start_commands(command, targets)
     check_success(process)
     return process
 end
 
-function start_with_streams₇₂₁₇(command::AbstractCmd, targets::Vector{Redirectable})::AnyProcess
+function start_with_streams₈₃₈₅(command::AbstractCmd, targets::Vector{Redirectable})::AnyProcess
     process = start_commands(command, targets)
     input = targets[1]
     output = targets[2]
@@ -1064,7 +1064,7 @@ function open₇₀₂₈(action::Function, command::AbstractCmd, stream::Redire
     return use_process(action, open(command, stream; write, read))
 end
 
-function use_process₇₂₁₈(action::Function, process::AnyProcess)
+function use_process₈₄₁₆(action::Function, process::AnyProcess)
     is_done = false
     try
         result = action(process)
@@ -1084,7 +1084,7 @@ function use_process₇₂₁₈(action::Function, process::AnyProcess)
 end
 
 # Close the streams of a program and give it two seconds. A program that still runs then gets a signal.
-function stop_process₇₂₁₉(process::AnyProcess)
+function stop_process₈₃₉₈(process::AnyProcess)
     close(process)
     timer = Timer(timer -> kill(process), 2)
     wait(process, false)
@@ -1106,15 +1106,15 @@ function read₆₈₃₈(command::AbstractCmd, type::DataType)::String
     return String(copy(read(command)))
 end
 
-function readchomp₇₂₂₀(command::AbstractCmd)::String
+function readchomp₈₃₉₂(command::AbstractCmd)::String
     return chomp(read(command, String))
 end
 
-function readchomp₇₂₂₀(stream::T)::String where {T<:InputStream}
+function readchomp₈₃₉₂(stream::T)::String where {T<:InputStream}
     return chomp(read(stream, String))
 end
 
-function readchomp₇₂₂₀(path::String)::String
+function readchomp₈₃₉₂(path::String)::String
     return chomp(read(path, String))
 end
 

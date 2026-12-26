@@ -1,5 +1,6 @@
 compiler/Text.gl
 compiler/TextTable.gl
+compiler/NumberMap.gl
 compiler/FixedNames.gl
 compiler/Token.gl
 compiler/Node.gl
@@ -33,14 +34,19 @@ compiler/StructStep.gl
 compiler/ClosureCheck.gl
 compiler/GeneralCheck.gl
 compiler/TupleCheck.gl
+compiler/ListCall.gl
 compiler/LanguageError.gl
 compiler/LlvmHelper.gl
 compiler/LlvmText.gl
 compiler/StructCheck.gl
 compiler/LlvmOperation.gl
+compiler/Val.gl
 compiler/LlvmTuple.gl
 compiler/OpenOperation.gl
 compiler/FieldName.gl
+compiler/FieldNumber.gl
+compiler/OwnProperty.gl
+compiler/OpenProperty.gl
 compiler/TypeQuestion.gl
 compiler/Stop.gl
 compiler/CFunction.gl
@@ -58,6 +64,7 @@ compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
 compiler/Iteration.gl
+compiler/JoinedLoop.gl
 compiler/Task.gl
 compiler/Random.gl
 compiler/File.gl

@@ -940,6 +940,45 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "an executable looks for its C libraries first in the folder `lib` beside its own folder" begin
+        mktempdir() do parent
+            # `libouter.so` needs `libinner.so`, and only the second one differs between the two folders.
+            function make_libraries(folder, number)
+                inner, outer = joinpath(folder, "libinner.so"), joinpath(folder, "libouter.so")
+                source = joinpath(parent, "source.c")
+                write(source, "int give_inner(void) { return $number; }\n"), run(`cc -shared -fPIC $source -Wl,-soname,libinner.so -o $inner`)
+                write(source, "int give_inner(void);\nint give_outer(void) { return 10 + give_inner(); }\n"), run(`cc -shared -fPIC $source $inner -Wl,-soname,libouter.so -o $outer`)
+            end
+            editor, system = joinpath(parent, "editor"), joinpath(parent, "system")
+            foreach(mkpath, (joinpath(editor, "bin"), joinpath(editor, "lib"), system))
+            make_libraries(system, 2), make_libraries(joinpath(editor, "lib"), 1)
+            # The variable stands for the folders of the system.
+            run_with_system(path) = run_file(addenv(`$path`, "LD_LIBRARY_PATH" => system))
+            with_new_server(mkpath(joinpath(parent, "store"))) do send
+                @test first(send("set", "main"; input = "const OUTER = \"libouter.so\"\n\nfunction give_number()::Int\n    return Int(ccall((:give_outer, OUTER), Int32, ()))\nend")) == 0
+                for (name, options) in (("whole", String[]), ("small", ["--small"]))
+                    @test first(send("build", "main", "give_number()", joinpath(editor, "bin", name), options...)) == 0
+                end
+            end
+            for name in ("whole", "small")
+                @test run_file(`$(joinpath(editor, "bin", name))`) == (11, "", "") == run_with_system(joinpath(editor, "bin", name))
+            end
+            # The folder can move, and a link can name the file.
+            moved, link = joinpath(mkpath(joinpath(parent, "other place")), "moved"), joinpath(parent, "link")
+            mv(editor, moved), symlink(joinpath(moved, "bin", "whole"), link)
+            @test run_file(`$(joinpath(moved, "bin", "whole"))`) == (11, "", "") == run_file(`$link`)
+            # Without the file in `lib`, the program takes the one of the system.
+            rm(joinpath(moved, "lib", "libinner.so"))
+            @test run_with_system(joinpath(moved, "bin", "whole")) == (12, "", "")
+            for is_there in (true, false)
+                is_there ? rm(joinpath(moved, "lib", "libouter.so")) : rm(joinpath(moved, "lib"))
+                @test run_with_system(joinpath(moved, "bin", "small")) == (12, "", "")
+                code, output, errors = run_file(`$(joinpath(moved, "bin", "small"))`)
+                @test code == 1 && output == "" && contains(errors, "libouter.so: cannot open shared object file")
+            end
+        end
+    end
+
     @testset "a build with --small leaves out the names for a debugger, and its file runs as the one without it" begin
         # The bytes of the run process in a file, and the machine code of its program.
         function split_file(path)
@@ -1540,6 +1579,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     throw(ArgumentError("x is wrong"))
                 elseif kind == "number"
                     throw(UInt8(7))
+                elseif kind == "tuple"
+                    throw(hide((1, "b")))
                 elseif kind == "again"
                     try
                         println(hide([1, 2])[5])
@@ -1564,7 +1605,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
             end
             """
         ends = ["open" => "there is no label open", "deep" => "deep: there is no label inner", "failing text" => "Broken, and its text failed with DomainError",
-                "argument" => "ArgumentError: x is wrong", "number" => "0x07", "again" => "the index 5 is outside, the number of elements is 2",
+                "argument" => "ArgumentError: x is wrong", "number" => "0x07", "tuple" => "(1, \"b\")", "again" => "the index 5 is outside, the number of elements is 2",
                 "condition" => "`make_label(Int)` broke its `label.number < 3`, with label = label 7", "index" => "invalid index: label 3 of type Label",
                 "task" => "there is no label task"]
         mktempdir() do folder

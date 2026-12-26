@@ -16,7 +16,7 @@ This guide says what a machine needs for Giulia, how to start a server for a sto
 | Julia 1.14 | the tests of Giulia, and the server in Julia | A person who only uses Giulia does not need it. |
 | SDL2 | the test of a window | the library `libSDL2-2.0.so.0`. Ubuntu has it in the package `libsdl2-2.0-0`. Without it, the tests skip this one. |
 
-An executable that `giulia build` wrote needs none of these. It needs the GNU C library 2.34 or newer and the C libraries that its program calls.
+An executable that `giulia build` wrote needs none of these. It needs the GNU C library 2.34 or newer and the C libraries that its program calls. These can also lie in the folder `lib` beside the folder of the executable.
 
 ## Start the server
 
@@ -37,7 +37,7 @@ The server is a program of Giulia. A clone starts it from the machine code in th
 3. Wait for the line `The server is ready. Its command is …/store/giulia`.
 
 The first start of a clone compiles the server from the source of the clone, in two or three rounds ([seed.md](../package/server/seed.md)). A store
-that has its own server starts in 0.11 s.
+that has its own server starts in about 0.1 s.
 
 The server puts the command `giulia` into the folder of the store.
 
@@ -46,7 +46,7 @@ Do not start two servers for one store. The second one ends with the message `an
 ## The first commands
 
 Each store has a command of its own: the file `giulia` in its folder. A new store has the branch `main` with an empty program,
-and the branches `server` and `tools` with the programs of the server and of the tools of an agent. Leave these two as they are.
+and the branch `server` with the program of the server. The first instance adds the branch `tools` with the tools of an agent. Leave `server` and `tools` as they are.
 
 ```
 store/giulia branch agent-a main
@@ -97,6 +97,8 @@ Move disk 1 from A to C
 
 A server has no command that stops it. End its process with a signal. The keeper and the instances of the server end with it. A
 program that runs ends its step first, and then it stops.
+
+[operation-guide.md](operation-guide.md) explains how to run the server as a service, how to back up and restore a store, and how to limit its disk space and memory.
 
 ## The server in Julia
 

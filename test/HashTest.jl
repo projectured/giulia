@@ -529,3 +529,19 @@ end
     @test startswith(first(keep("value::Pen", "hash(value)")), "`check(Pen)` keeps `same_result`, and this call can give another result each time")
     @test keep("value::Pen", "isequal(value, value)") == []
 end
+
+# The machine code has the hash of a text, and the run process has it for a value of an open type. It reads 16, 8, 4 or 1 bytes at a time, so each length has a test.
+@testset "each byte of a text changes its hash, which is one number for an exact and for an open type" begin
+    text = """
+        function run_text_hash(text::String)
+            open = Any[text]
+            return string(objectid(text), " ", objectid(text) == objectid(open[1]), " ", hash(text) == hash(open[1]))
+        end
+        """
+    texts = [repeat('a', count) for count in 0:50]
+    append!(texts, [string(repeat('a', place - 1), 'b', repeat('a', count - place)) for count in 1:50 for place in 1:count])
+    results = [split(result.text) for result in run_calls(compile_program(text), ["run_text_hash" => text for text in texts])]
+    @test allunique(first.(results)) && all(result -> result[2:3] == ["true", "true"], results)
+    # An index uses the low bits. 1,275 texts in 65,536 places give about 12 pairs with one place.
+    @test length(unique(parse(UInt64, result[1]) % UInt16 for result in results)) > length(texts) - 40
+end

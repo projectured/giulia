@@ -98,6 +98,61 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    # Two stores can draw the same long number for different things, and a merge of git then gives a file `numbers` where a thing has the number of another one.
+    @testset "a long number goes to another thing" begin
+        with_stores(2) do folder, ask, (one, other)
+            text = """
+                struct Box
+                    size::Int
+                end
+
+                function Box(size::Bool)
+                    return Box(1)
+                end
+
+                const LIMIT = 3
+
+                function f(x::Int)
+                    return x + LIMIT
+                end
+
+                function f(x::Bool)
+                    return Box(x).size
+                end
+
+                function g(x::Int)
+                    return f(x)
+                end
+                """
+            ask(one, "set", "main", "main.gl", "--whole"; input = text), ask(one, "set", "main", "model/more.gl", "--whole"; input = "# More.\n\nconst MORE = LIMIT\n")
+            ask(one, "save", "main", folder), commit_folder(folder), ask(other, "load", folder, "main")
+            path = joinpath(folder, "numbers")
+            # The line of a thing by its name, as `f(Int)` or `Box.size`, and the long number at its end or before the name of a file.
+            short_number(name) = something(match(Regex("\\b$name([₀-₉]+)"), read(joinpath(folder, "main.gl"), String)))[1]
+            digits(name) = join(Char(character - '₀' + '0') for character in short_number(name))
+            line_starts = Dict("f(Int)" => digits("f") * "(Int)", "f(Bool)" => digits("f") * "(Bool)", "g(Int)" => digits("g") * "(Int)", "g" => digits("g"), "Box" => digits("Box"),
+                               "Box(Bool)" => digits("Box") * "(Bool)", "size" => digits("size"), "LIMIT" => digits("LIMIT"), "main.gl" => match(r"^(\d+) \S+ main\.gl$"m, read(path, String))[1])
+            find_long_number(name) = match(Regex("^\\Q$(line_starts[name])\\E (\\S+)", "m"), read(path, String))[1]
+            pairs = [("f(Int)", "f(Bool)"), ("f(Int)", "g(Int)"), ("f(Int)", "size"), ("g", "size"), ("LIMIT", "size"), ("Box", "size"), ("Box", "g"), ("Box(Bool)", "size"),
+                     ("Box(Bool)", "f(Bool)"), ("Box", "Box(Bool)"), ("main.gl", "f(Int)"), ("main.gl", "Box"), ("main.gl", "size"), ("LIMIT", "g")]
+            for (first_name, second_name) in pairs
+                first_number, second_number = find_long_number(first_name), find_long_number(second_name)
+                write(path, replace(read(path, String), first_number => second_number, second_number => first_number)), write_hash(folder), commit_folder(folder, "$first_name and $second_name")
+                @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && read_program_files(other) == read_program_files(folder)
+            end
+            # A method gets the long number of a method that went away.
+            files = read_program_files(folder)
+            removed = find_long_number("f(Bool)")
+            write(joinpath(folder, "main.gl"), replace(files["main.gl"], r"function f[₀-₉]+\(x::Bool\)\n.*\nend\n\n" => ""))
+            write(path, replace(files["numbers"], Regex("^\\Q$(line_starts["f(Bool)"])\\E .*\n", "m") => "", find_long_number("g(Int)") => removed)), write_hash(folder), commit_folder(folder, "removed")
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && read_program_files(other) == read_program_files(folder)
+            # A new store reads the same history.
+            with_server() do new
+                @test contains(ask(new, "load", folder, "main"), "\"commits\": $(length(pairs) + 2)") && is_same_program(other, new)
+            end
+        end
+    end
+
     # The file shows the method inside its struct, so nothing stands between the line of `f` and its method there.
     @testset "a method of a struct stands before the first method of a function" begin
         with_stores(2) do folder, ask, (one, other)

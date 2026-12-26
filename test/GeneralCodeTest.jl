@@ -378,9 +378,9 @@ const WALKS = GENERAL_ARRAYS * "function make_broken_text()\n return String(copy
 @testset "a value of an open type gives its elements one after the other" begin
     calls = ["$start$name(hide($value))" for (name, _) in WALK_BODIES for start in ("", "general_") for value in WALK_VALUES]
     differences = withenv(() -> find_call_differences(WALKS, calls), "GIULIA_SEARCH_EACH" => "1")
-    # Julia throws a `MethodError` of `iterate` for a value without elements, and this function is not in the language yet. A `Label` in an array has no parts either.
+    # A struct and a function without an `iterate` end the run, and Julia throws a `MethodError`. A `Label` in an array has no parts either.
     @test all(contains(r"^a walk over the elements of a value of the type .* is not in the language yet$"), last.(differences))
-    @test Set(match(r"\(hide\((.*)\)\)$", first(difference))[1] for difference in differences) == Set(["nothing", "Label(1)", ":ab", "name", "Item[Label(1), Label(2)]"])
+    @test Set(match(r"\(hide\((.*)\)\)$", first(difference))[1] for difference in differences) == Set(["Label(1)", "name", "Item[Label(1), Label(2)]"])
 end
 
 # The type of the elements is that of the values: here each value gives an `Int`, or nothing at all.

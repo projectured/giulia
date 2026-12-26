@@ -34,7 +34,10 @@ An executable and the server have no profile yet ([profile.md](../package/runtim
 
 | You see | Cause | Do |
 | --- | --- | --- |
-| `the server gave no answer`, exit code 100 | no server has the store open, or the server ended | start the server ([setup-guide.md](setup-guide.md)) |
+| `no server has this store open`, exit code 100 | no server runs for this store, or another user started it (`Permission denied`) | start the server ([setup-guide.md](setup-guide.md)) |
+| `the server gave no answer`, exit code 100 | the server ended before it answered | start the server again ([operation-guide.md](operation-guide.md#after-a-crash-or-a-power-failure)) |
+| `database or disk is full`, or `No space left on device` | the disk is full | free some space, and start the server again ([operation-guide.md](operation-guide.md#when-the-disk-is-full)) |
+| `an offset is outside the code file` | the code file of the store is missing or is not the one of the database, as in an incomplete copy | restore the store from a complete copy or from git ([operation-guide.md](operation-guide.md#restoring)) |
 | an answer that names a signal, such as `a fault in the server: the process of the request ended with the signal 9` | the process of this request ended. The server in the language goes on, and the store has the state before the request or after it. | look with `show` whether the store has the edit, and else send the request again. For the signal 9, look at the memory of the machine. |
 | `the server gave only a part of the answer`, with the exit code 100 | the process of this request, or the server, ended while it sent the answer | the same as for a signal. |
 | `another server has this store open` | a second server for one store | use the first one |
@@ -50,7 +53,7 @@ program, and the first request of a branch checks its program again.
 1. Run the file alone: `julia --project test/runtests.jl <Name>Test`.
 2. Read the lines below the name of the file. They have the test, the expression and the values. For a file over its limit, they have the test
    that ran and its lines.
-3. If the file passes alone and fails in a full run, look at the load of the machine. The limits are 429 G instructions, 180 s and 3,500 MB for each file, 5,000 MB for `KeptAnswerTest`, and 4,500 MB for `QuestionTest` and `SelfCompileTest`.
+3. If the file passes alone and fails in a full run, look at the load of the machine. The limits are 429 G instructions, 180 s and 3,500 MB for each file, 5,000 MB for `KeptAnswerTest` and `KeptBoundTest`, and 4,500 MB for `QuestionTest` and `SelfCompileTest`.
 
 ## A random comparison finds a difference
 
