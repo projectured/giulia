@@ -3544,8 +3544,53 @@ does not need to run a test one time for each method.
 
 ### The trial of the mark in the cell
 
-Written before the build, which needs the word of the owner. `_remove_repeated_dependencies!` of projectured-julia keeps the first of each cell in the dependencies of a computation. For more than 32 dependencies it uses a set, and for fewer it compares each one with all
-before it. The trial gives `ReactiveCell` one more `Bool`. The function sets it at the first time that it meets a cell, takes out a cell that has it already, and sets it back for all cells at the end. So both ways of today become one.
+Written before the build. The owner wants to see this design first (2026-12-26, 13:26: "The design questions I want to see first.").
+
+**The problem.** A computation can read one cell more than one time, and each read adds an entry to the list of its dependencies. At the end of the run, `_remove_repeated_dependencies!` of projectured-julia keeps the first entry of each cell. It has two ways to find a repeat:
+
+```julia
+if length(deps) <= 32
+    # compare each entry with all entries that were kept
+else
+    seen = Base.IdSet{AbstractCell}()
+    for i in eachindex(deps)
+        d = deps[i]
+        if d.cell in seen
+            push!(repeats, d)
+        else
+            push!(seen, d.cell)
+            kept += 1
+            deps[kept] = d
+        end
+    end
+end
+```
+
+The set asks for the hash of each cell and grows its table. In a draw, Giulia does this for 5,643 entries, and it makes about 40,600 of the 145,443 look ups.
+
+**With the mark,** `ReactiveCell` has one more field, `is_met::Bool`, which is `false` outside of this function. One way takes the place of both:
+
+```julia
+for i in eachindex(deps)
+    d = deps[i]
+    cell = d.cell::ReactiveCell
+    if cell.is_met
+        push!(repeats, d)
+    else
+        cell.is_met = true
+        kept += 1
+        deps[kept] = d
+    end
+end
+# a second loop over the entries that were kept sets `is_met` back to `false`
+```
+
+- **The memory of a cell stays the same.** One byte is free beside `state`, `is_provisional` and `is_asking_again`.
+- **Two tasks:** the rule of the cells is that one task writes and reads a set of cells. A read already adds the reader to the list of the other cell without a lock. So the mark needs no new rule.
+- **The risk is a mark that stays.** If an exception comes between the two loops, such as an interrupt from the keyboard, a cell keeps `true`. The next computation then takes its first entry for a repeat, and it does not run again when this cell changes. So the second loop must
+  be in a `finally`, and a test must break the function in its middle.
+- **Rejected:** a number of the run in each cell, in place of the `Bool`. It needs no second loop, but a cell gets 8 bytes larger.
+- **It is no change of what a program does.** The kept entries, their order and the repeats are the same as today.
 
 The trial is a success when all of these hold. The base is the state with the types in the two closures, and both programs of a pair run in turn on the same core.
 
