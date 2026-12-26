@@ -2155,8 +2155,8 @@ text, for its `split`. No method needs `zip`, `enumerate` or `pairs` as a value.
     name of the type in front of the text of a tuple, because all tuples have one number of their type. The server took this name off, and the executable did not. [BuildTest.jl](../../test/BuildTest.jl) has the case.
   - *Fault 134, found by the session "Giulia adversarial":* `value[range]` with two open values threw a `MethodError` for a tuple, and for a text and a range with a step. Julia gives the parts. The library has both methods now. For an
     array or an own list as such an index, and for the index of a pair, the run ends with "Giulia has no `getindex` of … yet, and Julia has one", which no `catch` takes. `RangeLibraryTest.jl` has these values.
-- [ ] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. The struct and `split` with a character are built ([group 4](#what-the-functions-for-the-json-window-found)). A function of the library for texts takes an `AbstractString` where the one of Julia does.
-  - `strip`, `lstrip`, `rstrip` and `chop` stay open here.
+- [x] **4.2.4: a part of a text.** `SubString{String}`, with `split`, `strip`, `lstrip`, `rstrip` and `chop`. The struct and `split` with a character are built ([group 4](#what-the-functions-for-the-json-window-found)). A function of the library for texts takes an `AbstractString` where the one of Julia does.
+  - `strip`, `lstrip`, `rstrip` and `chop` are built in [the step of the small functions](the-language-takes-more-code-of-julia-as-it-is.md#9-the-steps).
 - [ ] **4.3.1: lists from a rule with brackets.** `[f(x) for x in items if test]`, `Item[… for …]`, and more than one `for`, one after the other.
 - [ ] **4.3.2: lists from a rule without brackets.** `Generator`, `Filter` for an `if` and `Flatten` for a second `for`, as in Julia, with `iterate`.
 - [ ] **4.3.3: `zip` and `enumerate` as values, and `pairs` of a named tuple.**
