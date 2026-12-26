@@ -1452,6 +1452,8 @@ The converter of the editor found 8 places with a form such as `NamedTuple{(name
   of a type parameter yet.
 - [x] **The random comparison** `keyword-lists` has computed names in one of five lists. Done on 2026-12-26.
 - [x] **A name that is no word:** a print writes `(var"a b" = 1,)` and `(+ = 1,)`, and the type of the tuple has `var"+"`, as in Julia. Done on 2026-12-26. The rule of Julia for such names stands in one place, `is_plain_name` of `runtime/Print.c`.
+- [x] **The print of a definition** keeps both forms as the text has them. Done on 2026-12-26. The first form printed `NamedTuple{names}(values)` as `(names, values...)`, which is another value, and `ReaderProgramTest` found it. The tree of
+  `NamedTuple()` has the name `NamedTuple`, because `(;)` can not be a statement or stand behind a minus.
 - [ ] **The land,** after the word of the owner and the flag of the coordinator.
 
 **What it does not give:** 4 of the 8 places have a rule for a list in the values, such as `Tuple(f(name) for name in names)`, which is [part 4.3](#the-parts-of-steps-4-and-5). The converter writes a loop there. `map(f, options)` with a tuple that only
