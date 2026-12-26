@@ -65,10 +65,10 @@ let them read [agent-guide.md](agent-guide.md) first; [agent-tools.md](../design
 ### Add the library
 
 The folder `library/` of the clone contains functions of Julia that are not built into the language, such as `startswith` and `clamp`. To use them, load the library into a branch of its own
-and merge it into your program ([library.md](../package/library/library.md#a-program-takes-the-library)):
+and merge it into your program ([library.md](../package/library/library.md#a-program-takes-the-library)). Here, `<giulia>` is the folder of your clone:
 
 ```
-store/giulia load ~/giulia/library library
+store/giulia load <giulia>/library library
 store/giulia merge library main
 ```
 
@@ -100,8 +100,8 @@ Move disk 1 from A to C
 
 ## Stop a server
 
-There is no stop command. Send a signal such as `SIGTERM` to the server process. Its instances end with it, and so does a program started with `giulia run`, after it has finished its current
-step.
+There is no stop command. Send a signal such as `SIGTERM` to the server process. Its other processes and its instances end with it, and so does a program started with `giulia run`, after it has
+finished its current step.
 
 [operation-guide.md](operation-guide.md) explains how to run the server as a service, how to back up and restore a store, and how to limit its use of disk and memory.
 

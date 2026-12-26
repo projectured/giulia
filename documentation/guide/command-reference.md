@@ -101,7 +101,7 @@ the output of `show` and the `conflicts` of a merge, nor for the errors of `load
 
 ## The queries
 
-`uses`, `list`, `compare` and `show` change nothing. Agents use them instead of searching in files. Lines are quoted exactly as `show` prints them:
+`uses`, `list`, `compare` and `show` change nothing. Agents use them instead of searching in files. Lines are quoted exactly as `show` prints them, and a call that spans several lines is quoted as a whole:
 
 ```
 giulia uses main State.speed --in motion.gl
@@ -167,7 +167,7 @@ listed even if its methods changed in the same way.
 
 ## An edit names the program that it was made from
 
-Every edit has the option `--from`, which takes the number of the program that you read. Every answer contains this number. If the branch has a newer program by now, the server applies the edit to the older
+`set`, `rename`, `move`, `delete` and `bind` need the option `--from`, which takes the number of the program that you read. Every answer contains this number. If the branch has a newer program by now, the server applies the edit to the older
 program and merges the result into the newer one ([program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)). The older program must be in the history of the branch.
 
 If someone else changed the same part of a definition in the meantime, the edit is refused, nothing changes, and the answer shows both versions:
@@ -335,7 +335,7 @@ $ giulia profile main test_report
 
 | Level | Conditions | Declarations | Use it for |
 |---|---|---|---|
-| 2 | all, including the `maintains` of every struct | checked, see below | everything, unless you have a reason not to |
+| 2 | all, including the `maintains` of every struct | checked, see below | normal work; this is the default |
 | 1 | conditions of level 1 | not checked | a program that you give to users |
 | 0 | none | not checked | measuring speed |
 

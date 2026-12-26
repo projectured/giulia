@@ -17,8 +17,8 @@ end.
 3. Send whole definitions with `set`. The answer has the errors and the results of the tests that your edit affects, so you do not need a separate command to run the tests.
 4. If a test fails, use `explain` to find out why.
 5. When all tests pass, bring the newer work of others into your branch with `store/giulia merge main agent-a`, and look at the test results in the answer.
-6. Bring your work into `main` with `store/giulia merge agent-a main --message "why you made this change"`. If the answer contains `refused`, the merge would break a test or a definition, and
-   `main` did not change. Repeat step 5, fix the problem in your branch, and merge again.
+6. Bring your work into `main` with `store/giulia merge agent-a main --message "why you made this change"`. If the answer contains `refused`, a test or a definition is broken, and `main` did not
+   change. Repeat step 5, fix the problem in your branch, and merge again.
 
 Do not change the branches `server` and `tools`. If a command says that no server has the store open, ask the user to start it.
 

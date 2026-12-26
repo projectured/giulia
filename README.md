@@ -187,8 +187,8 @@ git log -p program
 ```
 
 From then on, every change of `main` becomes a commit, with the reason that the agent gave. In git, every definition has a small number after its name, such as `get_total₅₄₃₅`, so that the
-program can be loaded from git with the same definitions. Giulia never pushes; run `git push origin program` when you want to. Do not check out this branch, because Giulia cannot
-commit to it while it is checked out.
+program can be loaded from git with the same definitions. Giulia never pushes; run `git push origin program` when you want to. Do not check out this branch: while it is checked out,
+Giulia cannot commit to it, and the commits wait.
 
 > **Warning: Giulia has no sandbox.** The code of your agents runs with the rights of the user who started the server, even in tests, and it can call any C library. If you do not
 > trust the code, run the server and the agents together in a container or a virtual machine.
@@ -212,7 +212,7 @@ The agents with text files did not have a Julia session that stays open, which w
 
 You cannot move an ordinary Julia project to Giulia today, because the compiler supports only part of the language. The following is planned:
 
-- **The language:** macros, processes, threads, and the rest of type parameters. The library is still small.
+- **The language:** macros, processes, threads, and more of the type parameters. The library is still small.
 - **Live programs:** a running program keeps its data when a struct changes.
 - **Teams:** stores exchange programs and test results.
 - **Updates:** a store can move to a new version of Giulia.
