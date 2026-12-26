@@ -5233,6 +5233,12 @@ on 2026-12-24, and ordered the build. The other points are proposals of the assi
 - **A place holds the tag of a key:** its number in the low bits, and the high bits of its hash. The count of the places says how many bits are low, and no number of a key needs more. So a search reads the places and the keys, and no list of hashes. The list of the hashes
   is for a growth and for a remove, which then need no `hash` of a key. In the measure, a look up in a dictionary with 10,000 texts needed 14.8 ns with tags and 18.8 ns without them.
 - **A search is one pass over the places** up to an empty one, so many keys with one hash cost each search one pass and not one pass for each key.
+- **The hash of an object is a mix of its number** (`make_object_hash`). A run gives its objects the numbers 1, 2, 3 and so on ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)).
+  Numbers without a mix would fill one row of places without a gap, and a search for another object would read this row to its end. In the JSON editor, a walk through 6,000 objects then compared 28 keys for each search, and one key press with this walk needed
+  3.5 ms in place of 1.1 ms (measured on 2026-12-26).
+- **A change of this hash needs a change of the fields of `IdSet` and `IdDict` too.** An instance keeps its tables over an update, and a search with another hash would not find their keys. An update refuses a value of a struct whose fields changed, so it names the place of
+  such a table and changes nothing. A person then keeps the contents in another form, forgets the variable, updates, and makes the table again, or starts the instance again
+  ([instance.md](../package/runtime/instance.md)).
 - **`push!` asks for the type of the key first,** with `key::T`. So a wrong key gives a `TypeError`, as in Julia, and changes nothing.
 - **A program can not make a set from an array and an index,** because both structs have only an inner constructor without values.
 - **A removed key leaves a gap,** whose hash is 0, and the index counts the keys and all new keys ([decision 224](#224-a-dictionary-holds-two-lists-and-the-index-of-the-sets-and-a-loop-ends-at-a-new-key)).

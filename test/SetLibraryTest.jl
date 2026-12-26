@@ -237,12 +237,12 @@ const PAIR_PROGRAM = """
 const HASH_PROGRAM = """
     function run_hash(text::String)
         numbers = read_numbers(text)
-        return string(make_key_hash(objectid(numbers[1])) == make_key_hash(objectid(numbers[2])))
+        return string(make_object_hash(objectid(numbers[1])) == make_object_hash(objectid(numbers[2])))
     end
     function run_hashes(text::String)
         parts = String[]
         for number in 1:200000
-            push!(parts, string(make_key_hash(objectid(number))))
+            push!(parts, string(make_object_hash(objectid(number))))
         end
         return join_texts(parts, " ")
     end
@@ -288,6 +288,79 @@ const HASH_PROGRAM = """
     @test has_equal_hashes
     @test find_wrong_calls(program, SERIES_PROGRAM * PAIR_PROGRAM, ["run_pairs" => pair for pair in [pairs; "3 4"]]) == []
     @test [result.text for result in run_calls(program, ["run_one_hash" => "1", "run_one_hash" => "300"])] == ["2 0 8", "600 0 1024"]
+end
+
+"""
+The places that a search for each object reads, for objects that got the numbers 1, 2, 3 and so on. The searches for the keys come first, then those for the other objects. A
+search that ends at an empty place reads it too.
+"""
+const STEP_PROGRAM = """
+    mutable struct Item
+        value::Int
+    end
+    function count_steps(index::KeyIndex, item::Item)::Int
+        key_hash = make_object_hash(objectid(item))
+        mask = length(index.places) - 1
+        place = (Int(key_hash) & mask) + 1
+        steps = 1
+        while index.places[place] != UInt32(0)
+            tag = index.places[place]
+            if fits_hash(tag, key_hash, mask) && index.hashes[Int(tag) & mask] == key_hash
+                return steps
+            end
+            place = (place & mask) + 1
+            steps = steps + 1
+        end
+        return steps
+    end
+    function describe_steps(set::IdSet{Item}, items::Vector{Item})::String
+        steps = [0, 0]
+        counts = [0, 0]
+        for item in items
+            part = 2
+            if item in set
+                part = 1
+            end
+            steps[part] = steps[part] + count_steps(set.index, item)
+            counts[part] = counts[part] + 1
+        end
+        return string(counts[1], " ", steps[1], " ", counts[2], " ", steps[2])
+    end
+    # The first numbers are the keys: the next ones name the same places again when the table is full of them.
+    function run_steps(text::String)
+        count = read_numbers(text)[1]
+        items = Item[]
+        for number in 1:4 * count
+            item = Item(number)
+            if objectid(item) == UInt64(0)
+                return "an object has no number"
+            end
+            push!(items, item)
+        end
+        set = IdSet{Item}()
+        for number in 1:2 * count
+            push!(set, items[number])
+        end
+        full = describe_steps(set, items)
+        for number in 1:count
+            delete!(set, items[number])
+        end
+        return string(full, " ", describe_steps(set, items))
+    end
+    """
+
+@testset "a search for an object reads few places, also when the objects have the numbers 1, 2, 3 and so on" begin
+    program = compile_program(string(KNOWN_TEXT, STEP_PROGRAM))
+    for count in (5, 80, 300, 340, 1000, 2700)
+        numbers = parse.(Int, split(only(run_calls(program, ["run_steps" => string(count)])).text))
+        key_count, key_steps, other_count, other_steps, left_count, left_steps, gone_count, gone_steps = numbers
+        @test (key_count, other_count, left_count, gone_count) == (2count, 2count, count, 3count)
+        # At most two thirds of the places have a key. For random places, a search then reads 2 places for a key and 5 for another object.
+        @test key_steps <= 2.5 * key_count
+        @test other_steps <= 6 * other_count
+        @test left_steps <= 2.5 * left_count
+        @test gone_steps <= 6 * gone_count
+    end
 end
 
 """
