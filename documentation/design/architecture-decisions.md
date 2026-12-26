@@ -5988,3 +5988,35 @@ end
 - **The limit of a type parameter decides before the types in a tuple.** `merge` of the library has a method with `first::D, other::D` for two dictionaries. A call with two open tuples stopped the run there, because only a tuple of a known
   type can say whether two of them have one type. A tuple is below no dictionary, so now the method does not fit, and the call takes the method for tuples.
 - **Shown by:** [ComputedNamesTest.jl](../../test/ComputedNamesTest.jl), with about 1,500 calls that give what stock Julia gives, and the random comparison `keyword-lists`.
+
+## 263. A line of the text names the types for which a method has a code of its own
+
+**The owner** decided on 2026-12-26, in [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#22-the-exact-codes-the-design-for-the-owner): the types come from lines in the text and not from the tests,
+the line is `precompile(…)` as in Julia, and a line that does nothing is an error. A list with an open type is an error too, also where Julia takes it. The other points are choices of the assistant.
+
+```julia
+mutable struct Cell{T}
+    value::T
+end
+function peek(cell::Cell{T}) where {T}
+    return cell.value
+end
+precompile(peek, (Cell{Any},))
+```
+
+- **Today the compiler only checks the line.** The code for the types comes with step 2 of the plan. The line says for which types it is worth a code: no text of a caller names them, because only the run knows them.
+- **The same text gives the same program.** **Rejected: the types that came in the tests.** Then each test must run before a build, and a test does not run the codes that the program has.
+- **The line is a method of a function `precompile` of the language,** as [`maintains(List)`](#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls) is one of `maintains`. Its arguments are the function and each type of
+  the list, so its name is `precompile(peek, Cell{Any})`. The store, the merge, the load and the history need no new form, and two branches can add lines for one function without a conflict.
+  **Rejected: a part of the line of the function,** as `keeps(area, Algorithm)` is one. Then two branches that add a list have a conflict. A list can also name a type that the text defines after the function, and Julia stops
+  at such a line. **Rejected: a new kind of definition.** 167 lines of the compiler and the server ask for the kind of a method, and each one needs a second look then.
+- **The answer about the line has no code and no calls.** It names the function and the types, so an edit that takes one of them away gives the line an error, and a new name changes the line.
+- **Each type is one that a value has itself,** and not `Any`, an abstract type, a union or `Cell`. The method can have such an argument, as `value` in `put(cell::Cell{T}, value)`. The line needs a type for it too, and
+  two lines that differ only there mean one code. Julia gives `false` without a message for a list that leaves more than one type open. **Rejected: the rule of Julia,** which first cuts the list with the types
+  of the method, so `(Cell{Int}, Any)` is right for `swap(cell::Cell{T}, value::T)`. Then two different lines can mean one code, and a line does not say which code it asks for. The error names the type to
+  write when only one fits, here `Int`.
+- **A line for a method without type parameters is right,** although it changes nothing: such a method has its code before the run. An edit that takes the type parameter of a method away then gives no error in another place.
+- **A list can not name the type of a function,** `typeof(f)`, because no text names this type today.
+- **Shown by:** the tests with `precompile` in [ReaderTest.gl](../../test/ReaderTest.gl), [PrinterTest.gl](../../test/PrinterTest.gl) and [CheckerTest.gl](../../test/CheckerTest.gl), "the types for which a method has a code of its own" in
+  [BinderTest.jl](../../test/BinderTest.jl), [MergeTest.jl](../../test/MergeTest.jl) and [LoadTest.jl](../../test/LoadTest.jl), "each right line `precompile` compiles a method in stock Julia" in [CheckerTest.jl](../../test/CheckerTest.jl), which
+  compares 3,991 lines, and the random comparison of the readers in [LanguageComparison.jl](../../test/LanguageComparison.jl).

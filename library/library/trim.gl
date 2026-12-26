@@ -108,15 +108,7 @@ function chop₈₂₄₆(text::S; head::Int = 0,
     return make_part(part.string, first, last)
 end
 
-# Whether the bytes of a text behind the first `offset` ones start with those of a part.
-function has_bytes₈₂₄₇(text::String, offset::Int, part::SubString{String})::Bool
-    for place in 1:part.ncodeunits
-        if codeunit(text, offset + place) != codeunit(part.string, part.offset + place)
-            return false
-        end
-    end
-    return true
-end
+function has_bytes₈₂₄₇ end
 
 # Without a text at the start, or the whole text when it starts with something else.
 function chopprefix₈₂₄₈(text::S,

@@ -103,6 +103,8 @@ function collect_uses(names::TextTable, tree::Node)
         end
     elseif tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_NAME
         add_type_uses!(uses, names, tree.children[1], parameters)
+    elseif is_precompile_line(tree)
+        add_precompile_uses!(uses, names, tree.children[1].children)
     elseif tree.kind == NODE_FUNCTION
         if has_name_braces(tree)
             for part in tree.children[4].children
@@ -132,6 +134,19 @@ function collect_uses(names::TextTable, tree::Node)
         collect_block_uses!(uses, names, tree.children[1], Int[])
     end
     return uses
+end
+
+# Add the function of a `precompile`, and the types that its list names.
+function add_precompile_uses!(uses::Vector{Use}, names::TextTable, arguments::Vector{Node})
+    called = arguments[1].children[1]
+    if !has_braces(names, called.name) && !is_language_name(called.name)
+        push!(uses, make_use(called, USE_NAME))
+    elseif has_braces(names, called.name)
+        add_type_uses!(uses, names, called, Int[])
+    end
+    for index in 2:length(arguments)
+        add_type_uses!(uses, names, arguments[index].children[1], Int[])
+    end
 end
 
 # The uses of the side statements of a method, or of the set in the line of a function, in the order of the text.

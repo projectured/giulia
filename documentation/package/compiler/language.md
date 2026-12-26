@@ -23,6 +23,7 @@ A program holds structs, abstract types, functions and constants. The top level 
 | a method of a function of the language | `function Base.length(stack::Stack)` … `end`, and for an operator `function Base.:(==)(a::Color, b::Color)` … `end` ([below](#the-own-methods-of-an-operation)) |
 | a function without a method | `function name end` |
 | the restrictions of a function | `keeps(area, Algorithm, ends)`: the name of the function, then words of the language and names of sets. Each method of the function keeps them, also a later one and one with keywords ([below](#the-set-of-a-function)). The line takes the place of `function area end`. |
+| the types for which a method has a code of its own | `precompile(peek, (Cell{Int},))`: the function or the struct, and the types of the values of a call ([below](#the-line-precompile)). It is a definition of its own with the name `precompile(peek, Cell{Int})`. |
 | a constant | `const NAME = value`, where the value is an integer, `true`, `false` or a text. The value can also be a type, and the constant is then a name for this type, as `const Cell = Box{Any}`. |
 | a set of restrictions | `const Name = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets. It has no value: only a `keeps`, of a method or of a function, and another set can name it ([decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)). |
 | a scoped value | `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, with the first value ([below](#scoped-values)) |
@@ -1977,6 +1978,43 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
   machine addresses, which differ from run to run. Here it is closed: a program can keep it, pass it on, and print it as `Base.Backtrace()`, and it can not name its type. The answer of
   `giulia evaluate` shows the calls of such a value ([instance.md](../runtime/instance.md#a-request-takes-effect-completely-or-not-at-all)), and [`showerror`](#the-text-of-an-exception) writes them into a text.
 
+## The line `precompile`
+
+A line names the types of a call. The method that such a call selects is the one for which the line asks a code of its own
+([decision 263](../../design/architecture-decisions.md#263-a-line-of-the-text-names-the-types-for-which-a-method-has-a-code-of-its-own)):
+
+```julia
+mutable struct Cell{T}
+    value::T
+end
+
+function peek(cell::Cell{T}) where {T}
+    return cell.value
+end
+
+precompile(peek, (Cell{Any},))           # one type in the list has a `,` after it
+```
+
+- **The line changes no result.** The compiler checks it, and makes no code from it yet: a call whose types only the run knows still runs the general code of the method.
+- **Each type is one that a value has itself,** such as `Int`, `Dot` or `Cell{Any}`, and no type above it, such as `Any`, an abstract type, a union or `Cell`. An argument that the method declares as `Any` needs
+  such a type too: `precompile(put, (Cell{Int}, String))`.
+- **The first value is a function of the program, a struct, or a function of the language whose methods a program can write,** such as `getindex`. A line without a method that fits is an error.
+- **In stock Julia** the same line compiles the method before its first call. For most lines that are an error here, Julia gives `false` and says nothing, or it stops because a name is missing.
+- **Julia is less strict in one case.** It takes an open type such as `Any` when only one exact type fits the method there. Here, write this exact type. The error names it, and the line with it is right in both
+  languages:
+
+  ```julia
+  function swap(cell::Cell{T}, value::T) where {T}
+      return value
+  end
+
+  precompile(swap, (Cell{Int}, Any))     # Julia takes it. Here: no value has the type Any itself, so no call has this list; write Int, the only type that fits the method here
+  precompile(swap, (Cell{Int}, Int))     # right in both languages
+  ```
+
+  So each line says the exact types of the call.
+- A list can not name the type of a function, `typeof(f)`.
+
 ## The check of the condition of a struct
 
 A run at the safety level 2 checks each value that a method makes or changes against the `maintains` of its struct
@@ -2132,7 +2170,7 @@ reach the method.
 | ``` `rem` takes no type in the language yet; …``` | `x % UInt8` or `rem(x, UInt8)`, which gives the low bits of `x` in Julia |
 | ``this is the function `div`, and `div` is a variable here; …`` | the sign `÷` or `%` as a value, such as `reduce(÷, items)`, in a function that has a variable with the name `div` or `rem` |
 | ``the characters of a text can not change; make a new text`` | `text[index] = character` |
-| ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps` `` | another construct at the top level |
+| ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile` `` | another construct at the top level |
 | ``write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
 | ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Val{:dark}` or `Type{T}` at another place than [an argument](#a-type-that-selects-a-method), and of `Type`, `Val`, or a type with a limit in its braces as a value. The definition is right, and the checker does not know it yet. |
@@ -2224,6 +2262,13 @@ reach the method.
 | `` `maintains` can not be a name here; a `maintains` stands only at the top level`` | a `maintains` inside a function, or another thing with this name. A field can have it. |
 | ``the text defines maintains(List) two times; write one `maintains` for a struct, with `&&` between its conditions`` | two conditions of one struct in one text |
 | `` `maintains` needs Bool, the value gives Int`` | a condition that gives no `Bool` |
+| ``write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: …`` | another form of `precompile`, such as one with `Tuple{Cell{Int}}`, or without the `,` after a single type |
+| `no value has the type Any itself, so no call has this list; …` | a list with `Any`, an abstract type, a union, or a struct without its types in braces. The message names the type to write when only one fits the method there |
+| ``there is no peek(Cell{Int}, Int); peek exists as peek(Cell)`` | a `precompile` whose types no method of the function takes. A call has the same message. |
+| ``no method of the program fits getindex(Vector{Int}, Int), so this `precompile` does nothing`` | a `precompile` for a call that the language computes itself |
+| ``more than one method fits join(Dot, Dot), and none wins, so this `precompile` does nothing`` | a `precompile` for a call that is an error too |
+| ``a `precompile` names a function whose methods a program can write, and typeof is a function of the language`` | a `precompile` for a function that only the language has |
+| `` `precompile` can not be a name here; a `precompile` stands only at the top level`` | a `precompile` inside a function, or another thing with this name. A field can have it. |
 | ``a `maintains` keeps `reads_only` of `condition`, and `pop!` changes list``, ``a `maintains` keeps `same_result`, and …`` | a condition that breaks a word that each condition of a struct keeps |
 | ``a `maintains` gives the same result each time, and `DEPTH[]` can give another result each time`` | a condition that reads a scoped value, or that calls a method about which the compiler can not say it |
 | ``a `maintains` reads only the fields and the arrays of list, and this reads a value of the type Owner, which can change without list`` | a condition that reads an object which another method can change, or that gives such an object to a method |

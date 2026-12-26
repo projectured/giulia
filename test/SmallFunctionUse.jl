@@ -1,4 +1,4 @@
-# The programs of `SmallFunctionTest` and `OrderFunctionTest`: the groups of the library that they use, the helpers that read random calls from a text, and the comparison of the results with stock Julia.
+# The programs of `SmallFunctionTest`, `OrderFunctionTest` and `PartFunctionTest`: the groups of the library that they use, the helpers that read random calls from a text, and the comparison of the results with stock Julia.
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
@@ -54,6 +54,18 @@ const TEXT_COUNT = parse(Int, get(ENV, "GIULIA_SMALL_FUNCTION_TEXTS", "3"))
 
 make_call_texts(draw, random) = [join((join(draw(random), "\2") for _ in 1:100), "\1") for _ in 1:TEXT_COUNT]
 
+"The pieces of a random text: characters with one to four bytes, spaces of each kind, and bytes that are no character."
+const SMALL_PIECES = ["a", "b", "ab", "A", "aa", ",", ", ", " ", " ", "  ", "\n", "\t", "\r\n", "0", "é", "É", "ß", "ǆ", "Σ", "日", "\u301", "€", "😀", "\u85", "\ua0", "\u2003", "\u3000", "\xc3", "\xa9", "\xe2\x82", "\xff", "\xf0\x9f", "\0"]
+draw_small_text(random, limit) = join(rand(random, SMALL_PIECES, rand(random, 0:limit)))
+
+"A part of the text by its bytes, so that a search finds something, or another text. It can start or end in the middle of a character."
+function draw_wanted(random, text)
+    (ncodeunits(text) == 0 || rand(random) < 0.4) && return draw_small_text(random, 2)
+    first = rand(random) < 0.3 ? 1 : rand(random, 1:ncodeunits(text))
+    last = rand(random) < 0.3 ? ncodeunits(text) : min(ncodeunits(text), first + rand(random, 0:3))
+    return String(codeunits(text)[first:last])
+end
+
 "The first difference of each kind: the name of the function of the program, the number of the result, the two results and the values of the call."
 function find_result_differences(differences)
     found = Dict{Any,Any}()
@@ -71,7 +83,7 @@ end
 
 """
 The first difference of each kind between a program of the language and stock Julia, which runs the same program with its own functions. With `is_direct`, a call with a value of an open type calls the
-methods itself, as in an executable.
+methods itself, as in an executable. `more_library` has groups of the library beside those of `SMALL_LIBRARY`.
 """
-compare_small_program(text, calls; is_direct) =
-    find_result_differences(find_differences(compile_program(string(SMALL_LIBRARY, TEXT_FUNCTIONS, SMALL_HELPERS, text); is_direct), string(TEXT_FUNCTIONS, SMALL_HELPERS, text), calls))
+compare_small_program(text, calls; is_direct, more_library = "") =
+    find_result_differences(find_differences(compile_program(string(SMALL_LIBRARY, more_library, TEXT_FUNCTIONS, SMALL_HELPERS, text); is_direct), string(TEXT_FUNCTIONS, SMALL_HELPERS, text), calls))

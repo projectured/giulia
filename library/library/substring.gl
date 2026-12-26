@@ -30,13 +30,27 @@ function Base.ncodeunits(part::SubString{String})::Int
     return part.ncodeunits
 end
 
+function Base.codeunit(part::SubString{String}, place::Int)::UInt8
+    check_place(part, place)
+    return codeunit(part.string, part.offset + place)
+end
+
+# The character that starts at a byte of the part.
+function Base.getindex(part::SubString{String}, place::Int)::Char
+    check_place(part, place)
+    return part.string[part.offset + place]
+end
+
+function check_place₈₃₂₇(part::SubString{String}, place::Int)::Nothing
+    if place < 1 || place > part.ncodeunits
+        throw(BoundsError(part, place))
+    end
+    return nothing
+end
+
 # A text of its own, with a copy of the bytes.
 function Base.String(part::SubString{String})::String
     return copy_bytes(part.string, part.offset + 1, part.offset + part.ncodeunits)
-end
-
-function isempty₆(part::SubString{String})::Bool
-    return part.ncodeunits == 0
 end
 
 function Base.length(part::SubString{String})::Int
@@ -56,11 +70,11 @@ function Base.iterate(part::SubString{String}, place::Int = 1)
 end
 
 function Base.:(==)(part::SubString{String}, other::SubString{String})::Bool
-    return part.ncodeunits == other.ncodeunits && String(part) == String(other)
+    return part.ncodeunits == other.ncodeunits && has_bytes(part, 0, other)
 end
 
 function Base.:(==)(part::SubString{String}, text::String)::Bool
-    return part.ncodeunits == ncodeunits(text) && String(part) == text
+    return part.ncodeunits == ncodeunits(text) && has_bytes(part, 0, text)
 end
 
 function Base.:(==)(text::String, part::SubString{String})::Bool
@@ -79,6 +93,18 @@ function Base.isequal(text::String, part::SubString{String})::Bool
     return part == text
 end
 
+function Base.isless(part::SubString{String}, other::SubString{String})::Bool
+    return cmp(part, other) < 0
+end
+
+function Base.isless(part::SubString{String}, text::String)::Bool
+    return cmp(part, text) < 0
+end
+
+function Base.isless(text::String, part::SubString{String})::Bool
+    return cmp(text, part) < 0
+end
+
 # A part and a text with the same characters are one key.
 function Base.hash(part::SubString{String}, seed::UInt64)::UInt64
     return hash(String(part), seed)
@@ -93,8 +119,8 @@ function Base.show(io::IO, part::SubString{String})
 end
 
 # The parts of a text between the places of a character. With a `limit`, the last part has the rest of the text.
-function split₇₁₉₇(text::String, separator::Char; limit::Int = 0,
-                   keepempty::Bool = true)::Vector{SubString{String}}
+function split₇₁₉₇(text::S, separator::Char; limit::Int = 0,
+                   keepempty::Bool = true)::Vector{SubString{String}} where {S<:AbstractString}
     parts = SubString{String}[]
     first = 1
     place = 1
@@ -115,7 +141,7 @@ function split₇₁₉₇(text::String, separator::Char; limit::Int = 0,
 end
 
 # The part of a text from the character at the byte `first` to its end.
-function SubString₇₁₉₅(text::String, first::Int)::SubString{String}
+function SubString₇₁₉₅(text::S, first::Int)::SubString{String} where {S<:AbstractString}
     return SubString(text, first, thisind(text, ncodeunits(text)))
 end
 
@@ -124,25 +150,31 @@ function SubString₇₁₉₅(text::String)::SubString{String}
     return SubString(text, 1)
 end
 
+# A part of a part is a part of the same text.
+function SubString₇₁₉₅(part::SubString{String}, first::Int, last::Int)::SubString{String}
+    if first <= last
+        check_place(part, first)
+        check_place(part, last)
+    end
+    return SubString(part.string, part.offset + first, part.offset + last)
+end
+
+function take_characters₈₃₂₆(part::SubString{String}, first::Int, last::Int)::SubString{String}
+    return SubString(part, first, last)
+end
+
+function Base.write(io::IO, part::SubString{String})::Int
+    return write(io, String(part))
+end
+
+function Base.Symbol(part::SubString{String})::Symbol
+    return Symbol(String(part))
+end
+
 function SubString₇₁₉₅(part::SubString{String})::SubString{String}
     return part
 end
 
-function uppercasefirst₈₂₃₈(part::SubString{String})::String
-    return uppercasefirst(String(part))
-end
-
-# The bytes decide the order of a part of a text too.
-function cmp₈₂₈₂(a::A, b::B)::Int where {A<:Union{String,SubString{String}},
-                                         B<:Union{String,SubString{String}}}
-    return cmp(String(a), String(b))
-end
-
-function comes_before₈₂₈₃(a::A, b::B)::Bool where {A<:Union{String,SubString{String}},
-        B<:Union{String,SubString{String}}}
-    return cmp(a, b) < 0
-end
-
-function isascii₈₂₇₅(part::SubString{String})::Bool
-    return isascii(String(part))
+function get_string₈₃₂₅(part::SubString{String})::String
+    return String(part)
 end

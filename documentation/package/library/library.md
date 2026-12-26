@@ -10,15 +10,16 @@ it, how a person or an agent adds a function, and what shows that a function giv
 
 | Group | Function | For |
 | --- | --- | --- |
-| [library/text.gl](../../../library/library/text.gl) | `isempty`, `nextind`, `prevind`, `thisind` | a `String` |
-| | `startswith`, `endswith`, `occursin` | a `String` with a `String` or a `Char` |
-| | `join` | a `Vector{String}` with no separator, with a `String` or a `Char`, or with two `String`s, of which the second one stands before the last text |
-| | `repeat` | a `String` or a `Char` with an `Int` |
-| | `lowercase`, `uppercase`, `textwidth`, `uppercasefirst` | a `String`; `uppercasefirst` also a part of a text |
-| | `first`, `last` | a `String`, with no count for one character, or with the count of the characters |
-| | `lpad`, `rpad` | a `String` and the number of columns, with no pad, with a `String` or with a `Char` |
-| [library/substring.gl](../../../library/library/substring.gl) | `split` | a `String` and a `Char`, with the keywords `limit` and `keepempty`. It gives a `Vector{SubString{String}}`. |
-| | `SubString(text, first, last)`, `SubString(text, first)`, `SubString(text)`, `String(part)`, `length`, `ncodeunits`, `isempty`, `==`, `isequal`, `hash`, the loop, `print` and `show` | [a part of a text](#a-part-of-a-text) |
+| [library/text.gl](../../../library/library/text.gl) | `isempty`, `nextind`, `prevind`, `thisind`, `isascii` | [a text or a part of a text](#a-part-of-a-text) |
+| | `startswith`, `endswith`, `occursin` | a text or a part of a text, with one of them or with a `Char` |
+| | `cmp` | two texts or parts of texts; the bytes decide the order |
+| | `join` | a list of texts or of parts of texts, with no separator, with a text, a part or a `Char`, or with two texts, of which the second one stands before the last text |
+| | `repeat` | a text, a part of a text or a `Char` with an `Int` |
+| | `lowercase`, `uppercase`, `textwidth`, `uppercasefirst` | a text or a part of a text |
+| | `first`, `last` | a text or a part of a text, with no count for one character, or with the count of the characters |
+| | `lpad`, `rpad` | a text or a part of a text and the number of columns, with no pad, with a text or with a `Char` |
+| [library/substring.gl](../../../library/library/substring.gl) | `split` | a text or a part of a text and a `Char`, with the keywords `limit` and `keepempty`. It gives a `Vector{SubString{String}}`. |
+| | `SubString(text, first, last)`, `SubString(text, first)`, `SubString(text)`, `String(part)`, `length`, `ncodeunits`, `codeunit`, `part[place]`, `==`, `isequal`, `isless`, `hash`, the loop, `print`, `show`, `write` and `Symbol(part)` | [a part of a text](#a-part-of-a-text) |
 | [library/trim.gl](../../../library/library/trim.gl) | `strip`, `lstrip`, `rstrip` | [a text or a part of a text](#the-ends-of-a-text-the-search-and-replace), alone, with a `Char`, with an array, a tuple or a set of characters, or with a function before it |
 | | `chop`, `chopprefix`, `chopsuffix` | a text or a part of a text; `chop` has the keywords `head` and `tail` |
 | [library/search.gl](../../../library/library/search.gl) | `findfirst`, `findnext`, `findlast`, `findall` | a function, a `Char` or a text, and [the text](#the-ends-of-a-text-the-search-and-replace) where it looks. `findall` takes no `Char`, and with a text it has the keyword `overlap`. |
@@ -40,11 +41,11 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `get` | an output, a key and the value for an output without the key |
 | | `sprint` | a function that takes an output and no, one or two values more, with the keywords `context` and `sizehint`. `context` is an output with keys, or `nothing`. |
 | [library/list.gl](../../../library/library/list.gl) | `size`, `length`, `firstindex`, `lastindex`, the loop with `iterate`, `collect`, `copy`, `==`, `isequal`, `hash` | [each list](#the-functions-for-each-list): a `Vector`, and an own type below `AbstractVector` |
-| | `firstindex`, `lastindex`, `collect` | a `String` |
+| | `firstindex`, `lastindex`, `collect` | a text or a part of a text |
 | | `lastindex` | a tuple |
 | [library/range.gl](../../../library/library/range.gl) | `first:last`, `first:step:last`, `UnitRange`, `StepRange`, `OneTo`, `step` | [the ranges](#the-ranges), with items of the type `Int` or `Char` |
 | | `eachindex(items)` | each list |
-| | `items[range]` | each list, and a `String` |
+| | `items[range]` | each list, a text, and a part of a text |
 | [library/array.gl](../../../library/library/array.gl) | `isempty` | each list |
 | | `item in items` | a value, and each list or a tuple, also one with names |
 | | `resize!`, `empty!`, `pushfirst!`, `insert!`, `popat!`, `reverse!`, `fill!`, `isassigned` | a `Vector`; `popat!` also with the value for a place that is not there |
@@ -57,7 +58,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `ones` | the same, with the type `Float64` or `Int` |
 | | `first`, `last`, `reverse` | each list, or a tuple |
 | [library/function.gl](../../../library/library/function.gl) | `x \|> f` | a value and a function that takes it |
-| | `any`, `all`, `count` | a function, and each list or a tuple, for `any` and `all` also one with names. A list of the type `Bool` needs no function. |
+| | `any`, `all`, `count` | a function, and each list, a tuple or a text, for `any` and `all` also a tuple with names. A list of the type `Bool` needs no function. |
 | | `foreach`, `findfirst`, `findlast` | a function and a list |
 | | `findnext` | a function, a list and the first place |
 | | `findall` | a function and a list, or a list of the type `Bool` |
@@ -115,7 +116,12 @@ A function throws the exception of Julia in each case where the one of Julia thr
 `split(text, '\n')` gives values of the type `SubString{String}`, as in Julia. A part holds the text, the count of the bytes before it and the count of its bytes, so it copies nothing. `String(part)` makes a text with a copy of the
 bytes. A part is equal to a text with the same characters, and both have one hash, so they are one key.
 
-- **A function for a `String` takes no part.** Write `lowercase(String(part))`. Julia takes a part there too.
+- **A function for a text takes a part too,** with the same name and the same result as in Julia. This is also so for the names of files, as in `joinpath(part, "a")` and `isfile(part)`.
+- **`first(part, n)`, `last(part, n)`, `part[a:b]`, `strip` and `chop` give a part.** The same call with a `String` gives a `String` for the first three. Each other function gives a `String`, as in Julia.
+- **Which functions copy:** `startswith`, `endswith`, `==`, `cmp`, `nextind`, `isempty`, `isascii`, `split` and `part[a:b]` read the bytes in their place. `occursin`, `lowercase`, `uppercase`, `lpad`, `rpad` and the functions for files
+  make a `String` first.
+- **`parse` and `tryparse` take no part.** They belong to the language and not to the library, so write `parse(Int, String(part))`. The same is so for `part * text`, `codeunits(part)` and `eachindex(part)`, and for the functions that change
+  files, such as `mkpath`, `cp` and `rm`, and for `walkdir`, `relpath`, `samefile`, `filemode` and `ctime`.
 - **An own function takes both** with `text::AbstractString`, because `SubString{String}` is below `AbstractString`.
 
 ## The ends of a text, the search and `replace`
@@ -599,7 +605,8 @@ that only the run knows. Both compare each text with stock Julia.
 function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 10,000. It also compares `isspace` and `titlecase` of each character with stock Julia, and the sum of long lists with a model of the order.
 
 [OrderFunctionTest.jl](../../../test/OrderFunctionTest.jl) does the same for the functions that order, join and change lists, for the short forms such as `!test`, and for `isuppercase` and `islowercase` of each character.
-[SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has the parts that both tests use.
+[PartFunctionTest.jl](../../../test/PartFunctionTest.jl) calls the functions for texts, for the names of files and for files with parts of texts. The parts start and end at each character of a random text, also of one that is not UTF-8.
+[SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the three tests use.
 
 [ListLibraryTest.jl](../../../test/ListLibraryTest.jl) calls the functions for each list with four own list types and with arrays, with known and with open types, and compares each text with stock Julia.
 

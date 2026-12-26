@@ -465,19 +465,6 @@ function merge₇₁₅₇(combine::F, first::D, other::D)::D where {F<:Function
     return merge!(combine, copy(first), other)
 end
 
-# The parts of all tuples with names. A name keeps its first place, and its last value wins.
-function merge₇₁₅₇(first::A) where {A<:NamedTuple}
-    return first
-end
-
-function merge₇₁₅₇(first::A, other::B) where {A<:NamedTuple, B<:NamedTuple}
-    return (; first..., other...)
-end
-
-function merge₇₁₅₇(first::NamedTuple, second::NamedTuple, others::NamedTuple...)::NamedTuple
-    return merge(merge(first, second), others...)
-end
-
 # Remove each entry for which the test gives `false`. The test gets a pair.
 function filter!₇₁₂₃(test::F, dictionary::D)::D where {F, D<:StoredDict}
     added = dictionary.index.added

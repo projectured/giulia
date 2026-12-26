@@ -256,6 +256,7 @@ reader: the stored answers read the value that the process has
 | [Cause.gl](../../../compiler/Cause.gl) | the way from a method to the step that is the cause of a fact, and the text of each step of the way. An error of a set and `explain --facts` show it. It also has the text of each step that can break the condition of a struct. |
 | [Restriction.gl](../../../compiler/Restriction.gl) | the words and the sets of a `keeps`, the line of a function with its set, the two sets of the language, and the one rule of a set: for a method that keeps it, and for a condition and a measure, which keep `condition` without a `keeps` |
 | [StructCondition.gl](../../../compiler/StructCondition.gl) | the rule of a `maintains`: its type, and what it reads |
+| [PrecompileLine.gl](../../../compiler/PrecompileLine.gl) | the rule of a line `precompile`: each type is one that a value has, and a method fits. The answer has no code. |
 | [StructCheck.gl](../../../compiler/StructCheck.gl) | the code that checks the condition of a struct, and `ASK_CHANGED_READS` |
 | [CodeText.gl](../../../compiler/CodeText.gl) | `ASK_COPY`, `ASK_CODE` and `ASK_TRACED_CODE` |
 | [Request.gl](../../../compiler/Request.gl) | `ASK_REQUEST` |

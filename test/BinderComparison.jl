@@ -126,6 +126,12 @@ function make_random_text(random, checked)
     end
     # What each value of a struct keeps reads the value.
     rand(random) < 0.04 && return "maintains($(make_name("struct")), x -> x.$(choose_name(random, "field")) == $(make_value(1)))"
+    # A `precompile` names a function or a struct, and types. Many of its lists fit no method.
+    if rand(random) < 0.04
+        listed() = rand(random, ("Int", make_name("struct"), make_name("struct"), "Vector{$(make_name("struct"))}", "$(make_name("struct")){Int}", make_name("abstract")))
+        types = [listed() for _ in 1:rand(random, 0:2)]
+        return "precompile($(make_name(rand(random) < 0.8 ? "function" : "struct")), ($(join(types, ", "))$(length(types) == 1 ? "," : "")))"
+    end
     # A set of restrictions holds words and sets of the language and other constants.
     make_restrictions() = join((rand(random) < 0.5 ? rand(random, ("ends", "reads_only", "condition", "test")) : make_name("constant") for _ in 1:rand(random, 1:2)), ", ")
     # A comment belongs to the definition below it. The line of a function can have one too, and it can have the set of the function.
