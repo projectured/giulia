@@ -140,8 +140,9 @@ function compile_block(text::String, code_machine::CodeMachine)
 end
 
 function parse_llvm_text(context::Int, text::String, code_machine::CodeMachine)
+    whole = combine_texts([text, LLVM_TEXT_END])
     # The parser takes the buffer and frees it.
-    buffer = ccall((:LLVMCreateMemoryBufferWithMemoryRangeCopy, LLVM), Int, (Ptr{UInt8}, Int, Ptr{UInt8}), text, ncodeunits(text), "text")
+    buffer = ccall((:LLVMCreateMemoryBufferWithMemoryRangeCopy, LLVM), Int, (Ptr{UInt8}, Int, Ptr{UInt8}), whole, ncodeunits(whole), "text")
     llvm_module = [0]
     message = [0]
     if ccall((:LLVMParseIRInContext, LLVM), Int32, (Int, Int, Ptr{UInt8}, Ptr{UInt8}), context, buffer, llvm_module, message) != Int32(0)
