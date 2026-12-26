@@ -60,7 +60,7 @@ static void compute_size(SideInput *input, Type *type) {
                                     [TYPE_INT8] = 1, [TYPE_INT16] = 2, [TYPE_UINT16] = 2, [TYPE_FLOAT64] = 8, [TYPE_FLOAT32] = 4, [TYPE_CHAR] = 4, [TYPE_SYMBOL] = 8,
                                     [TYPE_BOOL] = 1,
                                     [TYPE_TEXT] = 8, [TYPE_POINTER] = 8, [TYPE_ARRAY] = 8, [TYPE_MUTABLE_STRUCT] = 8, [TYPE_OPEN] = 8, [TYPE_DATA_TYPE] = 8,
-                                    [TYPE_OPEN_TUPLE] = 8, [TYPE_OPEN_NAMED_TUPLE] = 8};
+                                    [TYPE_OPEN_TUPLE] = 8, [TYPE_OPEN_NAMED_TUPLE] = 8, [TYPE_VAL] = 8};
     if (type->alignment != 0) return;
     type->alignment = 1;
     int64_t offset = 0;
@@ -685,6 +685,13 @@ static void add_value(Description *description, const SideInput *input, int64_t 
         char *symbol = make_symbol_text(*(const Text **)value, &size);
         add_format(description, "%.*s", (int)size, symbol);
         free(symbol);
+        break;
+    }
+    case TYPE_VAL: {
+        size_t size;
+        char *text = make_val_text(*(const int64_t *)value, &size);
+        add_format(description, "%.*s", (int)size, text);
+        free(text);
         break;
     }
     case TYPE_BOOL: add_format(description, *value ? "true" : "false"); break;

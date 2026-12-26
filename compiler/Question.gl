@@ -1080,8 +1080,12 @@ function answer_waiting!(program::Program, layer::Int, later::Vector{Int})
         number = pop!(program.waiting)
         kind = program.questions[number].kind
         if kind == ASK_POSSIBLE_SLOTS
-            # Only the next search for the functions that can not run asks for them, and a program without an error has no search.
+            # Only the next search for the functions that can not run asks for them, and a program without an error has no search. The slots for a name of a property read those for
+            # all names.
             set_question_state!(program, number, STATE_NEW)
+            for reader in load_readers!(program, number)
+                push!(program.waiting, reader)
+            end
         elseif get_layer(kind) > layer
             push!(later, number)
         else

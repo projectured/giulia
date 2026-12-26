@@ -247,6 +247,9 @@ end
 function collect_property_answers(program)
     kinds = (Compiler.ASK_RESULT_TYPE, Compiler.ASK_BODY, Compiler.ASK_PROPERTY_BODY, Compiler.ASK_TAKES_PROPERTY, Compiler.ASK_FUNCTION, Compiler.ASK_CODE)
     slots = [(question.kind, program.names.texts[question.name]) for question in program.questions if question.kind in kinds]
+    # The search for the functions that can not run asks for the slots of each open use of a property.
+    calls = filter(text -> startswith(text, r"select (getproperty|setproperty!)\("), program.names.texts)
+    append!(slots, [(Compiler.ASK_POSSIBLE_SLOTS, chopprefix(text, "select ")) for text in calls])
     return Dict((kind, slot) => get_answer(program, kind, slot) for (kind, slot) in slots)
 end
 

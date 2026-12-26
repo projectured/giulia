@@ -5713,6 +5713,12 @@ edit and each `test` looks for the callers of each function with an error, and f
 - **`ASK_POSSIBLE_SLOTS` is a question with an answer in the memory only:** the slots that a call with values of open types can call. An edit that changes the methods of `measure` makes the answers of the calls of `measure` old, and only
   the next search computes them again. So an edit of a program without an error does no work for it. The store does not keep these answers ([decision 226](#226-a-search-for-callers-computes-the-slots-of-an-open-call-once)), so the first
   search after a new start of a holder computes them all.
+- **The uses of a property for all names share one list of methods** (a proposal of the assistant). The types of `item.size` select the methods of `getproperty` that can fit it, and the name `size` does not. So the answer for
+  `getproperty(Item, Symbol) where {.size}` has the codes for this name, and then the lines of the answer for `getproperty(Item, Symbol)`. When a method comes or goes, the answers of all names become old together with the shared one.
+  For the whole text of the JSON editor and an edit that changes two structs, 505 uses of a property have 110 different types. Before, these uses needed 1.5 s of the 1.6 s for all 5,710 open calls. With the shared list, this edit goes from
+  5.2 s to 4.0 s, in two runs with 4 processors.
+- **Shown by, for the shared list:** the comparison `properties`, which asks for each open use of a property after each random edit and in a new program. When the shared answer gives no news to the answers of the names, it finds old
+  answers. The list by the code before, beside the new one, is the same in 3,405 comparisons with random programs and in 1,554 of the whole text.
 - **The memory of a program keeps the result of its last search.** An edit and its tests need the same functions, and so does the next request. The search reads only the faults, the answers of questions and their inputs. So the result
   is old when `change_count` of the program grew: a question got an answer or another input, or an answer that waited for a check holds. A new name of a function is an input too, and it can change which error counts first.
 - **Rejected: the search goes one time over all functions of the program,** with a list of the callers of each one. It needs no reads twice, but it reads the answers of all functions, also for one error that stops nothing: 2.8 s for the
