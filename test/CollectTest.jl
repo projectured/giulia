@@ -229,6 +229,25 @@ end
         end
     end
 
+    @testset "a check writes a row of `readers` for each question that a record read" begin
+        mktempdir() do folder
+            with_new_server(folder; seed = 1) do send
+                read_readers() = Set(Tuple.(run_store_query(folder, "SELECT question, reader FROM readers")))
+                # The third program has so many rows that the check sorts them before it writes them.
+                many = join("function work_$index(x::Int)\n    return wrap(x) + $index\nend\n" for index in 1:3200)
+                for (input, least) in (EXAMPLE => 100, "function wrap(x::Int)\n    return x - 40\nend" => 0, many => 50_000)
+                    before = read_readers()
+                    @test first(send("set", "main"; input)) == 0
+                    written = read_readers()
+                    @test length(setdiff(written, before)) >= least
+                    # `collect` makes the table again from the reads of each record that stays.
+                    @test first(send("collect")) == 0
+                    @test length(read_readers()) > 100 && issubset(read_readers(), written)
+                end
+            end
+        end
+    end
+
     @testset "a first start of an instance holds when another one makes the tools before its write, and after a collect" begin
         for change in (send -> send("start", "main", "b"), send -> send("collect"))
             mktempdir() do folder
