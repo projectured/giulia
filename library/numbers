@@ -895,6 +895,7 @@ write(String, Vector{UInt8}) bppop5584i
 7141(7083) a2b72ihjnr
 7141(7083{#1,#2}, 7083{#1,#2}, Vararg{7083{#1,#2}}) fcbc3t0otm
 7141(7139) agz9kzqwv4
+7141(Tuple) cjebxfkcdx
 7141(Vector{7083{#1,#2}}) enxryi2y4o
 7141(Vector{Tuple{#1,#2}}) irewsif893
 7141{#1,#2}() ni7gayn80n
@@ -1424,3 +1425,5 @@ write(String, Vector{UInt8}) bppop5584i
 8342(7205) jkbv0bf8dm
 8342(Any) sq0956l24w
 8342(Union{AbstractVector,Tuple}) lgof15kvpa
+8343 rmy6u5nr3n
+8343(7083, Tuple) h29mlohdpd

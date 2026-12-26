@@ -65,6 +65,25 @@ function Dict₇₁₄₁(entries::Vector{Tuple{K,V}}) where {K, V}
     return Dict{K,V}(entries)
 end
 
+# The pairs of a tuple, as those of a function with `pairs::Pair...`. The first pair gives the types.
+function Dict₇₁₄₁(entries::T) where {T<:Tuple}
+    if length(entries) == 0
+        return Dict{Any,Any}()
+    end
+    return make_dictionary(entries[1], entries)
+end
+
+function make_dictionary₈₃₄₃(first::Pair{K,V}, entries::T)::Dict{K,V} where {K, V, T<:Tuple}
+    dictionary = Dict{K,V}()
+    for entry in entries
+        if !(entry isa Pair{K,V})
+            throw(ArgumentError("the pairs of a `Dict` need one type; write the types, as in `Dict{Symbol,Any}(pairs)`"))
+        end
+        push!(dictionary, entry)
+    end
+    return dictionary
+end
+
 function Dict₇₁₄₁(entries::D) where {K, V, D<:AbstractDict{K,V}}
     return Dict{K,V}(entries)
 end

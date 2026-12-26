@@ -221,8 +221,9 @@ end
 # Whether a number has no fraction. A `NaN` and an infinite number are no whole numbers.
 function isinteger₈₃₂₉(number::N)::Bool where {N<:Number}
     if number isa AbstractFloat
-        fraction = (number - round(number))::Number
-        return !isnan(fraction) && !(fraction < 0) && !(fraction > 0)
+        # With the written type, no method of a program for `==` of a tuple can fit.
+        rounded = round(number)::Number
+        return isfinite(number) && number == rounded
     end
     return true
 end
@@ -287,7 +288,7 @@ end
 # A `Float32` has fewer digits, so `rtol` is larger beside one.
 function isapprox₈₃₃₀(a::Float32, b::Float64; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
                       nans::Bool = false)::Bool
-    if rtol === nothing && !(atol > 0)
+    if rtol === nothing && !(Float64(atol) > 0.0)
         return isapprox(Float64(a), b; atol, rtol = 0.0003452669770922512, nans)
     end
     return isapprox(Float64(a), b; atol, rtol, nans)

@@ -419,7 +419,8 @@ end
   `count = get(() -> 0, counts, key)` has the type `Any`.
 - **An exception in an own `hash` or `isequal`** leaves the dictionary as it was.
 - **`keys(dictionary)` and `values(dictionary)`** are looks at the dictionary and no copies. `keys` is a set, so `union(keys(a), keys(b))` works. `collect` gives an array.
-- **A dictionary with entries:** `Dict(1 => 2, 3 => 4)` has two entries. All pairs of such a call need one type, and `Dict{Symbol,Any}(:a => 1, :b => "x")` takes pairs of different types. `Dict(pairs)` takes an array of pairs or of tuples with two parts, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.
+- **A dictionary with entries:** `Dict(1 => 2, 3 => 4)` has two entries. All pairs of such a call need one type, and `Dict{Symbol,Any}(:a => 1, :b => "x")` takes pairs of different types.
+  In a function with `pairs::Pair...`, write `Dict(pairs)` and not `Dict(pairs...)`, which is an error of the edit when only the run knows the count of the pairs. `Dict(pairs)` takes an array of pairs or of tuples with two parts, a tuple of pairs, or another dictionary, and `Dict{K,V}(pairs)` also each other value with a loop that gives pairs.
   From a dictionary of the same type it makes a copy and hashes no key again, also when only the run knows the type. The sets have the same rule.
 - **Two dictionaries are equal** when they have the same keys with equal values, in any order. A `Dict` and an `IdDict` are never equal, as in Julia.
 - **The code of a dictionary is exact** when the compiler knows its type. When only the run knows it, the general code works in the same way and needs more time.

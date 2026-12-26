@@ -23,6 +23,9 @@ const COLLECTION_PROGRAM = """
         return string(length(texts), join_texts(texts, ";"))
     end
     # The keys in their order, because two dictionaries can have different orders.
+    function join_pairs(pairs::Pair...)
+        return Dict(pairs)
+    end
     function describe_dictionary(dictionary)::String
         texts = String[]
         for number in 0:9
@@ -64,6 +67,7 @@ const COLLECTION_PROGRAM = """
                      () -> describe_dictionary(Dict(place => key, key => place)), () -> describe_dictionary(Dict(place => mark, key => "b", 3 => "c")), () -> describe_dictionary(Dict(1 => mark, 2 => mark, place => "x", key => "y", 5 => "z")),
                      () -> describe_dictionary(Dict{Int,Any}(place => mark, key => 2)), () -> describe_dictionary(Dict{Int,Any}(place => mark, key => 2, 3 => 1.5)), () -> describe_dictionary(Dict{Int,Float64}(place => 1, key => 2.5)),
                      () -> describe_dictionary(Dict{Any,Any}(place => nothing, key => 'a', 3 => 4, 4 => mark)),
+                     () -> describe_dictionary(Dict((place => mark, key => "b", 3 => "c"))), () -> describe_dictionary(join_pairs(place => key)), () -> describe_dictionary(join_pairs()), () -> describe_dictionary(join_pairs(place => mark, key => "b", place => "c")),
                      () -> join(numbers), () -> join(numbers, ", "), () -> join(numbers, ','), () -> join(numbers, mark, " and "), () -> join(floats, mark), () -> join(mixed, ", "), () -> join(mixed, ", ", mark), () -> join(symbols, mark),
                      () -> join((numbers...,), mark), () -> join((place, mark, 'a', nothing), "; "), () -> join(1:place, ' '), () -> join(open_value(mixed), open_value(mark)), () -> join(open_value(symbols), "-", '+'), () -> join(numbers, place),
                      () -> join(Set([place]), ","), () -> join(mark, "."), () -> join(open_value(mark), '-'), () -> join(split(mark, ' '), key), () -> join([mark, "b"], 1, 2),
