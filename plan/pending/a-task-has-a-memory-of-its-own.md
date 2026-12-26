@@ -96,13 +96,13 @@ The C code also runs with the thread sanitizer of the C compiler.
 
 ## 6. The measures
 
-The limits are proposals of the assistant, approved with the plan.
+The limits are proposals of the assistant, approved with the plan. Measure 3 has a new limit after step 1 ([section 9.3](#93-the-result-of-the-measurement)), which the owner approved on 2026-12-26.
 
 | | Measure | Limit |
 |---|---|---|
 | 1 | a program without the new words: its machine code | equal to that before the plan |
 | 2 | an open arena that makes nothing, and a write with a check | 30 ns, and 2 ns more than without the check |
-| 3 | the end of a block with 1 GB, against one with 64 KB | at most two times the time, without the return of pages to Linux |
+| 3 | the end of a block with 1 GB | at most 1 µs, without the return of pages to Linux |
 | 4 | the time of a task that takes no memory, beside 7 tasks that search their own arenas | at most 2 % more than beside 7 tasks that only compute |
 | 5 | the longest stop of all tasks beside 7 tasks that search their own arenas | at most the longest search of an arena, and 1 ms |
 | 6 | 8 tasks with much garbage and few results, with arenas against the common memory | at least 1.5 times as fast, and no more memory |
@@ -177,7 +177,7 @@ and more values that only a `WeakRef` names.
 | 9 | A block that opens inside of `make_beside` lies below the innermost arena, and not below the memory of `make_beside`. | A value of the inner arena referred to a memory that it was not below of. |
 | 10 | A helper that puts a value of its own into the common memory makes the arena of its parent join too. | The design did not say that a task can join the arena of another one. It can, because a join is one atomic write. |
 
-These rules change sentences of the design that the owner approved on 2026-12-26, and number 10 the most: the arena of the parent joins at the end of the helper that failed, and not at the end of the loan. They wait for a word of the owner.
+These rules change sentences of the design that the owner approved on 2026-12-26, and number 10 the most: the arena of the parent joins at the end of the helper that failed, and not at the end of the loan. The owner approved all ten on 2026-12-26 (*"yes to all"*).
 
 **Two differences from Julia stay,** both for a text that was copied: C gets its address after the copy, or `fix_address!` comes after the copy. The guide must say: give the address to C, or fix it, before the text goes to another place. The random programs leave both out.
 A `WeakRef` to a struct that can not change is not in the model.
@@ -238,12 +238,13 @@ The second program: 1,200 questions with more reads, the median of 3 rounds. The
 **What the numbers do not say:**
 
 - **A search of the common memory on many threads** is not in the probe. If it divided its work between 8 threads with no loss, `common+` would need 0.56 s (calculated). Then `own+` would be only 1.1 times as fast, and `blocks` 2.1 times. No real search divides so well, it gives nothing on one processor, and it still stops all threads.
-  So the 4.66 holds only against a search on one thread, as Giulia has and plans it.
+  So the 4.66 holds only against a search on one thread, as Giulia has and plans it. The same calculation for [the check of the whole editor](../../documentation/design/memory-with-threads.md#the-compiler-as-one-user-of-the-model) with 8 threads: 40 s without arenas, 33 s of it the search, become 11 s with a perfect search on 8 threads.
+  Arenas that free 84 % give 12 s with a search on one thread, and both together 8 s.
 - **A quick search that reads mostly new values** is not in the probe. It could give a part of the gain with one thread too.
 - **The whole editor.** All questions have the same size, and no question waits for the answer of another one. The lock of the common table and its results are in the program. So these numbers give no time for the check of the editor.
 - **How much garbage of a real program becomes free at the end of a block,** and how often an arena joins. Only step 2 can show it.
 
 **The run.** 2026-12-26, 22:26 to 22:34, on 16 logical processors of a computer with 32, and two of the 16 share a core. Other programs used 1.1 processors in the mean, and 4.3 in the most disturbed round (`blocks` with 16 threads). The range of the rounds with 8 threads is small in each form that decides.
 
-**Measure 3 needs another form.** The end of a block does the same few steps for each size, but it needs 171 ns for 1 GB and 20 ns for 64 KB, so 8 times the time in place of at most two times. The probable reason is that the entries of the pages are no longer in the cache. This is not measured.
-The proposal of the assistant: at most 1 µs for 1 GB. The owner decides, because the limits were approved with the plan.
+**Measure 3 has a new limit.** The old one was at most two times the time of a block with 64 KB. The end of a block does the same few steps for each size, but it needs 171 ns for 1 GB and 20 ns for 64 KB, so 8 times the time in place of at most two times. The probable reason is that the entries of the pages are no longer in the cache. This is not measured.
+The new limit is at most 1 µs for 1 GB, a proposal of the assistant that the owner approved on 2026-12-26.
