@@ -759,16 +759,20 @@ function get_code_tree(program::Program, slot::Int, tree::Node)
     return tree
 end
 
-# The arguments of the code of a function, as typed names. The code of the definition of a method with keywords is the small code for a call
-# without keywords, and the body takes the keywords after the other arguments.
+# The arguments of the code of a function, as typed names with the types of the values that they hold: `DataType` for `::Type{Label}`. An argument without a name gets one from its
+# place, such as `argument 2`. The code of the definition of a method with keywords is the small code for a call without keywords, and the body takes the keywords after the other
+# arguments.
 function list_code_arguments(program::Program, slot::Int)
     arguments = Node[]
     tree = get_code_tree(program, slot, ask_tree(program, slot))
     if tree.kind == NODE_FUNCTION
         for argument in tree.children[1].children
             typed = get_argument(argument)
-            typed.children[1].name = get_variable_type(program.names, typed.children[1].name)
+            typed.children[1].name = get_stored_type(program, get_variable_type(program.names, typed.children[1].name))
             push!(arguments, typed)
+            if typed.name == 0
+                typed.name = get_number!(program.names, combine_texts(["argument ", make_number_text(length(arguments))]))
+            end
         end
     end
     return arguments
