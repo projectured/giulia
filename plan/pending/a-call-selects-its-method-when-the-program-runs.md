@@ -3786,7 +3786,7 @@ The owner answers them one at a time, in this order. Questions 1 to 4 have their
 
 ## 22. The exact codes: the design for the owner
 
-Written on 2026-12-26, after the trial of [section 21](#21-the-design-of-step-5-exact-codes-from-the-tests). Nothing of it is built, and each recommendation is a proposal of the assistant. The owner answers the four decisions one at a time.
+Written on 2026-12-26, after the trial of [section 21](#21-the-design-of-step-5-exact-codes-from-the-tests). Nothing of it is built. **The owner** made decision 1 on 2026-12-26: the lists come from `precompile` lines in the text. The decisions 2, 3 and 4 are open, and their recommendations are proposals of the assistant.
 
 ### What it is about
 
@@ -3819,7 +3819,9 @@ A question to the table is a *look up*. It costs 16 to 19 ns, and one draw of th
 | the most memory of the compile | 3,045 MB | 3,125 MB |
 | the executable | 8.35 MB | 8.47 MB |
 
-### Decision 1: where do the lists come from?
+### Decision 1, made by the owner: the lists come from a line in the text
+
+**The owner** chose way B on 2026-12-26: `precompile(peek, (Cell{Any},))`. The table has the ways that were compared.
 
 | | A: the tests | B: a line in the text | C: both |
 |---|---|---|---|
@@ -3831,12 +3833,12 @@ A question to the table is a *look up*. It costs 16 to 19 ns, and one draw of th
 | In the text | nothing | one line for each list: 122 for the trial. The line of a type with many type parameters is long, up to 1,500 characters. | fewer lines than B |
 | Work in the compiler | each block of methods in two forms, with and without these codes, and an order of tests and compile | one new line of the language | both |
 
-**Recommended: B, and A only later when the lines become too many.** The same text then always gives the same program, and no test must run before a build. 5 copies of methods for the one type `ReactiveCell{Any}` gave 27,464 of the 32,017 look ups that the copies in section 21 took away.
+**The reasons for B.** A can come later, when the lines become too many. The same text then always gives the same program, and no test must run before a build. 5 copies of methods for the one type `ReactiveCell{Any}` gave 27,464 of the 32,017 look ups that the copies in section 21 took away.
 A command shows the lists that came in the tests and that no line names, the most frequent first. So nobody must guess, and the converter can write the lines for the editor.
 
-- In stock Julia the line is correct too: it compiles the method before the first call. When a place of the list has an open type such as `Any`, Julia does nothing and gives `false`.
+- In stock Julia the line is correct too: it compiles the method before the first call. When a place of the list is an open type such as `Any`, Julia does nothing and gives `false`.
 - The line belongs to its function, as `keeps(area, Algorithm)` does today.
-- The owner decided two rules for lists from tests: `build` runs the tests first, and a test ignores such codes. With B they have no case. They hold again if A comes later.
+- The owner decided two rules for lists from tests: `build` runs the tests first, and a test ignores such codes. With B they have no case now. They hold again if A comes later.
 
 ### Decision 2: does the call test the type itself?
 
@@ -3881,6 +3883,49 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 | 2 | the lists in the block of the methods, in the run process and in an executable, from the code of the trial, with the limit and its warning | the 122 lists give at most 72,413 look ups and at least 0.5 ms less for a draw; documents and pictures equal to Julia; a method above the limit gives the warning and correct results |
 | 3 | the test of the type in the call | at most 65,600 look ups; a draw and a key press not slower |
 | 4 | the command that shows the missing lists, and the converter writes the lines for the editor | 1,000 keys equal to Julia; the compile from nothing at most 2 % more processor time |
+
+### Step 1: the places that must know the line
+
+This list is a preparation of the assistant, from the source on 2026-12-26. No code exists, and the step starts only with a word of the owner.
+
+**Proposed: the line is a method of a function `precompile` of the language,** as `maintains(List, …)` is one of `maintains` ([decision 175](../../documentation/design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)). Its slot is `precompile(typeof(peek), Cell{Any})`, one for each list.
+
+| Way | What follows |
+|---|---|
+| a method of `precompile` (proposed) | Each line is a thing of its own with its own place and comment. The store, the load, the merge and the history know it without a new form. Two branches can add lines for one function without a conflict. |
+| a part of the line of the function, as `keeps(area, Algorithm)` | All lists of a function are one text, so two branches that add a list have a conflict. The place of the function can come before a type of the list, and then stock Julia stops with an `UndefVarError`. |
+| a new kind of definition | 167 lines in 52 files of `compiler` and `server` ask for the kind of a method, and each one needs a look. |
+
+| Part | The places | What changes |
+|---|---|---|
+| names | [FixedNames.gl](../../compiler/FixedNames.gl) | `precompile` gets a fixed number. No number is free before the signs, so the numbers of the signs move by one. |
+| parser | `parse_definition!` and `parse_function!` in [Parser.gl](../../compiler/Parser.gl) | It reads the line, makes the tree of the method, and refuses `function precompile(…)`. |
+| reader | `continue_after_fault!`, `check_definition_parts!`, `get_method_name`, `takes_methods`, `check_condition_name!` and `describe_condition_place` in [Reader.gl](../../compiler/Reader.gl) | The line can start a definition after a fault. The name `precompile` stands only at the top level. |
+| printer | `print_statement!` and a function beside `print_maintained_condition!` in [Printer.gl](../../compiler/Printer.gl), and the notes in [Note.gl](../../compiler/Note.gl) | One line, also for a long list. |
+| uses | `collect_uses` in [Use.gl](../../compiler/Use.gl) | The types of the list are uses already. The function is not: `collect_named_types!` in [Type.gl](../../compiler/Type.gl) leaves out the type of a function. So the line must add `peek` itself, and then a new name of `peek` also changes the line. |
+| load of a file | `find_language_function!` in [Load.gl](../../compiler/Load.gl) | It knows the start `precompile(`, as it knows `maintains(`. |
+| merge, save, whole text | [Merge.gl](../../compiler/Merge.gl), [SavedText.gl](../../compiler/SavedText.gl), [WholeText.gl](../../compiler/WholeText.gl) | No change is expected. Only tests. |
+| checker | `check_function_once!`, `compute_function` and `compute_method_result_type` in [Checker.gl](../../compiler/Checker.gl) | It checks the list and makes no code for the line. In step 1 the line has no effect on the program. |
+| answers of the server | `show`, `uses`, `compare`, `explain --facts` | The line has its own name in them, and it is no method that a test or a build must compile. |
+| documents | the table of the forms and the messages in [language.md](../../documentation/package/compiler/language.md), [program.md](../../documentation/package/compiler/program.md), one line in [agent-guide.md](../../documentation/guide/agent-guide.md), a new decision | |
+| tests | ReaderTest, PrinterTest, BinderTest, LoadTest, MergeTest, SaveTest, WholeTextTest, CheckerTest, and the comparison with stock Julia | |
+
+**The errors.** The middle column is from a run of Julia on 2026-12-26.
+
+| The line | Stock Julia | Proposed for Giulia |
+|---|---|---|
+| `precompile(peek, (Cell{Any},))` | `true` | correct |
+| the function or a type is missing | `UndefVarError` | an error, as in each other text |
+| no method fits, or the count of the types is wrong | `false`, without a message | an error that names the methods of the function |
+| a type that no value has as its own: `Any`, an abstract type, a union, `Cell` without its braces | `false`, without a message | an error: "write the type that a value has" |
+| `precompile(peek, Tuple{Cell{Any}})` or another form | `MethodError` | an error that shows the correct form |
+| the same list two times in one text | `true` | an error, as for two equal methods |
+| a list for a method without a type parameter | `true` | correct, without an effect: such a method has its code before the run |
+
+**Two facts about the lists.**
+
+- An argument that a method declares as `Any` needs an exact type in the line too. For `put(cell::Cell{T}, value)`, Julia refuses `(Cell{Int}, Any)` and takes `(Cell{Int}, Int)`. The exact code depends only on `T`, so the lines with `Int` and with `Float64` for `value` mean one code. Both lines are correct.
+- The 122 lists of the trial name only functions. Julia also takes a struct as the first value, as `precompile(Cell{Any}, (Int,))`. Step 1 can leave it out. Step 4 shows whether the other lists need it.
 
 ### What stays open
 
