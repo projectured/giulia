@@ -3096,7 +3096,8 @@ What the language has for open values then does the work: a field by its name, a
     - *What exact codes would give,* counted on 2026-12-26 in stock Julia, which has exact codes for its arguments. The same draw still finds 28,557 calls and 11,549 reads of a field in the run, so about 86 % of the look ups of Giulia go away.
       In the run of 1,000 keys and 200 draws, 1,625 of the 7,241 methods of the converted program have a code, with about 3,800 lists of argument types together, and 902 of them have one list. Julia compiled 1,913 codes, and the others are
       inside their callers. The executable has 17,174 functions, so the lists are at most 22 % more. Estimates with the walk of the measure, not measured: a draw needs 8.0 ms today, about 6.4 ms with a remembered type, and about 4 to 4.5 ms with
-      exact codes, and 4.3 ms in stock Julia.
+      exact codes, and 4.3 ms in stock Julia. The estimate for the exact codes holds only when each method can have them, also one without a type parameter. By decision 2 of section 2 it can not
+      ([section 20](#20-what-the-design-of-step-5-starts-from)).
     - *A remembered type is no question of this plan any more.* The exact codes of step 5 take its place. With them it helps only the 40,000 look ups that stay, about 0.2 ms of a draw. **The owner** approved on 2026-12-26 that the design of step 5
       starts after the lands of the converter, of the JSON window and of the comparison command.
     - **Rejected: the size and the alignment of the parts of a tuple in a table.** One draw computes them 163,000 times. A table with 1,024 types saves 0.7 % of the instructions of a draw, and one with 128 types nothing, because each eighth look up
@@ -3313,3 +3314,66 @@ type of a value stay out. The exact code in place of the general code (the rest 
   refuses `take(; steps::Tuple = (), first::Any = steps[1])` with "`()` has no part", and `take(; n::Union{Nothing,Int} = nothing, m::Int = n + 1)`, also when each call gives the first keyword. Stock Julia takes both
   methods, and only a call without the first keyword throws. The repair needs a code for the default values that knows the written types of the keywords, or an error of the run in place of the refusal: a design step.
   The random programs do not read a keyword with an open tuple type in a later default value (`make_arguments_text` in `test/RandomLanguageProgram.jl`).
+
+## 20. What the design of step 5 starts from
+
+Written on 2026-12-26, before the design. The owner approved on this day that the design starts after the lands of the converter, of the JSON window and of the comparison command. This section has no new decision. It says what is
+decided, what the numbers of today change, and which decisions are open.
+
+### Decided
+
+| | Decision | Source |
+|---|---|---|
+| 1 | One machine code for each method is the normal case. An agent asks for exact codes with a type parameter, and no rule of the compiler selects methods. | the owner, 2026-12-17, [decision 41](../../documentation/design/architecture-decisions.md#41-one-machine-code-for-each-method-and-more-only-where-the-program-asks) |
+| 2 | Each method with a type parameter has a general code too, so no program waits for the compiler. | the owner, 2026-12-17, [decision 42](../../documentation/design/architecture-decisions.md#42-a-type-that-the-compiler-did-not-know-runs-general-code) |
+| 3 | The exact codes come from the text and from the tests. An earlier run changes nothing. | the owner, 2026-12-17 |
+| 4 | A type has at most 8 types inside each other in an exact code. | the owner, 2026-12-25 |
+| 5 | An exact code changes only the speed, and never a result or which program is accepted. | proposal, approved with section 19 |
+| 6 | The server compiles the codes of the tests after the tests, when no other work waits. The command `codes` finds the methods that gain the most. | proposals, approved with the plan |
+| 7 | No remembered type at each place before the exact codes. | proposal of the assistant, 2026-12-26 |
+
+### What the numbers of today change
+
+All numbers are of the converted JSON editor, one core.
+
+| What the plan said on 2026-12-17 | What the count says on 2026-12-26 |
+|---|---|
+| With one code for each method, a key press needs 4.5 times the time of Julia. This was a probe in Julia. | Giulia needs about 2 times: 0.50 against 0.24 to 0.29 ms for a key press, and 8.0 against 4.3 ms for a draw. So there is less to gain. |
+| Julia has 65,840 codes for 15,214 methods of the whole editor. | 1,625 of 7,241 methods have a code in Julia after 1,000 keys and 200 draws, with 3,755 lists of exact types. The executable of Giulia has 17,174 functions, so all these lists are at most 22 % more. |
+| 170 methods of the editor have a type parameter. | 168 of the 7,241 have one. Only 62 of them ran. |
+
+**The 1,625 methods by the types in their text:**
+
+| The method has | Methods | With a code | Lists of exact types | With more than 5 lists |
+|---|---:|---:|---:|---:|
+| only exact types | 1,505 | 393 | 511 | 14 |
+| an open type, and no type parameter | 5,568 | 1,170 | 2,822 | 111 |
+| a type parameter | 168 | 62 | 422 | 14 |
+
+The first row has more lists than methods because the type of a closure in Julia also has the types of the values that it holds.
+
+**So the exact codes of the tests alone reach little of the editor.** By decision 1, only the 62 methods with a type parameter can have them, with 422 of the 3,755 lists. The look ups in the run come down by 86 % only when the
+1,170 methods without a type parameter have exact codes too. Nobody counted yet how the look ups divide among the three kinds.
+
+**An example that has type parameters already: the copy of a dictionary into another type.** `Dict{Any,Any}(table)` with 56 entries of the type `Dict{Tuple{Symbol,Symbol},Symbol}` needs 28.1 µs when only the run knows the type of
+`table`, 16.7 µs when the text knows it, and 0.86 µs in stock Julia. The first difference is the general code of `merge!`, which an exact code replaces. The rest stays with an exact code of `merge!` too: each key becomes an `Any`, and
+then the run selects `hash` and the comparison for it. In a profile of the second case, 23 % is in the operations on open values, 15 % in the table of the selections and 7 % in the check for a part without a value.
+
+### Open
+
+The decisions are in the order of the questions, because each one needs the one before it. The recommendations are those of the assistant.
+
+1. **Which methods can have exact codes?**
+   - *Only those with a type parameter,* as decided. The editor then needs type parameters in the text of its slow methods. The converter can write them for the methods that `codes` names. Decision 1 stays as it is, and the text says
+     where the codes are.
+   - *Each method, for each list of types of the tests,* as in Julia. The editor needs no change of its text. A new body of one method then compiles up to 185 codes, which is the largest count in this editor.
+   - *Recommended:* the first one, after a count of the look ups in each method. If a few methods have most of them, as the 50 methods of section 3, the type parameters in the text are few.
+2. **Where does an executable get its lists?** It has no tests, so the lists come from the text and from the records of the tests of its branch. Open is whether `build` first runs the tests that have no kept result, or whether it
+   takes only the records that exist. The second way gives two different files for one program, so *recommended* is the first one.
+3. **When does a test take the exact codes of its record?** Two places of this plan differ. Section 7 says that a process takes such a code as soon as it exists. Section 19 says that the codes of a test never depend on what ran
+   before it. The result is the same in both cases, but the time and the count of instructions are not. A test that ends with `time_over` in general code makes this visible.
+4. **What bounds the count of the codes of one method?** The limit 8 of the depth is not enough for a method that calls itself with two or more larger types (fault 169). The proposals of step 4.8 wait for this design: a wider type
+   in a method that calls itself, and a warning that names the count.
+5. **How does `codes` search?** Section 7 lets it run the test one time for each method. With 1,625 methods this is slow. It can count the look ups in each method first, and then try only the first ones.
+
+**No decision is necessary for the rest of step 3.6:** a call that selects in the run takes the exact code when the text already has it. It is the smallest step, and it helps the 62 methods with a type parameter.
