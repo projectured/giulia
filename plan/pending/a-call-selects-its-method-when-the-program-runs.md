@@ -3295,12 +3295,13 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - Two counts of `main` are 3 to 4 % above their records and below their steps: `show main wrap` with 1,849,268 instructions (3.27 %) and `show main wrap State work_1` with 2,636,781 (4.33 %). Ten exact runs of other commits on
     2026-12-25 have 1,830,798 to 1,852,769 and 2,610,904 to 2,633,012, so these two steps did not make the difference.
   - Three rows of memory are 24 to 264 kB above their records and below their steps. They had these values on 2026-12-25 too, or they move by this much between two runs of nearly the same code.
-- [ ] **Step 4.10: the fields with a fixed size stand first in a struct that can change** ([decision 259](../../documentation/design/architecture-decisions.md#259-the-fields-with-a-fixed-size-stand-first-in-a-struct-that-can-change)). It is
+- [x] **Step 4.10: the fields with a fixed size stand first in a struct that can change** ([decision 259](../../documentation/design/architecture-decisions.md#259-the-fields-with-a-fixed-size-stand-first-in-a-struct-that-can-change)). It is
   built on the branch `fixed-field-places`. The owner approved the build on 2026-12-26 at 09:13, and the land at 10:10 ("yes, land the field order when all conditions hold"):
   all tests and all 52 random comparisons pass, and no exact number is more than 2 % worse than on `main`. It does not depend on the steps 4.5 and 4.6.
   - [x] The compiler, the server and the run process have the order. The rule is in `list_last_fields` of `compiler/Layout.gl` only.
   - [x] An open use reads and writes a field with a fixed place without the run process.
-  - [ ] The tests, with the update of an instance whose struct gets other places.
+  - [x] The tests, with the update of an instance whose struct gets other places. Seven planted faults, one for each place that uses the order, are all found: in the compiler, in the run process, in the comparison of two runs and in the
+    update of an instance. The first run missed the size of an object for the bytes of a call, and a test for it came after that.
   - [x] The draw before and after, with the same walk as for the 8.0 ms, and the count of the look ups again. Two executables of the same text, one with the compiler before the change and one after it, ran on 2026-12-26
     in turn on one machine with other work. The least time of 9 runs of a draw is 7.15 ms in place of 8.23 ms, and in a second trial 7.07 ms in place of 8.36 ms. Stock Julia needs 4.3 ms.
 
@@ -3314,7 +3315,10 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
 
     Of the 31,566 look ups that are left, 13,048 ask for the `value::T` of a cell and 14,952 for the fields `index`, `keys` and `values` of a set or of a dictionary. The functions of the library take a `StoredSet` or a
     `StoredDict`, and `index` stands first in an `IdSet` and second in a `Set`. So a fixed place in each struct does not give one place for the abstract type.
-  - [ ] The exact measure against the record of `main`.
+  - [x] The exact measure against the record of `main`. 19 rows have a new record: 16 files are 4 kB larger, at most 1.5 %, because the code of the run process goes over one more page. The rename of a field with 1,000 open uses has 1.6 %
+    more instructions than on `main`, a round of the compiler in the language 0.6 %, and the first build of the compiler has ten more functions.
+  - **The row "an edit of an older program, 1 edits by others" has two values,** about 173.5 and 179.5 million, and the exact run gave the higher one, 3.5 % over the record. Three more runs on each tree gave both values on `main` (173.4,
+    179.5 and 179.4) and on the branch (173.7, 173.5 and 179.5). So the branch does not make it worse, and the record stays. What decides between the two values is not known.
   - [x] The size of each struct of the editor that changes. Of its 132 structs that can change, 11 have type parameters, and only `ReactiveCell` gets another order: `value` goes behind the seven other fields. `compute_fields_size` of
     the compiler gives 40 bytes for the fields of a `ReactiveCell{Any}` in both orders. The ten others keep the order of the text.
   - **An instance ends with its server,** so no instance meets the compiler of another version of Giulia. The danger is in one version: `has_same_fields` compared only the names and the types of the fields. After an edit from `value::T` to
