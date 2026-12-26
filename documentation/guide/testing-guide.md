@@ -244,7 +244,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
 | `TestPrograms.jl` | the programs of the tests in Giulia: the files of each one, and the run of its tests in a server |
 | `OwnMethodForms.jl` | the forms of a program that reach an own method through a method of the language, and the comparison of each one with stock Julia after each edit of the own method |
-| `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler |
+| `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler, and the rows of its store |
 | `NewStoreUse.jl` | some servers in the language, each with a store of its own, that share a git repository |
 | `SmallMergeUse.jl` | what the answer of a small merge says, as a test expects it |
 | `EditCost.jl` | a program whose calls select their method, edits of it, and the names of the functions that each edit checks and compiles and of the tests that it runs, read from the store of the server in the language |

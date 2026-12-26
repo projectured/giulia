@@ -125,7 +125,8 @@ this program, and reads from the store only what the holder does not have.
   whether the memory of its program can read this state (`is_program_current` in [OpenProgram.gl](../../../server/OpenProgram.gl)). A write asks in its transaction, and begins again. The process of the tests, the
   print for a commit in git and `explain` open the program again.
 - **The answer of an edit** is made in two parts ([EditAnswer.gl](../../../server/EditAnswer.gl)). `start_change_answer` says what changed and what is wrong now,
-  before the end of the transaction. So a fault in it changes nothing. `end_change_answer` runs the tests after the transaction, because a process of its own
+  before the end of the transaction. So a fault in it changes nothing. It looks for the callers of each changed method. The callers of many methods with one name are the same functions, so the
+  search reads the answer about a function one time for all changes of the edit (`ReachedLists` in [Query.gl](../../../compiler/Query.gl)). `end_change_answer` runs the tests after the transaction, because a process of its own
   reads the program from the store. This process also counts the tests of each open use that the change leaves behind. `merge` works in the same way. `merge` and `load` make the answer before their transaction when the branch only moves
   to a program that the store has.
 - **A check names its compiler.** A request that opens a program with another compiler checks it again
@@ -349,7 +350,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | File | What it does |
 | --- | --- |
 | [System.gl](../../../server/System.gl) | the calls of the system: files, processes, sockets and times |
-| [Sha256.gl](../../../server/Sha256.gl), [Sha1.gl](../../../server/Sha1.gl), [Json.gl](../../../server/Json.gl), [NumberMap.gl](../../../server/NumberMap.gl), [Sort.gl](../../../server/Sort.gl) | the hash functions SHA-256 and SHA-1; an answer as JSON; a table from a number to a number; the order of some texts |
+| [Sha256.gl](../../../server/Sha256.gl), [Sha1.gl](../../../server/Sha1.gl), [Json.gl](../../../server/Json.gl), [Sort.gl](../../../server/Sort.gl) | the hash functions SHA-256 and SHA-1; an answer as JSON; the order of some texts |
 | [Database.gl](../../../server/Database.gl) | a thin layer over the SQLite library |
 | [Store.gl](../../../server/Store.gl) | the tables of a store, and the texts in it |
 | [ProgramStore.gl](../../../server/ProgramStore.gl) | a program in the store, as the compiler uses it, and the lines of the programs and the checks |
