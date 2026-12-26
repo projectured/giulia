@@ -953,6 +953,12 @@ function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
     names = program.names
     if is_property_call(program, call)
         add_numbers!(slots, list_property_codes(program, call))
+        unnamed = get_general_slot(names, call)
+        if unnamed != call
+            # The types of the call select the methods, not the name of the property. So the calls for all names share one list.
+            add_numbers!(slots, read_lines(program, ask(program, ASK_POSSIBLE_SLOTS, unnamed)))
+            return
+        end
     end
     for method in find_possible_methods(program, call)
         add_number!(slots, find_call_code(program, method, call))
