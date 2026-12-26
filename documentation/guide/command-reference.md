@@ -32,11 +32,11 @@ For a short description of a single command, run `giulia help <command>`. It wor
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | Run the program until you stop the command. Print every state, everything that the program prints, and every edit that it picks up. |
 | **Run code in an instance** | |
 | `giulia start <branch> <name> [--no-backup] [--safety <level>]` | Start an instance: a process that runs the program of the branch and keeps variables between requests. |
-| `giulia evaluate <name> <code> [--time <seconds>]` | Run code in an instance, or read the code from standard input if it is `-`. The answer has the value of the last expression under `value`, and what the code printed under `output`. The code is stopped after 10 seconds of processor time, or after the seconds given with `--time`. |
+| `giulia evaluate <name> <code> [--time <seconds>]` | Run code in an instance, or read the code from standard input if it is `-`. The answer has the value of the last expression under `value`, and what the code printed under `output`. The code is stopped after 10 seconds of processor time, or after the seconds given with `--time`, from 1 to 3600. |
 | `giulia update <name> [--branch <branch>]` | Give an instance the newest program of its branch, or of another branch, to which it then belongs. |
 | `giulia forget <name> <variable>...` | Delete variables from an instance. |
 | `giulia copy-instance <name> <new name>` | Copy an instance with all its variables. The copy is itself an instance, and lives until `giulia stop`. |
-| `giulia exchange-instances <name> <copy> [--before <code>] [--then <code>]` | Let an instance and a copy of it change places, so that the copy has the name from then on. The code of `--before` runs first, in the instance; the code of `--then` runs after that, in the copy. If something fails, no name changes. A copy can also take the place of an instance that has ended. |
+| `giulia exchange-instances <name> <copy> [--before <code>] [--then <code>]` | Let an instance and a copy of it change places, so that the copy has the name from then on. The code of `--before` runs first, in the instance; the code of `--then` runs after that, in the copy. If something fails, no name changes, unless the instance has ended by then. A copy can also take the place of an instance that has ended. |
 | `giulia stop <name>` | End an instance. |
 | `giulia instances` | List the instances with their branch, program, memory and variables. For a copy, also show its origin and the memory that it does not share. |
 | **Work with branches and git** | |
@@ -312,7 +312,7 @@ $ giulia test main --again test_round_price
 
 ## The profile of a function
 
-`giulia profile` runs a function repeatedly until it has 1,000 samples, or for 10 seconds. `--time` sets another limit, from 1 to 9999 seconds. For a function that keeps the processor busy, the answer comes after about
+`giulia profile` runs a function repeatedly until it has 1,000 samples, or for 10 seconds. `--time` sets another limit, from 1 to 3600 seconds. For a function that keeps the processor busy, the answer comes after about
 2 seconds.
 
 ```

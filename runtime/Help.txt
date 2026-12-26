@@ -64,14 +64,16 @@ usage: giulia start <store>
        giulia start <branch> <name> [--no-backup] [--safety <level>]
 
 With one argument, start the server of a store and keep it running in the
-foreground. <store> is a folder, which is created if it does not exist. The
-server prints 'The server is ready.' once it accepts commands. The first start
-of a new store compiles the server, which takes up to half a minute. The server
-has no stop command: end its process with a signal such as SIGTERM.
+foreground. <store> is a folder, which is created if it does not exist; its
+parent folder must exist. The server prints 'The server is ready.' once it
+accepts commands. The first start of a new store compiles the server, which
+takes up to half a minute. The server has no stop command: end its process with
+a signal such as SIGTERM.
 
 With two arguments, start an instance called <name>: a process that runs the
 program of <branch> and keeps variables between requests, like a REPL. It ends
-one hour after its last request, or with 'giulia stop'.
+one hour after its last request, or with 'giulia stop'. A name has up to 64
+letters, digits, '-' and '_'.
 
   --no-backup       do not back up the instance before each request; a request
                     that fails can then leave some of its changes behind
@@ -79,8 +81,8 @@ one hour after its last request, or with 'giulia stop'.
                     'giulia help test'
 
 Example:
-  giulia start store &
-  store/giulia start agent-a work
+  giulia start store &                # then wait until the server is ready
+  store/giulia start main work
 
 == list
 usage: giulia list <branch> [<text>] [--in <group>...] [--all]
@@ -89,7 +91,8 @@ List the groups of a branch. With --in, list the definitions of these groups.
 With <text>, list the definitions and comments that contain the text, together
 with the matching lines. The text must be part of one line.
 
-  --in <group>...  look only in these groups; must come after <text>
+  --in <group>...  look only in these groups; must come after <text>, because
+                   every word after it is a group
   --all            print the whole list, however long it is
 
 Example:
@@ -123,7 +126,8 @@ can only be found when the program runs are listed separately, as open_uses.
 
   <thing>          a function, a type, a constant, a field such as Item.price,
                    or one method such as 'get_total(Vector{Item})'
-  --in <group>...  look only in these groups; must come last
+  --in <group>...  look only in these groups; must come after the things,
+                   because every word after it is a group
   --all            print the whole list, however long it is
 
 Example:
@@ -146,7 +150,9 @@ usage: giulia set <branch> --from <program> [<group>] [--whole] [--all]
 
 Read definitions from standard input, store them in a branch, and run the tests
 that the change affects. The answer lists the changes, the errors and the tests
-that do not pass. The edit is stored even if a test fails.
+that do not pass. The edit is stored even if a test fails, unless the branch
+has the setting 'tests' (see 'giulia help branch-settings'). An edit with a
+syntax error is not stored.
 
 A definition replaces the one with the same name and the same argument types.
 Any other definition is new and goes to the end of its group. Definitions that
@@ -158,9 +164,10 @@ the group of the definitions below it.
                     merged. If someone else changed the same definition,
                     nothing is stored, and the answer shows both versions under
                     conflicts.
-  <group>           the input contains only this group and no group lines
+  <group>           the input contains only this group
   --whole           the input is the whole program, or the whole group:
-                    definitions that are not in it are deleted
+                    definitions that are not in it are deleted. In a whole
+                    program, every group starts with its '# group' line.
   --all             print every entry of the answer
   --message <text>  the commit message, if git follows the branch
 
@@ -171,8 +178,9 @@ Example:
 usage: giulia rename <branch> --from <program> <thing> <name> [--all]
                      [--message <text>]
 
-Rename a definition, a field or a group. All uses get the new name too. The
-answer lists the uses that Giulia cannot be sure about, as open_uses and texts.
+Rename a definition, a field or a group. All uses get the new name too. A method
+has the name of its function, so rename the function. The answer lists the uses
+that Giulia cannot be sure about, as open_uses and texts.
 
   --from <program>  the number of the program that you read
   --all             print every entry of the answer
@@ -185,8 +193,9 @@ Example:
 usage: giulia move <branch> --from <program> <thing> <group> [<thing>] [--all]
                    [--message <text>]
 
-Move a definition to the end of a group. If a second definition is given, move
-the first one directly behind it. Moving changes no code, so no test runs.
+Move a definition to the end of a group. If a second definition is given, which
+must be in that group, move the first one directly behind it. Moving changes no
+code, so no test runs.
 
   --from <program>  the number of the program that you read
   --all             print every entry of the answer
@@ -200,7 +209,9 @@ usage: giulia delete <branch> --from <program> <thing> [--all]
                      [--message <text>]
 
 Delete a definition, and run the tests that this affects. Deleting a function
-deletes all its methods. Definitions that still use it get an error.
+deletes all its methods. Definitions that still use it get an error. A group can
+only be deleted when it is empty. To delete a field, send the struct without it
+with 'giulia set'.
 
   --from <program>  the number of the program that you read
   --all             print every entry of the answer
@@ -241,7 +252,8 @@ arguments whose name starts with 'test_'; it passes if it returns true.
                          0  none
   --all                print every entry of the answer
 
-The exit status is 0 only if every test passes.
+The exit status is 0 only if every test passes and, with --again, no outcome
+changed.
 
 Example:
   giulia test main
@@ -274,7 +286,8 @@ Run a test, or any other function without arguments, again and again, and show
 which methods and calls take the time. Sampling stops after 1,000 samples of
 one millisecond, or after 10 seconds.
 
-  --time <seconds>  sample for at most this long, from 1 to 9999
+  --time <seconds>  sample for at most this long, from 1 to 3600; the limit of
+                    1,000 samples stays
   --all             print every entry of the answer
   --safety <level>  run the code at safety level 0, 1 or 2 (default 2); see
                     'giulia help test'
@@ -290,7 +303,7 @@ first state, and advance(state) returns the next one. Every state and everything
 that the program prints appear as one line of JSON. The program picks up edits
 of the branch while it runs.
 
-  <milliseconds>    the pause between two steps (default 100); 0 means none
+  <milliseconds>    the pause between two steps, from 0 to 3600000 (default 100)
   --safety <level>  run the code at safety level 0, 1 or 2 (default 2); see
                     'giulia help test'
 
@@ -302,11 +315,12 @@ usage: giulia evaluate <name> <code> [--time <seconds>] [--message <text>]
 
 Run code in an instance. The answer contains the value of the last expression
 and everything that the code printed. Variables that the code assigns keep their
-values for the next request. If the code fails, no variable changes.
+values for the next request. If the code fails, no variable changes, unless the
+instance was started with --no-backup.
 
   <code>            the code, or - to read it from standard input
   --time <seconds>  stop the code after this much processor time, from 1 to
-                    9999 (default 10); must come directly after <code>
+                    3600 (default 10); must come directly after <code>
   --message <text>  the commit message, if the code edits the program and git
                     follows the branch
 
@@ -339,7 +353,8 @@ usage: giulia copy-instance <name> <new name>
 
 Copy an instance with all its variables. The copy is an instance of its own: use
 it to try something without touching the original. It lives until 'giulia stop'
-or until its server or its branch ends.
+or until its server or its branch ends. The command is refused if the machine
+has less free memory than the instance uses.
 
 Example:
   giulia copy-instance work try
@@ -350,10 +365,13 @@ usage: giulia exchange-instances <name> <copy> [--before <code>]
 
 Let an instance and a copy of it change places, so that the copy has the name
 <name> from then on. A copy can also take the place of an instance that has
-ended. If something fails, no name changes.
+ended. If something fails, no name changes, unless the instance has ended by
+then.
 
   --before <code>  run this code in the instance first
   --then <code>    run this code in the copy after that
+
+The code of both options can change variables, but not the program.
 
 Example:
   giulia exchange-instances work try
@@ -432,6 +450,7 @@ Without a setting, show the settings of a branch.
   git=<repository>:<branch>:<folder>
       Commit every change of the branch to a branch of a git repository. If
       <folder> is empty, the program is the whole content of the git branch.
+      The git branch must not be checked out anywhere.
   tests=no-worse
       Refuse a change if it breaks a test that passed before, or adds an error
       or a test that does not pass.
@@ -456,8 +475,11 @@ usage: giulia save <branch> <folder>
 
 Write the program of a branch into a folder of a git repository, with one file
 for each group. The files 'numbers', 'hash' and 'origins' belong to the program:
-commit them too. Giulia does not commit the files. To let every change become a
-commit, see 'giulia help branch-settings'.
+commit them too. Files of groups that no longer exist are deleted.
+
+The command is refused if the folder contains files that 'giulia save' did not
+write, or that were changed since. Giulia does not commit the files. To let
+every change become a commit, see 'giulia help branch-settings'.
 
 Example:
   giulia save main ~/shop/program
@@ -467,8 +489,9 @@ usage: giulia load <folder> <branch> [<commit>] [--message <text>]
 
 Give a branch the program that is committed in a folder of a git repository.
 Files that are not committed are ignored. The branch is created if it does not
-exist. If it has changes that the commit does not contain, the command is
-refused: load the commit into a new branch then, and merge.
+exist. If it already contains the program of the commit, it stays as it is. If
+both have changes that the other lacks, the command is refused: load the commit
+into a new branch then, and merge.
 
   <commit>          a commit, branch or tag (default HEAD)
   --message <text>  the commit message, if git follows <branch>
@@ -492,7 +515,8 @@ returns nothing, or an Int, which becomes the exit status.
   --small             leave out the names of functions, which only debuggers and
                       profilers use
   --safety <level>    build with the checks of safety level 0, 1 or 2 (default
-                      2); below 2, the tests run first. See 'giulia help test'.
+                      2); below 2, the tests run first, but the file is written
+                      even if one fails. See 'giulia help test'.
 
 Example:
   giulia build main 'main(Vector{String})' shop --processor x86-64
@@ -501,8 +525,8 @@ Example:
 usage: giulia collect
 
 Delete the programs, machine code and test results that no branch, no instance
-and no commit in git needs. Nothing runs this automatically. It can run while
-the store is in use.
+and no commit in git needs. Nothing runs this automatically. The store can be in
+use meanwhile, but the command is refused while an instance runs a request.
 
 == write-seed
 usage: giulia write-seed <branch> <folder>

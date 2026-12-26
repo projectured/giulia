@@ -17,10 +17,15 @@ static const char *find_text(const char *start, const char *text) {
     return found ? found : help_text_end;
 }
 
+static const char *find_next_page(const char *page) {
+    const char *found = memmem(page, help_text_end - page, PAGE_START, strlen(PAGE_START));
+    return found ? found + 1 : help_text_end;
+}
+
 // The page of a command and its size, or `NULL`.
 static const char *find_page(const char *command, int64_t *size) {
     size_t name_size = strlen(command);
-    for (const char *page = help_text; page < help_text_end; page = find_text(page, PAGE_START) + 1) {
+    for (const char *page = help_text; page < help_text_end; page = find_next_page(page)) {
         const char *name = page + strlen("== "), *line_end = find_text(name, "\n");
         if ((size_t)(line_end - name) != name_size || memcmp(name, command, name_size) != 0) continue;
         *size = find_text(line_end, PAGE_START) - line_end - 1;
@@ -36,7 +41,7 @@ const char *find_help_page(const char *command, int64_t *size) {
 }
 
 static int print_all_pages(void) {
-    for (const char *page = help_text; page < help_text_end; page = find_text(page, PAGE_START) + 1) {
+    for (const char *page = help_text; page < help_text_end; page = find_next_page(page)) {
         const char *start = find_text(page, "\n") + 1, *end = find_text(start - 1, PAGE_START);
         if (page != help_text) write_bytes(STDOUT_FILENO, "\n", 1);
         write_bytes(STDOUT_FILENO, start, end - start);
