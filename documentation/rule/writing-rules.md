@@ -56,7 +56,7 @@ A document of a part describes one part. A design document describes what more t
 | a new decision, or a decision that is built now | an entry in [architecture-decisions.md](../design/architecture-decisions.md), with the way that was rejected and what shows the claim |
 | a new or changed part | the document of the part in [package/](../package/README.md) |
 | a new process, or a new way in which two processes talk | [communication-anatomy.md](../design/communication-anatomy.md) |
-| a new or changed command | [command-reference.md](../guide/command-reference.md) |
+| a new or changed command | [command-reference.md](../guide/command-reference.md), and its page in the help, [Help.txt](../../runtime/Help.txt) |
 | a new command, a new form of the language, or a limit that went away, when an agent that writes a program must know it | [agent-guide.md](../guide/agent-guide.md), which stays short |
 | a feature that the front page names as missing, or a number that it shows | [the front page](../../README.md). It names no plan step and no state of a plan. |
 | a new or changed requirement, or a new state of one | [accepted-requirements.md](../requirement/accepted-requirements.md) |
@@ -67,7 +67,9 @@ A document of a part describes one part. A design document describes what more t
 
 ## The language
 
-- Write plain technical English: short sentences, the active voice, simple tenses.
+- **A text for a user has the English of the manual pages of Linux.** These texts are the front page, the help of the command line, and the documents of [guide/](../guide/) for a
+  user. Say first what a thing does, in natural sentences that are easy to read. Then give the options, the limits and an example. The owner decided this on 2026-12-26.
+- Write each other text in plain technical English: short sentences, the active voice, simple tenses.
 - Use one word for one thing, and the same word each time.
 - Do not use an abbreviation that the reader can not know.
 - Put a limit where a reader looks for the feature, and not in one list at the end of another document.
@@ -85,6 +87,7 @@ again. A change of a `.dot` file commits the new `.svg` file too.
 
 - the title in line 1, and the header in line 3;
 - that [README.md](../README.md) lists each document of this folder;
-- each link to a file or to a heading, in the documents, in the plans, and in the two files at the root of the project.
+- each link to a file or to a heading, in the documents, in the plans, and in the two files at the root of the project;
+- that the help of the command line and [command-reference.md](../guide/command-reference.md) have the same commands.
 
 So a document that moves, and a heading that gets other words, need a search for their links first.

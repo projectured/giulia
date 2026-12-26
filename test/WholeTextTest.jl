@@ -327,7 +327,7 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test startswith(refuse("# group a.gl\nconst wrap = 1\nfunction wrap$number(position::Int)\n    return 1\nend", "--whole"), "more than one thing has the name wrap: wrapₙ, wrapₙ; ")
             @test startswith(refuse("const State = 1", "motion.gl", "--whole"), "more than one thing has the name State: Stateₙ, Stateₙ; ")
             @test refuse("# group state₉₉₉.gl\nconst A = 1") == "the program has no stateₙ.gl"
-            @test ask_server(server, "set", "main", "a.gl", "b.gl", "--whole"; input = text).text == Giulia.USAGE
+            @test ask_server(server, "set", "main", "a.gl", "b.gl", "--whole"; input = text).text == Giulia.write_usage("set")
             @test show() == text && get_program_number(server.store, "main") == 2
         end
         # A thing with its number can get a new name while another thing takes the old one, in each order.

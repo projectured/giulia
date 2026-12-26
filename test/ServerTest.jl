@@ -414,7 +414,8 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
             @test first(ask("set", "main"; input = "function number()\n return 1\nend"))
             @test contains(last(ask("set", "main"; input = caller * "function number()\n return true\nend")), """"callers": ["use_number()"]""")
             @test ask("test", "nobody") == (false, """{"error": "there is no branch nobody"}""")
-            @test ask("tset", "main") == ask() == ask("set") == (false, chomp(Giulia.USAGE))
+            @test ask("tset", "main") == ask() == (false, chomp(Giulia.write_usage("giulia")))
+            @test ask("set") == (false, chomp(Giulia.write_usage("set")))
         end
     end
 

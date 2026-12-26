@@ -168,7 +168,7 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
             return answer_edit(store, holder, parameters[1], parameters[3], EditCommand(command, words, input), limit)
         end
     end
-    return Answer(false, write_usage())
+    return Answer(false, write_usage(get_parameter(arguments, 1, "")))
 end
 
 # Whether a command runs code of the program, and so takes the option `--safety <level>`.

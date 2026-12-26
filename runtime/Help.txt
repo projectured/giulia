@@ -1,0 +1,512 @@
+== giulia
+usage: giulia start <store>
+       <store>/giulia <command> [<argument>...]
+       giulia help [<command>]
+
+Giulia keeps a program as a database of definitions, in a folder called the
+store. One server opens a store and answers its commands. The server puts a
+copy of giulia into the store; use that copy for every command but the first.
+
+Server:
+  start               start the server of a store
+
+Read a program:
+  list                list groups and definitions, or search for a text
+  show                print a program, a group or single definitions
+  uses                show where a function, type or field is used
+  compare             show the differences between two branches
+
+Change a program:
+  set                 add or replace definitions
+  rename              rename a definition or field everywhere
+  move                move a definition to another group or place
+  delete              delete a definition
+  bind                make every use of one definition mean another
+
+Test and debug:
+  test                run the tests that have no result yet
+  explain             show why a test fails, or list the facts of a method
+  profile             show where a function spends its time
+  run                 run a program step by step and watch its state
+
+Run code in an instance, which keeps variables like a REPL:
+  start               start an instance
+  evaluate            run code in an instance
+  update              give an instance the newest program
+  forget              delete variables of an instance
+  copy-instance       copy an instance with all its variables
+  exchange-instances  let a copy take the place of an instance
+  stop                end an instance
+  instances           list the instances
+
+Work with branches and git:
+  branch              create a branch
+  branches            list the branches and their state
+  merge               bring the changes of one branch into another
+  branch-settings     let git follow a branch, or require passing tests
+  delete-branch       delete a branch
+  save                write a program into a git repository
+  load                read a program from a git repository
+
+Build and maintain:
+  build               write an executable file
+  collect             delete data that is no longer needed
+  write-seed          write the machine code of a server (for developers)
+
+'giulia help <command>' explains one command, and 'giulia help --all' explains
+all of them. Answers are JSON, except for the text of a program and this help.
+The exit status is 0 on success, 1 if something is wrong with the request or
+the program, and 100 if there is no answer, for example because no server is
+running.
+
+== start
+usage: giulia start <store>
+       giulia start <branch> <name> [--no-backup] [--safety <level>]
+
+With one argument, start the server of a store and keep it running in the
+foreground. <store> is a folder, which is created if it does not exist. The
+server prints 'The server is ready.' once it accepts commands. The first start
+of a new store compiles the server, which takes up to half a minute. The server
+has no stop command: end its process with a signal such as SIGTERM.
+
+With two arguments, start an instance called <name>: a process that runs the
+program of <branch> and keeps variables between requests, like a REPL. It ends
+one hour after its last request, or with 'giulia stop'.
+
+  --no-backup       do not back up the instance before each request; a request
+                    that fails can then leave some of its changes behind
+  --safety <level>  run the code at safety level 0, 1 or 2 (default 2); see
+                    'giulia help test'
+
+Example:
+  giulia start store &
+  store/giulia start agent-a work
+
+== list
+usage: giulia list <branch> [<text>] [--in <group>...] [--all]
+
+List the groups of a branch. With --in, list the definitions of these groups.
+With <text>, list the definitions and comments that contain the text, together
+with the matching lines. The text must be part of one line.
+
+  --in <group>...  look only in these groups; must come after <text>
+  --all            print the whole list, however long it is
+
+Example:
+  giulia list main
+  giulia list main --in cart.gl
+  giulia list main "price *"
+
+== show
+usage: giulia show <branch> [<thing>...] [--numbers]
+
+Print the whole program of a branch, or only the given groups or definitions. A
+definition is printed with the type of its result and its callers.
+
+The text of a whole program starts with the number of the program, which the
+option --from of the editing commands needs. You can change this text and send
+it back with 'giulia set'.
+
+  <thing>    a group such as cart.gl, a name such as get_total, or one method
+             such as 'get_total(Vector{Item})'
+  --numbers  print the number behind the name of every definition and field
+
+Example:
+  giulia show main cart.gl
+  giulia show main get_total Item
+
+== uses
+usage: giulia uses <branch> <thing>... [--in <group>...] [--all]
+
+List every definition that uses a thing, with the lines of the uses. Uses that
+can only be found when the program runs are listed separately, as open_uses.
+
+  <thing>          a function, a type, a constant, a field such as Item.price,
+                   or one method such as 'get_total(Vector{Item})'
+  --in <group>...  look only in these groups; must come last
+  --all            print the whole list, however long it is
+
+Example:
+  giulia uses main Item.price
+
+== compare
+usage: giulia compare <branch> <branch> [--all]
+
+Show what the second branch has that differs from the first: definitions that
+were added, removed, changed, renamed or moved, with the lines that changed.
+
+  --all  print the whole list, however long it is
+
+Example:
+  giulia compare main agent-a
+
+== set
+usage: giulia set <branch> --from <program> [<group>] [--whole] [--all]
+                  [--message <text>]
+
+Read definitions from standard input, store them in a branch, and run the tests
+that the change affects. The answer lists the changes, the errors and the tests
+that do not pass. The edit is stored even if a test fails.
+
+A definition replaces the one with the same name and the same argument types.
+Any other definition is new and goes to the end of its group. Definitions that
+are not in the input stay as they are. A line such as '# group cart.gl' names
+the group of the definitions below it.
+
+  --from <program>  the number of the program that you read; every answer
+                    contains it. If the branch has moved on since, the edit is
+                    merged. If someone else changed the same definition,
+                    nothing is stored, and the answer shows both versions under
+                    conflicts.
+  <group>           the input contains only this group and no group lines
+  --whole           the input is the whole program, or the whole group:
+                    definitions that are not in it are deleted
+  --all             print every entry of the answer
+  --message <text>  the commit message, if git follows the branch
+
+Example:
+  giulia set agent-a --from 4 < new-total.gl
+
+== rename
+usage: giulia rename <branch> --from <program> <thing> <name> [--all]
+                     [--message <text>]
+
+Rename a definition, a field or a group. All uses get the new name too. The
+answer lists the uses that Giulia cannot be sure about, as open_uses and texts.
+
+  --from <program>  the number of the program that you read
+  --all             print every entry of the answer
+  --message <text>  the commit message, if git follows the branch
+
+Example:
+  giulia rename agent-a --from 6 Item.count pieces
+
+== move
+usage: giulia move <branch> --from <program> <thing> <group> [<thing>] [--all]
+                   [--message <text>]
+
+Move a definition to the end of a group. If a second definition is given, move
+the first one directly behind it. Moving changes no code, so no test runs.
+
+  --from <program>  the number of the program that you read
+  --all             print every entry of the answer
+  --message <text>  the commit message, if git follows the branch
+
+Example:
+  giulia move agent-a --from 6 get_total cart.gl Item
+
+== delete
+usage: giulia delete <branch> --from <program> <thing> [--all]
+                     [--message <text>]
+
+Delete a definition, and run the tests that this affects. Deleting a function
+deletes all its methods. Definitions that still use it get an error.
+
+  --from <program>  the number of the program that you read
+  --all             print every entry of the answer
+  --message <text>  the commit message, if git follows the branch
+
+Example:
+  giulia delete agent-a --from 6 'count_items(Vector{Item})'
+
+== bind
+usage: giulia bind <branch> --from <program> <thing> <thing> [--all]
+                   [--message <text>]
+
+Make every use of the first definition mean the second one, and run the tests
+that this affects. The first definition itself does not change.
+
+  --from <program>  the number of the program that you read
+  --all             print every entry of the answer
+  --message <text>  the commit message, if git follows the branch
+
+Example:
+  giulia bind agent-a --from 6 old_total get_total
+
+== test
+usage: giulia test <branch> [--again [<test>...]] [--safety <level>] [--all]
+
+Run the tests of a branch and print the results. A test whose code has not
+changed keeps its result and does not run again. A test is a function without
+arguments whose name starts with 'test_'; it passes if it returns true.
+
+  --again [<test>...]  run all tests, or the given ones, even if they have a
+                       result; tests whose outcome changed are listed under
+                       changed
+  --safety <level>     which requires, provides, maintains and declares to
+                       check:
+                         2  all of them (default)
+                         1  only the conditions of level 1, which every
+                            requires has unless it says otherwise
+                         0  none
+  --all                print every entry of the answer
+
+The exit status is 0 only if every test passes.
+
+Example:
+  giulia test main
+  giulia test main --again test_get_total
+
+== explain
+usage: giulia explain <branch> <test> [--safety <level>]
+       giulia explain <branch> <method> --facts
+
+Explain why a test does not pass. The answer shows the first call that returns
+something else than in the last program in which the test passed, and everything
+that the test printed.
+
+With --facts, list what the compiler knows about a method: for example whether
+it changes its arguments, whether it always ends, and which exceptions it can
+throw. Each fact comes with its cause.
+
+  --safety <level>  run the test at safety level 0, 1 or 2 (default 2); see
+                    'giulia help test'
+
+Example:
+  giulia explain agent-a test_get_total
+  giulia explain agent-a 'get_total(Vector{Item})' --facts
+
+== profile
+usage: giulia profile <branch> <function> [--time <seconds>] [--all]
+                      [--safety <level>]
+
+Run a test, or any other function without arguments, again and again, and show
+which methods and calls take the time. Sampling stops after 1,000 samples of
+one millisecond, or after 10 seconds.
+
+  --time <seconds>  sample for at most this long, from 1 to 9999
+  --all             print every entry of the answer
+  --safety <level>  run the code at safety level 0, 1 or 2 (default 2); see
+                    'giulia help test'
+
+Example:
+  giulia profile main test_report
+
+== run
+usage: giulia run <branch> [<milliseconds>] [--safety <level>]
+
+Run the program of a branch until you press Ctrl-C. make_state() returns the
+first state, and advance(state) returns the next one. Every state and everything
+that the program prints appear as one line of JSON. The program picks up edits
+of the branch while it runs.
+
+  <milliseconds>    the pause between two steps (default 100); 0 means none
+  --safety <level>  run the code at safety level 0, 1 or 2 (default 2); see
+                    'giulia help test'
+
+Example:
+  giulia run main 500
+
+== evaluate
+usage: giulia evaluate <name> <code> [--time <seconds>] [--message <text>]
+
+Run code in an instance. The answer contains the value of the last expression
+and everything that the code printed. Variables that the code assigns keep their
+values for the next request. If the code fails, no variable changes.
+
+  <code>            the code, or - to read it from standard input
+  --time <seconds>  stop the code after this much processor time, from 1 to
+                    9999 (default 10); must come directly after <code>
+  --message <text>  the commit message, if the code edits the program and git
+                    follows the branch
+
+Example:
+  giulia evaluate work 'items = make_sample_cart()'
+  giulia evaluate work - --time 60 < experiment.gl
+
+== update
+usage: giulia update <name> [--branch <branch>]
+
+Give an instance the newest program of its branch. The variables stay. The
+update is refused if a variable holds a value of a struct that changed.
+
+  --branch <branch>  take the program of another branch; from then on, the
+                     instance belongs to that branch
+
+Example:
+  giulia update work
+
+== forget
+usage: giulia forget <name> <variable>...
+
+Delete variables from an instance.
+
+Example:
+  giulia forget work items total
+
+== copy-instance
+usage: giulia copy-instance <name> <new name>
+
+Copy an instance with all its variables. The copy is an instance of its own: use
+it to try something without touching the original. It lives until 'giulia stop'
+or until its server or its branch ends.
+
+Example:
+  giulia copy-instance work try
+
+== exchange-instances
+usage: giulia exchange-instances <name> <copy> [--before <code>]
+                                 [--then <code>]
+
+Let an instance and a copy of it change places, so that the copy has the name
+<name> from then on. A copy can also take the place of an instance that has
+ended. If something fails, no name changes.
+
+  --before <code>  run this code in the instance first
+  --then <code>    run this code in the copy after that
+
+Example:
+  giulia exchange-instances work try
+
+== stop
+usage: giulia stop <name>
+
+End an instance. Its variables are lost.
+
+To stop the server of a store, send a signal such as SIGTERM to its process.
+
+== instances
+usage: giulia instances
+
+List the instances with their branch, program, memory and variables. An instance
+that is running a request is shown as busy.
+
+== branch
+usage: giulia branch <new branch> <branch>
+
+Create a branch that starts with the program of an existing branch.
+
+Example:
+  giulia branch agent-a main
+
+== branches
+usage: giulia branches
+
+List the branches. For each one, show its program, its settings, the known test
+results, its newest commit in git and the commits that git has not accepted yet.
+This command runs no tests.
+
+== merge
+usage: giulia merge <from> <into> [<thing>...] [-] [--all] [--message <text>]
+       giulia merge <from> <into> [<thing>...] --only <definition>...
+                    [--with-used] [--replace] [-] [--all] [--message <text>]
+       giulia merge <from> <into> [<thing>...] --known
+                    [--with-used] [-] [--all] [--message <text>]
+
+Bring the changes of the branch <from> into the branch <into>, and run the tests
+that this affects. If both branches changed the same definition, nothing is
+merged, and the answer shows both versions under conflicts. Repeat the merge
+with your decisions:
+
+  -        read the definitions that should win from standard input
+  <thing>  delete this definition
+
+By default, all changes are merged. To merge only some of them:
+
+  --only <definition>...  merge only these functions, methods, structs,
+                          constants or groups; anything after --only that is
+                          not an option is such a name
+  --known                 merge only definitions that both branches have
+  --with-used             also bring what the merged definitions use and <into>
+                          does not have
+  --replace               with --only, take the version of <from> even if <into>
+                          changed the definition too
+
+Other options:
+
+  --all             print every entry of the answer
+  --message <text>  the commit message, if git follows <into>
+
+Example:
+  giulia merge main agent-a
+  giulia merge agent-a main --message "count the pieces of each item"
+  giulia merge library main --only startswith --with-used
+
+== branch-settings
+usage: giulia branch-settings <branch>
+       giulia branch-settings <branch> git=[<repository>:<branch>:<folder>]
+       giulia branch-settings <branch> tests=[no-worse|all-pass]
+
+Without a setting, show the settings of a branch.
+
+  git=<repository>:<branch>:<folder>
+      Commit every change of the branch to a branch of a git repository. If
+      <folder> is empty, the program is the whole content of the git branch.
+  tests=no-worse
+      Refuse a change if it breaks a test that passed before, or adds an error
+      or a test that does not pass.
+  tests=all-pass
+      Refuse a change unless every test passes and there are no errors.
+  git=, tests=
+      Remove the setting.
+
+Example:
+  giulia branch-settings main git=.:program:
+  giulia branch-settings main tests=no-worse
+
+== delete-branch
+usage: giulia delete-branch <branch>
+
+Delete a branch and stop its instances. Changes that were not merged into
+another branch are lost. A branch cannot be deleted if it is the only one, if
+'giulia run' is running its program, or if git has not accepted all its commits.
+
+== save
+usage: giulia save <branch> <folder>
+
+Write the program of a branch into a folder of a git repository, with one file
+for each group. The files 'numbers', 'hash' and 'origins' belong to the program:
+commit them too. Giulia does not commit the files. To let every change become a
+commit, see 'giulia help branch-settings'.
+
+Example:
+  giulia save main ~/shop/program
+
+== load
+usage: giulia load <folder> <branch> [<commit>] [--message <text>]
+
+Give a branch the program that is committed in a folder of a git repository.
+Files that are not committed are ignored. The branch is created if it does not
+exist. If it has changes that the commit does not contain, the command is
+refused: load the commit into a new branch then, and merge.
+
+  <commit>          a commit, branch or tag (default HEAD)
+  --message <text>  the commit message, if git follows <branch>
+
+Example:
+  giulia load ~/giulia/library library
+
+== build
+usage: giulia build <branch> <function> <file> [--processor native|x86-64]
+                    [--small] [--safety <level>]
+
+Write an executable file that runs a function. The file needs neither Giulia
+nor a server. The function takes either no arguments or a Vector{String}, which
+receives all arguments of the command line, including options such as --help. It
+returns nothing, or an Int, which becomes the exit status.
+
+  <function>          the function with the types of its arguments, such as
+                      'main(Vector{String})' or 'print_sample_total()'
+  --processor <name>  native (default) builds for the processor of this machine;
+                      x86-64 builds a file for every x86-64 processor
+  --small             leave out the names of functions, which only debuggers and
+                      profilers use
+  --safety <level>    build with the checks of safety level 0, 1 or 2 (default
+                      2); below 2, the tests run first. See 'giulia help test'.
+
+Example:
+  giulia build main 'main(Vector{String})' shop --processor x86-64
+
+== collect
+usage: giulia collect
+
+Delete the programs, machine code and test results that no branch, no instance
+and no commit in git needs. Nothing runs this automatically. It can run while
+the store is in use.
+
+== write-seed
+usage: giulia write-seed <branch> <folder>
+
+Write the machine code of a server, for every x86-64 processor, into the files
+of a seed. The program of <branch> must be the program of a server. This command
+is for people who develop Giulia.
