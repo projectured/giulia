@@ -17,17 +17,24 @@ With threads as planned today, all tasks share one memory, and each search for f
 |---|---|---|
 | M1 | An open arena belongs to a task, and a whole task can run in one. So the language gets no new word for the memory of a task. | A new type for the heap of a thread. |
 | M2 | At a write that breaks the rule, the whole arena joins the older memory before the write. | The join at the end of the block (P15). Another task could see the value before. |
-| M3 | A value of at most 64 bytes that can not change is copied at such a write, when all its references lead out of the arena: a short text, a number, a small struct, the function of a new task. The probe checks the number 64. | A join for each of them. Each start of a task would then make the arena join. |
+| M3 | A value that can not change is copied at such a write: a text, a number, a struct of at most 64 bytes, the function of a new task. The arena remembers the copy of each text. The pages of a text of more than 16 KB change to the common memory without a copy. | A join for each of them. Each start of a task would then make the arena join. |
 | M4 | The search of the common memory reads the live values of the open arenas, and frees their garbage too. | A list of the references that go out of each arena. |
 | M5 | All arenas together get the garbage that one memory can have today, and each one at least 1 MB. | The limit of today for each arena: 8 tasks could hold 2 GB of garbage (calculated). |
 | M6 | A start of a task that is no loan is allowed in an arena. When it takes a value of the arena, the arena joins. | An error, as in P17. A function of a library that starts a task would then stop the program. |
 | M7 | `never_races` refuses a call that the compiler does not know. | A check in the run. It would find a race only when it occurs. |
 
+| M8 | Each write of a reference that can run while a block is open has a check, also in code that C calls. | The proof of P14. It is wrong after a join in the middle of a block. |
+| M9 | After a join, the task takes common memory until it took as much as the join gave away, and at least 1 MB. | A new arena at once. A loop with 100,000 passes would give away 6.5 GB of pages (calculated). |
+| M10 | The end of a block waits for each open loan. | The wait of `@sync` alone. It does not wait when its own body throws. |
+| M11 | A function with `never_races` can change its arguments, and each caller shows that the argument is its own. | An error for each change of an argument. No function such as `sort!` could then keep the word. |
+
+Another session looked for programs that break the design on 2026-12-26. It found programs that break each of its seven claims, and ten of them could break memory. M3 and M8 to M11 come from its answer.
+
 ## 3. What it changes in other plans
 
 | Plan | What changes |
 |---|---|
-| [A part of a program runs without a search](a-part-of-a-program-runs-without-a-search.md) | Step 7, the open arenas, is built in the form of step 2 here. Step 3, the closed arenas, gets step 4 here in place of its part 4. P15 and P17 have the new form. Steps 4 to 6 stay, and the count of a `Counted` is atomic. |
+| [A part of a program runs without a search](a-part-of-a-program-runs-without-a-search.md) | Step 7, the open arenas, is built in the form of step 2 here. Step 3, the closed arenas, gets step 4 here in place of its part 4. P14, P15 and P17 have the new form. Steps 4 to 6 stay, and the count of a `Counted` is atomic. |
 | [A program has tasks, files and processes](a-program-has-tasks-files-and-processes.md) | Step 5, the threads, stays as it is. Only the search of the common memory stops all threads. The room for new values belongs to a task that has an arena, and else to the thread. |
 | [The processors share the answers of a check](the-processors-share-the-answers-of-a-check.md) | Its decision 7 said that the controlled common part is only for the compiler and the server. The rules are for all programs now. Its probe and its choice between copies and threads stay. |
 
@@ -70,6 +77,9 @@ For 10,000 random programs with arenas, tasks, channels, scoped values, weak ref
 2. After each block and after each search, a check walks through all values. No value refers to a free page or to a memory that the rule forbids.
 3. A free page has a pattern, and no run reads it.
 4. The same holds with a search after each 100 values, with a join at random writes, and with each number of threads.
+
+**Tests of their own** for the cases that random programs do not find: a function that C calls inside a block, an exception with a touched value, a result whose address C has, an exception in the body of `@sync`, and the exception of a helper that
+holds a lent value. The random programs must write into a value after a join, use `make_beside` on an outer arena, and use `objectid`.
 
 **Planted faults** show that the proof finds a mistake: a write without a check, a join after the write, a write of the C code without a check, a search of an arena with an open loan, and a search of the common memory that leaves one arena out.
 The C code also runs with the thread sanitizer of the C compiler.

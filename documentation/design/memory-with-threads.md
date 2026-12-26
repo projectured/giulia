@@ -9,15 +9,15 @@ yet. [The plan](../../plan/pending/a-task-has-a-memory-of-its-own.md) has the st
 ## The model in short
 
 A program has one common memory, as in Julia. A piece of work can have a memory of its own, which only its task sees. References go only from the own memory to
-the common one, and never back. So a task can search or free its own memory while all other tasks run.
+the common one, and never back. So a task can search or free its own memory while the tasks on all other threads run.
 
-| Memory | Who reaches it | How it becomes free | Who waits then |
+| Memory | Who reaches it | How it becomes free | Which threads stop then |
 | --- | --- | --- | --- |
-| the common memory, the default | all tasks | a search | all tasks |
-| an [open arena](memory-without-a-search.md#an-open-arena): the own memory of a block or of a whole task | one task. Its values can refer to the common memory. | all at once at the end of the block, and a search of its own before | only this task |
-| a [closed arena](memory-without-a-search.md#an-arena): data with its lock | one task at a time, on any thread. It refers to nothing outside. | all at once with `close`, and a search of its own before | only the task inside |
-| an `Owned` value | one place | at its last use | nobody |
-| a `Counted` value | each place that has a share, and only to read | when the last share goes | nobody |
+| the common memory, the default | all tasks | a search | all |
+| an [open arena](memory-without-a-search.md#an-open-arena): the own memory of a block or of a whole task | one task. Its values can refer to the common memory. | all at once at the end of the block, and a search of its own before | only the one of this task |
+| a [closed arena](memory-without-a-search.md#an-arena): data with its lock | one task at a time, on any thread. It refers to nothing outside. | all at once with `close`, and a search of its own before | only the one of the task inside |
+| an `Owned` value | one place | at its last use | none |
+| a `Counted` value | each place that has a share, and only to read | when the last share goes | none |
 
 The model has no new kind of memory beside those that the owner approved for [memory without a search](memory-without-a-search.md). New is what they mean when a
 program has many threads.
@@ -72,12 +72,20 @@ An open arena belongs to a task, and not to a thread. A task that waits can go o
 holds what belongs to a task ([tasks.md](../package/runtime/tasks.md#the-task-and-its-record)), and the room for new values moves there.
 
 - **The same machine code** runs in each memory. The code takes memory from the room of the machine, and the start of a block exchanges the room.
-- **A search of an arena stops only its task.** It starts from the stack of this task, from the start of the block on, and from the other words that belong to the task: its exception, its scoped values, and its fixed
-  values. The live values of the blocks inside count too. It marks and moves only values of the arena, and it stops at each reference that goes out. No other task can hold an address in the arena, so all others run on.
+- **A search of an arena stops only its thread.** No other task can hold an address in the arena, so all tasks on other threads run on. The tasks that share the thread wait, as they do for any other work of this task.
 - **A long task** puts its whole work into one arena, and smaller blocks inside of it. The inner blocks free their garbage at once. The outer arena has a search.
+- **A task can wait inside its arena.** So a worker can keep one arena for its whole life, and its cache does not lie in the common memory:
 
-This is the first change of an approved text: today [the plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#104-the-end-of-a-block) says
-that a search in a block reads the whole memory.
+```julia
+Threads.@spawn run_in_arena() do
+    cache = Dict{String,Int}()
+    for job in jobs                  # waits for the next job
+        run_job!(cache, job)
+    end
+end
+```
+
+A job that comes from a channel is a common value, and the arena can refer to it.
 
 ### An own memory for each task by itself
 
@@ -99,40 +107,77 @@ There are four ways for a value to go into the common memory:
 | Way | What the program writes | What it does |
 | --- | --- | --- |
 | made outside | `make_beside(table) do … end` | the value lies in the common memory from its start. This is the normal way. |
-| a small value that can not change is copied | nothing | a value of at most 64 bytes whose references all lead out of the arena: a short text, a number in a place of an open type, a small struct, or the function of a new task. Julia compares such values by their contents, so no program can see the copy. |
+| a value that can not change is copied | nothing | a text, a number in a place of an open type, a struct of at most 64 bytes, or the function of a new task, when all its references lead out of the arena or to such values. Julia compares these values by their contents, so no program can see the copy. |
 | the whole arena joins | nothing | the pages of the arena become common pages at the write. No value moves, so `===` and each reference stay right. The garbage of the arena then waits for a search. |
 | a copy of a value that can change | `copy(entry)` in `make_beside` | a second value. The program can see the copy, so it says it itself. |
 
+### The check
+
+**Each write of a reference has a check, in all code that can run while a block is open.** There is no proof that leaves a check out, but for one case: the first values of the fields of a new value, outside of `make_beside`. The new value is
+the youngest one, so it can hold each older one. A proof from the text of a block is wrong as soon as an arena can join in the middle:
+
+```julia
+run_in_arena() do
+    node = Node()
+    push!(table.nodes, node)      # the arena joins, so `node` is a common value now
+    node.next = Node()            # this one lies in the new arena, so the write must have a check
+end
+```
+
+In the compiler, a check at each write of a reference costs 0.05 % of the instructions ([the probe](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#99-the-probe-of-the-open-arenas)).
+
+- **Code that C calls** has the check too, because C can call it while a block is open. The same holds for the code that a request of an instance runs.
+- **The C code of the run process** writes references as well. It has the check in one function, which each such write uses.
+
+### The join
+
 **The arena joins before the write happens.** With one thread it was enough that the block frees nothing at its end (P15). With threads, another task can read the
-value at once, so the arena must not search or move it from this moment on. After it, the task goes on with a new and empty arena. The report of a run names
-the write, and in a function that keeps `never_searches` it is an error.
+value at once, so the arena must not search or move it from this moment on. The report of a run names the write. In a function that keeps `never_searches`, it is an error.
 
 - **With blocks in each other,** each arena between the two values joins. A value of the inner arena can refer to the outer one, so the inner one can not join alone. When the
   container lies in an outer arena of the same task, the inner one joins this arena and not the common memory.
-- **Inside `make_beside`,** the first values of the fields count as writes too. `make_beside(table) do; Entry(name) end` copies the text `name`, also a large one, because the program names the place. It joins
-  the arena when `name` is an array of the arena.
-- **A container that gives itself a new array** writes such a value too. A `Dict` that grows makes a new list of its places. In an arena, this list would make the arena join, so the functions of the library
-  make it with `make_beside(index)`. A program with the same pattern needs the same word.
-- **Why only 64 bytes without a word:** a program can write the same text into many places. In Julia they all have one text. Copies of a large text could then need many times the memory.
+- **After a join, the task takes common memory for a while:** until it took as much as the join gave away, and at least 1 MB. Then it opens a new arena. Without this rule, a loop that fills a common list would join in each pass and
+  give away a page of 64 KB each time. The report names the first write as the cause.
+- **Nothing stops a join in the middle,** also not the time limit of a run.
 
-**Each way to another task is such a write.** These are all ways in the language of today (from the session that builds the tasks, 2026-12-26):
+### The copy of a text
+
+- **The arena remembers the common copy of each text.** A program can write one text into many places, and in Julia they all have one text. Here they have one copy.
+- **A text of more than 16 KB has pages of its own.** These pages alone become common pages, without a copy and without a join of the rest, because a text refers to nothing.
+- **A text whose address C has** is not copied, and neither is one with `fix_address!`. The arena joins.
+- **A `WeakRef` in the arena to such a value** keeps it. Else it would become empty while the common copy lives, which can not occur in Julia.
+
+### The containers of the library
+
+A `Dict` that grows makes a new list of its places. In an arena, this list would make the arena join, so the functions of the library make it with `make_beside(index)`. A program with the same pattern needs the same word.
+Inside `make_beside`, the first values of the fields have the check too.
+
+### All ways to another task
+
+Two sessions looked for them in the code on 2026-12-26:
 
 | The way | What happens with a value of the arena |
 | --- | --- |
-| a write into a field or an element of a common value, also by `push!` | the arena joins |
-| the function of a new task, with the variables that it uses | the function is a small value that can not change, so it is copied. When one of its variables is a larger value of the arena, the arena joins, but not for [a loan](#a-loan-to-other-tasks). The compiler gives a warning at a line where this always occurs. |
+| a write into a field or an element of a common value, also by `push!`, and also by the C functions that write a field | the arena joins |
 | a variable that the block shares with the code around it, or with a function that is a value | the variable lies in a cell outside of the block, so a write is the first row |
-| the result or the exception of a task that ends | it leaves the block first, so it is copied out. Nothing else holds a value of the arena then, so no program can see the copy. The copy keeps the number of `objectid`. |
+| the function of a new task, with the variables that it uses | the function is copied. When one of its variables is a value of the arena that can change, the arena joins, but not for [a loan](#a-loan-to-other-tasks). The compiler gives a warning at a line where this always occurs. |
 | the value or the exception that a task gives to another one, with `notify`, `schedule` or `close(channel, exception)` | the arena joins |
 | `put!` into a channel, also without room | the arena joins |
 | a scoped value that a new task gets | the arena joins |
 | a `WeakRef` outside of the arena | the arena joins |
-| an address that C keeps, with `fix_address!` | when the value is still fixed at the end of the block, the arena joins |
+| an address that C has, by `ccall` or by `fix_address!` | a value that stays is never copied. The arena joins at the end of the block when the result reaches such a value, or when one is still fixed. |
 
-Some of these writes are in the C code of the run process, which must have the same check. The `Task` itself, a lock, a condition and a timer always lie in the common memory.
+A `Task`, a lock, a condition and a timer always lie in the common memory.
 
-**No copy without a word of the program.** A hidden copy of a value that can change gives two values. A change of one does not reach the other, and Julia has only one.
-A text can not change, so `make_beside` copies it without a word.
+### The end of a block
+
+1. The block ends, also with an exception. The check of the touched values (`maintains`, at the safety level 2) runs before anything becomes free.
+2. The end waits for each open [loan](#a-loan-to-other-tasks).
+3. The result, or the exception, is copied out. Nothing else holds a value of the arena then, so no program can see the copy. It keeps shared parts, circles and the number of `objectid`. A `WeakRef` in the result gets the copy of its value when the result
+   reaches this value in another way, and else `nothing`.
+4. All pages become free.
+
+A run that ends without a `catch`, such as at its time limit, leaves its arenas open. In an instance, the start of the next run frees them.
 
 ## When two tasks can use the same value
 
@@ -143,14 +188,16 @@ A text can not change, so `make_beside` copies it without a word.
 | it lies in a closed arena | one after the other: `enter` is the lock | the type `Arena` |
 | it is an atomic field, or an atomic element of an array | safe, one step at a time | the language |
 | it is [a table that only grows](#a-table-that-only-grows) | safe: a reader sees each entry complete or not at all | the library |
-| a `Counted` value | safe, because each share only reads | the type `Counted` |
-| an `Owned` value that goes through a channel | the sender loses it, so one task has it | the move |
+| a `Counted` value, or a lent one | safe, because each user only reads | the type `Counted`, and the rules of a loan |
+| an `Owned` value that goes through a channel | the sender loses it, so one task has it. A loan must end before the move. | the move |
 | a common value that can change, with a lock beside it | safe when each use takes the lock | the program, as in Julia |
 | a common value that can change, without a lock | a race: a fault of the program, as in Julia | the program |
 
 The last two rows stay, because a program from Julia must run without a change. For both, the compiler gives a warning at the start of a task on another thread, by
 [fact 8](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), no shared state (step 5 of the plan of the tasks). It can not see which lock belongs to which value, so the warning also comes for a
 correct program with a lock.
+
+The system also writes into a value: the number of `objectid`, and the sign that C has the address. With threads, these writes are atomic, because they can come from two readers at the same time.
 
 ### A table that only grows
 
@@ -163,34 +210,28 @@ kind of memory, only atomic fields and atomic elements of an array.
 ### A function that never races
 
 ```julia
+struct Row                        # no part of it can change
+    name::String
+    count::Int
+end
+
 function add_row!(table::Arena{Table}, row::Row)
     keeps(never_races)
     enter(table) do root          # one task at a time
-        push!(root.rows, row)     # `row` goes in as a copy
+        push!(root.rows, row)
     end
 end
 ```
 
-`never_races` is a word for [a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md). As each restriction, it only forbids. In such a function, and in each function that it calls:
+`never_races` is a word for [a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md). As each restriction, it only forbids. It holds for the function, for each function that it calls, and for each task that it starts:
 
-- a use of a common value that can change is an error, but for the rows of the table above that are safe without the program;
-- a call that the compiler does not know is an error, such as a function from a field;
-- a value that the function made itself, and that nothing else holds yet, is free to change (fact 11).
+- **A use of a common value that can change** is an error, but for the rows of the table above that are safe without the program.
+- **A value that the function made itself,** and that nothing else holds yet, is free to change (fact 11). A variable that a started task uses counts as shared.
+- **A change of an argument** is allowed, because functions such as `sort!` need it. The compiler says "races only through its argument 1", and each caller must show that this argument is its own. The caller that can not show it gets the error.
+- **A call that the compiler does not know** is an error, such as a function from a field. A C function is an error too, when no declaration says that it has no state.
+- **The functions of a lock and of a channel** change common fields inside, and they are right. A fixed list in the language names them. A program can not add a name to this list.
 
 So a function with an ordinary lock beside its value can not keep the word, also when it is correct. The value must go into a closed arena first. The word says nothing about two tasks that wait for each other.
-
-A task can wait inside its arena. So a worker can keep one arena for its whole life, and its cache does not lie in the common memory:
-
-```julia
-Threads.@spawn run_in_arena() do
-    cache = Dict{String,Int}()
-    for job in jobs                  # waits for the next job
-        run_job!(cache, job)
-    end
-end
-```
-
-A job that comes from a channel is a common value, and the arena can refer to it.
 
 ## A loan to other tasks
 
@@ -204,26 +245,45 @@ run_in_arena() do
 end
 ```
 
-- The loan ends with `@sync`, which waits for each task, also after an exception. So the value lives longer than each reader.
-- A lent value is only read, as a `Counted`. So no two tasks can race on it.
-- The arena has no search while the loan is open, because the stacks of other tasks hold its addresses.
-- A variable of the block that such a task writes is an error, because the task would put a value of its own memory into the arena of its parent.
-- The result of each task is copied into the memory of the task that waits.
+- **The end of the block waits for each lent task,** also after an exception or a stop by a person. In Julia, `@sync` does not wait when its own body throws, so the arena counts its open loans itself. A program can then wait where Julia goes on, and the
+  guide must say it.
+- **Everybody only reads a lent value,** also the task that lent it, from the start of the helper to the end of `@sync`. It can not give the variable another value either. So no two tasks can race on it.
+- **A helper that gets a loan runs in an arena of its own,** below the one of its parent. So a list of the helper can hold lent values, and the rule for references stays right.
+- **The arena has no search while a loan is open,** because the stacks of other tasks hold its addresses. For the search of the common memory, each lent value counts as in use.
+- **A variable of the block that a helper writes** is an error, because the helper would put a value of its own memory into the arena of its parent.
+- **The result of a helper is copied one time,** at the end of the helper. So `fetch(task) === fetch(task)` stays true.
+- **An exception of a helper can hold a lent value,** such as the array of a wrong index. When it does, the arena of the parent joins at its end.
 
 The compiler refuses a helper that changes a lent value or keeps it. The facts of a method already say both: fact 2, what it changes, and fact 6, what it keeps. When it does not know a call of the helper, it refuses the loan. This replaces P17, which
 said that a block starts no task and does not wait. A task that can outlive the block gets no loan.
+
+## A closed arena
+
+[A closed arena](memory-without-a-search.md#an-arena) refers to nothing outside. With threads, this needs four rules more:
+
+- A `Task`, a lock and a condition can not lie in it, because they always lie in the common memory. The compiler gives an error.
+- The start of a task inside `enter` can not take a value of the arena, because the task would run without the lock. This is an error, and not a join.
+- The value of a `with` is copied when the block reads it. A `Counted` value is copied with its contents.
+- `enter` writes the end of the stack to a known place, as a call of a C function does. So a search of the common memory finds the values of the callers, also when the thread does not stop.
 
 ## Who searches, and who stops
 
 | Search | It starts from | It reads | It stops |
 | --- | --- | --- | --- |
-| of an open arena | the stack of its task | the live values of this arena | its task |
-| of a closed arena | the stack of the task inside, and the first value | the live values of this arena | the task inside |
-| of the common memory | all stacks | the live values of the common memory and of all open arenas | all tasks, but not one that keeps `never_searches` in a closed arena |
+| of an open arena | the words of its task | the live values of this arena | its thread |
+| of a closed arena | the words of the task inside, and the first value of the arena | the live values of this arena | the thread inside |
+| of the common memory | the words of each task that lives | the live values of the common memory and of the open arenas of these tasks | all threads, but not one that keeps `never_searches` in a closed arena |
+
+**The words of a task** are its whole stack, its registers, the values of each open `with`, the touched values, the last exception, and the values with a fixed address. The live values of an inner block count for the arena around it, and a search
+that moves a value of the outer arena corrects them.
+
+**A task that nobody can wake** does not live ([tasks.md](../package/runtime/tasks.md#the-search-for-free-memory)). The search of the common memory frees it together with its arena. So the arena of a task that waits can be read only after the search reached the task.
+
+`GC.gc()` starts the search of the common memory, also in a block, because a program can expect that a `WeakRef` to a common value becomes empty. `search_arena()` starts only the search of the arena.
 
 **The search of the common memory must read the open arenas,** because their values hold common values. The other way is a list of all references that go out of an arena.
 Each write of such a reference would then pay for the list. The live values of an arena are few, because its garbage goes early. Each stopped thread can read its own
-arenas, all at the same time. Then one thread reads the common memory.
+arenas, all at the same time, when it knows that the task lives. Then one thread reads the common memory.
 
 **The stop of all tasks waits for each search of an arena.** Such a search moves values, so it must end first. This holds for the search of the common memory, for a copy of the process and for the check before an update. So
 the longest stop of all tasks contains the longest search of an arena. A worker with a very large limit makes this stop longer for everyone.
@@ -264,7 +324,7 @@ The pages of an arena are a chain. The end of the block hangs the chain into the
 
 ## One value with one owner, between two memories
 
-An `Owned` value has no other reference. So nobody can see if it was copied, and a move into another memory can copy it. A channel of `Owned` values carries them between two own
+An `Owned` value has no other reference. So nobody can see if it was copied, and a move into another memory can copy it, but for a value whose address C has. A channel of `Owned` values carries them between two own
 memories without a common value. A `Counted` value lies in the common memory when tasks share it, and its count is atomic.
 
 ## A copy of the process, and a program with one thread
@@ -319,7 +379,8 @@ cause: the 8 processes need about 156 s of processor time in the parallel parts,
 | After a write that breaks the rule, the block frees nothing at its end (P15) | The arena joins the common memory at the write. |
 | A block starts no task and does not wait (P17) | It can wait. Later it can also lend values to tasks that end before it (the owner, 2026-12-26). |
 | A search in a block reads the whole memory (section 10.4 of the plan) | It reads only the arena. |
-| Only a text that comes out of `make_beside` is copied (section 10.2 of the plan) | Small values that can not change are copied at each write into an older value. |
+| Only a text that comes out of `make_beside` is copied (section 10.2 of the plan) | Texts and small values that can not change are copied at each write into an older value. |
+| The compiler shows for a write that it follows the rule, and leaves the check out (P14) | Each write of a reference has the check. The decision of the owner in P14 stays: no word of a program turns a check off. |
 
 ## What was rejected
 

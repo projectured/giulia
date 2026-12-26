@@ -59,8 +59,8 @@ assistant. The owner approved them with the plan on 2026-12-22.
 **The probe proposes a change of P14** ([section 9.9](#99-the-probe-of-the-open-arenas)), which the owner decides together with the build of step 7: a check at each write of a reference that a block reaches, and no proof. All these checks cost 0.05 % of the
 instructions of the compiler, and a proof from the summaries costs much more than it saves. Nothing turns a check off, as the owner decided.
 
-**With threads, two of these points get another form.** The owner decided on 2026-12-26 that a task can wait inside of its arena and later lend values to other tasks, so P17 does not hold any more. A proposal of the
-assistant changes P15: the arena joins the older memory at the write, and not at its end. [A task has a memory of its own](a-task-has-a-memory-of-its-own.md) has both, and it takes over parts 2 and 3 of step 7 when the owner approves it.
+**With threads, three of these points get another form.** The owner decided on 2026-12-26 that a task can wait inside of its arena and later lend values to other tasks, so P17 does not hold any more. A proposal of the
+assistant changes P15 and P14: the arena joins the older memory at the write, and not at its end, and each write of a reference has the check. [A task has a memory of its own](a-task-has-a-memory-of-its-own.md) has both, and it takes over parts 2 and 3 of step 7 when the owner approves it.
 
 ## 3. How difficult it is
 
