@@ -5961,6 +5961,40 @@ end
 - **Shown by:** "methods with many values have the same facts under other names" and "the reason of a fact stays the same under other names" in [QuestionTest.gl](../../test/QuestionTest.gl), and the random comparison `questions`, which gives the
   functions of its programs other names. With the solver from before, both tests fail, and 5 of 60 random programs have another summary under other names.
 
+## 262. A tuple whose names only the run knows has the open type `NamedTuple`
+
+**The owner** answered on 2026-12-26 that the language gets the form as Julia has it. The points below are proposals of the assistant. `NamedTuple{(name,)}((value,))` makes a tuple with a name that is a value. In Julia, each list of names gives a new type in the run. Here the compiler gives each such tuple the type `NamedTuple`, and the run makes no type.
+
+```julia
+function constrain_field(name::Symbol, value)
+    if value === nothing
+        return NamedTuple()
+    end
+    return NamedTuple{(name,)}((value,))
+end
+```
+
+- **The form is the one of `(steps..., step)`.** An open tuple with names has the symbol of its names as its first part, such as `width,height`. So the reader turns `NamedTuple{names}(values)` into `(names, values...)` with a mark, and
+  each part of the compiler treats it as this form. The names come before the values, as in Julia.
+- **The run process has one more function,** `name_values`. It checks the names, joins them into one symbol, and lets the code of `(steps..., step)` make the tuple. A second tuple with the same names finds the same symbol.
+- **What it costs,** measured on 2026-12-26 in a loop with 300,000 passes, as the best of four runs:
+
+| The tuple | Giulia | Stock Julia |
+|---|---:|---:|
+| one name and one value | 120 ns | 45 ns |
+| 2 names, with the values in an array | 130 ns | 147 ns |
+| 2 of the 3 parts of another tuple | 141 ns | 330 ns |
+| 30 names, with the values in an array | 1,158 ns | 911 ns |
+| `merge` of 3 parts with one name | 286 ns | 90 ns |
+| 1,000 different names, for each one: the first time, and later | 140 ns, 135 ns | 784 ns, 54 ns |
+
+- **The types of the parts are lost for the compiler,** so `options.width` has the type `Any`. The editor uses the form for options and for themes, whose code reads the parts by a name.
+- **Rejected: a type for each list of names,** as in Julia. A type of the run needs a description, and the code that knows the type must be compiled in the run. No use in the editor needs this type.
+- **Rejected: the exact type when the text has the names,** as in `NamedTuple{(:a, :b)}(values)`. `(a = 1, b = 2)` is the form for that, and with two results the type would change when a name of the text becomes a variable.
+- **The limit of a type parameter decides before the types in a tuple.** `merge` of the library has a method with `first::D, other::D` for two dictionaries. A call with two open tuples stopped the run there, because only a tuple of a known
+  type can say whether two of them have one type. A tuple is below no dictionary, so now the method does not fit, and the call takes the method for tuples.
+- **Shown by:** [ComputedNamesTest.jl](../../test/ComputedNamesTest.jl), with about 1,500 calls that give what stock Julia gives, and the random comparison `keyword-lists`.
+
 ## 263. A line of the text names the types for which a method has a code of its own
 
 **The owner** decided on 2026-12-26, in [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#22-the-exact-codes-the-design-for-the-owner): the types come from lines in the text and not from the tests,

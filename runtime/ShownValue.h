@@ -317,13 +317,16 @@ static void name_value_part(char **table, TextPart *part, int64_t text_type) {
     else name_part(table, part, type);
 }
 
-// Makes a part a text: the name of the part of a tuple with names at a place.
+// Makes a part a text: the name of the part of a tuple with names at a place, as a print writes it.
 static void name_tuple_part(char **table, TextPart *part, int64_t text_type) {
     TuplePart names = {.tuple = (const Tuple *)part->word};
     find_next_part(table, &names);
     const char *name = (*(const Text *const *)names.value)->bytes;
     for (int64_t index = part->kind / PART_PLACE_UNIT; index > 1; index--) name = strchr(name, ',') + 1;
-    *part = (TextPart){PART_TEXT, (int64_t)copy_to_text(table, text_type, name, (int64_t)strcspn(name, ","))};
+    size_t size;
+    char *shown = make_part_name_text(name, strcspn(name, ","), &size);
+    *part = (TextPart){PART_TEXT, (int64_t)copy_to_text(table, text_type, shown, (int64_t)size)};
+    free(shown);
 }
 
 // Changes a part that is no plain value: a name becomes a text, and a plain value of an open type becomes one of its type. `text_type` is the number of the
