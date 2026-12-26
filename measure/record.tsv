@@ -88,7 +88,11 @@ an edit that no test reaches, 10000 functions, instructions	instructions	exact		
 a new statement in a test with 110 closures	ms	time		10 %		
 a new statement in a test with 110 closures, instructions	instructions	exact		1 %	639_518_905	1.1 % more on 2026-12-26 with `Val`, the types with only their first types as values, the parts of a tuple by name and the savings in the time of the whole editor: the cause is not measured
 a new method of a function with 300 methods that have an error	ms	time		10 %		
-a new method of a function with 300 methods that have an error, instructions	instructions	exact		1 %	3_021_153_631	1.8 % more than on the branch of the quick search, on 2026-12-25 with the joined entry of the open properties, the dictionaries, a union as a value and the quick search for callers; main needed 52.6 G before; 4.0 % more on 2026-12-25 with the ranges as values, the own lists and the second group of the library: about one third is a name of a type that the compiler cuts two times; landed with the word of the owner; 1.7 % more on 2026-12-25 with the calls with a list, the keywords from a value and the forms of the tuples with names: the cause is not measured
+a new method of a function with 300 methods that have an error, instructions	instructions	exact		1 %	2_923_202_859	
+an edit beside an error that stops 2000 functions	ms	time		10 %		
+an edit beside an error that stops 2000 functions, instructions	instructions	exact		1 %	68_360_920	
+the tests with no change and an error that stops 2000 functions	ms	time		10 %		
+the tests with no change and an error that stops 2000 functions, instructions	instructions	exact		1 %	2_418_182	
 a new own `getproperty` beside 1000 open uses that it can not take	ms	time		10 %		
 a new own `getproperty` beside 1000 open uses that it can not take, instructions	instructions	exact		1 %	279_005_736	
 memory that the server, its keeper and its holder have alone between two requests, the example	kB	time	40_960	10 %		

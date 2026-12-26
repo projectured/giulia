@@ -5671,9 +5671,17 @@ type of `item`. The answer is a question of the compiler with the name `getprope
 ## 254. The memory of a program keeps the functions that can not run
 
 **Built** ([ShowAnswer.gl](../../server/ShowAnswer.gl)). **The owner** ordered the repair of the slow small edit on 2026-12-26. The three parts are proposals of the assistant. An answer names the functions that can not run, so each
-edit and each `test` looks for the callers of each function with an error, and for their callers. In the program of the first key press of the editor, 3.0 MB with 220 errors, this search was nearly the whole time of a small edit.
+edit and each `test` looks for the callers of each function with an error, and for their callers. In the program of the first key press of the editor, 3.0 MB with 186 errors, this search was nearly the whole time of a small edit.
 
-TABLE
+| The program of the first key press, 8 cores, one run, 34d4f2231 against 89418a8e5 | Before | Now |
+| --- | --- | --- |
+| 186 errors, which stop 3,000 functions: `set` of one method | 10.3 s | 0.24 s |
+| 186 errors: `test` with no change | 5.0 s | 0.04 s |
+| one error in a function that most functions call, which stops 2,586 functions: `set` of another method | 9.9 to 11.4 s | 0.26 to 0.89 s |
+| the same: `test` with no change | 4.7 s | 0.02 to 0.07 s |
+| the same: the `set` that brings this error for the first time | 16.7 s | 10.2 s |
+| 186 errors: the first `test` after a new start of the holder | 4.5 s | 2.9 s |
+| no error: `set` of one method, `test` with no change | 0.16 to 0.40 s, 0.12 s | 0.19 to 0.46 s, 0.13 s |
 
 - **Each answer about a body is read once.** The search asked for each function that can not run who calls it, and read the same answers again: 708,000 reads of 4,391 different answers. Now it writes down which slots an answer names when it
   reads the answer for the first time.
@@ -5686,6 +5694,7 @@ TABLE
   tests of the program above in place of 0.2 s.
 - **Rejected: an edit changes the kept result.** An edit can repair one error of two, or add a method that a call can select now. A function that stays blocked then has another error in its answer, so the change needs the same search.
 - **Shown by:** the random comparison `obstacles`, whose branch gives the answers of a new branch with the same text after each edit, merge and new start of the server. When the kept result does not become old, each of its rounds finds a
-  difference. The old and the new search gave the same functions in each of N walks of the comparisons NAMES, and both servers of the table gave the same answers byte for byte.
+  difference. The old and the new search, beside each other in one server, gave the same functions in each of 23,972 searches of the comparisons
+  `obstacles`, `histories`, `servers`, `store`, `program-merges`, `small-merges`, `conditions` and `field-renames`, and both servers of the table gave the same answers byte for byte.
   [HolderTest.jl](../../test/HolderTest.jl) has one edit of each kind, and the rows "an edit beside an error that stops 2000 functions" and "the tests with no change and an error that stops 2000 functions" of
   [record.tsv](../../measure/record.tsv) hold the cost.

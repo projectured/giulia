@@ -3058,14 +3058,14 @@ What the language has for open values then does the work: a field by its name, a
     properties, the pairs of methods for the warning about a call without a winner, and the callers of the functions with an error. The first one is a question for each type now, and the type parameters of a struct come from the
     end of its text ([decision 253](../../documentation/design/architecture-decisions.md#253-each-type-asks-one-time-whether-an-own-method-for-properties-can-take-it)). The other two are open: the pairs are the same for
     each call of a function, so one list for each function is enough, and the search for the callers reads the body of each function again for each error. The next point repairs the second one.
-  - *A small edit beside an error,* measured on 2026-12-26 with the program of the first key press of the converted editor, 3.0 MB with 3,000 functions that can not run. A `set` of one method needed 10.5 s and a `test` with no change
-    5.1 s, because each request looked for the functions that can not run and read the same answers again for each of them. The memory of the program now keeps the slots of the open calls and the result of the search, until an answer of the
+  - *A small edit beside an error,* measured on 2026-12-26 with the program of the first key press of the converted editor, 3.0 MB with 3,000 functions that can not run. A `set` of one method needed 10.3 s and a `test` with no change
+    5.0 s, because each request looked for the functions that can not run and read the same answers again for each of them. The memory of the program now keeps the slots of the open calls and the result of the search, until an answer of the
     compiler changes ([decision 254](../../documentation/design/architecture-decisions.md#254-the-memory-of-a-program-keeps-the-functions-that-can-not-run)). The owner approved the repair with the condition that each answer stays the
     same. Two cases stay slow, and the session of the lands accepted them for this land:
-    - *The first edit that brings an error of a function that most functions call:* 7.8 s, and 12.1 s before. The search needs what each code of a selection calls, so it computes the codes that no request needed yet, and the request
+    - *The first edit that brings an error of a function that most functions call:* 10.2 s, and 16.7 s before. The search needs what each code of a selection calls, so it computes the codes that no request needed yet, and the request
       searches for free memory while it does so. It comes one time: the same edit after a repair needs 0.27 s. The slots of the call can be enough in the place of the code, but the two are not equal: the
       slots also have each general code of a method. So another way can change an answer.
-    - *The first `test` after a new start of the holder:* 2.8 s, and 4.6 s before, and so each `test` until the first edit, because a `test` runs in a copy of the holder. The store does not have the slots of the 4,568 open calls. A
+    - *The first `test` after a new start of the holder:* 2.9 s, and 4.5 s before, and so each `test` until the first edit, because a `test` runs in a copy of the holder. The store does not have the slots of the 4,568 open calls. A
       table for them is new data in the store, and each new method would write it.
   - *A field of a struct with type parameters,* from the session of the compatibility: a server refused `holder.size` with `holder::Holder{T}` in a general code. The text knows the struct, so the use has the number of
     the field, and the general code knows only the open type `Holder`. A program without numbers does not have the fault, so only a test with a server shows it. The use keeps its number, and the run finds the field by its
