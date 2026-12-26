@@ -224,6 +224,7 @@ work, and [the map of the plans](documentation/requirement/plan-map.md) shows th
 | --- | --- |
 | understand the ideas | [concepts.md](documentation/design/concepts.md) |
 | look up a word | [the glossary](documentation/design/concepts.md#the-words) |
+| run a server for a long time: service, backup, disk space, memory | [operation-guide.md](documentation/guide/operation-guide.md) |
 | look up a command, or a form of the language | [command-reference.md](documentation/guide/command-reference.md), [language.md](documentation/package/compiler/language.md) |
 | know how an agent works with Giulia, and why so | [agent-tools.md](documentation/design/agent-tools.md) |
 | know how the system is built | [system-anatomy.md](documentation/design/system-anatomy.md) |
