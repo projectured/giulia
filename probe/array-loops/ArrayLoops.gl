@@ -1,0 +1,205 @@
+# Ten loops over arrays, for `probe/array-loops.jl`. Giulia and stock Julia run the same text. The result has one line for each loop and each count of
+# elements: the number of the loop, the count of elements, the least time of one pass in picoseconds, and a number that both systems must give.
+
+mutable struct Counter
+    total::Int
+end
+
+mutable struct Cell{T}
+    value::T
+end
+
+# What a loop reads and writes. `left` has 8 rows and `right` has 8 columns, for the inner loop of a product of matrices.
+mutable struct LoopData
+    count::Int
+    numbers::Vector{Int}
+    target::Vector{Int}
+    floats::Vector{Float64}
+    left::Vector{Float64}
+    right::Vector{Float64}
+    counters::Vector{Counter}
+    cells::Vector{Cell{Counter}}
+end
+
+const LOOP_COUNT = 10
+const REPEAT_COUNT = 200             # the time of a loop is the least one of this many runs
+const PASSES_OF_A_RUN = 100000       # a run repeats a short loop until it has about this many passes
+const LONGEST_TIME = 1000000000000000000
+
+# 1. The sum of whole numbers with an index.
+@noinline function sum_numbers(numbers::Vector{Int})::Int
+    sum = 0
+    for index in 1:length(numbers)
+        sum = sum + numbers[index]
+    end
+    return sum
+end
+
+# 2. The same for floats.
+@noinline function sum_floats(floats::Vector{Float64})::Float64
+    sum = 0.0
+    for index in 1:length(floats)
+        sum = sum + floats[index]
+    end
+    return sum
+end
+
+# 3. A field of a field of each element.
+@noinline function sum_cells(cells::Vector{Cell{Counter}})::Int
+    sum = 0
+    for index in 1:length(cells)
+        sum = sum + cells[index].value.total
+    end
+    return sum
+end
+
+# 4. A read from one array and a write into another one.
+@noinline function write_doubles!(target::Vector{Int}, source::Vector{Int})
+    for index in 1:length(source)
+        target[index] = source[index] * 2
+    end
+    return
+end
+
+# 5. The same with a read of the target.
+@noinline function add_numbers!(target::Vector{Int}, source::Vector{Int})
+    for index in 1:length(source)
+        target[index] = target[index] + source[index]
+    end
+    return
+end
+
+# 6. The inner loop of a product of matrices: the element of row `i` and column `j`, with `size` passes.
+@noinline function multiply_row(left::Vector{Float64}, right::Vector{Float64}, size::Int, i::Int, j::Int)::Float64
+    sum = 0.0
+    for k in 1:size
+        sum = sum + left[(i - 1) * size + k] * right[(k - 1) * 8 + j]
+    end
+    return sum
+end
+
+# 7. A loop over the elements that writes a field of each one.
+@noinline function count_items!(items::Vector{Counter})
+    for item in items
+        item.total = item.total + 1
+    end
+    return
+end
+
+# 8. A call of a small function in each pass.
+function read_total(item::Counter)::Int
+    return item.total
+end
+
+@noinline function sum_items(items::Vector{Counter})::Int
+    sum = 0
+    for index in 1:length(items)
+        sum = sum + read_total(items[index])
+    end
+    return sum
+end
+
+# 9. A `while` loop that looks for a number.
+@noinline function find_number(numbers::Vector{Int}, wanted::Int)::Int
+    index = 1
+    while index <= length(numbers)
+        if numbers[index] == wanted
+            return index
+        end
+        index = index + 1
+    end
+    return 0
+end
+
+# 10. A loop that makes the array longer and shorter while it reads it.
+@noinline function push_and_pop!(numbers::Vector{Int})::Int
+    sum = 0
+    for index in 1:length(numbers)
+        push!(numbers, numbers[index] + 1)
+        sum = sum + pop!(numbers)
+    end
+    return sum
+end
+
+function make_loop_data(count::Int)::LoopData
+    data = LoopData(count, Int[], Int[], Float64[], Float64[], Float64[], Counter[], Cell{Counter}[])
+    for index in 1:count
+        push!(data.numbers, rem(index * 7, 1000))
+        push!(data.target, 0)
+        push!(data.floats, Float64(rem(index, 100)))
+        push!(data.counters, Counter(index))
+        push!(data.cells, Cell{Counter}(Counter(index)))
+    end
+    for index in 1:(8 * count)
+        push!(data.left, Float64(rem(index, 10)))
+        push!(data.right, Float64(rem(index, 7)))
+    end
+    return data
+end
+
+# Run a loop some times. Each time changes one element first, so no compiler can take the result of the time before.
+@noinline function run_loop(data::LoopData, loop::Int, times::Int)::Int
+    result = 0
+    for turn in 1:times
+        if loop == 1
+            data.numbers[1] = turn
+            result = result + sum_numbers(data.numbers)
+        elseif loop == 2
+            data.floats[1] = Float64(turn)
+            result = result + round(Int, sum_floats(data.floats))
+        elseif loop == 3
+            data.cells[1].value.total = turn
+            result = result + sum_cells(data.cells)
+        elseif loop == 4
+            data.numbers[1] = turn
+            write_doubles!(data.target, data.numbers)
+            result = result + data.target[data.count]
+        elseif loop == 5
+            data.numbers[1] = turn
+            add_numbers!(data.target, data.numbers)
+            result = rem(result + data.target[data.count], 1000003)
+        elseif loop == 6
+            data.left[1] = Float64(turn)
+            result = result + round(Int, multiply_row(data.left, data.right, data.count, 1 + rem(turn, 8), 1 + rem(turn, 5)))
+        elseif loop == 7
+            count_items!(data.counters)
+            result = result + data.counters[data.count].total
+        elseif loop == 8
+            data.counters[1].total = turn
+            result = result + sum_items(data.counters)
+        elseif loop == 9
+            data.numbers[1] = turn
+            result = result + find_number(data.numbers, -1)
+        else
+            data.numbers[1] = turn
+            result = result + push_and_pop!(data.numbers)
+        end
+    end
+    return result
+end
+
+function measure_loop(loop::Int, count::Int)::String
+    data = make_loop_data(count)
+    times = div(PASSES_OF_A_RUN + count - 1, count)
+    least = LONGEST_TIME
+    result = run_loop(data, loop, times)
+    for turn in 1:REPEAT_COUNT
+        start = time_ns()
+        result = result + run_loop(data, loop, times)
+        time = Int(time_ns() - start)
+        if time < least
+            least = time
+        end
+    end
+    return string(loop, "\t", count, "\t", div(least * 1000, times * count), "\t", result, "\n")
+end
+
+function run_array_loops(argument::String)::String
+    lines = ""
+    for loop in 1:LOOP_COUNT
+        for count in [8, 40, 1000, 100000]
+            lines = string(lines, measure_loop(loop, count))
+        end
+    end
+    return lines
+end
