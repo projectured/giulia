@@ -10,7 +10,11 @@
 # Whether a method of the program for `name`, which is `getproperty` or `setproperty!`, takes the values of a type.
 function has_property_method(program::Program, name::Int, type::Int)
     requires(is_property_name(name))
-    for method in ask_methods(program, name)
+    # Most programs have no own method, and then the layout of a struct needs no list.
+    if !can_have_property_method(program, name, NAME_ANY)
+        return false
+    end
+    for method in list_property_methods(program, name, type)
         if is_subtype(program, type, find_widest_types(program, method)[1])
             return true
         end
@@ -26,13 +30,93 @@ end
 
 # The answer for a slot such as `getproperty(Item)`.
 function compute_takes_property(program::Program, slot::Int)
-    type = get_slot_types(program.names, slot)[1]
-    for method in ask_methods(program, find_function_name(program, slot))
+    names = program.names
+    name = find_function_name(program, slot)
+    type = get_slot_types(names, slot)[1]
+    if type == NAME_ANY && ask(program, ASK_METHODS, name) != ""
+        return "1"
+    elseif is_union_type(names, type)
+        # The answer about each member can be there from another use.
+        for member in get_member_types(names, type)
+            if can_have_property_method(program, name, member)
+                return "1"
+            end
+        end
+        return ""
+    end
+    for method in list_property_methods(program, name, type)
         if can_meet(program, type, find_widest_types(program, method)[1])
             return "1"
         end
     end
     return ""
+end
+
+# ------------------------------------------------------------------------------------------------------------ the methods by the name of their first type
+
+# The name of the list of `ASK_PROPERTY_METHODS` that has an own method of a function for properties: the name of its first type, such as `Box` for `getproperty(Box{#1}, Symbol)`, or `Any`. A
+# method stands under the name of a type only when its slot names no other type of a program, and when the checker refuses no type of it. So it can take only a value whose type, or a type
+# above it, has this name. The name can also be one for a type, such as `Cell` of `const Cell = Box{Any}`, because the slot does not say it.
+function find_property_list(names::TextTable, slot::Int)
+    types = get_slot_types(names, slot)
+    named = Int[]
+    for type in types
+        if describe_unchecked_type(names, type) != ""
+            return NAME_ANY
+        end
+        collect_named_types!(named, names, type)
+    end
+    list = NAME_ANY
+    for name in named
+        # A type parameter, such as `#1` or `#1<:Item`, is no name of a type.
+        if get_byte(get_text(names, name), 1) != UNKNOWN_TYPE_START
+            if name != get_type_name(names, types[1])
+                return NAME_ANY
+            end
+            list = name
+        end
+    end
+    return list
+end
+
+# The own methods of `name`, a function for properties, that can take a value of a type, in the order of `ASK_METHODS`. A method that is not among them takes no such value, and
+# the checker refuses no type of it. A method that is among them can still take none, because its name says nothing about the types in braces. A type with other types below it gets all methods.
+function list_property_methods(program::Program, name::Int, type::Int)
+    requires(is_property_function(name))
+    names = program.names
+    if !is_own_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_unknown_type(names, type)
+        return ask_methods(program, name)
+    end
+    lists = [NAME_ANY]
+    current = get_type_name(names, type)
+    while is_own_type(names, current) && !has_number(lists, current)
+        push!(lists, current)
+        current = get_type_name(names, ask_supertype(program, current))
+    end
+    if ask(program, ASK_SUBTYPES, lists[2]) != ""
+        return ask_methods(program, name)
+    end
+    for type_name in ask_type_names(program)
+        # The name can mean the type itself or one above it.
+        if ask(program, ASK_SUBTYPES, type_name) != ""
+            return ask_methods(program, name)
+        end
+        push!(lists, type_name)
+    end
+    texts = String[]
+    for list in lists
+        for method in read_lines(program, ask(program, ASK_PROPERTY_METHODS, list))
+            if find_function_name(program, method) == name
+                push!(texts, get_text(names, method))
+            end
+        end
+    end
+    sort_texts!(texts)
+    methods = Int[]
+    for text in texts
+        push!(methods, get_number!(names, text))
+    end
+    return methods
 end
 
 # Whether the struct of a value of the type `type` has an own method for a use that reads or writes a property. `name` is `getproperty` or `setproperty!`.
