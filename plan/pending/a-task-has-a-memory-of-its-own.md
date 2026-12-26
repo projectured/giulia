@@ -189,6 +189,13 @@ at a time, and puts a result of 256 bytes into a common table under a lock. The 
 | --- | --- |
 | `common` | One memory. Its search stops all threads and runs on one of them. |
 | `own` | Each thread has one arena for all its questions and searches it alone. |
+| `common+` | As `common`, and each thread keeps 16 MB of its own that live to the end, such as a cache. |
+| `own+` | As `own`, with these 16 MB in the arena of the thread. |
 | `blocks` | Each question has an arena that becomes free at its end. |
 | `alone` | As `common`, but processes with one thread each that share nothing, also not the program. |
 | `alone+` | As `blocks`, but processes with one thread each. No memory model can be faster than this. |
+
+**The decision, written before the first run with more than 2 threads.** `own+` against `common+` with 8 threads decides, as the median of 5 rounds, in the program where the search has the share of the whole editor: 43 % of the time of one thread, against 46 %
+of the cycles there. This is the hardest pair for the own memories, because they must read what lives in them at each search. A median below 1.5 stops the plan for the owner. A second program, where the search has about 13 %, and the other pairs are only for the report.
+
+Each run records the frequency of its processors and the processors that other programs used at the same time.

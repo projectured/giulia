@@ -11,13 +11,20 @@
 // The forms:
 //   common    all values lie in one memory. Its search stops all threads and runs on one of them.
 //   own       each thread has one arena for all its questions, and searches it alone. The results lie in the common memory.
+//   common+   as `common`, and each thread keeps 16 MB of its own that live to the end, such as a cache.
+//   own+      as `own`, with these 16 MB in the arena of the thread. This pair decides about the plan.
 //   blocks    each question has an arena, whose pages become free at the end of the question.
 //   alone     as `common`, but processes with one thread each, and nothing is shared. Each one has a program of its own.
 //   alone+    as `blocks`, but processes with one thread each.
 //
-// A search starts after as many new bytes as live, and after at least 256 MB. In `own`, all arenas together get these 256 MB.
+// A search starts after as many new bytes as live, and after at least 256 MB. In `own`, all arenas together get these 256 MB, and each
+// one at least as much as lives in it.
+//
+// Each run also writes a line to the error output, with the frequency of its processors and with the processors that other programs used
+// at the same time. So a disturbed round can be seen.
 
 #define _GNU_SOURCE
+#include <linux/perf_event.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -26,6 +33,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -53,6 +61,7 @@ typedef struct Thread {
     Memory arena;
     uint32_t free_pages;           // a chain
     Value *trees[LIVE_TREES];
+    Value *cache;                  // 16 MB that live to the end, or nothing
     Value *place;                  // where it reads the program
     uint64_t random, sum;
     int owed_reads;                // in eighths
@@ -70,7 +79,7 @@ static pthread_mutex_t free_lock = PTHREAD_MUTEX_INITIALIZER, table_lock = PTHRE
 static Memory common;
 static Value *program_root, *table[TABLE];
 static Thread threads[MAXIMUM];
-static int thread_count, has_arena, has_blocks, reads;
+static int thread_count, has_arena, has_blocks, has_cache, reads;
 static _Atomic long next_question;
 static long question_count;
 
@@ -197,8 +206,10 @@ static void search_memory(Thread *thread, Memory *memory) {
         push(&place, (Value *)(uintptr_t)page);
     }
     int first = is_common ? 0 : thread->number, end = is_common ? thread_count : thread->number + 1;
-    for (int number = first; number < end; number++)
+    for (int number = first; number < end; number++) {
         for (int tree = 0; tree < LIVE_TREES; tree++) reach(&search, threads[number].trees[tree]);
+        reach(&search, threads[number].cache);
+    }
     if (is_common) {
         reach(&search, program_root);
         for (int index = 0; index < TABLE; index++) reach(&search, table[index]);
@@ -232,8 +243,10 @@ static void search_memory(Thread *thread, Memory *memory) {
         last = atomic_load(&used_pages);
         EACH_PAGE(page)
             if (atomic_load_explicit(&pages[page].memory, memory_order_relaxed) && pages[page].live && pages[page].live != UINT32_MAX) correct_page(page);
-        for (int number = first; number < end; number++)
+        for (int number = first; number < end; number++) {
             for (int tree = 0; tree < LIVE_TREES; tree++) threads[number].trees[tree] = correct(threads[number].trees[tree]);
+            threads[number].cache = correct(threads[number].cache);
+        }
         if (is_common) {
             program_root = correct(program_root);
             for (int number = 0; number < thread_count; number++) threads[number].place = correct(threads[number].place);
@@ -270,6 +283,8 @@ static void search_memory(Thread *thread, Memory *memory) {
             page = next;
         }
         thread->own_room = (Room){0};
+        uint64_t least = LEAST_LIMIT / (uint64_t)thread_count;
+        memory->limit = search.live > least ? search.live : least;
     }
     atomic_store(&memory->taken, 0);
     free(search.list.items);
@@ -414,7 +429,22 @@ static void *run_thread(void *argument) {
     return NULL;
 }
 
-typedef struct { double time, processor_time, longest_stop, stop_time, longest_own, own_time, memory; long stops, own_searches; } Result;
+typedef struct { double time, processor_time, longest_stop, stop_time, longest_own, own_time, memory, cycles; long stops, own_searches; } Result;
+
+// Counts the cycles of this process and of its threads that start later. The answer is -1 when the system does not allow it.
+static int count_cycles(void) {
+    struct perf_event_attr event = {.type = PERF_TYPE_HARDWARE, .size = sizeof event, .config = PERF_COUNT_HW_CPU_CYCLES, .inherit = 1, .exclude_kernel = 1, .exclude_hv = 1};
+    return (int)syscall(SYS_perf_event_open, &event, 0, -1, -1, 0);
+}
+
+// The seconds that all processors of the machine worked since its start.
+static double read_busy_time(void) {
+    FILE *file = fopen("/proc/stat", "r");
+    long long user = 0, nice = 0, system = 0;
+    if (!file || fscanf(file, "cpu %lld %lld %lld", &user, &nice, &system) != 3) fail("no /proc/stat");
+    fclose(file);
+    return (double)(user + nice + system) / (double)sysconf(_SC_CLK_TCK);
+}
 
 static void prepare(int count) {
     region = mmap(NULL, (size_t)REGION_PAGES * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
@@ -447,8 +477,16 @@ static Result run_process(int count, long questions, pthread_barrier_t *barrier)
     reads = 0;
     program_root = make_tree(&threads[0], &common, &threads[0].common_room, 22); // 8.4 million values, 268 MB
     reads = read_count;
-    for (int number = 0; number < count; number++) threads[number].place = program_root;
-    common.limit = (uint64_t)8388607 * sizeof(Value);
+    uint64_t live = (uint64_t)8388607 * sizeof(Value);
+    for (int number = 0; number < count; number++) {
+        Thread *thread = &threads[number];
+        thread->place = program_root;
+        if (!has_cache) continue;
+        thread->cache = make_tree(thread, has_arena ? &thread->arena : &common, has_arena ? &thread->own_room : &thread->common_room, 18);
+        live += has_arena ? 0 : (uint64_t)524287 * sizeof(Value);
+        atomic_store(&thread->arena.taken, 0);
+    }
+    common.limit = live;
     atomic_store(&common.taken, 0);
     running = count;
     pthread_barrier_t own_barrier;
@@ -456,11 +494,14 @@ static Result run_process(int count, long questions, pthread_barrier_t *barrier)
     start_barrier = barrier ? barrier : &own_barrier;
     pthread_t handles[MAXIMUM];
     double processor = get_processor_time();
+    int counter = count_cycles();
     for (int number = 0; number < count; number++) pthread_create(&handles[number], NULL, run_thread, &threads[number]);
     if (!barrier) pthread_barrier_wait(start_barrier);
     double start = read_time();
     for (int number = 0; number < count; number++) pthread_join(handles[number], NULL);
     Result result = {.time = read_time() - start, .processor_time = get_processor_time() - processor};
+    long long cycles = 0;
+    result.cycles = counter >= 0 && read(counter, &cycles, sizeof cycles) == sizeof cycles ? (double)cycles : 0;
     result.longest_stop = longest_stop, result.stop_time = stop_time, result.stops = stops;
     for (int number = 0; number < count; number++) {
         if (threads[number].longest_own_search > result.longest_own) result.longest_own = threads[number].longest_own_search;
@@ -473,9 +514,9 @@ static Result run_process(int count, long questions, pthread_barrier_t *barrier)
     return result;
 }
 
-typedef struct { const char *name; int has_arena, has_blocks, is_alone; } Form;
-static const Form forms[] = {{"common", 0, 0, 0}, {"own", 1, 0, 0}, {"blocks", 1, 1, 0}, {"alone", 0, 0, 1}, {"alone+", 1, 1, 1}};
-enum { FORMS = 5 };
+typedef struct { const char *name; int has_arena, has_blocks, has_cache, is_alone; } Form;
+static const Form forms[] = {{"common", 0, 0, 0, 0}, {"own", 1, 0, 0, 0}, {"blocks", 1, 1, 0, 0}, {"common+", 0, 0, 1, 0}, {"own+", 1, 0, 1, 0}, {"alone", 0, 0, 0, 1}, {"alone+", 1, 1, 0, 1}};
+enum { FORMS = 7 };
 
 // Each run has processes of its own, so no run sees the memory of another one.
 static Result run_form(const Form *form, int count, long questions) {
@@ -489,7 +530,7 @@ static Result run_form(const Form *form, int count, long questions) {
     fflush(stdout);
     for (int number = 0; number < processes; number++)
         if (!fork()) {
-            has_arena = form->has_arena, has_blocks = form->has_blocks;
+            has_arena = form->has_arena, has_blocks = form->has_blocks, has_cache = form->has_cache;
             results[number] = run_process(form->is_alone ? 1 : count, questions / processes, form->is_alone ? barrier : NULL);
             _exit(0);
         }
@@ -501,6 +542,7 @@ static Result run_form(const Form *form, int count, long questions) {
     for (int number = 1; number < processes; number++) {
         result.processor_time += results[number].processor_time;
         result.memory += results[number].memory;
+        result.cycles += results[number].cycles;
         result.stop_time += results[number].stop_time;
         result.stops += results[number].stops;
         if (results[number].longest_stop > result.longest_stop) result.longest_stop = results[number].longest_stop;
@@ -594,8 +636,16 @@ int main(int count, char **arguments) {
     for (int round = 0; round < rounds; round++)
         for (int form = 0; form < FORMS; form++)
             for (int step = 0; 1 << step <= largest; step++) {
-                results[form][step][round] = run_form(&forms[form], 1 << step, questions);
-                fprintf(stderr, "round %d %s %d: %.2f s\n", round + 1, forms[form].name, 1 << step, results[form][step][round].time);
+                double start = read_time(), busy = read_busy_time(), load[1];
+                struct rusage before, after;
+                getrusage(RUSAGE_CHILDREN, &before);
+                getloadavg(load, 1);
+                Result result = results[form][step][round] = run_form(&forms[form], 1 << step, questions);
+                getrusage(RUSAGE_CHILDREN, &after);
+                double own = (after.ru_utime.tv_sec - before.ru_utime.tv_sec) + (after.ru_stime.tv_sec - before.ru_stime.tv_sec)
+                    + (after.ru_utime.tv_usec - before.ru_utime.tv_usec + after.ru_stime.tv_usec - before.ru_stime.tv_usec) * 1e-6;
+                fprintf(stderr, "round %d %s %d: %.2f s, %.2f GHz, others used %.1f processors, load before %.1f\n", round + 1, forms[form].name, 1 << step,
+                        result.time, result.cycles / result.processor_time * 1e-9, (read_busy_time() - busy - own) / (read_time() - start), load[0]);
             }
     double base = 0;
     for (int form = 0; form < FORMS; form++)
@@ -611,6 +661,15 @@ int main(int count, char **arguments) {
             printf("| %s | %d | %.2f s | %.2f to %.2f | %.1f s | %.2f | %.0f | %.2f s | %.0f ms | %.0f | %.2f s | %.2f GB |\n", forms[form].name, 1 << step, time,
                    numbers[0][0], numbers[0][rounds - 1], find_median(numbers[1], rounds), base / time, find_median(numbers[2], rounds), find_median(numbers[3], rounds),
                    find_median(numbers[4], rounds) * 1e3, find_median(numbers[5], rounds), find_median(numbers[6], rounds), find_median(numbers[7], rounds));
+        }
+    // The value for the decision: the same count of threads, in the same round.
+    static const int pairs[][2] = {{4, 3}, {1, 0}, {2, 0}, {2, 6}, {0, 5}};
+    for (int step = 0; 1 << step <= largest; step++)
+        for (size_t pair = 0; pair < sizeof pairs / sizeof *pairs; pair++) {
+            double numbers[15];
+            for (int round = 0; round < rounds; round++) numbers[round] = results[pairs[pair][1]][step][round].time / results[pairs[pair][0]][step][round].time;
+            double median = find_median(numbers, rounds);
+            printf("%2d threads: `%s` is %.2f times as fast as `%s` (%.2f to %.2f)\n", 1 << step, forms[pairs[pair][0]].name, median, forms[pairs[pair][1]].name, numbers[0], numbers[rounds - 1]);
         }
     return 0;
 }
