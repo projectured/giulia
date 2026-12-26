@@ -72,6 +72,8 @@ store/giulia load <giulia>/library library
 store/giulia merge library main
 ```
 
+`load` reads the whole git history of the clone, so it can take one to two minutes. Its answer lists many old commits under `skipped`; you can ignore them.
+
 ## A program for the command line
 
 [example/hanoi.gl](../../example/hanoi.gl) solves the Towers of Hanoi. It reads the number of disks from the command line with `parse`, and prints each step with `println`. The script
