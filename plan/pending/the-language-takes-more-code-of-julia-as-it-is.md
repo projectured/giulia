@@ -1,6 +1,6 @@
 # The language takes more code of Julia as it is
 
-> **Status (2026-12-26):** a proposal. The owner asked for this plan on 2026-12-26, and did not approve the plan yet. Nothing is built. The owner decided question 1 of [section 12](#12-the-questions-that-only-the-owner-can-answer). Each other
+> **Status (2026-12-26):** a proposal. The owner asked for this plan on 2026-12-26, and did not approve the plan yet. Nothing is built. The owner decided the questions 1 and 2 of [section 12](#12-the-questions-that-only-the-owner-can-answer). Each other
 > proposal and recommendation is one of the assistant. A row of a table names its commit and its cores. Where it names none, the number comes from the text of a program or of the converter.
 
 ## 1. The goal
@@ -165,7 +165,7 @@ here can prove rule 1 for programs with errors before step 2 of that plan is on 
 | D | At each use, as the converter does | Nothing to build. | 37 % of a draw. |
 | E | A scoped value that the start sets, as the converter does for the two font tables | Nothing to build in Giulia. | A person must find and name each constant. Each start and each test pays for it. |
 
-**I recommend A.** It is the mechanism of the scoped values with one more use. So the record of a test, the edit of a live program and the report of a fault need few new rules.
+**The owner chose A on 2026-12-26.** It is the mechanism of the scoped values with one more use. So the record of a test, the edit of a live program and the report of a fault need few new rules.
 
 ### The proposals
 
@@ -409,7 +409,7 @@ Each step fills one more column. The command of the plan "the same JSON editor i
 The session "Giulia converter" asks them one at a time, in this order.
 
 1. **Can a constant hold a value of a type that can change, such as a list, when a write into it ends the run?** *Decided: yes, by the owner on 2026-12-26 (P3).* The rule "A constant has a literal value" becomes "The value of a constant never changes", in step 2.
-2. **Does the first use compute the value, and not the start of the process?** Then a wrong constant shows later than in Julia. I recommend yes (P1).
+2. **Does the first use compute the value, and not the start of the process?** Then a wrong constant shows later than in Julia. *Decided: yes, by the owner on 2026-12-26 (P1).*
 3. **Does a variable with values of two types stay an error, and `x::Any = 1` is the way to write it?** I recommend yes (P8).
 4. **Is `missing` only a mark,** and an operation on it ends the run? I recommend yes (P11).
 5. **Which steps come before the JSON editor?** I recommend none. The converter computes the two font tables one time already, so the draw does not wait for step 2.
