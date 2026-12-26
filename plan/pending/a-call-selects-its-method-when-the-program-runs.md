@@ -3480,7 +3480,7 @@ recommendations and the order in which the owner answers.
 
 ## 21. The design of step 5: exact codes from the tests
 
-Written on 2026-12-26. The owner decided question 1 on this day, and approved no build of the exact codes. [The questions](#the-questions) holds the answers. Each number about the editor comes from [section 20](#20-what-the-design-of-step-5-starts-from) or from the
+Written on 2026-12-26. The owner decided questions 1 and 2 on this day, and approved no build of the exact codes. [The questions](#the-questions) holds the answers. Each number about the editor comes from [section 20](#20-what-the-design-of-step-5-starts-from) or from the
 comparison of the JSON editor with Julia of the same day, in the repository projectured-julia. Each recommendation is a proposal of the assistant.
 
 ### The problem
@@ -3626,10 +3626,14 @@ no measure shows how much. So it is not known if exact codes alone reach the tim
 
 ### The questions
 
-The owner answers them one at a time, in this order. Question 1 has its answer; the others are open.
+The owner answers them one at a time, in this order. Questions 1 and 2 have their answers; the others are open.
 
 1. **Which methods can have exact codes?** Way B, only those that the text names with a type parameter. The owner decided this on 2026-12-26 ("yes, only methods with a type parameter"). The converter writes it for at most 50 methods of the editor.
-2. **Where does an executable get its lists?** *Recommended:* `build` first runs the tests that have no kept result, so one program always gives one file.
+2. **Where does an executable get its lists?** `build` first runs the tests that have no kept result, so one program always gives one file. An option of `build` takes only the lists that exist at that moment. The owner decided this on 2026-12-26 ("It should be an option of the build with the default being
+   the recommendation"). *Proposed:*
+   - The option has the name `--skip-tests`. The answer of such a build says how many tests have no result, so the reader knows that the file can be slower than that of a normal build.
+   - A test that fails does not stop the build. Its record counts up to the place where it failed, because each run of the same program comes to the same place.
+   - A test that passes its time limit does not stop the build, and its record gives no list. The limit counts processor time, so the place where the test ends differs from run to run, and the same program would give two files. The answer of the build names the test.
 3. **When does a test take the exact codes of its record?** Sections 7 and 19 differ. *Recommended:* the codes from the text always, and the codes of the tests only in an executable, in an open instance and in a run that asks for them. Then the count of instructions of a test never depends on what ran before. The price: a slow test stays as slow as today.
 4. **What bounds the count of the codes of one method?** *Recommended:* a fixed limit for each method. Above it, the general code does the work, and a warning names the method and the count. The number comes from the trial.
 5. **Do `Set` and `IdSet`, and `Dict` and `IdDict`, get their fields in one order?** *Recommended:* no answer before the trial, because exact codes and the mark in the cell can take most of these look ups away.
