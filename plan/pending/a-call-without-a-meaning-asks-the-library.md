@@ -1,7 +1,7 @@
 # A call without a meaning in the language asks the library
 
 > **Status (2026-12-26):** a design that the owner agreed with, and nothing of it is built or tried. **The owner** asked for this short design on 2026-12-26 ("Yes"), and answered "I agree" to the report about it, which recommends one rule
-> (B). The points 2 and 3 of [section 7](#7-the-decisions) are proposals of the assistant in this design, and so are all other points. The build needs a word of the owner, and so does the land. The facts come from the code of `main`
+> (B). It is decision 264. The points 2 and 3 of [section 7](#7-the-decisions) are proposals of the assistant in this design, and so are all other points. The build needs a word of the owner, and so does the land. The facts come from the code of `main`
 > 615b5a0a2 and from the source of Julia, and no program ran for them. A number with the word *estimate* is not measured.
 
 ## 1. The problem
@@ -85,6 +85,8 @@ it. For half of the growth of `save`, nobody knows the cause.
 - In the kernel of the editor, `values[slots]` stops 12 tests, 4 of them alone (count of 2026-12-26). The other three forms have no count.
 
 ## 6. The steps
+
+The branches `line-codes`, `commands` and `computed-names` change `Checker.gl`, `Reader.gl` and `OpenOperation.gl` too. The build starts from a `main` with `computed-names` if it is there, and else it needs one more merge.
 
 - [ ] **Step 1: the knowledge.** One function says whether the language computes a call for a list of types. A test compares it with the checker and with the run process, for each function and each pair of types. *Stop:* a difference that is no
   clear fault goes to the owner.
