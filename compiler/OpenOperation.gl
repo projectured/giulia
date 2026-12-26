@@ -221,10 +221,10 @@ function find_pair_result(names::TextTable, operation::Int, type::Int, other::In
         return 0
     elseif operation == OPERATION_READ
         return find_read_result(names, type, other)
-    elseif operation == OPERATION_BYTE && type == NAME_STRING && is_real_type(other)
-        return NAME_UINT8
-    elseif operation == OPERATION_ROUND_TO && type == NAME_DATA_TYPE && is_real_type(other)
-        return NAME_ANY
+    elseif operation == OPERATION_BYTE
+        return choose_type(type == NAME_STRING && is_integer_type(other), NAME_UINT8)
+    elseif operation == OPERATION_ROUND_TO
+        return choose_type(type == NAME_DATA_TYPE && is_real_type(other), NAME_ANY)
     elseif operation == OPERATION_ADD || operation == OPERATION_SUBTRACT
         return find_sum_result(names, operation == OPERATION_ADD, type, other)
     elseif !is_real_type(type) || !is_real_type(other)
@@ -252,10 +252,12 @@ function find_pair_result(names::TextTable, operation::Int, type::Int, other::In
     return type
 end
 
-# The type of `x[i]` for values of two exact types. Only the run knows which part of a tuple the index gives.
+# The type of `x[i]` for values of two exact types. Only the run knows which part of a tuple the index gives. Julia changes each number into an `Int` for a tuple without names.
 function find_read_result(names::TextTable, type::Int, index::Int)
-    if is_tuple_type(names, type) && (is_real_type(index) || index == NAME_SYMBOL)
-        return NAME_ANY
+    if is_named_tuple_type(names, type)
+        return choose_type(index == NAME_INT || index == NAME_SYMBOL, NAME_ANY)
+    elseif is_tuple_type(names, type)
+        return choose_type(is_real_type(index), NAME_ANY)
     elseif !is_whole_type(index)
         return 0
     elseif is_array_type(names, type)
@@ -279,6 +281,34 @@ function find_sum_result(names::TextTable, is_sum::Bool, type::Int, other::Int)
         return NAME_INT
     end
     return find_common_number_type(type, other)
+end
+
+# Whether the language computes a call of its function `name` for values of the exact types `types`. When it computes nothing, only a method of the program can take the call.
+# The functions without an operation, such as `write` and `wait`, have rules of their own, so the answer about them is always yes.
+function has_language_meaning(names::TextTable, name::Int, types::Vector{Int})
+    count = length(types)
+    if count == 2 && types[2] == NAME_INT && (types[1] == NAME_INT && is_operator(name) || name == NAME_GETINDEX && is_vector_type(names, types[1]))
+        # Most calls of a program are these two, so they need no look into the lists of the operations.
+        return !needs_program_method(name, count)
+    end
+    operation = find_open_operation(name, count)
+    if operation == OPERATION_OTHER_COUNT
+        return false
+    elseif operation == 0 || operation == OPERATION_EQUAL || operation == OPERATION_NOT_EQUAL || operation == OPERATION_IS_EQUAL
+        return true
+    elseif operation == OPERATION_HASH
+        return types[2] == NAME_UINT64
+    elseif operation == OPERATION_LENGTH
+        return gives_elements(names, types[1])
+    elseif operation == OPERATION_ITERATE
+        # A number and a character are lists of one element, which the run process walks over.
+        return is_real_type(types[1]) || types[1] == NAME_CHAR || gives_elements(names, types[1]) && (count == 1 || can_be_place(names, types[2]))
+    elseif operation == OPERATION_PUSH || operation == OPERATION_WRITE
+        return is_array_type(names, types[1]) && (count == 2 || is_whole_type(types[3]))
+    elseif count == 1
+        return find_single_result(names, name, operation, types[1]) != 0 || name == NAME_STRING && types[1] == get_vector_type(names, NAME_UINT8)
+    end
+    return find_pair_result(names, operation, types[1], types[2]) != 0
 end
 
 # The type of what the language gives for a call with values of open types: the join of the results for each list of exact types that the values can have. It is

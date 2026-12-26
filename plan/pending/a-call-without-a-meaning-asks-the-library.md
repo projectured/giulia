@@ -88,8 +88,15 @@ it. For half of the growth of `save`, nobody knows the cause.
 
 The branches `line-codes`, `commands` and `computed-names` change `Checker.gl`, `Reader.gl` and `OpenOperation.gl` too. The build starts from a `main` with `computed-names` if it is there, and else it needs one more merge.
 
-- [ ] **Step 1: the knowledge.** One function says whether the language computes a call for a list of types. A test compares it with the checker and with the run process, for each function and each pair of types. *Stop:* a difference that is no
+- [x] **Step 1: the knowledge.** One function says whether the language computes a call for a list of types. A test compares it with the checker and with the run process, for each function and each pair of types. *Stop:* a difference that is no
   clear fault goes to the owner.
+  - The function is `has_language_meaning` in [OpenOperation.gl](../../compiler/OpenOperation.gl), and the test is [LanguageMeaningTest.jl](../../test/LanguageMeaningTest.jl): 23 types, each function with an operation, more than 20,000
+    calls for the checker and more than 10,000 for the run process, in 5 seconds.
+  - The checker takes no call that has no meaning, and the run process computes none. So no difference goes to the owner. The other direction has 10 known forms for the checker, such as `Bool(x)` of a number, whose message says what to write, and three
+    for the run process: a weak reference, an element that does not fit, and the state of `iterate` for a character. The test names each one.
+  - The comparison found three faults in the types of the results, which are repaired: `codeunit(1, 1)` and `round(1, 1)` had the type `Int`, and a tuple without names took a symbol as an index. They made the result type of an open call wider than
+    needed. A wrong result came from none of them.
+  - The run process walks over a number and a character, as Julia does, and the checker refuses this walk. The function says that `iterate(5)` has a meaning, so a program writes no `iterate` for `Int`.
 - [ ] **Step 2: the rule** in the five places of section 1, with methods in a test program, for exact and for open types. An error keeps its text when no method exists. *Stop:* the numbers of the trial go to the owner before step 3. If the
   open read is slower, or a row is more than 1 % worse, the build waits for the word of the owner.
 - [ ] **Step 3: the methods in the library.** 10,000 random calls of each form give the value or the error of stock Julia, with `NaN`, `-0.0`, an empty tuple, tuples of different lengths, and places outside of the list.
