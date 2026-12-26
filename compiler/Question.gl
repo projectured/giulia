@@ -128,8 +128,8 @@ mutable struct Program
     also_needed::Vector{Int}                 # the other questions without an answer that a computation with `ask_each` needs
     searches_inside::Bool                    # the innermost computation finds a missing answer of a chain inside itself
     inside_count::Int                        # how many searches for an answer run inside a computation now
-    outer_circle::Int                        # an open question where a circle ends, or 0: then no search starts inside a computation until the loop with this question sees
-                                             # the circle
+    outer_circle::Int                        # an open question where a circle ends, while the loops inside of the loop with this question hand over their open questions, or 0
+    handed::Vector{OpenQuestion}             # these questions: each one waits for the next one, and the last one for `outer_circle`
     waiting::Vector{Int}                     # the readers of the answers that changed
     change_count::Int                        # grows when a question gets an answer or another input, and when a marked question keeps its answer
     computed::Vector{Int}                    # the questions that were computed since the caller emptied this list
@@ -148,7 +148,7 @@ function make_program()
         push!(known_marks, "")
         push!(known_parts, 0)
     end
-    return Program(make_names(), make_text_table(), Int[], Question[], UInt8[], Vector{Int}[], Int[], 0, 0, Int[], Int[], Int[], Int[], Int[], false, 0, 0, Int[], 0, Int[], Int[],
+    return Program(make_names(), make_text_table(), Int[], Question[], UInt8[], Vector{Int}[], Int[], 0, 0, Int[], Int[], Int[], Int[], Int[], false, 0, 0, OpenQuestion[], Int[], 0, Int[], Int[],
                    UInt8[], Int[], known_marks, known_parts, make_program_store())
 end
 
@@ -311,7 +311,8 @@ end
 
 # Find the answer to a question and to all that it needs. `open` has the questions that wait for each other, the last one for nothing. The other
 # questions that a computation named with `ask_each` get their answers one after the other, and then the question tries again. Return whether the answer is there: a search inside a
-# computation ends without it when a question outside of this search waits for it too, because all questions of a circle must be in one loop.
+# computation ends without it when a question outside of this search waits for it too, because all questions of a circle must be in one loop. The search then hands its open questions
+# over. The computation around it stops, and the next loop has the same list as if no search ran inside. So no loop goes over a circle again.
 function find_answer!(program::Program, number::Int)::Bool
     open = [make_open_question(number)]
     program.questions[number].is_open = true
@@ -333,26 +334,29 @@ function find_answer!(program::Program, number::Int)::Bool
         else
             is_answered = true
         end
+        if program.outer_circle == 0 && needed != 0 && program.questions[needed].is_open
+            program.outer_circle = needed
+        end
         if is_answered
             program.questions[top.number].is_open = false
             pop!(open)
-        elseif needed != 0 && program.questions[needed].is_open
-            if !has_open_question(open, needed)
-                program.outer_circle = needed
-                for waiting in open
-                    program.questions[waiting.number].is_open = false
-                end
+        elseif program.outer_circle != 0
+            circle = program.outer_circle
+            ends_here = has_open_question(open, circle)
+            for question in program.handed
+                push!(open, question)
+            end
+            if !ends_here
+                program.handed = open
                 return false
             end
-            answer_circle!(program, open, needed)
+            program.handed = OpenQuestion[]
             program.outer_circle = 0
+            answer_circle!(program, open, circle)
         elseif needed != 0
             program.questions[needed].is_open = true
             push!(open, make_open_question(needed))
         end
-    end
-    if program.inside_count == 0
-        program.outer_circle = 0
     end
     return true
 end
