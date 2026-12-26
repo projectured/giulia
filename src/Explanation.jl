@@ -142,7 +142,7 @@ end
 # The kinds of types in `runtime/TracedRun.h`.
 const TYPE_KINDS = Dict("nothing" => 1, "Nothing" => 1, "Int" => 2, "UInt8" => 3, "Int32" => 4, "UInt32" => 5, "UInt64" => 6, "Int8" => 7, "Int16" => 8,
                         "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15,
-                        "DataType" => 21, "UnionAll" => 21, "Union" => 21)
+                        "DataType" => 21, "UnionAll" => 21, "Union" => 21, "Val" => 27)
 const KIND_ADDRESS = 16
 const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION, KIND_TUPLE, KIND_OPEN_TUPLE, KIND_NAMED_TUPLE, KIND_OPEN_NAMED_TUPLE =
     17, 18, 19, 20, 22, 23, 24, 25, 26
@@ -217,7 +217,8 @@ function get_type_kind(program::Program, type::String)
     is_open_tuple_type(type) && return KIND_OPEN_TUPLE
     definition = find_type_definition(program, type)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
-    (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN
+    # A place of the type `Type` holds a box too, whose value is the address of the description.
+    (definition isa AbstractTypeDefinition || type in ("Any", "Type") || startswith(type, "Union{")) && return KIND_OPEN
     startswith(type, "Ptr{") && return KIND_ADDRESS
     startswith(type, Compiler.TUPLE_TYPE_START) && return KIND_TUPLE
     startswith(type, Compiler.NAMED_TUPLE_TYPE_START) && return KIND_NAMED_TUPLE
@@ -247,13 +248,13 @@ find_select_signature(checked::CheckedProgram, slot::String) = @lock COMPILER_LO
     program.answers.texts[program.questions[number].answer], length(Compiler.get_slot_types(program.names, slot_number))
 end
 
-"The arguments and the result type of a function whose tree the compiler makes. The first argument of the code of a closure is the closure, which has no name."
-find_made_signature(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
+"The arguments of the code of a function, with the types of the values that they hold. The first argument of the code of a closure is the closure, which has no name."
+find_code_arguments(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
     (; program) = use_questions!(checked)
     get_text(number) = program.names.texts[number]
     arguments = Compiler.list_code_arguments(program, Compiler.get_number!(program.names, slot))
     get_name(index) = index == 1 && is_closure_slot(slot) ? "" : get_text(arguments[index].name)
-    [TypedName(get_name(index), get_text(first(arguments[index].children).name), 0) for index in eachindex(arguments)], first(find_select_signature(checked, slot))
+    [TypedName(get_name(index), get_text(first(arguments[index].children).name), 0) for index in eachindex(arguments)]
 end
 
 "A call in an answer of the run process. `node` is the number of the expression that the function computes, or 0."
@@ -443,10 +444,10 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
     foreach(slot -> write(io, get_number!(slot), normal_offsets[slot], -1, 0), data_slots)
 
     slots = filter(slot -> !is_made_slot(slot) || has_made_tree(slot), traced_slots)
-    made_signatures = Dict(slot => find_made_signature(traced.checked, slot) for slot in slots if has_made_tree(slot))
-    get_arguments(slot) = is_select_slot(slot) ? [TypedName("argument $index", "Any", 0) for index in 1:last(select_signatures[slot])] :
-                          has_made_tree(slot) ? first(made_signatures[slot]) : program.definitions[slot].arguments
-    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) : has_made_tree(slot) ? last(made_signatures[slot]) : checks[slot].result_type
+    code_arguments = Dict(slot => find_code_arguments(traced.checked, slot) for slot in slots)
+    get_arguments(slot) = is_select_slot(slot) ? [TypedName("argument $index", "Any", 0) for index in 1:last(select_signatures[slot])] : code_arguments[slot]
+    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) :
+                            has_made_tree(slot) ? first(find_select_signature(traced.checked, slot)) : checks[slot].result_type
     signature_slots = [slots; sort!(collect(keys(select_signatures)))]
     foreach(slot -> add_type!(types, traced.checked, String(chopprefix(slot, Compiler.TYPE_SLOT_START))), type_slots)
     foreach(slot -> (add_type!(types, traced.checked, get_result_type(slot)); foreach(argument -> add_type!(types, traced.checked, argument.type), get_arguments(slot))),

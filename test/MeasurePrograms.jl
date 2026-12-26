@@ -31,6 +31,7 @@ const MEASURE_PROGRAMS = [MeasureProgram("Fibonacci.gl", "run_fibonacci", 40000)
                           MeasureProgram("TextWork.gl", "run_text_work", 15000), MeasureProgram("Shapes.gl", "run_shapes", 180000),
                           MeasureProgram("SetHits.gl", "run_set_hits", 1500; library_groups = ["set.gl"]),
                           MeasureProgram("SetMisses.gl", "run_set_misses", 3000; library_groups = ["set.gl"]),
+                          MeasureProgram("DictionaryCopies.gl", "run_dictionary_copies", 15000; library_groups = ["pair.gl", "set.gl", "dictionary.gl"]),
                           MeasureProgram("Hanoi.gl", "run_hanoi", 2000; prints_lines = true, c_file = "Hanoi.c"),
                           MeasureProgram("CompilerRounds.gl", "run_compiler_rounds", 3; is_compiler = true)]
 

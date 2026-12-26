@@ -1,0 +1,30 @@
+# Copies of a dictionary whose type only the run knows. A round makes 100 copies of a dictionary with 56 entries, and it gives the type of the keys and that of the
+# values. They are the types of the source, so a copy takes the places of the source and hashes no key.
+
+function make_copied_names()::Dict{Tuple{Symbol,Symbol},Symbol}
+    names = Dict{Tuple{Symbol,Symbol},Symbol}()
+    for part in (:evaluate, :print, :paint, :reader, :frame, :feed, :input, :rest)
+        for measure in (:time, :reads, :checks, :computes, :stops, :invalidations, :writes)
+            names[(part, measure)] = measure
+        end
+    end
+    return names
+end
+
+function count_copied_entries(::Type{K}, ::Type{V}, table::AbstractDict)::Int where {K, V}
+    return length(Dict{K,V}(table))
+end
+
+function run_dictionary_copies(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    names = make_copied_names()
+    total = 0
+    for turn in 1:rounds
+        for copy_number in 1:100
+            total = total + count_copied_entries(Tuple{Symbol,Symbol}, Symbol, names) * copy_number
+        end
+        total = rem(total * 31 + turn, 1_000_000_007)
+    end
+    write_number(total)
+    return 0
+end

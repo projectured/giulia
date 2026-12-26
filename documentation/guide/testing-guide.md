@@ -621,7 +621,8 @@ has the program. Their holder loads the program from the store.
 builds each program of [measure/](../../measure/) and gives the cost of a round: that of a run with 2R rounds, less that of a run with R rounds,
 divided by R. A run of the times also runs each program in stock Julia, and compares the processor time and the memory of the two systems. `Hanoi.gl` prints
 lines and also has a version in C, `Hanoi.c`, so it has a ratio against C too.
-`SetHits.gl` and `SetMisses.gl` read the group `set.gl` of the library in Giulia, and use the `IdSet` of stock Julia there.
+`SetHits.gl` and `SetMisses.gl` read the group `set.gl` of the library in Giulia, and use the `IdSet` of stock Julia there. `DictionaryCopies.gl` also reads
+`pair.gl` and `dictionary.gl`, and uses the `Dict` of stock Julia.
 [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl) checks that each program writes the same lines in each system. The group `disk` gives
 the bytes of the seed in git, of `giulia`, of the small run process in it, and of a store after a fixed list of edits: the pages of its database
 and its code files, without the log of SQLite. Five groups give only times, so `exact` leaves them out: `server-memory`, the

@@ -63,6 +63,7 @@ const ASK_TAKES_PROPERTY = 51                # whether an own method of a functi
 const ASK_POSSIBLE_SLOTS = 52                # the slots that a call with values of open types can call, such as `measure(Any)`, one in each line; only the answers of the server
                                              # ask it, so the store does not keep it
 const KIND_COUNT = 52
+const KIND_ROOM = 64                         # a kind beside a number fits into one number: the number times this, and the kind
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -113,7 +114,8 @@ end
 mutable struct Program
     names::TextTable
     answers::TextTable
-    numbers::Vector{Int}                     # the number of the question with a kind and a name, or 0
+    newest_questions::Vector{Int}            # the number of the newest question about each name, or 0
+    older_questions::Vector{Int}             # for each question, the one about the same name before it, or 0, times `KIND_ROOM`, and the kind of the question itself
     questions::Vector{Question}
     states::Vector{UInt8}                    # the state of each question, such as `STATE_VALID`: in one list, so that the marks of an edit write few pages
     open_reads::Vector{Vector{Int}}          # what each question that is computed now read; the last one is the innermost
@@ -148,7 +150,7 @@ function make_program()
         push!(known_marks, "")
         push!(known_parts, 0)
     end
-    return Program(make_names(), make_text_table(), Int[], Question[], UInt8[], Vector{Int}[], Int[], 0, 0, Int[], Int[], Int[], Int[], Int[], false, 0, 0, OpenQuestion[], Int[], 0, Int[], Int[],
+    return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], Vector{Int}[], Int[], 0, 0, Int[], Int[], Int[], Int[], Int[], false, 0, 0, OpenQuestion[], Int[], 0, Int[], Int[],
                    UInt8[], Int[], known_marks, known_parts, make_program_store())
 end
 
@@ -173,32 +175,51 @@ function set_question_state!(program::Program, number::Int, state::Int)
     program.states[number] = UInt8(state)
 end
 
-function get_question!(program::Program, kind::Int, name::Int)
-    place = (name - 1) * KIND_COUNT + kind
-    while length(program.numbers) < place
-        push!(program.numbers, 0)
+# The number of the question with a kind and a name, or 0. Most names have few questions, so the walk is short.
+function find_question(program::Program, kind::Int, name::Int)
+    if name > length(program.newest_questions)
+        return 0
     end
-    if program.numbers[place] == 0
+    number = program.newest_questions[name]
+    while number != 0
+        older = program.older_questions[number]
+        if older & (KIND_ROOM - 1) == kind
+            return number
+        end
+        number = div(older, KIND_ROOM)
+    end
+    return 0
+end
+
+function get_question!(program::Program, kind::Int, name::Int)
+    number = find_question(program, kind, name)
+    if number == 0
+        while length(program.newest_questions) < name
+            push!(program.newest_questions, 0)
+        end
         push!(program.questions, Question(kind, name, 0, Int[], Int[], Record[], false, false, 0))
         push!(program.states, UInt8(STATE_NEW))
-        program.numbers[place] = length(program.questions)
-        load_question!(program, length(program.questions))
+        number = length(program.questions)
+        push!(program.older_questions, program.newest_questions[name] * KIND_ROOM + kind)
+        program.newest_questions[name] = number
+        load_question!(program, number)
     end
-    return program.numbers[place]
+    return number
 end
 
 # Give the answer to a question, and write down that the open question read it. When the answer needs a question of a chain that
 # has no answer yet, the text is empty and `program.needed` is not 0.
 function ask(program::Program, kind::Int, name::Int)
-    is_known = has_known_answer(program, kind, name)
+    number = find_question(program, kind, name)
+    is_known = number != 0 && has_known_answer(program, number)
     if !is_known
         # The functions that find the other answer do not belong to the record of the open question.
         marks = copy_marks(program)
-        prepare_answer!(program, get_question!(program, kind, name))
+        number = get_question!(program, kind, name)
+        prepare_answer!(program, number)
         restore_marks!(program, marks)
-        is_known = has_known_answer(program, kind, name)
+        is_known = has_known_answer(program, number)
     end
-    number = get_question!(program, kind, name)
     question = program.questions[number]
     if length(program.open_reads) > 0
         add_read!(program, number)
@@ -258,19 +279,17 @@ end
 function ask_also(program::Program, kind::Int, name::Int)
     needed = program.needed
     text = ask(program, kind, name)
-    if needed != 0 && !has_known_answer(program, kind, name)
-        push!(program.also_needed, get_question!(program, kind, name))
+    if needed != 0
+        number = find_question(program, kind, name)
+        if !has_known_answer(program, number)
+            push!(program.also_needed, number)
+        end
     end
     return text
 end
 
-# Whether the text of an answer is in the memory.
-function has_known_answer(program::Program, kind::Int, name::Int)
-    place = (name - 1) * KIND_COUNT + kind
-    if place > length(program.numbers) || program.numbers[place] == 0
-        return false
-    end
-    number = program.numbers[place]
+# Whether a question has an answer, and the text of the answer is in the memory.
+function has_known_answer(program::Program, number::Int)
     return get_question_state(program, number) == STATE_VALID && has_answer_text(program, program.questions[number].answer)
 end
 
@@ -471,7 +490,12 @@ function compute_answer!(program::Program, number::Int)::Int
     needed = program.needed
     program.needed = needed_before
     if needed == 0
-        push!(question.records, computation)
+        if length(question.records) == 0
+            # Most questions get one record, and this list has room for no other one.
+            question.records = [computation]
+        else
+            push!(question.records, computation)
+        end
         push!(program.computed, number)
         set_answer!(program, number, computation.reads, computation.answer, false)
     end
@@ -492,13 +516,15 @@ function compute_record!(program::Program, number::Int)::Record
         ask(program, ASK_COMPILER_PARTS, find_marked_parts!(program, question.kind))
     end
     pop!(program.open_marks)
-    reads = Int[]
-    for read in pop!(program.open_reads)
-        push!(reads, read)
+    # A record lives as long as its question, so it has no room for other reads.
+    open_reads = pop!(program.open_reads)
+    reads = Vector{Int}(undef, 2 * length(open_reads))
+    for index in 1:length(open_reads)
+        read = open_reads[index]
+        reads[2 * index - 1] = read
+        reads[2 * index] = 0
         if get_question_state(program, read) == STATE_VALID
-            push!(reads, program.questions[read].answer)
-        else
-            push!(reads, 0)
+            reads[2 * index] = program.questions[read].answer
         end
     end
     return Record(reads, get_answer_number!(program, text), 0)
@@ -656,6 +682,7 @@ function set_input!(program::Program, kind::Int, name::Int, text::String)
     answer = get_answer_number!(program, text)
     set_question_state!(program, number, STATE_VALID)
     if question.answer != answer
+        count_replaced_answer!(program, question.answer)
         question.answer = answer
         program.change_count = program.change_count + 1
         push!(program.changed_inputs, number)
@@ -997,6 +1024,7 @@ end
 # calls. So the marks of a layer start at the questions with a changed answer in the layers before, and few edits reach the last layer widely.
 function update_program!(program::Program)
     update_method_groups!(program)
+    drop_replaced_answers!(program)
     for input in program.changed_inputs
         for reader in load_readers!(program, input)
             push!(program.waiting, reader)
@@ -1080,8 +1108,12 @@ function answer_waiting!(program::Program, layer::Int, later::Vector{Int})
         number = pop!(program.waiting)
         kind = program.questions[number].kind
         if kind == ASK_POSSIBLE_SLOTS
-            # Only the next search for the functions that can not run asks for them, and a program without an error has no search.
+            # Only the next search for the functions that can not run asks for them, and a program without an error has no search. The slots for a name of a property read those for
+            # all names.
             set_question_state!(program, number, STATE_NEW)
+            for reader in load_readers!(program, number)
+                push!(program.waiting, reader)
+            end
         elseif get_layer(kind) > layer
             push!(later, number)
         else

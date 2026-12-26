@@ -3,7 +3,7 @@
 > **Status (2026-12-23):** approved by the owner on 2026-12-23, with the proposals of section 2. Step 1 is done, and the owner approved its land on 2026-12-24. The owner approved the start of step 2
 > on 2026-12-24, and on 2026-12-25 also while the queue of the lands has entries. **Step 2 ended at its first point on 2026-12-25: a check that is 4 times faster is not possible with copies.** Section 5.6
 > has the result. The owner then approved part R1 of section 5.7 on 2026-12-25, which makes one check of two smaller. It is built, and the owner approved its land on 2026-12-25. **The measure on the program of the editor for one key press, on 2026-12-26, shows no gain,** so the land stopped before the seed and waits for the owner. Section 5.8 has the parts
-> of this `set`, and two repairs of the largest ones. Section 2 says which decisions are the owner's, and
+> of this `set`, and two repairs of the largest ones. The four repairs of the memory (section 5.11) and the shared list of step 4 (section 5.10) are built on a branch and wait for a word of the owner for the land. Section 2 says which decisions are the owner's, and
 > which are proposals of the assistant that the owner approved with the plan.
 
 ## 1. The goal
@@ -417,12 +417,45 @@ builds its list of the passes for machine code again for each one, which is 11.7
 - **The data needs no optimizer.** With the pass `verify` alone and level 0 of the code generator, all 6,549 objects have the same bytes, and LLVM needs 0.9 s of the processor for them in place of 2.1 s. That is about 0.15 s of the `set`.
 - **Rejected: level 0 for functions.** It saves about two thirds of the time for the machine code, but the programs become slower.
 
-### 5.10 The proposal for step 4: one shared list, the largest text first
+### 5.10 Step 4: one shared list, the largest text first
 
-A proposal of the assistant from 2026-12-26. It needs only a yes of the owner. Today each compile process gets a fixed share of the codes: with 8 processors, the first one gets the codes 1, 9, 17 and so on. When a share has a few large codes, its process works alone at the end. In the `set` of section 5.9, the
+A proposal of the assistant from 2026-12-26, which the owner approved on the same day. Before, each compile process got a fixed share of the codes: with 8 processors, the first one got the codes 1, 9, 17 and so on. When a share had a few large codes, its process worked alone at the end. In the `set` of section 5.9, the
 first process ended after 5.1 s and the last one after 9.2 s. With one shared list, each process takes the next code when it is ready, and the list starts with the largest text. By calculation from the measured times of the codes, LLVM then ends after 6.4 s, so this `set` needs about 2.8 of 28.3 s less, which is
-10 %. The time of the processor stays the same. No machine code changes, and the blocks go into the code file in the order of today, so its bytes stay the same too. A small edit with one or two codes gains nothing. **The assistant recommends a yes.** The codes without a function can come with it: level 0 of the
+10 %. The time of the processor stays the same. No machine code changes, and the blocks go into the code file in the order of today, so its bytes stay the same too. A small edit with one or two codes gains nothing. The codes without a function can come with it: level 0 of the
 code generator gives them the same bytes, and saves 1.2 s of the processor.
+
+**Built on 2026-12-26** on the local branch `one-compile-list`, which has the four repairs of section 5.11 below it. [Decision 258](../../documentation/design/architecture-decisions.md#258-the-compile-processes-take-their-work-from-one-list) has the design and all numbers. The first `set` of the program for one key press:
+
+- **8 processors:** 27.8 s in place of 31.6 s. In one server that has both ways, 27.4 s in place of 29.5 and 30.0 s.
+- **4 processors:** 33.0 s in place of 35.6 s.
+- **The memory:** the largest memory of all processes together is 1,780 MB in place of 1,565 MB.
+- **The bytes:** the code file is the same with 1, 4 and 8 processors, and with both ways in one server.
+
+The codes without a function are not in this change. A measure with 16 and 32 processors is still open.
+
+### 5.11 The memory of the check
+
+Measured on 2026-12-26 on 21791fbb0, with a count of the live values in a server that does not land. The first `set` of the whole editor, 36,022 definitions, stopped with "the run used 4294967296 bytes of memory". 2,026 MB of the 4 GB were live. 1.55 GB were free, but an array of 129 pages found no 129 free pages in a
+row. The longest row had 90. Four parts of the live memory held nothing that the check needed:
+
+| | Part | In the whole editor |
+|---|---|---|
+| A | the old texts of the inputs, such as the 1,300 lists of the methods of one name, one longer than the other. These lists alone have 186 MB. | 200 MB |
+| B | a table with a place for each name and each kind of question, almost empty | 268 MB |
+| C | room for 8 records in each question, while most questions have one | 79 MB |
+| D | room for more reads in each record that is complete | 84 MB |
+
+The owner approved the build of these four repairs on 2026-12-26. They are on the local branch `less-live-memory`, and [decision 257](../../documentation/design/architecture-decisions.md#257-the-memory-of-a-check-has-no-replaced-texts-and-no-spare-room) has the design and the numbers before and after. In short:
+
+- **The whole editor ends,** after 509 s with 4 processors. Before, it stopped after 377 s. Its answer has 2,156 errors, which are those of the program.
+- **The live memory is 32 % smaller** at the same place of the check, and 21 % smaller in the program for one key press. The answers are the same.
+- **The room that remains is small.** The largest process uses 3.8 of the 4 GB, and the largest live memory is 1,581 MB. A program that is half as large again stops.
+
+**What can make it smaller again.** Nobody approved these, and nothing of them is built:
+
+- *The reads of the questions about possible slots.* The server asks 30,007 of them for the answer to the agent, with 17.8 million reads, about 285 MB. Only this answer uses them, so a question of this kind could keep no reads. A holder then asks them again after each edit, and nobody measured that.
+- *The texts for LLVM go to the store early.* They have 199 MB, and the store gets them anyway at the end.
+- *Small values move when a large array finds no row of pages.* Then the free memory counts whole.
 
 ## 6. The steps
 
@@ -434,14 +467,17 @@ Each step lands alone, after its own word of the owner.
 - [x] **Step 2: the probe of the divided check.** *Its design is in [section 5.5](#55-the-design-of-the-probe). It ended on 2026-12-25 with the result of [section 5.6](#56-the-result-of-the-probe): the goal is not possible. The owner decided on 2026-12-25 to build R1.* A changed server in a worktree, which does not land. Its program is another form of the artificial one: the files from `Text.gl` to `Type.gl` exist one time, and each
   part calls them. The probe measures the three ways of section 5.4 with 2, 4, 8 and 16 copies: the whole time, the time of the join, how many bodies more than one copy checked, and the memory of all copies together. It also finds the smallest
   number of functions for which copies save time. *Done when* the plan has these numbers, and measure 4 holds or the owner decided.
-- [ ] **R1: the binder runs before the facts and the code.** Section 5.7. *Built and measured on 2026-12-25: the first `set` of the artificial program needs 12 % less instructions, and that of the program for one key press only 0.4 % less.* The owner approved the land on 2026-12-25, before the second number. *Done when* it is on `main`, or the owner decides against it.
+- [ ] **R1: the binder runs before the facts and the code.** Section 5.7. *Built and measured on 2026-12-25: the first `set` of the artificial program needs 12 % less instructions, and that of the program for one key press only 0.4 % less.* The owner approved the land on 2026-12-25, before the second number.
+  **It stays off `main`.** Its branch `binder-before-code` changes the order of the layers of a check, which each later change of the check must know. A real program gains 0.4 % for it. The branch is kept, because a program with many uses of fields without a type can gain more. *Done when* it is on `main`, or the owner decides against it.
 - [x] **The two repairs of section 5.8.** *Built on 2026-12-26: decision 256, and the names of the types before the order of two methods.* The owner approved repairs of this kind, which change no result and no rule, for the night of 2026-12-26.
   *A repair of the second one, built on 2026-12-26:* rings of 100 to 600 functions needed 1.6 to 2.4 times as many instructions, because each inner loop gave up its open questions at a circle. Now a loop hands them to the loop
   around it ([decision 256](../../documentation/design/architecture-decisions.md#256-the-check-of-a-body-finds-a-missing-answer-inside-itself)). Each program that was slower has errors, so only the error messages came later. The
   `set` of section 5.8 needs 583.7 G instructions with it, and 581.0 G without it.
+- [ ] **The four repairs of the memory, section 5.11.** *Built on 2026-12-26 on a branch.* *Done when* they are on `main`.
 - [ ] **Step 3: the divided check.** Section 5 in the compiler and in the server, with the best way of step 2, for each request that checks many functions. *Done when* measures 4 to 6 hold, and the comparison of section 7 passes 1,000 rounds.
-- [ ] **Step 4: one list for the compile processes.** P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each `read` of 8 bytes gives the next number
-  to one process. The blocks go into the code file in the same order as today. *Done when* measure 7 holds, and the code file has the same bytes with 1, 4 and 32 processes.
+  **This step waits for the plan of the threads.** Its probe reached 2.7 times with copies, and its goal was 4 times. If the owner approves the plan of the threads, that plan replaces this step.
+- [ ] **Step 4: one list for the compile processes.** *Built on 2026-12-26 on a branch, [section 5.10](#510-step-4-one-shared-list-the-largest-text-first). The measure with 16 and 32 processors is open.* P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each process moves the place by one
+  and gets the place of its next function. The blocks go into the code file in the same order as today. *Done when* measure 7 holds, and the code file has the same bytes with 1, 4 and 32 processes.
 - [ ] **Step 5: projectured and the simulation IDE.** The program comes from the converter of
   [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md).
   1. *A first sample,* when step 3 is done: the methods of projectured that Giulia accepts at that time. The plan map of 2026-12-23 has 3,657 of 15,812. It shows if the time for each function is near that of the artificial program.
@@ -464,7 +500,7 @@ In some rounds a copy ends with a signal in the middle of its work. The rounds h
 | 4 | `set` of 18,400 functions with 16 copies, against one process after step 1 | 1.0, which is 31.0 s | at least 4 times faster |
 | 5 | the largest memory of all copies together during measure 4 | – | 8 GB |
 | 6 | an edit of one function in the program of 18,400 functions | 404 ms | no slower than before step 3 |
-| 7 | the longest share of 32 compile processes against the mean, for a `build` of the compiler | 2.2, calculated | 1.3 |
+| 7 | the longest share of 32 compile processes against the mean, for a `build` of the compiler | 2.2, calculated; with 8 processes for the program of section 5.9, the list has 1.0 by calculation | 1.3 |
 
 Measures 4 and 5 need 16 free processors and 8 GB for some minutes. They run in the evening, in the place that the coordinator of the lands gives.
 

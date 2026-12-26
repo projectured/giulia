@@ -492,57 +492,61 @@ struct MadeBlocks
     fault::String
 end
 
-# A copy of this process that makes the blocks of the works `first`, `first + step`, … It writes them into the file in memory `output`, and the text of a fault into
-# `fault`.
+# A copy of this process that makes blocks. It writes them into the file in memory `output`, and the text of a fault into `fault`.
 struct BlockMaker
     process::Int
-    first::Int
     output::Int
     fault::Int
 end
 
-const MAKER_READY = 1                        # the first word of an output, which comes when the library of LLVM can make blocks
-
-# Make the blocks of some works for a processor. Copies of this process do it, one for each processor of this machine. A copy writes each block when it is ready. So
-# after a copy that ended with a fault, the first work without a block is the one that has the fault, and a new copy makes the blocks of the works after it.
+# Make the blocks of some works for a processor. Copies of this process do it, one for each processor of this machine. They take the works from one list, which starts with the
+# longest text: a copy takes the next work when it is ready. So the last copies end at nearly the same time, also when a few works need much more time than the others. A copy
+# writes the place of a work before it makes the block. So after a copy that ended with a fault, the work of the fault is known, and a new copy continues with the list. The blocks
+# and the text of a fault do not depend on the copy that made them.
 function make_blocks(program::Program, works::Vector{CodeWork}, processor::Processor)
-    step = count_processors()
-    if length(works) < step
-        step = length(works)
+    order = list_longest_first(works)
+    # The place of this file is the count of the works that the copies took. It has no bytes.
+    list = make_memory_file()
+    count = count_processors()
+    if length(works) < count
+        count = length(works)
     end
     makers = BlockMaker[]
-    for first in 1:step
-        push!(makers, start_block_maker(works, first, step, processor))
+    for index in 1:count
+        push!(makers, start_block_maker(works, order, list, processor))
     end
     blocks = Vector{UInt8}[]
     for work in works
         push!(blocks, UInt8[])
     end
-    failed = 0
+    failed = 0                               # the first work, in the order of `works`, that a fault stopped
     reason = ""
     index = 1
     while index <= length(makers)
         maker = makers[index]
         code = wait_for_process(maker.process)
-        output = read_at(maker.output, 0, get_file_size(maker.output))
-        place = read_blocks!(blocks, output, maker.first, step)
-        if code != 0 && place <= length(works)
-            if failed == 0
-                failed = place
+        stopped = read_blocks!(blocks, read_at(maker.output, 0, get_file_size(maker.output)))
+        if code != 0
+            if reason == "" || stopped != 0 && (failed == 0 || stopped < failed)
                 reason = read_memory_file(maker.fault)
                 reason = get_text_part(reason, 1, find_last_letter(reason, 1, ncodeunits(reason)))
                 if reason == ""
                     reason = combine_texts(["the process ended with ", describe_process_end(code)])
                 end
+                failed = stopped
             end
-            # Without the first word, the fault is about no work, and a new copy would have it too.
-            if length(output) > 0 && place + step <= length(works)
-                push!(makers, start_block_maker(works, place + step, step, processor))
+            # Without a work, the fault is about none, and a new copy would have it too.
+            if stopped != 0 && take_file_place!(list, 0) < length(works)
+                push!(makers, start_block_maker(works, order, list, processor))
             end
         end
         close_file(maker.output)
         close_file(maker.fault)
         index = index + 1
+    end
+    close_file(list)
+    if failed == 0
+        failed = find_missing_block(blocks)
     end
     if failed == 0
         return MadeBlocks(blocks, "")
@@ -564,48 +568,71 @@ function make_blocks(program::Program, works::Vector{CodeWork}, processor::Proce
     return MadeBlocks(blocks, combine_texts(texts))
 end
 
-function start_block_maker(works::Vector{CodeWork}, first::Int, step::Int, processor::Processor)
+# The first work without a block, or 0.
+function find_missing_block(blocks::Vector{Vector{UInt8}})
+    for index in 1:length(blocks)
+        if length(blocks[index]) == 0
+            return index
+        end
+    end
+    return 0
+end
+
+const LONGEST_FIRST = 999999999999            # minus the length of a text, this number has 12 digits, so the order of such numbers is that of their texts
+
+# The places of some works, from the longest text to the shortest one. Works with texts of the same length stay in their order.
+function list_longest_first(works::Vector{CodeWork})
+    texts = String[]
+    for work in works
+        push!(texts, make_number_text(LONGEST_FIRST - ncodeunits(work.text)))
+    end
+    return compute_text_order(texts)
+end
+
+function start_block_maker(works::Vector{CodeWork}, order::Vector{Int}, list::Int, processor::Processor)
     output = make_memory_file()
     fault = make_memory_file()
     process = copy_process()
     if process == 0
         replace_file(2, fault)
-        write_blocks(output, works, first, step, processor)
+        write_blocks(output, works, order, list, processor)
         end_process(0)
     end
-    return BlockMaker(process, first, output, fault)
+    return BlockMaker(process, output, fault)
 end
 
-# Compile the works `first`, `first + step`, … Each block is its size and then its bytes.
-function write_blocks(output::Int, works::Vector{CodeWork}, first::Int, step::Int, processor::Processor)
+# Compile the next work of the list until none is left. Write the place of each work, and then the size and the bytes of its block.
+function write_blocks(output::Int, works::Vector{CodeWork}, order::Vector{Int}, list::Int, processor::Processor)
     machine = make_code_machine(processor)
-    ready = UInt8[]
-    append_word!(ready, MAKER_READY)
-    write_bytes(output, ready)
-    index = first
-    while index <= length(works)
-        block = compile_block(works[index].text, machine)
+    place = take_file_place!(list, 1) + 1
+    while place <= length(order)
+        start = UInt8[]
+        append_word!(start, order[place])
+        write_bytes(output, start)
+        block = compile_block(works[order[place]].text, machine)
         bytes = UInt8[]
         append_word!(bytes, length(block))
         append_bytes!(bytes, block)
         write_bytes(output, bytes)
-        index = index + step
+        place = take_file_place!(list, 1) + 1
     end
 end
 
-# Read the blocks of the works `first`, `first + step`, … that are whole. Return the place of the first work after them.
-function read_blocks!(blocks::Vector{Vector{UInt8}}, output::Vector{UInt8}, first::Int, step::Int)
-    place = 8                                # after the first word
-    index = first
-    while place + 8 <= length(output) && place + 8 + read_number(output, place, 8) <= length(output)
-        block_size = read_number(output, place, 8)
-        block = UInt8[]
-        for offset in 1:block_size
-            push!(block, output[place + 8 + offset])
+# Read the blocks of the output of a copy that are whole. Return the place of the work whose block is not, or 0.
+function read_blocks!(blocks::Vector{Vector{UInt8}}, output::Vector{UInt8})
+    place = 0
+    while place + 8 <= length(output)
+        work = read_number(output, place, 8)
+        if place + 16 > length(output) || place + 16 + read_number(output, place + 8, 8) > length(output)
+            return work
         end
-        blocks[index] = block
-        place = place + 8 + block_size
-        index = index + step
+        size = read_number(output, place + 8, 8)
+        block = make_bytes(size)
+        for offset in 1:size
+            block[offset] = output[place + 16 + offset]
+        end
+        blocks[work] = block
+        place = place + 16 + size
     end
-    return index
+    return 0
 end
