@@ -1,6 +1,6 @@
 # The language takes more code of Julia as it is
 
-> **Status (2026-12-26):** a proposal. The owner asked for this plan on 2026-12-26, and did not approve the plan yet. Nothing is built. The owner decided the questions 1 to 3 of [section 12](#12-the-questions-that-only-the-owner-can-answer). Each other
+> **Status (2026-12-26):** a proposal. The owner asked for this plan on 2026-12-26, and did not approve the plan yet. Nothing is built. The owner decided the questions 1 to 4 of [section 12](#12-the-questions-that-only-the-owner-can-answer). Each other
 > proposal and recommendation is one of the assistant. A row of a table names its commit and its cores. Where it names none, the number comes from the text of a program or of the converter.
 
 ## 1. The goal
@@ -310,12 +310,12 @@ I checked each form at 3e5588f5c. *List* is the count of the 209 definitions of 
 | `a ? b : c` | 0 | 0 | the plan of the simple forms, step 3 |
 | `@something` 2, `IndexStyle` 2 | 4 | 2 | the converter. The first is a macro that it can expand. The second only tells Julia how to loop. |
 
-**P11. `missing` is a value that a program can store, print, give to `ismissing`, and compare with `===` and `isequal`,** which give `true` or `false` as in Julia. An operation such as `missing == 1` ends the run, where Julia gives `missing`.
+**P11. `missing` is a value that a program can store, print, give to `ismissing`, and compare with `===` and `isequal`,** which give `true` or `false` as in Julia. An operation such as `missing == 1` ends the run, where Julia gives `missing`. The owner chose this on 2026-12-26.
 
 - *What the editor needs:* its kernel and its platform use `missing` only as a mark. The source `adapter/dataframes` needs more in one place: a filter that the user types, such as `age > 30`, hides a row whose age is `missing`. That filter compiles
   Julia code when the program runs, which Giulia does not have. So P11 alone does not decide whether this part can move.
 
-- *The other way:* all rules of Julia. Then `a == b` with open values can give a `Bool` or `missing`, so each open comparison of each program gets an open result. I do not recommend it.
+- *The other way:* all rules of Julia. Then `a == b` with open values can give a `Bool` or `missing`, so each open comparison of each program gets an open result. It can still come later, because only an end of the run changes.
 
 **P12. An own method of `convert` works at each place where a number changes its type today:** a field, an element, a written result type.
 
@@ -414,7 +414,7 @@ The session "Giulia converter" asks them one at a time, in this order.
 1. **Can a constant hold a value of a type that can change, such as a list, when a write into it ends the run?** *Decided: yes, by the owner on 2026-12-26 (P3).* The rule "A constant has a literal value" becomes "The value of a constant never changes", in step 2.
 2. **Does the first use compute the value, and not the start of the process?** Then a wrong constant shows later than in Julia. *Decided: yes, by the owner on 2026-12-26 (P1).*
 3. **Does a variable with values of two types stay an error, and `x::Any = 1` is the way to write it?** *Decided: yes, by the owner on 2026-12-26 (P8).*
-4. **Is `missing` only a mark,** and an operation on it ends the run? I recommend yes (P11).
+4. **Is `missing` only a mark,** and an operation on it ends the run? *Decided: yes, by the owner on 2026-12-26 (P11).*
 5. **Which steps come before the JSON editor?** I recommend none. The converter computes the two font tables one time already, so the draw does not wait for step 2.
 
 ## 13. Risks
