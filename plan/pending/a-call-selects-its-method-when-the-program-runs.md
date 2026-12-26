@@ -3606,6 +3606,37 @@ The trial is a success when all of these hold. The base is the state with the ty
 
 If one does not hold, the change does not land, and this section gets the numbers and the reason. The trial ends then: it gets no second form without a new word of the owner.
 
+**The result, on 2026-12-26: a success.** The change is on the branch `mark-in-a-cell` of projectured-julia, 6b58c8447, and waits for the word of the owner.
+
+| What | Before | With the mark | Holds |
+|---|---:|---:|---|
+| look ups of one draw in Giulia | 145,443 | 104,602 | yes |
+| one draw in Giulia, the least of 9 runs, two times | 6.58 and 6.53 ms | 5.84 and 5.78 ms | yes, 0.74 and 0.75 ms less |
+| one key press in Giulia, in the same way | 0.817 and 0.819 ms | 0.764 and 0.768 ms | yes, 6 % faster |
+| the instructions of a draw and of a key press in Giulia | 117.8 and 17.24 million | 102.4 and 16.14 million | |
+| the instructions of a draw and of a key press in stock Julia, the mean of 5 processes | 64.7 and 10.34 million | 60.1 and 10.13 million | yes, 7.1 % and 2.0 % less |
+| 4,000,000 cells of the type `ReactiveCell{Any}` in Giulia | 263,096 kB | 263,096 kB | yes |
+| the fields of a `ReactiveCell{Any}` in Julia | 40 bytes | 40 bytes | yes |
+| the suite of the kernel | | 5,783 pass, 0 fail, 0 error, 5 known faults | yes |
+| the tests of the converter and of the window, with the 1,000 inputs | | all pass, one check is skipped because the system hides no folder | yes |
+| the 131 tests of the program of the measure in Giulia | 131 pass | 131 pass | yes |
+| 10,000 random graphs of cells in both languages | equal | GRAPHS | GRAPHS |
+
+- **A draw and a key press hold a walk through the picture in both programs,** as in the comparison with Julia. So the share that the mark saves is larger without the walk.
+- **The scan for up to 32 entries stays.** The design above took it away. In stock Julia, a read or a write of `is_met` finds the place of the field in the run, because the type of the value in the cell is not known there. A mark for each entry then needs 35 ns, and the end of a run with 10 entries 381 ns in place of 70 ns.
+  Above 32 entries, the mark takes the place of the set only:
+
+  | Entries | With the set | With the mark |
+  |---:|---:|---:|
+  | 33 | 3.5 µs | 1.2 µs |
+  | 100 | 11.4 µs | 3.5 µs |
+  | 1,000 | 110 µs | 36 µs |
+
+- **In Giulia, both forms cost the same:** 102.4 and 102.5 million instructions for a draw, with equal look ups.
+- **The converted text of the editor differs in four places:** the field, its value in the two constructors, and the loop.
+- **On the way, a fault of a test came up.** A cell does not keep its readers alive, and a test of the writer check kept no reader itself. A garbage collection before the write then took the reader away: 0 of 100 cases found the write, and 100 of 100 when the test keeps the reader. The repair of the test is a commit of
+  its own on the same branch, de666a701.
+
 ### The trial with 20 names
 
 A proposal, without the word of the owner. It lands nothing. It shows if the shares of the table above are real, and what the codes cost.
