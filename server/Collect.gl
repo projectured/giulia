@@ -500,8 +500,9 @@ function collect_programs!(store::Store, instances::Vector{Int})
         end
     end
     lines = make_lines(stored, kept, parents)
+    starts = find_line_starts(store, stored, kept, parents)
     mark_kept_numbers!(store, stored, kept)
-    run_commands!(store.database, "DELETE FROM changes WHERE program NOT IN (SELECT number FROM kept_numbers);
+    run_commands!(store.database, "DELETE FROM lines; DELETE FROM changes WHERE program NOT IN (SELECT number FROM kept_numbers);
         DELETE FROM origins WHERE program NOT IN (SELECT number FROM kept_numbers); DELETE FROM programs WHERE number NOT IN (SELECT number FROM kept_numbers)")
     for index in 1:length(rewritten)
         place = rewritten[index]
@@ -522,6 +523,13 @@ function collect_programs!(store::Store, instances::Vector{Int})
     for place in 1:length(stored.numbers)
         if kept[place]
             number = stored.numbers[place]
+            if lines[place] == number
+                start_line = 0
+                if starts[place] != 0
+                    start_line = lines[find_value(stored.places, starts[place])]
+                end
+                add_line!(store, number, starts[place], start_line)
+            end
             if lines[place] != stored.lines[place] || parents[place] != stored.parents[place]
                 statement = prepare_query!(store, QUERY_MOVE_PROGRAM, "UPDATE programs SET parent = ?, line = ? WHERE number = ?")
                 bind_number!(statement, 1, parents[place])
@@ -617,9 +625,10 @@ end
 # The newest version of each part of each thing in a program.
 function read_newest_changes(store::Store, number::Int)
     rows = make_newest_rows()
-    line = read_line(store, QUERY_PROGRAM, PROGRAM_QUERY, number)
+    line = read_program_line(store, number)
     for index in 1:length(line.lines)
-        statement = prepare_query!(store, QUERY_LINE_CHANGES, "SELECT thing, part, program, version FROM changes WHERE line = ? AND program <= ?")
+        statement = prepare_query!(store, QUERY_LINE_CHANGES, "SELECT changes.thing, changes.part, changes.program, changes.version FROM programs
+            JOIN changes ON changes.program = programs.number WHERE programs.line = ? AND programs.number <= ?")
         bind_number!(statement, 1, line.lines[index])
         bind_number!(statement, 2, line.last_numbers[index])
         while next_row!(statement)
@@ -665,6 +674,21 @@ function make_lines(stored::StoredLines, kept::Vector{Bool}, parents::Vector{Int
         push!(lines, line)
     end
     return lines
+end
+
+# The program from which a line goes on when it starts with a program, for each program that stays. The changes of a program with a new parent count from this parent. For
+# each other program, they also count from the start that its line had before, and this one gives fewer pieces.
+function find_line_starts(store::Store, stored::StoredLines, kept::Vector{Bool}, parents::Vector{Int})
+    starts = copy(parents)
+    statement = prepare_query!(store, QUERY_LINE_STARTS, "SELECT line, start FROM lines")
+    while next_row!(statement)
+        place = find_value(stored.places, read_number_column(statement, 1))
+        start = read_number_column(statement, 2)
+        if parents[place] == stored.parents[place] && (start == 0 || kept[find_value(stored.places, start)])
+            starts[place] = start
+        end
+    end
+    return starts
 end
 
 # Put the kept numbers into a table of this connection, so that one query deletes the others.
@@ -743,7 +767,7 @@ end
 # The newest record and answer of each question in a check.
 function read_newest_states(store::Store, number::Int)
     rows = make_newest_rows()
-    line = read_line(store, QUERY_CHECK, CHECK_QUERY, number)
+    line = read_check_line(store, number)
     for index in 1:length(line.lines)
         statement = prepare_query!(store, QUERY_LINE_STATES, "SELECT question, check_number, record, answer FROM states WHERE line = ? AND check_number <= ?")
         bind_number!(statement, 1, line.lines[index])

@@ -385,6 +385,37 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
     end
 end
 
+# After the edit, the types in the method are no types of the program: `Box{Int,Bool}` has more types in its braces than `Box` has type parameters.
+@testset "a struct has less type parameters than a union of the old program names" begin
+    old_struct = "struct Box{T,S}\n    value::Int\nend\n"
+    empty = make_checked_program(Giulia.EMPTY_PROGRAM.program)
+    count_errors(checked) = sum(slot -> length(Giulia.describe_errors(checked, slot)), keys(checked.checks); init = 0)
+    set(checked, text) = make_checked_program(set_whole_text(checked, "# group main.gl\n\n" * text).program, checked)
+    for type in ("Union{Box{Int,Bool},Box{Bool,Int}}", "Union{Nothing,Box{Int,Bool},Box{Bool,Int}}"), new_struct in ("mutable struct Box{T}\n    value::T\nend\n", "struct Box\n    value::Int\nend\n")
+        method = "function get_value(box::$type)\n    return box.value\nend\n"
+        old = set(empty, old_struct * method)
+        @test count_errors(old) == 0
+        @test strip(write_program(set(old, new_struct))) == "# group main.gl\n\n" * strip(new_struct)
+        # The method stays, and it has an error now.
+        @test count_errors(set(old, new_struct * method)) > 0
+    end
+end
+
+# The compiler keeps its answers from the first edit, and one of them is the print of a value of `Box`. After the second edit, no value has the type `Box` itself.
+@testset "a struct whose print the compiler made gets a type parameter" begin
+    for type in ("Box", "Union{Nothing,Box}", "Vector{Box}"), body in ("string(box)", "repr(box)", "println(box)"),
+        new_struct in ("struct Box{T}\n    value::T\nend\n", "mutable struct Box{T,S}\n    value::Int\nend\n", "abstract type Box{T} end\n")
+        method = "function print_box(box::$type)\n    return $body\nend\n"
+        bound = Compiler.make_bound_program(Compiler.make_program())
+        for (number, definition) in enumerate(("struct Box\n    value::Int\nend\n", new_struct))
+            Compiler.start_edit!(bound, UInt64(number), 10 * number)
+            Compiler.set_whole_text!(bound, "# group main.gl\n\n" * definition * method, "")
+            Compiler.finish_edit!(bound)
+            @test (type, body, bound.fault, bound.error_messages) == (type, body, "", String[])
+        end
+    end
+end
+
 @testset "a whole text gives the program of this text" begin
     # The comparison reads the line of a function with a set as its line without a set.
     for (with_set, line) in ("keeps(walk, ends)" => "function walk end", "# A note.\nkeeps(walk₅, Algorithm, ends)" => "# A note.\nfunction walk₅ end")

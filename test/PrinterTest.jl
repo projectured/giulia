@@ -8,7 +8,7 @@ load_helpers("LanguageRun", "LanguageText")
     texts = define_in_julia(join([TEXT_FUNCTIONS; helpers; read(joinpath(@__DIR__, "LanguageText.gl"), String)], "\n\n"); is_interpreted = true)
     make(name) = Base.invokelatest(Base.invokelatest(getglobal, texts, name))
     programs = [:make_closure_program => CLOSURE_PROGRAM, :make_type_parameter_program => TYPE_PARAMETER_PROGRAM, :make_joined_text_program => JOINED_TEXT_PROGRAM,
-                :make_tuple_program => TUPLE_PROGRAM, :make_task_program => TASK_PROGRAM, :make_named_tuple_program => NAMED_TUPLE_PROGRAM,
+                :make_tuple_program => TUPLE_PROGRAM, :make_task_program => TASK_PROGRAM, :make_named_tuple_program => NAMED_TUPLE_PROGRAM, :make_list_call_program => LIST_CALL_PROGRAM,
                 :make_maintained_program => MAINTAINED_PROGRAM]
     for (name, program) in programs
         @test make(name) == program

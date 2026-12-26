@@ -63,7 +63,7 @@ _Noreturn static void run_copy(const TestCopy *copy, bool has_outside_effect) {
     use_test_clock(!has_outside_effect);
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
-    copy->fault->depends_on_memory = was_stack_full() || was_reference_emptied() || has_made_types();
+    copy->fault->depends_on_memory = was_stack_full() || was_reference_emptied() || has_made_types() || has_unnamed_selection();
     const Fault *fault = get_fault();
     if (outcome == STOPPED || outcome == STACK_FULL) copy->fault->calls = fault->calls;
     if (outcome == STOPPED) {

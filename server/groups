@@ -1,5 +1,6 @@
 compiler/Text.gl
 compiler/TextTable.gl
+compiler/NumberMap.gl
 compiler/FixedNames.gl
 compiler/Token.gl
 compiler/Node.gl
@@ -33,14 +34,19 @@ compiler/Checker.gl
 compiler/StructStep.gl
 compiler/ClosureCheck.gl
 compiler/TupleCheck.gl
+compiler/ListCall.gl
 compiler/LanguageError.gl
 compiler/LlvmHelper.gl
 compiler/LlvmText.gl
 compiler/StructCheck.gl
 compiler/LlvmOperation.gl
+compiler/Val.gl
 compiler/LlvmTuple.gl
 compiler/OpenOperation.gl
 compiler/FieldName.gl
+compiler/FieldNumber.gl
+compiler/OwnProperty.gl
+compiler/OpenProperty.gl
 compiler/TypeQuestion.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
@@ -55,6 +61,7 @@ compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
 compiler/Iteration.gl
+compiler/JoinedLoop.gl
 compiler/Task.gl
 compiler/Random.gl
 compiler/File.gl
@@ -78,7 +85,6 @@ server/Sha256.gl
 server/Sha1.gl
 server/Json.gl
 server/Database.gl
-server/NumberMap.gl
 server/Sort.gl
 server/Store.gl
 server/ProgramStore.gl
@@ -115,6 +121,7 @@ server/LoadAnswer.gl
 server/Collect.gl
 server/ComputedTables.gl
 server/Seed.gl
+server/ExecutableSlots.gl
 server/Build.gl
 server/BranchAnswer.gl
 server/BranchSetting.gl

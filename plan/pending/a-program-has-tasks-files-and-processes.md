@@ -5,7 +5,8 @@
 > is done and on `main` since 2026-12-20. The owner accepted one change of point 2 of section 6 with it: a function that calls no function has no check at
 > its start ([section 19](#19-the-checks-part-1-of-step-2)). Part 2 of step 2, the tasks on one thread, is done too: the owner approved its design on 2026-12-23
 > ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, is built: the owner approved its design on 2026-12-23,
-> and its parts came to `main` from 2026-12-24 on ([section 21](#21-the-deterministic-tests-step-3)). The last one is the second half of part 2, the files that stay open. The owner approved its land on 2026-12-24. It is the last of five language plans for the port of the projectured editor.
+> and its parts came to `main` from 2026-12-24 on ([section 21](#21-the-deterministic-tests-step-3)). The last one is the second half of part 2, the files that stay open. The owner approved its land on 2026-12-24.
+> The owner approved the design of step 6 for one thread on 2026-12-25, and this step now comes before step 5 ([section 23](#23-tasks-between-the-requests-step-6-on-one-thread)). It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
 
@@ -310,7 +311,7 @@ end
 ```
 
 - **What a task did outside after the copy stays.** It can write a file again, or miss data that the instance already read.
-- **The limit of time of a request** counts only the processor time of its own task and of the tasks that it starts.
+- **The limit of time of a request** counts all that the process does since the request stands in the line (the owner, 2026-12-25, [section 23](#five-points-that-the-owner-approved)).
 - **A background task that ends with an exception** is in the next answer, with its reason. Nobody has to wait for it to see this.
 
 **Rejected:** the background tasks stand still during a request. A request that waits for one of them never ends. **Rejected:** no backup while tasks run. Each request that fails then ends the editor.
@@ -372,6 +373,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   **`@atomic` comes to the language in this step** (the owner, 2026-12-24). Until then, Giulia refuses it with a message, and the converter of the projectured editor writes a plain field, a plain read and a plain write in place of
   the three simple forms, which is right on one thread. The converter refuses all other forms, such as `@atomic x.count += value()`, because `value()` can wait, and `@atomicswap`. A check of the converter fails when Giulia gets `@atomic`.
 - [ ] **Step 6: instances and updates.** Sections 10 and 11.
+  [Section 23](#23-tasks-between-the-requests-step-6-on-one-thread) has the design for one thread and its five parts, which the owner approved on 2026-12-25. It comes before step 5.
   *Done when* each row of the table of section 10 has a test, and each refusal of section 11 too.
   *Needs* the instances of [the tools of an agent](../done/the-tools-of-an-agent-are-functions.md), and the check of plan C.
 - [ ] **Step 7: the proof and the measures.** Section 14, with a report in this plan.
@@ -1384,3 +1386,192 @@ The record of this test has the functions that ran, and two more names:
 
 **What it needs:** about 10 entries of the run process, 7 for files and 3 for random numbers, and no new kind of question if the keys of the inputs can come from the server alone. Part 4 checks this first. The names of the language are in the
 seed, so a part with new names needs a new seed only when [CloneTest.jl](../../test/CloneTest.jl) passes its limit.
+
+## 23. Tasks between the requests: step 6 on one thread
+
+**Status: the owner approved this design on 2026-12-25,** with its [five points](#five-points-that-the-owner-approved). Part 1 starts when part 1 of step 4 is on `main`. The base is older: the points 5 to 7 of
+[section 2](#2-what-is-decided), and sections [10](#10-background-tasks-in-an-instance) and [11](#11-the-update-of-a-running-program). This section says how they work with one thread. The other points are proposals of the assistant inside of it.
+
+```text
+giulia evaluate work 'counts = Int[]'
+giulia evaluate work '@async while true
+    sleep(60)
+    push!(counts, count_rows(table))
+end'
+{"outcome": "passed", …, "open_tasks": [{"task": 1, "function": "closure 1 of a request", "waits_for": "a time, in 60 s"}]}
+
+giulia evaluate work 'counts'            five minutes later
+{"outcome": "passed", "value": "[12, 12, 14, 15, 15]", …}
+```
+
+Today the second request fails with `1 task of the request did not end`. So a program that watches a folder, waits for a program or keeps a timer can not live in an instance.
+
+### Why before the threads
+
+The first order of this plan had step 5, the threads, before this step. But three things need only this step: the control of the tasks in [a copy](an-agent-works-on-a-copy-of-a-live-program.md), a program
+that [a person starts](a-live-program-takes-a-changed-struct.md#37-a-program-that-a-person-starts), and `run(command; wait = false)` of step 4 in a request, because the library follows each such program with a task.
+The two needs that step 6 names are on `main`: the instances, and the check of the values before an update. It also needs the wait for an open file, part 1 of [step 4](#13-the-steps).
+
+One thread makes the step small. Only one task runs at each time, so each other task already waits in a list when a request makes its backup:
+
+| In the backup, a task that | needs with one thread |
+|---|---|
+| computed | nothing. The request computes, and no other task can. |
+| waits for a lock, a channel or a task | nothing. The list is in the memory of the copy. |
+| waits for a time | nothing. The record has a time of a clock that the copy shares. |
+| waits for an open file | nothing. `ppoll` gets the whole list at each wait, so the kernel holds no second state. |
+| was inside a C function | nothing. A C function gives no other task a turn, so no request can start in it. |
+| waits for the end of a program that the instance started | the exit code from the kernel ([below](#a-program-that-the-instance-started)) |
+
+Step 5 adds the threads later, with the rows for a task that computes and for a task in a C function. The commands and the answers of this section stay.
+
+### The line does not stop
+
+**The instance is the first task of a run that does not end.** Between two requests it waits for its connection and for the server, in the same `ppoll` as each task that waits for a file. So the other tasks run on, and an instance
+whose tasks all wait uses no processor time.
+
+```text
+ the line:   task 4, task 2, [the request]          the request stands at the end
+             each of them runs until it waits
+                                 │ the turn of the request
+                                 ├─ fork: the backup, which stands still
+                                 ├─ the code of the request. When it waits, the other tasks run.
+                                 ├─ the print of the value, the end of the backup, the answer
+             task 5, …           └─ the tasks of the request go on, and the instance waits again
+```
+
+- **A request stands at the end of the line,** as the line of a person in the REPL of Julia. So after `notify(changed)`, each task that it woke had its turn before the next request reads their result.
+- **A request passes when its code ends,** also when its tasks go on. The field `open_tasks` names those that this request started, so an agent sees a timer that it forgot.
+- **A request that fails takes no effect,** and this includes the tasks. The backup continues each task from the time of the copy. A task that the failed request started does not exist there. What a task did
+  outside in between stays: it can write a file again, and bytes that it read from a pipe are gone.
+- **The code of a request that asks the server** ([instance.md](../../documentation/package/runtime/instance.md#code-that-reads-and-changes-the-program)) holds the thread during the question, as each C function. A task that no request runs has no
+  connection, so its question is an error. The tasks also stand still from the answer of a request with an edit until the word of the copy of the holder.
+- **Each variable belongs to the requests.** A task keeps the list `counts`, and `push!` changes this list. But `total = total + 1` in a task changes the box that the task shares with its request, and the variable `total` of the instance
+  got its value at the end of the request. This rule exists for closures today, and the answer of such a request can not show it. So the documents get an example with a list or a mutable struct.
+
+### A task that computes
+
+`@async` promises that a task gives way only when it waits, and the editor needs this promise. So a request waits for a task that computes, and it never stops one in the middle of a change. But an agent must be able to see and to stop
+such a task:
+
+- **While a task computes and no request runs,** a timer of processor time makes a check call the run process each 10 ms. The run process then looks at the connection.
+- **These requests get their answer at the check:** the state, the list of the tasks, the end of a task, and `stop`. They read or change nothing that a function of the program can see.
+- **Each other request waits for its turn,** and its limit runs. When the limit ends first, the request did nothing, and the answer names the task:
+
+```json
+{"outcome": "time_over", "reason": "task 3 computed for 10 s and gave no other task a turn: train!(Model)"}
+```
+
+- **The limit counts as today:** the processor time of the process and the time in which it waits. It starts when the request stands in the line.
+- **A C function that does not come back** reaches no check. When no request runs and the instance gives no answer in 1 s, `giulia stop` ends it with `SIGKILL`.
+
+### The list and the end of a task
+
+```text
+giulia tasks work
+{"instance": "work", "tasks": [
+  {"task": 1, "function": "closure 1 of a request", "started_by": "@async while true ⋯", "age": "5 min", "waits_for": "a time, in 12 s",
+   "calls": [{"method": "closure 1 of a request", "expression": "sleep(60)"}]},
+  {"task": 3, "function": "train!(Model)", "started_by": "start_training!(model)", "age": "2 min", "computes": true}]}
+
+giulia tasks work --end 1
+```
+
+- **A task gets its number** when it runs for the first time or when an answer names it. No other task of the instance gets the same number again. The number is in the memory, so a backup and a copy have it too.
+- **`waits_for`** is a time, a task with its number, a condition, an open file, or its turn. `calls` has the calls that wait, as the answer of a run in which each task waits for another one.
+- **`--end` gives the task an `InterruptException`,** as `schedule(task, InterruptException(); error = true)`. A task that waits gets it at the end of its wait, and one that computes gets it at its check. Each `finally` runs, and `disable_sigint`
+  delays it. The answer comes when the task ended, or after 1 s with the calls that still run. `all` stands for each task.
+- **An agent needs this command here,** because a task that no variable holds has no other way to its end. `--hold` and `--continue` stay in step 4 of [the plan of the copy](an-agent-works-on-a-copy-of-a-live-program.md#33-the-tasks).
+
+### What the next answer says
+
+| Field | What it has |
+|---|---|
+| `open_tasks` | the tasks that this request started and that go on |
+| `failed_tasks` | each task that failed since the last answer while no other task waited for it: its number, its function, the reason and the calls. The first 20, and the count of all |
+| `task_output` | the text that the tasks printed since the last answer, with the bound of `output`. The text of the request itself stays in `output` |
+
+- **The three fields are in the memory of the process,** so a backup has them as they were at the copy. An answer empties the last two.
+- **A fault that is no exception,** such as a full memory or a limit of the language, ends the run today. In a task that the running request started, it still ends the request. In each other task it ends only this task, its `finally` does not run, and the
+  task is in `failed_tasks`.
+- **A program writes into one pipe for the whole process.** So its text is in `output` when a request runs, and in `task_output` else.
+  The text stays in the pipe until the run looks at it, and the backup shares the pipe. So the instance empties the pipe right before each request, before the `fork`. Else a text from before the request comes into its `output`, and a
+  text that a failed request took is gone for the backup.
+- **`used_outside`** of section 10 is in the answer of a request that failed: what the tasks did outside after the copy. A note of each call that has an effect outside lies in memory that the process shares with its backup: the name of
+  the call, its first text, and the task. The last 20 uses stay, with the count of all. The same list serves [the plan of the copy](an-agent-works-on-a-copy-of-a-live-program.md#34-the-outside-of-a-copy) later.
+
+### A program that the instance started
+
+The failed process was the parent of the program, and it is gone. So `waitid` gives the backup an error. Section 10 says that the task gets an exception. A test on 2026-12-25 with Linux 7.0 found a better way: the open file of the program
+(`pidfd`) still becomes ready at its end, and `ioctl` with `PIDFD_GET_INFO` gives the exit code, 1.1 ms after the end, in three of three runs. The program had ended with 7, and the backup read 7.
+
+- **`:waitid` asks the kernel this way** when the process is not the parent. So `wait(process)` works in the backup as if nothing occurred.
+- **The kernel gives the code only after somebody took the end of the program,** which the first process of the system does. When no code comes in 1 s, or when the kernel does not know the question, the task gets the exception of section 10. An older Linux
+  was not tested.
+
+### An update beside tasks
+
+An update takes its turn as each request, so every other task waits. It passes when three conditions hold:
+
+1. **No value is old.** This check is on `main`, and it already follows the stacks of the tasks.
+2. **No function that waits on a stack has another machine code in the newer program.** The instance gives the functions on the stack of each task, with the place of their code. The server compares each one with the code of the newer program.
+3. **Each function that a task can reach has no error** in the newer program.
+
+```json
+{"update": "refused", "running_functions": [
+  {"function": "watch_table(Table)", "task": 1, "changed": "count_rows(Table)"}]}
+```
+
+- **The update brings the new code of the tasks.** Today an update changes only the number of the program, and each request brings the code that it reaches. A task calls through the table and brings nothing. So this request has the code
+  of each function that the tasks can reach, found as for a request: from the functions on the stacks, from the functions of the tasks, and from the types of functions that the instance can hold. The store has the code of each one that did not change.
+- **Without an open task, an update is as today,** and brings no code.
+- **A small function that the compiler copied into the loop** changes the code of the loop, so its edit refuses the update. `changed` names it. The agent writes `@noinline` before the small function, or ends the task and starts it again after the
+  update. Part 5 counts how often this occurs with random edits.
+
+### What stays closed
+
+- **`copy-instance` and `exchange-instances` are refused** while one of the instances has an open task, and the answer names the tasks. A copy would do their work a second time. Step 4 of the plan of the copy opens both, with tasks that are held.
+- **`giulia stop` runs no `finally`,** as the end of a program in Julia. An agent that needs it uses `--end all` first.
+- **An instance with `--no-backup`** keeps what a failed request changed, as today. The tasks that this request started get an `InterruptException`, and the others go on.
+
+### Five points that the owner approved
+
+| | Proposal | Rejected |
+|---|---|---|
+| 1 | **Step 6 comes before step 5,** for tasks on one thread. It changes the order of this plan. Step 5 adds its two rows to the table of the backup. | The order of today. The copy, the program of a person and `run(…; wait = false)` in a request then wait for the threads, which none of them needs. |
+| 2 | **The limit of a request counts all that the process does since the request stands in the line.** Section 10 counts only its own tasks. | The rule of section 10. Then a request beside a task that never waits has no limit, and its agent waits for ever. The cost of the proposal: a slow neighbour can end a good request, and `--time` gives it more. |
+| 3 | **An instance with an open task has no pause of one hour.** It lives until `giulia stop`, as a copy does. `giulia instances` shows the number of its open tasks. | The pause also ends it. A simulation that computes overnight is then gone in the morning. The cost of the proposal: a forgotten timer keeps its instance. |
+| 4 | **A crash between two requests loses the instance,** with all its variables. A C function, a fault of Giulia or a kill from outside can cause it, and an exception never does. When a signal such as `SIGSEGV` ends the instance, it first tells the server which task ran, so the next answer can name it. An agent that fears a crash makes a copy before it starts the tasks. | A backup that stays between the requests. Each page that a task writes then exists two times, and the way back would drop hours of work of the other tasks. |
+| 5 | **`giulia tasks` with its list and `--end` comes in this step.** The plan of the copy has it in its step 4, and keeps `--hold` and `--continue`. | The command comes later. Until then nobody can end a task that no variable holds, but by the end of the instance. |
+
+### The parts of step 6
+
+The number is fixed. Each part ends with green tests, the documents up to date and one commit. A part comes to `main` alone, and each land needs the word of the owner. All parts wait for part 1 of step 4 on `main`.
+
+- [ ] **Part 1: the line goes on.** The wait between two requests, the turn and the limit of a request, `open_tasks`, `failed_tasks`, `task_output`, the pause, and the refusal of a copy.
+  *Done when* the example of this section works, each row of the table of the backup but the last one has a test, and a request beside a task that computes ends with its reason.
+- [ ] **Part 2: the list and the end.** `giulia tasks`, `--end`, the look at the connection during a computation, and the `stop` that always ends.
+  *Done when* an agent finds and ends a task in each state of `waits_for`, and one that computes in a loop without a call.
+- [ ] **Part 3: the outside.** `used_outside`, and the end of a program in the backup. The second half needs part 2 of step 4.
+  *Done when* the answer of a failed request names each use, and a backup gets the exit code of a program that ends before the failure, after it, and by a signal.
+- [ ] **Part 4: the update.**
+  *Done when* a task that waits in a loop calls the new code of a function right after an update, and each refusal of this section has a test.
+- [ ] **Part 5: the proof.** The comparison `instances` gets tasks. The REPL of Julia runs the tasks of a line between the lines too, so the variables and the order must be equal. Its client sends the next request when all
+  tasks wait. Then the fourth part of the proof of section 14, with failures and kills at random times, and these measures:
+
+| Measure | Limit |
+|---|---|
+| a request to an instance without tasks, against `main` before this step, in instructions | 1 % more |
+| the processor time of an instance whose 20 tasks wait for an hour | 10 ms |
+| from the failure of a request to the moment when 20 tasks continue in the backup, 150 MB (measure 4 of section 14) | 20 ms |
+| the answer of `giulia tasks` beside a task that computes | 50 ms |
+| an update with 20 open tasks, after an edit of one function that they call, with the compile | 100 ms more than without tasks |
+
+The limits are proposals of the assistant, and nobody measured them yet.
+
+### What the design did not check
+
+- **The stacks between two requests.** The first task has the stack of the run, and `call_function` sets its state at each start. The design needs a start that keeps the other tasks. Part 1 begins with this change, because each other part stands on it.
+- **The interfaces of step 4.** The commands are not on `main` yet. Their list of the programs that run and their two pipes are for each process, and the backup has both. Part 3 looks at them again with the session that builds them.
+- **The number of a process is not safe in a backup.** The system can give it to another program after the first process took the end of the old one. So code that ends a program in a backup sends the signal through the open file of the program
+  (`pidfd_send_signal`), as `:kill` does. `end_programs` uses the number, and an instance does not call it today.

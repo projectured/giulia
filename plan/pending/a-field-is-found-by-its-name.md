@@ -5,7 +5,9 @@
 > Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
 > Step 3, the names as values, is done since 2026-12-24. [Section 16](#16-the-design-of-step-3) has its design.
 > Step 5, the lists, came before step 4. It is done, and on `main` since 2026-12-25 with the commit f9a81ffd. [Section 17](#17-the-design-of-step-5) has its design, whose five main points the owner approved on 2026-12-24.
-> They come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
+> Step 4, the own `getproperty`, has its code on `main` since 2026-12-25, with the commit 83a85a973. [Section 19](#19-the-design-of-step-4) has its design, which the owner approved on the same day. Its large proof and its measures of times wait until the JSON editor runs. Step 6, the proof, comes last.
+> A part of a tuple with names that only the run knows is read by its name since 2026-12-25, for nine tests of the JSON editor. [Section 20](#20-the-design-of-a-part-of-a-tuple-with-names) has the design. Its part 1 is built, and two questions wait for the owner.
+> The steps of this plan come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > Fields without a value, as `new()` leaves them, have a design since 2026-12-24. [Section 18](#18-the-design-of-the-fields-without-a-value) has it. The owner approved it on the same day. Its code starts when step 3 is on `main`.
 
 ## 1. The goal
@@ -91,6 +93,7 @@ first number has the structs and the names in a fixed order, which the processor
 - **A read by a name is 0.04 to 0.4 of the time of Julia,** but for one case: with cells, a fixed order and a known struct, it is 0.8.
 - **A result in a box** costs about 1 ns more. It is needed when the caller does not know that the field holds an `Int`.
 - **General code of `getproperty`,** which gets the name as a value, needs 1 to 2 ns more than the code for one name. So a program is not slow when the exact code does not exist yet.
+  This does not hold in the real run process: [section 19](#an-open-use) has its times.
 - **The first read** for a struct and a name needs 3 ns, because the structs of the probe have only three fields.
 - **The own `getproperty` costs only its mark.** The machine code of `x.size` has the same two reads and one write of a byte, which says that the test used the method. This is the cost of each
   function that the compiler copies into its caller.
@@ -167,10 +170,9 @@ get_entries_cell(object::JsonObject) = getfield(object, :entries)  # the cell
 ```
 
 - **The two last lines hold the number of the field `entries`.** `getfield` never calls the method.
-- **The compiler puts a copy of the method into the caller,** as it does with each small function, and the name is known in the copy. So `object.entries` becomes one read
-  of the field and one read of the cell. A method that is too large for a copy gets one machine code for each name that the text of the program or its tests use.
-  This is the rule of plan B for type parameters, with a name in place of a type. The codes for the names in the text come with step 4 of this plan. Those for the names that only a test uses come
-  with step 5 of plan B, after the JSON editor. Until then, such a use runs the general code, which gets the name as a value.
+- **The method gets one code for each name that the text of the program uses,** and the name is known in this code. This is the rule of plan B for type parameters, with a name in place of a type. The compiler
+  puts a copy of a small code into the caller, as it does with each small function. So `object.entries` becomes one read of the field and one read of the cell.
+  A name that only a test uses, as a value, runs the general code. Codes for such names can come with step 5 of plan B, after the JSON editor.
 - **An open use** finds the method when it runs. Its row then names the method, and the code for this name.
 - **A method that compares the name,** as in `name === :selection`, needs the name of now. After a new name, the compiler looks at the functions with such a use again. When their
   code stays equal, nothing compiles and no test runs.
@@ -249,7 +251,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   [the plan of the macros](the-macros-are-a-program-of-their-own.md), which starts after the JSON editor runs.
 - [ ] **Step 4: the own `getproperty`.** Section 7.
   *Done when* each rule of section 7 has a test that compares with stock Julia, and the machine code of `object.entries` has no call.
-  *Needs* step 4 of plan B.
+  *Needs* the exact and the general codes of step 4 of plan B, which are on `main`. [Section 19](#19-the-design-of-step-4) has the design and its five parts.
 - [x] **Step 5: the lists.** Done on 2026-12-25. Sections 8 and 17, for `rename`, `set`, `merge` and `uses`.
   *Done when* for 1,000 random new names, each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts.
   It came before step 4, which waits for the general code of plan B. The step landed in one commit with the fields without a value, and the comparison `field-renames` was green there. Its new measure, a new name of a field with 1,000 open uses,
@@ -866,3 +868,428 @@ Written on 2026-12-24, with parts 1 to 3.
 
 *Done when* a cell with the form of `ReactiveCell` runs in Giulia and gives the results of Julia: it starts without a value, gets one at its first computation, and answers `isdefined` before and after. It has a fixed type in place of `T`
 when the type parameters are not on `main` yet.
+
+## 19. The design of step 4
+
+Written on 2026-12-25 by the assistant, before the code. The owner approved the design on this day, with the four points of [the decisions of the owner](#the-decisions-of-the-owner-about-step-4), and gave the word to start part 1.
+The other points are proposals of the assistant inside decisions 7 to 9 of [section 2](#2-what-is-decided), which the owner approved with the design.
+
+### The problem
+
+A document of the editor keeps each field in a cell, and `document.title` must give what the cell holds. In Julia, the struct says this with its own `getproperty`. Giulia refuses such a method today, and the converter gives
+the field another name. About 1,300 types of the loaded editor have such a method. A count in the text of its 934 source files:
+
+| What | Count |
+|---|---|
+| structs that `@document` makes, with 2,716 fields | 613, and 2 of them have type parameters |
+| structs of `@cell_struct`, `@content_view` and `@theme` | 12, 20 and 42, with 28 fields of cells and 689 fields of themes |
+| uses `x.name`, for each kind of struct | 38,712, with 1,493 different names |
+| writes `x.name = value`, and forms such as `x.name += value` | 1,002 and 95 |
+| `getproperty(x, name)` with a name that is a value / with a symbol | 247 / 11 |
+| `setproperty!`, in the same way | 37 / 1 |
+| `hasproperty`, in the same way | 5 / 66 |
+| `propertynames` | 8 |
+
+The own methods have four forms. All of them read `getfield(x, name)`, and none has a closure or gives `name` another value:
+
+- one cell for each field: `getfield(object, name)[]`;
+- the same with an exception for one name: `name === :selection ? unwrap_selection(getfield(object, name)[]) : getfield(object, name)[]`;
+- a struct that hands on each name that it does not have: `hasfield(T, name) && return getfield(x, name)`, and then `getproperty(inner, name)`;
+- a view that makes a new value from the name, such as a path.
+
+### The rules of Julia
+
+From a run of stock Julia 1.14.0-beta2 on 2026-12-25. Each rule gets a test.
+
+- `x.title` and `getproperty(x, :title)` call the own method. So does `x.size += 1`, which calls both methods.
+- The value of `(x.size = 5)` is 5, and not the result of the own `setproperty!`. The call `setproperty!(x, :size, 5)` gives this result.
+- The most special method wins, so a struct can get its method from an abstract type above it. `where {T}` works.
+- The name argument must have the type `Symbol`. An own `getproperty(x::Label, name)` is ambiguous with the method of Julia, and each use throws a `MethodError`. The same holds for `setproperty!` and `hasproperty`.
+- Without an own `propertynames`, `propertynames` and `hasproperty` give the fields only, also when the struct has an own `getproperty`. With one, `hasproperty(x, name)` is `name in propertynames(x)`.
+- `getfield`, `isdefined`, `fieldnames` and `show` never use the own method.
+- Without an own method, `setproperty!(x, :size, 2.0)` changes the number to the type of the field and gives 2. `setfield!` does not.
+- `propertynames` of a number, `nothing`, a `String` and an array is `()`.
+
+### One code for each name
+
+**The compiler makes a code of the own method for each name that a use has.** It is a made slot, as an exact code for a type is, and it has a start of its own:
+
+| Use | Slot |
+|---|---|
+| `object.entries`, and `entries` is a field of `JsonObject` with the number `k3f9a2m7qd` | `named ~k3f9a2m7qd getproperty(JsonObject, Symbol)` |
+| `iomap.grid`, and `grid` is no field of the struct | `named grid getproperty(FaultCatchingIoMap, Symbol)` |
+
+- **Its tree is the tree of the method with the name put in.** Beside the object, `name` becomes the field with its number: `getfield(object, name)` is then a direct read. The same holds for `setfield!`, `isdefined`, `hasfield` and `fieldtype`.
+  At each other place, `name` becomes a symbol with the name of now.
+- **The code that never runs goes away.** `name === :selection` compares two known symbols, and `hasfield(T, name)` has a known answer. So the check decides them, as it decides `T === Int` in an exact code. For `document.title`, only
+  `getfield(object, :title)[]` stays, and the type of the result is that of the cell of `title`.
+- **The first argument gets the exact struct,** also when the method is for an abstract type or has type parameters.
+- **A method that gives `name` another value, or uses it in a closure,** keeps only its ordinary code.
+- **Only a name of the text makes such a code.** For `getproperty(x, name)` with a name that is a value, the ordinary code of the method runs.
+
+**Rejected:** only the copy of [decision 18](../../documentation/design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers), as section 7 said at first. This copy is one of the machine code. The check of the
+method does not know the name, so the result has the type `Any`, and the read looks for the field when the program runs.
+
+**Rejected:** the name as a type parameter, `Val{:title}`. The number of the field has no place in a type, so a new name would give another type and compile each user.
+
+### A copy in a copy
+
+`object.entries` has two small functions inside each other: the code of `getproperty` for this name, and `getindex` of the cell. By decision 18, a call in a copy goes through the table. So the machine code
+of `object.entries` would have one call, and "Done when" of this step does not hold.
+
+**The proposal: a caller also copies the small functions that a code for one name calls.** This is the only exception from decision 18. The reason against copies in copies was an edit that compiled nearly all
+of 10,000 small functions again. Here the exception covers only the functions that a property method calls.
+
+- **What it costs:** an edit of a small `getindex(Cell)` compiles each reader of such a property again. The `getindex` of the `ReactiveCell` in the editor is too large for a copy, so it stays a call, and its edit compiles
+  one function.
+- An edit of the own `getproperty` compiles its readers, as section 9 says.
+
+### A use with a known struct
+
+- **An own method counts for a struct when the call `getproperty(Label, Symbol)` selects one.** The answer of the layout has a flag for it, beside the one for a condition. Each use of a field reads this answer already, so a
+  program without own methods asks nothing more. The first own method of a struct checks the users of this struct again.
+- **`label.size` with an own method** calls the code for this name, or holds a copy of it. The database holds the number of the field, as decision 8 says.
+- **`x::Union{Nothing,Label}`** first compares the type, and then runs the code for this name. `nothing` gives the `FieldError`, as now.
+- **`label.size = value`** calls the code of `setproperty!` for this name. The own method gets the value without a change of its type, and the expression has this value.
+- **A name that the struct does not have** stays open in the database (decision 9). The code for this name says what occurs. When this code can never give a value, the use has an error at the edit: "Label has no field
+  depth, and its `getproperty` gives no value for this name". A plain struct gives an error there too.
+- **A use whose field is deleted** has an error until an agent writes it again, also when the own method would take the name. This is the rule of [section 15](#15-the-design-of-step-2): the use would mean another thing.
+
+### An open use
+
+**The times,** on 2026-12-25 at 09:40, alone on the machine. Each number is the time of one read, from 20 million reads of 16 objects. In an open form, the objects have 4 structs. The first look at 08:23, with other jobs on the machine, gave numbers up to 7 % larger.
+
+| Form | Giulia | Julia, own `getproperty` |
+|---|---|---|
+| known struct, the two reads written out | 0.54 ns | 1.32 ns |
+| known struct, a copy in a copy | 0.53 ns | |
+| known struct, a copy with a call of `getindex` | 1.65 ns | |
+| known struct, the ordinary code, which gets the name as a value | 16.1 ns | |
+| open, the ordinary code | 25.3 ns | 9.4 ns |
+| open, the ordinary code with a test of the name | 31.0 ns | |
+| open, a call that selects the code for this name, which calls `getindex` | 8.3 ns | |
+| the same with a copy of `getindex` | 7.7 ns | |
+| open, a plain field without a cell, as on `main` | 12.1 ns | 9.8 ns |
+
+So the ordinary code needs about three times the time of Julia. [Section 3](#3-what-the-measures-showed) said 1 to 2 ns more for this code, from a C program. This does not hold in the real run process.
+
+**The proposal: an open use calls the code for its name too.**
+
+- **An open use stays as it is when no own method can take a value of its type.** Its code is then equal to the one of now.
+- **Else it selects its code when it runs,** as a call with open values does. The run looks into three lists, in this order, and keeps the result as a row of the table of selections:
+  1. the codes for this name, one for each struct that has an own method and a field with this name;
+  2. the ordinary codes of all own methods, one list for the whole program. A struct that hands on a name comes to this list;
+  3. the fields of a plain struct, as now.
+- **The number of codes has a limit.** Each field has at most one code to read it and one to write it, and known and open uses share them. For the editor this is at most 3,433 small codes to read. A list for each name with all
+  1,300 own methods would have about 1.9 million entries, so the second list is a list of its own.
+- **A struct with type parameters** has a code for a name only for its exact types that the program makes. Its other values run the ordinary general code. In the editor, 2 of 613 documents have type parameters.
+- **The type of the result** is the join of the types that all these codes and fields give, as for a call that selects its method. The search stops at the first `Any`. In the editor it is `Any` for most names.
+- **A new struct** changes only the lists. The functions with an open use compile again only when the type of the result changes. The first own method that an open use can meet gives this use its new form, so these functions compile one time.
+- **An open write** has the same three lists, with `setproperty!`.
+
+**Rejected:** the ordinary code for each open use in this step, and the codes for a name later, with step 5 of plan B. It needs less work. But 44 % of the uses in the editor are open, and each one would be about three times
+slower than in Julia. Section 7 waits with the codes for names that only a test uses. This stays: a name that is a value runs the ordinary code.
+
+### The four functions with a name
+
+- **`getproperty(x, name)`, `setproperty!(x, name, value)`, `hasproperty(x, name)` and `propertynames(x)`** become names of the language. Without an own method, they mean `getfield`, a write with a change of the number,
+  `hasfield` and `fieldnames`, with the rules of [section 16](#16-the-design-of-step-3).
+- **A symbol in the text of these calls is a use of the field,** as `getfield(label, :size)` is.
+- **An own method needs a type of the program as its first argument,** and `::Symbol` for the name. Each other form is refused, and the message gives the reason of Julia.
+- **With an own `propertynames`,** `hasproperty` compares the name with each part of its result.
+
+### `rename`, `uses` and the record of a test
+
+- **A use that holds a number needs nothing.** A new name of the field changes no text. The code for this name is made again only when its method uses `name` as a value, as `name === :selection` does. When it stays equal, nothing compiles.
+- **A name that a struct hands on** is an open use in the lists. `iomap.grid` is in `open_uses` of each field `grid` that a value behind it can have. When the compiler can not know the inner struct, it is in the list of each field `grid`.
+- **A symbol in an own method,** such as `:selection`, is in `texts`. Each own property method sets the mark for the texts, so a new name of `selection` always lists it. This matters, because the comparison is silently `false` after the new name.
+- **The record of a test** has a row `found entries(JsonObject)` for an open use, as now. Its key also says which own method the use found. So a first own method, or a deleted one, repeats these tests.
+- **The report of a failed test, an instance, an executable and a traced run** show the own method with its name and its line, and not the made slot.
+
+### What a read costs, with limits
+
+The limits are proposals. The run is alone on the machine, with the rule of measure 3 in [section 18](#18-the-design-of-the-fields-without-a-value).
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | `object.entries` with a known struct, against the two reads written out | the same, and at most 0.1 ns for the mark of the method, as the owner accepted for measure 4 |
+| 2 | an open use with cells, 4 and 20 structs | the time of Julia |
+| 3 | an open use of a plain struct, in a program where other structs have own methods | 1 ns more than without them |
+| 4 | the compile of the compiler by itself, which has no own property | 1 % more instructions |
+| 5 | the first build of a program with 1,000 structs of cells, against the same program with `getfield(x, :title)[]` in each use | 10 % more instructions |
+| 6 | an edit of one own `getproperty`, and one of a small `getindex(Cell)`, with 1,000 readers | no limit, the report has the numbers |
+
+### The parts
+
+Their number is fixed; the parts 2b and 2c came later, with the word of the owner. Each part ends with its test files green in both servers, and one commit.
+
+- [x] **Part 1: the four functions.** Done on 2026-12-25. The new names, and their meaning without own methods. Until part 2, an own method is still refused.
+  - `getproperty(x, :size)` with a symbol is the use `x.size` in each part of the compiler, so it also reads the field of a task. `setproperty!(x, :size, v)` is the assignment, and gives the value that the field then has.
+  - For a name that is a value, `setproperty!` changes the value in the run process, as an assignment to an open field does. The entry `write_called_field` gets the list of types for this change, so no new entry is necessary.
+  - The check of a definition moved to part 2, because no test can reach it before.
+  - `hasproperty` and `propertynames` find no property of an array, as Julia. For a tuple in the place of an open type, for a task and for a field that only Julia has, the run ends with a message, and no `catch` takes it.
+  - `getproperty(x, 1)` is refused. A number is the place of a part, and Julia finds it only in a tuple.
+  - A write to a field that the struct does not have computes the object and the value first, and then throws the `FieldError`, as in Julia. This holds in an exact code and in a general code.
+  - A symbol beside its struct follows a `rename`. The lists `open_uses` and `texts` have the uses of the four functions, and the tests that looked for the name run again.
+- [x] **Part 2: a known struct.** Done on 2026-12-25. The rules for a definition, the flag of the struct, the code for one name, the branches that go away, the copy in a copy, reads and writes, unions, and the error for a missing name.
+  *Done when* the machine code of `object.entries` has no call, and `document.title` with a test of `:selection` has the code of a method without this test.
+  - **The slot of a code for one name is that of an exact code,** with the name as its last entry: `getproperty(Document, Symbol) where {.~k3f9a2m7qd of JsonObject}`. So it needs no start `named` of its own, as the design said first. The entry starts with a `.`, because
+    a value of a type parameter can start with a `:`, as in `f(Val) where {:dark}` of `types-that-select`. The
+    places in the compiler and in both servers that know the exact codes know this code too, and a place in it that always throws is a stop, as in each exact code.
+  - **The argument `name` has the type `Nothing` there,** because each use of it in the method is a constant. So each node keeps its number, and the call passes nothing.
+  - **A written result type `Any` counts as none in this code.** A method whose results have different types for different names needs `::Any`, and `document.title` then still has the type of its own result. In Julia, `::Any` changes nothing either.
+  - **The methods of the language read the fields themselves:** `show` of a struct with an own `getproperty` prints the fields, as in Julia.
+  - **An assignment is a statement in the language,** so the rule about the value of `(x.size = 5)` has no use here.
+  - **The count for a copy leaves out the code for other names.** A method with a test of `:selection` has more than 20 nodes, and its code for `:title` has the size of `getfield(document, name)[]`. A test of two known symbols has no code.
+  - **A new name of a field compiles nothing** and repeats no test, when all its uses have a known struct and the method does not use the name as a value.
+  - **A code for one name can stop because of its types,** as `getfield(label, name) + 1` for a field with a text. The use of this name then has a warning with the method, its line and the name.
+  - **A second variable with the name of the object** has a value of another struct, as in `for sheet in getfield(sheet, :parts)`. When a method has such a variable, its code for one name uses the name of the field at each place, and not its
+    number. This was fault 112: the code read the field of the wrong struct.
+  - **A known limit, fault 111:** a property with the written result type `Any` that needs its own type, such as `depth` with `return next.depth + 1`, is refused with "calls itself and has no written result type". Its code for one name leaves
+    out the written `Any`. With `::Int` or `::Union{Int,Nothing}` the program is right. No property of the editor needs this. The repair comes with part 3.
+  - **Two cases wait for part 3,** because only the run knows the method: a new value of an open type when each own `setproperty!` takes only some types, and a use in the general code of a method with type parameters.
+- [x] **Part 2b: a field by its number.** Done on 2026-12-25. `getfield(x, 1)`, `getfield(x, i)`, `isdefined(x, 1)` and `isdefined(x, i)`, as [a field by its number](#a-field-by-its-number) says.
+  *Done when* each form gives what stock Julia gives, also for a wrong number, and the first test of the editor that waits lacks only what plan B has.
+  - **A number in the text gets the symbol of its field** from the checker, so each part of the compiler sees the use `x.size`. Its code, its facts and its stops need no form of their own.
+  - **For a tuple, `getfield(pair, i)` is `pair[i]`,** also with a number in the text. The language had this read already.
+  - **`isdefined(x, i)` compares `i` with the count of the fields** when each field of the struct has a value, and then it asks the run process nothing.
+  - **A new kind of fault, `FAULT_FIELD_BOUNDS`,** because Julia puts the number itself into the `BoundsError` of a field, and a tuple with the index into that of an array. Its reason is "a value of Label has no field 3".
+  - **The record of a test has the row `found (Label)`,** which `fieldnames` also uses. So a new name of a field repeats a test that reads a field by a number that is a value. A row with only the order would not, but such a test
+    mostly asks for `fieldcount` too, which has this row.
+  - **`getfield(x, 1.0)` and `getfield(x, true)` are refused,** and Julia throws a `TypeError`.
+- [x] **Part 2c: an error for an open use.** Done on 2026-12-25. The owner agreed on 2026-12-25 at 11:03, in the window of the session that coordinates the lands, that the known structs land first, as one land of the parts 1, 2, 2b and 2c. Part 3 is
+  the next land, and it replaces this error. The parts 4 and 5 come after it.
+  *Done when* each open use of a struct with an own method ends the run with a message that names the struct, and no such use reads the field silently.
+  - **The names of the fields that the run process has get a line for each own method,** `+getproperty` and `+setproperty!`. The mark `+` stands already for a part that no name finds, so each other user of these names stays as it is.
+  - **One bit of the row of a field says that the struct has an own method.** So a plain struct pays one test of a bit, in a row that the use reads in each case.
+  - **The record of a test needs no new row.** The answer behind the row `found size(Label)` names the own methods too, so the first own method of a struct and the loss of the last one repeat the test.
+  - **The own methods come from the question `ask_fields`,** and not from `ask_layout`. A struct can hold a closure of the method that is in the check now, and its complete layout needs the variables of this closure.
+  - **A type that only the run makes, such as `Box{Bare}`,** has the lines of the type `Box`. So an own method for `Box{Int}` alone also ends an open use of a `Box{Bare}` that no code names. Part 3 removes this.
+  - **A struct with an own `getproperty` only** still takes an open write, and one with an own `setproperty!` only still gives an open read, because these uses mean the field.
+  - **The two cases of part 2 that waited for part 3** have an end too. The type of a new value selects the own `setproperty!` in the run, and a value that no method takes ends the run. An error at the edit would refuse a
+    write that is right in Julia, such as `sheet.size = value` with a `value::Any` that holds an `Int`. A use in the general code of a method, whose name no struct has, ends the run.
+- [x] **Part 3: an open use.** Done on 2026-12-25. The three lists, the ordinary code for a name that is a value, the record of a test, the report, an instance, an executable and a traced run. Measures 2 and 3 are done here.
+  Its technical decisions, by the assistant, before the code:
+  - **An open use with a possible own method is a call that selects,** with the slot `select getproperty(Item, Symbol) where {.size}`. So its result type, its block of methods, its record and its traced run come from the
+    code that each open call has. The block holds the first list: the codes for this name.
+  - **The second list is the block `methods getproperty(Item, Symbol)`,** which each call `getproperty(item, name)` with these types has.
+  - **One search in the run process looks into all three lists and keeps one row,** also for a plain field. So a plain field needs no second search, which measure 3 does not allow.
+  - **A struct with type parameters comes to the second list,** also for its fields. Only 2 of the 613 documents have type parameters.
+  - **The first list has a slot start of its own, `properties`.** The block `properties getproperty(Item, Symbol) where {.size}` names the field, the second list and the codes for this name. Both lists have the type of the
+    object, so a test and an executable load only the methods that a value of this type can reach.
+  - **The result of such a use has the type `Any`,** and not the join of the types of its codes. The second list gives `Any` for nearly each program, Julia gives `Any` too, and a method that uses a property of another object could not have its type else.
+  - **The new entry `take_property` of the run process** gives the value of a plain field in a box, or no address. Then the code reads the entry of the method, and the symbol for a method of the second list, from the record of the machine, as it reads the selected types.
+  - **A write looks into the first list only when one method takes each new value of its type,** as for a known struct. When no method takes the value, the entry writes the field, as Julia does. This also ends the limit of part 2c for a known struct.
+  - **The values that an own method gets need a true condition,** as at each call. So the caller checks them when a struct with an own method comes to the use. A plain struct has no check there,
+    because a method can use the fields of a struct while its condition is broken.
+  - **The first own method of a program changes the type of its open uses to `Any`,** such as that of `exception.msg` with an exception of an open type. A program that needs the type writes it: `(exception::ErrorException).msg`.
+    Julia knows no other type there either.
+  - **A test is blocked when an open use in it can reach an own method with an error,** as for each other call that selects its method. The entry of such a method names it, also without code of its own, so both servers find the way.
+  - **A report shows the name of the property,** as in `getproperty(Label(3), :size)`. The code for one name gets no value for the name, so the server puts the name into the text of the call.
+  - **A write to a struct that can not change, and a part of a named tuple,** still end the run in an open use. A plain field has the same limits.
+  - **A plain struct has a key of 2 words in the table of selections,** as in a program without own methods, and a struct with own methods has one of 3 or 4 words. The last line of the names of its fields says which one it is. With one long key for
+    all, a plain field cost 2.8 ns more.
+  - **Measure 2** (2026-12-25, a machine with other jobs): an open read of a cell needs 9.45 ns for 4 structs and 10.7 ns for 20 structs. Stock Julia needs 9.46 ns and 44.1 ns.
+  - **Measure 3** (the same structs, with and without own methods, two rounds): a plain read of an `Int` needs 13.6 to 13.7 ns against 12.7 ns for 4 structs, and 14.8 to 15.1 ns against 13.9 to 14.0 ns for 20 structs. A field of the type `Any` needs
+    10.9 to 11.0 ns against 10.2 to 10.6 ns, and a write is equal. So the difference is 0.4 to 1.2 ns, at the limit of 1 ns. Part 5 repeats it on a machine without other jobs.
+  - **Fault 111: a property can need its own type.** The code of a property for one name leaves out the written result type `Any` only when its type does not wait for itself. The new question `ASK_PROPERTY_BODY` (number 48) is the check
+    of the code without this type. When it waits for itself, its answer has no text (`answer_property_circle!` in `Question.gl`), and the code keeps `Any`. This also holds for a circle through other functions. A test makes 80 random edits that open
+    and close such circles, and compares the answers with those of a new program, whose definitions are in another order.
+  - **The record of a test keeps the row `found size(JsonObject)`.** The answer of `ASK_FIELD` for an exact type, which is its key, also names the own methods that the type selects.
+- [x] **Part 4: the lists.** Done on 2026-12-25. `rename`, `set`, `merge` and `uses` with a name that a struct hands on, and own methods of `hasproperty` and `propertynames`.
+  Its technical decisions, by the assistant:
+  - **A name that a struct hands on comes from the own methods, one time for each question.** `list_name_types` in `Query.gl` starts with the struct of the field. Then it adds each struct whose own method asks the same name of a value that can
+    have one of these types, until no struct is new. So the way can have more than one method, and the search for the uses compares the type of each object with a list in place of one type.
+  - **The types of the values that a method asks come from the check of its code for this name,** where each test of the name is decided. A method that throws for the name, or gives a value itself, hands nothing on. For a method that takes more
+    than one struct, they come from the check of the method. A method that uses the name only beside its own object needs no check.
+  - **The name can go through functions of the program** that get it as an argument, as in `get_theme_value(getfield(values, :theme), name)`. A name in another variable, a keyword or a struct is not followed.
+  - **`x.size` and `hasproperty(x, :size)` have a list each,** because a struct can have an own `getproperty` and no own `propertynames`. `getfield`, `isdefined` and `hasfield` never use an own method, so their list has only the struct of the field.
+  - **A value of an open type can be each struct,** so a struct that hands a name on to a field with the type `Any` is in the list of each field with this name.
+  - **The language has methods of `propertynames` and `hasproperty`** in `LanguageText.gl`, as it has of `write`. A call has them only when an own method can take its value, so a program without own methods has the same code as before. `hasproperty` of a
+    value without an own method looks into what `propertynames` gives, as in Julia.
+  - **`propertynames(value, true)`** is in the language now. The editor writes `propertynames(x, private::Bool = false)` and hands `private` on.
+  - **A `propertynames` that the run selects has the type `Any`,** as the open use of a property has. So an own method can ask a value inside it for its names, as the two of the editor do, and needs no written result type.
+  - **A tuple with names in the place of an open type** still ends the run in `propertynames(value)`, as in step 3.
+  - `uses getproperty(Label, Symbol)` lists no caller that selects the method in the run. This is the rule for each function of the language, such as `length(Label)`, so it has no change.
+- [ ] **Part 5: the proof and the cost.** Random programs with own methods of the four forms, against stock Julia. Random edits that add, change and delete them, against an empty store. Faults put in on purpose must be found. Then
+  the measures, and the documents.
+  Done on 2026-12-25: `test/PropertyComparison.jl` and the kind `properties` of `test/run-comparisons.jl`. `OwnPropertyTest.jl` runs 12 programs, and 12 edits of each of 3 programs. Open: the large run, the faults put in on purpose, the measures.
+  **It is on `main` since 2026-12-25,** in the commit 83a85a973, with `dictionaries`, `union-as-a-value`, `closure-text-once`, `fault-126` and `first-check`. All 32 jobs of GitHub were green at the first try. The programs of the measures 2 and 3 are on the
+  local branch `open-property-scripts`, until the measures are done.
+  **The land came before the large proof.** On 2026-12-25, the owner asked to work only on the path to the JSON editor. The assistant proposes from this: the land needs the near files, 20 rounds of `properties`, the seed and the exact measures. The faults put in on purpose and the
+  measures of times come after it.
+  Facts from the work, by the assistant:
+  - **The known structs made the compiler 1.55 % slower,** because `has_own_property` read the text of the layout again at each use of a field. The commit 38f36e1c2 of the fourth shared entry looks into the layouts that the checker already has. The
+    fixed source of 2bb1785 then needs 0.04 % more instructions than before own properties. `selects_property` has the same quick way.
+  - **The first form of this quick way had a fault:** the list of the layouts also has a struct whose text has no type parameters, such as `Box` of `struct Box{T}`. The compiler stopped at `x.value` with `x::Box` and an own method. The test of
+    `is_abstract` repairs it, and `OwnPropertyTest.jl` has the program.
+  - **The random programs have no struct with type parameters,** so they did not find this fault. The proof after the land needs them.
+  - **The checks before the land, on 2026-12-25:** 46 near files with 8,368 checks, 300 random programs and 400 random edits without a difference, and a seed that stays equal in the second clone.
+  - **An executable needs a rule for the own properties.** The branch `dictionaries` lets `giulia build` leave out each method that no value of the program can reach. After the merge, a file with an open use of an own property ended with
+    signal 11, because the block `properties …` was not in it. `read_property_call!` in [ExecutableSlots.gl](../../server/ExecutableSlots.gl) keeps this block, and the code of an own method when the program can make a value of its struct.
+  - **The entry first had four parts,** because one seed and one test run then serve all of them: the open properties, `dictionaries`, `union-as-a-value` and `closure-text-once`. Two of the merges needed a repair without a conflict in the text:
+    - `Type` stands for `DataType`, `UnionAll` and `Union` in an executable, and `get_new_type` of [Machine.c](../../runtime/Machine.c) knows the three. No program reaches the second place today, because an own `setproperty!` can not have an argument
+      such as `kind::Type{Int}`. A method for `Union` is in the tests.
+    - The reader of Julia code in [JuliaReader.jl](../../test/JuliaReader.jl) takes `Union` alone as a type.
+  - **The exact measures against the fourth shared entry,** which has the known structs: for the fixed source of 2bb1785, the compiler needs less than 0.1 % more instructions. The seed is 1.0 % larger, and the first build of the compiler needs
+    1.4 % more. Two rows of instructions are more than 2 % worse:
+    - **A new name of a field with 1,000 open uses: 3.6 % more.** The search for the uses now looks for the structs whose own method hands the name on.
+    - **The compiler as a file compiles its own source: 5.4 % more.** Its source is 1.6 % longer, and the run then has 10 searches of the collector in place of 9. The compiler of the fourth entry needs the same 16.46 G instructions for the new source.
+  - **The entry also has the repair of fault 126 and `first-check`,** the quick search for the callers of a function with an error. This search listed only the methods that an open call can select, and not the codes of an own method for one name.
+    The merge has no conflict there, and `list_selected_slots` in [ShowAnswer.gl](../../server/ShowAnswer.gl) now lists these codes too.
+  - **Fault 130: an error that only a code for one name has was lost at the edit.** Such an error comes from the type of one field, as in `hold(getfield(sheet, name))` when `hold` promises to change nothing and breaks that only for a `Vector{Int}`. The answer
+    had no error, and a test then ended with "a fault in the server: … the machine code has no function". There were two reasons:
+    - A code with the written type `::Any` has its calls in an answer of its own kind (`ASK_PROPERTY_BODY`), and the search for callers did not read this kind. `main` has this part of the fault, also for a known struct.
+    - An open use has the type `Any` without a question about the codes behind it, so nobody asked for their check. The server now asks for it at the edit, only in a program with an own `getproperty` or `setproperty!`.
+  - **Fault 128: `uses` lost each name that an own method with a type parameter hands on,** as `getproperty(barrier::T, name::Symbol) where {T<:Wrap}`. The check of such a method knows no types. Its general code does, and the search reads that now.
+  - **The exact measures of the joined entry against the records of `main`,** at the seeded commit 2a9354ba5. Six rows are more than 2 % worse, and the owner accepted them on 2026-12-25: five with the word for the land, in the window of the session
+    that coordinates the lands, and the size of the seed after it.
+    - The memory of `CompilerRounds` 8.0 %, the compiler as a file with its own source 5.7 %, a build without an edit 3.6 %, a build after an edit 3.3 %, a round of `CompilerRounds` 3.2 %, and the seed in git 2.05 %.
+    - **The longer source is the cause.** It grew by 2.1 %. With the new source, also the compiler of `main` needs 521,064 kB in place of 482,872 kB and 2.3 % more instructions for a round, because one more search for free memory comes. For one
+      source, the new compiler needs 0.01 % more memory and 0.5 % more instructions.
+    - **Of the two rows of the build, about half comes with `dictionaries`:** `giulia build` finds the methods that a file can leave out.
+    - **Better are** `set --whole` after a change of one function (18.7 %), `uses` (8.4 %), `compare` (6.2 %) and `load` (1.5 to 5.8 %). A new method of a function with 300 methods that have an error needs 3.0 G instructions in place of 52.6 G.
+  - **The checks before the land, on 2026-12-25:** 68 near files with 17,201 checks, 88 random rounds of `properties`, `queries` and `field-renames` without a difference, and a seed of 5,038 functions that stays equal in the second clone. An early run
+    of all tests at GitHub had one red job, the reader with the seed 7010, and the last merge of `dictionaries` has its repair.
+  - **A known limit of the lists:** when a merge gives the names of two fields of a struct to each other, no name is lost, so the answer has no `open_uses`. An open use `x.size` then reads the other field, and its tests run again.
+  - **After the repair of fault 130,** the session that searches for faults made 184 random edits with merges near it, and found nothing.
+  - **A limit that this session reported, not checked yet:** for `struct L{T} v::Vector{T} end`, the use `x.v` holds the field when the argument is `x::L{T} where {T}`, but it is an open use when the argument is `x::L`. After a new name of `v`, the
+    method with `x::L` has an error, and the answer has no `open_uses`. Each value of `L` has this field, so the use can hold it.
+
+### What this step needs, and what needs it
+
+- **It can start now.** It needs only the exact and the general codes of step 4 of plan B, and they are on `main` since 351dcde57. It does not need the types and symbols that select a method.
+- **It changes the same files as the branch `types-that-select`:** the checker, the layout and the code of a method. So the two do not run at the same time without a merge after each part.
+- **The land needs a new seed,** because the four names change the numbers of the names.
+- **The first test of the editor that waits,** "a struct of untracked cells" in `UntrackedCellTest.jl`, needs four things: this step; a type without its parameters as a value, and a method for `Type{<:UntrackedCell}`, which plan B has; and
+  `getfield(x, 1)` with the number of a field, which is part 2b of this step. No one of them needs another one, so they can come in each order. The test passes only with all four.
+- **The converter** can then keep the names of the fields. Today it gives such a field another name.
+- **The documents of the editor** also need `new{typeof(a)}(...)`, which plan B has.
+
+### Not in this step
+
+- `(; title, size) = x`. The editor has 2 such places in 934 files.
+- `getproperty` with three arguments, and `getproperty` of a type, as in `Label.name`.
+- A `maintains` for a struct with an own `getproperty` or `setproperty!`. It is refused with a message. The editor has none.
+
+### A field by its number
+
+The owner approved this small extra part on 2026-12-25 at 09:15, in the window of the session that coordinates the lands: "add `getfield(x, 1)`", after part 2. The rules below are a proposal of the assistant.
+
+In Julia, `getfield(x, 1)` reads the first field, and `isdefined(x, 1)` asks about it. The editor needs two forms:
+
+- **A number in the text:** one place, `getfield(x, 1)` in `CellStruct.jl`. The first test of the editor that waits needs it.
+- **A number that is a value:** `getfield(a, i)` for each `i` in `1:fieldcount(T)`, in six files. `ReferenceRules.jl` compares two steps of a reference this way, and the JSON editor needs the references. `DocumentDefaults.jl` and
+  `DocumentReflection.jl` also ask `isdefined(value, i)`.
+
+The rules:
+
+- `getfield(x, 1)` of a known struct holds the number of the field that stands at this place, so it costs the same as `x.size`. An edit that changes the order of the fields compiles this function again.
+- For a number that is a value, the run process reads the field at this place. A wrong number throws the `BoundsError` of Julia, and a `catch` can take it.
+- `rename` changes nothing in such a use, because it has no name. The record of a test holds the names of all fields in their order.
+- `setfield!(x, 1, value)` and `fieldtype(T, i)` are not in this part. `SdlBackend.jl` has the only use of the second one, and the JSON editor does not need it.
+
+### The decisions of the owner about step 4
+
+The owner agreed to these four recommendations of the assistant on 2026-12-25:
+
+| | Question | Decision |
+|---|---|---|
+| 1 | Can the code for one name hold a copy in a copy, against decision 18? | Yes. Without it, each read of a small cell needs 1.1 ns more. |
+| 2 | Does an open use get the code for its name in this step, or later? | In this step. It is 8.5 ns in place of 26.4 ns, and Julia needs 9.6 ns (first look; the exact times are 8.3, 25.3 and 9.4 ns). |
+| 3 | Is a name that the struct does not have, and for which its method never gives a value, an error at the edit? | Yes, as for a plain struct. |
+| 4 | When does the code start: before or after `types-that-select`? | Do not wait. The session that coordinates the lands proposed this order on 2026-12-25: each branch merges only `main`, a trial merge after each part shows the files that conflict, and the branch that is ready first lands first. The other one then merges `main` and makes its seed. |
+
+## 20. The design of a part of a tuple with names
+
+**State: part 1 is approved and built.** The owner approved it with `keys(value)` on 2026-12-25. The rest is a proposal of the assistant from the same day, and the two questions wait. [Decision 252](../../documentation/design/architecture-decisions.md#252-a-use-of-the-type-any-takes-a-part-of-a-tuple-with-names) replaces the fourth point of
+[decision 164](../../documentation/design/architecture-decisions.md#164-a-tuple-with-names-has-the-type-of-julia).
+
+### The problem
+
+A function of the editor gets a struct in one call and a tuple with names in another one, and reads the same name of both. Two tests of the key press in a JSON document need it:
+
+```julia
+struct Gather
+    by_key::Dict{Any,Any}
+end
+find_entry(layout, key) = get(layout.by_key, key, nothing)
+get_children(iomap) = iomap.child_iomaps
+
+find_entry(Gather(entries), key)                 # Giulia and Julia: the entry
+find_entry((spans = [], by_key = entries), key)  # Julia: the entry. Giulia: the run ends
+get_children((child_iomaps = ["a", "b"],))       # Julia: ["a", "b"]. Giulia: the edit is refused, because no struct has a field `child_iomaps`
+```
+
+Giulia asks for the test `layout isa NamedTuple`. The converter can not write it: the text of the editor has one read for both values.
+
+**Why the rule of today is so.** The type of `item.width` with `item::Any` comes from the fields `width` of the structs of the program. A part of a tuple can have each type, so the result can be a value of a type that the code does
+not expect. Decision 164 rejected the type `Any` for these uses, "because a tuple is rare there and a field of a struct is not".
+
+**What changed since then.** Part 3 of step 4 gives a use the type `Any` when a struct with an own `getproperty` can be the value. For a value of the type `Any`, one such struct in the whole program is enough. So today, the first own
+`getproperty` of a program changes the type of each such use.
+
+### The design
+
+1. **The run gives the part.** When the value is a tuple with names, `value.name` gives the part with this name, with the type that it has. The search exists already: `take_named_part` of `runtime/Machine.c`.
+2. **The other functions with a name do the same:** `getproperty(value, name)` and `getfield(value, name)` give the part, `hasproperty(value, name)` and `isdefined(value, name)` say whether there is one, and `propertynames(value)` gives the names.
+   Today, each of them ends the run for such a value. So four texts of errors go away: "test it with `isa NamedTuple` before the use of its part", and "takes no tuple in the place of an open type" for a tuple with names in three functions. For a
+   tuple without names, they stay.
+3. **A name that the tuple does not have ends the run without a `catch`,** with the names that it has, as for a value of the type `NamedTuple` today. Julia throws a `FieldError` that holds the type of the tuple, and the run can not make this type yet.
+4. **A write `value.name = x` ends the run,** as today. In Julia, it throws too, because a tuple does not change.
+5. **A value whose type leaves no place for a tuple keeps its rules.** With `item::Item`, for an abstract type `Item` of the program, the type of `item.width` comes from the structs below `Item`, and a name that none of them has is an error at the edit.
+6. **The lists stay the same.** `uses` and `rename` of the field `Gather.by_key` list `layout.by_key` as an open use, as they do today. A part of a tuple has no number, so it has no list.
+
+### The questions
+
+**Question 1: which type has the use when a struct of the program also has the field?** For example `layout.by_key` above, in a program without an own `getproperty`.
+
+| | A: always `Any` (proposed) | B: the type of the field, as today |
+|---|---|---|
+| A part of the type of the field | gives the part | gives the part |
+| A part of another type | gives the part, as in Julia | **the run ends with an error, and Julia gives a value** |
+| `layout.size + 1`, where each field `size` is an `Int` | the run selects the operation, so it is slower | direct, as today |
+| The first own `getproperty` in the program | changes no type | changes the type of each such use to `Any`, as today |
+
+A is the rule of Julia, and it needs no reason that a user must learn. A program that needs the speed writes the type: `layout.size::Int`, or an abstract type for the argument.
+
+**Question 2: what does the edit say about a name that no struct has?** For example `iomap.child_iomaps` above, or a wrong name such as `label.widht` with `label::Any`. Today, it is an error, which also finds the wrong name.
+
+| | A: a warning (proposed) | B: an error, unless the text of the program has a tuple with a part of this name |
+|---|---|---|
+| `iomap.child_iomaps` | runs | runs, because the text has `(child_iomaps = …,)` |
+| The wrong name `label.widht` | a warning at the edit, and the end of the run | an error at the edit |
+| A tuple whose text is in no function of the program, as in a test that comes later | runs | an error until this text comes |
+| The work of the compiler | none | a new list of the names in all tuples of the program, which each edit keeps up to date |
+
+In a program with an own `getproperty`, the edit says nothing about such a name today, because the method can take each name. Both answers keep this. So the editor gets no warning here, and the question is about other programs.
+
+### What it reaches, and what it costs
+
+- **The editor: question 1 changes no use there.** The program of the key press has 38 own methods of `getproperty` (counted in the converted text of 2026-12-25, 16:00). So each use on a value of the type `Any`
+  has the type `Any` already, and A costs nothing.
+- **A program without an own `getproperty`** pays for A. Not measured yet. The measures, after the land of step 4: how many uses of the compiler, of the server, of the library and of the test programs get another type, the exact instructions of the
+  compiler before and after, and the time of `item.size + 1` in a loop with `item::Any`.
+
+### The parts
+
+**Only part 1 belongs to the way to the JSON editor.** It depends on neither question. On 2026-12-25, the owner asked to work only on this way, so parts 2 and 3 and the two questions wait until the JSON editor runs.
+
+1. *(done 2026-12-25, on the local branch `tuple-part-by-name`)* The run gives the part and answers the questions of point 2, for a use that has the type `Any` already. The two programs of the editor are tests, with the same results as in stock Julia. As small programs, they have no own `getproperty`, so
+   each test gets one struct with such a method, as the editor has.
+   `isdefined(value, name)` is not in this part: the local branch `named-tuple-forms` builds it, also for a value of the type `Any`. So this part lands after that branch.
+   **`keys(value)` of a tuple with names is in this part too,** a proposal after a request of 2026-12-25 from the session that converts the editor. 6 of the 127 tests of the key press need it, as in `for name in keys(changes)` with
+   `changes = (; replacements...)`. It is one method, `keys(items::NamedTuple) = propertynames(items)`, and gives the names as in Julia. The tests are a known tuple, a tuple from the keywords of a call, one without parts, and one from a
+   list of `Any`.
+   Facts from the work, by the assistant:
+   - **The use says whether it takes a part.** `read_field` has a new argument, and `take_called_field` a new form. Without this, a use of the type `Union{Nothing,Int}` would get a value of another type.
+   - **The facts had to change.** A part always gets a box, so a use of the type `Any` can make a value also when no field of this name needs a box. The check of the memory facts found this.
+   - **Fault 153: an instance ended with a crash.** The server did not send the names of `NamedTuple` and of `Tuple` for a value that an earlier request made. So `value.size` and `getfield(value, name)` ended with "crashed" and
+     no reason, in place of a message such as "a value of Tuple{Int64, Int64} has no field size". `main` has this fault too, at b547c0922. The instance keeps its variables after it. `can_have_layout` of [Code.gl](../../server/Code.gl) has the repair, and `FieldNameServerTest.jl` the test.
+   - **The converted text of the editor, counted by the session that converts it, on dc6c8c0b0, 2026-12-25:** 117 of the 127 tests of the key press and 237 of 254 checks pass, and no test gives another value than Julia. The two uses
+     `value.name` of the editor work, so they have the type `Any` there. The 6 tests with `keys(changes)` still wait, for a list `CellList{Int}` as a value, which another branch builds. Giulia accepts their function with
+     `keys(changes)` now, but no test runs it yet.
+   - **Question 1 shows itself soon.** When a new name leaves only one struct with the field `size`, the use gets the type of this field. A test that reads the same name from a tuple then ends its run. In the editor this can not
+     happen, because of its own `getproperty` methods.
+2. The types of question 1, the message of question 2, and the measures.
+3. The random programs of `test/PropertyComparison.jl` get tuples with names, and structs with type parameters. The documents say what the two answers change.

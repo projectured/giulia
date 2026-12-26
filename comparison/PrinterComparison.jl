@@ -7,7 +7,7 @@ load_test_definitions("LanguageComparison", "compare_printed", "LAYOUT_PIECES", 
 
 "The printed texts of the compiler, of the programs of the language, and of each piece at each place."
 function compare_chosen_prints()
-    texts = [CLOSURE_PROGRAM, TUPLE_PROGRAM, NAMED_TUPLE_PROGRAM, TYPE_PARAMETER_PROGRAM, JOINED_TEXT_PROGRAM, TASK_PROGRAM, MAINTAINED_PROGRAM, LANGUAGE_PROGRAM]
+    texts = [CLOSURE_PROGRAM, TUPLE_PROGRAM, NAMED_TUPLE_PROGRAM, LIST_CALL_PROGRAM, TYPE_PARAMETER_PROGRAM, JOINED_TEXT_PROGRAM, TASK_PROGRAM, MAINTAINED_PROGRAM, LANGUAGE_PROGRAM]
     append!(texts, read(joinpath(ROOT_FOLDER, file), String) for file in list_compiler_files())
     @test compare_printed(texts) == (; accepted = length(texts), different = 0)
     (; accepted, different) = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)

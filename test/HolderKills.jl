@@ -1,6 +1,6 @@
 # The proof that a holder can die at each place. A process of a holder gets SIGKILL before one of its system calls. Then these rules hold: the agent gets one
-# answer; the edit is in the store as a whole or not at all, and it is there after a good answer; one process at most did the request; the next request gets an
-# answer; and the server has the files and the processes from before.
+# answer; the edit or the new branch is in the store as a whole or not at all, and it is there after a good answer; one process at most did the request; the next
+# request gets an answer; and the server has the files and the processes from before.
 
 load_helpers("Example", "NewServerUse")
 
@@ -21,6 +21,8 @@ const KILL_CASES = [
     "copy" => HOLDER,             # the holder makes the copy for an edit
     "edit" => REQUEST_COPY,       # the copy does the edit
     "next" => NEXT_HOLDER,        # the holder that the copy of an edit makes
+    "branch" => REQUEST_COPY,     # the copy makes a branch
+    "first" => NEXT_HOLDER,       # the holder of the new branch that this copy makes
     "start" => SERVER_COPY]       # the holder that the server makes, for a `show`
 
 const KILL_ANSWER_LIMIT = 20.0
@@ -88,9 +90,9 @@ function describe_answer(bytes)
     return contains(text, "the process of the request ended") ? "the fault" : text
 end
 
-"The number of the program of `main`, and its marks."
-function read_marked_program(server)
-    text = String(read_answer_bytes(server, "show", "main"))
+"The number of the program of a branch, and its marks."
+function read_marked_program(server, branch = "main")
+    text = String(read_answer_bytes(server, "show", branch))
     return (; number = parse(Int, match(r"^0# program (\d+)", text)[1]),
             marks = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n    return (\d+)", text)])
 end
@@ -148,7 +150,7 @@ Kill the process of a case before its system calls with the numbers `first_call`
 call. Return how many processes got the signal, how many agents got which answer, and the differences from the rules.
 """
 function check_kills(case; first_call = 1, step = 1)
-    target, is_edit, is_slow = Dict(KILL_CASES)[case], case in ("copy", "edit", "next"), case in ("slow", "rest")
+    target, is_edit, is_slow, is_branch = Dict(KILL_CASES)[case], case in ("copy", "edit", "next"), case in ("slow", "rest"), case in ("branch", "first")
     function_count = is_slow ? 5000 : 40
     counts, differences = Dict{String,Int}(), String[]
     mktempdir() do folder
@@ -163,15 +165,23 @@ function check_kills(case; first_call = 1, step = 1)
                 case == "start" && end_holders(server)
                 order_kill!(server, target, call)
                 bytes = is_edit ? read_answer_bytes(server, "set", "main", "--from", string(program.number); input = make_marked_program(mark, function_count)) :
+                        is_branch ? read_answer_bytes(server, "branch", "side", "main") :
                         case == "list" ? read_answer_bytes(server, "list", "main", "work_1") :
                         case == "save" ? read_answer_bytes(server, "save", "main", joinpath(folder, "files")) :
                         read_answer_bytes(server, "show", "main"; pause = is_slow ? 0.15 : 0.0)
-                case == "next" && sleep(0.03)
+                case in ("next", "first") && sleep(0.03)
                 is_killed, answer = end_kill_order!(server, target), describe_answer(bytes)
                 counts[answer] = get(counts, answer, 0) + 1
                 # The server does not wait for an agent, so an agent that takes no bytes can not get the fault.
                 answer in ("a good answer", "the fault") || is_slow && answer == "a part of an answer" || report(answer)
                 is_slow && answer == "a good answer" && length(bytes) != answer_size && report("$(length(bytes)) bytes of $answer_size")
+                if is_branch
+                    is_there = contains(String(read_answer_bytes(server, "branches")), "\"side\"")
+                    answer == "a good answer" && !is_there && report("a good answer for a branch that is not in the store")
+                    is_there && read_marked_program(server, "side") != program && report("the new branch has another program")
+                    is_there && describe_answer(read_answer_bytes(server, "delete-branch", "side")) != "a good answer" && report("the new branch stays")
+                    end_holders(server)
+                end
                 # The next request gets an answer at once. A copy that nobody watches can still do the edit, so the program counts when the server is quiet.
                 read_marked_program(server)
                 wait_until_quiet(server, file_count) || report("$(count_server_files(server)) files, $(list_server_processes(server))")

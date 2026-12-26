@@ -1,6 +1,7 @@
 # The random comparison of the files in git: a program comes back from its files with the same things, whatever program was there before.
 
 using Giulia: HASH_FILE, PART_CONTENT, PART_DECLARES, PART_KEEPS, PART_NAME, PART_PROVIDES, PART_REQUIRES, PART_SHORT_NUMBER, compute_hashes, get_files, get_version, load_files
+using Random: shuffle!
 
 load_helpers("NamedProgram", "BinderComparison")
 
@@ -30,9 +31,37 @@ function check_load(random, checked, old, questions = old.questions; places = Di
     return length(read_names)
 end
 
+"""
+Exchange long numbers in the file `numbers` of a program: those of two lines, or of all lines. A merge of git can give such a file, because two stores can draw the
+same long number for different things. Return the files.
+"""
+function exchange_long_numbers(random, files)
+    pattern = r"(?<= )[a-z][a-z0-9]{9}(?=\n| )"
+    old_numbers = [match.match for match in eachmatch(pattern, files["numbers"])]
+    new_numbers = Dict(old_numbers .=> old_numbers)
+    places = shuffle!(random, collect(eachindex(old_numbers)))[1:(rand(random, Bool) ? min(end, 2) : end)]
+    foreach((place, other) -> new_numbers[old_numbers[place]] = old_numbers[other], places, circshift(places, 1))
+    return merge(files, Dict("numbers" => replace(files["numbers"], pattern => number -> new_numbers[number])))
+end
+
+"Load the files of a program with other long numbers as an edit of another program, and stop when an empty program gets other things from the same files."
+function check_exchanged_load(random, checked, old, empty)
+    files = exchange_long_numbers(random, get_files(checked))
+    load_over(program) = get_program_parts(load_files(name -> files[name], program.questions, program.program, program === empty ? Dict{String,String}() : compute_hashes(get_files(program)),
+                                                      compute_hashes(files), rand(random, UInt64), Ref(0)).program)
+    expected = load_over(empty)
+    parts = try
+        load_over(old)
+    catch exception
+        error("a load with other long numbers is refused: ", sprint(showerror, exception), "\n", Giulia.write_program(old), "\n", files["numbers"], "\n", get_files(old)["numbers"])
+    end
+    differences = [(key, get(expected, key, nothing), get(parts, key, nothing)) for key in union(keys(parts), keys(expected)) if get(expected, key, nothing) != get(parts, key, nothing)]
+    isempty(differences) || error("a load with other long numbers gives another program: $differences\n", files["numbers"], "\n", get_files(old)["numbers"])
+end
+
 "Make random edits of one program, and load its files after some of them: into an empty program, and into one of the last programs. Return how often."
 function compare_loads(random, edit_count)
-    counts = Dict(name => 0 for name in (:edits, :loads, :read, :files))
+    counts = Dict(name => 0 for name in (:edits, :loads, :read, :files, :exchanged))
     empty = make_checked_program(Giulia.EMPTY_PROGRAM.program)
     programs = [empty]
     for _ in 1:edit_count
@@ -55,6 +84,8 @@ function compare_loads(random, edit_count)
             counts[:files] += length(get_files(last(programs)))
             counts[:loads] += 1
         end
+        check_exchanged_load(random, last(programs), rand(random, programs[2:end]), empty)
+        counts[:exchanged] += 1
     end
     return counts
 end
