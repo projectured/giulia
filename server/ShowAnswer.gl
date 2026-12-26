@@ -582,59 +582,63 @@ struct Obstacles
     error_slots::NumberMap
 end
 
-# `faults` has the faults of the program. An edit and its tests need the same obstacles, and so does the next request without a change. So the memory of the program
-# keeps them until a question gets another answer.
+# `faults` has the faults of the program. An edit and its tests need the same obstacles, and so does the next request without a change. So the memory of the program keeps them. They
+# come from the answers of the questions, from the faults and from the order of their names, which another name of a function can change.
 function find_obstacles(bound::BoundProgram, faults::Vector{Fault})
     kept = bound.program.store.kept_obstacles
     count = bound.program.change_count
-    if kept.change_count != count || !has_same_faults(kept.faults, faults)
+    order = order_faults(bound, faults)
+    if kept.change_count != count || kept.faults != faults || kept.order != order
         # The search can answer questions too, and then the next search looks again.
-        kept.obstacles = compute_obstacles(bound, faults)
+        kept.obstacles = compute_obstacles(bound, faults, order)
         kept.faults = faults
+        kept.order = order
         kept.change_count = count
     end
     return kept.obstacles
 end
 
-# The newest obstacles of a program, with the faults that they come from and the count of the changed answers before the search.
+# The newest obstacles of a program with what they come from. `change_count` is the count before the search.
 mutable struct KeptObstacles
     change_count::Int
     faults::Vector{Fault}
+    order::Vector{Int}
     obstacles::Obstacles
 end
 
 function make_kept_obstacles()
-    return KeptObstacles(-1, Fault[], Obstacles(Int[], make_number_map()))
+    return KeptObstacles(-1, Fault[], Int[], Obstacles(Int[], make_number_map()))
 end
 
-function has_same_faults(faults::Vector{Fault}, others::Vector{Fault})
-    if length(faults) != length(others)
-        return false
-    end
-    for index in 1:length(faults)
-        fault = faults[index]
-        other = others[index]
-        if fault.slot != other.slot || fault.is_function != other.is_function || fault.has_errors != other.has_errors
-            return false
+# The places of the functions in a list of faults, in the order of their names.
+function order_faults(bound::BoundProgram, faults::Vector{Fault})
+    places = Int[]
+    names = String[]
+    for place in 1:length(faults)
+        if faults[place].is_function
+            push!(places, place)
+            push!(names, show_name(bound, faults[place].slot))
         end
     end
-    return true
+    order = Int[]
+    for index in compute_text_order(names)
+        push!(order, places[index])
+    end
+    return order
 end
 
-function compute_obstacles(bound::BoundProgram, faults::Vector{Fault})
+function compute_obstacles(bound::BoundProgram, faults::Vector{Fault}, order::Vector{Int})
     obstacles = Obstacles(Int[], make_number_map())
-    names = String[]
     for fault in faults
         if fault.is_function
             push!(obstacles.slots, fault.slot)
-            push!(names, show_name(bound, fault.slot))
             set_value!(obstacles.error_slots, fault.slot, find_error_slot(bound, fault.slot))
         end
     end
     search = make_caller_search(bound)
-    for index in compute_text_order(names)
-        error_slot = find_value(obstacles.error_slots, obstacles.slots[index])
-        waiting = [obstacles.slots[index]]
+    for place in order
+        error_slot = find_value(obstacles.error_slots, faults[place].slot)
+        waiting = [faults[place].slot]
         while length(waiting) > 0
             for caller in list_reaching_callers!(search, pop!(waiting))
                 if find_value(obstacles.error_slots, caller) == 0

@@ -123,7 +123,7 @@ mutable struct Program
                                              # their groups new texts
     also_needed::Vector{Int}                 # the other questions without an answer that a computation with `ask_each` needs
     waiting::Vector{Int}                     # the readers of the answers that changed
-    change_count::Int                        # how many times a question got another answer than before, also its first one
+    change_count::Int                        # grows when a question gets an answer or another input, and when a marked question keeps its answer
     computed::Vector{Int}                    # the questions that were computed since the caller emptied this list
     answered::Vector{Int}                    # the questions that got another record or another input since the caller emptied this list
     part_marks::Vector{UInt8}                # a function of the compiler writes 1 into its byte when it starts
@@ -332,6 +332,7 @@ function continue_answer!(program::Program, open::OpenQuestion)::Int
             return outcome
         elseif outcome == READS_FIT
             set_question_state!(program, number, STATE_VALID)
+            program.change_count = program.change_count + 1
             return 0
         end
         set_question_state!(program, number, STATE_NEW)
@@ -469,13 +470,13 @@ function set_answer!(program::Program, number::Int, reads::Vector{Int}, answer::
     push!(program.answered, number)
     question.is_in_circle = is_in_circle
     set_question_state!(program, number, STATE_VALID)
+    # The possible slots of a call come from other answers, which count.
+    if question.kind != ASK_POSSIBLE_SLOTS
+        program.change_count = program.change_count + 1
+    end
     if question.answer != answer
         is_first = question.answer == 0
         question.answer = answer
-        # The possible slots of a call come from other answers, whose changes count.
-        if question.kind != ASK_POSSIBLE_SLOTS
-            program.change_count = program.change_count + 1
-        end
         if !is_first || question.kind != ASK_SETTING
             for reader in load_readers!(program, number)
                 push!(program.waiting, reader)
