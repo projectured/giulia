@@ -377,9 +377,23 @@ function find_part_end(text::String, first::Int)
     return place
 end
 
+# Print `NamedTuple{names}(values)`, whose names are the first child and whose values are the list after them.
+function print_computed_names!(printer::Printer, node::Node, rest::Int)
+    type = make_node(NODE_PARAMETERS, NAME_NAMED_TUPLE, [node.children[1]])
+    parts = [type, node.children[2].children[1]]
+    print_value!(printer, type, false, measure_list_start!(printer, parts, 2, rest))
+    print_call_values!(printer, parts, 2, rest)
+end
+
 # Print `(width = 3, height = 4)`. When a part has the value of a variable with its name, the parts stand after a `;`, as `(; width, height = 4)`.
+# `NamedTuple()` stays as it is, because it can be a statement and stand behind a minus, and `(;)` can not.
 function print_named_tuple!(printer::Printer, node::Node, rest::Int)
     parts = node.children
+    if node.name == NAME_NAMED_TUPLE
+        print_name!(printer, NAME_NAMED_TUPLE)
+        print!(printer, "()")
+        return
+    end
     print!(printer, "(")
     if length(parts) == 0
         print!(printer, ";")

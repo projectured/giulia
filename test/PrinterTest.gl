@@ -743,6 +743,12 @@ function test_printer_writes_the_type_of_a_tuple_with_names_in_one_form()
            "function f(x::@NamedTuple{a::Int,b,c})\n    return @NamedTuple{}[]\nend\n"
 end
 
+# The names in braces stay there, and so does a minus before the tuple.
+function test_printer_writes_a_tuple_whose_names_are_a_value()
+    return print_text("function f(a, b)\nNamedTuple( ); x = -NamedTuple{ a }( b ); return NamedTuple{(:c, )}((b, )).c\nend") ==
+           "function f(a, b)\n    NamedTuple()\n    x = -NamedTuple{a}(b)\n    return NamedTuple{(:c,)}((b,)).c\nend\n"
+end
+
 # Two values or more stand without parentheses beside a tuple of places, and with them in each other place and where the line is too short.
 function test_printer_writes_the_parentheses_of_values_only_where_they_are_needed()
     return print_text("function f(p)\n(a, b) = (1, 2); (a,) = p; c = 1, 2; return a, b\nend") ==

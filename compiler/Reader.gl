@@ -2504,9 +2504,8 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     elseif node.name == NAME_SCOPED_VALUE
         add_code_error!(reader.reading, node, SCOPED_VALUE_FORM)
     elseif node.name == NAME_NAMED_TUPLE && length(node.children) == 0
-        # `NamedTuple()` is `(;)`.
+        # `NamedTuple()` is `(;)`, and the name keeps how the text has it.
         node.kind = NODE_NAMED_TUPLE
-        node.name = 0
     elseif node.name == NAME_NAMED_TUPLE
         add_code_error!(reader.reading, node, NAMED_TUPLES_ARE)
     elseif node.name == NAME_IO_BUFFER
