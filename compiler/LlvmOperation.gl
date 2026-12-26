@@ -438,9 +438,12 @@ function write_open_identity!(writer::LlvmWriter, open_value::String, value::Str
     return add_value!(writer, ["phi i1 [ false, %", test_label, " ], [ ", is_same, ", %", same_label, " ]"])
 end
 
+# `===` of two values of one exact type, or of two fields of one type. The run process compares two fields of an open type, as it compares two values of open types.
 function write_exact_identity!(writer::LlvmWriter, left::String, right::String, type::Int)::String
     checker = writer.checker
-    if !has_data(checker, type)
+    if is_open_type(checker.program, type)
+        return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SAME_VALUE), "(ptr %table, ptr ", left, ", ptr ", right, ")"])
+    elseif !has_data(checker, type)
         return "true"
     elseif type == NAME_STRING
         return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_EQUAL_TEXTS), "(ptr %table, ptr ", left, ", ptr ", right, ")"])

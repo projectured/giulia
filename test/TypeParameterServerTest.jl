@@ -453,7 +453,7 @@ end
         @test contains(ask("explain", "test_repeat()"), "test_repeat() can not run, because repeat_free(Any, Int) where {Int} has an error")
         # A traced run shows a value with types inside each other.
         small, large = ask("explain", "test_small()"), ask("explain", "test_large()")
-        @test contains(small, "\"outcome\": \"failed\"") && contains(large, "\"outcome\": \"stopped\", \"reason\": \"a call of grow(T, Int) with T = Box{Box{Box{Box{Box{Int}}}}}, which has more than 5 types")
+        @test contains(small, "\"outcome\": \"failed\"") && contains(large, "\"outcome\": \"stopped\", \"reason\": \"a call of grow(T, Int) with T = Box{Box{Box{Box{Box{Box{Box{Box{Int}}}}}}}}, which has more than 8 types")
         @test contains(large, "\"call\": \"grow(Box{Box{Int}}(Box{Int}(1)), 7)\", \"expression\": \"grow(Box(value), count - 1)\"")
         ask("set"; input = "function take(box::Box{Box{Int}})\n    return box.value.value\nend\nfunction test_take()\n    return take(Box(Box(1))) == 2\nend")
         @test contains(ask("explain", "test_take()"), "{\"call\": \"take(Box{Box{Int}}(Box{Int}(1)))\", \"result\": \"1\"}")
@@ -578,7 +578,7 @@ end
             """)
         @test contains(answer, "{\"slot\": \"descend(Any)\", \"line\": 2, \"message\": \"descend(Any) calls itself through climb(Any), and none of them has a written result type\"}")
         @test contains(ask("show", "climb"), "\"blocked_by\": \"descend(Any)\"")
-        # The edit takes the type parameter away, and the program before has a call of `climb` with 6 types inside each other.
+        # The edit takes the type parameter away, and the program before has a call of `climb` with 9 types inside each other.
         @test !contains(ask("set"; input = "function climb(value)\n    return 1\nend\n"), "\"error\":")
         @test contains(ask("show", "climb"), "\"errors\": [], \"blocked_by\": null")
     end

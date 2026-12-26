@@ -331,9 +331,11 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   `values-step-2`. [Section 13](#13-the-design-of-step-2) has its design and its parts. Parts 1 to 5 are on `main` since 2026-12-20: the
   owner chose to land them and to let parts 6 and 7 wait for step 4 of plan B. Part 6.1, the plain tuples, is done on 2026-12-22. Part 6.3 needs nothing that is open.
   *Done when* 3,000 random programs with these values give the result of stock Julia, with equal bits for floats.
-- [ ] **Step 3: the arguments.** Section 6. Started on 2026-12-20 on the branch `values-step-3`, without the rows that need tuples. [Section 14](#14-the-design-of-step-3) has its design and its parts.
-  Parts 1 to 4 are done on 2026-12-20. The two rows that need tuples, `f(items...)` and `draw(text; options...)`, are parts 5 and 6. They wait for parts 6.2 and 6.3 of step 2.
-  *Done when* each row of the table of section 6 comes from the real server, and each rule has a test that compares with stock Julia.
+- [x] **Step 3: the arguments.** Section 6. [Section 14](#14-the-design-of-step-3) has its design and its six parts. Parts 1 to 4 are done on 2026-12-20. Parts 5 and 6, `f(items...)` and `draw(text; options...)`, are on `main` since 13ce45afa,
+  2026-12-26.
+  *Done when* each row of the table of section 6 comes from the real server, and each rule has a test that compares with stock Julia. The test "an edit of a keyword compiles the body and the small codes, and no caller" of
+  [LanguageServerTest.jl](../../test/LanguageServerTest.jl) has the four rows. `run_default_values`, `run_keywords`, `run_keyword_order` and `run_keyword_selection` of [LanguageProgram.gl](../../test/LanguageProgram.gl) have the rules of the
+  default values and of the keywords, with the results of stock Julia. [ListArgumentTest.jl](../../test/ListArgumentTest.jl) and [ListKeywordTest.jl](../../test/ListKeywordTest.jl) have the rules of the two lists.
 - [ ] **Step 4: texts, lists from a rule, and print.** The other rows of section 4. [Section 15](#15-the-design-of-steps-4-and-5) has its design and its five parts. Part 4.1 needs nothing that is open.
   [Another plan](../done/a-program-prints-values-and-reads-numbers.md) brings a part of these rows earlier: `"$name"`, `string`, `print` and `println` for plain values, and `parse`.
   *Done when* each row has a test that compares with stock Julia. The regular expressions, `f.(items)` and the matrices are part 4.5, after the JSON editor.

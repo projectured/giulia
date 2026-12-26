@@ -1111,22 +1111,24 @@ function find_opened_tuple(program::Program, type::Int, place_type::Int)::Int
     return 0
 end
 
-# Whether `===` of two values reads the descriptions of the types of two values. With one exact type, a test of the type comes first.
-function compares_open_values(program::Program, type::Int, other::Int)::Bool
+# Whether `===` of two values reads the descriptions of the types of two values: of the values, or of two fields of an open type in a struct that can not change. With one
+# exact type, a test of the type comes first.
+function compares_open_values(checker::FunctionChecker, type::Int, other::Int)::Bool
+    program = checker.program
     names = program.names
     if is_tuple_type(names, type) && is_tuple_type(names, other)
         parts = get_part_types(names, type)
         others = get_part_types(names, other)
         for index in 1:length(parts)
-            if length(parts) == length(others) && compares_open_values(program, parts[index], others[index])
+            if length(parts) == length(others) && compares_open_values(checker, parts[index], others[index])
                 return true
             end
         end
         return false
-    elseif is_open_type(program, type)
-        return holds_open_type(program, other)
+    elseif type != other && !is_open_type(program, type) && !is_open_type(program, other)
+        return false
     end
-    return is_open_type(program, other) && holds_open_type(program, type)
+    return !can_compare_identity(checker, type) && !can_compare_identity(checker, other)
 end
 
 # A test whether a value of a type has another type, by the function `name`: `isa`, `::` or `invoke`. The code of `isa` also tests a value of an open type
@@ -2662,7 +2664,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         elseif name == NAME_POWER
             add_operation_throws!(facts, checker, node)
         elseif (name == NAME_IDENTICAL || name == NAME_NOT_IDENTICAL) && node.children[1].type != 0 && node.children[2].type != 0 &&
-               compares_open_values(program, node.children[1].type, node.children[2].type)
+               compares_open_values(checker, node.children[1].type, node.children[2].type)
             add_open_step!(facts, STEP_OPEN_USE, name, node.number)
         elseif name == NAME_ISA && tests_open_type(node)
             if node.children[2].type != 0
