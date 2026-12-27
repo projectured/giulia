@@ -84,12 +84,14 @@ compiler/ExactMessage.gl
 compiler/Load.gl
 compiler/WholeText.gl
 compiler/Merge.gl
+parser/Code.gl
 test/Reading.gl
 test/ReaderTest.gl
 test/LanguageText.gl
 test/Printing.gl
 test/PrinterTest.gl
 test/MacroTest.gl
+test/ParseCodeTest.gl
 test/NamesTest.gl
 test/RequestTest.gl
 test/Checking.gl

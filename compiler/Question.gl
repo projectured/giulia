@@ -998,6 +998,8 @@ function describe_missing_thing(program::Program, name::Int, start::String, role
     text = get_text(program.names, name)
     if text == "Condition"
         return combine_texts([start, text, "; the condition on which tasks wait is `Base.Condition`"])
+    elseif text == "parse_code"
+        return combine_texts([start, text, "; `giulia merge giulia-parser <branch> --only parse_code --with-used` brings it into a branch"])
     elseif !is_thing_number(text)
         return combine_texts([start, text])
     elseif !has_thing(program, name)

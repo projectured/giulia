@@ -603,7 +603,7 @@ that reads the text `limit + 1`:
 With B, the name `Code` shows that it is not the `Expr` of Julia. **What a part is:** a `Code`, a number, a text, a character, a `Bool`, `nothing`, or a `Symbol` for a name. The symbol `:size` in the text is
 `Code(:quote, [:size])`. In a macro, a name that is bound is not a `Symbol` but the thing, for `content(thing)` and `name(thing)` of section 6. Step 4 makes this value.
 
-`Code` is an ordinary struct of the library, and the compiler knows it by its name and its form, as `Ref`. So a program without `Code` has nothing of it.
+`Code` is an ordinary struct in the file `parser/Code.gl`, beside `parse_code`. Step 4 lets the compiler know it by its name and its form, as `Ref`. So a program without `Code` has nothing of it.
 
 ### The parser as a function for a program
 
@@ -613,20 +613,17 @@ code = parse_code("limit + 1")
 
 - **It takes a text with one expression, one statement or one definition,** as `Meta.parse`. The text is in the language of Giulia. For another text it throws a `CodeException` with the line and the message of the
   compiler, so an editor can show the error beside the text. Not in this step: a text with many definitions, and code of Julia that Giulia does not know.
-- **It is the parser of the compiler itself, and no copy.** The branch `parser` of a store holds the files of the parser and one new file that makes a `Code` from the tree. The server makes this branch from its
-  own files, as the branch `tools`. A program takes the function with a command that exists:
+- **It is the parser of the compiler itself, and no copy.** The branch `giulia-parser` of a store holds the files of the compiler that read a text, and `parser/Code.gl`, which makes a `Code` from the tree. The
+  server gives this branch the files beside `giulia` when a merge names it, as it makes the branch `tools`. A program takes the function with a command that exists:
 
   ```
-  giulia merge parser main --only parse_code --with-used
+  giulia merge giulia-parser main --only parse_code --with-used
   ```
 
-  These are at most 548 definitions with 3,867 lines, counted by name. Rejected: a second parser in the library, because each new form of the language then needs two changes. Rejected: a copy in the folder
-  `library/`, because each change of the parser must then write it again.
-- **Its things need the same numbers in each store,** or a second merge brings each of them twice. The numbers of the branch `tools` are different in each store. Part 4 finds the simplest way, after a look at
-  [the plan of the copy between stores](a-store-copies-the-versions-of-another-store.md), which gives a store an identifier.
+  Rejected: a second parser in the library, because each new form of the language then needs two changes. Rejected: a copy in the folder `library/`, because each change of the parser must then write it again.
+- **Its things have the same numbers in each store,** or a second merge brings each of them twice. The number of a thing in a branch from files comes from the name of the branch, the kind and the name of the thing.
 - **An agent does not need to know the command.** When a program calls `parse_code` and does not have it, the error names this command.
-- **A program that does not call the parser does not get larger,** because an executable has only the methods that it can reach. Part 4 shows this with the size of three executables: without the merge, with it
-  but without a call, and with a call. The first two must have the same size.
+- **A program that does not call the parser does not get larger,** because an executable has only the methods that it can reach.
 
 ### What a program with a macro does before step 4
 
@@ -677,6 +674,34 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 - **Code for a macro takes each constant** that Julia takes, such as `const Entry = nothing`. In a program, the value `nothing` for a constant stays an error.
 - **The comparison with the parser of Julia found one old fault:** the parser took `catch x:y`, where Julia reads one value and stops with an error. It is an error now.
 
+**Part 4, `Code` and `parse_code`.** All of it is a proposal of this session, except the type `Code` itself:
+
+- **`parse_code` reads what a `quote` can hold, and a `macro`,** with the checks of the reader. Rejected: only the parser without these checks, which needs 548 definitions and not 1,148. It takes texts that no program can
+  have, such as a struct with two equal fields, and then an editor shows no error for them.
+- **`Code` stands beside `parse_code` and not in the library.** So it has one definition with one number, also in a program without the library.
+- **The branch has the name `giulia-parser`.** The design had the name `parser`, but agents name a branch after their work, and `parser` is then a likely name.
+- **The branch has 36 files and not the whole compiler.** It then needs 1.7 s and 30 MB in a store, against 5.8 s and 93 MB. Definitions of these files that `parse_code` does not use name things that the branch does not have.
+  They have errors in the branch, and no merge of `parse_code` brings them.
+- **The numbers come from a hash,** in the way that a group has its number. Rejected: a file with the numbers beside the files, as the library has one, because each change of the compiler must then write it again. A renamed
+  definition of the parser is a new thing for a program that has the old one.
+- **Each merge from the branch first gives it the files of the server.** So after a new version of Giulia, the branch gets a second program, and a merge with `--known` starts from the version that the main program has. Rejected: an
+  agent deletes the branch and merges again. Then the two versions have no common one, and each changed definition is a question.
+- **The names of the parser are names of the program that takes it.** A text with `struct Node` in such a program changes the struct of the parser. This is the largest cost of the function today, and only modules or a
+  program of its own can end it. A macro does not have this problem, because it calls the parser in the macro program.
+- **Two stores with two versions of the parser** can exchange their programs. A test by hand with one changed, one new and one renamed function gave one question in each direction.
+- **The sizes** of an executable that prints one line, at level 2:
+
+  | The program | Bytes | Functions |
+  | --- | --- | --- |
+  | without the merge | 324,129 | 4 |
+  | with the merge, without a call | 324,129 | 4 |
+  | with a call of `parse_code` | 886,177 | 818 |
+
+  The first two files differ in one byte: the number of the program in the text "made from program 3 of main". The build of the third one compiled 815 functions in 5.1 s.
+- **The trees agree with the parser of Julia:** in 4,863 random texts with macros, in 1,076 definitions of the compiler, and in 682 texts that a random change made from a program with each form. No tree was different. Julia
+  has two trees for one meaning in some cases, and [the document of the parser](../../documentation/package/parser/parser.md#what-a-code-is) has the list.
+- **One limit for the macros of step 4:** the language has no symbol with the name of a keyword or of an operator. A macro that asks for `:if` or `:(=)` must write `Symbol("if")` and `Symbol("=")`.
+
 ### The parts
 
 The number of parts is fixed. Each one ends with its near tests green, the documents up to date, and one commit.
@@ -686,5 +711,5 @@ The number of parts is fixed. Each one ends with its near tests green, the docum
 - [x] **Part 2: a call is a thing,** with what it defines, its uses, its number in an edit, a rename, a merge, and `save` and `load`. *Done when* each rule of section 5 has a test, except for the fields that a
   macro adds.
 - [x] **Part 3: a name in a `quote`,** with two programs, and the errors before step 4. *Done when* each rule for a name and each of the three errors has a test.
-- [ ] **Part 4: `Code` and `parse_code`.** *Done when* random texts give the tree that the parser of Julia gives, without the lines and with one form for one meaning, and the three sizes are in this section.
+- [x] **Part 4: `Code` and `parse_code`.** *Done when* random texts give the tree that the parser of Julia gives, without the lines and with one form for one meaning, and the three sizes are in this section.
 - [ ] **Part 5: the documents,** with decision 273. *Done when* no document says that the language has no macros.

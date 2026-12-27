@@ -137,6 +137,7 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         words = get_texts_behind(parameters, 2)
         limit = read_answer_limit(words)
         words = remove_text(words, "--all")
+        prepare_parser_branch(store, parameters[1])
         text = ""
         if has_text(words, "-")
             text = input

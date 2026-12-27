@@ -47,7 +47,7 @@ Only one server can open a store at a time. A second one exits with the message 
 The server puts a command called `giulia` into the folder of the store. Use this one for everything except starting the server.
 
 A new store has two branches: `main`, with an empty program, and `server`, with the program of the server. The first instance that you start adds a third one, `tools`, with the tools
-for agents. Do not change `server` and `tools`.
+for agents. The first merge from the branch `giulia-parser` creates that branch, which holds [the parser for a program](../package/parser/parser.md). Do not change these three branches.
 
 ```
 store/giulia branch agent-a main                 # create a branch

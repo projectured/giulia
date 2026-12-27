@@ -5,6 +5,8 @@
 
 const TOOLS_BRANCH = "tools"
 const TOOLS_GROUPS_FILE = "tools/groups"     # in the folder of the program `giulia`
+const PARSER_BRANCH = "giulia-parser"
+const PARSER_GROUPS_FILE = "parser/groups"   # in the same folder
 const PROGRAM_FUNCTION = "get_program"       # the tool that gives the variable `program` its value
 const PROGRAM_STRUCT = "BranchProgram"       # and the type of this value
 
@@ -14,11 +16,24 @@ function find_tools_program(store::Store)
     if number != 0
         return number
     end
-    folder = get_program_folder()
-    if !has_file(combine_texts([folder, TOOLS_GROUPS_FILE]))
-        refuse_request(store, combine_texts(["the server has no tools of an agent: the folder ", folder, " has no file ", TOOLS_GROUPS_FILE]))
+    return set_branch_from_program_files(store, TOOLS_BRANCH, TOOLS_GROUPS_FILE, "tools of an agent")
+end
+
+# Before a merge from the branch `giulia-parser`, give this branch the files beside the program `giulia`: the files of the compiler that read a text, and the
+# function `parse_code`, with which a program can call them. After a new version of Giulia, the branch gets a new program with the new files. So a merge of
+# the changes starts from the version that a program has.
+function prepare_parser_branch(store::Store, source::String)
+    if source == PARSER_BRANCH
+        set_branch_from_program_files(store, PARSER_BRANCH, PARSER_GROUPS_FILE, "files of the parser")
     end
-    return set_branch_from_files!(store, TOOLS_BRANCH, folder, TOOLS_GROUPS_FILE)
+end
+
+function set_branch_from_program_files(store::Store, branch::String, groups_file::String, description::String)::Int
+    folder = get_program_folder()
+    if !has_file(combine_texts([folder, groups_file]))
+        refuse_request(store, combine_texts(["the server has no ", description, ": the folder ", folder, " has no file ", groups_file]))
+    end
+    return set_branch_from_files!(store, branch, folder, groups_file)
 end
 
 # The program of an instance of a branch: the merge of the program of the branch with the program of the tools. The first instance of each pair stores it, and

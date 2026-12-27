@@ -1412,17 +1412,22 @@ function print_quoted_character!(printer::Printer, bits::Int)
     elseif byte >= 32 && byte < 127
         append_byte!(printer.bytes, byte)
     else
-        bytes = UInt8[]
-        append_byte!(bytes, byte)
-        for index in 2:4
-            byte = (bits >>> (32 - 8 * index)) & 255
-            if byte != 0
-                append_byte!(bytes, byte)
-            end
-        end
-        print_letter!(printer, make_text(bytes), 1)
+        print_letter!(printer, get_character_text(bits), 1)
     end
     append_byte!(printer.bytes, 39)
+end
+
+# The text with the one character that has some bits.
+function get_character_text(bits::Int)
+    bytes = UInt8[]
+    append_byte!(bytes, bits >>> 24)
+    for index in 2:4
+        byte = (bits >>> (32 - 8 * index)) & 255
+        if byte != 0
+            append_byte!(bytes, byte)
+        end
+    end
+    return make_text(bytes)
 end
 
 # The letter after the `\` that a character in quotes has for its first byte, or 0.

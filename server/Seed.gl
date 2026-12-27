@@ -406,9 +406,9 @@ function get_program_folder()
     return get_text_part(path, 1, last)
 end
 
-# Give a new branch, or one with an empty program, the files that a list in a folder names, such as `server/groups` in a clone. Each file is a group, with its
-# path as its name. One write stores the whole program and gives it to the branch, so a request that ends early leaves no part of it. Return the number of the
-# program that the branch has then, which another request can have made.
+# Give a branch the files that a list in a folder names, such as `server/groups` in a clone. Each file is a group, with its path as its name. A branch that has
+# these files already stays as it is. One write stores the whole program and gives it to the branch, so a request that ends early leaves no part of it. Return the
+# number of the program that the branch has then, which another request can have made.
 function set_branch_from_files!(store::Store, branch::String, folder::String, groups_file::String)::Int
     texts = String[]
     for name in split_lines(read_file(combine_texts([folder, groups_file])))
@@ -429,11 +429,16 @@ function set_branch_from_files!(store::Store, branch::String, folder::String, gr
         end
         last_number = find_last_short_number(store)
         bound = open_loaded_program(store, known)
-        start_edit!(bound, draw_edit_seed(store), last_number)
+        # Each store makes the same program from the same files, so a merge of two stores finds the same things.
+        start_edit!(bound, compute_text_hash(branch), last_number)
+        bound.number_source = branch
         make_edit!(bound, command)
         finish_edit!(bound)
         check_edit(bound)
         changes = list_changes(bound)
+        if known != 0 && length(changes) == 0
+            return known
+        end
         start_writing!(store)
         state = find_branch_state(store, branch)
         if state.program == known && is_program_current(bound)

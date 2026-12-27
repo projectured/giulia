@@ -75,6 +75,7 @@ mutable struct BoundProgram
     double_methods::Vector{Int}              # the methods that the last merge dropped, each with the one that has the same types behind it
     emptied_structs::Vector{Int}             # the structs that go away at the end of a merge, while it reads the text of the decision
     chance::UInt64                           # the state of the random numbers
+    number_source::String                    # "" when the long numbers of new things come by chance; else the branch whose name, with that of the thing, gives them
     fault::String                            # why the last edit is refused, or ""
     error_lines::Vector{Int}                 # the errors in the text of the last edit
     error_messages::Vector{String}
@@ -86,7 +87,7 @@ mutable struct BoundProgram
 end
 
 function make_bound_program(program::Program)
-    return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], UInt64(0), "", Int[], String[], SavedText[],
+    return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], UInt64(0), "", "", Int[], String[], SavedText[],
                         SavedText[], make_saved_text(), 0, BoundProgram[])
 end
 
@@ -260,6 +261,7 @@ function start_edit!(bound::BoundProgram, chance::UInt64, last_short_number::Int
     bound.double_methods = Int[]
     bound.emptied_structs = Int[]
     bound.chance = chance
+    bound.number_source = ""
     bound.last_short_number = last_short_number
     bound.fault = ""
     bound.error_lines = Int[]
@@ -901,15 +903,38 @@ function draw_chance!(bound::BoundProgram, count::Int)
     return Int(rem(value, UInt64(count)))
 end
 
-# The long number of a new thing.
-function make_thing_number!(bound::BoundProgram)
+# The long number of a new thing. `name` is its name, the slot of a method, or the name of the macro of a call, and `owner` is the struct of a field, or 0.
+function make_thing_number!(bound::BoundProgram, kind::Int, owner::Int, name::Int)
     names = bound.program.names
+    if bound.number_source != ""
+        owner_text = ""
+        if owner != 0
+            owner_text = get_text(names, owner)
+        end
+        return make_named_number!(bound, combine_texts([bound.number_source, " ", make_number_text(kind), " ", owner_text, " ", get_text(names, name)]))
+    end
     while true
         text = draw_number_text!(bound)
         if is_new_name(bound.program, text)
             return get_number!(names, text)
         end
     end
+end
+
+# The long number that comes from a text. So two programs that make a thing with one text make the same thing. A number that another thing has now, or that
+# something uses, is not free.
+function make_named_number!(bound::BoundProgram, text::String)
+    chance = bound.chance
+    bound.chance = compute_text_hash(text)
+    number = 0
+    while number == 0
+        index = get_thing!(bound, get_number!(bound.program.names, draw_number_text!(bound)))
+        if !is_live(load_thing!(bound, index)) && length(load_users!(bound, index)) == 0
+            number = load_thing!(bound, index).number
+        end
+    end
+    bound.chance = chance
+    return number
 end
 
 # A `~`, a letter, and then letters or digits.

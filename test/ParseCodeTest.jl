@@ -1,0 +1,89 @@
+# `parse_code`, the parser of Giulia as a function for a program: its trees are those of the parser of Julia, and a program gets it from the branch `giulia-parser`.
+
+load_helpers("LanguageText", "JuliaCode", "RandomMacro", "NewServerUse", "NewStoreUse")
+
+# The file is no part of the compiler, but it uses its functions.
+Base.include(CompilerInJulia, joinpath(dirname(@__DIR__), "parser", "Code.gl"))
+parse_code_in_julia(text) = invokelatest(CompilerInJulia.parse_code, text)
+
+"Texts with the forms of the language."
+const CODE_TEXTS = ["limit", "12", "1.5f0", "'a'", "'é'", "\"a \$b c\"", "\"\"\"\n  a\n  b\"\"\"", "nothing", ":size", "point.x", "a.b.c", "list[1]", "list[end]", "Int[1, 2]", "[1, 2]", "a:b", "-a", "!a",
+    "a + b + c", "a * b * c", "a + b - c", "a && b || c", "a < b", "a === nothing", "x isa Int", "f()", "f(a, b...)", "f(a; b = 1, c)", "(; a.b)", "f(; a...)", "(a, b)", "(a,)", "(; a, b = 1)", "(a = 1, b = 2)",
+    "x -> x + 1", "(x,) -> x", "(x, y::Int) -> x", "() -> 1", "function (x)\n return x\nend", "map(list) do x\n g(x)\nend", "f(a; b = 1) do\n 1\nend", "a = 1", "a.b = 1", "a[1] = 2", "(a, b) = c", "f(x) = x + 1",
+    "if a\n b\nend", "if a\n b\nelse\n c\nend", "if a\n b\nelseif c\n d\nelse\n e\nend", "if a\n b\nelse\nend", "while a\n break\nend", "for a in b\n continue\nend", "for (a, b) in c\n d()\nend",
+    "try\n a()\ncatch b\n rethrow()\nfinally\n c()\nend", "return", "return a", "begin\n a\n\n b\nend", "@async f(x)", "@m a b", "@m(a, b)", "@m begin\n struct A end\nend", ":(a + \$b)", "quote\n \$a\n \$(f(b)...)\nend",
+    "const LIMIT = 100", "struct Point end", "struct Point{T} <: Shape\n x::T\n y\nend", "mutable struct Point{T<:Any}\n x::Int\nend", "abstract type Shape{T} <: Any end", "function wrap end",
+    "function wrap(x::T, y = 1; z::Int = 2)::Int where {T<:Shape,S}\n return x\nend", "function Base.length(x::A)\n return 1\nend", "function (x::A)(y)\n return y\nend", "@noinline function f(x)\n return x\nend",
+    "macro m(a, b...)\n return :(\$a)\nend", "Vector{Int}(undef, 3)", "ccall((:f, LIBC), Int, (Int,), 1)"]
+
+make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3), place -> make_macro_statement(place, 3), place -> make_macro_definition(place, 3)])(MacroPlace(random, true, false, true))
+
+@testset "parse_code gives the tree of the parser of Julia" begin
+    @test compare_codes(parse_code_in_julia, CODE_TEXTS) == (; same = length(CODE_TEXTS), rejected = 0, wrong = 0, different = 0)
+    # A text that is not in the language is an error, also when Julia can read it.
+    @test compare_codes(parse_code_in_julia, ["f(; a.b)", "mutable struct Point\n const x::Int\nend", "a b", "f(", ""]) == (; same = 0, rejected = 3, wrong = 2, different = 0)
+    @testset "the definitions of $name" for (name, program) in ("closures" => CLOSURE_PROGRAM, "tuples" => TUPLE_PROGRAM, "tuples with names" => NAMED_TUPLE_PROGRAM, "calls with a list" => LIST_CALL_PROGRAM,
+                                                               "type parameters" => TYPE_PARAMETER_PROGRAM, "tasks" => TASK_PROGRAM, "macros" => MACRO_PROGRAM)
+        definitions = split_definitions(program)
+        @test compare_codes(parse_code_in_julia, definitions) == (; same = length(definitions), rejected = 0, wrong = 0, different = 0)
+    end
+    random = MersenneTwister(16)
+    result = compare_codes(parse_code_in_julia, [make_random_code_text(random) for _ in 1:600])
+    @test result.different == 0 && result.same > 300
+end
+
+const MERGE_OF_PARSER = ("merge", "giulia-parser", "main", "--only", "parse_code", "--with-used")
+const PRINT_CODE = "function print_code(arguments::Vector{String})::Int\n    println(parse_code(arguments[1]))\n    return 0\nend"
+
+"Call a function with a new store, whose branch `main` has a program."
+with_program(action, program; seed = 1) = mktempdir() do folder
+    with_new_server(folder; seed) do send
+        send("set", "main"; input = program)
+        action(send, folder)
+    end
+end
+
+"The long numbers of the things of the first program of the branch `giulia-parser`, with their names and their other parts, but without the small numbers."
+read_parser_things(send, folder) = filter(row -> row[2] != Giulia.PART_SHORT_NUMBER, read_new_parts(folder, find_branch_program(send, "giulia-parser")))
+find_branch_program(send, branch) = parse(Int, match(Regex("\"$branch\", \"program\": (\\d+)"), last(send("branches")))[1])
+
+@testset "a program takes the parser from the branch giulia-parser" begin
+    @testset "the error for a program without parse_code names the command, which makes the branch" begin
+        with_program(PRINT_CODE) do send, folder
+            @test contains(last(send("show", "main")), "there is no function or struct parse_code; `giulia merge giulia-parser <branch> --only parse_code --with-used` brings it into a branch")
+            code, answer = send(MERGE_OF_PARSER...)
+            @test code == 0 && contains(answer, "\"errors\": []") && contains(answer, "\"blocked_count\": 0")
+            path = joinpath(folder, "print-code")
+            @test first(send("build", "main", "print_code(Vector{String})", path)) == 0
+            @test read(`$path "limit + 1"`, String) == "Code(:call, Any[:+, :limit, 1])\n"
+            # A second merge gives the branch no new program, and a new branch has the same things. So neither of them brings anything.
+            number, things = find_branch_program(send, "giulia-parser"), read_parser_things(send, folder)
+            code, answer = send(MERGE_OF_PARSER...)
+            @test code == 0 && !contains(answer, "\"change\"") && find_branch_program(send, "giulia-parser") == number
+            @test first(send("delete-branch", "giulia-parser")) == 0
+            code, answer = send(MERGE_OF_PARSER...)
+            @test code == 0 && !contains(answer, "\"change\"") && contains(answer, "\"errors\": []")
+            @test read_parser_things(send, folder) == things
+        end
+    end
+
+    @testset "two stores get the same things" begin
+        things = map((1, 2)) do seed
+            with_program("const LIMIT = $seed"; seed) do send, folder
+                @test first(send(MERGE_OF_PARSER...)) == 0
+                return read_parser_things(send, folder)
+            end
+        end
+        @test length(things[1]) > 1000 && things[1] == things[2]
+    end
+
+    @testset "an executable that does not call the parser does not get larger" begin
+        with_program(replace(PRINT_CODE, r"parse_code\((.*?\])\)" => s"\1")) do send, folder
+            paths = joinpath.(folder, ("first", "second"))
+            @test first(send("build", "main", "print_code(Vector{String})", paths[1])) == 0
+            @test first(send(MERGE_OF_PARSER...)) == 0
+            @test first(send("build", "main", "print_code(Vector{String})", paths[2])) == 0
+            @test filesize(paths[1]) == filesize(paths[2])
+        end
+    end
+end

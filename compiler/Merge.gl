@@ -861,7 +861,7 @@ function separate_field!(merge::Merge, index::Int, field::Int, keeper::Int)
         end
         drop_conflict!(merge, field, PART_NAME)
     end
-    new_field = get_thing!(bound, make_thing_number!(bound))
+    new_field = get_thing!(bound, make_thing_number!(bound, KIND_NONE, load_thing!(bound, index).number, name))
     name_new_thing!(bound, new_field, name)
     replace_field!(bound, index, field, new_field)
     add_conflict!(merge, new_field, CONFLICT_STRUCT, get_text(names, load_thing!(bound, index).number), get_text(names, load_thing!(bound, keeper).number))

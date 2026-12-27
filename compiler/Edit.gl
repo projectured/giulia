@@ -359,26 +359,11 @@ function find_group!(bound::BoundProgram, name::String)
     if length(found) > 0
         return find_meant_thing!(bound, name)
     end
-    index = get_thing!(bound, make_group_number!(bound, name))
+    # Two branches that make a group with one name make the same group.
+    index = get_thing!(bound, make_named_number!(bound, name))
     name_new_thing!(bound, index, get_number!(bound.program.names, name))
     set_content!(bound, index, make_group_content(bound, index, ""))
     return index
-end
-
-# The long number of a new group comes from its name. So two branches that make a group with one name make the same group.
-function make_group_number!(bound::BoundProgram, name::String)
-    chance = bound.chance
-    bound.chance = compute_text_hash(name)
-    number = 0
-    while number == 0
-        text = draw_number_text!(bound)
-        index = get_thing!(bound, get_number!(bound.program.names, text))
-        if !is_live(load_thing!(bound, index)) && length(load_users!(bound, index)) == 0
-            number = load_thing!(bound, index).number
-        end
-    end
-    bound.chance = chance
-    return number
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ edits

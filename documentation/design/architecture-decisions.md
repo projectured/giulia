@@ -171,7 +171,8 @@ compiles the same source to the same bytes. The server that agents use is a prog
 ## 11. No global state, and no macros for now
 
 **Built for both. Global state: the owner, as a probable rule.** A function reads its arguments and calls functions.
-Constants are planned, and scoped values too (decision 48). **Macros are planned**, in
+Constants are planned, and scoped values too (decision 48). **Macros are planned**: a program can hold them, but none runs yet
+([decision 273](#273-a-macro-is-a-function-whose-name-starts-with--and-a-call-of-a-macro-is-a-thing)). The plan is
 [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md). **The owner**
 decided their form: the macros are a program of their own, and each main program names its version. A macro runs code
 from that program, and reads only what agents wrote in the main program.
@@ -6041,3 +6042,34 @@ precompile(peek, (Cell{Any},))
 - **Rejected: the text outside of `runtime/`,** so that a change of the help keeps the version of the run process. Then a build of the program could have an old help under the same version, and
   `build_runtime` would keep it.
 - **Cost:** 20 KB in `giulia`, and 24 bytes in an executable, for the name of the C file. A change of the help changes the version of the run process, as each change in `runtime/` does, so a store runs its tests again.
+
+## 273. A macro is a function whose name starts with `@`, and a call of a macro is a thing
+
+**Built: the forms, the things and the parser for a program.** No macro runs yet. **The type `Code` with the tree of `Expr`: the owner, 2026-12-27. That a program can call the parser of Giulia: the owner, on
+the same day. All else: a proposal** of [the plan of the macros](../../plan/pending/the-macros-are-a-program-of-their-own.md#16-the-design-of-step-2). [Decision 11](#11-no-global-state-and-no-macros-for-now) says why the macros are a
+program of their own.
+
+```julia
+macro wrap_at(limit, target)
+    return quote
+        function wrap(position::Int)
+            return rem(position, $limit)
+        end
+    end
+end
+
+@wrap_at 100 function wrap end
+```
+
+- **A macro has methods, tests and a group as each other function.** The name `@wrap_at` is its only difference. **Rejected: a kind of thing of its own,** because each part that handles a function and its methods then needs a second
+  case.
+- **A call between the definitions is a thing without a name, and it is the owner of what it defines.** So `wrap` has a number, a name and methods, and `rename` and `merge` work for it, while its text stands in the call. **Rejected: the
+  call as a text of the function `wrap`,** because one call can define many things, or none.
+- **An agent does not write the number of a call.** The call that defined `wrap` before is the same call after an edit. Only for a call that defines nothing, `show` writes the number behind the name of the macro.
+- **A name in a `quote` means a thing of the program that gets the code,** and the content of the macro holds the number of the thing. So a new name for `position` in the main program changes no macro.
+- **A value of a `$` is a name with a number in the tree,** such as `$11`, and its code stands behind the code of the `quote`. So a `$` can stand in a type or in the head of a function, and no other kind of node changes.
+- **`parse_code` is the parser of the compiler, on a branch that a store makes when a merge asks for it**
+  ([the parser as a function for a program](../package/parser/parser.md#why-it-works-in-this-way)). **Rejected: a second parser in the library.**
+- **Cost:** a program that takes the parser gets 1,148 definitions, and its executable 562,048 bytes when it calls the parser. A program without it has no cost.
+- **Shown by:** [MacroTest.gl](../../test/MacroTest.gl), [MacroCallTest.gl](../../test/MacroCallTest.gl), [MacroServerTest.jl](../../test/MacroServerTest.jl), [ParseCodeTest.jl](../../test/ParseCodeTest.jl), and random programs with
+  macros in [LanguageComparison.jl](../../test/LanguageComparison.jl), which the parser of Julia reads too.
