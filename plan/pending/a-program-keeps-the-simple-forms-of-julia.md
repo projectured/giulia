@@ -308,6 +308,9 @@ The words of the user for the first and the fourth row are of 2026-12-27: "Yes, 
 **Two forms wait for a word of the user.** An `end` of an index in the index, such as `items[items[end] - 2] = change()`, has the same effect in Julia, and Giulia still reads the outer list after the value. A read such as `items[change() - 9 + end]` takes the `end`
 from the new list on `main` too (fault 229).
 
+**The repair of the first form also holds a small fault.** In a method with type parameters, `f(x)[end] = g(y)` for a tuple `f(x)` runs `g(y)` before `f(x)`, and then throws the `MethodError` of Julia. Julia runs `f(x)` first. The reason is that the
+`end` of a tuple is a number for the checker, so the index has no name, and the code does not take its list first. Only what `f` and `g` print shows it.
+
 **The constants change with another branch.** On `computed-constants`, a constant can have a call as its value, so `const MASK = 0xff` is right after the merge with it. The document of the language and the row of the messages change there.
 
 **What an edit costs.** The key of the code comes from the tree without its notes, so an edit of the form alone compiles nothing. This holds when the value that stands two times in the long form is a name or a literal. For another value, no long text
