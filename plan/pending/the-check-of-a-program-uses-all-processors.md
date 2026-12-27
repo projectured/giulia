@@ -453,13 +453,39 @@ The owner approved the build of these four repairs on 2026-12-26. They are on `m
 
 - **The whole editor ends,** after 509 s with 4 processors. Before, it stopped after 377 s. Its answer has 2,156 errors, which are those of the program.
 - **The live memory is 32 % smaller** at the same place of the check, and 21 % smaller in the program for one key press. The answers are the same.
-- **The room that remains is small.** The largest process uses 3.8 of the 4 GB, and the largest live memory is 1,581 MB. A program that is half as large again stops.
+- **The room that remains is small.** The largest process uses 3.8 of the 4 GB, and the largest live memory is 1,581 MB. A program that is half as large again stops, and also a smaller one with fewer errors, as the end of this section shows.
 
 **What can make it smaller again.** Nobody approved these, and nothing of them is built:
 
 - *The reads of the questions about possible slots.* The server asks 30,007 of them for the answer to the agent, with 17.8 million reads, about 285 MB. Only this answer uses them, so a question of this kind could keep no reads. A holder then asks them again after each edit, and nobody measured that.
 - *The texts for LLVM go to the store early.* They have 199 MB, and the store gets them anyway at the end.
 - *Small values move when a large array finds no row of pages.* Then the free memory counts whole.
+
+**A smaller program reaches the limit too.** Two facts of 2026-12-27, from the port of the editor. They are the memory of the process, which also has the store and the tables, and not only the pages of the values:
+
+| Program | What happened |
+|---|---|
+| the platform of the editor with its tests: 28,223 definitions, 0 errors, on 80c05cd08 | Each request of three rounds used 4.2 GB. Then one request for the values of all constants stopped at the limit. |
+| the whole editor: 36,022 definitions with errors, many questions to one server | The server stopped at question 27 to 29. A new start on the same store brought it from 4,178 to 2,951 MB, and it answered 13 more questions. The cause of the growth is not known. |
+
+- **Fewer errors need more memory.** The whole editor with 2,156 errors had 3.8 GB. In a form with 51 errors, its first question alone needed 4,160 MB. The probable reason, which nobody measured: the check and the machine code reach more of a
+  program without errors.
+- **The first point of the list above does not help a program without errors.** The server asks the questions about possible slots only to say which functions an error stops.
+
+**Three ways to more room.** *Proposals of the assistant from a reading of the code, not approved, not built and not measured:*
+
+| | Way | What it gives | What it costs |
+|---|---|---|---|
+| 1 | The processes of the server get 8 GB in place of 4 GB. Tests, instances and `giulia run` keep 4 GB, because the limit is a part of what a test gives. | about 2.2 times the live memory of today: a request needs about two times its live memory, because the next search starts after as many bytes as live | A small request needs more addresses, and no more memory. A request that runs away takes 8 GB before it stops. |
+| 2 | Before a run stops, one more search moves all small values, and not only those of the pages that are less than half full. | the free pages of the stop: 1.55 GB in the one stop that was measured | Nothing for a run that does not come to the limit. Near the limit, each large array can start such a search. |
+| 3 | A holder starts again from the store ([its plan](a-holder-starts-again-from-the-store.md)). | room for many requests in a row, and none for one request that needs more than the limit alone | The next large `set` took 151 s in place of 81 s. |
+
+- **The recommendation is way 1 now, and then way 2.** The limit is only a number: the tables of the pages take their size from it, and an executable already has a region as large as the memory of the machine.
+- **Way 1 changes decision 257,** which rejects a larger limit because the next larger program stops again. This stays true, so way 1 only gives time for a smaller memory of the check.
+- **The late search keeps its 1 GB.** Today it is a quarter of the region, so without a change it would become 2 GB.
+- **A job or a container with less memory than the limit** ends a request without a message. A repair can use what exists: a late search already reads how much memory the process can still take, also from the limit of its group. Above 4 GB, a request reads this
+  number each time it took 256 MB more, and it stops with a message when less than 512 MB are left. On a machine with enough memory, nothing changes.
+- **The proof of way 1:** the platform of the editor with the values of all constants ends; a request that runs away in a job with 6 GB stops with a message; and a small request needs the same instructions as before.
 
 ### 5.12 The facts of a large cycle of calls
 
