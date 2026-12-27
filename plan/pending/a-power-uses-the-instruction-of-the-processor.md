@@ -67,3 +67,12 @@ Points 1 to 3 stay. In the code for each x86-64 processor, each `fma` tests a fl
 3. The library without its own `fma`, and the comparison of the powers, the logarithms and the sines with stock Julia.
 4. The code for each x86-64 processor, in the way that the owner chose, with the test of both versions.
 5. The new seed, the exact measures, and decision 282 in [architecture-decisions.md](../../documentation/design/architecture-decisions.md).
+
+## 6. A row of the exact measures that jumps
+
+The row "an edit of 100 definitions by code, instructions" is the middle value of five edits, and it can be above its record by chance. On 2026-12-27, six runs on the commit `5eb4d123d` gave 1,360,797,160,
+then 1,346,205,766, 1,346,127,547, 1,346,198,949, 1,346,174,048 and 1,349,556,147. The record is 1,345,962,035, and its rule allows 0.5 % more, which is 1,352,691,845. So one run of six did not hold the rule.
+
+- **What moves:** a single edit cost between 1,344 and 1,372 million in these runs, and also in five runs on `main` at `046972585`. When more of the five edits are expensive, the middle value is larger.
+- **Not found:** why a single edit can cost 2 % more.
+- **For step 5:** if this row is above its rule, run the group `instances` five times before you search for a cause in the change.
