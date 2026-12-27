@@ -437,7 +437,19 @@ code generator gives them the same bytes, and saves 1.2 s of the processor.
 - **16 processors,** measured later on the same day: 23.5 s in place of 25.8 s, with a peak of 1,877 MB in place of 1,674 MB. The code file has the same bytes. The step from 8 to 16 processors saves only 4 to 6 s, because the check runs on one processor.
 - **The shares,** calculated from the measured times of the 21,207 codes: with 16 processes, the longest share is as long as the mean. With 32, it is 1.26 times the mean, because one code alone needs 2.3 s. The limit of measure 7 is 1.3.
 
-The codes without a function are not in this change. A measure with 32 processors is still open. The computer of the measures has 16 cores with two threads each.
+- **The shares, measured** on 2026-12-27 with `main` 431f12112, one run each, beside other work on the computer. The share of a process is its time of the processor, and the last column has the longest share against the mean:
+
+| Program | Processors | Time | Longest share | Mean share | Ratio |
+|---|---|---|---|---|---|
+| `build` of the compiler | 1 | 26.8 s | 26.2 s | 26.2 s | 1 |
+| `build` of the compiler | 4 | 6.3 s | 5.85 s | 5.78 s | 1.01 |
+| first `set` for one key press | 1 | 77.3 s | 53.4 s | 53.4 s | 1 |
+| first `set` for one key press | 4 | 30.7 s | 12.8 s | 12.5 s | 1.02 |
+
+  Each program has the same bytes with 1 and with 4 processors: those of its code file, and for the `build` also those of the executable.
+
+The codes without a function are not in this change. The computer of the measures has 16 cores with two threads each. **Open: the same measure with 16 and with 32 processors.** It needs the whole computer for about 2 minutes, so it waits for the word of
+the owner.
 
 ### 5.11 The memory of the check
 
