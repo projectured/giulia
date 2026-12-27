@@ -141,7 +141,10 @@ The branches `line-codes`, `commands` and `computed-names` change `Checker.gl`, 
     `has_order_method` read a second value. Now it takes only two values. `TestProgramTest` has a test for `>=(k)`, but it runs here only by its name, and the branch did not run it. `LanguageMeaningTest` now has each comparison
     with one value and with three values, so a file of each local run finds this. The files that the testing guide names for this branch pass: `TestProgramTest`, `ReaderProgramTest`, `LanguageProgramTest`,
     `ReaderComparisonTest` and `KeptAnswerTest`.
-  - Four records have their new values. Open: the record of "the compiler as a file compiles its source, instructions", which needs the word of the owner, and the land.
+  - **The land has the word of the owner** (2026-12-27, "yes to all questions, including the lands and the push"), with 3.76 % more instructions for the compile of the compiler and 1.70 % more memory for it. The seed of the repair
+    (5159c99bf) has 5,392 functions in 5,218,933 bytes. Its exact rows: 3.77 % more instructions (15,959 million) and 1.81 % more memory (502,572 kB). The memory moves between 502,060 and 502,572 kB with the same code,
+    which is 1.70 to 1.81 % more than `main`.
+  - Five records have their new values. The one of "the compiler as a file compiles its source, instructions" has the word of the owner. Open: the land.
 
 ## 7. The decisions
 
