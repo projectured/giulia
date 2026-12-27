@@ -893,11 +893,12 @@ const ENDS = """
                 @test run_file(path) == (0, "small\nthe text of the marked method\n", "")
                 bytes = read(path)
                 read_words(place, count) = collect(reinterpret(Int, bytes[place+1:place+8*count]))
-                # The list has the number of the blocks and the place and the size of the code, and then a slot and a place for each block.
+                # The list has the number of the blocks and the place and the size of the code, and then a slot and a place for each block. The highest 32 bits of
+                # a place are the number of a frame.
                 list = only(read_words(length(bytes) - 16, 1))
                 _, block_count, _, _, _, code_place, code_size = read_words(list, 7)
                 entries = list + 14 * 8
-                places = read_words(entries, 2 * block_count)[2:2:end]
+                places = read_words(entries, 2 * block_count)[2:2:end] .& 0xffffffff
                 has_mark(index) = contains(String(bytes[code_place+places[index]+1:code_place+(index == block_count ? code_size : places[index+1])]), "the text of the marked method")
                 index = only(filter(has_mark, 1:block_count))
                 # The block gets the slot of another one, so the slot of the method has no code.
