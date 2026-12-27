@@ -790,6 +790,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
     stop_at_test_point(1);
     if (has_backup) {
         if (pipe(done) < 0) fail("cannot make a pipe");
+        open_outputs((const Machine *)program.table[0]);
         pid_t instance = getpid();
         backup = fork();
         if (backup < 0) fail("cannot make a copy of the instance");
@@ -1109,6 +1110,7 @@ static void start_copy(int connection, Text *name, const int *files) {
     copy_count = 0;
     munmap(output, 2 * sizeof *output);
     map_output();
+    forget_outputs();
     clock_gettime(CLOCK_MONOTONIC, &start_time);
     hold_variables(NULL, 0);
     search_kept_region(&program);

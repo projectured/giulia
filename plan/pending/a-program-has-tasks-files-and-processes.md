@@ -1582,7 +1582,9 @@ The number is fixed. Each part ends with green tests, the documents up to date a
       - The number of an error of C stands at a place that the next search for a C function can change. So the library asks for this place before each call.
       - **The text of a program could come in the answer of the next request** (found on 2026-12-27 by a check that failed one time). `:poll` returns at once when the file is ready and no other task can run, and on this way it did not take the text from the
         pipe. This happened when a program ended before the first look at it. Now each `:poll` takes the text, and so does each answer: after the end of a request, an exception, the time limit and a crash, after each step of `giulia run`, and in the report of
-        `explain`. `ProcessTest` checks each of these ways, and each check failed before the repair.
+        `explain`. `ProcessTest` checks each of these ways. Each check but that of `giulia run`, which came after the repair, failed before it.
+      - **The text of a program could go to another instance.** `copy-instance` makes a copy of the process, and both processes read one pipe. Now the copy closes the pipes and makes its own. An instance makes them before the copy that waits for the end of a
+        request, so the text of a program is not lost when its request fails or crashes. The checks for both failed before the repair.
       - A test can give an open `IOStream` to a program only with `declares(outside_effect)`. Without it, `call_system(:lseek, …)` ended the whole run process, because the files of a test did not know this call. Now they do, and the test fails with the error of the declaration.
     - **An idea, not built:** with the option `-z lazy` of the linker, the system looks up each C function at its first call. The start of the small run process then needs 140,684 in place of 210,891 instructions. Two risks: the table of the addresses stays writable during the run, and the first
       call of a function needs some stack, which nobody measured on the stack of a task.

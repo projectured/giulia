@@ -554,6 +554,19 @@ const KILL_TEST = """
                 @test (code, get(answer, "outcome", answer), get(answer, "output", ""), get(answer, "error_output", "")) == (code, outcome, output, "b\n")
                 @test run_code("0") == ("passed", "0", "", "")
             end
+            send("start", "main", "third")
+            answer = ask_json(send, "evaluate", "third", late * "ccall((:abort, LIBC), Cvoid, ())")
+            @test (answer["outcome"], get(answer, "output", ""), get(answer, "error_output", "")) == ("crashed", "a\n", "b\n")
+            send("stop", "third")
+            # A program that still runs writes later, and its text goes only to the instance that started it, and not to a copy of this instance or to its origin.
+            send("copy-instance", "first", "second")
+            for (instance, other) in ("first" => "second", "second" => "first")
+                answer = ask_json(send, "evaluate", instance, "program = run(`sh -c 'sleep 0.5; echo late in $instance; echo e >&2'`, devnull, stdout, stderr; wait = false); 0")
+                @test answer["reason"] == "1 task of the request did not end"
+                answers = [ask_json(send, "evaluate", name, code) for (name, code) in (other => "sleep(1.5); 0", instance => "0")]
+                @test [(answer["outcome"], get(answer, "output", ""), get(answer, "error_output", "")) for answer in answers] == [("passed", "", ""), ("passed", "late in $instance\n", "e\n")]
+            end
+            send("stop", "second")
             @test run_code("run(`cat`); length(read(`cat`))") == ("passed", "0", "", "")
             # Stock Julia 1.14 throws `shutdown: socket operation on non-socket` here.
             @test run_code("process = open(`cat`, \"r+\"); write(process, \"text\"); closewrite(process); count = length(read(process)); wait(process); count") == ("passed", "4", "", "")

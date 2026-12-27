@@ -41,6 +41,13 @@ static int find_output(const Machine *machine, int file) {
     return outputs[index].target;
 }
 
+// An instance makes the pipes before the copy that waits for the end of a request. When the request fails, the copy is the instance, and it still gets the text of
+// the programs of the request.
+void open_outputs(const Machine *machine) {
+    find_output(machine, STDOUT_FILENO);
+    find_output(machine, STDERR_FILENO);
+}
+
 static int list_outputs(int files[2]) {
     int count = 0;
     for (int index = 0; index < 2; index++)
@@ -57,6 +64,16 @@ static void take_outputs(const Machine *machine) {
         if (!bytes) bytes = reallocate(NULL, OUTPUT_PART);
         ssize_t count = read(outputs[index].source, bytes, OUTPUT_PART);
         if (count > 0 && get_output(machine, index)) get_output(machine, index)(bytes, count);
+    }
+}
+
+// A copy of an instance has a name of its own, and the programs of the instance write only to the instance.
+void forget_outputs(void) {
+    for (int index = 0; index < 2; index++) {
+        if (outputs[index].source == 0) continue;
+        close(outputs[index].source);
+        close(outputs[index].target);
+        outputs[index].source = outputs[index].target = 0;
     }
 }
 

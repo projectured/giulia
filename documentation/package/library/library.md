@@ -590,6 +590,8 @@ end
 - **A write into a program that ended** throws an `IOError`, and no signal ends the process.
 - **In a run of the server,** the text of a program goes where a print goes: into the output of `evaluate`, `explain` or `giulia run`. Its standard input is empty.
 - **The text of a program is in the answer of the run that started it.** The run takes it while it waits and at its end, also when the run stops, comes to its time limit or crashes.
+  A program that still runs after this answer can write later, and its text is in the next answer of the same instance.
+- **When an instance ends,** a program that it started and that still writes gets the signal `SIGPIPE`, as when a terminal closes. No test checks this case.
 - **A request of an instance** must wait for each program that it starts, with `wait(process)`. Otherwise it stops with the reason `1 task of the request did not end` ([instance.md](../runtime/instance.md#the-tasks-of-a-request)).
 - **A test** that starts a program needs `declares(outside_effect)`. At its end, each program that it left behind ends with `SIGKILL`, also one that another program started. This holds for a test that crashes too.
 - **The print of a command hides the value of a variable** whose name says that it is a secret, such as `GITHUB_TOKEN`, as in Julia.

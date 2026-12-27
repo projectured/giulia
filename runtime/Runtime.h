@@ -896,6 +896,8 @@ typedef struct {
     void (*take_outputs)(const Machine *machine);
 } ServerPrograms;
 extern const ServerPrograms *server_programs, SERVER_PROGRAMS;
+void open_outputs(const Machine *machine);
+void forget_outputs(void);
 extern const char CLEANER_NAME[];               // of the process that deletes the folder of a test, below 16 bytes
 void continue_in_copy(void);                    // this process then only waits for the copy
 void end_programs_with_process(void);           // the same, and no program lives longer than the copy, as in a test
