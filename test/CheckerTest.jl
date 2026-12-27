@@ -58,6 +58,9 @@ catch exception
 end
 
 @testset "each right line `precompile` compiles a method in stock Julia" begin
+    # The last check of a program stays in memory, and the one above has 2.7 GB. A small check takes its place.
+    Giulia.check_program(Giulia.make_program(PRECOMPILE_PROGRAM))
+    GC.gc()
     functions = ["peek", "put", "swap", "apply", "find_sides", "join", "draw", "start", "getindex", "Dot", "Cell", "Cell{Any}", "Row{Int}", "gone"]
     open_types = ["Any", "Real", "Shape", "Cell", "Union{Nothing,Int}"]
     types = [open_types; "Int"; "Nothing"; "Dot"; "Cell{Any}"; "Cell{Int}"; "Cell{Shape}"; "Cell{Union{Nothing,Int}}"; "Row{Int}"; "Row{String}"; "Vector{Int}"; "Tuple{Int,Dot}"; "Missing1"]
