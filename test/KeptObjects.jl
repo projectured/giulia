@@ -470,7 +470,9 @@ as `UInt64(127)`. It is also wrong when the code of a method makes more bytes th
 one does not count here.
 """
 function find_memory_differences(program)
-    return filter(filter(endswith(')'), get_slots(program))) do slot
+    # The name of a line `precompile` ends with a `)` too, but the line has no code.
+    methods = filter(slot -> endswith(slot, ')') && !startswith(slot, "precompile("), get_slots(program))
+    return filter(methods) do slot
         summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
         value, step = summary.values[Compiler.FACT_MAKES_NOTHING], summary.causes[Compiler.FACT_MAKES_NOTHING]
         value in (Compiler.FACT_YES, Compiler.FACT_NO) || return false

@@ -121,7 +121,8 @@ split_kinds(text) = [(String(codeunits(text)[token.range]), string(JuliaSyntax.k
 
 """
 The lines of code that are too long and have a place for a new line. The code in a text has none, and the names in `for (a, b) in values` stay together. The target of
-an assignment has a place only when the target itself is too long, because the value after it is on its own.
+an assignment has a place only when the target itself is too long, because the value after it is on its own. A line `precompile` has none: its list of types
+stays in one line, as the text of a type does.
 """
 function find_wrong_lines(text)
     wrong_lines, line, has_place, previous = String[], "", false, ""
@@ -141,7 +142,7 @@ function find_wrong_lines(text)
         parts = split(token, '\n')
         line *= parts[1]
         for part in parts[2:end]
-            has_place && length(rstrip(line)) > Compiler.LINE_LIMIT && push!(wrong_lines, line)
+            has_place && length(rstrip(line)) > Compiler.LINE_LIMIT && !startswith(line, "precompile(") && push!(wrong_lines, line)
             line, has_place = part, false
         end
     end
