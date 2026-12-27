@@ -42,6 +42,9 @@ An old compiler can make other code than a new one, also when both are correct. 
 The second round finds the blocks of the first one in the store, so it compiles only the functions whose text for LLVM changed. The key of a block holds the hash of `Llvm.gl`, `CodeBlock.gl` and
 `CallTable.gl` of `server/`. After an edit of one of them, the second round compiles the whole server again until git has a new seed.
 
+A new function of the server can give other numbers to the functions of the compiler. The compiler then has another hash, so the second round makes the code once more and compares it, until git
+has a new seed. On 2026-12-27, a change with four new functions did this: a first start needed 414 G instructions in place of 354 G, and 355 G with a new seed.
+
 - **The time:** a first start needs 57 s of processor time. It took 13.0 to 13.6 s with 32 processors, and 20 to 27 s on 4 cores, while other programs used the same computer. These are three
   starts each, on 2026-12-26 with the commit `368c0354`. A store that has its own server does not read the seed, and starts in 0.12 s.
 - **An error in the source** stops the start, and the answer names the error.
