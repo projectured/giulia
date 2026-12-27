@@ -214,6 +214,7 @@ For `x += 1`, the place holds a call in 25 of 3,336 cases of the same files of t
 - **Each other value is a node `NODE_KEPT`,** also a field, because a struct can have its own `getproperty`. The first use has the value as its child, and the second use has the same number and no child. The tree is
   `low <= (kept 1 read_size(file)) && (kept 1) < high`. The first use runs the value, so the order of the steps is that of Julia.
 - **For `items[find(x)] += 1`,** the tree is `items[(kept 1)] = items[(kept 1 find(x))] + 1`, because the value of an assignment runs before its place.
+- **For `items[end] += 1`,** the list is a `NODE_KEPT` too, because Julia reads the variable `items` one time when the index has an `end`.
 - **For `find(x).count += 1`,** the first use stands in the place: `(kept 1 find(x)).count = (kept 1).count + 1`. Julia and Giulia compute the object of a field before the value, so `(find(x)).count = …` runs `find(x)` first in the long form too.
 - **For `items[place...] += 1`,** the list keeps its `...`, and the value in it is kept.
 - **The value is no hidden variable,** as the first text of this section said. That is changed on 2026-12-27, when the code was written. A `provides` has a table of variables of its own, the default value of an argument has no
@@ -286,8 +287,26 @@ text that Julia can read, because a `begin` is the first index there.
 **Two of these faults stand in the side parts of a method.** They have the numbers 225 (a condition with the character `'"'` stops the join) and 226 (the mark of an argument stays in a text such as `"$x"`), and tests of their own in
 [PrinterTest.gl](../../test/PrinterTest.gl).
 
-**A fault of `main` that this step does not correct.** In `box.count = change()`, where the closure `change` gives the variable `box` another value, Julia changes the new object, and Giulia changes the old one. `items[1] = change()` is right.
-`box.count += change()` has the tree of the long form, so it has the same fault.
+**When an assignment reads its place (fault 228 of `main`).** The place of an assignment and the new value can meet: the value calls a closure `change` that gives the variable of the place another value. The order of Julia, measured with 63 forms:
+
+| The place | Julia | Giulia before the repair |
+|---|---|---|
+| `box.count = change()` | reads the variable `box` after the value | read it before the value, so the old object got the value |
+| `outer.inner.count = change()` | computes `outer.inner` before the value | the same |
+| `items[1] = change()`, `items[i + 0] = change()` | reads the list and the index after the value | the same |
+| `items[end] = change()` | reads the list one time, before the value, and computes the index after it | read the variable `items` after the value, so the new list got it |
+| `items[change() - 8] += 8` | computes the index, and then reads the variable `items` | read the old list, and wrote the sum into the new one |
+
+The words of the user for the first and the fourth row are of 2026-12-27: "Yes, repair". The last row was a fault of this step, because `+=` is new here. The repairs:
+
+- The code of a field computes the value first when the object is a variable (`computes_object_first`). The stops of an exact code have the same order.
+- The place of an assignment with an `end` keeps its list for the `end`, as an index of a value that is no variable did before. In an update, the list is a `NODE_KEPT`, also when it is a variable.
+- The code of an old value such as `items[f(x)]` computes `f(x)` before it reads the variable `items` (`write_indexed!`).
+
+[PlaceOrderTest.jl](../../test/PlaceOrderTest.jl) runs 45 of these forms in Giulia and in stock Julia. Before the repair, 18 of them gave another result.
+
+**Two forms wait for a word of the user.** An `end` of an index in the index, such as `items[items[end] - 2] = change()`, has the same effect in Julia, and Giulia still reads the outer list after the value. A read such as `items[change() - 9 + end]` takes the `end`
+from the new list on `main` too (fault 229).
 
 **The constants change with another branch.** On `computed-constants`, a constant can have a call as its value, so `const MASK = 0xff` is right after the merge with it. The document of the language and the row of the messages change there.
 

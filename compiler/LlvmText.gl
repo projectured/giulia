@@ -100,6 +100,7 @@ mutable struct LlvmWriter
     indexed_values::Vector{String}           # and the value of this object
     kept_names::Vector{Int}                  # the name of each `NODE_KEPT` with a value
     kept_values::Vector{String}              # and this value
+    early_names::Vector{Int}                 # the names of the ones whose value stands before the list of their index
 end
 
 function make_writes_check()
@@ -122,7 +123,7 @@ end
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
     return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, Int[], "", "",
                       make_writes_check(), "", "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
-                      String[], Int[], String[], Int[], String[])
+                      String[], Int[], String[], Int[], String[], Int[])
 end
 
 function write_function_code!(writer::LlvmWriter)
@@ -1469,9 +1470,9 @@ function write_return!(writer::LlvmWriter, node::Node)
     write_end!(writer, type, value)
 end
 
-# Julia computes the new value of an element before the array and the index, but the object of a field before its new value. It looks for the field
-# after both. An index with `end` needs the array before it, so an array that is no variable comes before the new value then. Return the new value, in
-# its own type.
+# Julia computes the new value before the array and the index of an element, and before the variable `object` of `object.name`. Each other object of a field comes before the new
+# value (`computes_object_first`), and so does the array of an index with an `end`, which asks for this array. The code looks for the field after both. Return the new value, in its
+# own type.
 function write_assignment!(writer::LlvmWriter, node::Node)
     checker = writer.checker
     target = node.children[1]
@@ -1487,14 +1488,21 @@ function write_assignment!(writer::LlvmWriter, node::Node)
         write_given_value!(writer, node.target, value, source.type)
     elseif target.kind == NODE_TUPLE
         return write_taken_apart!(writer, node)
-    elseif target.kind == NODE_FIELD
-        object = write_value!(writer, target.children[1])
+    elseif target.kind == NODE_FIELD || is_property_place(target)
+        object = ""
+        is_object_first = computes_object_first(target)
+        if is_object_first
+            object = write_value!(writer, target.children[1])
+        end
         value = write_value!(writer, source)
-        write_field_store!(writer, node, target, object, value, source.type)
-    elseif is_property_place(target)
-        object = write_value!(writer, target.children[1])
-        value = write_value!(writer, source)
-        write_property_store!(writer, target, object, value, source.type)
+        if !is_object_first
+            object = write_value!(writer, target.children[1])
+        end
+        if target.kind == NODE_FIELD
+            write_field_store!(writer, node, target, object, value, source.type)
+        else
+            write_property_store!(writer, target, object, value, source.type)
+        end
     else
         array = ""
         if target.name != 0
@@ -2583,8 +2591,17 @@ function write_element_address!(writer::LlvmWriter, node::Node, array::String, i
     return add_value!(writer, ["getelementptr ", get_value_type(writer, node), ", ptr ", elements, ", i64 ", place])
 end
 
-# The object of an index. When the index has an `end` and this object is no variable, the writer keeps the value for the `end`.
+# The object of an index. When the index has an `end` and this object is no variable, the writer keeps the value for the `end`. In an update such as `items[f(x)] += 1`, Julia
+# computes `f(x)` before it reads the variable `items`, because `f` can be a closure that changes the variable.
 function write_indexed!(writer::LlvmWriter, node::Node)::String
+    if node.children[1].kind == NODE_NAME
+        for part in node.children
+            if part.kind == NODE_KEPT && length(part.children) == 1
+                push!(writer.early_names, part.name)
+                keep_computed_value!(writer, part)
+            end
+        end
+    end
     value = write_value!(writer, node.children[1])
     if node.name != 0
         push!(writer.indexed_names, node.name)
@@ -2595,16 +2612,21 @@ end
 
 # A value that a short form uses two times. The writer keeps the value of the first use for the second one.
 function write_kept_value!(writer::LlvmWriter, node::Node)::String
-    if length(node.children) == 1
-        push!(writer.kept_values, write_value!(writer, node.children[1]))
-        push!(writer.kept_names, node.name)
-        return writer.kept_values[length(writer.kept_values)]
+    if length(node.children) == 1 && !has_number(writer.early_names, node.name)
+        return keep_computed_value!(writer, node)
     end
     place = length(writer.kept_names)
     while writer.kept_names[place] != node.name
         place = place - 1
     end
     return writer.kept_values[place]
+end
+
+function keep_computed_value!(writer::LlvmWriter, node::Node)::String
+    value = write_value!(writer, node.children[1])
+    push!(writer.kept_names, node.name)
+    push!(writer.kept_values, value)
+    return value
 end
 
 # The object of the index that an `end` belongs to: a variable, or the value that `write_indexed!` kept last for this index.

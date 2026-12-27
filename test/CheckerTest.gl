@@ -4853,6 +4853,16 @@ function test_checker_finds_the_errors_of_operators_on_structs_and_texts()
         StatementCase("y = [s] < [s]", "`<` needs two numbers, it gets Vector{State} and Vector{State}")]) == ""
 end
 
+# Both uses of a value that a short form uses two times have the error, and the message names the value that the text has.
+function test_checker_names_a_value_that_a_short_form_uses_two_times()
+    cases = CheckCase[]
+    for entry in [StatementCase("x[end] += 1", "an index needs an array or a text, x gives Int"), StatementCase("v[Float64(x)] += 1", "an index needs Int, Float64 gives Float64")]
+        push!(cases, CheckCase(combine_texts(["function f(v::Vector{Int}, x::Int)\n ", entry.statement, "\nend"]),
+                               [SlotError("f(Vector{Int}, Int)", 2, entry.message), SlotError("f(Vector{Int}, Int)", 2, entry.message)]))
+    end
+    return find_first_wrong_case(cases) == ""
+end
+
 function test_checker_finds_the_errors_of_conversions_and_calls()
     return find_first_wrong_statement([
         StatementCase("y = Int(\"1\")", "Int needs a number or a character, the value gives String"),

@@ -1124,14 +1124,21 @@ function finish_update!(parser::Parser, start::Token, sign::Int, place::Node, va
         value.name = get_number!(parser.names, ASSIGNMENT_GIVES_NO_VALUE)
         value.children = Node[]
     end
+    # As in Julia, an index with an `end` reads its list one time, also when the list is a variable.
+    is_list_kept = place.kind == NODE_INDEX && place.children[1].kind == NODE_NAME && has_end_in_index(place)
     first_parts = Node[]
     second_parts = Node[]
     for part in place.children
-        first_use = keep_value!(parser, part)
+        first_use = part
+        if is_list_kept && length(first_parts) == 0
+            first_use = make_kept_value!(parser, part)
+        else
+            first_use = keep_value!(parser, part)
+        end
         push!(first_parts, first_use)
         push!(second_parts, copy_kept_value(first_use))
     end
-    # The code computes the object of a field before the value, and that of an element after it.
+    # The code computes an object of a field that is no variable before the value. For an element, the old value has the first use of the list and of the index.
     old_parts = first_parts
     place.children = second_parts
     if place.kind == NODE_FIELD
@@ -1152,6 +1159,10 @@ function keep_value!(parser::Parser, value::Node)::Node
         # In `items[place...] += 1`, the list runs one time.
         return Node(NODE_SPLAT, value.name, [keep_value!(parser, value.children[1])], value.first, value.last, value.line, 0, 0, 0)
     end
+    return make_kept_value!(parser, value)
+end
+
+function make_kept_value!(parser::Parser, value::Node)::Node
     parser.kept_count = parser.kept_count + 1
     name = get_number!(parser.names, combine_texts([KEPT_NAME_START, make_number_text(parser.kept_count)]))
     return Node(NODE_KEPT, name, [value], value.first, value.last, value.line, 0, 0, 0)

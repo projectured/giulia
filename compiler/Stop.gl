@@ -209,17 +209,26 @@ function is_code_part(checker::FunctionChecker, node::Node, child::Node)
     return is_listed(list_strict_parts(checker, node), child)
 end
 
+# Whether the code computes the object of the place `object.name` before the new value. As in Julia, it reads a variable after the value, because the value can call a closure that
+# changes the variable.
+function computes_object_first(place::Node)
+    return place.children[1].kind != NODE_NAME
+end
+
 # The parts that a node always computes, in the order of Julia. The right side of `&&` and the blocks of a statement run only sometimes.
 function list_strict_parts(checker::FunctionChecker, node::Node)
     kind = node.kind
     parts = Node[]
     if kind == NODE_ASSIGNMENT
         target = node.children[1]
-        if target.kind == NODE_FIELD || is_property_place(target)
+        if (target.kind == NODE_FIELD || is_property_place(target)) && !computes_object_first(target)
+            push!(parts, node.children[2])
+            push!(parts, target.children[1])
+        elseif target.kind == NODE_FIELD || is_property_place(target)
             push!(parts, target.children[1])
             push!(parts, node.children[2])
         elseif target.kind == NODE_INDEX && target.name != 0
-            # An `end` in the index asks for the object, which is no variable, so the object comes before the new element.
+            # An `end` in the index asks for the object, so the object comes before the new element.
             push!(parts, target.children[1])
             push!(parts, node.children[2])
             add_arguments!(parts, target, 2)
@@ -663,8 +672,10 @@ function find_method_stop(checker::FunctionChecker, node::Node)::Int
             return STOP_SWAPPED_METHOD       # the code computes the new element before the object
         elseif place.type <= 0 || !has_no_conversion(program, node.children[2].type, place.type)
             return 0
+        elseif place.kind == NODE_FIELD && computes_object_first(place)
+            return STOP_CONVERSION + 1
         elseif place.kind == NODE_FIELD
-            return STOP_CONVERSION + 1       # the code computes the object before the value
+            return STOP_CONVERSION
         elseif place.kind == NODE_INDEX && !calls_method(place)
             if place.name != 0
                 return STOP_CONVERSION + 1
@@ -1027,7 +1038,7 @@ end
 # The node with the stops in it, or the stop that takes its place. The statements after a stop never run, and the next check finds this. A `return` keeps its place, so
 # the text of the method still has a result.
 function place_node_stop!(plan::StopPlan, node::Node)::Node
-    writes_field = node.kind == NODE_ASSIGNMENT && (node.children[1].kind == NODE_FIELD || is_property_place(node.children[1]))
+    is_object_first = node.kind == NODE_ASSIGNMENT && (node.children[1].kind == NODE_FIELD || is_property_place(node.children[1])) && computes_object_first(node.children[1])
     if node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_INDEX && node.children[1].name != 0
         # The code computes the new element between the object and the index.
         place_inner_stops!(plan, node.children[1])
@@ -1040,9 +1051,9 @@ function place_node_stop!(plan::StopPlan, node::Node)::Node
     end
     parts = list_strict_parts(plan.checker, node)
     if node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_STOP
-        # The stop took the whole place. The code computes the object of a field before the value, and the other places after it.
+        # The stop took the whole place. The code computes the object of a field before the value, when it is no variable, and the other places after it.
         parts = [node.children[2], node.children[1]]
-        if writes_field
+        if is_object_first
             parts = [node.children[1]]
         end
     end
