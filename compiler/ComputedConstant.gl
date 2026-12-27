@@ -193,7 +193,8 @@ function describe_constant_circle(program::Program, slot::Int, needed::Vector{In
     return combine_texts([message, " through ", join_texts(others, ", ")])
 end
 
-# A write that names the constant, such as `push!(NAMES, "a")` or `NAMES[1] = "a"`, is an error. The run finds each other write into the value of a constant.
+# A write of the language that names the constant, such as `push!(NAMES, "a")` or `NAMES[1] = "a"`, is an error. The run finds each other write into the value of a
+# constant. A call of a method is no such write: `ENV["HOME"] = "/"` calls a `setindex!` that changes the environment, and not the value of `ENV`.
 function check_constant_writes!(checker::FunctionChecker)
     if has_constant_slot(checker.program.names, checker.called_slots)
         add_constant_write_errors!(checker, checker.tree)
@@ -203,7 +204,7 @@ end
 function add_constant_write_errors!(checker::FunctionChecker, node::Node)
     if node.kind == NODE_ASSIGNMENT
         for place in list_given_places(node)
-            if place.kind == NODE_FIELD || place.kind == NODE_INDEX
+            if place.kind == NODE_FIELD || place.kind == NODE_INDEX && !calls_method(place)
                 add_constant_write_error!(checker, node, place.children[1])
             end
         end

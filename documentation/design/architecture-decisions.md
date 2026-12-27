@@ -6061,7 +6061,8 @@ const NAMES::Vector{String} = String[]
 - **A write ends the run, and no `catch` takes it.** Stock Julia changes the value, and the result of a test then depends on what ran before it. A program that runs to its end gives the result of Julia.
   **Rejected: refuse a constant whose value has an array or a struct that can change.** 20 of the 73 constants of the editor are such values.
 - **The processor finds the write:** the value lies in read-only memory, so no code tests anything, also not the code of C. **Rejected: a bit in each value,** which each write must read.
-- **A write that names the constant is an error of the edit,** such as `push!(NAMES, "a")`. A library function that writes, such as `append!`, is found in the run.
+- **A write of the language that names the constant is an error of the edit,** such as `push!(NAMES, "a")`. A write in a method, such as `append!` or an own `setindex!`, is found in the run,
+  because only the method decides if it writes into the constant.
 - **The value is a copy,** because the memory of a run moves its values and gives free pages back. Nothing else holds the value at this moment, so a program can not see the copy.
 - **The error of a constant is that of its method,** and a circle of constants names each of them. The constant that has the cause has the error, and not each constant that reads it.
 - **An update of an instance forgets a value when its computation can reach changed code.** The plan said: when a function that ran changed. The server knows what the computation can reach, and the instance then

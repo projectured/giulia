@@ -237,14 +237,16 @@ end
     end
 
     # A direct write is an error at the edit, and a new object with the same values can change.
-    constants = functions * "const NAMES = make_list()\nconst BOX = Box(1, make_list())\nconst ALIAS = NAMES\nconst PAIR = (NAMES, 1)\n"
+    constants = functions * "struct Door\n items::Vector{Int}\nend\nfunction Base.setindex!(door::Door, value::Int, index::Int)\n println(value)\nend\nconst DOOR = Door([1])\nconst NAMES = make_list()\nconst BOX = Box(1, make_list())\nconst ALIAS = NAMES\nconst PAIR = (NAMES, 1)\n"
     find_method_messages(body) = find_messages(constants * "function f(x::Int)\n $body\nend", "f(Int)")
     never(name) = ["the value of the constant $name never changes, so nothing can write into it"]
     for (body, messages) in (
         "push!(NAMES, x)" => never("NAMES"), "pop!(NAMES)" => never("NAMES"), "popfirst!(NAMES)" => never("NAMES"), "NAMES[1] = x" => never("NAMES"), "NAMES[1] = NAMES[2] + x" => never("NAMES"),
         "push!(ALIAS, x)" => never("NAMES"), "BOX.value = x" => never("BOX"), "BOX.value = BOX.value + x" => never("BOX"), "setfield!(BOX, :value, x)" => never("BOX"),
         "y = copy(NAMES)\n push!(y, x)" => [], "NAMES = [x]\n push!(NAMES, x)" => [], "return NAMES[x] + BOX.inner[1] + length(PAIR[1])" => [], "return x(NAMES)" => ["a call needs a function, x gives Int"],
-        "return NAMES(x)" => ["a call needs a function, NAMES gives Vector{Int}"])
+        "return NAMES(x)" => ["a call needs a function, NAMES gives Vector{Int}"],
+        # A method of the program decides what it writes, so only the run can find a write into the constant.
+        "DOOR[1] = x" => [], "DOOR.items[1] = x" => [], "DOOR.items = [x]" => ["Door is no `mutable struct`, so its fields can not change"])
         @test (body, find_method_messages(body)) == (body, messages)
     end
 end
@@ -302,6 +304,9 @@ const FAULT_CONSTANT_TEXT = TEXT_FUNCTIONS * """
         box.value = 5
         return box.value
     end
+    function Base.setindex!(holder::Holder, value::Int, index::Int)
+        holder.values[index] = value
+    end
 
     function fail_push(text::String)
         return make_number_text(add_name(NAMES))
@@ -321,6 +326,10 @@ const FAULT_CONSTANT_TEXT = TEXT_FUNCTIONS * """
         values = HOLDER.values
         pop!(values)
         return make_number_text(length(values))
+    end
+    function fail_index(text::String)
+        HOLDER[1] = 7
+        return make_number_text(HOLDER.values[1])
     end
     function fail_table(text::String)
         table = open_it(TABLE)
@@ -372,7 +381,7 @@ const FAULT_CONSTANT_TEXT = TEXT_FUNCTIONS * """
         program = compile_program(FAULT_CONSTANT_TEXT; copy_limit, safety_level = 2)
         # The last call again shows that a call after a fault computes each value again.
         results = [first(call) => result.text for (call, result) in zip([calls; calls], run_calls(program, [calls; calls]))]
-        @test results == repeat(["fail_push" => changed("NAMES"), "fail_set" => changed("NAMES"), "fail_field" => changed("BOX"), "fail_inner" => changed("BOX"), "fail_holder" => changed("HOLDER"),
+        @test results == repeat(["fail_push" => changed("NAMES"), "fail_set" => changed("NAMES"), "fail_field" => changed("BOX"), "fail_inner" => changed("BOX"), "fail_holder" => changed("HOLDER"), "fail_index" => changed("HOLDER"),
                                  "fail_table" => changed("TABLE"), "fail_caught" => changed("NAMES"), "fail_circle" => "the value of the constant `DEEP` needs the constant itself",
                                  "fail_time" => "the value of the constant `TIMED` never changes, and its computation called the function `time_ns`", "run_failed" => "3",
                                  "fail_failed" => "the index 4 is outside, the number of elements is 2"], 2)

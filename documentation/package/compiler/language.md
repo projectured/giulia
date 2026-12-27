@@ -1393,7 +1393,7 @@ end
   at its start. A literal, such as `20`, `"a"` or `:dark`, needs no computation: it stands in the code of each use.
 - **The type** is the type of the value, or the written one. A constant with a written type is computed also when its value is a literal, and a number becomes a value of
   the written type, as in a method with a written result type.
-- **Nothing can write into the value,** also not through a variable, a field or an argument that holds it. A write that names the constant is an error of the edit. Each other write ends the run, and
+- **Nothing can write into the value,** also not through a variable, a field or an argument that holds it. A write of the language that names the constant, such as `push!(NAMES, "a")`, is an error of the edit. Each other write, such as one in a method that the program calls, ends the run, and
   the reason names the constant: ``the run changed the value of the constant `NAMES` ``. No `catch` takes it. Stock Julia changes the value there.
   `copy(NAMES)` gives an array that a program can change.
 - **The computation has no effect outside of the program and gives the same result each time,** because nothing says when it runs. When the compiler finds that it does not, this is an error of the edit

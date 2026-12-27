@@ -79,6 +79,13 @@ const CONSTANT_PROGRAM = """
         answer = ask("set"; input = "function make_size()\n    println(\"loud\")\n    return 5\nend")
         @test find_messages_of(answer) == ["SIZE" => "make_size() can have an effect outside of the program, and nothing says when a constant computes its value"]
         ask("set"; input = CONSTANT_PROGRAM)
+        # A report names the constant for the computation of its value.
+        ask("set"; input = "struct Checked\n    size::Int\nend\n\nmaintains(Checked, checked -> checked.size > 0)\n\nconst BROKEN = Checked(0)")
+        @test find_problems(ask("set"; input = "function test_broken()\n    size = 1\n    return BROKEN.size == size\nend")) == ["test_broken()" => "stopped"]
+        answer = ask("explain", "test_broken()")
+        @test contains(answer, """"calls": [{"method": "BROKEN", "expression": "Checked(0)"}, {"method": "test_broken()", "expression": "BROKEN"}]""")
+        @test contains(answer, """"call": "BROKEN", "expression": "Checked(0)", "callers": [{"call": "test_broken()", "expression": "BROKEN"}]""") && !contains(answer, "value BROKEN")
+        foreach(name -> ask("delete", name), ("test_broken()", "BROKEN", "maintains(Checked)", "Checked"))
         # A write in a method that gets the value is a fault of the run.
         answer = ask("set"; input = replace(CONSTANT_PROGRAM, "return length(NAMES) == 2" => "return add_name!(NAMES) == 2"))
         @test find_problems(answer) == ["test_names()" => "stopped"]
