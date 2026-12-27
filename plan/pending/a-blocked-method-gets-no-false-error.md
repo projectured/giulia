@@ -1,0 +1,60 @@
+# A blocked method gets no false error
+
+> **Status (2026-12-27):** the user approved the repair of fault 187 on a branch on the same day ("yes to all questions, including the lands and the push", question 11). The land needs a word of its own.
+> The branch is `no-error-behind-an-error`.
+
+## 1. The fault
+
+A definition that calls one with an error is blocked: nobody knows what the call gives. The checker then asks for no result type of a later call in the same function, so each later call has no known type.
+But some rules of the checker still gave an answer for such a value, and the answer was wrong:
+
+```julia
+function count_rest(items::Vector{Item})
+    broken()                     # `broken` has an error
+    return count(items[2:end])   # "there is no count(Item); count exists as count(Vector{Item})"
+end
+```
+
+`items[2:end]` calls `2:end`, whose type is not known behind `broken()`. The checker took the element of the list, as for `items[2]`. So a method without an own error got a message. In the check of
+the whole editor of projectured, 25 correct methods had such a message, and an agent that reads it searches at the wrong place.
+
+A search over the whole editor shows the size of the fault. It hides the result of each of the 67,896 calls of its 44,377 methods and tuples of types, one after the other. The old checker gives 69
+different false messages. They come from five causes:
+
+| Cause | Example |
+| --- | --- |
+| an index without a known type counts as one number | `count(items[2:end])` |
+| a variable keeps only the types of its other values | `found = nothing`, and then `found = pick(items)` in a loop |
+| a call that never comes back counts as one that does | `item === nothing && fail()` |
+| a local function that uses such a variable is unknown in its own body | "there is no variable or constant visit" |
+| an array or a closure takes the type of its known values only | `[1, scale(n)]` |
+
+## 2. The rule
+
+**Behind a blocked call, an error counts only when it holds for each type that the unknown values can have.**
+
+The own check of a method with type parameters already has this rule: a value of an unknown type has the *hidden type*, and what depends on it has no known type. So a function with an obstacle and an
+error gets a second check with hidden types, and only the errors that both checks find stay. The first check still decides the code, the numbers of the fields and the called definitions.
+
+- A function without an obstacle or without an error gets no second check. So a program without an error pays nothing.
+- The messages of a function stay the same in each order of the edits, because the second check reads only what the first one reads.
+
+**Rejected:** a repair of the five causes in the first check alone. Each rule of the checker would need a case for a value without a known type, and the next new rule would bring the fault back. The
+hidden type has these cases already. The search found some rules without such a case, and they are repaired for the methods with type parameters too: a choice with `&&`, the elements of an array,
+an index whose type is a parameter, and a variable after a branch with a call that can stay away.
+
+**The limits:**
+
+- Code behind a blocked call that never comes back gets its own errors. Without the blocked call, this code is dead, and the checker reads no dead code.
+- An own error of a value that flows back to itself in a loop can wait until the function is no longer blocked. The same is true for some errors of closures.
+- A method with an own error and no blocked call is as before: its second message can follow from its first one.
+
+## 3. The steps
+
+- [x] The rule in the checker, and fixed tests of each cause in `test/CheckerTest.gl`.
+- [ ] The search over the compiler, the library, the language program and the whole editor gives no false message.
+- [ ] A random comparison puts an error into one function of a program without errors, and checks that no other function gets a message of its own.
+- [ ] The documents of the compiler have the rule.
+- [ ] The converter session checks the 25 methods on the program with 0 errors.
+- [ ] No measure gets more than 2 % worse.
+- [ ] The land, with a word of the user.
