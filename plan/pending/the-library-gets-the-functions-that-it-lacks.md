@@ -3,7 +3,9 @@
 Status on 2026-12-27: **the first table is built on the local branch `library-gaps`, without three rows. It is not landed.** The owner said yes to about 275 lines of the first table on a branch. The land is a question of its own, and so is the second table.
 The counts of the methods come from `main` 66db71d8d, and the branch stands on 444945075.
 
-- **What is built:** 325 lines more in the library, with the comments and the empty lines. Each function has a comparison with stock Julia in the tests.
+- **What is built:** 331 lines more in `library/library`, with the comments and the empty lines: 359 new lines and 28 removed ones. Each function has a comparison with stock Julia in the tests.
+- **What it costs:** one load of the whole library into a new store needs 11,871 million instructions, and 11,387 million with the library of `main` 444945075: 4.2 % more. The median time of 3 loads is 1.12 s against 1.09 s.
+  A first small function on a branch of the library needs 978 million instructions against 969 million. The exact measure has no row that loads the library, so a script counted these numbers one time. No row of the exact measure is worse than its record beyond its step.
 - **What is not built:** `range(first, last; length)`, because it needs about 120 lines more, which is above what the owner agreed to; `IOBuffer(text)`; and `atexit(action)`.
 
 The program `projectured` calls functions of Julia that the library of Giulia does not have. This list names them, and says how many methods of the program each one stops.
