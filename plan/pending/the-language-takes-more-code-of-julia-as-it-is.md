@@ -213,6 +213,44 @@ With a, a program that runs to its end gives the result of Julia.
 - **Rule 1:** the first use starts the computation, and it can start others. No order of the text is a part of this. The moment can not be seen, because the computation has no effect.
 - **Rule 2:** the edit compiles the method and does not run it.
 
+### What step 2 built
+
+Built on the branch `computed-constants` (2026-12-27), as [decision 266](../../documentation/design/architecture-decisions.md#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it).
+P1 to P5 hold as they stand above. These points were decided or found during the work:
+
+- **An `update` drops more values than the plan said.** The plan drops the value when a function that its computation *ran* changed. The build drops it when the computation *can reach* a changed function, a
+  changed constant, a method that a call can select now, or a changed name of a type. This is never wrong, and the run keeps no list of the functions. The price is a value that the next use computes again with an equal result.
+- **The errors of a constant are those of its method.** So a circle of constants with written types is an error also when no function uses them. The constant with the cause has the error, and not each constant that reads it.
+- **A write through another name** is found: `const TITLES = NAMES` and `push!(TITLES, "a")` give the error at the edit.
+- **A closure can be the value,** and `DOUBLE(4)` calls it.
+- **`explain NUMBER --facts`** gives the facts of the computation.
+
+**Limits:**
+
+- A constant is no second name of a function: `const RUN = walk` is refused, as before.
+- A written type changes a number as a written result type does, and nothing else: `const NAMES::Vector{Any} = String[]` is an error, where Julia converts the array.
+- `objectid` of an object that can change is no fact with the same result. So an `IdDict` with such keys can not be a constant. No constant of the key press program has this form.
+- `append!` and each other method of the library that writes is found in the run and not at the edit.
+- A call of the system that writes into a constant, such as `read`, gives the error `Bad address`, and the run does not end.
+- When the write is in a small function that its caller has as a copy, the report of the fault has no list `calls`.
+- The memory of a value that an `update` dropped stays until the instance ends, because a variable can hold a part of it.
+- A traced run can show another order of the last calls when only one of the two runs computes the constant there.
+
+**The cost of one read,** in a loop of an executable at the safety level 1 ([constant-costs.jl](../../probe/constant-costs.jl), instructions for each pass, with the loop and one call that does nothing):
+
+| The value that the loop reads | Instructions |
+|---|---:|
+| a field of an argument | 8 |
+| **a field of a constant** | **14** |
+| a constant that is a number | 15 |
+| a scoped value with its first value | 21 |
+| a field of a small struct that a function makes again | 18, and 4.2 ns in place of 1.1 ns, because it takes memory |
+
+So a read costs 6 instructions and no call. The start of the whole ProjecturEd reads `RADIX_PALETTE` 96,082 times, which took about 1.6 s with a function. These reads are 0.6 million instructions now.
+
+**The edits,** in the program of section 3 with 200 functions and 200 tests (2 cores, one run each): another value of a computed constant compiles 1 function in 90 ms, as another first value of a scoped value
+(1 function, 95 ms). Another body of a function that the constant calls compiles 2 functions in 94 ms.
+
 ## 5. Open types
 
 ### What works today, and what does not
