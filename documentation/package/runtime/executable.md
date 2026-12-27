@@ -268,5 +268,6 @@ loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite. The f
   small file that runs.
 - An executable needs the GNU C library 2.34 or newer and its loader. It does not start on a system with musl, such as Alpine.
 - The start function takes `Vector{String}` or nothing. It reads no input and no file by itself: the program does that through C functions.
+- A start function that ends with `return nothing` is refused: the message says that it gives `Nothing`. A function that ends with `return` or without a `return` is accepted.
 - The region of memory, the stack of 8 MB with its reserve and the search for free memory are those of each run ([memory.md](memory.md)).
 - Step 5 of the plan is open: the editor as an executable. Tasks on one thread and files work. Processes, sockets and threads wait for the parts of the language.

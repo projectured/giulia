@@ -50,6 +50,25 @@ The design is in [executable.md](../../documentation/package/runtime/executable.
 - **The push of an argument needs a size too.** Only few functions have more arguments than registers, but they push up to 70 of them for one call. When the stack gets full at such an instruction, a list needs the size there. So each push has its byte.
 - **The small run process has little room.** The code of the walk is a part of `Executable.c`, because each separate C function costs 50 to 70 bytes in the read-only pages, and a new page costs 4,096 bytes in each file.
 
+## An open fault of `main`
+
+**Fault 236: `giulia build` refuses a start function that ends with `return nothing`.** The smallest form:
+
+```julia
+function run_work()
+    return nothing
+end
+```
+
+```text
+$ giulia build main 'run_work()' work
+{"error": "run_work() gives Nothing, but an executable starts with a function that takes Vector{String} or nothing, and gives Int or nothing"}
+```
+
+- With `return` alone, or without a `return`, the build takes the function. The result type of such a function is `nothing`, and that of `return nothing` is `Nothing`. `make_executable` in `server/Build.gl` compares with the first name only.
+- The message does not say what to change, because it names `nothing` as a good result.
+- This work does not repair it.
+
 ## The steps
 
 - [ ] **Step 1:** the run process writes the calls. *Done when* the size of the smallest file is measured, and each fault of [the table of the ends](../../documentation/package/runtime/executable.md#the-start-and-the-end-of-a-run) has the line.
@@ -88,7 +107,8 @@ Each word more costs 2 instructions. Five words gave +2.1 % and +2.2 % in the fi
 
 - The number for the whole editor comes from the machine code of the executable of the trial of 2026-12-27. A script followed the stack pointer through its 48.7 MB of code and counted 247,353 bytes. For the compiler, the same script counts 8,130 bytes and the file has 5,995, which is 74 %.
   The script takes some instructions for a push that are none, so its number is the upper one.
-- **The sizes are exact.** The script `compare-third.py` compared them for the compiler with all rows of the table: at each of 2,242,863 places that a call can have, and at the 19,750 instructions where a size changes. No place had another size.
+- **The sizes are exact.** A script compared them for the compiler with all rows of the table: at each of 2,242,863 places that a call can have, and at the 19,750 instructions where a size changes. No place had another size.
+  `compare_frame_sizes` in `test/CallTableUse.jl` makes the same comparison for each file that `FaultPlaceTest` and the random comparison `executables` build. With one wrong rule in the server, `FaultPlaceTest` fails.
 
 **The tests** (run 4, one process): `FaultPlaceTest` 94 checks, `ExecutableSlotsTest` 368, `WaitingCallsTest` 6,031, `ExecutableTaskTest` 9, `PrintTest` 124, `DocumentationTest` 311 and `NamesTest` 23. All pass.
 

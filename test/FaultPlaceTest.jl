@@ -1,6 +1,6 @@
 # `giulia explain-fault`: the names of the calls that waited when an executable ended with a fault. A test of the same call gives the names to compare with.
 
-load_helpers("ExecutableComparison", "InstanceUse")
+load_helpers("CallTableUse", "ExecutableComparison", "InstanceUse")
 
 const FAULT_PLACES = """
     struct NoLabel <: Exception
@@ -162,6 +162,15 @@ list_fault_calls(entry) = ["$(call["method"]): $(get(call, "expression", ""))" f
                 @test answer["code"] == 0 && answer["program"] == 2 && !haskey(answer, "unknown_calls_after") && !haskey(answer, "more_calls")
                 @test list_fault_calls(answer) == list_fault_calls(problems["test_$kind()"]) != []
                 @test last(answer["calls"])["method"] == "main(Vector{String})" || kind == "task"
+            end
+            @testset "the sizes of the frames are those of the tables in the store" begin
+                count, faults = compare_frame_sizes(path, folder)
+                @test count > 10_000 && faults == []
+                # The program has a function with one size, a small function behind another one, and a function that pushes arguments.
+                blocks = read_frame_sizes(path)
+                has_kind(is_kind) = any(block -> is_kind(block.sizes), blocks)
+                @test has_kind(sizes -> length(sizes) == 1) && has_kind(sizes -> any(row -> row.starts && row.size == 2, sizes[2:end]))
+                @test has_kind(sizes -> any(index -> !sizes[index].starts && sizes[index].size == sizes[index-1].size + 1, 2:length(sizes)))
             end
             @testset "a `finally` keeps the calls of the first throw, and a `catch` that throws again keeps its place" begin
                 expected = list_fault_calls(problems["test_rethrow()"])
