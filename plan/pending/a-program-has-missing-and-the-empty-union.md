@@ -64,11 +64,17 @@ A script asked stock Julia 1.14 for each line on 2026-12-27. These answers decid
 
 - *The other way:* the type `Union`. It needs no new type, but `Union{} isa Union` is then `true`, and a method `pick(::Union)` takes it. Both are wrong answers.
 
-**E3. In the text, it stands as a value and in `Type{Union{}}`.** The checker refuses it as the type of a field, of an element, of an argument, of a variable, of a keyword and of a result, and in the braces of another type. No value has this type, so
-such a place can never hold one. When only the run knows that a `T` is `Union{}`, `Vector{T}` and `Box{T}` have the answers of Julia, and `Tuple{T,Int}` ends the run.
+**E3. In the text, it stands as a value, in `Type{Union{}}`, and in the braces of an array or of a struct,** such as `Union{}[]` and `Box{Union{}}`. The checker refuses it as the type of a field, of an argument, of a keyword and of a result, and as a part of a
+tuple type. No value has this type, so such a place can never hold one. When only the run knows that a `T` is `Union{}`, `Vector{T}` and `Box{T}` have the answers of Julia, and `Tuple{T,Int}` ends the run.
+
+- *The first design* refused it in the braces of each other type too. But a method with `T[]` makes a `Vector{Union{}}` for this `T`, so the compiler has this type in each case, and two rules for one type are harder to learn.
 
 **E4. A call with it selects its method as in Julia.** `Type{Union{}}` accepts fewer types than each `Type{<:Item}`, so it wins. Two methods for `Type{<:Item}` and `Type{<:Sheet}` stay correct, as in Julia: only the call with `Union{}` has no winner, and
 it throws a `MethodError`.
+
+**E5. A limit gives no type.** `Vector{<:T}` gives `T` no type for a `Vector{Union{}}`, as in Julia. So `f(items::Vector{<:T}, value::T) where {T}` takes `f(Union{}[], 1)` with `Int` for `T`.
+
+These rules are [decision 275](../../documentation/design/architecture-decisions.md#275-union-is-a-value-with-a-type-of-its-own).
 
 ## 4. The design of `missing`
 
@@ -85,6 +91,22 @@ it throws a `MethodError`.
 
 **M4. The library gets** `missing`, `ismissing(x)`, `nonmissingtype(T)`, `skipmissing(items)` and `coalesce(values...)`.
 
+**M5. `Missing` is the first type of a union,** and `Nothing` the next one, as in Julia. So `Vector{Union{Missing,Int}}(undef, 2)` holds `missing` two times, and so does an empty field of such a type.
+
+**M6. A second method can take the calls that give a type parameter no type.** Julia writes `nonmissingtype` with these two methods:
+
+```julia
+nonmissingtype(::Type{Union{Missing,T}}) where {T} = T
+nonmissingtype(::Type{Missing}) = Union{}
+```
+
+- *Today,* the compiler refuses the first one: "a call can leave T without a type, and this place uses it". Only the call with `Missing` leaves `T` without a type, and the second method takes this call.
+- *With this step,* the first method is correct when the program has a method for exactly this call. An edit that takes the second method away gives the first one the error again. The rule holds for each function and for each union.
+- *Stock Julia:* with both methods, `nonmissingtype(Missing)` is `Union{}`. With only the first one, the call reaches it, and the use of `T` throws an `UndefVarError`.
+- *The rule stands in no decision of the owner,* only in [language.md](../../documentation/package/compiler/language.md). It changes what the compiler refuses, so the question for the land names it.
+
+These rules are [decision 276](../../documentation/design/architecture-decisions.md#276-an-operation-that-gives-missing-in-julia-ends-the-run).
+
 ## 5. `MethodError(f, args)`
 
 No source file of the editor makes a `MethodError`. Only one test of its kernel does, and this test is about the world age of Julia, which Giulia does not have. So this part has no user now. It needs a field with the called function in each `MethodError`. The
@@ -94,6 +116,7 @@ proposal is to leave it out until a program needs it.
 
 - [ ] **Step 1: `Union{}` in the compiler and in the run process** (E1 to E4). *Done when* each line of the first part of section 2 gives the answer of Julia, with `Union{}` in the text and as a value that only the run knows.
 - [ ] **Step 2: `Missing` in the compiler and in the run process** (M1 to M3). *Done when* each line of the second part gives the answer of Julia or ends the run, and the code of an open `==` is the same as before.
+  - `isequal` of an open value and `missing` needs one more test in the code of an open `isequal`, and only in a program that has own methods of `==` or `isequal`: the run process answers it itself, and does not call the `==` of the program.
 - [ ] **Step 3: the functions of the library** (M4). *Done when* each one gives the results of stock Julia for random lists.
 - [ ] **Step 4: the documents, the random programs and the measures.** *Done when* the random programs have both forms, and no row of the exact measures is more than 2 % worse.
 
