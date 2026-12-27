@@ -669,8 +669,19 @@ end
 - **A message names `convert(Type{Radius}, Int)`** and not the call `%placed`, which nobody writes. The list of the calls of a run that stopped, `explain` and `profile` still show `language %placed(Type{Radius}, Int)`, because both servers show each call there
   as the run has it.
 - **A constant with a type also needs a name** (fault 250). `const ::Int = 1` stopped the reader, because the definition had the number 0 as its name. It gets the message about the form of a constant. The random texts of the comparison `reader` found it.
-- **`orders` compares more codes now.** With the repair of fault 177, each edit writes the code of the slots without a definition into the store, so the four branches have more answers in common. Two of them needed a rule in the comparison: the block
+- **`orders` compares more codes now.** With the repair of fault 177, an edit also writes the code of slots without a definition into the store, so the four branches have more answers in common. Two of them needed a rule in the comparison: the block
   `methods f(T)` has its methods in the order of the long numbers, and `field x` with a number and with only a name are two questions. The compiler did not change.
+- **A check asks for fewer codes** ([decision 174](../../documentation/design/architecture-decisions.md#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)).
+  The first repair of fault 177 asked for the code of each slot without a definition at each edit. The first check of the whole ProjecturEd then had 577,366 states in place of the 448,786 of `main`, and
+  the `load` of the pair took 327 s in place of 251 s. No exact measure had a row for this. Now a check asks for the code of types, of `called f(Any)`, of `forms Box` and of constructors, and for the result type of
+  `select f(T)`. The first check of a JSON editor of 3.4 MB has 93,306 states: `main` has 89,799, and the first repair had 104,556.
+  - **How it was checked that no error is missing:** for some runs, a temporary check stood in `write_states!`. After the small walk of each edit, it made the complete walk of `find_needed_slots!`, and
+    stopped the request when this walk gave a new answer with an error or a warning. The check is not in the source.
+  - It ran in 32 small programs, each one whole and with its last method as a later edit, in 14 test files with 21,772 checks (the server tests of type parameters, instances, field names, holders, the store,
+    own properties, operations, computed constants, list calls, scoped values and types, and `ConvertPlaceTest`, `NewServerTest` and `GeneralCodeTest`), and in `servers`, `store` and `histories` with
+    6 rounds each and `own-errors` with 4 rounds.
+  - It found one gap: `push!` and `setindex!` with values of open types can reach an own `convert`. Two other gaps were found by reading: a struct with a method of its call that comes out of a method which
+    the run selects, and such a method that a later edit adds. `TypeParameterServerTest` has these forms in both servers.
 - **`ListPartTest` is two files.** It needed 98 % of its limit before this step and 100 % after it. `FlagListTest` has the last three of its tests, and no check went away.
 
 **What the programs with each type at each place found** (fault 258), on 2026-12-27 and 2026-12-28. Two sets of small programs, 16,240 together, have 28 types of a place, 20 kinds of a place, and values of 28 types. The pair refused 783 of them that `main` accepts.

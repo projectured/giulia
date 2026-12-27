@@ -112,12 +112,18 @@ function list_property_users(program::Program, code::Int)
     return users
 end
 
-# The codes of own methods for one name that the open uses of a function can select. `answer` is the answer about its body.
+# The codes of own methods that the open uses of properties in a function can select: those for one name, and those of `propertynames`. The result type of such a use is `Any` without a
+# question about these codes. `answer` is the answer about the body of the function.
 function list_used_codes(program::Program, answer::Int)
     codes = Int[]
     for slot in read_reached_slots(program, get_answer_text!(program, answer))
-        if has_slot_start(program.names, slot, SELECT_SLOT_START) && is_property_call(program, get_inner_slot(program.names, slot))
-            add_numbers!(codes, list_property_codes(program, get_inner_slot(program.names, slot)))
+        if has_slot_start(program.names, slot, SELECT_SLOT_START)
+            call = get_inner_slot(program.names, slot)
+            if is_property_call(program, call)
+                add_numbers!(codes, list_property_codes(program, call))
+            elseif find_function_name(program, call) == NAME_PROPERTYNAMES
+                add_numbers!(codes, find_possible_codes(program, call))
+            end
         end
     end
     return codes
