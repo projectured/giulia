@@ -57,6 +57,35 @@ end
     @test found > 30_000 && wrong > 100 && missing > 20
 end
 
+@testset "random patterns in the functions for texts" begin
+    (; found, limited, different) = compare_pattern_texts(MersenneTwister(1), 300)
+    @test different == 0 && limited < 10
+    @test found > 3_000
+end
+
+# The lines of the editor with `replace` and `split`, and the ends of what a text with groups can have.
+@testset "chosen calls of the functions for texts" begin
+    make_call(pattern, change, texts...; flags = "", other = "b") = join([pattern, flags, other, change, "2", texts...], "\1")
+    calls = [make_call(raw"([A-Z]+)([A-Z][a-z])", raw"\1 \2", "HTTPServerName"), make_call(raw"(?<=[a-z0-9])(?=[A-Z])", "_", "camelCaseName", "a"), make_call(raw"\s*\R\s*", " ", "a \r\n  b\nc", ""), make_call(raw"(?<=\.)\s", "", "One. Two. Three"),
+             make_call("", raw"<\0>", "", "aé", "abab"), make_call("a*", raw"\0\0", "baac", "aaa"), make_call(raw"(a)|(b)", raw"[\1\2]", "abc"), make_call("(?<n>b)?", raw"\g<n>\g<1>\g<0>", "abc"), make_call(raw"\w+$", "", "one two", "one two\n"),
+             make_call("a|ab", "", "ab", "xab"), make_call("^a", "", "aaa"; flags = "m"), make_call("k", raw"\u212a", "K\u212ak"; flags = "i"), make_call("(a)", raw"\\1\1\\", "a"), make_call("a", raw"\1", "a"), make_call("a", raw"\g<b>", "a"), make_call("a", raw"\x", "a"),
+             make_call("x"^3, "", "x"^1000, "a"^300)]
+    (; found, different) = compare_pattern_calls(COMPILED_PATTERN_TEXTS, EXACT_PATTERN_TEXTS, calls; first_text = 6, answers_of_text = 3)
+    @test different == 0
+    @test found > length(calls)
+end
+
+# Each match needs the `.` of `a.b`, which the text does not have. After 1,000 tries the library looks for such a text that each match needs, so it finds that there is no match. PCRE2 goes on to its limit of 10,000,000 steps.
+@testset "a search that stops at the limit of the steps in only one of the two" begin
+    call = join([raw"(?:(?:\w)+)*\R\s\Qa.b\E", "i", "b", "<>", "2", "ab"^30], "\1")
+    (; answers, limited, different) = compare_pattern_calls(COMPILED_PATTERN_TEXTS, EXACT_PATTERN_TEXTS, [call]; first_text = 6, answers_of_text = 3)
+    @test (; answers, limited, different) == (; answers = 4, limited = 3, different = 0)
+    parts = split(only(run_calls(COMPILED_PATTERN_TEXTS, ["run_pattern" => call])).text, '\2')
+    @test startswith(parts[2], "nothing nothing nothing\3") && !contains(parts[2], LIMIT_TEXT)
+    @test has_equal_results("a\3$LIMIT_TEXT\3c", "a\3b\3c") && has_equal_results("a\3b", "a\3$LIMIT_TEXT")
+    @test !has_equal_results("a\3$LIMIT_TEXT\3c", "a\3b\3d") && !has_equal_results("a\3b", "a") && !has_equal_results("a", "b")
+end
+
 # Places where the engine or PCRE2 had a fault, and the ends of what a pattern can have.
 @testset "chosen patterns" begin
     calls = [("a*?", "", ["aaa", ""]), ("(?:a|)*?", "", ["aab"]), (raw"(ab|b)\w{2}", "", ["xbcd", "abcd"]), (raw".+\R", "", ["ab\r", "ab\r\n"]), (raw"(\S{0,2}){1,3}(\.|.)*+b", "", ["a"^200 * "b" * "a"^100]), ("(a|b)+c", "", ["ab"^20_000 * "c"]),

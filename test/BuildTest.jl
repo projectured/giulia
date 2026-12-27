@@ -73,7 +73,7 @@ set of the table of `Processor.c`, or because LLVM uses them only for a call tha
 const UNUSED_INSTRUCTION_SETS = split("""
     64bit cmov cx8 fxsr mmx sse sse2 crc32
     avx10.1 ccmp cf jmpabs ndd nf ppx push2pop2 zu
-    amx-avx512 amx-bf16 amx-complex amx-fp16 amx-fp8 amx-int8 amx-movrs amx-tile avx512bmm cldemote clflushopt clwb clzero enqcmd fsgsbase hreset invpcid kl lwp
+    evex512 amx-avx512 amx-bf16 amx-complex amx-fp16 amx-fp8 amx-int8 amx-movrs amx-tile avx512bmm cldemote clflushopt clwb clzero enqcmd fsgsbase hreset invpcid kl lwp
     movdir64b movdiri movrs mwaitx pconfig pku prefetchi prfchw ptwrite raoint rdpid rdpru rdrnd rdseed rtm serialize sgx sha512 shstk sm3 sm4 tsxldtrk uintr
     usermsr waitpkg wbnoinvd widekl xsave xsavec xsaveopt xsaves""")
 
@@ -263,6 +263,75 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 process = run(pipeline(ignorestatus(`$path`); stdout = output))
                 @test (process.exitcode, String(take!(output))) == (2, "give one file\n")
                 @test success(`$(get_server_program()) runtime-version`)
+            end
+        end
+    end
+
+    # LLVM makes a table of the texts, and a number inside the chain has no text of its own: 263 and 264 in the first function, and 263 in the second one.
+    @testset "a chain whose table would hold addresses gives the texts of stock Julia in both servers and in an executable" begin
+        program = """
+            function get_word(name::Int, type::Int)
+                if name == 265
+                    return "different"
+                elseif name == 260
+                    return "less"
+                elseif name == 261
+                    return "greater"
+                elseif name == 262
+                    return "less_equal"
+                elseif type == 40
+                    return "move_character"
+                end
+                return "less_numbers"
+            end
+            function make_word(name::Int, type::Int)
+                if name == 260
+                    return "α"
+                elseif name == 261
+                    return "β"
+                elseif name == 262
+                    return "γ"
+                elseif name == 263
+                    return string(get_word(name, type), "-", type)
+                elseif name == 264
+                    return "δ"
+                elseif name == 265
+                    return "ε"
+                elseif name == 266
+                    return ""
+                end
+                return get_word(name, type)
+            end
+            function list_words()
+                text = ""
+                for name in 258:268
+                    for type in 39:41
+                        text = string(text, get_word(name, type), " ", make_word(name, type), "\\n")
+                    end
+                end
+                return text
+            end
+            function show_words()::Int
+                print(list_words())
+                return 0
+            end
+            """
+        julia_module = Module()
+        include_string(julia_module, program)
+        words = invokelatest(invokelatest(getglobal, julia_module, :list_words))
+        @test count("\n", words) == 33 && length(unique(split(words))) == 14
+        input = program * "function test_words()\n    return list_words() == $(repr(words))\nend\n"
+        with_both_servers() do ask
+            @test contains(ask("set"; input), "\"passed\": 1, \"problems\": [], \"blocked\": []")
+        end
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input)) == 0
+                for processor in ("native", "x86-64")
+                    path = joinpath(folder, "show-words-$processor")
+                    @test first(send("build", "main", "show_words()", path, "--processor", processor)) == 0
+                    @test run_file(`$path`) == (0, words, "")
+                end
             end
         end
     end
