@@ -1071,7 +1071,7 @@ knows, and a type parameter whose value is such a tuple. This is a word for a br
 - [x] Two rounds each of the random comparisons `prints`, `type-parameters`, `list-arguments`, `keyword-lists`, `executables`, `memory`, `properties` and `questions`: no difference.
 - [x] `CloneTest` with a seed of its own commit needs 460 G instructions, and 459 G before this step. With the old seed both need about 550 G, which is over the limit of 490 G, because the second round compiles again what the new
   compiler writes in another way.
-- [ ] The exact measures of `main`.
+- [ ] The exact measures. They run one time on the joined commit of the land, after its new seed. The coordinator decided this on 2026-12-27.
 - [ ] The new seed, with that of the other branches of the same land.
 
 #### What is known before step 2 of part 6.2b
