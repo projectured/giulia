@@ -96,6 +96,11 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test compare_readers(["const DEPTH = ScopedValue(0::T)", "function f(x, y = 1, ::String)\n return x\nend"]) == (; accepted = 0, rejected = 2, stricter = 0, different = 0)
     @test compare_readers(["function f(x)\n if x == $value$text\n  return 1\n end\n return 2\nend" for value in ("true", "false", "1") for text in ("\"\"", "\"a\"", "\"\"\"a\"\"\"")]) ==
           (; accepted = 0, rejected = 9, stricter = 0, different = 0)
+    # A constant has any expression as its value, but a scoped value, a set of restrictions and a value on more lines have forms of their own.
+    values = ["-1", "- 1", "f(x)", "b", "b.c", "(1, 2)", "x -> x + 1", "\"a\$(1)\"", "[1, 2][1]", "Int[]", "nothing", "Inf", "C_NULL", ":a", "Vector{Int}", "Box{Int}(1)", "Color(1, nothing)"]
+    @test compare_readers("const A$type = $value" for value in values for type in ("", "::Any")) == (; accepted = 2 * length(values), rejected = 0, stricter = 0, different = 0)
+    forms = ["const A = ScopedValue(f(1))", "const A::Int = ScopedValue(1)", "const A = restrictions(f(1))", "const (A = 1)", "const A = B = 1", "const A, B = 1, 2", "const A = begin\n 1\nend"]
+    @test compare_readers(forms) == (; accepted = 0, rejected = length(forms), stricter = 0, different = 0)
     rules = ["function f(x)\n return !where(x)\nend", "struct Box\n value:: # the value\n return end", "function f(x)\n declares(g(x))\n return x\nend"]
     @test compare_readers(rules) == (; accepted = 0, rejected = 0, stricter = 3, different = 0)
     # `Union` alone is a type and a value, and no name of a variable or of a function.

@@ -346,3 +346,20 @@ const OPEN_PROGRAM = PLACE_PROGRAM * """
     @test find_call_differences(OPEN_PROGRAM, [replace(place, "#" => value) for place in places for value in PLACED_VALUES]) == []
     @test find_call_differences(OPEN_PROGRAM, [replace(place, "#" => "hide($value)") for place in places for value in PLACED_VALUES]) == []
 end
+
+# The type of a constant is a place: its value changes one time, before the first use.
+const CONSTANT_PROGRAM = PLACE_PROGRAM * """
+    const FIRST_RADIUS::Radius = 2
+    const NO_RADIUS::Union{Nothing,Radius} = nothing
+    const SOME_RADIUS::Union{Nothing,Radius} = 1 + 2
+    const OPEN_RADIUS::Radius = hide(4)
+    const KEPT_RADIUS::Radius = Radius(5.0)
+    const SHAPES::Vector{Shape} = Shape[6, Circle(7)]
+    """
+
+@testset "the value of a constant with a type calls a method" begin
+    calls = ["string($name, \" \", typeof($name))" for name in ["FIRST_RADIUS", "NO_RADIUS", "SOME_RADIUS", "OPEN_RADIUS", "KEPT_RADIUS", "SHAPES[1]"]]
+    @test find_call_differences(CONSTANT_PROGRAM, [calls; "string(FIRST_RADIUS === FIRST_RADIUS)"]) == []
+    # Julia computes the value when it reads the definition, so the error stands at another place there.
+    @test find_errors(ask_about(PLACE_PROGRAM * "const WRONG::Radius = \"text\"\n")) |> !isempty
+end

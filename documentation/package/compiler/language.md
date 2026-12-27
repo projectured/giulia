@@ -24,8 +24,7 @@ A program holds structs, abstract types, functions and constants. The top level 
 | a function without a method | `function name end` |
 | the restrictions of a function | `keeps(area, Algorithm, ends)`: the name of the function, then words of the language and names of sets. Each method of the function keeps them, also a later one and one with keywords ([below](#the-set-of-a-function)). The line takes the place of `function area end`. |
 | the types for which a method has a code of its own | `precompile(peek, (Cell{Int},))`: the function or the struct, and the types of the values of a call ([below](#the-line-precompile)). It is a definition of its own with the name `precompile(peek, Cell{Int})`. |
-| a constant | `const NAME = value`, where the value is an integer, `true`, `false` or a text. The value can also be a type, and the constant is then a name for this type, as `const Cell = Box{Any}`. |
-| a constant that holds a struct | `const RED = Color(255, 0, 0)`, where the values of the struct are literals, `nothing` or other such structs ([below](#a-constant-that-holds-a-struct)) |
+| a constant | `const NAME = value` or `const NAME::Type = value`. The value is any expression, such as `make_color(255, 255, 255)`, and it never changes ([below](#constants)). The value can also be a type, and the constant is then a name for this type, as `const Cell = Box{Any}`. |
 | a set of restrictions | `const Name = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets. It has no value: only a `keeps`, of a method or of a function, and another set can name it ([decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)). |
 | a scoped value | `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, with the first value ([below](#scoped-values)) |
 
@@ -542,7 +541,7 @@ of a value that is no number, character, text or symbol is that of [its own `pri
 - **The names in a text are uses,** as each other name. So `rename`, `uses`, `move` and a merge know them.
 - **A text can hold names of the program,** such as `Label(2)` for a struct without an own `show`. So a new name of `Label` changes it, and the tests that wrote the name into a text run again
   ([decision 181](../../design/architecture-decisions.md#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language)).
-- The text of a constant, and the first value of a scoped value, have no value in them.
+- The first value of a scoped value has no value in its text.
 - `"$(DEPTH[])"` reads the scoped value `DEPTH` when the program makes the text. `"$DEPTH"` is an error, because `DEPTH` alone is no value.
 
 ### A number with a base and a count of digits
@@ -868,7 +867,7 @@ end
   `AbstractString`, below `AbstractChar` or below `AbstractArray`, and `<` and `<=` of two values below `Real`, always need an own method. In a method of an operator, of `isequal` or of `isless` for a type below `AbstractArray`, the other argument
   has an exact type, an abstract type of the program or an abstract type of the arrays.
 - **An own method that takes such a struct** has an exact type or an abstract type of the program for each argument. For `Base.:(+)(a::Money, b)` and `Money(1) + 1`, Julia finds no
-  winner between this method and its own `+(::Number, ::Number)`.
+  winner between this method and its own `+(::Number, ::Number)`. This rule is only for the methods of a program. A print and `hash(value)` take a `Money` beside each other type: `string(value)` works for a `Union{Nothing,Money}`.
 - **The other rules are those of each method:** default values, keywords, conditions, `declares`, the selection of the method with the fewest types, and an error for two methods
   without a winner.
 - `===`, `!==`, `isa`, `&&` and `||` are no functions, as in Julia. The functions of the language that are not in the table take no method of a program.
@@ -1394,30 +1393,6 @@ The parts of a tuple can have names. The type has the names and the types of the
   selects by the type `NamedTuple`. `typeof` of such a tuple is refused, and `typeof` of a value of an open type ends the run when the value is one.
   In an `invoke` and a `hasmethod`, `typeof(options)` with `options::NamedTuple` selects as a call with this value does.
 
-## A constant that holds a struct
-
-```julia
-struct Pen
-    color::Color
-    width::Float64
-end
-
-const RED = Color(255, 0, 0)
-const PEN = Pen(Color(1, 2, 3), 2)
-```
-
-Each use of the name gives a value that is `===` to that of each other use, as in stock Julia ([decision 219](../../design/architecture-decisions.md#219-a-constant-can-hold-a-struct-that-can-not-change)).
-
-- **The struct can not change.** A `mutable struct` or an array in a constant would be a state that all runs share.
-- **Each value is a literal, `nothing` or another such struct.** The value names no other constant, and it calls no function.
-- **The call gives a value to each field.** A struct with a method of its own for these values is an error, because such a method can compute, and it can give another value each time.
-- **A struct with type parameters has its types in braces,** as in `const ONE = Box{Int}(1)`.
-- **A `maintains` of the struct holds** for the value of a constant too. Each use checks it.
-- **It is no state of the program,** also when it names something of the outside, as `ENV` and `stdin` of [the library](../library/library.md#the-standard-streams) do. The process of the system keeps the environment and the open files,
-  and the struct only names them. So a test that uses `ENV` needs `declares(outside_effect)`: it runs each time, in a copy of its process, and a change of `ENV` reaches no other test. A file that a test reads needs no such statement,
-  because [the server records what the test read](../library/library.md#the-files-of-the-machine-in-a-test), and it does not record the environment.
-- **Not in the language yet:** a call of the constant, such as `COUNTER(5)` for a struct with a method `(counter::Counter)(number::Int)`. Give the constant to a variable, and call the variable.
-
 ## A method with any number of values, and the elements of a list
 
 ```julia
@@ -1480,6 +1455,45 @@ end
 - **In the body, `options...` can only stand behind a `;`, and `length(options)` counts the keywords.** In Julia, `options` is a `Base.Pairs`, and a loop over it gives pairs of a name and a value. The language has no such type, so each other use
   is an error. `(; options...)` gives the tuple with names.
 - **Not in the language yet:** a list of pairs or a dictionary behind the `;`, `name => value` there, a list of keywords in a call of a value or of a function of the language, and `options...` in a closure.
+
+## Constants
+
+A constant is a name for a value that never changes. A program computes it with the same functions as each other value:
+
+```julia
+const LIMIT = 20
+const WHITE = make_color(255, 255, 255)
+const NAMES::Vector{String} = String[]
+const DOUBLE = x -> 2 * x
+
+function is_white(color::Color)
+    return color === WHITE || DOUBLE(color.red) > 2 * LIMIT
+end
+```
+
+- **When:** a program computes the value at the first use, one time in each process. A constant that no code uses costs nothing. So the order of the definitions has no meaning, and a program has no work
+  at its start. A literal, such as `20`, `"a"` or `:dark`, needs no computation: it stands in the code of each use.
+- **The type** is the type of the value, or the written one. A constant with a written type is computed also when its value is a literal, and a number becomes a value of
+  the written type, as in a method with a written result type.
+- **Nothing can write into the value,** also not through a variable, a field or an argument that holds it. A write of the language that names the constant, such as `push!(NAMES, "a")`, is an error of the edit. Each other write, such as one in a method that the program calls, ends the run, and
+  the reason names the constant: ``the run changed the value of the constant `NAMES` ``. No `catch` takes it. Stock Julia changes the value there.
+  `copy(NAMES)` gives an array that a program can change.
+- **The computation has no effect outside of the program and gives the same result each time,** because nothing says when it runs. When the compiler finds that it does not, this is an error of the edit
+  with its cause. When the compiler can not say it, the constant counts as a method with `declares(same_result)`, and a run at the safety level 2 checks it.
+- **A constant can use other constants.** A circle is an error that names each constant of it. Behind a call that selects its method in the run, the compiler does not see the circle, and the run ends with
+  ``the value of the constant `FIRST` needs the constant itself``.
+- **An exception** of the computation goes to the code that uses the constant. The constant has no value then, and the next use computes it again.
+- **A constant with a closure** can be called, as `DOUBLE(4)`. A function can not be the value: `const RUN = walk` is refused, because `RUN` is then a second name for a definition.
+- **An edit** of a function that the computation calls runs only the tests again that read the constant. The code of the readers stays as it is while the type of the constant stays.
+  [An instance](../runtime/instance.md#an-update) and a program that runs compute the value again at its next use.
+- **Another name:** `const TITLES = NAMES` is a second name for the same value.
+- **A constant can name something of the outside,** as `ENV` and `stdin` of [the library](../library/library.md#the-standard-streams) do. It is no state of the program: the process of the system keeps the environment and the open files,
+  and the struct only names them. So a test that uses `ENV` needs `declares(outside_effect)`: it runs each time, in a copy of its process, and a change of `ENV` reaches no other test. A file that a test reads needs no such statement,
+  because [the server records what the test read](../library/library.md#the-files-of-the-machine-in-a-test), and it does not record the environment.
+
+The reasons are in [decision 266](../../design/architecture-decisions.md#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it).
+The value has its own memory, which the processor protects ([memory.md](../runtime/memory.md#the-values-of-the-constants)). So these writes are found at each safety level, and a read costs
+no more than the read of a field.
 
 ## Scoped values
 
@@ -1886,7 +1900,7 @@ end
 - **A union as a value has no member below another one,** because Julia leaves out such a member: `Union{Label,Item}` is `Item` there. The compiler refuses the longer text and gives the
   short one. When a union with a type parameter gets such a member in the run, as `Union{Item,T}` with `Label` for `T`, the run ends, and no `catch` takes this end. The braces of a type and
   a part of a tuple type as a value have the same rule. Behind `isa` and `<:` and as the type of a field, such a union has the answers of Julia, because the member changes no answer there.
-- **A union can print its members in another order than Julia:** `Nothing` is the first one here, and the others have the order of their texts. `Union{Box{Int},Float64}` is `Union{Float64, Box{Int64}}` in Julia.
+- **A union can print its members in another order than Julia:** `Nothing` is the first one here, and the others have the order of their names. A tuple with names has its place at `NamedTuple`, and each other tuple at `Tuple`. A new name of a struct can change this order. `Union{Box{Int},Float64}` is `Union{Float64, Box{Int64}}` in Julia.
 - **In a method with type parameters,** `T` can also be the type of a function, and `T <: Number` has its answer in each exact code. The branch for the other types is no code there. In the general code, the run gives the answer.
 - **`nameof(T)` gives the name of now.** After a new name of `Label`, a test that asked for this name runs again, and no function compiles.
 - **`list_argument_types` finds the parts of a program that extend it.** A program can name its file formats in the methods of one function:
@@ -2409,10 +2423,13 @@ end
 | ``an array and a text have one index`` | `values[1, 2]` and `values[]` |
 | ``Julia calls `inv` for a written exponent below 0, and `inv` is not in the language`` | an own `^` with a written exponent such as `color ^ -1`. For a value of an open type, the message also has ``write the type of the value, such as `(x::Float64) ^ -1` `` |
 | ``` `length` takes a keyword only with a method of the program``` | a keyword in a call of a function of the language without an own method for the struct |
-| ``write a constant as `const NAME = value`, …`` | a constant with a computed value, or an assignment in parentheses, such as `const (LIMIT = 1)` |
-| ``Counter can change, and a constant holds a value that can not; …``, ``Shape is no struct, so a constant can not hold a value of it``, ``there is no type get_red`` | a constant with a call of a `mutable struct`, of a function or of an abstract type |
-| ``Color has a method of its own for these values, …``, ``write the types of Box in braces, as in `const NAME = Box{Int}(1)` `` | a constant with a call that is not the default constructor, or that leaves a type parameter open |
-| ``COUNTER is a constant, and only a variable can be called here; write `value = COUNTER` and call `value` `` | `COUNTER(5)`, where the struct of the constant has a method `(counter::Counter)(number::Int)` |
+| ``write a constant as `const NAME = value` or `const NAME::Type = value` `` | an assignment in parentheses, such as `const (LIMIT = 1)`, or two names, such as `const A, B = 1, 2` |
+| ``the value of the constant NAMES never changes, so nothing can write into it`` | a write that names the constant, such as `push!(NAMES, "a")` or `NAMES[1] = "a"` |
+| ``make_names() can have an effect outside of the program, and nothing says when a constant computes its value`` | a constant whose computation prints, or calls a function of C that is not pure |
+| `` `time_ns` can give another result each time, and the value of a constant never changes`` | a constant whose computation reads the clock, a random number, a file or a scoped value |
+| ``walk is a function, and a constant is no second name of one; write a closure, …`` | `const RUN = walk` |
+| ``the value of the constant FIRST needs the constant itself through SECOND`` | a circle of constants with written types. Without a written type, the message is ``the constant FIRST needs itself through SECOND, and none of them has a written type``. |
+| ``the type of the constant NAMES is Vector{Any}, make_names() gives Vector{String}`` | a value that does not fit the written type |
 | `` `restrictions(…)` stands only as the value of a constant`` | a set of restrictions at another place |
 | ``write what each value of a struct keeps as `maintains(List, list -> list.count <= length(list.items))`, …`` | another form of `maintains` at the top level, such as one without a condition, with two conditions or with a method |
 | ``a `maintains` names a struct of the program``, ``a `maintains` names a struct, Shape is an abstract type`` | a `maintains` for a type of the language, such as `Vector{Int}`, or for an abstract type |

@@ -131,8 +131,7 @@ function write_function_code!(writer::LlvmWriter)
     if is_traced
         write_call_start!(writer)
     end
-    mark = add_value!(writer, ["getelementptr i8, ptr %table, i64 -\$0"])
-    add_line!(writer, ["store i8 1, ptr ", mark, MARK_KIND])
+    write_run_mark!(writer, "\$0")
     write_variable_memory!(writer)
     write_question_memory!(writer)
     write_text_memory!(writer)
@@ -158,6 +157,7 @@ function write_function_code!(writer::LlvmWriter)
     write_memory_marks!(writer)
     write_start_check!(writer, checker.tree.children[3])
     write_declaration_start!(writer)
+    write_constant_start!(writer)
     write_clock_line!(writer)
     write_memory_limit!(writer)
     write_writes_start!(writer)
@@ -431,6 +431,12 @@ function write_call_record!(writer::LlvmWriter, types::Vector{String}, result_ty
         result, ")"])
 end
 
+# Say that the function in a slot ran.
+function write_run_mark!(writer::LlvmWriter, slot::String)
+    mark = add_value!(writer, ["getelementptr i8, ptr %table, i64 -", slot])
+    add_line!(writer, ["store i8 1, ptr ", mark, MARK_KIND])
+end
+
 # End the function with a value of a type, or without a value.
 function write_end!(writer::LlvmWriter, type::Int, value::String)
     write_touched_end!(writer)
@@ -439,6 +445,7 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
         return
     end
     write_result_conditions!(writer, type, value)
+    value = write_kept_constant!(writer, type, value)
     write_memory_end!(writer)
     write_writes_end!(writer)
     if writer.declaration_address != ""
@@ -2273,6 +2280,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_field!(writer, node)
     elseif node.kind == NODE_EMPTY_ARRAY && node.target != 0
         return write_scoped_read!(writer, node)
+    elseif node.kind == NODE_CONSTANT_READ
+        return write_constant_read!(writer, node)
     elseif calls_method(node)
         return write_call!(writer, node)
     elseif node.kind == NODE_TUPLE || node.kind == NODE_NAMED_TUPLE

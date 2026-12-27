@@ -101,8 +101,13 @@ function collect_uses(names::TextTable, tree::Node)
             push!(uses, make_use(field, USE_MEMBER))
             add_type_uses!(uses, names, field.children[1], parameters)
         end
-    elseif tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_NAME
+    elseif is_type_name(tree)
         add_type_uses!(uses, names, tree.children[1], parameters)
+    elseif is_computed_constant(tree)
+        if tree.children[2].kind != NODE_NONE
+            add_type_uses!(uses, names, tree.children[2], parameters)
+        end
+        collect_block_uses!(uses, names, tree.children[3], parameters)
     elseif is_precompile_line(tree)
         add_precompile_uses!(uses, names, tree.children[1].children)
     elseif tree.kind == NODE_FUNCTION

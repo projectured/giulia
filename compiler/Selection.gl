@@ -281,7 +281,8 @@ function find_changing_constructor(program::Program, slot::Int, types::Vector{In
 end
 
 # The slot of a method as a person sees it. The default constructor `new Row(String, Int)` is `Row(String, Int)`, and the method of default values
-# `default f(Int)` is `f(Int)`, as in Julia. The method `rest f(Int, Vararg{Cell,2})` is the method that the text has, `f(Int, Vararg{Cell})`. The method `language ==(Color, Color)` is `==(Color, Color)`, and `first DEPTH()` is `DEPTH[]`.
+# `default f(Int)` is `f(Int)`, as in Julia. The method `rest f(Int, Vararg{Cell,2})` is the method that the text has, `f(Int, Vararg{Cell})`. The method `language ==(Color, Color)` is `==(Color, Color)`, `first DEPTH()` is `DEPTH[]`,
+# and `value WHITE()` is `WHITE`.
 function get_shown_method(names::TextTable, method::Int)
     method = get_general_slot(names, method)
     if has_slot_start(names, method, NEW_SLOT_START) || has_slot_start(names, method, DEFAULT_SLOT_START) || has_slot_start(names, method, LANGUAGE_SLOT_START)
@@ -293,6 +294,9 @@ function get_shown_method(names::TextTable, method::Int)
     elseif has_slot_start(names, method, FIRST_SLOT_START)
         text = get_text(names, get_inner_slot(names, method))
         return get_number!(names, combine_texts([get_text_part(text, 1, ncodeunits(text) - 2), "[]"]))
+    elseif has_slot_start(names, method, CONSTANT_SLOT_START)
+        text = get_text(names, get_inner_slot(names, method))
+        return get_number!(names, get_text_part(text, 1, ncodeunits(text) - 2))
     end
     return method
 end

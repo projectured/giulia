@@ -313,7 +313,9 @@ function compute_function(program::Program, slot::Int)
         if is_test
             check_test_effect!(checker)
         end
-        if program.needed == 0
+        if program.needed == 0 && has_slot_start(program.names, slot, CONSTANT_SLOT_START)
+            check_constant!(checker)
+        elseif program.needed == 0
             check_declared_facts!(checker, is_test)
         end
     end
@@ -629,6 +631,9 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
     if !has_unknown_types
         find_struct_steps!(checker)
     end
+    if length(checker.error_nodes) == 0
+        check_constant_writes!(checker)
+    end
     return checker
 end
 
@@ -690,7 +695,8 @@ function check_function_once!(checker::FunctionChecker)
         add_check_error!(checker, tree, combine_texts([get_method_text(checker), " has the types of the fields of ", name,
             "; this method makes the value with `new`"]))
     end
-    if !is_thing_number(name) && !is_function_type(program.names, tree.name) && !has_slot_start(program.names, slot, FIRST_SLOT_START)
+    if !is_thing_number(name) && !is_function_type(program.names, tree.name) && !has_slot_start(program.names, slot, FIRST_SLOT_START) &&
+       !has_slot_start(program.names, slot, CONSTANT_SLOT_START)
         # The long number of a thing belongs to nothing else. Only a program without numbers can have this error.
         constant = ask_tree(program, tree.name)
         if constant.kind == NODE_CONSTANT
@@ -722,7 +728,7 @@ function check_function_once!(checker::FunctionChecker)
         return
     end
     check_default_methods!(checker, tree)
-    if takes_methods(tree.name) && !is_property_name(tree.name) && !lists_properties(tree.name)
+    if takes_methods(tree.name) && !is_property_name(tree.name) && !lists_properties(tree.name) && !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
         check_open_places!(checker, tree)
     end
     body = tree.children[3]
@@ -767,6 +773,7 @@ end
 
 # Julia has methods of the functions of the language for the types below its abstract types, such as `+(::Number, ::Number)`. A method of a program for a type
 # below them wins when each argument has an exact type or an abstract type of the program. With another open type, as in `Base.:+(a::Money, b)`, none of the two wins.
+# A method that the language makes for the values of a call, such as `language show(IO, Union{Nothing,Money})`, wins against no other one, so it can have each type.
 # The methods of Julia that write a value take each `IO`, so `Base.show(io::IO, money::Money)` wins against `show(::IO, ::Signed)`.
 # A keyword selects no method, so its type does not matter. The variables of the keywords stand after the other arguments.
 function check_open_places!(checker::FunctionChecker, tree::Node)
@@ -986,7 +993,12 @@ function add_circle_error!(checker::FunctionChecker)
         takers = methods                     # nothing but a closure makes another method wait for a method with a written result type
     end
     message = combine_texts([get_method_text(checker), " calls itself and has no written result type"])
-    if length(takers) > 0
+    if has_slot_start(program.names, checker.slot, CONSTANT_SLOT_START)
+        message = combine_texts(["the constant ", get_method_text(checker), " needs itself and has no written type"])
+        if length(methods) > 0
+            message = combine_texts(["the constant ", get_method_text(checker), " needs itself through ", join_slots(program.names, methods), ", and none of them has a written type"])
+        end
+    elseif length(takers) > 0
         message = combine_texts([get_method_text(checker), " gives a closure of its own to ", join_slots(program.names, takers), ", which needs a written result type"])
     elseif length(methods) > 0
         message = combine_texts([get_method_text(checker), " calls itself through ", join_slots(program.names, methods),
@@ -2502,8 +2514,11 @@ function check_result!(checker::FunctionChecker, node::Node)
         # A test such as `T === Int` can choose the result, so a method with type parameters can have results of two types. The made tree for a call with a list can call many methods.
         checker.result_type = NAME_ANY
     else
-        add_check_error!(checker, node, combine_texts(["the result of ", get_method_text(checker), " is ",
-            get_text(program.names, checker.result_type), ", ", describe_value(checker, node.children[1]), " gives ",
+        place = combine_texts(["the result of ", get_method_text(checker)])
+        if has_slot_start(program.names, checker.slot, CONSTANT_SLOT_START)
+            place = combine_texts(["the type of the constant ", get_method_text(checker)])
+        end
+        add_check_error!(checker, node, combine_texts([place, " is ", get_text(program.names, checker.result_type), ", ", describe_value(checker, node.children[1]), " gives ",
             get_text(program.names, type)]))
     end
 end
@@ -2604,7 +2619,7 @@ function check_address!(checker::FunctionChecker, node::Node, user::String)
 end
 
 function describe_value(checker::FunctionChecker, node::Node)::String
-    if node.kind == NODE_NAME
+    if node.kind == NODE_NAME || node.kind == NODE_CONSTANT_READ
         return get_text(checker.program.names, node.name)
     elseif node.kind == NODE_INVOKE
         return describe_value(checker, node.children[1])
@@ -2651,6 +2666,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = find_command_type!(checker, node)
     elseif node.kind == NODE_NAME
         type = find_name_type!(checker, node)
+    elseif node.kind == NODE_CONSTANT_READ
+        type = find_constant_type!(checker, node)
     elseif node.kind == NODE_FIELD
         type = find_field_type!(checker, node)
     elseif node.kind == NODE_INDEX
@@ -2768,6 +2785,10 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     constant = ask_tree(program, node.name)
+    if is_type_name(constant) && find_named_constant(program, node.name) != 0
+        node.name = find_named_constant(program, node.name)
+        constant = ask_tree(program, node.name)
+    end
     if constant.kind != NODE_CONSTANT && is_function_name(program, node.name)
         return find_function_value_type!(checker, node)
     elseif constant.kind != NODE_CONSTANT
@@ -2777,11 +2798,11 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         name = get_text(program.names, node.name)
         add_check_error!(checker, node, combine_texts([name, " is a scoped value; `", name, "[]` is its value"]))
         return 0
-    elseif is_struct_constant(constant)
-        return find_constant_value_type!(checker, node, constant)
     elseif is_type_name(constant)
         set_obstacle!(checker, node.name, node)
         return 0
+    elseif is_computed_constant(constant)
+        return find_constant_type!(checker, node)
     end
     value = constant.children[1]
     if value.kind == NODE_RESTRICTIONS
@@ -3942,6 +3963,13 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
         return find_slot_call_type!(checker, node)
     end
     program = checker.program
+    if calls_constant(program, node)
+        # The parser knows no constants, as it knows no variables.
+        node.children = join_nodes([make_inner_node(node, NODE_NAME, node.name, Node[])], node.children)
+        node.kind = NODE_VALUE_CALL
+        node.name = 0
+        return find_value_call_type!(checker, node)
+    end
     if node.name == NAME_IO_BUFFER && length(node.children) == 0
         # The bytes of a new buffer.
         push!(node.children, make_inner_node(node, NODE_EMPTY_ARRAY, 0, [make_node(NODE_NAME, NAME_UINT8, Node[])]))
@@ -5404,8 +5432,6 @@ function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
         else
             add_check_error!(checker, node, combine_texts([name, " is a name for ", get_text(checker.program.names, meaning), ", which a call can not have; write the type itself here"]))
         end
-    elseif length(methods) == 0 && is_struct_constant(ask_tree(checker.program, node.name))
-        add_check_error!(checker, node, combine_texts([name, " is a constant, and only a variable can be called here; write `value = ", name, "` and call `value`"]))
     elseif length(methods) == 0 && is_thing_number(name) && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
         add_check_error!(checker, node, combine_texts([name, " has no method"]))
     elseif length(methods) == 0

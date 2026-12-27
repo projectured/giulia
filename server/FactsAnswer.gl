@@ -1,7 +1,8 @@
-# The command `explain <branch> <method> --facts`: the facts of each method that a reference names. A fact is yes, no or unknown. A no and an
-# unknown have their cause: the steps from the method to the method whose own step is the cause, each with its line. A value that comes from
-# a declaration of the method says so, and its cause says why the compiler can not find the value. A yes that rests on a promise, which is a
-# declaration of a method that the method reaches, says so too, and its cause is the way to this method.
+# The command `explain <branch> <method> --facts`: the facts of each method that a reference names, and those of the computation of a
+# constant. A fact is yes, no or unknown. A no and an unknown have their cause: the steps from the method to the method whose own step is
+# the cause, each with its line. A value that comes from a declaration of the method says so, and its cause says why the compiler can not
+# find the value. A yes that rests on a promise, which is a declaration of a method that the method reaches, says so too, and its cause is
+# the way to this method.
 
 const FACTS_OPTION = "--facts"
 
@@ -19,6 +20,8 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
             refuse_request(store, combine_texts([show_name(bound, thing.slot), " has no facts, because it is no code: it names the types for which a method has a code of its own"]))
         elseif thing.kind == NODE_FUNCTION
             push!(slots, thing.slot)
+        elseif thing.kind == NODE_CONSTANT && find_code_slot(bound.program, thing.slot) != thing.slot
+            push!(slots, find_code_slot(bound.program, thing.slot))
         elseif can_have_methods(thing)
             for method in list_thing_methods(bound, index)
                 push!(slots, load_thing!(bound, method).slot)
@@ -78,7 +81,7 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, depths::Ca
     summary = find_summary!(program, slot)
     start_value!(writer)
     open_object!(writer)
-    write_text_field!(writer, "method", get_text(program.names, slot))
+    write_text_field!(writer, "method", get_text(program.names, get_shown_slot(program.names, slot)))
     write_key!(writer, "facts")
     open_object!(writer)
     for fact in 1:FACT_COUNT
@@ -155,7 +158,7 @@ function write_struct_condition!(writer::JsonWriter, bound::BoundProgram, index:
     write_key!(writer, "can_break")
     open_list!(writer)
     for method in list_struct_users(bound, index)
-        for code in list_fact_slots(bound, load_thing!(bound, method).slot)
+        for code in list_fact_slots(bound, find_thing_code(bound, method))
             for part in find_break_parts!(program, code)
                 if get_general_slot(program.names, part.method) == condition
                     write_part!(writer, bound, "method", CausePart(code, part.step, part.text, part.is_about_method))
@@ -167,7 +170,7 @@ function write_struct_condition!(writer::JsonWriter, bound::BoundProgram, index:
     close_object!(writer)
 end
 
-# The methods that name a struct or one of its fields, and those that make its values, in the order of the text.
+# The methods and the computed constants that name a struct or one of its fields, and the methods that make its values, in the order of the text.
 function list_struct_users(bound::BoundProgram, index::Int)
     found = Int[]
     for member in load_members!(bound, index)
@@ -184,7 +187,7 @@ function list_struct_users(bound::BoundProgram, index::Int)
     end
     methods = Int[]
     for user in found
-        if load_thing!(bound, user).kind == NODE_FUNCTION
+        if find_thing_code(bound, user) != 0
             push!(methods, user)
         end
     end
@@ -370,7 +373,7 @@ end
 function write_part!(writer::JsonWriter, bound::BoundProgram, key::String, part::CausePart)
     start_value!(writer)
     open_object!(writer)
-    write_text_field!(writer, key, get_text(bound.program.names, part.method))
+    write_text_field!(writer, key, get_text(bound.program.names, get_shown_slot(bound.program.names, part.method)))
     line = find_cause_line(bound, part.step)
     if line != 0
         write_number_field!(writer, "line", line)

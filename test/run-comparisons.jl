@@ -62,6 +62,9 @@
 #              outcomes of a new branch with the same text, each blocked test has an error that says why, and each other test passes when it passes in stock Julia
 #   obstacles  40 edits in the server in the language of functions that call each other, with values of open types and as values: the branch gives the errors, the blocked functions with the
 #              error that stops each one, and the outcomes of a new branch with the same text, also a second branch from the same holder, after a merge and after a new start of the server
+#   orders     4 programs, each one in four branches of the server in the language: all definitions in one step in two orders, one step for each definition, and groups with wrong texts
+#              and deleted definitions. The branches have the same errors, facts, answers of the compiler and outcomes of tests, stock Julia gives these outcomes, and one more edit
+#              compiles and runs only what depends on it
 #   own-errors 80 errors, one after the other, in the functions of the library, of a random program of the whole language and of methods whose statements have an error for a value of a wrong type:
 #              no other function gets an error or a warning of its own, and an own error of a function that the first error blocks stays
 #   small-merges 60 steps in the server in the language: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow
@@ -116,7 +119,7 @@ const COMPARISONS = Dict(
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "operations" => (; helper = "OperationComparison", short = 16, night = 1000, compare = random -> compare_operations(random, 4000)),
     "prints" => (; helper = "PrintComparison", short = 24, night = 900, compare = random -> compare_prints(random, 5, 40)),
-    "patterns" => (; helper = "PatternComparison", short = 8, night = 900, compare = random -> compare_patterns(random, 3000)),
+    "patterns" => (; helper = "PatternComparison", short = 8, night = 900, compare = random -> compare_pattern_round(random, 3000, 1000)),
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
     "properties" => (; helper = "PropertyComparison", short = 16, night = 600, compare = random -> compare_properties(random, 15, 2, 10)),
     "structs" => (; helper = "StructCheckComparison", short = 16, night = 900, compare = random -> compare_struct_programs(random, 40)),
@@ -137,6 +140,7 @@ const COMPARISONS = Dict(
     "forms" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
     "field-renames" => (; helper = "FieldRenameComparison", short = 24, night = 1200, least = "counted" => 8, compare = random -> compare_field_renames(random)),
     "histories" => (; helper = "HistoryComparison", short = 8, night = 600, least = "waiting" => 30, compare = random -> compare_histories(random, 100)),
+    "orders" => (; helper = "OrderComparison", short = 8, night = 600, least = "ran" => 1, compare = random -> compare_orders(random, 4)),
     "obstacles" => (; helper = "ObstacleComparison", short = 8, night = 600, least = "moved" => 1, compare = random -> compare_obstacles(random, 40)),
     "own-errors" => (; helper = "ErrorComparison", short = 16, night = 1500, least = "blocked" => 50, compare = random -> compare_errors(random, 12, 40)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),

@@ -14,7 +14,7 @@ build, because a compile costs 43 G instructions. `compile_as_documented!` compi
 """
 function make_clone(folder, seed)
     mkpath(folder)
-    foreach(name -> cp(joinpath(ROOT_FOLDER, name), joinpath(folder, name)), ("compiler", "server", "runtime", "example"))
+    foreach(name -> cp(joinpath(ROOT_FOLDER, name), joinpath(folder, name)), ("compiler", "server", "runtime", "example", "tools"))
     mkpath(joinpath(folder, "seed"))
     foreach(name -> cp(joinpath(seed, name), joinpath(folder, "seed", name)), SEED_FILES)
     return cp(Giulia.build_runtime(joinpath(ROOT_FOLDER, "build", "giulia")), joinpath(folder, "giulia"))

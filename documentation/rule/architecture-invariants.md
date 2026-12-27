@@ -57,11 +57,12 @@ questions is not in the record, so an edit of that input leaves a stale answer.
 
 ### GAR-NO-GLOBAL-STATE
 
-**The compiler and each program keep no state outside their arguments.** The language has no global variable. A constant has a literal value,
-or a struct that can not change ([decision 219](../design/architecture-decisions.md#219-a-constant-can-hold-a-struct-that-can-not-change)).
+**The compiler and each program keep no state outside their arguments.** The language has no global variable. The value of a constant never changes.
 
 - **Stands on:** [decision 11](../design/architecture-decisions.md#11-no-global-state-and-no-macros-for-now),
-  [decision 48](../design/architecture-decisions.md#48-scoped-values-and-no-other-global-state).
+  [decision 48](../design/architecture-decisions.md#48-scoped-values-and-no-other-global-state),
+  [decision 266](../design/architecture-decisions.md#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it).
+- **In the code:** a program computes the value of a constant at its first use, without an effect that the program can see, and puts it into read-only memory.
 - **Why it matters:** a copy of a process, a holder and a kept result are all correct only because a function depends on its arguments alone.
 - **Kept by:** the parser, which refuses each other form with the message ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile` ``
   ([Parser.gl](../../compiler/Parser.gl), [language.md](../package/compiler/language.md)).
@@ -162,7 +163,7 @@ each process, and the hash of its text for LLVM can be its key.
 - **In the code:** the text for LLVM must not name a function of the C library, and each thing in the text that can differ between two runs
   must be a part of the text ([machine-code.md](../package/compiler/machine-code.md)).
 - **Kept by:** [CodeBlock.gl](../../server/CodeBlock.gl) in both servers, which refuses a block that needs something
-  outside it, and the kind `compiler` of [comparison/](../../comparison/compare.jl), which makes the same text for LLVM two times, as machine code and in stock Julia.
+  outside it, [Llvm.gl](../../server/Llvm.gl), which compiles a function with a table of addresses again without tables, and the kind `compiler` of [comparison/](../../comparison/compare.jl), which makes the same text for LLVM two times, as machine code and in stock Julia.
 
 ### GAR-CODE-STAYS-WHILE-CALLED
 

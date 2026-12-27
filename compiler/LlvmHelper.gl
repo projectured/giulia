@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 180 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 194 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -189,6 +189,10 @@
 # The questions about a type that only the run knows, such as `supertype(T)`, and the lists of types use the last two. The entries 184 to 186, 188 and 189 are empty.
 #   190    ask_type(table, question, asked, other)       gives the answer of a `TYPE_QUESTION_` of `TypeQuestion.gl`
 #   191    list_types(table, slot, asked, type, element) gives the array of `subtypes(T)` or `list_argument_types(f, place)` from the list in a slot
+# The use of a computed constant uses the next one, and the method that computes the value the two others:
+#   192    the list of the values: one address for each slot, which is null before the first use
+#   193    start_constant(table, slot, record)           starts the computation of a constant, or ends the run when the same one did not end yet
+#   194    keep_constant(table, slot, value)             puts the value into read-only memory and into the list, and gives the value there
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -248,6 +252,7 @@ const FAULT_OVERFLOW = 37                    # a text with a number that does no
 const FAULT_FIELD_BOUNDS = 38                # the number of a field that a value does not have: this number, and the address of the value
 const FAULT_KIND_COUNT = 38                  # of the kinds that can be an exception
 const FAULT_FILE = 39                        # a test that did with a file what no test can do: 0 and 0, because the machine has the text. It is no exception
+const FAULT_CONSTANT = 40                    # what a run can not do with a computed constant: the slot of its method, and a number of `enum ConstantFault`. It is no exception
 
 const OPERATION_PLACE = 133                  # the first of the three functions for operations on values of open types
 const OPEN_HASH_PLACE = 173
@@ -287,6 +292,8 @@ const CALLED_FIELD_PLACE = 159
 # The place of the function for a question about a type, such as `supertype(T)`.
 const TYPE_QUESTION_PLACE = 190
 const LIST_TYPES_PLACE = 191
+# The place of the values of the computed constants, before those of the two functions for the computation of one.
+const CONSTANT_VALUES_PLACE = 192
 const TOUCHED_NUMBER_PLACE = 5                # the word of an entry of the list that has its number
 # The mark of a method in this list: the number of the newest entry at the start of the method, and the number of the entry up to which the values of the
 # method need no check before the next call.
@@ -446,7 +453,9 @@ const HELPER_MAKE_COMPUTED_TYPE = 136        # the type of `new{typeof(a)}(a)`
 const HELPER_MAKE_VAL_KEY = 137              # the 8 bytes of `Val(x)` for a value of an open type
 const HELPER_ASK_TYPE = 140                  # the answer to a question about a type; the numbers 138 and 139 are empty
 const HELPER_LIST_TYPES = 141
-const HELPER_COUNT = 141
+const HELPER_START_CONSTANT = 142
+const HELPER_KEEP_CONSTANT = 143
+const HELPER_COUNT = 143
 # The words of the machine for them: the first function, and the types that the last selection found for the type parameters of a method.
 const MAKE_TYPE_PLACE = 164
 const SELECTED_TYPES_PLACE = 168
@@ -474,7 +483,8 @@ function get_helper_name(helper::Int)
              "@list_field_names", "@draw_number", "@fill_array", "@seed_numbers", "@call_system",
              "@append_text", "@read_part", "@describe_value", "@get_part_type", "@take_field_at", "@take_property", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct",
              "@make_run_array", "@collect_values", "@holds_value", "@iterate_value", "@is_subtype", "@count_characters", "", "@compute_open_hash", "", "", "", "", "", "@collect_tuple", "@refuse_call",
-             "@collect_list", "@collect_names", "@name_values", "@make_computed_type", "@make_val_key", "", "", "@ask_type", "@list_types"]
+             "@collect_list", "@collect_names", "@name_values", "@make_computed_type", "@make_val_key", "", "", "@ask_type", "@list_types",
+             "@start_constant", "@keep_constant"]
     return names[helper]
 end
 
@@ -801,6 +811,12 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_LIST_TYPES
         return combine_texts(["define internal ptr @list_types(ptr %table, i64 %slot, ptr %asked, i64 %type, i64 %element) alwaysinline #0 {\n",
             read_machine(LIST_TYPES_PLACE), "  %list = call ptr %f(ptr %table, i64 %slot, ptr %asked, i64 %type, i64 %element)\n  ret ptr %list\n}\n"])
+    elseif helper == HELPER_START_CONSTANT
+        return combine_texts(["define internal void @start_constant(ptr %table, i64 %slot, ptr %record) alwaysinline #0 {\n", read_machine(CONSTANT_VALUES_PLACE + 1),
+            "  call void %f(ptr %table, i64 %slot, ptr %record)\n  ret void\n}\n"])
+    elseif helper == HELPER_KEEP_CONSTANT
+        return combine_texts(["define internal ptr @keep_constant(ptr %table, i64 %slot, ptr %value) alwaysinline #0 {\n", read_machine(CONSTANT_VALUES_PLACE + 2),
+            "  %kept = call ptr %f(ptr %table, i64 %slot, ptr %value)\n  ret ptr %kept\n}\n"])
     end
     return write_trace_helper(helper)
 end

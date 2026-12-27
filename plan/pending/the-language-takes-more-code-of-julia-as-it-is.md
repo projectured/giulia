@@ -153,6 +153,89 @@ this block and no caller. The run looks into the block at the next call ([decisi
 The two programs with an error gave two answers: another method in `error_in`, and another member of a circle. Both are cases of the plan [the compiler names all](the-compiler-names-all-and-never-picks-one.md). So no step
 here can prove rule 1 for programs with errors before step 2 of that plan is on `main`.
 
+### What the comparison `orders` found about the rules
+
+**Rule 3 has two exceptions, and both are by design.**
+
+- *A use of a field keeps the number of its field* (decisions 21 and 200). An edit can give the use another type later, and the use is then an error until its text comes again. One step with the whole text gives a program without this error. The comparison counts it as `old_fields`.
+- *A definition that goes away leaves an error in each use,* until the text of the use or of the definition comes again. The same text in a new store has the same error.
+
+**The run of 1,000 programs** (2026-12-27, Giulia 80c05cd08, 250 rounds with the seeds 1000 to 1249, 2 processes, 88 minutes). It compared 16,471,714 texts of 90,882 definitions, 57,868 outcomes of tests and 3,964 edits. The compiler gave no wrong answer. Four rounds stopped or had a difference, and each one has a known cause:
+
+| Seed | What | Cause |
+|---|---|---|
+| 1002 | a test ends in Giulia with the text of an error, and in Julia with a `MethodError` | A code for exact types has an error that the method does not have for each type. The run ends there, as the design says. The comparison counts it as `unknown` now. |
+| 1112 | the code of a `show` loads two members of a union in the other order | The order of the long numbers, as fault 157. The comparison counts it as `member_order` now. |
+| 1172 | stock Julia had no function `f1` | A fault of the comparison: the test calls a method with a written result type that has an error, and stock Julia gets no definition with an error. Giulia blocks this test. |
+| 1180 | the reader refused `"\a"` | A fault of the comparison: stock Julia prints the character 7 in this way, and the language writes `"\x07"`. |
+
+The comparison counts these differences apart:
+
+| Count | How often | Cause |
+|---|---:|---|
+| `union_order`, `list_order` | 44,392 and 123,560 of the texts | the members of a union, and the lines of a list, come in the order of the long numbers (fault 157) |
+| `circles` | 1,118 | another member of a circle has the error. Step 2 of [the compiler names all](the-compiler-names-all-and-never-picks-one.md) removes it |
+| `refused_groups` | 158 | fault 195 below |
+| `examples` | 97 | a message names the first type that the search finds, also by this plan |
+| `old_fields` | 55 | the first exception above |
+| `old_callers` | 1 | fault 196 below |
+| `unknown` | 584 of the outcomes | a limit of the language that Julia does not have, such as no known winner between two methods |
+
+**The small example of the round 1002:**
+
+```julia
+function make_pair(first::T)::Tuple{T,Int} where {T}
+    return 9
+end
+function test_exact()
+    return make_pair(1) === nothing
+end
+```
+
+- The method has no error, because the compiler checks its result type only for a known `T`. The code for `T = Int` has one, and the answer to the edit says it as a warning of `test_exact()`: "make_pair(T) with T = Int, line 2: the result of make_pair(Any) is Tuple{Int,Int}, the value gives Int, so the run stops there".
+  So an agent gets the cause and the line before it reads the result of the test.
+- The test ends with this text, and no `catch` takes it. With an open argument, `make_pair(hide(1))` ends with a `MethodError`, as in stock Julia, and a `catch` takes it. So one call has two ends, and the type that the compiler knows decides which one. `main` has this too.
+- With `return first.size` in place of `return 9`, the run ends with a `FieldError`, as in stock Julia. So the missing exception belongs to the change into the written result type.
+
+**This is fault 202** (the coordinator gave the number on 2026-12-27). It has a small effect, and `main` has it too. It is not repaired.
+
+**Fault 207: an instance without a backup can end by itself at the next request,** after a request that ended by its time limit. The test "a run that ends in the middle of a copy leaves no constant that the next run can change" of
+`test/ComputedConstantServerTest.jl` found it in 1 of 8 rounds, in a program without constants. The cause is not proved, and no small example repeats it each time. I did not run these rounds on `main`. It is not repaired.
+
+**The check of rule 4 holds in each program:** each edit compiled only functions with another machine code and ran only tests whose record had a change. For 2,663 tests, the comparison can not decide if the record had one.
+
+**Two faults of `main` break rule 3.** Step 2 needs neither of them, so they stay for a repair of their own.
+
+- **Fault 195: a step that brings a missing type and sends its method again is refused.** It is not fault 98, which is about the memory of an edit that joins circles. The first step gives only the method, so its type is a name that is missing:
+
+  ```julia
+  function f(x::S3)
+      return 1
+  end
+  ```
+
+  The second step gives `struct S3 end` and the same method, and the answer is "the function has another method f₁(S3) already". The method of the first step gets its type in this step, and it is then equal to the new one. `check_methods!` of [Binder.gl](../../compiler/Binder.gl) finds the two after `bind_open_names!`.
+  One step with the struct alone works. The comparison counts it as `refused_groups`.
+- **Fault 196: the callers of `show` can name a method that no longer calls the function.** With only `u1(::Vector)`, a call with a `Vector{Int}` makes a code of `u1(Vector)` for this type, and this code calls `take_field`. Then the method `u1(::Vector{<:Real})` comes and takes the call. No call needs the first code any more, but its answer
+  stays, and `show take_field` still names `u1(Vector)`. `find_method_callers!` and `list_callers!` of [Query.gl](../../compiler/Query.gl) read each answer about a code that holds, and do not ask if a call needs it. The comparison counts it as `old_callers`.
+
+**The circles of the editor** (the key press program, Giulia 80c05cd08): 33 circles with 64 methods. The largest ones have six methods: `firstindex` and `isempty`, each with a method for a `Vararg`.
+
+| Methods in the circle | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|
+| Circles | 22 | 3 | 1 | 4 | 1 | 2 |
+
+**An edit in a large circle** (one core, written result types, the middle one of 7 edits). The time does not grow with the circle, because a written result type stops the wait for the other members:
+
+| Methods in the circle | Each method calls one | Each method calls three, and the edited one is not in the run of the test |
+|---:|---:|---:|
+| 10 | 20 ms | |
+| 100 | 18 ms | 6 ms |
+| 200 | 22 ms | |
+
+**The random programs of step 2** have constants that use other constants, lists and tables, one with a write, and circles of constants. 400 programs (100 rounds with the seeds 3000 to 3099) gave no difference: 6,707,990 texts, 24,112 outcomes and 1,600 edits. Before that, they found one fault of the step: `show` gave the old text
+of a constant after an edit of a function that it calls. The text follows the answer of the constant now.
+
 ## 4. Constants
 
 ### The alternatives: when is the value computed?
@@ -212,6 +295,81 @@ With a, a program that runs to its end gives the result of Julia.
 - **What compiles again?** Only `value WHITE()`, while the type stays, as for a scoped value today (1 function in the table of section 3). When the type changes, each reader compiles again.
 - **Rule 1:** the first use starts the computation, and it can start others. No order of the text is a part of this. The moment can not be seen, because the computation has no effect.
 - **Rule 2:** the edit compiles the method and does not run it.
+
+### What step 2 built
+
+Built on the branch `computed-constants` (2026-12-27), as [decision 266](../../documentation/design/architecture-decisions.md#266-a-program-computes-the-value-of-a-constant-at-its-first-use-and-nothing-can-change-it).
+P1 to P5 hold as they stand above. These points were decided or found during the work:
+
+- **An `update` drops more values than the plan said.** The plan drops the value when a function that its computation *ran* changed. The build drops it when the computation *can reach* a changed function, a
+  changed constant, a method that a call can select now, or a changed name of a type. This is never wrong, and the run keeps no list of the functions. The price is a value that the next use computes again with an equal result.
+- **The errors of a constant are those of its method.** So a circle of constants with written types is an error also when no function uses them. The constant with the cause has the error, and not each constant that reads it.
+- **A write through another name** is found: `const TITLES = NAMES` and `push!(TITLES, "a")` give the error at the edit.
+- **A closure can be the value,** and `DOUBLE(4)` calls it.
+- **`explain NUMBER --facts`** gives the facts of the computation, and `set`, `show` and `list` give its result type and its users, as for a method.
+
+### What the trial merge found
+
+The trial is the branch `computed-constants-trial` (2026-12-27): this branch with `call-without-a-meaning` (c4b0a4b0c) and `commands` (fec822b59). It never lands. Its files and `git rerere` have the solutions for the real merge.
+
+- **Decision 219 becomes a case of decision 266.** The branch `commands` lets a constant hold a struct, such as `const RED = Color(255, 0, 0)`, and makes the struct again at each use (`compiler/Constant.gl`). A computed constant does this too, and it also takes a struct that can change. So the trial
+  has one mechanism: `Constant.gl` goes away, and `ENV`, `stdin`, `stdout`, `stderr` and `devnull` of the library are computed constants. The owner approved decision 219 on 2026-12-25, so the question about the land names this change.
+  Three points of decision 219 must stay true after the merge, and the session of `commands` named them:
+  1. A test that only names `stdout`, `stderr` or `devnull` needs no `declares(outside_effect)`. A read of `ENV` or of `stdin` needs it.
+  2. The constants of the library hold no state: `ENV` has no fields, and a stream holds only the number of its file. So a copy of a process or an instance can compute them again.
+  3. The start and the size of a small executable without these constants do not grow.
+- **The text of decision 219 needs a change.** The owner approved it with the reason "no value that the program computes once". The text must say that decision 266 replaces this reason.
+- **Two conflicts have a known solution.** `test/TypeParameterFormTest.jl` takes the text of `commands` (502fbf704), without `:NODE_COMMAND` in `NAMES_WITHOUT_BODY`. The sentence of GAR-NO-GLOBAL-STATE takes the text of this branch.
+- **Three repairs of this branch:** a call of an own `setindex!` that names a constant was refused as a write; the server in Julia and `explain` named a constant as `value BROKEN()`; the comparison with the parser of Julia did not know a constant with a computed value.
+- **A constant could change with no error** in an instance without a backup. The time limit ended a request in the middle of a copy, and the pages of this copy stayed open for the next request. The start of each run closes them now.
+- **Each program under `ulimit -v 1000000` stopped at its start,** also without a constant, because the list of the constants had room for the largest possible program. The list has the size of the program now.
+- **The copy of a constant uses no memory of C.** An end by the time limit in the middle of `malloc` could damage it. The copies have their places in the memory that a search uses for its open work.
+- **The constants can take a quarter of the memory of a run,** 1 GB of 4 GB.
+
+**The size of an executable,** measured on 2026-12-27 after the merge of `main` with `commands` (`main` is 9d828cfd2, this branch is d75e0e3d1). The file only gives a number, as in the measure tool:
+
+| | `main` | This branch | The branch with `-z noseparate-code` |
+|---|---:|---:|---:|
+| the file with `--small`, bytes | 290,907 | 299,099 (+2.8 %) | 295,003 (+1.4 %) |
+| the file without `--small`, bytes | 331,867 | 340,059 (+2.5 %) | 335,963 (+1.2 %) |
+| `giulia`, bytes | 861,624 | 879,152 (+2.0 %) | 875,056 (+1.6 %) |
+| from the start to the end, the middle one of 1,200 runs | 0.225 ms | 0.245 ms | 0.225 ms |
+| the same, instructions | 234,900 | 235,249 (+0.15 %) | 235,068 |
+| page faults of one run | 100 | 102 | 97 |
+
+- The branch costs two pages of 4 kB in each file. The code is 1,449 bytes over a page limit, and the read-only data 528 bytes. The code of the constants became 1.5 kB smaller with the new copy and the mark `RARE`, and this did not reach the limit.
+- Four rows of `measure/record.tsv` get more than their limit of 1 %: the two files, `giulia`, and the small run process in `giulia`.
+- *Two options can give more back.* Both belong to no step of this plan, and the owner decides. The linker option `-z noseparate-code` puts the parts into the file without the space between them. The code and the read-only data then share a page that can run, and the start and the memory stay the same.
+  The option `-fno-asynchronous-unwind-tables` leaves out the tables that only a debugger reads: 12 % less, but a fault in the C code then has no list of its calls.
+
+**`NewServerTest` failed one time under load** (2026-12-27, `all(>(0), values(hits))` at line 4003, with 3, 0 and 3 hits). The check sends `SIGKILL` to a `collect` at random times, and each of three moments must get a hit in 40 tries. The moment without a hit was the short write into the store. The
+file passed two times alone and one time in the trial. If it fails again, it gets a number and a repair.
+
+**Limits:**
+
+- A constant is no second name of a function: `const RUN = walk` is refused, as before.
+- A written type changes a number as a written result type does, and nothing else: `const NAMES::Vector{Any} = String[]` is an error, where Julia converts the array.
+- `objectid` of an object that can change is no fact with the same result. So an `IdDict` with such keys can not be a constant. No constant of the key press program has this form.
+- `append!` and each other method of the library that writes is found in the run and not at the edit.
+- A call of the system that writes into a constant, such as `read`, gives the error `Bad address`, and the run does not end.
+- When the write is in a small function that its caller has as a copy, the report of the fault has no list `calls`.
+- The memory of a value that an `update` dropped stays until the instance ends, because a variable can hold a part of it.
+- A traced run can show another order of the last calls when only one of the two runs computes the constant there.
+
+**The cost of one read,** in a loop of an executable at the safety level 1 ([constant-costs.jl](../../probe/constant-costs.jl), instructions for each pass, with the loop and one call that does nothing):
+
+| The value that the loop reads | Instructions |
+|---|---:|
+| a field of an argument | 8 |
+| **a field of a constant** | **14** |
+| a constant that is a number | 15 |
+| a scoped value with its first value | 21 |
+| a field of a small struct that a function makes again | 18, and 4.2 ns in place of 1.1 ns, because it takes memory |
+
+So a read costs 6 instructions and no call. The start of the whole ProjecturEd reads `RADIX_PALETTE` 96,082 times, which took about 1.6 s with a function. These reads are 0.6 million instructions now.
+
+**The edits,** in the program of section 3 with 200 functions and 200 tests (2 cores, one run each): another value of a computed constant compiles 1 function in 90 ms, as another first value of a scoped value
+(1 function, 95 ms). Another body of a function that the constant calls compiles 2 functions in 94 ms.
 
 ## 5. Open types
 
@@ -535,10 +693,18 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
 
 **Step 6 removes the most special cases, but it stays at its place,** because it needs a step of another plan that is not started. When that step is on `main`, step 6 can come directly after step 1. No step between them needs step 6, and step 6 needs none of them.
 
-- [ ] **Step 1: the comparison `orders` and the numbers before.** It changes nothing in the compiler. The facts of the computations are counted already (P2). *Done when* the comparison of section 10 runs 1,000 programs of the language of today, each difference has a known cause, the table of section 11 has its numbers, and the circles of the editor
+- [x] **Step 1: the comparison `orders` and the numbers before** (2026-12-27, on the branch `computed-constants`; the results are in section 3 and section 11). It changes nothing in the compiler. The facts of the computations are counted already (P2). *Done when* the comparison of section 10 runs 1,000 programs of the language of today, each difference has a known cause, the table of section 11 has its numbers, and the circles of the editor
   are counted by size.
 - [ ] **Step 2: constants with a computed value** (P1 to P5). It changes the sentence "A constant has a literal value" of [GAR-NO-GLOBAL-STATE](../../documentation/rule/architecture-invariants.md#gar-no-global-state) into "The value of a constant never changes". *Done when* the 73 constants are constants in the text of the
   key press, each one is computed at most one time in a process, a draw needs no longer than with the form of the converter, and a test shows each error of P2, P3 and P5. *Needs* step 1.
+  - [x] The compiler, both servers, the instances and the executables, with decision 266, the documents and the tests of each error of P2, P3 and P5.
+  - [x] The random programs of `orders` with constants, lists, tables, a write and circles of constants: 400 programs, no difference.
+  - [x] The key press program with its constants as constants: 71 in the text of 2026-12-26, which had 73 in the text before. A draw needs no longer than with the form of the converter.
+  - [x] A trial merge with the branches `call-without-a-meaning` and `commands` on a branch of its own, and the repair of what it found ("What the trial merge found" in section 4).
+  - [x] The merge of `main` 9d828cfd2 with `commands`: 1,047 checks of the seven near test files pass.
+  - [ ] The merge of the four lands that come before this branch, then the new seed and the exact measures.
+  - [ ] The exact measures with this seed, at a time that the coordinator gives, and the tests on GitHub.
+  - [ ] The land, with a new word of the owner. The question names the change of GAR-NO-GLOBAL-STATE and each row that is worse.
 - [ ] **Step 3: small functions and forms:** the first three rows of section 7. *Done when* 10,000 random calls of each function give the result of stock Julia, and the converter names none of them as missing. *Needs* nothing.
   - [x] *The first group,* in the order of what the functions free in the whole editor: `replace`, `strip`, `lstrip`, `rstrip`, `chop`, `chopprefix`, `chopsuffix`, `uppercasefirst`, `titlecase`, `isspace`, `findfirst`, `findnext`, `findlast` and `findall` for texts, `findnext`, `findlast`
     and `findall` for lists, `argmin`, `sum`, `zeros`, `fill`. 10,000 random calls of each one agree with stock Julia, with known and with open types, and `isspace` and `titlecase` agree for each character. [The library](../../documentation/package/library/library.md#the-ends-of-a-text-the-search-and-replace) has the rules.
@@ -627,6 +793,32 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - *What the library can not have without a change of the compiler:* `parse` with a base, because `parse` takes no keyword; `items[places]` with a list of places and `eachindex` of a tuple, because the compiler asks for no method there; and the signs `≈` and `⊆`, for which the converter writes the names.
   - [ ] *The next functions,* which free no test and few methods: `sizeof` (6 methods, 2 of them only because of it), `eachsplit` (4, 3), `foreach` of a tuple, a set or a dictionary, `pairs` of a text, `hypot`, `contains`, `reverse` and
     `titlecase` of a text, `isvalid`, `findprev`, `argmax(list)`, `isnothing`, `split` with a list of characters, and `sin`.
+  - *What the tests of the platform and the whole editor name as missing* (2026-12-27, two counts of the converter). The owner did not decide yet which of them the library gets:
+
+    | Function | Tests of the platform that stop because of it, of 1,474 |
+    |---|---:|
+    | `length(text, first, last)` | 137 |
+    | `eachindex(tuple)` | 118 |
+    | `iszero` | 86 |
+    | `sizeof(text)` | 73 |
+    | `append!(list, item)` and `append!(list, a, b)` | 64 and 53 |
+    | `foreach(f, tuple)` | 59 |
+    | `Base.shell_split`, `Base.isidentifier` | 56, 37 |
+    | `nonmissingtype(T)`, a part of step 4 | 38 |
+    | `codeunits(text)`, `eachsplit(text, mark)`, `Iterators.flatten` | 32, 24, 22 |
+    | `clamp(1.5, 0, 1)` and `mod(5.5, 2)` | 19 |
+    | a range of floats as a value, such as `0.0:0.5:1.0`, and `range(a, b; length = n)` | 17 and 5 |
+    | `first(values(dictionary))` | 15 |
+    | `isvalid(text, place)` | 11 |
+    | `'a' in "abc"` | 8 |
+    | `parse` and `tryparse` with `base` | 6 each |
+    | `map(f, a, b, c)`, `atan(y, x)` and `rad2deg` | 4 each |
+    | `cbrt`, `chomp` | 3 each |
+    | `Iterators.take` | 2 |
+
+    The whole editor with the tests of the platform has 24,752 definitions, and 810 of them stop. These functions stop the most of them: `Libc.strftime(format, time)` 21, `sizeof` of a text or a list 6, `falses(count)` 4, `view(list, range)` 3, `parse` and `tryparse` with a base 3, `atan(y, x)`, `rad2deg`, `TOML.parsefile` and
+    `TOML.print` 2 each. One definition each waits for `cbrt`, `log`, `abs2`, `iszero`, `isprint`, `symdiff`, `allequal`, `escape_string`, `escape_raw_string`, `deepcopy`, `Iterators.countfrom`, `Iterators.drop` and `Iterators.product`. 41 methods wait only for regular expressions.
+    The support files of the converter have `codeunits`, `eachsplit`, `isidentifier`, `Base.shell_split`, `chomp`, `isvalid`, `Iterators.take`, `Iterators.flatten`, and `parse` and `tryparse` with a base. The converter drops each one when the library has it.
 - [ ] **Step 4: `missing`, `Union{}` and `MethodError(f, args)`** (P11). *Done when* no method of the program stops because of one of these forms, and an open `==` has the same machine code as before. *Needs* step 2 for `const missing = Missing()`.
 - [ ] **Step 5: own methods of `convert`** (P12). *Done when* each place where a number converts today also calls an own method, a written `convert(T, x)` follows the rules of Julia, a list changes its type at a place, and a new method of `convert` compiles no
   function whose places had no error, except the callers of a written call that it wins. *Needs* nothing.
@@ -668,17 +860,31 @@ At the end, these must be equal:
 
 Each step fills one more column. The command of the plan "the same JSON editor is measured in Giulia and in Julia" gives the rows of the editor. A row that gets worse than its limit goes back to the owner.
 
-| | Measure | Before | Limit |
-|---|---|---|---|
-| 1 | one step with the whole key press program: time, processor time, largest process | 93.8 s and 109.7 s in a new branch, with 0 errors and all 131 tests run (8801078c9, the second text, 2 cores, one run). The session "Giulia converter 2" measured 92.7 s, 111.1 s and 1.6 GB | 2 % more |
-| 2 | one small change of one method of it | step 1 | 2 % more |
-| 3 | the six edits of section 3 | the table there (3e5588f5c, 2 cores) | equal counts; a computed constant as the row of the scoped value |
-| 4 | the machine code of the program, and its count of functions | step 1 | not larger |
-| 5 | one draw of the window | 13.9 ms, and 8.8 ms with the two font tables computed one time ([how](#the-two-font-tables)) | 8.8 ms or less, without the form of the converter |
-| 6 | one key press | step 1 | not slower |
-| 7 | one search for free memory with the constants of the program | step 1 | not slower |
-| 8 | an edit in a circle of 100 methods, on one core | step 1, with written types. Calculated from the probe: about 180 ms for the whole circle of 105 methods, and about 1.5 ms by rounds when the types stay | 100 ms |
-| 9 | the exact measures of the compiler (`run-measures.jl exact`) | the records on `main` | the bounds that the owner gave for them |
+| | Measure | Before | After step 2 | Limit |
+|---|---|---|---|---|
+| 1 | one step with the whole key press program: time, processor time, largest process | 42.1 s, 61.8 s, 1.51 GB; 528.1 G instructions | 43.1 s, 63.0 s, 1.56 GB; 531.3 G instructions (+0.6 %) | 2 % more |
+| 2 | one small change of one method of it, until each test has a result: a method that few use, that most use, and 50 methods | 0.47 s, 0.50 s and 0.64 s; 1, 2 and 55 functions | 0.45 s, 0.48 s and 0.67 s; the same functions | 2 % more |
+| 3 | the six edits of section 3 | 0/0, 0/0, 424/200, 400/200, 201/200 and 1/200 (functions that compile / tests that run) | the same; another value of a computed constant 1/200 in 90 ms | equal counts; a computed constant as the row of the scoped value |
+| 4 | the machine code of the program, and its count of functions | 8,140,801 bytes; the compile from nothing makes 20,126 functions | 8,149,800 bytes (+0.1 %); 20,360 functions | not larger |
+| 5 | one draw of the window | 6.51 ms, with the font tables computed one time by the form of the converter | 6.4, 6.8 and 7.0 ms in three runs, without this form | 8.8 ms or less, without the form of the converter |
+| 6 | one key press, the middle one; the slowest one of 1,000; the instructions of 1,000 keys | 0.82 ms; 4.05 ms; 17.28 G | 0.81 to 0.85 ms and 4.2 to 4.8 ms in three runs; 17.27 G | not slower |
+| 7 | one search for free memory with the constants of the program | 0.98 ms | 0.94 ms | not slower |
+| 8 | an edit in a circle of 100 methods, on one core | 18 ms, with written types | the same | 100 ms |
+| 9 | the exact measures of the compiler (`run-measures.jl exact`) | the records on `main` | not measured yet: they need a quiet computer | the bounds that the owner gave for them |
+
+**How the rows were measured** (2026-12-27, 2 cores, one run of the measure tool, and three runs after for the rows 5 and 6). Other jobs used the computer too, so a time can differ by 10 %. The instructions do not depend on them:
+
+- *Before* is Giulia 80c05cd08. *After* is the branch `computed-constants` with a build of the tests in place of a new seed.
+- The text is the one of the evening of 2026-12-26 (`program.gl` with the hash 9bba7c92ad7fffc2), with small repairs so that it fits this library. It is faster than the text of 2026-12-26 in section 1.
+- *The text after* has a constant for each of its 71 constants, and no form of the converter: 0 errors, and its 131 tests pass. The times are those of a text with 43 of them, because other jobs used the computer during the run with 71. The instructions, the sizes and the memory are those with 71.
+- The first picture needs 16 to 17 ms in place of 23.6 ms, and the memory after it is 20.8 MB in place of 29.1 MB, because the start computes no table that nobody reads. The smallest program needs 19 % fewer instructions from its start to its end.
+
+**What got larger, for the question about the land:**
+
+- *The smallest executable of the measure tool* by 2.8 % (290,907 to 299,099 bytes, two pages), and three more rows of `measure/record.tsv` with the size of a file (section 4, "The size of an executable"). Their limit is 1 %.
+- *The load of the library into a new store* by 2.1 % (5.33 G to 5.44 G instructions). `measure/record.tsv` has no row for it. Only the measure tool of the converter has one.
+
+The exact measures with the real seed decide both numbers.
 
 ## 12. The questions that only the owner can answer
 

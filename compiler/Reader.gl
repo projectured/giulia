@@ -509,19 +509,19 @@ function check_definition_parts!(reading::Reading, node::Node)
     end
     if is_struct(node)
         check_struct_fields!(reading, node)
-    elseif node.kind == NODE_FUNCTION
+    elseif node.kind == NODE_FUNCTION || is_computed_constant(node)
         check_function_definition!(reading, node)
     elseif is_scoped_value(node) && node.children[1].children[1].kind == NODE_TYPED_VALUE
         check_type!(reading, node.children[1].children[1].children[2])
-    elseif is_struct_constant(node)
-        check_expression!(make_path_reader(reading, false), node.children[1], Bool[])
     end
 end
 
 # A constant can be a name for a type, such as `Cell` of `const Cell = ReactiveCell{Any}`. Only the checker knows whether a name is a type.
 function check_type_name!(reading::Reading, node::Node)
     value = node.children[1]
-    if value.kind == NODE_NAME && (value.name == NAME_NOTHING || value.name >= FIRST_VALUE && value.name <= LAST_FUNCTION || is_method_operator(value.name))
+    if value.kind == NODE_NAME && is_language_value(value.name)
+        return
+    elseif value.kind == NODE_NAME && (value.name >= FIRST_VALUE && value.name <= LAST_FUNCTION || is_method_operator(value.name))
         add_code_error!(reading, node, CONSTANT_FORM)
     elseif value.kind == NODE_NAME || value.kind == NODE_PARAMETERS
         check_type!(reading, value)

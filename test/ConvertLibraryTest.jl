@@ -140,11 +140,13 @@ const OPEN_TUPLE_PROGRAM = """
         mark = Mark(get_corner(first_box), get_corner(last_box))
         return string(mark.point, mark.other, change_corner(last_box))
     end
+    const FIRST_CORNER::Tuple{Float64,Float64} = get_corner(hide((1, 2, 3, 4)))
+    const SOME_SIZES::Vector{Float64} = [1, 2]
     """
 const BOX_PAIRS = ["(1, 2, 30, 40)" => "(100, 200, 31, 43)", "(1.5, 2, 30.0, 40)" => "(100, 200.25, 31, 43)", "Any[1, 2, 30, 40]" => "Any[100, 2.5, 31, 43]", "(1, 2)" => "(3.5, 4)", "(1, 2, 3)" => "(4, 5)",
                    "(1, \"a\", 3, 4)" => "(1, 2, 3, 4)", "(0, 0, 0, 0)" => "(true, UInt8(2), 1, 1)"]
 
 @testset "a tuple whose parts only the run knows changes into a tuple with exact types" begin
     calls = ["$name(hide($first_box), hide($last_box))" for name in ("draw_centres", "draw_part", "draw_rounded", "draw_directions", "draw_mark") for (first_box, last_box) in BOX_PAIRS]
-    @test find_call_differences(OPEN_TUPLE_PROGRAM, calls; library = CONVERT_LIBRARY) == []
+    @test find_call_differences(OPEN_TUPLE_PROGRAM, [calls; "string(FIRST_CORNER, SOME_SIZES)"]; library = CONVERT_LIBRARY) == []
 end

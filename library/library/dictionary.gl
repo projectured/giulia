@@ -688,7 +688,7 @@ function Base.convert(::Type{IdDict{K,V}}, entries::IdDict{K,V})::IdDict{K,V} wh
     return entries
 end
 
-function check_entry_count₈₉₀₀(converted::D, entries::E)::D where {D<:AbstractDict, E<:AbstractDict}
+function check_entry_count₈₉₂₇(converted::D, entries::E)::D where {D<:AbstractDict, E<:AbstractDict}
     if length(converted) != length(entries)
         error("key collision during dictionary conversion")
     end

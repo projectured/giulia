@@ -215,13 +215,14 @@ result.
 
 ## The machine
 
-The machine of a process holds 157 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 194 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
 ([The exceptions that leave a method](#the-exceptions-that-leave-a-method)), the 103rd is the list of the calls that waited at the last throw,
 the 106th is the list of the scoped values ([Scoped values](#scoped-values)), the 122nd is the line of the tasks,
-and the 123rd is the number of the blocks that delay a stop ([Exceptions](#exceptions)). The others are functions of
+the 123rd is the number of the blocks that delay a stop ([Exceptions](#exceptions)), and the 192nd is the list of the values of the constants
+([Computed constants](#computed-constants)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) and [Task.c](../../../runtime/Task.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -267,6 +268,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
 | `rethrow`, `make_backtrace` | throws an exception again with the calls that waited at its first throw; gives the value of `catch_backtrace()` |
 | `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
+| `start_constant`, `keep_constant` | starts the computation of a constant; puts its value into read-only memory and into the list of the values |
 | `take_named_part` | gives the part of an open tuple with a name as a value of an open type, or ends the run: for `options.width` with `options::NamedTuple`, and for `getfield` with a name that is a value |
 | `copy_c_text` | for `unsafe_string`: gives a text with the bytes at an address of C, or ends the run for the null address |
 | `make_task`, `get_current_task` | makes a task for a function; gives the task that runs |
@@ -891,6 +893,26 @@ value marks this slot, and an edit of the first value gives a program that runs 
 this end. So before the run continues at a handler, the machine takes back each change whose place is below the stack pointer of the handler (`leave_scopes` of
 [Machine.c](../../../runtime/Machine.c)), as it does with the records of the measures. A `with` needs no handler, so it costs no more than its changes and its call. The end of a run takes all changes back.
 
+## Computed constants
+
+The machine has a second list with one address for each slot of the program, for the values of the [computed constants](language.md#constants). The constant `WHITE` has the place of its slot `value WHITE()`. The
+address names a value in the form of a value of an open type, and 0 says that the constant has no value yet:
+
+```text
+WHITE                         the address at its place: 0 calls the function `value WHITE()`, and another one gives the value behind it
+value WHITE()                 start_constant(table, record), the computation, keep_constant(table, slot, a box with the result)
+```
+
+The compiler makes the function `value WHITE()` from the definition (`make_value_tree` of [ComputedConstant.gl](../../../compiler/ComputedConstant.gl)). It declares `no_outside_effect` and `same_result`, so
+the word of the [active declaration](#the-declaration-that-is-active) checks it at the safety level 2. `keep_constant` copies the value into the
+[memory of the constants](../runtime/memory.md#the-values-of-the-constants), and gives the copy to the first use too. So each use has the same object.
+
+- **A read marks the slot of the constant,** also when the value is there. So the tests that need a constant are known, and an edit of its computation starts them again.
+- **The record** of `start_constant` lies in the frame of the function and names the slot. A second start of the same constant in one task finds its record, and the run ends because the constant needs itself.
+  An exception takes the records back as it does with a `with`, and the constant has no value.
+- **A small function `value WHITE()`** has no copy in its callers, because each use would then hold the code of the computation.
+- **A literal** without a written type is no computed constant: its value stands in the code of each use.
+
 ## Tasks
 
 The code of a task is the code of a closure, so a task needs no code of its own. The compiler reads `@async value` as `schedule(Task(() -> value))`:
@@ -959,6 +981,12 @@ language, a seed and an executable of a build with `--processor x86-64` use the 
 ([decision 83](../../design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor),
 [decision 183](../../design/architecture-decisions.md#183-a-build-makes-code-for-the-processor-of-the-machine)). LLVM makes both from the same text, and the key of a
 block holds the machine.
+
+## Tables of constants
+
+LLVM makes a table from a chain of comparisons whose branches give constants. A table of numbers or of distances lies behind the code of the block. A table of addresses can not, because a block runs at each address.
+LLVM makes one when a number inside the chain has no constant text of its own. Then the object file has a section that is not only read, and the server compiles the text a second time with the attribute
+`no-jump-tables` ([decision 272](../../design/architecture-decisions.md#272-a-function-whose-table-would-hold-addresses-is-compiled-a-second-time-without-tables)). The chain of this function then runs as comparisons.
 
 ## Copies of small functions
 
