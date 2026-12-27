@@ -1,7 +1,7 @@
 # A call without a meaning in the language asks the library
 
-> **Status (2026-12-27):** the steps 1 and 2 are done on the local branch `call-without-a-meaning`, and step 3 waits for a word of the owner. **The owner** asked for this short design on 2026-12-26 ("Yes"), and answered "I agree" to the report about it, which recommends one rule
-> (B). It is decision 264. The points 2 and 3 of [section 7](#7-the-decisions) are proposals of the assistant in this design, and so are all other points. The owner approved the build of the steps 1 and 2 on 2026-12-26 ("Yes, start to build steps 1 and 2"). Step 3 and the land need a word of the owner. The facts come from the code of `main`
+> **Status (2026-12-27):** the steps 1 to 3 are done on the local branch `call-without-a-meaning`. Step 4 and the land are open. **The owner** asked for this short design on 2026-12-26 ("Yes"), and answered "I agree" to the report about it, which recommends one rule
+> (B). It is decision 264. The points 2 and 3 of [section 7](#7-the-decisions) are proposals of the assistant in this design, and so are all other points. The owner approved the build of the steps 1 and 2 on 2026-12-26 ("Yes, start to build steps 1 and 2"), and step 3 on 2026-12-27 ("Yes"), on the local branch, without a land and without a push. The land needs a word of the owner. The facts come from the code of `main`
 > 615b5a0a2 and from the source of Julia, and no program ran for them. A number with the word *estimate* is not measured.
 
 ## 1. The problem
@@ -118,7 +118,15 @@ The branches `line-codes`, `commands` and `computed-names` change `Checker.gl`, 
   - **The cause of the 3.75 % is a tenth search for free memory,** and not the rule. The compiler of `main` compiles the source of this branch with 10 searches and 15,953 million instructions, and the compiler of this branch compiles
     the source of `main` with 9 searches and 15,384 million. So 8 kB more source reach the next search. The branch `commands` has the same jump of both rows. Both compilers give the same machine code for both sources.
   - **The first build of the compiler** has 0.35 to 0.45 % more instructions, the compiler as a file has 0.28 % more bytes. `giulia` has the same size as on `main`, 843,608 bytes.
-- [ ] **Step 3: the methods in the library.** 10,000 random calls of each form give the value or the error of stock Julia, with `NaN`, `-0.0`, an empty tuple, tuples of different lengths, and places outside of the list.
+- [x] **Step 3: the methods in the library.** 10,000 random calls of each form give the value or the error of stock Julia, with `NaN`, `-0.0`, an empty tuple, tuples of different lengths, and places outside of the list.
+  - **The methods:** `isless` for two tuples and for two lists and `<` for two tuples stand in [order.gl](../../library/library/order.gl), `isless` for two texts and two symbols in [text.gl](../../library/library/text.gl),
+    `items[places]` and `eachindex` of a tuple in [range.gl](../../library/library/range.gl). `comes_before` is gone, and so are the three `isless` of a part of a text: the one for two `AbstractString` takes them.
+  - **The random calls** are in [OrderFunctionTest.jl](../../test/OrderFunctionTest.jl): 28 pairs of values in each call, sorts and searches with `lt = isless`, and the items at a list of places, with known and with open types. A run with 10,000 calls of each
+    of the seven functions of the program had no difference. [LanguageMeaningTest.jl](../../test/LanguageMeaningTest.jl) now uses the methods of the library, and compares each two of 30 values, also those without an order, and the text of each `BoundsError`.
+  - **For lists with items of known types that have no order,** such as `["a"] < [1]`, the run ends with the message of the compiler, and stock Julia throws a `MethodError`. This is the form of each such call in a method with type parameters.
+  - **`checkbounds` had two texts that differ from Julia,** which are repaired: a list of places is `[[1, 0]]` and not `[1, 0]`, and `eachindex(items)` is `[1:9]` and not `[Base.OneTo(9)]`.
+  - **The sort of 10,000 tuples** needs 2,891 million instructions, and 5,911 million with `comes_before`.
+  - **Not in this step:** `max`, `min`, `maximum` and `minimum` of texts and tuples end with a `MethodError`, as before. `isless` makes one general method possible. `isless` of two tuples with the same names is missing too.
 - [ ] **Step 4: the documents,** the records and the land. After it, the session of the converter removes its forms.
 
 ## 7. The decisions

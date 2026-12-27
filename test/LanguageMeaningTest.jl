@@ -1,7 +1,7 @@
 # `has_language_meaning` of the compiler says whether the language computes a call for values of some exact types. This test compares it with the two programs that compute the calls: the
 # checker, which takes or refuses a call whose types it knows, and the run process, which computes a call or ends the run when only the run knows the types.
 
-load_helpers("LanguageRun")
+load_helpers("LanguageRun", "LanguageText")
 
 "The types of the values, one for each kind that a rule names, and the values themselves as texts."
 const MEANING_VALUES = ["Int" => "7", "Int8" => "Int8(-7)", "UInt8" => "UInt8(200)", "UInt64" => "reinterpret(UInt64, -2)", "Bool" => "true", "Float64" => "2.5", "Float32" => "1.5f0", "Char" => "'b'",
@@ -122,70 +122,20 @@ end
     @test filter(!isnothing, different) == []
 end
 
-# The methods that a program writes for calls without a meaning in the language. Julia has most of them, so stock Julia runs only the calls.
-const WRITTEN_METHODS = """
-    function Base.isless(a::Tuple, b::Tuple)::Bool
-        index = 1
-        while index <= length(a) && index <= length(b)
-            if !isequal(a[index], b[index])
-                return isless(a[index], b[index])
-            end
-            index = index + 1
-        end
-        return length(a) < length(b)
-    end
-    function Base.:<(a::Tuple, b::Tuple)::Bool
-        index = 1
-        while index <= length(a) && index <= length(b)
-            if a[index] != b[index]
-                return a[index] < b[index]
-            end
-            index = index + 1
-        end
-        return length(a) < length(b)
-    end
-    function Base.isless(a::String, b::String)::Bool
-        index = 1
-        while index <= ncodeunits(a) && index <= ncodeunits(b)
-            if codeunit(a, index) != codeunit(b, index)
-                return codeunit(a, index) < codeunit(b, index)
-            end
-            index = index + 1
-        end
-        return ncodeunits(a) < ncodeunits(b)
-    end
-    function Base.isless(a::Symbol, b::Symbol)::Bool
-        return string(a) < string(b)
-    end
-    function Base.isless(a::Vector, b::Vector)::Bool
-        index = 1
-        while index <= length(a) && index <= length(b)
-            if !isequal(a[index], b[index])
-                return isless(a[index], b[index])
-            end
-            index = index + 1
-        end
-        return length(a) < length(b)
-    end
-    function Base.getindex(items::Vector{T}, places::Vector{Int})::Vector{T} where {T}
-        found = T[]
-        for place in places
-            push!(found, items[place])
-        end
-        return found
-    end
-    function Base.eachindex(items::Tuple)
-        places = Int[]
-        while length(places) < length(items)
-            push!(places, length(places) + 1)
-        end
-        return places
-    end
-    """
+"The groups of the library with the methods for calls without a meaning in the language, and the groups that they need."
+const MEANING_LIBRARY = join(map(read_library_group, ["text.gl", "substring.gl", "order.gl", "range.gl", "list.gl", "array.gl", "number.gl", "function.gl", "character.gl", "output.gl"]), "\n")
+
+"""
+Whether a call ends as in stock Julia, but with the message of the compiler. For lists with items of known types, the code of a library method has the types of the items, so the compiler
+says at the comparison that they have no order. Stock Julia throws a `MethodError` there.
+"""
+is_known_order_error((call, (_, _, exception), result)) = exception == "MethodError" && startswith(result.text, "`isless` needs two numbers or two characters, it gets ")
+
+"Values of each kind that has an order, and values without one."
 const ORDERED_VALUES = [["(1, 2)", "(1, 3)", "(1,)", "()", "(1.0,)", "(NaN,)", "(-0.0,)", "(0.0,)", "(1, \"a\")", "((1, 2), 3)", "(\"a\", 1)"], ["\"\"", "\"a\"", "\"ab\"", "\"é\""], [":a", ":b"],
     ["[1, 2]", "[1, 3]", "Int[]", "[1.0]", "[\"a\", \"b\"]"], ["1", "-0.0", "0.0", "NaN"], ["'b'"], ["nothing"]]
 
-@testset "a program writes the methods that the language does not have" begin
+@testset "the library has the methods that the language does not have, and a call without a method is an error as in stock Julia" begin
     calls = [(is_open, a, b) for is_open in (false, true) for (group, values) in enumerate(ORDERED_VALUES) for (other_group, others) in enumerate(ORDERED_VALUES) for a in values, b in others
              if is_open || group == other_group && group < 7]
     text = """
@@ -222,17 +172,29 @@ const ORDERED_VALUES = [["(1, 2)", "(1, 3)", "(1,)", "()", "(1.0,)", "(NaN,)", "
         function fail_index(text::String)
             return hide([1, 2])[hide(text)]
         end
-        function fail_place(text::String)
-            return hide([1, 2])[hide([1, 3])]
+        function describe_end(call::F)::String where {F}
+            try
+                return string(call())
+            catch exception
+                return sprint(showerror, exception)
+            end
+        end
+        function run_wrong_places(text::String)
+            place = parse(Int, text)
+            items, others, places = [1, 2, 3], Any["a", 2], [1, place]
+            return join([describe_end(() -> items[places]), describe_end(() -> hide(others)[hide(places)]), describe_end(() -> checkbounds(items, places)),
+                         describe_end(() -> items[place:(place + 1)]), describe_end(() -> checkbounds(items, place:(place + 1))), describe_end(() -> items[eachindex(1:place)]),
+                         describe_end(() -> checkbounds(items, eachindex(1:place))), describe_end(() -> items[1:2:place]), describe_end(() -> checkbounds(items, 1:2:place)), describe_end(() -> checkbounds(items, place)),
+                         describe_end(() -> hide((1, "a"))[place])], "; ")
         end
         function fail_write(text::String)
             hide([1, 2])[hide([1, 2])] = 3
             return "no"
         end
         """ * join("function run_$index(text::String)\n    return compare_$(is_open ? "open" : "known")($a, $b)\nend\n" for (index, (is_open, a, b)) in enumerate(calls))
-    names = [["run_$index" => "" for index in eachindex(calls)]; "run_places" => "a"; "run_texts" => "b"; "run_texts" => "a"; "fail_texts" => "b"; "fail_index" => "a"; "fail_place" => ""]
+    names = [["run_$index" => "" for index in eachindex(calls)]; "run_places" => "a"; "run_texts" => "b"; "run_texts" => "a"; "fail_texts" => "b"; "fail_index" => "a"; ["run_wrong_places" => place for place in ("-1", "0", "2", "3", "9")]]
     for is_direct in (false, true)
-        @test find_differences(compile_program(WRITTEN_METHODS * text; is_direct), text, names) == []
+        @test filter(!is_known_order_error, find_differences(compile_program(string(MEANING_LIBRARY, text); is_direct), text, names)) == []
     end
 end
 
