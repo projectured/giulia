@@ -382,6 +382,25 @@ in Giulia again. This changes no count of the accepted methods. Each row is a la
 | step 3 | the variables such as `temporary_1` in front of a statement (`keep_value!`, `write_in_order!`, `write_block_value!`); the closure around a `try` (`write_try_value!`); the names such as `x_2` for a `let` (`write_let!`); `while true` with a `break` for a condition with lines (`write_while!`); `write_chain!` |
 | step 4 | the converter drops the `const` of a field |
 
+**How often the converter writes the `return` of step 2.** The count is of 2026-12-27, over the 1,065 files of `source/` and `package/` of the editor. It reads the lines and their indents and not the tree, so it is no exact number. It has the 8,231
+functions with `function` and the 682 closures with more than one line, and each branch of a last `if` or `try` counts alone. 415 places end with a `return` of the author, and 79 with a `throw`. The converter writes the end of the others:
+
+| The last statement in the source | Places | What the converter writes today |
+|---|---|---|
+| a call | 3,465 | `return` before it; for `push!(items, x)` (52 places) the call and then `return items`; for `print` and `show` (71) the call and then `return nothing` |
+| a name, a literal, an operation or a tuple | 2,711 | `return` before it |
+| `a ? b : c` | 1,135 | an `if` with a `return` in each branch, which needs step 3 too |
+| `nothing` | 877 | `return nothing` |
+| a macro, such as `@reference_case` | 183 | the code that the macro makes, with a `return` in each path |
+| `a && b`, `a \|\| b` | 173 | `return a && b`, or an `if` with a `return` in each branch when `b` has an effect |
+| a loop | 119 | a line `return nothing` behind it |
+| an assignment | 62 | a line `return name` behind it |
+| an `if` without `else` | 18 | an `else` with `return nothing` |
+
+A `return` without a value stands in 227 other places, and the converter writes `return nothing`.
+
+**What step 2 has no rule for yet:** `push!` gives no value in Giulia, and its array in Julia. So a function that ends with `push!(items, x)` gives no value after step 2 either, and the converter keeps its `return items`.
+
 ## 7. What is not in this plan
 
 | Form | Why | Where |
