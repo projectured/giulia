@@ -141,6 +141,15 @@ function haskey₇₁₄₃(dictionary::D, key::S)::Bool where {S, D<:StoredDict
     return find_key(dictionary, key) != 0
 end
 
+# A dictionary of the program has only the methods that the program writes. `iterate`, `length` and `get` are enough for each function of this file that reads a
+# dictionary, as in Julia. `NoValue()` is the default for `get` that no entry has.
+struct NoValue₈₉₅₂
+end
+
+function haskey₇₁₄₃(dictionary::D, key::S)::Bool where {S, D<:AbstractDict}
+    return key in keys(dictionary)
+end
+
 # The keys of a tuple with names are its names, and the places of its parts.
 function haskey₇₁₄₃(options::T, name::Symbol)::Bool where {T<:NamedTuple}
     return isdefined(options, name)
@@ -182,6 +191,14 @@ end
 
 # `make` gives the value for a key that the dictionary does not have.
 # The key that the dictionary has for `key`, which can be another object that is equal to it.
+function Base.getindex(dictionary::D, key::S)::V where {S, K, V, D<:AbstractDict{K,V}}
+    value = get(dictionary, key, NoValue())
+    if value isa NoValue
+        throw(KeyError(key))
+    end
+    return value
+end
+
 function getkey₈₉₄₃(dictionary::Dict{K,V}, key::S, default::W) where {S, W, K, V}
     number = find_key(dictionary, key)
     if number == 0
@@ -390,12 +407,25 @@ function get_index₇₁₁₀(keys::KeySet{K,D})::KeyIndex where {K, D<:StoredD
     return keys.dict.index
 end
 
+# A dictionary of the program has no list and no index of its keys, so they come from a new set.
+function get_keys₇₁₀₉(keys::KeySet{K,D})::Vector{K} where {K, D<:AbstractDict{K}}
+    return Set{K}(collect(keys)).keys
+end
+
+function get_index₇₁₁₀(keys::KeySet{K,D})::KeyIndex where {K, D<:AbstractDict{K}}
+    return Set{K}(collect(keys)).index
+end
+
 struct ValueIterator₇₁₅₂{D<:AbstractDict}
     dict₇₁₆₇::D
 end
 
 function keys₇₁₅₃(dictionary::D)::KeySet{K,D} where {K, V, D<:AbstractDict{K,V}}
     return KeySet{K,D}(dictionary)
+end
+
+function pairs₈₇₉₄(dictionary::D)::D where {D<:AbstractDict}
+    return dictionary
 end
 
 # The names of a tuple with names, as a tuple.
@@ -411,6 +441,10 @@ function filter₇₁₂₄(test::F, keys::KeySet{K,D})::Set{K} where {F, K, D<:
     return filter!(test, copy_keys(keys))
 end
 
+function Base.length(keys::KeySet{K,D})::Int where {K, D<:AbstractDict{K}}
+    return length(keys.dict)
+end
+
 function Base.length(values::ValueIterator{D})::Int where {D<:AbstractDict}
     return length(values.dict)
 end
@@ -419,8 +453,12 @@ function isempty₆(values::ValueIterator{D})::Bool where {D<:AbstractDict}
     return length(values.dict) == 0
 end
 
-function Base.in(key::S, keys::KeySet{K,D})::Bool where {S, K, D<:AbstractDict{K}}
+function Base.in(key::S, keys::KeySet{K,D})::Bool where {S, K, D<:StoredDict{K}}
     return haskey(keys.dict, key)
+end
+
+function Base.in(key::S, keys::KeySet{K,D})::Bool where {S, K, D<:AbstractDict{K}}
+    return !(get(keys.dict, key, NoValue()) isa NoValue)
 end
 
 function Base.in(item::S, values::ValueIterator{D})::Bool where {S, D<:AbstractDict}
@@ -438,6 +476,53 @@ function Base.in(entry::Pair{A,B}, dictionary::D)::Bool where {A, B, D<:StoredDi
     return number != 0 && dictionary.values[number] == entry.second
 end
 
+function Base.in(entry::Pair{A,B}, dictionary::D)::Bool where {A, B, D<:AbstractDict}
+    value = get(dictionary, entry.first, NoValue())
+    return !(value isa NoValue) && value == entry.second
+end
+
+function Base.iterate(keys::KeySet{K,D}, state::S = (0, keys.dict.index.added)) where {K,
+        D<:StoredDict{K}, S<:Tuple}
+    number = find_next_key(keys.dict.index, state[1], state[2])
+    if number == 0
+        return nothing
+    end
+    return (keys.dict.keys[number], (number, state[2]))
+end
+
+# A loop over the keys or the values of a dictionary of the program takes its entries.
+function Base.iterate(keys::KeySet{K,D}) where {K, D<:AbstractDict{K}}
+    found = iterate(keys.dict)
+    if found === nothing
+        return nothing
+    end
+    return (found[1].first, found[2])
+end
+
+function Base.iterate(keys::KeySet{K,D}, state::S) where {K, D<:AbstractDict{K}, S}
+    found = iterate(keys.dict, state)
+    if found === nothing
+        return nothing
+    end
+    return (found[1].first, found[2])
+end
+
+function Base.iterate(values::ValueIterator{D}) where {D<:AbstractDict}
+    found = iterate(values.dict)
+    if found === nothing
+        return nothing
+    end
+    return (found[1].second, found[2])
+end
+
+function Base.iterate(values::ValueIterator{D}, state::S) where {D<:AbstractDict, S}
+    found = iterate(values.dict, state)
+    if found === nothing
+        return nothing
+    end
+    return (found[1].second, found[2])
+end
+
 function Base.iterate(values::ValueIterator{D},
                       state::S = (0, values.dict.index.added)) where {D<:StoredDict, S<:Tuple}
     number = find_next_key(values.dict.index, state[1], state[2])
@@ -452,6 +537,10 @@ function collect₇₁₂₅(dictionary::D)::Vector{Pair{K,V}} where {K, V, D<:S
     return collect_entries(dictionary.keys, dictionary.values, dictionary.index)
 end
 
+function collect₇₁₂₅(dictionary::D)::Vector{Pair{K,V}} where {K, V, D<:AbstractDict{K,V}}
+    return push_each!(Pair{K,V}[], dictionary)
+end
+
 function collect_entries₇₁₅₅(keys::Vector{K}, values::Vector{V},
                              index::KeyIndex)::Vector{Pair{K,V}} where {K, V}
     collected = Pair{K,V}[]
@@ -463,8 +552,20 @@ function collect_entries₇₁₅₅(keys::Vector{K}, values::Vector{V},
     return collected
 end
 
-function collect₇₁₂₅(values::ValueIterator{D}) where {D<:StoredDict}
+function collect₇₁₂₅(values::ValueIterator{D})::Vector{V} where {K, V, D<:StoredDict{K,V}}
     return collect_items(values.dict.values, values.dict.index)
+end
+
+function collect₇₁₂₅(values::ValueIterator{D})::Vector{V} where {K, V, D<:AbstractDict{K,V}}
+    return push_each!(V[], values)
+end
+
+function collect₇₁₂₅(keys::KeySet{K,D})::Vector{K} where {K, D<:StoredDict{K}}
+    return collect_items(keys.dict.keys, keys.dict.index)
+end
+
+function collect₇₁₂₅(keys::KeySet{K,D})::Vector{K} where {K, D<:AbstractDict{K}}
+    return push_each!(K[], keys)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- two dictionaries
@@ -544,6 +645,16 @@ function filter₇₁₂₄(test::F, dictionary::D)::D where {F, D<:StoredDict}
     return filter!(test, copy(dictionary))
 end
 
+function filter₇₁₂₄(test::F, dictionary::D)::Dict{K,V} where {F, K, V, D<:AbstractDict{K,V}}
+    kept = Dict{K,V}()
+    for entry in dictionary
+        if test(entry)
+            push!(kept, entry)
+        end
+    end
+    return kept
+end
+
 # Two dictionaries are equal when they have the same keys with equal values, in any order.
 function Base.:(==)(first::Dict{K,V}, second::Dict{L,W})::Bool where {K, V, L, W}
     return has_same_entries(first, second, false)
@@ -561,12 +672,7 @@ function Base.isequal(first::IdDict{K,V}, second::IdDict{L,W})::Bool where {K, V
     return has_same_entries(first, second, true)
 end
 
-# The default for `get` that no entry has.
-struct NoValue₈₉₅₂
-end
-
-# A dictionary of the program, and a dictionary beside one of another type. An `IdDict` equals only an `IdDict`. A dictionary of the program has only the methods that the
-# program writes: `iterate`, `length` and `get` are enough here, as in Julia.
+# A dictionary of the program, and a dictionary beside one of another type. An `IdDict` equals only an `IdDict`.
 function Base.:(==)(first::D, second::E)::Bool where {D<:AbstractDict, E<:AbstractDict}
     return has_equal_entries(first, second, false)
 end

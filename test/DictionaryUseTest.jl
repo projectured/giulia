@@ -748,7 +748,7 @@ const WRONG_USE = """
 @testset "a wrong use of a dictionary says what is missing" begin
     make_wrong_program(body) = "$DICTIONARY_LIBRARY\n$USE_TYPES\n$WRONG_USE\nfunction run(text::String)\n $body\nend\n"
     for (body, message) in ("return length(Dict(1 => 2, 3 => :a))" => "there is no Dict(Pair{Int,Int}, Pair{Int,Symbol}); Dict exists as Dict(), Dict(AbstractDict), Dict(Pair), Dict(Pair{#1,#2}, Pair{#1,#2}, Vararg{Pair{#1,#2}}), Dict(Tuple), Dict(Vector{Pair{#1,#2}}), Dict(Vector{Tuple{#1,#2}})",
-                            "return length(Set(1))" => "there is no Set(Int); Set exists as Set(), Set(IndexedSet), Set(Vector)",
+                            "return length(Set(1))" => "there is no Set(Int); Set exists as Set(), Set(AbstractSet), Set(Vector)",
                             "return get(Dict([1 => 2]), 1, Val(:a))" => "a type parameter that is the type of a `Val`, as `T` of `f(x::T)`, is not in the language yet; write `x::Val` or `x` in the method",
                             "count = get(Dict([1 => 2]), 1, 0)\n count = text\n return count" => "count is Int, text gives String",
                             "return Dict([1 => 2]) + 1" => "`+` needs two numbers, it gets Dict{Int,Int} and Int")

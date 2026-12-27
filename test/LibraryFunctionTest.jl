@@ -82,6 +82,35 @@ function make_collections()::Vector{Any}
     return Any[Table{Symbol,Int}(entries), entries, Names(Set([:a, :b])), Set([:a, :b]), 3, "a"]
 end
 
+function count_entries(table)::Int
+    total = 0
+    for key in keys(table)
+        total = total + 1
+    end
+    for value in values(table)
+        total = total + value
+    end
+    for entry in pairs(table)
+        total = total + entry.second
+    end
+    return total
+end
+
+function test_own_reads()
+    items = make_collections()
+    for place in 1:2
+        table = items[place]
+        if count_entries(table) != 8 || !haskey(table, :a) || haskey(table, :c) || table[:b] != 2 || !(:a in keys(table)) || !((:a => 1) in table) || (:a => 2) in table
+            return false
+        end
+        if collect(keys(table)) != [:a, :b] || collect(values(table)) != [1, 2] || length(collect(table)) != 2 || isempty(table) || !(2 in values(table))
+            return false
+        end
+    end
+    names = items[3]
+    return collect(names) == [:a, :b] && Set(names) == names && union(names, [:c]) == Set([:a, :b, :c]) && !isempty(names)
+end
+
 function test_own_equality()
     values = make_collections()
     for first in 1:6
@@ -414,7 +443,7 @@ const KEEPER_SOURCE = """
                         @test contains(ask("set", "main"; input = make_loops(step)), "\"tests\": {\"passed\": 7, \"problems\": [], \"blocked\": []")
                     end
                     @test contains(ask("set", "main"; input = OPEN_WRITES), "\"tests\": {\"passed\": 8, \"problems\": [], \"blocked\": []")
-                    @test contains(ask("set", "main"; input = OWN_COLLECTIONS), "\"tests\": {\"passed\": 9, \"problems\": [], \"blocked\": []")
+                    @test contains(ask("set", "main"; input = OWN_COLLECTIONS), "\"tests\": {\"passed\": 10, \"problems\": [], \"blocked\": []")
                 end
             end
         end

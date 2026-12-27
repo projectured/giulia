@@ -302,7 +302,7 @@ function Set₇₁₀₇(items::Vector{T}) where {T}
     return Set{T}(items)
 end
 
-function Set₇₁₀₇(items::U) where {T, U<:IndexedSet{T}}
+function Set₇₁₀₇(items::U) where {T, U<:AbstractSet{T}}
     return Set{T}(items)
 end
 
@@ -335,8 +335,8 @@ function Base.length(set::U)::Int where {U<:IndexedSet}
     return get_index(set).count
 end
 
-function isempty₆(set::U)::Bool where {U<:IndexedSet}
-    return get_index(set).count == 0
+function isempty₆(set::U)::Bool where {U<:AbstractSet}
+    return length(set) == 0
 end
 
 function find_key₇₁₁₁ end
@@ -462,13 +462,13 @@ end
 # The state of a loop has the number of the last key, and the count of the new keys at the start. The loop can remove keys. After a new key, its next step throws.
 function Base.iterate(set::U,
                       state::S = (0,
-                                  get_index(set).added))::Union{Nothing,Tuple{T,Tuple{Int,Int}}} where {T,
-        U<:IndexedSet{T}, S<:Tuple}
-    number = find_next_key(get_index(set), state[1], state[2])
+                                  set.index.added))::Union{Nothing,Tuple{T,Tuple{Int,Int}}} where {T,
+        U<:StoredSet{T}, S<:Tuple}
+    number = find_next_key(set.index, state[1], state[2])
     if number == 0
         return nothing
     end
-    return (get_keys(set)[number], (number, state[2]))
+    return (set.keys[number], (number, state[2]))
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- two sets, and items
@@ -483,10 +483,11 @@ end
 
 function union!₇₁₁₅(set::U, other::W)::U where {U<:StoredSet, W<:IndexedSet}
     index = get_index(other)
+    keys = get_keys(other)
     added = index.added
     number = find_next_key(index, 0, added)
     while number != 0
-        push!(set, get_keys(other)[number])
+        push!(set, keys[number])
         number = find_next_key(index, number, added)
     end
     return set
@@ -503,6 +504,10 @@ end
 
 function union₇₁₁₇(first::U, items::I) where {U<:IndexedSet, I}
     return union!(copy_keys(first), items)
+end
+
+function union₇₁₁₇(first::U, items::I) where {U<:AbstractSet, I}
+    return union!(Set(first), items)
 end
 
 function setdiff!₇₁₁₈(set::U, items::I)::U where {U<:StoredSet, I}
@@ -531,10 +536,11 @@ end
 
 function issubset₇₁₂₂(first::U, other::W)::Bool where {U<:IndexedSet, W<:IndexedSet}
     index = get_index(first)
+    keys = get_keys(first)
     added = index.added
     number = find_next_key(index, 0, added)
     while number != 0
-        if !(get_keys(first)[number] in other)
+        if !(keys[number] in other)
             return false
         end
         number = find_next_key(index, number, added)
@@ -605,10 +611,11 @@ end
 function Base.hash(set::U, seed::UInt64)::UInt64 where {U<:IndexedSet}
     joined = UInt64(7046029254386353131)
     index = get_index(set)
+    keys = get_keys(set)
     added = index.added
     number = find_next_key(index, 0, added)
     while number != 0
-        joined = xor(joined, hash(get_keys(set)[number]))
+        joined = xor(joined, hash(keys[number]))
         number = find_next_key(index, number, added)
     end
     return hash(joined, seed)
@@ -648,6 +655,18 @@ function collect₇₁₂₅ end
 # The keys in an array.
 function collect₇₁₂₅(set::U)::Vector{T} where {T, U<:IndexedSet{T}}
     return collect_items(get_keys(set), get_index(set))
+end
+
+function collect₇₁₂₅(set::U)::Vector{T} where {T, U<:AbstractSet{T}}
+    return push_each!(T[], set)
+end
+
+# One loop for the items of each collection of the program.
+function push_each!₈₉₅₄(found::Vector{T}, items::I)::Vector{T} where {T, I}
+    for item in items
+        push!(found, item)
+    end
+    return found
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the print
