@@ -57,6 +57,22 @@ All other choices are proposals of the assistant. The owner approved them with t
 | 7 | **The new code is made in the folder `server-before/`.** When it is ready, `server/` and `server-before/` change their names in one call of the system (`renameat2` with `RENAME_EXCHANGE`). | The code goes into `server/`. A new server that does not compile then leaves a store without a server. |
 | 8 | **The branches `server` and `tools` get the sources of the clone,** and their old programs stay as `server-before` and `tools-before`. | A merge. It can stop with a conflict. |
 
+**Fault 232, open (found on 2026-12-27): a start with a newer `giulia` makes an older store useless.** Proposal 6 repairs it. A store of a clone of `e52d627f2` (2026-12-24 00:15)
+started with the `giulia` of `10a525f4c` (2026-12-27). The server said that it is ready, and then each command printed only the usage text.
+
+- **The cause, from a read of the code:** since `e8e18d55d` (2026-12-24 08:18), the client sends the number of the texts of a request as a negative number
+  ([Client.c](../../runtime/Client.c)). An older server reads a negative number as a request without arguments. So the fault needs a store of a clone from before this commit.
+- **The start also replaces the `giulia` in the folder of the store** (`prepare_folder` in [Server.gl](../../server/Server.gl)). So a new start with `store/giulia` had the same fault.
+- **The repair by hand:** a start with the `giulia` of `e52d627f2` made the store good again, and its program was still there.
+- **The limit of the test:** it tried only this one pair of versions. Nobody knows which other pairs fail, or how.
+
+A read of the code gave two facts for the step that builds proposal 6. No decision is made about them:
+
+- **No store of today has a `giulia` in `server/`.** The start looks only for `server/table`, and runs the code of `server/` with the program that the person started
+  ([Server.c](../../runtime/Server.c)). The file `giulia` in the folder of the store is the one of the last start. So it belongs to the server only when no other version started the store since.
+- **The first instance of a store reads the folder `tools/` beside the program that runs** ([Tools.gl](../../server/Tools.gl)). A program in `server/` has no such folder there. A trial showed the same
+  refusal for a start with `store/giulia`: `the server has no tools of an agent`.
+
 ## 3. The design
 
 ### 3.1 The two kinds of tables
