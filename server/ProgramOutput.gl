@@ -12,8 +12,9 @@ struct ProgramOutput
     end_text::String
 end
 
-# Write the field `output` of an answer, when the program printed something. The text is that of the program, so no name in it gets another form.
-function write_output_field!(writer::JsonWriter, output::ProgramOutput)
+# Write the field `output` of an answer, or `error_output` for a text for `stderr`, when the program wrote something there. The text is that of the program, so
+# no name in it gets another form.
+function write_output_field!(writer::JsonWriter, field::String, output::ProgramOutput)
     if output.whole_size == 0
         return
     end
@@ -21,7 +22,7 @@ function write_output_field!(writer::JsonWriter, output::ProgramOutput)
     if output.whole_size > PRINT_LIMIT
         text = cut_answer_print(output.start, output.end_text, output.whole_size)
     end
-    write_text_field!(writer, "output", text)
+    write_text_field!(writer, field, text)
 end
 
 # The first 5,000 bytes of `start`, ` ⋯ n bytes ⋯ ` and the last 4,950 bytes of `end_text`, for a print of `whole_size` bytes. The start ends before a

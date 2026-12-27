@@ -1142,12 +1142,14 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 write(alone, run_process)
                 chmod(alone, 0o755)
                 @test run_file(`$alone`) == (1, "", "$alone: this file has no program\n")
-                # No symbol of an executable can need a C library newer than the one of Ubuntu 22.04.
+                # No symbol of an executable or of `giulia` can need a C library newer than the one of Ubuntu 22.04.
                 if Sys.which("objdump") === nothing
                     @test_skip "objdump is not on this machine"
                 else
-                    symbols = read(`objdump -T $path`, String)
-                    @test maximum(VersionNumber(found[1]) for found in eachmatch(r"GLIBC_(\d+\.\d+(?:\.\d+)?)", symbols)) <= v"2.35"
+                    for file in (path, get_runtime_path())
+                        symbols = read(`objdump -T $file`, String)
+                        @test maximum(VersionNumber(found[1]) for found in eachmatch(r"GLIBC_(\d+\.\d+(?:\.\d+)?)", symbols)) <= v"2.35"
+                    end
                 end
             end
         end

@@ -16,6 +16,15 @@ struct ServerState
     holder_count::Int                        # the most holders that get requests at one time
     pause::Int                               # the milliseconds without a request after which a holder ends
     instance_pause::Int                      # the same for an instance
+    process::Int                             # the number of the server, so a copy knows that it is one
+    spare::Int                               # a file without a use: the server closes it to answer an agent when it can open no other file
+end
+
+# What the server works with while no event names it. A fault of the server ends all of it, so no agent waits for an answer that nobody gives.
+mutable struct UnwatchedWork
+    connection::Int                          # the connection of an agent, or 0
+    process::Int                             # the number of a new process, or 0
+    files::Vector{Int}
 end
 
 const EVENT_CONNECTION = 0                   # an agent sends a request
@@ -54,7 +63,7 @@ function make_state()
     folder = get_working_folder()
     write_text(1, combine_texts(["The server is ready. Its command is ", folder, "/", COMMAND_FILE, "\n"]))
     return ServerState(lock, listener, events, compiler, holders, read_setting("GIULIA_HOLDERS", 8), 1000 * read_setting("GIULIA_HOLDER_PAUSE", 600),
-                       1000 * read_setting("GIULIA_INSTANCE_PAUSE", 3600))
+                       1000 * read_setting("GIULIA_INSTANCE_PAUSE", 3600), get_process_number(), copy_file(listener))
 end
 
 # The number of a variable of the environment, or `default` without the variable. A text that is no number gives 0.
@@ -176,50 +185,113 @@ function advance(state::ServerState)
     if count < Int32(1)
         return state
     end
-    number = Int(event[2]) | Int(event[3]) << 31
+    work = UnwatchedWork(0, 0, Int[])
+    try
+        handle_event!(state, work, Int(event[2]) | Int(event[3]) << 31, Int(event[1]))
+    catch exception
+        # A copy of the server that answers a request stops here with its fault too, and the server gives it to the agent.
+        if get_process_number() == state.process
+            end_unwatched_work!(state, work, exception)
+        end
+        rethrow()
+    end
+    return state
+end
+
+# Do what an event asks for. `flags` say what happened with its file.
+function handle_event!(state::ServerState, work::UnwatchedWork, number::Int, flags::Int)
     kind = number & 7
     connection = (number >>> 3) & 16383
     fault = (number >>> 17) & 16383
     process = (number >>> 31) & 16383
     socket = (number >>> 45) & 16383
     if kind == EVENT_CONNECTION
-        accept_request(state)
+        accept_request(state, work)
     elseif kind == EVENT_ARGUMENTS
-        route_request(state, connection, Int(event[1]))
+        route_request(state, work, connection, flags)
     elseif kind == EVENT_END
         # A holder that ended can have a message about the end of the read, or about the copy that has the request now.
-        if socket == 0 || !has_message_about(state, socket, process)
+        if socket == 0 || !has_message_about(state, work, socket, process)
             remove_event!(state.events, connection)
             remove_event!(state.events, process)
-            finish_request(connection, fault, process)
+            finish_request(work, connection, fault, process)
         end
     elseif kind == EVENT_LEFT
         # The process can still be there. Its end is an event of its own. A holder that answered the read before the agent left goes on.
-        if socket == 0 || !has_message_about(state, socket, process)
+        if socket == 0 || !has_message_about(state, work, socket, process)
             remove_event!(state.events, connection)
             ccall((:pidfd_send_signal, LIBC), Int32, (Int32, Int32, Int, UInt32), Int32(process), Int32(9), 0, UInt32(0))
         end
     elseif kind == EVENT_WAITING
-        finish_waiting_request(state, connection, fault, process, socket)
+        finish_waiting_request(state, work, connection, fault, process, socket)
     elseif kind == EVENT_HOLDER
-        read_holder_messages(state, socket)
+        read_holder_messages(state, work, socket)
     else
-        finish_holder(state, socket, process)
+        finish_holder(state, work, socket, process)
     end
-    return state
+end
+
+# The server had a fault. End what no event names: a process that nobody would wait for, the files, and the connection, whose agent gets the reason.
+function end_unwatched_work!(state::ServerState, work::UnwatchedWork, exception::Any)
+    if work.process != 0
+        ccall((:kill, LIBC), Int32, (Int32, Int32), Int32(work.process), Int32(9))
+    end
+    if work.connection != 0
+        reason = "it can not do the request"
+        if exception isa ErrorException
+            reason = exception.msg
+        end
+        remove_event!(state.events, work.connection)
+        send_fault(work.connection, reason)
+        end_connection(work.connection)
+    end
+    for file in work.files
+        remove_event!(state.events, file)
+        close_file(file)
+    end
+    if work.process != 0
+        wait_for_process(work.process)
+    end
+end
+
+# The events name the files of the work now, or the server closed them.
+function forget_work!(work::UnwatchedWork)
+    work.connection = 0
+    work.process = 0
+    work.files = Int[]
+end
+
+# Let an agent see the end of its answer. A later request got a copy of the connection, so a close alone does not tell it.
+function end_connection(connection::Int)
+    ccall((:shutdown, LIBC), Int32, (Int32, Int32), Int32(connection), Int32(2))
+    close_file(connection)
 end
 
 # Take a connection, and wait until it has the command and the branch of its request.
-function accept_request(state::ServerState)
-    connection = Int(ccall((:accept4, LIBC), Int32, (Int32, Int, Int, Int32), Int32(state.listener), 0, 0, Int32(CLOSE_ON_EXEC)))
+function accept_request(state::ServerState, work::UnwatchedWork)
+    connection = accept_connection(state)
+    if connection < 0 && (get_error_number() == ERROR_FILE_COUNT || get_error_number() == ERROR_SYSTEM_FILE_COUNT)
+        # An agent that waits for a free number would wait as long as the programs of other agents run.
+        close_file(state.spare)
+        connection = accept_connection(state)
+        if connection >= 0
+            send_fault(connection, "the server has too many open files")
+            end_connection(connection)
+        end
+        ccall((:dup3, LIBC), Int32, (Int32, Int32, Int32), Int32(state.listener), Int32(state.spare), Int32(CLOSE_ON_EXEC))
+        return
+    end
     if connection < 0
         return
     end
-    if connection >= FILE_LIMIT
-        close_file(connection)
-        return
-    end
+    work.connection = connection
     add_event!(state.events, connection, EVENT_READ | EVENT_HANG_UP | EVENT_EDGE, join_files(EVENT_ARGUMENTS, connection, 0, 0, 0))
+    forget_work!(work)
+end
+
+# The number of the next connection, or a negative one.
+function accept_connection(state::ServerState)
+    return Int(ccall((:accept4, LIBC), Int32, (Int32, Int, Int, Int32), Int32(state.listener), 0, 0, Int32(CLOSE_ON_EXEC)))
 end
 
 const PEEK_SIZE = 1056                       # the header and the first bytes of the arguments, which have the command and the branch
@@ -227,7 +299,7 @@ const MESSAGE_PEEK = 2                       # `MSG_PEEK`: the bytes stay in the
 
 # Read the command and the branch of a request, and leave them in the connection. Give the request to the holder of its branch, or to a copy of the server.
 # `flags` are those of the event. An agent that closed the connection before the whole start of its request sends no more bytes, so no event comes again.
-function route_request(state::ServerState, connection::Int, flags::Int)
+function route_request(state::ServerState, work::UnwatchedWork, connection::Int, flags::Int)
     bytes = make_bytes(PEEK_SIZE)
     count = ccall((:recv, LIBC), Int, (Int32, Ptr{UInt8}, Int, Int32), Int32(connection), bytes, length(bytes), Int32(MESSAGE_PEEK | SEND_NO_WAIT))
     if count < 0 && (get_error_number() == ERROR_TRY_AGAIN || get_error_number() == ERROR_INTERRUPTED)
@@ -253,6 +325,7 @@ function route_request(state::ServerState, connection::Int, flags::Int)
         end
         return
     end
+    work.connection = connection
     remove_event!(state.events, connection)
     if text_count < 1
         arguments = String[]                 # a copy of the server refuses the request of an old client
@@ -270,10 +343,10 @@ function route_request(state::ServerState, connection::Int, flags::Int)
         end
     end
     if branch == "" || state.holder_count == 0
-        start_request(state, connection)
+        start_request(state, work, connection)
     else
         # A copy of the holder answers a read that is not here as a whole, because the holder must not wait for an agent.
-        give_request!(state, connection, branch, is_holder_read(arguments[1]) && has_all_arguments(bytes, count))
+        give_request!(state, work, connection, branch, is_holder_read(arguments[1]) && has_all_arguments(bytes, count))
     end
 end
 
@@ -357,35 +430,43 @@ function end_search_delay()
 end
 
 # Make a copy of the server for a request.
-function start_request(state::ServerState, connection::Int)
+function start_request(state::ServerState, work::UnwatchedWork, connection::Int)
     fault = make_memory_file()
+    push!(work.files, fault)
     process = copy_process()
     if process == 0
         close_file(state.lock)
         close_file(state.listener)
         close_file(state.events)
         close_file(state.holders)
+        close_file(state.spare)
         replace_file(2, fault)
         delay_searches()
         answer_connection(connection, state.compiler)
         end_process(0)
     end
-    watch_request(state, connection, fault, process)
+    work.process = process
+    watch_request(state, work, connection, fault, process)
 end
 
 # Watch the process of a request, and the connection of its agent.
-function watch_request(state::ServerState, connection::Int, fault::Int, process::Int)
+function watch_request(state::ServerState, work::UnwatchedWork, connection::Int, fault::Int, process::Int)
     process_file = open_process_file(process)
+    push!(work.files, process_file)
     add_event!(state.events, process_file, EVENT_READ, join_files(EVENT_END, connection, fault, process_file, 0))
     add_event!(state.events, connection, EVENT_HANG_UP, join_files(EVENT_LEFT, connection, fault, process_file, 0))
+    forget_work!(work)
 end
 
 function open_process_file(process::Int)
     return check_call(Int(ccall((:pidfd_open, LIBC), Int32, (Int32, UInt32), Int32(process), UInt32(0))), "watch a process")
 end
 
-# Close the files of a request whose process ended. When the process had a fault, the agent gets it as the answer.
-function finish_request(connection::Int, fault::Int, process::Int)
+# End a request whose process ended. When the process had a fault, the agent gets it as the answer. The output of the server gets it after the end of the
+# connection, so the answer of an agent does not depend on what the output takes.
+function finish_request(work::UnwatchedWork, connection::Int, fault::Int, process::Int)
+    work.connection = connection
+    work.files = [fault, process]
     information = make_zeros(16)
     is_known = ccall((:waitid, LIBC), Int32, (Int32, Int32, Ptr{UInt8}, Int32), Int32(3), Int32(process), information, Int32(4)) == Int32(0)
     code = Int(information[2] & 4294967295)                      # `si_code`
@@ -393,6 +474,7 @@ function finish_request(connection::Int, fault::Int, process::Int)
     if code != 1
         status = FIRST_SIGNAL_CODE + status
     end
+    text = ""
     if status != 0
         text = remove_line_end(read_memory_file(fault))
         if text == "" && is_known
@@ -401,17 +483,21 @@ function finish_request(connection::Int, fault::Int, process::Int)
             # The event of the end of a holder came first, and took the way in which it ended.
             text = "the process of the request ended"
         end
-        # The server sends the signal 9 when the agent left, and then nobody reads the answer. The system sends it to a request with too much memory.
-        if status != FIRST_SIGNAL_CODE + 9
-            write_text(2, combine_texts(["a fault in the server: ", text, "\n"]))
-        end
         send_fault(connection, text)
     end
-    # A later request got a copy of this connection, so a close alone does not tell the agent that the answer ended.
-    ccall((:shutdown, LIBC), Int32, (Int32, Int32), Int32(connection), Int32(2))
-    close_file(connection)
+    end_connection(connection)
     close_file(fault)
     close_file(process)
+    forget_work!(work)
+    # The server sends the signal 9 when the agent left, and then nobody reads the answer. The system sends it to a request with too much memory.
+    if status != 0 && status != FIRST_SIGNAL_CODE + 9
+        write_log(combine_texts(["a fault in the server: ", text, "\n"]))
+    end
+end
+
+# Write a text to the output for the errors of the server, as far as it takes the text now. It can be a pipe that nobody reads.
+function write_log(text::String)
+    ccall((:write_log, RUNTIME), Cvoid, (Ptr{UInt8}, Int), text, ncodeunits(text))
 end
 
 # Give an agent the fault of the process of its request. The process can have sent a part of its answer, or all of it. So a zero byte comes first, and the

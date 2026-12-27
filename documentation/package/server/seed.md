@@ -51,7 +51,7 @@ The second round finds the blocks of the first one in the store, so it compiles 
 ## The program `giulia` of a store
 
 The code of a server calls functions of the program `giulia`, and it reads the requests that the client in `giulia` sends. So it needs the `giulia` of its own version. A store keeps this file, and
-[Server.c](../../../runtime/Server.c) uses it ([decision 266](../../design/architecture-decisions.md#266-a-store-runs-its-own-giulia)):
+[Server.c](../../../runtime/Server.c) uses it ([decision 273](../../design/architecture-decisions.md#273-a-store-runs-its-own-giulia)):
 
 - **Each start of a store with a folder `server` goes on in the file `giulia` of the store,** whichever `giulia` the person started. So a person can compile the one of the clone again while the server runs.
 - **When the two files differ,** the start runs the one of the store, and says so. Only a program with exactly the version in `server/runtime-version` replaces it.

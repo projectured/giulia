@@ -174,7 +174,7 @@ Two faults on `main` need this before step 3:
 - **Fault 233: a compile of `giulia` in the clone stops a server that runs from this file.** The system removes the old file, and the server then can not start it for a test or an instance: `can not start …/giulia (deleted)`.
   The server works again after a new start.
 
-**One file in the folder of the store,** and not a second one in `server/` as in proposal 6. The store has the file `giulia` already, and the client of an agent is the same file, so the two always have one version. Decision 266 and
+**One file in the folder of the store,** and not a second one in `server/` as in proposal 6. The store has the file `giulia` already, and the client of an agent is the same file, so the two always have one version. Decision 273 and
 [seed.md](../../documentation/package/server/seed.md#the-program-giulia-of-a-store) have the rules. What the work showed:
 
 - **The C code of the start chooses the program,** because it runs before the server of the store. So the rule also holds for each store that exists.
