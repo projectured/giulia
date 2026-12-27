@@ -4864,7 +4864,8 @@ end
   `IO`. So a call with a `String` first has no meaning there, and a program can write a method for it, as for `∘` and `|>`. **Rejected:** the method in the text of the language, as the design of the prints planned it. Its exceptions, such as
   `SystemError`, and its helpers belong to the library.
 - **Why the run process does the work, and not a `ccall` of the library:** a `ccall` can do all, so nobody knows what it reads. The run process sees each path that passes [File.c](../../runtime/File.c), so it can later write down the
-  inputs of a test ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)) and give the test a temporary folder of its own.
+  inputs of a test ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)) and give the test a temporary folder of its own. The environment and the programs are no such inputs, because a test reaches
+  them only with `declares(outside_effect)`, and then it runs each time. So the library calls C for them ([decision 247](#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)).
 - **Why one function:** each function of the language costs a name, a check, its facts, its code and an entry of the run process. The written symbol tells the compiler which function of Linux it is, and so the types of the other values.
   **Rejected:** a function of the language for each function of Linux.
 - **The rules of Julia stand in the library,** in [file.gl](../../library/library/file.gl) and [path.gl](../../library/library/path.gl): the names, the keywords, the exceptions and their texts. An agent can read them and change them.
@@ -5297,6 +5298,37 @@ on 2026-12-24, and ordered the build. The other points are proposals of the assi
   283,681 bytes in the measure. One with the four calls on open values takes the code of the set too, although it never makes a set: 303,841 bytes in place of 295,201. This holds for each own method of a function of the language, and not only for a set.
 - **Shown by:** [SetLibraryTest.jl](../../test/SetLibraryTest.jl), against the `IdSet` of stock Julia.
 
+## 219. A constant can hold a struct that can not change
+
+**Built** in step 4 of [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([Constant.gl](../../compiler/Constant.gl), [language.md](../package/compiler/language.md#a-constant-that-holds-a-struct)).
+**The owner** approved it on 2026-12-25 with the design of the step. `const stderr = StandardStream(2)` is the first use: Julia names such a value by a constant, so a program that names it needs no change.
+
+- **Nothing is stored.** The checker puts the call of the struct in the place of the name, as it puts a literal there. The code makes the value in place, and LLVM often needs no memory for it. So an update of a live program and an
+  instance find no old value, and a value never has the layout of an older struct.
+- **No program sees a difference,** because `===` compares two structs that can not change by their fields.
+- **The layout of the constant holds the errors of its definition.** Each use of a constant with an error waits for it.
+- **An edit of the constant** runs the tests again that use it, as with a literal.
+- **Rejected: a value that the program computes once, as in Julia.** It needs an order between the constants, a time for the computation, and a place that each process and each instance fills again.
+- **Rejected: a function without arguments,** as `stderr()`. Each program of Julia that names `stderr` would need a change.
+- **Cost:** a large struct in a constant makes its value at each use. No program has one.
+- **Shown by:** [StructConstantTest.jl](../../test/StructConstantTest.jl), against stock Julia and in both servers.
+
+## 220. A task waits for an open file, and the kernel gets the list at each wait
+
+**Built** in step 4 of [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([Task.c](../../runtime/Task.c), [tasks.md](../package/runtime/tasks.md#the-line), [language.md](../package/compiler/language.md#a-wait-for-an-open-file)).
+**The owner** approved the design of the step on 2026-12-25: one wait for the text of a program, a terminal, a socket, the end of a program and a change in a folder, because Linux gives an open file for each of them.
+The approved design names `epoll`. The change to `ppoll` is a choice of the assistant at the build.
+
+- **`call_system(:poll, file, events)` is the only new wait.** Everything else of the outside is code of the library on other names of `call_system`, and the run process knows no `Process`, no buffer and no command.
+- **`ppoll` gets all files that a task waits for, each time.** So the list of the tasks is the only state. A copy of the process needs no new object, an end of a run leaves nothing behind, and a regular file as the standard input works.
+- **Rejected: `epoll`.** It keeps the list in the kernel, so a wait with 10,000 files costs less. But this list is a second state: a copy of the process shares it with the first one, a file that a program closed leaves it only at
+  times, and it refuses a regular file. A program can change to it later without a change of the language.
+- **Rejected: a thread for each wait, or signals of the kernel (`SIGIO`).** The first one needs a lock at each change of the line, and the second one says only that something came.
+- **Cost:** each wait takes time for each file in the list. Two tasks that send each other a byte through two pipes need 0.9 µs for each wait with its write and its read, beside 1 task that waits for another file. Beside 100
+  such tasks it is 9.4 µs, and beside 1,000 it is 89 µs: three runs of each, on 2026-12-25, on a machine with other work.
+- **In a test,** the wait and the other names of the outside need `declares(outside_effect)`, as a C function. A test has files of its own, but no environment and no program of its own.
+- **Shown by:** [OutsideTest.jl](../../test/OutsideTest.jl).
+
 ## 223. A pair is a struct of the library, and the language only takes it apart
 
 **Built** on 2026-12-25, as the open rest of part 3 of step 4 of [the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#loops-pairs-and-hash) ([pair.gl](../../library/library/pair.gl)). **The owner** approved with the plan that
@@ -5661,6 +5693,41 @@ The constructor of a document of the editor checks each field against its declar
 - **Not here:** the parts `type.a` and `type.b` of a union, `Base.uniontypes(type)`, and a union of two types that only the run knows. One method of the editor uses the first and the last one.
 - **Rejected:** a union as a value with the type `DataType`. A method for a `DataType` would then take it, and Julia selects another one.
 - **Shown by:** [UnionValueTest.jl](../../test/UnionValueTest.jl), which compares each use with stock Julia.
+
+## 246. A command is a literal, and its meaning is a method of `cmd_gen`
+
+**Built** in step 4 of [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([Command.gl](../../compiler/Command.gl), [language.md](../package/compiler/language.md#a-command)).
+**The owner** approved the design of the step on 2026-12-25: `` `git log $name` `` gives a `Cmd`, no shell reads it, and the literal calls a function of the library, as a `for` calls `iterate`. The points below are choices of the assistant at the build.
+
+- **The language knows only the words.** The checker makes the call `Base.cmd_gen((("git",), ("log",), (name,)))` from the literal, as Julia does. `Cmd` is a struct of the library, so the compiler has no type, no layout and no code for it.
+- **The store keeps the literal,** with its quotes. So `giulia show` gives the text that the agent wrote, and the names in it are uses, as those in a text.
+- **The parser refuses each command that Julia reads in another way than its text shows:** a byte that nobody sees, more than one `\` before a backtick, and a backtick in the code of a value. Julia reads the last one in two steps, and the first step ends
+  the literal at this backtick.
+- **A `|` between two commands and a `~` at the start of a word are errors** with the text to write in their place. Both are in Julia. The first one is a second way to write `pipeline`, and the second one is the only place where a command reads the environment.
+- **`in` is the name of a field.** The input of a program is `process.in` in Julia. The word stays an operator at each other place.
+- **Rejected: a type of the language for commands.** It would need a print, a layout and an equality in the compiler for one library.
+- **Rejected: a text that the run splits into words.** The value of a variable could then end a word, which is the fault of a shell that a command does not have.
+- **Shown by:** [CommandTest.jl](../../test/CommandTest.jl), with 3,000 random commands against `Base.shell_parse` of stock Julia, and the comparison `reader`.
+
+## 247. A program that runs has a task of the library, which waits for its end
+
+**Built** in step 4 of [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) ([process.gl](../../library/library/process.gl), [Command.c](../../runtime/Command.c), [library.md](../package/library/library.md#commands-and-programs)).
+**The owner** approved the design of the step on 2026-12-25. The points below are choices of the assistant at the build.
+
+- **The library calls the C library for programs and for the environment.** The owner approved this on 2026-12-27, before the land. The first form had this code in the run process, so each executable had it, also one that starts no program: a small
+  one had 8,192 bytes more, and its start needed 9,700 instructions more. A function of the library is only in the executables that use it. This is the rule for the plain parts of the run process in section 5.4 of [the roadmap](../../plan/pending/the-roadmap.md).
+- **`pidfd_open` gives an open file for the end of a program,** so the wait for it is [the wait for an open file](#220-a-task-waits-for-an-open-file-and-the-kernel-gets-the-list-at-each-wait). The task of the library starts with the program, asks for its end, and notes it.
+  So the system keeps no program that ended, also when nobody waits.
+- **`posix_spawn` starts a program,** because no code of the language can run between `fork` and `execve`. Its own search uses the `PATH` of this process, and it does not run a script without `#!`. So the library looks for the program itself, in the
+  order and with the errors of `execvp`, which Julia uses.
+- **A process of its own ends the programs of a test.** It is the subreaper of the test, so it finds each program, also one of another program and one with a session of its own, and also after a crash ([runtime.md](../package/runtime/runtime.md#the-programs-that-a-program-starts)).
+  **Rejected:** a list of the programs in the process of the test, which nobody reads after a crash, and `PR_SET_PDEATHSIG` for each program, which `posix_spawn` can not set.
+- **`SIGPIPE` is off from the first write into a pipe on.** A write into a pipe without a reader then gives an error, which the library makes an `IOError`. The output of the process itself keeps its end of today: `./program | head` stops.
+- **In a run of the server, the output of a program comes through a pipe.** The run process reads it while it waits for a file or a time, and the library waits so for the end of each program. So the text of the program stands before the next print of the run.
+- **Rejected: a file in memory for this output.** Nothing bounds its size while the program runs. The run process keeps only the first and the last part of an output.
+- **Rejected: a signal for the end of a program (`SIGCHLD`).** It says only that some program ended, and a library of C in the same process can take it.
+- **Cost:** a task for each program, with its stack of 4 MB in the addresses. Only the pages that it uses need memory.
+- **Shown by:** [ProcessTest.jl](../../test/ProcessTest.jl), against stock Julia.
 
 ## 250. A closure has one code for each count of values that a call can give
 

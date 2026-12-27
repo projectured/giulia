@@ -9,6 +9,8 @@
 // The first task is the one that the run starts with. Its record is in the line itself, and its stack is the one of `Call.c`. When it ends, the run ends.
 
 #include "Runtime.h"
+#include <errno.h>
+#include <poll.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/time.h>
@@ -50,7 +52,7 @@ static RandomState *find_random_state(TaskLine *tasks) {
 
 // Lets the run wait until a time of this clock. The last time never comes, so a test waits for it until its limit.
 static void wait_for_time(TaskLine *tasks, int64_t time) {
-    if (!tasks->test_time || time == INT64_MAX) sleep_in_run(time);
+    if (!tasks->test_time || time == INT64_MAX) sleep_in_run(time, NULL, 0);
     else if (time > tasks->test_time) tasks->test_time = time;
 }
 
@@ -249,7 +251,8 @@ void start_tasks(Machine *machine, const CallStack *stack) {
     finish_switch(tasks);
     give_back_records(tasks);
     tasks->first = tasks->last = NULL;
-    tasks->sleeping = (TaskList){0};
+    tasks->sleeping = tasks->polling = (TaskList){0};
+    tasks->look_time = 0;
     tasks->test_time = has_test_clock ? TEST_START : 0;
     tasks->folder = NULL;
     if (has_test_clock) seed_random_state(&tasks->random, 0);
@@ -266,7 +269,8 @@ void start_tasks(Machine *machine, const CallStack *stack) {
 void find_task_values(char **table) {
     TaskLine *tasks = get_machine(table)->tasks;
     const TaskRecord *first = &tasks->first_record;
-    const Task *held[] = {tasks->first, tasks->last, tasks->sleeping.first, tasks->sleeping.last, tasks->current->task, first->task};
+    const Task *held[] = {tasks->first, tasks->last, tasks->sleeping.first, tasks->sleeping.last, tasks->polling.first, tasks->polling.last, tasks->current->task,
+                          first->task};
     hold_task_words(table, (const char *const *)held, sizeof held / sizeof *held, NULL, 0);
     if (tasks->current == first) return;
     hold_task_words(table, (const char *const *)first->place, ((const char *)first->stack.end - first->place) / 8, first->changes, first->change_count);
@@ -322,6 +326,7 @@ static Task *take_first(TaskList *list) {
 static TaskList *get_list(TaskLine *tasks, const Task *task) {
     if (task->wait == WAIT_LINE) return (TaskList *)&tasks->first;
     if (task->wait == WAIT_TIME) return &tasks->sleeping;
+    if (task->wait == WAIT_FILE) return &tasks->polling;
     return task->wait == WAIT_TASK ? &((Task *)task->holder)->waiting : (TaskList *)task->holder;
 }
 
@@ -366,15 +371,67 @@ static void wake_sleepers(TaskLine *tasks) {
     while (tasks->sleeping.first && tasks->sleeping.first->record->wake_time <= now) add_to_line(tasks, take_first(&tasks->sleeping));
 }
 
+// Each task that waits for this file goes to the end of the line.
+void wake_file_tasks(TaskLine *tasks, int64_t file, int64_t result) {
+    for (Task *task = tasks->polling.first, *next; task; task = next) {
+        next = task->next;
+        if (task->record->file != file) continue;
+        take_from_list(tasks, task);
+        task->record->events = result;
+        add_to_line(tasks, task);
+    }
+}
+
+// Waits until a time of the clock, or until a file is ready that a task waits for. Each task whose file is ready goes to the end of the line. The kernel gets
+// all files at each wait, so nothing outside of the list says what a task waits for, also in a copy of the process. At least one task waits for a file.
+static void wait_for_files(char **table, int64_t time) {
+    static struct pollfd *files;
+    static int64_t room;
+    TaskLine *tasks = get_machine(table)->tasks;
+    int64_t count = 0;
+    for (const Task *task = tasks->polling.first; task; task = task->next) {
+        if (count + 2 >= room) files = reallocate(files, (room = 2 * room + 16) * sizeof *files);    // with two places for the outputs below
+        files[count++] = (struct pollfd){.fd = task->record->file, .events = (short)task->record->events};
+    }
+    // The text that the programs of this run print comes without a task that waits for it.
+    int outputs[2], output_count = server_programs ? server_programs->list_outputs(outputs) : 0;
+    for (int index = 0; index < output_count; index++) files[count + index] = (struct pollfd){.fd = outputs[index], .events = POLLIN};
+    if (time == 0) poll(files, count + output_count, 0);
+    else sleep_in_run(time, files, count + output_count);
+    if (output_count > 0) server_programs->take_outputs(get_machine(table));
+    tasks->look_time = read_steady_time();
+    Task *task = tasks->polling.first;
+    for (int64_t index = 0; index < count; index++) {
+        Task *next = task->next;
+        if (files[index].revents) {
+            take_from_list(tasks, task);
+            task->record->events = files[index].revents & POLLNVAL ? -EBADF : files[index].revents;
+            add_to_line(tasks, task);
+        }
+        task = next;
+    }
+}
+
+// Lets the tasks go on whose file is ready, while other tasks can run. The run looks at the files only after a pause, because a look is a call of the system.
+static const int64_t LOOK_PAUSE = 1000000;
+
+static void look_at_files(char **table) {
+    const TaskLine *tasks = get_machine(table)->tasks;
+    if (tasks->polling.first && read_steady_time() - tasks->look_time >= LOOK_PAUSE) wait_for_files(table, 0);
+}
+
 static bool take_stop(char **table);
 
 // Continues the first task of the line, or sleeps until one can run. The task that runs is in a list, or it ended.
 static void continue_line(char **table) {
     TaskLine *tasks = get_machine(table)->tasks;
     wake_sleepers(tasks);
+    if (tasks->first) look_at_files(table);
     while (!tasks->first) {
-        if (!tasks->sleeping.first) stop_in_run(table, FAULT_WAIT, 0, 0);
-        wait_for_time(tasks, tasks->sleeping.first->record->wake_time);
+        if (!tasks->sleeping.first && !tasks->polling.first) stop_in_run(table, FAULT_WAIT, 0, 0);
+        int64_t time = tasks->sleeping.first ? tasks->sleeping.first->record->wake_time : INT64_MAX;
+        if (tasks->polling.first) wait_for_files(table, time);
+        else wait_for_time(tasks, time);
         if (is_stop_asked) take_stop(table);
         wake_sleepers(tasks);
     }
@@ -427,7 +484,7 @@ static bool take_stop(char **table) {
 static char *wait_in_list(char **table, TaskList *list, char *holder, enum TaskWait wait) {
     TaskLine *tasks = get_machine(table)->tasks;
     if (is_stop_asked) take_stop(table);
-    if (!tasks->first && !tasks->sleeping.first && wait != WAIT_TIME) stop_in_run(table, FAULT_WAIT, 0, 0);
+    if (!tasks->first && !tasks->sleeping.first && !tasks->polling.first && wait != WAIT_TIME && wait != WAIT_FILE) stop_in_run(table, FAULT_WAIT, 0, 0);
     Task *task = find_current_task(table);
     if (task->wait != WAIT_NONE) throw_error(table, "the task waits already");
     task->holder = holder;
@@ -515,6 +572,7 @@ void yield_task(char **table) {
     TaskLine *tasks = get_machine(table)->tasks;
     if (is_stop_asked) take_stop(table);
     wake_sleepers(tasks);
+    look_at_files(table);
     if (tasks->first) wait_in_list(table, (TaskList *)&tasks->first, NULL, WAIT_LINE);
 }
 
@@ -574,6 +632,27 @@ void monitor_task(char **table, Task *task) {
     check_outside_effect(table, "errormonitor");
     if (task->has_failed && !task->is_monitored) write_task_failure(table, task);
     task->is_monitored = true;
+}
+
+// `call_system(:poll, file, events)`: waits until an open file is ready, and gives the events that came. The other tasks run during the wait. A file that is
+// ready already ends the wait at once when no other task can run. A `close` of the file ends it with an error.
+int64_t wait_for_file(char **table, int64_t file, int64_t events, const int64_t *types) {
+    TaskLine *tasks = get_machine(table)->tasks;
+    tasks->types = types;
+    if (file < 0 || file > INT32_MAX) return -EBADF;
+    TaskRecord *record = tasks->current;
+    if (!tasks->first) {
+        struct pollfd one = {.fd = (int)file, .events = (short)events};
+        if (poll(&one, 1, 0) > 0) {
+            // The file can be the end of a program, and all that the program wrote comes before the next text of this run.
+            if (server_programs) server_programs->take_outputs(get_machine(table));
+            return one.revents & POLLNVAL ? -EBADF : one.revents;
+        }
+    }
+    record->file = (int)file;
+    record->events = events;
+    wait_in_list(table, &tasks->polling, NULL, WAIT_FILE);
+    return record->events;
 }
 
 // -------------------------------------------------------------------------------------------------------------------- the functions of the clock

@@ -96,6 +96,12 @@ void *map_memory(size_t size, int protection, int flags) {
     return memory;
 }
 
+int make_copy(void) {
+    int copy = fork();
+    if (copy < 0) fail("cannot make a copy of the process");
+    return copy;
+}
+
 bool has_log;
 
 // After `poll`, a pipe takes PIPE_BUF bytes without a wait. The output of a server can be a pipe that nobody reads, or that its reader closed.

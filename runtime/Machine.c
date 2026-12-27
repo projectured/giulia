@@ -5229,8 +5229,9 @@ void set_value_print(PrintValue *function) { print_value = function; }
 // Gives the text of each `print` of the next runs to a function of the process. `finish` writes what this function kept, or it is NULL.
 static void (*finish_kept_output)(bool is_signal);
 
-void set_output(TakeOutput *take_output, void (*finish)(bool is_signal)) {
+void set_output(TakeOutput *take_output, TakeOutput *take_error_output, void (*finish)(bool is_signal)) {
     machine.take_output = take_output;
+    machine.take_error_output = take_error_output;
     finish_kept_output = finish;
 }
 

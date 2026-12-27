@@ -408,3 +408,32 @@ end
     end
     @test find_code(program) == find_code(replace(program, "a = 1)" => "a = 1, b = 2)"))
 end
+
+# ------------------------------------------------------------------------------------------------------------- a keyword without a `;` before it
+
+const NAMED_METHODS = """
+    const width = 3
+    struct Item
+        width::Int
+    end
+    function Item(; width::Int = 1)::Item
+        return Item(width)
+    end
+    function get_width(numbers::Int...; width::Int = 1, length::Int = 1)::Int
+        return width * length + 100 * count_values(numbers...)
+    end
+    function count_values(numbers::Int...)::Int
+        return length(numbers)
+    end
+    function apply(action::Function, number::Int)::Int
+        return action(number)
+    end
+    """
+
+@testset "the name of a keyword is no variable of the function" begin
+    values = ["get_width(width = width)", "get_width(width = 4) + width", "width + get_width(width = 4)", "get_width(length = 4) + length([1, 2])", "length([1, 2]) + get_width(length = 4)",
+              "get_width(width = width, length = width)", "get_width(width = get_width(width = width) + 1) + width", "get_width(7, width = width) + width", "get_width((1, 2)..., width = width) + width",
+              "Item(width = width).width", "Item(width = 4).width + width", "(width = width,).width + width", "(width = 4, length = width).width + width",
+              "apply(number -> get_width(width = width) + number, 2)", "apply(width -> get_width(width = width), 5) + width", "get_width(; width = width) + width"]
+    @test find_value_differences(NAMED_METHODS, values) == []
+end

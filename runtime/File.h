@@ -32,6 +32,16 @@ enum SystemCall {
     CALL_GETLINKMODE,
     CALL_GETSIZE,
     CALL_OPENREAD,                      // an open that changes nothing
+    // The outside. No test without the effect can call them, but for `print_error` and `fflush`, which are effects as a print.
+    CALL_POLL,                          // waits until an open file is ready
+    CALL_WRITE_TEXT,                    // what the file takes now, from a place of the text or of the array on
+    CALL_WRITE_BYTES,
+    CALL_PRINT_ERROR,
+    CALL_PEEKINPUT,                     // the next bytes of the standard input, which stay the next ones
+    CALL_SKIPINPUT,                     // and the count of them that the program used
+    CALL_FFLUSH,                        // writes the text of the prints that the process still holds
+    CALL_OUTPUTFILE,                    // the open file that a program gets for the output 1 or 2 of this process
+    CALL_LSEEK,                         // where a file stands that another program uses too, or a move to another place
 };
 const char *get_call_name(int64_t call);
 int64_t find_call(const char *name, size_t size);   // 0 for a name that no function has
@@ -50,6 +60,7 @@ int64_t answer_question(int64_t call, const char *path, Array *array);
 int64_t give_bytes(Array *array, const char *bytes, int64_t count);
 int64_t read_file(int file, Array *array, int64_t place);
 int64_t write_file(int file, const char *bytes, int64_t count, int64_t place);
+int64_t move_file_place(int file, int64_t place);
 int64_t describe_status(const struct stat *status, Array *numbers);
 int64_t list_folder(int file, Array *array);        // it closes the file
 

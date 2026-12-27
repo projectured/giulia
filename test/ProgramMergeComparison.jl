@@ -257,11 +257,21 @@ function check_order!(counts, random, programs, branches, folder, send, source, 
         # An open name can get a thing of the source with a small merge, and another one in the source. Then only a later merge asks which one the use means.
         is_about_names(conflict) = conflict["from"] !== nothing && conflict["into"] !== nothing && hide_names(conflict["from"]) == hide_names(conflict["into"]) ||
                                    has_only_open_edits(programs, branches[source], branches[branch], conflict["slot"], find_part(conflict))
+        # An open name in the head of a definition of the target can get its thing with a small merge, as the `B` of `maintains(B, x -> x.b == x)`. This definition and another one of the
+        # source then have one slot, and a later merge asks which one holds. A full merge can leave the name open, and both definitions stay.
+        function has_new_slot(conflict)
+            slot, part = conflict["slot"], find_part(conflict)
+            source_things = first.(find_slot_parts(sides[1], slot, part))
+            return !isempty(source_things) && any(find_slot_parts(sides[2], slot, part)) do (thing, version)
+                old = get_part(programs[branches[target]].checked.program, thing, part)
+                !(thing in source_things) && old !== nothing && get_hash(old) != get_hash(version) && is_same_but_open(old, version)
+            end
+        end
         # A name can be open in one version of a text only: in that of one side, or in that of the target and not in the one before it. After a small merge brought its thing,
         # the two versions are the same.
         is_answered(conflict) = have_same_text(sides..., conflict["slot"], find_part(conflict)) ||
                                 has_only_open_edits(programs, branches[source], branches[branch], conflict["slot"], find_part(conflict))
-        all(first(results) ? is_answered : is_about_names, conflicts) || error("only one of the two ways to merge $source into $target has a conflict: $results")
+        all(first(results) ? is_answered : conflict -> is_about_names(conflict) || has_new_slot(conflict), conflicts) || error("only one of the two ways to merge $source into $target has a conflict: $results")
     end
     first_program, second_program = (programs[branches[branch]].checked.program for branch in ("x", "y"))
     if all(results)
