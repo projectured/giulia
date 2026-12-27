@@ -16,11 +16,16 @@ compiler/BracesType.gl
 compiler/Tuple.gl
 compiler/NamedTuple.gl
 compiler/Selection.gl
+compiler/LanguageMethod.gl
 compiler/Checker.gl
 compiler/ClosureCheck.gl
 compiler/Val.gl
+compiler/OpenOperation.gl
 compiler/Stop.gl
 compiler/CMemory.gl
+compiler/ScopedValue.gl
+compiler/Constant.gl
+compiler/Command.gl
 compiler/Request.gl
 compiler/Place.gl
 compiler/Use.gl

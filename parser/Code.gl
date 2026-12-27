@@ -141,6 +141,8 @@ function make_code(maker::CodeMaker, node::Node)::Any
         return make_code("tuple", Any[make_code("parameters", make_keyword_codes(maker, node.children, true))])
     elseif kind == NODE_JOINED_TEXT
         return make_joined_code(maker, node)
+    elseif kind == NODE_COMMAND
+        return make_command_code(maker, node)
     elseif kind == NODE_C_CALL
         return make_c_call_code(maker, node)
     elseif is_definition_node(node)
@@ -244,6 +246,18 @@ function make_float_value(text::String)::Any
         return reinterpret(Float32, UInt32(bits))
     end
     return reinterpret(Float64, bits)
+end
+
+# A command is a call of the macro `@cmd`, as in Julia. Its part is the text between the backticks, with one space between two words.
+function make_command_code(maker::CodeMaker, node::Node)
+    text = print_flat_value(maker.names, node)
+    bytes = UInt8[]
+    for place in 2:(ncodeunits(text) - 1)
+        if get_byte(text, place) != 92 || get_byte(text, place + 1) != 96
+            append_byte!(bytes, get_byte(text, place))
+        end
+    end
+    return make_code("macrocall", Any[Symbol("@cmd"), make_text(bytes)])
 end
 
 # A text with values in it. The tree has a fixed text on both sides of each value, and an empty one is no part of the code.

@@ -369,6 +369,38 @@ function make_named_tuple_program()::String
         "end"])
 end
 
+# Each form of a command, and the one name of a sign that a field can have.
+function make_command_program()::String
+    return make_lines([
+        "# A program that runs, with its input as `in`.",
+        "mutable struct Runner",
+        "    in::IO",
+        "    commands::Vector{Cmd}",
+        "    out::IO",
+        "end",
+        "",
+        "function make_runner(in_file::IO)",
+        "    return Runner(in_file, [`git`, ``], stdout)",
+        "end",
+        "",
+        "# Make the command of a log.",
+        "function make_log(folder::String, names::Vector{String}, limit::Int)",
+        "    command = `git -C \$folder log \"--format=%h %s\" -n\$(limit + 1) '*.jl' \$names` # each name is a word",
+        "    limit > 5 && (command = `\$command --name='\$folder' \"\$folder/a b\"c\\ d ''`)",
+        "    run(command; wait = false).exitcode == 0 && return getfield(command, :in)",
+        "    return success(`grep -c \"\\\"\\\$x\\\\\" \$(names[1])/\$(limit)é`)",
+        "end",
+        "",
+        "function close_input(runner::Runner)",
+        "    write(runner.in, \"end\")",
+        "    runner.in = stdout",
+        "    for in_file in [runner.in, runner.out]",
+        "        close(in_file)",
+        "    end",
+        "    return runner.in === runner.out && !(runner.in isa IOBuffer)",
+        "end"])
+end
+
 # Each form of an argument that takes each other value of a call, and of a call with the elements of a list.
 function make_list_call_program()::String
     return make_lines([
@@ -573,6 +605,12 @@ function make_pieces()::Vector{String}
         "const A = ScopedValue{Int, Int}(1)", "const A = ScopedValue", "const A = ScopedValue{Int}(1; x = 2)", "const A = ScopedValue([1])",
         "const A = ScopedValue{Int}(1)(2)", "const A = ScopedValue{Int}(x = 1)", "const A = ScopedValue(1)::Int", "const A = ScopedValue{Int} (1)",
         "const A = ScopedValue {Int}(1)", "ScopedValue(1)", "ScopedValue{Int}(1)", "x = ScopedValue(1)", "const A = ScopedValue(1) + 1",
+        "const A = B()", "const A = B(1, -2, 1.5)", "const A = B(\"a\", :b, 'c', true, nothing)", "const A = B(C(1), D())", "const A = B{Int}(1)",
+        "const A = B{C{Int}, D}(C{Int}(1))", "const A = B{}(1)", "const A = B(x)", "const A = B(Int)", "const A = B(1 + 1)", "const A = B(1; c = 2)", "const A = B(c = 1)",
+        "const A = B([1])", "const A = B((1, 2))", "const A = B(1)(2)", "const A = B(1).c", "const A = B(1)::B", "const A = -B(1)", "const A = (B(1))",
+        "const A = B((1))", "const A = B (1)", "const A = B(1) + 1", "const A = B(ScopedValue(1))", "const A = length(1)", "const A = Int(1)",
+        "const A = Vector{Int}()", "const A = B(C(x))", "const A = B(\"\$x\")", "const A = B(1,)", "const A = B(1,\n2)", "const A = B(1...)",
+        "const A = B() do\nend",
         "const A = ScopedValue((1))", "const A = (ScopedValue(1))", "@noinline", "@noinline ", "@noinline\n", "@ noinline ", "@noinline(",
         "@noinline @noinline ", "@inline ", "@noinline function g(y) return y end", "@noinline function g end\n", "@noinline g(y) = y",
         "@noinline struct B end", "@noinline f(x)", "@noinline function (y) f(y) end", "@noinline #=c=# ", "@noinline;", "x = @noinline f(x)",

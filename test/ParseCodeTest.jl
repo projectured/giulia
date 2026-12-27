@@ -23,7 +23,7 @@ make_random_code_text(random) = rand(random, [place -> make_macro_value(place, 3
     # A text that is not in the language is an error, also when Julia can read it.
     @test compare_codes(parse_code_in_julia, ["f(; a.b)", "mutable struct Point\n const x::Int\nend", "a b", "f(", ""]) == (; same = 0, rejected = 3, wrong = 2, different = 0)
     @testset "the definitions of $name" for (name, program) in ("closures" => CLOSURE_PROGRAM, "tuples" => TUPLE_PROGRAM, "tuples with names" => NAMED_TUPLE_PROGRAM, "calls with a list" => LIST_CALL_PROGRAM,
-                                                               "type parameters" => TYPE_PARAMETER_PROGRAM, "tasks" => TASK_PROGRAM, "macros" => MACRO_PROGRAM)
+                                                               "type parameters" => TYPE_PARAMETER_PROGRAM, "tasks" => TASK_PROGRAM, "macros" => MACRO_PROGRAM, "commands" => COMMAND_PROGRAM)
         definitions = split_definitions(program)
         @test compare_codes(parse_code_in_julia, definitions) == (; same = length(definitions), rejected = 0, wrong = 0, different = 0)
     end

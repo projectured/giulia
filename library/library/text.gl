@@ -389,6 +389,17 @@ function append_character!₅₇(bytes::Vector{UInt8}, character::Char)
     return nothing
 end
 
+# The text without the `\n` or the `\r\n` at its end.
+function chomp₈₃₅₂(text::String)::String
+    size = ncodeunits(text)
+    if size == 0 || codeunit(text, size) != UInt8(10)
+        return text
+    elseif size == 1 || codeunit(text, size - 1) != UInt8(13)
+        return copy_bytes(text, 1, size - 1)
+    end
+    return copy_bytes(text, 1, size - 2)
+end
+
 # The bytes of a text from a place to a place. Both ends can be in the middle of a character.
 function copy_bytes₆₇₆₁(text::S, first::Int, last::Int)::String where {S<:AbstractString}
     bytes = UInt8[]
@@ -485,13 +496,11 @@ function cmp₈₂₈₂(a::A, b::B)::Int where {A<:AbstractString, B<:AbstractS
     return sign(ncodeunits(a) - ncodeunits(b))
 end
 
-function comes_before₈₂₈₃ end
-
-function comes_before₈₂₈₃(a::A, b::B)::Bool where {A<:AbstractString, B<:AbstractString}
+function Base.isless(a::A, b::B)::Bool where {A<:AbstractString, B<:AbstractString}
     return cmp(a, b) < 0
 end
 
-function comes_before₈₂₈₃(a::Symbol, b::Symbol)::Bool
+function Base.isless(a::Symbol, b::Symbol)::Bool
     return cmp(string(a), string(b)) < 0
 end
 

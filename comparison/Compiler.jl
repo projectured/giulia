@@ -10,7 +10,8 @@ load_compiler_definitions(file, names...) =
     load_definitions(joinpath(ROOT_FOLDER, "compiler", "$file.gl"), collect(String, names); is_wanted = name -> name == uppercase(name), into = @__MODULE__, change = Giulia.add_condition_checks)
 
 load_definitions(joinpath(ROOT_FOLDER, "compiler", "Text.gl"); into = @__MODULE__, change = Giulia.add_condition_checks)
-load_compiler_definitions("Token", "is_digit")
+load_compiler_definitions("Token", "is_digit", "find_open_quote")
+load_definitions(joinpath(ROOT_FOLDER, "compiler", "FixedNames.gl"), ["FIRST_TYPE", "LAST_FUNCTION"]; into = @__MODULE__)
 load_compiler_definitions("Node", "TextReader", "read_integer")
 load_compiler_definitions("Field", "append_field!", "append_number_field!", "skip_field!", "read_field!", "read_number_field!")
 load_compiler_definitions("Printer")
@@ -60,6 +61,15 @@ end
 read_float_bits(text, first, last) = parse(Int, SubString(text, 2))
 is_single_float_text(text, first, last) = startswith(text, 's')
 
+"The number of a name in the one table, which gets a new one at its end."
+function get_name_number(name)
+    isempty(name) && return 0
+    return get!(NAMES.numbers, name) do
+        push!(NAMES.texts, name)
+        return length(NAMES.texts)
+    end
+end
+
 "Read a node from the text that the driver writes."
 function read_node(input)
     kind = 0
@@ -71,13 +81,17 @@ function read_node(input)
     number = parse(Int, readuntil(input, ' '))
     if sign == ':'
         name = String(read(input, number))
-        number = isempty(name) ? 0 : get!(NAMES.numbers, name) do
-            push!(NAMES.texts, name)
-            return length(NAMES.texts)
-        end
+        number = get_name_number(name)
     end
     return Node(kind, number, [read_node(input) for _ in 1:parse(Int, readuntil(input, ' '))])
 end
+
+# The words of a command, as the checker of the compiler reads them from the text of the literal.
+const TextTable = NameTable
+make_node(kind, name, children) = Node(kind, name isa String ? get_name_number(name) : name, children)
+load_definitions(joinpath(ROOT_FOLDER, "compiler", "Parser.gl"), ["get_letter_size"]; into = @__MODULE__, change = Giulia.add_condition_checks)
+load_definitions(joinpath(ROOT_FOLDER, "compiler", "Query.gl"), ["find_part"]; into = @__MODULE__, change = Giulia.add_condition_checks)
+load_compiler_definitions("Command", "CommandReading", "read_command_words", "read_command_escape!", "read_command_letter!", "end_command_text!", "end_command_word!")
 
 "The definitions of a text, each one with its tree and its notes, or the errors of the text. `comment` is the one of the whole text."
 struct Reading

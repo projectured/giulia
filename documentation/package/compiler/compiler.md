@@ -108,6 +108,8 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [FieldNumber.gl](../../../compiler/FieldNumber.gl) | the field with a number, as in `getfield(label, 1)`: its check and its code |
 | [TypeQuestion.gl](../../../compiler/TypeQuestion.gl) | the questions about a type, such as `nameof`, `supertype`, `<:` and `subtypes`: their check, the answers of the compiler, their code, and the lists of types that only the run process reads |
 | [ScopedValue.gl](../../../compiler/ScopedValue.gl) | the scoped values: the errors of a definition, the method that gives the first value, and the check and the code of a read and of a `with` |
+| [Constant.gl](../../../compiler/Constant.gl) | the constants that hold a struct: the errors of a definition, and the call of the struct that the checker puts in the place of the name |
+| [Command.gl](../../../compiler/Command.gl) | the literal of a command: its words, the call of `cmd_gen` that the checker puts in its place, and its print |
 | [Task.gl](../../../compiler/Task.gl) | the tasks: the forms of `Task`, `schedule`, `wait`, `fetch` and `notify`, and the check, the facts and the code of each one |
 | [Random.gl](../../../compiler/Random.gl) | the random numbers: the forms of `rand` and `Random.seed!`, and the check, the facts and the code of each one |
 | [File.gl](../../../compiler/File.gl) | `call_system`: the names of its functions with the types of their values, and the check, the facts and the code of a call |

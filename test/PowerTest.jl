@@ -122,7 +122,7 @@ end
           [("f(Float64)", 2, "there is no method ^(Float64, Float64); `x ^ y` with a float as the exponent needs a method of the program, such as `function Base.:(^)(x::Float64, y::Float64)`, which the library has")]
     refused = "the method of `Base.:(^)` needs an argument that takes only structs and abstract types of the program, or `Function`, so that a call with only types of the language keeps its meaning; " *
               "a method of `Base.:(^)` can also take two numbers, of which the second one is a `Float64` or a `Float32`"
-    for arguments in ("x::Float64, y::Int", "x, y::Float64", "x::String, y::Float64")
+    for arguments in ("x::Float64, y::Int", "x, y::Real", "x::Bool, y::Union{Float64,Bool}")
         @test_throws refused ask_about("function Base.:(^)($arguments)\n    return x\nend")
     end
     # The run names the call that Julia has.
