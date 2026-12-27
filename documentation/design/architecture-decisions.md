@@ -492,7 +492,7 @@ can start. It joins the programs between them. An agent that needs an old versio
 
 **Built in [compiler/](../../compiler/) and [Machine.c](../../runtime/Machine.c). A proposal.** Texts, arrays and structs
 that can change lie in one region. At the end of the run the whole region is free. A run can use 4 GB, and this number is the same
-on each machine. A run of `call_function` divides its region into pages, and a search frees them during the run
+on each machine. Only the processes of the server have more ([decision 267](#267-a-process-of-the-server-has-8-gb-of-memory)). A run of `call_function` divides its region into pages, and a search frees them during the run
 ([decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)). In a traced run and in the
 compiler in the process of Julia, the values lie one after the other, and nothing becomes free before the end of the run.
 
@@ -4697,7 +4697,7 @@ const Checked = restrictions(condition, exact_types)
 
 **Built in [Machine.c](../../runtime/Machine.c), [Server.gl](../../server/Server.gl) and [Holder.gl](../../server/Holder.gl)** by step 1 of
 [the plan of the check on all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md). **The owner** approved the late search and the limit of 8 GB with the plan on 2026-12-23. The way to
-build it is a choice of the assistant. In the process of a request, a search that is due waits until the run took 1 GB, which is a quarter of its region. The limits of
+build it is a choice of the assistant. In the process of a request, a search that is due waits until the run took 1 GB. The limits of
 [decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb) hold for each other process, and for a request when less than 8 GB of memory are free.
 
 - **Why:** each search goes through all values that live, and they grow with the program: up to 429 MB for 9,200 functions. The check takes 17.7 GB for them, so with the usual limits it searches 58 times, which takes
@@ -4711,13 +4711,13 @@ build it is a choice of the assistant. In the process of a request, a search tha
 - **Many requests at the same moment:** a search waits for 256 MB more, and then the process reads the free memory again. So ten requests that all see 8 GB take at most 2.5 GB before they look again, and then
   they search at the usual limits. **Rejected:** one look and then 1 GB. Ten requests could then take 10 GB when 8 GB are free.
 - **The limit of a control group counts,** such as that of a container or of a job. In a group of 4 GB, the `set` of 9,200 functions had the usual limits, with 0.95 GB. With a reserve of 1.5 GB, four requests with 4,600 functions
-  each took 3.2 GB of these 4 GB at the same time. With a reserve of 0, the system ended one of them. The memory of files counts as used there, so the process can search too early, and never too late.
+  each took 3.2 GB of these 4 GB at the same time. With a reserve of 0, the system ended one of them. The memory of files that the system can take back counts as free there, as it does for the machine ([decision 267](#267-a-process-of-the-server-has-8-gb-of-memory)).
 - **The freed pages stay for the run.** Without this, each search gave up to 750 MB back, and the run took the same pages again. The kernel then needed 21 % of the time, and the gain was 17 % in place of 28 %.
 - **Which requests keep the usual limits:** the request of `giulia run`, because it stays as long as the program runs. And the process of an edit that becomes the next holder goes back to the usual limits.
 - **Rejected:** the late search for each run. A program of a person would then need 1 GB in place of 67 MB.
 - **Rejected:** large pages of the system (`MADV_HUGEPAGE`) for a request. In one run, the `set` of 9,200 functions was slower with them than without.
 - **The read of the free memory keeps the error number of the last call of C,** because a search can come between this call and the read of its error number.
-- **An executable does not carry the code that reads the free memory,** because only `delay_searches` names it. So the small run process has the same size as before.
+- **An executable does not carry the code that reads the free memory,** because only `delay_searches` and `watch_free_memory` name it. So the small run process has the same size as before.
 - **The measures** ([run-measures.jl](../../test/run-measures.jl)) keep the usual limits, so their numbers do not depend on the free memory.
 - **Shown by:** "a request searches late when the machine has the free memory, and its answer stays the same" and "a search that asks the system for the free memory keeps the error number of the last call of C" in
   [HolderTest.jl](../../test/HolderTest.jl).
@@ -5829,7 +5829,8 @@ circle, the computation stops, and the loop around it finds the answer as before
 | the key press: the first `set`, 8 processors | 30.7 s, 589.5 G instructions | 31.6 s, 587.7 G instructions |
 
 - **The same answers.** The key press gives the same bytes. No number and no text of the store depends on the changes.
-- **Rejected: a larger limit for the run.** The live memory grows with the program, so the next program stops again.
+- **A larger limit was rejected here, and on 2026-12-27 the owner decided to raise it** for the processes of the server, from 4 to 8 GB ([decision 267](#267-a-process-of-the-server-has-8-gb-of-memory)). With the four changes, the
+  whole editor still needed 3.8 of the 4 GB, and a smaller program without errors stopped. The reason against it stays true: the live memory grows with the program, so the next larger program can stop again.
 - **Rejected: a table of the kinds that a name can have.** It is smaller too, but each new kind of question needs a rule there. In the program of the key press, 63 % of the names have one question and 99 % have fewer than ten, so the walk over the list is short.
 - **Rejected: to drop the old texts after each request.** The walk looks at each question, and a small edit replaces a few texts.
 - **Shown by:** "a request that gives one function many methods drops the old lists of them, and its program has all methods" in [HolderTest.jl](../../test/HolderTest.jl), and the random comparisons `store`, `servers`, `questions` and `proof`
@@ -6041,3 +6042,25 @@ precompile(peek, (Cell{Any},))
 - **Rejected: the text outside of `runtime/`,** so that a change of the help keeps the version of the run process. Then a build of the program could have an old help under the same version, and
   `build_runtime` would keep it.
 - **Cost:** 20 KB in `giulia`, and 24 bytes in an executable, for the name of the C file. A change of the help changes the version of the run process, as each change in `runtime/` does, so a store runs its tests again.
+
+## 267. A process of the server has 8 GB of memory
+
+**Built** ([Server.c](../../runtime/Server.c), [Machine.c](../../runtime/Machine.c)). **The owner** decided the limit on 2026-12-27, and with it changed [decision 257](#257-the-memory-of-a-check-has-no-replaced-texts-and-no-spare-room).
+**The way: a proposal.** Each process of the server, such as that of a request, of a holder or of a part of a check, can use 8 GB in place of 4 GB. A test, an instance and the program of `giulia run` keep 4 GB.
+
+- **Why:** the platform of the editor with its tests has 28,223 definitions and no error. Each request of it used up to 4.2 GB, and one request for the values of all constants stopped at the limit. A request needs about two times its live memory,
+  because the next search starts after as many bytes as live.
+- **It gives time, and no solution.** The live memory grows with the program, so the next larger program can stop again. A smaller memory of the check stays the work of
+  [the plan of the check on all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md).
+- **A program keeps its limit,** because the limit is a part of what a test gives: a test that stops with 4 GB must stop on each machine.
+- **Above 4 GB, a run looks at the free memory of the system.** It reads the number before it takes new memory there, and again after each 256 MB. When less than 512 MB would be left, it searches, and then it stops with a message that has both
+  numbers. Without this, the system ends the process on a small machine or in a small job, and the answer has no reason.
+- **The memory of files counts as free in a control group too,** when the system can take it back (`inactive_file` and `active_file` of `memory.stat`). The store writes files, and their pages count for a group until its limit. Without
+  this rule, a request in a job would stop while the job has enough memory.
+- **This changes the late search of [decision 187](#187-a-request-of-the-server-searches-for-free-memory-late) in a job,** because it reads the same number. A search waits only when 8 GB are free, so nothing changes in a job with a smaller
+  limit. In a larger job whose files fill a part of its memory, a search can now wait where it started at once before.
+- **The late search keeps its 1 GB.** It was a quarter of the region, and it would have become 2 GB.
+- **Rejected: a look below 4 GB.** Each run of today works there without one, and a look can stop a request that would end.
+- **Rejected: a region as large as the memory of the machine,** as in an executable. A request that runs away then takes all memory of the machine before it stops.
+- **Cost:** a request that runs away takes 8 GB before it stops, and a process reserves 12.2 GB of addresses in place of 6.1 GB.
+- **Shown by:** "a run that watches the free memory stops when the system has less than the reserve, and it says how much is left" in [HolderTest.jl](../../test/HolderTest.jl).

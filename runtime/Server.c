@@ -89,7 +89,8 @@ _Noreturn void start_server(const char *folder) {
     errno = 0;
     signal(SIGPIPE, SIG_IGN);           // a connection that an agent closed is no fault
     signal(SIGCHLD, SIG_DFL);
-    prepare_calls(MEMORY_LIMIT);
+    prepare_calls(SERVER_MEMORY_LIMIT);
+    watch_free_memory(MEMORY_LIMIT, SYSTEM_RESERVE);
     pid_t server = getpid();
     char *state = allocate(header.state_size, 1), *next_state = allocate(header.state_size, 1);
     enum Outcome outcome = call_function(&program, header.make_caller, header.make_slot, state, NULL, 0);
