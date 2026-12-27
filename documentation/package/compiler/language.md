@@ -1883,7 +1883,7 @@ In Julia, `label.size` is the call `getproperty(label, :size)`. These functions 
 | `getproperty(value, name)` | what `value.name` gives |
 | `setproperty!(value, name, other)` | the value that the field has after `value.name = other` |
 | `hasproperty(value, name)` | whether `propertynames(value)` has the name |
-| `propertynames(value)` | `fieldnames(typeof(value))`, but `()` for an array. A tuple with names gives its names, also when only the run knows them |
+| `propertynames(value)` | `fieldnames(typeof(value))`, but `()` for an array. A tuple with names gives its names, also when only the run knows them or the type of a part |
 
 All rules of [the section above](#the-functions-that-find-a-field-by-its-name) hold for them, with these differences:
 

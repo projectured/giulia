@@ -58,6 +58,14 @@ const USES = [
         root.folders[:self] = root
         return string(root.folders[key] === inner, haskey(root.folders, Any[1]), root.folders[:self].folders[key].above === root, root in inner.shown, inner in inner.shown, length(root.folders))
         """,
+    "the names of a tuple with a part of an open type" => """
+        options = (size = hide(1), text = "a", make = hide(count_entries))
+        shown = string(keys(options), length(keys(options)), :text in keys(options), haskey(options, :size), haskey(options, :other), haskey(options, 3), haskey(options, 4))
+        for name in keys(options)
+            shown = string(shown, name)
+        end
+        return shown
+        """,
     "set of another type of items" => """
         return string(length(Set{Any}("abca")), length(Set{Char}("abca")))
         """,
