@@ -107,8 +107,12 @@ function describe_definition(expression)
     elseif head === :const
         check(Meta.isexpr(args[1], :(=), 2))
         name, value = args[1].args
+        name, type = Meta.isexpr(name, :(::), 2) ? name.args : (name, nothing)
         is_type = value isa Symbol || Meta.isexpr(value, :curly) || is_condition_type(value)
-        check(is_type || is_literal(value) || is_scoped_value(value))
+        if type !== nothing || !(is_type || is_literal(value) || is_scoped_value(value))
+            declared = [join_parts("declares", word) for word in ("no_outside_effect", "same_result")]
+            return join_parts("const", describe_name(name), join_parts(), type === nothing ? "-" : describe_type(type), join_parts("block", declared..., join_parts("return", describe_value(value))))
+        end
         return join_parts("const", describe_name(name), is_type ? describe_type(value) : describe_value(value))
     elseif head === :function
         length(args) == 1 && return join_parts("function", describe_name(args[1]))

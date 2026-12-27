@@ -798,7 +798,7 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, changed::Changed
         end
         shown = Int[]
         for caller in callers
-            if ask(program, ASK_FUNCTION, caller) != ""
+            if ask(program, ASK_FUNCTION, find_code_slot(program, caller)) != ""
                 push!(shown, caller)
             end
         end

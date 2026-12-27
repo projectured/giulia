@@ -71,13 +71,14 @@ static void stop_at_time_limit(int number) {
     end_run(TIME_OVER);
 }
 
-// Handles a place without access. When it is the end of the stack, the run goes on at the last `try` that waits, as `jump_to_handler` of `Machine.c`
+// Handles a place without access. A write into the value of a computed constant ends the run. When the place is the end of the stack, the run goes on at the last `try` that waits, as `jump_to_handler` of `Machine.c`
 // does: the return of this function gives the processor the registers of the handler. A C function that needs more than the reserve can be in the
 // middle of its work, so it ends the run.
 static void handle_full_stack(int number, siginfo_t *information, void *context) {
     const char *address = information->si_addr;
     greg_t *registers = ((ucontext_t *)context)->uc_mcontext.gregs;
     if (address < call_stack->page || address >= call_stack->page + STACK_LIMIT_SIZE) {
+        if (write_constant_fault(call.program, address, (const char *)registers[REG_RIP], (const char *const *)registers[REG_RSP])) end_run(STOPPED);
         finish_output(true);
         signal(number, SIG_DFL);        // a fault of the compiler; it happens again and ends the process
         return;

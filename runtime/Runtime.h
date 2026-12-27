@@ -334,6 +334,31 @@ typedef struct {
     int64_t change_count, change_room;
     ScopedChange *first_changes;        // the memory for the changes of the first task, or NULL before the first `with`
 } ScopedValues;
+
+// The computation of a constant that did not end yet, in the frame of its method. `compiler/ComputedConstant.gl` has the same type.
+typedef struct ConstantRecord {
+    int64_t slot;                       // of the method, such as `value WHITE()`
+    const struct ConstantRecord *outer; // the computation that needs this one, or NULL
+    char *next;                         // the free part of the region of the run at the start
+} ConstantRecord;
+
+typedef struct {
+    int64_t slot;
+    const char *end;                    // of the memory of its value, which starts at the end of the entry before it
+} ConstantEntry;
+
+// The computed constants of a run. The code reads the list `values`, with an address for each slot: that of the value of a constant in the form of a value of an open type, and
+// NULL before the first use. `ConstantValue.h` describes the memory.
+typedef struct {
+    char **values;
+    ConstantEntry *entries;             // one for each value, in the order of the computations
+    int64_t count;
+    char *memory, *next;                // NULL before the first value; the free part starts at `next`
+    size_t size;
+    char *open_start, *open_end;        // the pages of the last copy, which are not read-only during the copy
+    const struct Machine *regions[2];   // the machines whose regions have the values of the run: both of a side of a traced run, or none for a run with pages
+} ConstantValues;
+
 // A value in a text that the process joins from values: its kind and its 8 bytes. `compiler/LlvmOperation.gl` has the same numbers.
 enum PartKind {
     PART_TEXT, PART_SIGNED, PART_UNSIGNED,
@@ -443,6 +468,7 @@ typedef struct {
     int64_t active_declaration, active_writes_declaration;
     const ThrowsRecord *active_throws;
     const MeasureRecord *active_measures[MEASURE_GROUP_COUNT];
+    const ConstantRecord *active_constants;
     int64_t stop_delays;
 } TaskWords;
 
@@ -483,7 +509,7 @@ typedef struct TaskLine {
 } TaskLine;
 
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
-typedef struct {
+typedef struct Machine {
     char *next, *end;                   // the free part of the region
     void (*stop)(char **table, int64_t fault, int64_t first, int64_t second);      // it does not return
     char *(*allocate)(char **table, int64_t size);
@@ -718,6 +744,12 @@ typedef struct {
     int64_t (*ask_type)(char **table, int64_t question, const char *asked, const char *other);
     // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`.
     char *(*list_types)(char **table, int64_t slot, const char *asked, int64_t array_type, int64_t element_type);
+    // The use of a computed constant reads the first word, a list with an address for each slot, and calls the method of the constant when the address is NULL. The method
+    // uses the two others. `start_constant` puts its record in the frame into the list of the computations, and ends the run when the same one waits already. `keep_constant`
+    // gives the constant its value, and says where the value lies from now on.
+    char **constants;
+    void (*start_constant)(char **table, int64_t slot, ConstantRecord *record);
+    char *(*keep_constant)(char **table, int64_t slot, char *value);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads
@@ -727,6 +759,8 @@ typedef struct {
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
     void (*switch_task)(char **table, TaskRecord *next);
+    ConstantValues *constant_values;
+    const ConstantRecord *active_constants;     // the innermost computation of the task that runs, or NULL
 } Machine;
 
 // Gets a type whose name decides something in a run, because the result of a test then depends on this name. It is NULL for a print, whose text is no part of a result.
@@ -780,6 +814,8 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //   FAULT_NOT_YET                                      the address of the text of the reason
 //   FAULT_FIELD_BOUNDS                                 the number of a field that the value does not have, and the address of the value
 //   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, and the machine has the text
+//   FAULT_CONSTANT                                     the slot of the method of a computed constant, and a number of `enum ConstantFault`. The fault has the sum: the number
+//                                                      times `CONDITION_PLACE_UNIT`, and the slot
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
@@ -794,7 +830,9 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
              FAULT_STACK, FAULT_TYPE = 26, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
              FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_NOT_YET, FAULT_MAINTAINS, FAULT_NO_NUMBER, FAULT_OVERFLOW,
-             FAULT_FIELD_BOUNDS, FAULT_FILE };
+             FAULT_FIELD_BOUNDS, FAULT_FILE, FAULT_CONSTANT };
+// What a run did with a computed constant that it can not do: its computation needed its own value, the run wrote into the value, or the value has a task that did not end.
+enum ConstantFault { CONSTANT_NEEDS_ITSELF = 1, CONSTANT_IS_WRITTEN, CONSTANT_HAS_TASK };
 // What a program read before its first write, when the code does not give a field: an element of an array, a field whose text the machine has, or an element or a field
 // whose `UndefRefError` the program threw itself.
 enum UndefinedRead { UNDEFINED_ELEMENT, UNDEFINED_FIELD = -1, UNDEFINED_THROWN = -2 };
@@ -872,6 +910,10 @@ Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
 void leave_scopes(ScopedValues *scoped, const Handler *handler);
 void clear_touched_values(TouchedValues *touched);
+void map_constants(ConstantValues *constants);
+void clear_constants(ConstantValues *constants);
+int64_t find_constant_slot(const ConstantValues *constants, const char *address);
+bool write_constant_fault(const Program *program, const char *address, const char *instruction, const char *const *stack);
 TouchedList make_touched_list(TouchedList old);
 void free_touched_list(TouchedList *list);
 void hold_touched_values(char **table, const TouchedList *list);

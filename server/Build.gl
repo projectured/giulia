@@ -205,6 +205,15 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
         slot = slots[index]
         method = describe_run_method(program, slot)
         tree = find_method_tree(program, slot)
+        if has_slot_start(names, slot, CONSTANT_SLOT_START)
+            for place in [CONSTANT_NEEDS_ITSELF, CONSTANT_IS_WRITTEN, CONSTANT_HAS_TASK]
+                reason = show_names(bound, describe_constant_fault(method, place))
+                for word in [FAULT_CONSTANT, slot_numbers[index] + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
+                    append_word!(bytes, word)
+                end
+                append_text!(bytes, reason)
+            end
+        end
         fact = 0
         if tree.kind == NODE_FUNCTION
             fact = find_active_declaration(program, slot, tree)
@@ -325,7 +334,7 @@ end
 # keyword of a method has the code of its body, and an exact code has the tree with its types. A closure has the tree of its own code, which is a part of the text of its method.
 function find_method_tree(program::Program, slot::Int)
     names = program.names
-    if is_closure_slot(names, slot) && find_code_definition(program, slot) != 0
+    if (is_closure_slot(names, slot) || has_slot_start(names, slot, CONSTANT_SLOT_START)) && find_code_definition(program, slot) != 0
         return ask_tree(program, slot)
     end
     if has_made_code(names, slot) || is_counted_method(names, slot) || has_slot_start(names, slot, FIRST_SLOT_START) || has_slot_start(names, slot, SPREAD_SLOT_START)

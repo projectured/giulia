@@ -256,15 +256,15 @@ is_selected_name(name::AbstractString) = any(start -> startswith(name, start), (
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default
 constructor of a struct, a method of the language, a method of default values or for a number of values, a call with the parts of a tuple, a slot with keywords, an exact code of a method with type parameters, the
-code of a closure, or the first value of a scoped value.
+code of a closure, the first value of a scoped value, or the value of a computed constant.
 """
 is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) || has_made_tree(slot)
 
 """
 Whether the compiler makes the tree of a slot: a method of the language, a method of default values or for a number of values, a call with the parts of a tuple, a slot with keywords, an exact code of a
-method with type parameters, the code of a closure, or the first value of a scoped value. A slot behind a call with values of open types has none.
+method with type parameters, the code of a closure, the first value of a scoped value, or the value of a computed constant. A slot behind a call with values of open types has none.
 """
-has_made_tree(slot::String) = is_closure_slot(slot) || is_exact_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) ||
+has_made_tree(slot::String) = is_closure_slot(slot) || is_exact_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) || startswith(slot, Compiler.CONSTANT_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) ||
     startswith(slot, Compiler.DEFAULT_SLOT_START) || startswith(slot, Compiler.REST_SLOT_START) || startswith(slot, Compiler.SPREAD_SLOT_START) ||
     !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
 

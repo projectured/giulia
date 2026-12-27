@@ -1223,8 +1223,8 @@ end
 
 # The tree in a slot. The text of a program can be read, because the store takes no other text. The compiler makes the tree of a type that it
 # defines, the tree of a method of the language, the tree of a default constructor from the fields of its struct, and the tree of a method of default
-# values, of a slot with keywords and of the code of a closure from the definition of its method, and the tree of the first value of a scoped value from
-# its definition. The tree of an exact code comes from the definition of its method, with the types in the place of the type parameters. The name of the method
+# values, of a slot with keywords and of the code of a closure from the definition of its method, and the trees of the first value of a scoped value and of the value of a
+# computed constant from their definitions. The tree of an exact code comes from the definition of its method, with the types in the place of the type parameters. The name of the method
 # of a request holds its text. The tree of `Box{Int}` comes from the definition of `Box`. A name for a type is not in a tree:
 # its meaning stands there.
 function compute_tree(program::Program, slot::Int)
@@ -1266,6 +1266,12 @@ function compute_tree(program::Program, slot::Int)
         return make_text(bytes)
     elseif has_slot_start(program.names, slot, FIRST_SLOT_START)
         tree = make_first_tree(program, slot)
+        if tree.kind == NODE_FUNCTION
+            append_tree!(bytes, program.names, tree)
+        end
+        return make_text(bytes)
+    elseif has_slot_start(program.names, slot, CONSTANT_SLOT_START)
+        tree = make_value_tree(program, slot)
         if tree.kind == NODE_FUNCTION
             append_tree!(bytes, program.names, tree)
         end

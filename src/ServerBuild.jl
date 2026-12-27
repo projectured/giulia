@@ -134,8 +134,8 @@ function check_server(source::String, starts::Vector{Pair{Int,String}})
     return program
 end
 
-"Whether a tree is a constant without an answer, which is no name for a type, no scoped value and no set of restrictions."
-is_plain_constant(tree) = tree.kind == Compiler.NODE_CONSTANT && !Compiler.is_type_name(tree) && !Compiler.is_scoped_value(tree) && !Compiler.is_restriction_set(tree)
+"Whether a tree is a constant without an answer, which has a literal as its value."
+is_plain_constant(tree) = tree.kind == Compiler.NODE_CONSTANT && Compiler.is_literal(tree.children[1])
 
 # The compiler frees no memory while it works. So the build asks it about this many definitions at a time. When the program uses more than this much memory after them, and more than
 # three times what it holds, it moves to other memory.

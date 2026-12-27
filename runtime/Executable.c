@@ -263,12 +263,13 @@ static void write_end_text(char **table, const char *value, char **text, size_t 
     *size = *text ? strlen(*text) : 0;
 }
 
-// The reason of a broken condition or of a broken declaration with the names of the program of the build, from the conditions of the file: as
+// The reason of a broken condition, of a broken declaration or of the fault of a computed constant with the names of the program of the build, from the conditions of the file: as
 // the server writes it, for a `provides` or the condition of a struct with a value, with the name of this value, and for a declaration that a call of a
 // function broke, with the name of this function. NULL when the fault is none of these that the file has.
 static char *describe_method_fault(int file, int64_t place, int64_t size, int64_t *reason_size) {
     const Fault *fault = get_fault();
-    if (fault->kind != FAULT_REQUIRES && fault->kind != FAULT_PROVIDES && fault->kind != FAULT_MAINTAINS && fault->kind != FAULT_DECLARES) return NULL;
+    if (fault->kind != FAULT_REQUIRES && fault->kind != FAULT_PROVIDES && fault->kind != FAULT_MAINTAINS && fault->kind != FAULT_DECLARES &&
+        fault->kind != FAULT_CONSTANT) return NULL;
     char *conditions = allocate(size + 1, 1);
     read_at(file, conditions, size, place);
     for (int64_t offset = 0; offset + (int64_t)sizeof(ConditionEntry) <= size;) {

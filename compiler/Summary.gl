@@ -340,7 +340,7 @@ end
 # made method for a number of values or the first value of a scoped value.
 function is_test_method(program::Program, slot::Int, tree::Node)
     return tree.kind == NODE_FUNCTION && length(tree.children[1].children) == 0 && !is_counted_method(program.names, slot) &&
-           !has_slot_start(program.names, slot, FIRST_SLOT_START) &&
+           !has_slot_start(program.names, slot, FIRST_SLOT_START) && !has_slot_start(program.names, slot, CONSTANT_SLOT_START) &&
            ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST && !has_keywords(ask_tree(program, slot))
 end
 
@@ -2202,6 +2202,8 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         end
         add_first_value_step!(facts, checker, node)
         return value
+    elseif kind == NODE_CONSTANT_READ && node.target != 0
+        return add_constant_steps!(facts, checker, node)
     elseif calls_method(node) && !is_block_slot(program.names, checker.called_slots[node.target])
         arguments = Int[]
         for index in 1:length(node.children)
@@ -5197,6 +5199,10 @@ function describe_broken_declaration(program::Program, definition::String, metho
     reason = ""
     if fact == FACT_ENDS
         return describe_broken_measure(program.names, definition, tree, method, place)
+    elseif fact == FACT_NO_OUTSIDE_EFFECT && is_computed_constant(tree)
+        reason = combine_texts(["nothing says when the constant `", method, "` computes its value, and this run called the function"])
+    elseif fact == FACT_SAME_RESULT && is_computed_constant(tree)
+        reason = combine_texts(["the value of the constant `", method, "` never changes, and its computation called the function"])
     elseif fact == FACT_NO_OUTSIDE_EFFECT
         reason = combine_texts(["the test `", method, "` has no effect outside of the program unless it declares `", OUTSIDE_EFFECT_WORD, "`"])
         if find_declared_value(program.names, tree.children[3], fact) == FACT_YES

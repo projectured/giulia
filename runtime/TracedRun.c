@@ -199,10 +199,10 @@ static void leave_run(void) {
     leave_side(side, EVENT_FAULT, NULL);
 }
 
-// Whether the fault of a side names a method: a broken condition or a broken declaration. The server writes the reason of such a fault.
+// Whether the fault of a side names a method: a broken condition, a broken declaration, or that of a computed constant. The server writes the reason of such a fault.
 static bool has_fault_method(const Side *side) {
     int64_t kind = side->fault_numbers[0];
-    return kind == FAULT_REQUIRES || kind == FAULT_PROVIDES || kind == FAULT_MAINTAINS || kind == FAULT_DECLARES;
+    return kind == FAULT_REQUIRES || kind == FAULT_PROVIDES || kind == FAULT_MAINTAINS || kind == FAULT_DECLARES || kind == FAULT_CONSTANT;
 }
 
 static bool is_in_time(const Side *side) {
@@ -227,6 +227,12 @@ static void stop_side(int number, siginfo_t *information, void *context) {
     bool is_stack = number == SIGSEGV && address >= page && address < page + STACK_LIMIT_SIZE;
     const char *text = number == SIGPROF ? "the run did not end in its time" : is_stack ? "the stack is full" : strsignal(number);
     if (is_stack) side->fault_numbers[0] = FAULT_STACK;
+    int64_t constant = number == SIGSEGV && !is_stack ? find_constant_slot(&side->constant_values, address) : 0;
+    if (constant) {
+        side->fault_numbers[0] = FAULT_CONSTANT;
+        side->fault_numbers[1] = constant + CONSTANT_IS_WRITTEN * CONDITION_PLACE_UNIT;
+        text = "";
+    }
     set_fault_text(side, text, strlen(text));
     leave_side(side, EVENT_FAULT, NULL);
 }
@@ -294,7 +300,8 @@ static int64_t count_side_memory(char **table) {
 }
 
 static void make_side_machine(SideMachine *side_machine, Side *side, Program *table, void (*note)(char **, char *, int64_t, int64_t)) {
-    Machine machine = make_machine(MEMORY_SIZE, leave_run);
+    Machine machine = make_machine(REGION_SIZE, leave_run);
+    machine.end = machine.region + MEMORY_SIZE;
     machine.note_c_address = note_side_c_address;
     machine.count_memory = count_side_memory;
     machine.grow = move_array;          // an array in two regions must ask for the same memory in both runs
@@ -306,6 +313,8 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.field_names = table->field_names;
     machine.scoped_values = &side->scoped_values;
     machine.touched_values = &side->touched_values;
+    machine.constant_values = &side->constant_values;
+    machine.constants = side->constant_values.values;
     if (side == &sides[1]) machine.take_output = keep_run_output;
     machine.tasks = &side->tasks;
     machine.switch_task = switch_side_task;
@@ -331,15 +340,17 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
         side->inner = copy_program(&input->program);
         side->stack = map_memory(STACK_LIMIT_SIZE + STACK_SIZE, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE);
         if (mprotect(side->stack + STACK_LIMIT_SIZE, STACK_SIZE, PROT_READ | PROT_WRITE) < 0) fail("cannot make a stack");
-        side->partners = map_memory(MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+        side->partners = map_memory(REGION_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
         side->writes = map_memory(WRITES_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     }
     leave_scopes(&side->scoped_values, NULL);
+    map_constants(&side->constant_values);
+    clear_constants(&side->constant_values);
     start_side_tasks(side);             // it writes into the tasks of the run before
     if (!is_first) {
-        madvise(side->partners, MEMORY_SIZE, MADV_DONTNEED);
-        munmap(side->outer_machine.machine.region, MEMORY_SIZE);
-        munmap(side->inner_machine.machine.region, MEMORY_SIZE);
+        madvise(side->partners, REGION_SIZE, MADV_DONTNEED);
+        munmap(side->outer_machine.machine.region, REGION_SIZE);
+        munmap(side->inner_machine.machine.region, REGION_SIZE);
     }
     if (side == &sides[1]) output.size = 0;
     side->input = input;
@@ -348,6 +359,11 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
     else fill_table(&side->outer, input->normal_offsets, input->traced_offsets);
     make_side_machine(&side->outer_machine, side, &side->outer, ignore_write);
     make_side_machine(&side->inner_machine, side, &side->inner, note_write);
+    // An object of a constant has a partner, as one of a changed call has, because one run can compute the constant before the other one.
+    side->constant_values.memory = side->constant_values.next = side->inner_machine.machine.region + MEMORY_SIZE;
+    side->constant_values.size = CONSTANT_SIZE;
+    side->constant_values.regions[0] = &side->outer_machine.machine;
+    side->constant_values.regions[1] = &side->inner_machine.machine;
     side->young = side->inner_machine.machine.region;
     side->write_count = side->call_count = side->tick_count = side->tick_limit = 0;
     side->call = side->awaited = NULL;
