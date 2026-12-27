@@ -39,6 +39,7 @@ const FILE_LIMIT = 16384                     # an event has four numbers of file
 
 const SOCKET_FILE = "socket"
 const COMMAND_FILE = "giulia"
+const OTHER_VERSION_WARNING = "Warning: this giulia is not compiled from the source of this server, so commands can fail. Run `sh runtime/compile.sh giulia` in the clone, and start the server again.\n"
 
 function make_state()
     limit_file_numbers()
@@ -49,6 +50,10 @@ function make_state()
     if prepare_server(compiler)
         close_file(lock)
         start_again()
+    end
+    remove_start_variables()
+    if !has_needed_version()
+        write_text(2, OTHER_VERSION_WARNING)
     end
     start_keeper(lock, compiler)
     listener = open_socket()
@@ -105,7 +110,8 @@ function prepare_folder()
         error("another server has this store open")
     end
     command = read_file("/proc/self/exe")
-    if read_file(COMMAND_FILE) != command
+    # A program of another version leaves the command that belongs to the server.
+    if read_file(COMMAND_FILE) != command && (has_needed_version() || !has_file(COMMAND_FILE))
         # A process that runs keeps the old file.
         new_path = combine_texts([COMMAND_FILE, ".new"])
         if !write_file(new_path, command) || ccall((:chmod, LIBC), Int32, (Ptr{UInt8}, UInt32), new_path, UInt32(FOLDER_MODE)) != Int32(0)
