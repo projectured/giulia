@@ -672,7 +672,7 @@ function use(verb::Union{typeof(double),typeof(half)}) … end
 struct Held
     verb::typeof(double)                          # a field
 end
-verbs = Vector{typeof(double)}()                  # in braces
+verbs = Vector{typeof(double)}(undef, 1)          # in braces
 value isa typeof(double)                          # behind `isa` and `::`
 precompile(change, (typeof(double), Int))         # the branch `line-codes` has this place already
 hasmethod(change, Tuple{typeof(double),Int})      # refused today, because `double` is no variable
@@ -729,6 +729,9 @@ and no delete, so its name is no use. The rules for edits exist already:
   | `pick(-)`, `pick(x -> x)` | `Function` |
   | `pick("a")` | `Any` |
 
+  *Found in the build:* Giulia finds no winner for `pick(half)` with these methods, because `Union{typeof(half),Int}` is not below `Function`. This is a limit of today for each such pair, as for `Union{Int,Nothing}` beside `Integer`. A known call
+  is an error, and an open one stops the run. A union of types of functions only is below `Function` and wins. No method of the editor has such a pair.
+
 - **Two methods without a winner,** such as `two(::typeof(double), ::Any)` and `two(::Function, ::Int)` for `two(double, 1)`, get the error or the warning of today.
 
 **P17. In an own method of an operation, `typeof(f)` counts as `Function` does.** So `Base.:∘(::typeof(double), ::Int)` is right. The second argument of `Base.show` stays without it, as without `Function`. The editor has neither form.
@@ -757,7 +760,13 @@ and no delete, so its name is no use. The rules for edits exist already:
 ### The step
 
 - [ ] **Step 10: `typeof(f)` as a type** (P13 to P17). It needs no other step of this plan. Its branch `function-types` stands on `line-codes`, uses its four parts, and lands after it. *In work since 2026-12-27.*
-  - Part 1: the form at each place, its messages, the slot, and the names: `show`, `uses`, `rename`, `delete`, `bind` and a merge.
+  - [x] Part 1: the form at each place, its messages, the slot, and the names: `show`, `uses`, `rename`, `delete`, `bind` and a merge. *Done on 2026-12-27, on the branch.* What the build decided:
+    - The type is one name `Typeof {f}` at each place, also in the list of a `precompile`. So the special path of `line-codes` for this list went away, and its messages are those of each other place.
+    - Behind `isa` and `<:` in a body, `typeof(f)` stays the call of `typeof`, as before. It gives the same result and also narrows the variable.
+    - `new{typeof(other)}(value)` without a variable `other` names a function now. So a wrong name there has the message "there is no function other" of the checker, and not the one of the reader about the form.
+    - When an argument has the name of the function, the text of the head shows the function with its number, as `typeof(double₁₂)`. This is the rule for each name that a variable also has.
+    - Two limits stay: `typeof(double)[]` reads as an index, so an array of such values is `Vector{typeof(double)}(undef, 0)`, and an argument `::Tuple{typeof(double),Int}` takes no tuple that only the run knows, as each type of a tuple.
+    - `compare_function_selections` is the random comparison with stock Julia, a part of the comparison `type-parameters`. With four seeds, 1,584 calls had no difference.
   - Part 2: the converter takes its mark away, and counts the methods that are free.
   - *Done when* the tests below pass, no method of the editor stops because of `typeof(f)` in a head, and the measures of section 11 are in their limits.
 
