@@ -6,7 +6,7 @@
 ## 1. The problem
 
 The night run of 2026-12-27 (run 52036897091, commit 99f4183c4) had 69 rounds with a difference, without those of `list-arguments`. Only 17 of the causes were new
-faults of Giulia. 30 of the 69 rounds were faults of the comparisons themselves, and 22 rounds had a cause that a plan names already. So each kind with a known cause is red
+faults of Giulia. 30 of the 69 rounds looked like faults of the comparisons themselves, and 22 rounds had a cause that a plan names already. So each kind with a known cause is red
 each night, its issue gets a comment each night, and a new fault looks like the old ones. A person must read all rounds to find it.
 
 ## 2. The causes in the comparisons
@@ -24,15 +24,17 @@ Each cause has a commit of its own. "Before" is the night run. "After" is one ro
 | program-merges 270363 | a conflict about a name that gets its struct from the merge does not count as one about names | `has_new_slot` | green |
 | binder 270176 | its list of the questions that read a name does not have `ASK_CHANGED_READS` | the list has it | green |
 | structs 270694 | its model does not cut an array of more than 20 values, as Giulia does by rule | the model cuts it too | green |
-| numbers 270984 | on a processor without `fma`, the last digit of a power near the smallest number is another one in Julia | the number next to the one of Julia is right there, and only there | this computer has `fma`, so its seed was green before too; a run on GitHub must show the repair |
 | types 276151 | `nameof` stops for a union | a union has the name `Union` | green |
 | faults | the job is red when its time ends before each part of the compiler has a result | the parts take turns in the first place, and only a run without a result is red | `FaultsTest` passes; a night must show it |
 
-Two more rounds looked like faults of a comparison and are not:
+Some more rounds looked like faults of a comparison and are not:
 
 - **servers and store 270081, 270197, store 2 275117, forms 2 275284:** the server in Julia stops with a `KeyError` in `find_error_slot`. This is a fault of `src/Program.jl`. It has a commit of its own.
 - **memory 270100:** the random program is right. The checker gives an array with an item of an unknown type the type of its first item, so `[Int8(1), <unknown>]` is a `Vector{Int8}`, and a
   correct call gets a false error behind a blocked call. This is fault 187, and the branch `no-error-behind-an-error` repairs it.
+- **numbers 270984:** Julia 1.14.0-rc1 computes `x ^ n` with an `n` of 2 that only the run knows as `x * x` (`n64 == 2 && return x * x` in `base/special/pow.jl`). `compute_float_power` in `runtime/FloatArithmetic.c`
+  adds the error of the product, as an older Julia did. The results differ only near the smallest number: `2.6883278043121747e-154 ^ 2` is `7.227106383437918e-308` in Julia and `…919e-308` in Giulia. This is
+  fault 223, and this plan does not repair it. A local Julia without this line does not show the difference.
 
 ## 3. The list of the known causes
 
@@ -60,8 +62,8 @@ The rules:
 
 - [x] 1. The repairs of section 2, one commit for each cause, each with its seeds green.
 - [x] 2. The repair of the `KeyError`, with a test: `NewServerTest` compares both servers for such a struct. The six seeds are green.
-- [x] 3. The list, its reader, both runners, and the test of the rules. The 8 lines fit 22 rounds of the night of 2026-12-27. One round of 7 of the lines ran here. The line `facts-of-a-circle-of-calls` has only
-  the log of the night as its proof, because a process of `questions` needs up to 5.6 GB.
+- [x] 3. The list, its reader, both runners, and the test of the rules. The 9 lines fit 23 rounds of the night of 2026-12-27. One round of 7 of the lines ran here. The lines
+  `facts-of-a-circle-of-calls` and `square-near-the-smallest-number` have only the log of the night as their proof: a process of `questions` needs up to 5.6 GB, and the local Julia does not show fault 223.
 - [x] 4. The workflow, the job with the summary, and the testing guide. The script of the issue needs no change: it looks for lines that start with `seed`, and a round with a known cause has no such line.
 - [ ] 5. A run by hand on GitHub on a temporary branch, when the coordinator gives the time. It must show the known causes as known.
 
