@@ -41,7 +41,8 @@ The design is in [executable.md](../../documentation/package/runtime/executable.
 
 ## What the work found
 
-- **A list at each throw is too slow.** The first form made the list at each throw. A throw that a `catch` takes went from 172 to 225 cycles, which is 30 % more. So such a throw keeps only the first six words of the stack.
+- **A list at each throw is too slow.** The first form made the list at each throw. A throw that a `catch` takes went from 172 to 225 cycles, which is 30 % more. So such a throw keeps only the first four words of the stack. The words are read one by one: a copy with reads of 16 bytes needed 10 to 14 % more cycles, with only 1 % more
+  instructions, because the code wrote these words just before.
 - **The first place alone does not help enough.** With only this place, a `finally` lost the calls between the throw and its function, and the main loop of the editor can lie in a `finally`. So the handler of a `finally` has a mark, and a throw makes the complete list when no `catch` waits.
   Only the machine code of a function with a `finally` changes.
 - **The small run process has little room.** The code of the walk is a part of `Executable.c`, because each separate C function costs 50 to 70 bytes in the read-only pages, and a new page costs 4,096 bytes in each file.
@@ -55,4 +56,15 @@ The design is in [executable.md](../../documentation/package/runtime/executable.
 
 ## The measures
 
-They come with step 3.
+**The time of a throw** that a `catch` takes, in the instructions and the cycles of one throw (run 2, the median of 11 rounds, load 9 to 11). The number behind the name is the depth of the calls. The cycles come from two runs at different speeds of the processor, so compare them only in one row.
+
+| Row | Instructions, `main` | Instructions, branch | Difference | Cycles, `main` | Cycles, branch |
+| --- | --- | --- | --- | --- | --- |
+| `catch 1` | 615.2 | 626.2 | +1.8 % | 272 to 275 | 277 to 278 |
+| `catch 10` | 687.2 | 698.2 | +1.6 % | 297 to 299 | 293 to 299 |
+| `catch 100` | 1407.7 | 1418.7 | +0.8 % | 560 to 567 | 551 to 557 |
+| `finally 10` | 1282.3 | 1306.3 | +1.9 % | 598 to 614 | 588 to 594 |
+
+Each word more costs 2 instructions. Five words gave +2.1 % and +2.2 % in the first and the last row, so the number of the words is four: the limit is 2 %.
+
+The other measures come with the runs 3 to 6.

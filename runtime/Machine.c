@@ -633,11 +633,16 @@ static inline __attribute__((always_inline)) bool keeps_first_words(const Handle
 
 // The count of a list that has only the first words of the stack, from the return address of the call that threw on. The words lie between the places of two words, so a
 // search for free memory in a frame with a copy of the list finds no address in it.
-enum { ONLY_FIRST_WORDS = -1, FIRST_WORD_COUNT = 6, FIRST_WORDS_PLACE = 4 };
+enum { ONLY_FIRST_WORDS = -1, FIRST_WORD_COUNT = 4, FIRST_WORDS_PLACE = 4 };
 
+// The code wrote the first words just before, each one by itself. A read of two of them at once would have to wait for both writes, so the reads are volatile.
 static inline __attribute__((always_inline)) void keep_first_words(WaitingCalls *list, const void *words) {
     list->count = ONLY_FIRST_WORDS;
-    memcpy((char *)list->calls + FIRST_WORDS_PLACE, words, FIRST_WORD_COUNT * sizeof(char *));
+#pragma GCC unroll 4
+    for (int index = 0; index < FIRST_WORD_COUNT; index++) {
+        const char *word = ((const char *const volatile *)words)[index];
+        memcpy((char *)list->calls + FIRST_WORDS_PLACE + index * sizeof word, &word, sizeof word);
+    }
 }
 
 // Lists the calls of a throw. The code that throws called the machine last.

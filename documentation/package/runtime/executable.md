@@ -193,7 +193,7 @@ $ giulia explain-fault editor < errors.txt
   has one size for all its calls, and its size needs one or two bytes. Another function has a row for each change of the size. The run process reads the sizes at the first fault, so a start does not pay for them.
 - **The command compares the code.** `explain-fault` opens the program of the file and gets the code of each function in the line. When the code in the file has other bytes, it gives no names ([FaultPlace.gl](../../../server/FaultPlace.gl)). This comes when another
   store built the file, or another version of Giulia.
-- **A throw that a `catch` takes keeps only the first six words of the stack,** because a program can throw often. When the `catch` throws the exception again and the run ends, these words give the first one or two calls. Then two points stand for the calls that nobody
+- **A throw that a `catch` takes keeps only the first four words of the stack,** because a program can throw often. When the `catch` throws the exception again and the run ends, these words give the first one or two calls. Then two points stand for the calls that nobody
   knows, and the calls from the function with the `catch` on follow: `calls 512:1a ..98:41 3:120`. The answer then has the field `unknown_calls_after`, which is the number of the calls before the gap. After a full stack, it is 0. `catch_backtrace()` gives a value without calls.
 - **A `finally` does not lose a call.** The code marks the handler of a `finally` in the list of the handlers. When only such handlers wait, no `catch` can take the exception, so the throw makes the complete list.
 - **A task that fails** also keeps its complete list. So the line of a wait for this task has the calls of the task.
