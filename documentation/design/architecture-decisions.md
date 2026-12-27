@@ -6011,7 +6011,7 @@ precompile(peek, (Cell{Any},))
 ```
 
 - **The line says for which types a method is worth a code.** No text of a caller names these types, because only the run knows them. A call then takes this code
-  ([decision 266](#266-a-call-that-selects-its-method-in-the-run-takes-the-exact-code-of-a-line)).
+  ([decision 268](#268-a-call-that-selects-its-method-in-the-run-takes-the-exact-code-of-a-line)).
 - **The same text gives the same program.** **Rejected: the types that came in the tests.** Then each test must run before a build, and a test does not run the codes that the program has.
 - **The line is a method of a function `precompile` of the language,** as [`maintains(List)`](#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls) is one of `maintains`. Its arguments are the function and each type of
   the list, so its name is `precompile(peek, Cell{Any})`. The store, the merge, the load and the history need no new form, and two branches can add lines for one function without a conflict.
@@ -6045,7 +6045,7 @@ precompile(peek, (Cell{Any},))
   `build_runtime` would keep it.
 - **Cost:** 20 KB in `giulia`, and 24 bytes in an executable, for the name of the C file. A change of the help changes the version of the run process, as each change in `runtime/` does, so a store runs its tests again.
 
-## 266. A call that selects its method in the run takes the exact code of a line
+## 268. A call that selects its method in the run takes the exact code of a line
 
 **The owner** decided on 2026-12-26, in [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#22-the-exact-codes-the-design-for-the-owner): the codes come from the lines
 [`precompile`](#263-a-line-of-the-text-names-the-types-for-which-a-method-has-a-code-of-its-own), at most 256 lines give one method a code, and an edit compiles the new codes at once. The other points are choices of the assistant.
