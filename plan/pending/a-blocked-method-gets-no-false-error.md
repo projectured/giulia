@@ -43,7 +43,7 @@ error gets a second check with hidden types, and only the errors that both check
 hidden type has these cases already. The search found some rules without such a case, and they are repaired for the methods with type parameters too: a choice with `&&`, the elements of an array,
 an index whose type is a parameter, and a variable after a branch with a call that can stay away.
 
-**A second fault, number 208: a check that does not end.** The random comparison of this plan found it, and the old checker has it too. In the own check of a method with a type parameter, a variable of
+**A second fault, number 222: a check that does not end.** The random comparison of this plan found it, and the old checker has it too. In the own check of a method with a type parameter, a variable of
 a loop got `nothing`, a known value and a value without a known type:
 
 ```julia
@@ -75,7 +75,7 @@ in each pass, and an edit that puts an error into `broken` never got its answer.
 - [x] The rule in the checker, and fixed tests of each cause in `test/CheckerTest.gl`.
 - [ ] The search over the compiler, the library, the language program and the whole editor gives no false message.
 - [x] A random comparison, `own-errors`, puts an error into one function of a program without errors, and checks that no other function gets a message of its own.
-- [x] The documents of the compiler have the rule, and decision 269 has its reason.
+- [x] The documents of the compiler have the rule, and decision 271 has its reason.
 - [ ] The converter session checks the 25 methods on the program with 0 errors.
 - [ ] No measure gets more than 2 % worse.
 - [ ] The land, with a word of the user.

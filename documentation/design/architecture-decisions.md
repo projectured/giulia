@@ -6042,7 +6042,7 @@ precompile(peek, (Cell{Any},))
   `build_runtime` would keep it.
 - **Cost:** 20 KB in `giulia`, and 24 bytes in an executable, for the name of the C file. A change of the help changes the version of the run process, as each change in `runtime/` does, so a store runs its tests again.
 
-## 269. Behind a blocked call, an error counts only when it holds for each type
+## 271. Behind a blocked call, an error counts only when it holds for each type
 
 **Built** ([GeneralCheck.gl](../../compiler/GeneralCheck.gl), "the messages behind a blocked call"). **That a method without an own error gets no message behind a blocked call: the owner, 2026-12-27. The way: a proposal.**
 
