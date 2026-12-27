@@ -2485,7 +2485,7 @@ on the same day. Its land needs a question of its own. [The document of the libr
 - [x] **Group 2, what the other methods need:** `atan`, `sind`, `cosd`, `rad2deg`, `deg2rad`, `cbrt`, `log`, `signbit`, `copysign`, `take`, `drop`, `flatten`, `countfrom`, `partition`, `falses`, `trues`, `invperm`, `sizeof(text)`,
   `first(items, count)`, `last(items, count)` and `get!(Type, dictionary, key)`.
 - [x] **`strftime` and `TmStruct`** with the C library.
-- [ ] **The rest,** which needs no land with the first part: `bytes2hex`, `base64encode`, `escape_raw_string`, `shell_split`, `rsplit`, `symdiff`, `tand`, `abs2` and `mul_with_overflow`. `max` and `min` for more types belong to the session "Giulia text and number".
+- [x] **Nine small functions,** which each block one to four methods of the executable: `bytes2hex`, `base64encode`, `escape_raw_string`, `shell_split`, `rsplit`, `symdiff`, `tand`, `abs2` and `mul_with_overflow`. `max` and `min` for more types belong to the session "Giulia text and number".
 
 **Decisions of the assistant,** each one with its reason:
 

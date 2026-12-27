@@ -1,9 +1,9 @@
 # An exception that a program keeps with its calls.
 
 # An exception of another task with the calls that waited for it, so that a program can keep it and throw it later.
-struct CapturedException₈₃₈₈ <: Exception
-    ex₈₃₈₉
-    processed_bt₈₃₉₀
+struct CapturedException₈₃₉₉ <: Exception
+    ex₈₄₀₀
+    processed_bt₈₄₀₁
 end
 
 function Base.showerror(io::IO, exception::CapturedException)::Nothing

@@ -140,7 +140,7 @@ function chopsuffix₈₂₄₉(text::S,
 end
 
 # Without one line end, `\n` or `\r\n`, at the end.
-function chomp₈₄₆₂(text::S)::SubString{String} where {S<:Union{String,SubString{String}}}
+function chomp₈₄₇₇(text::S)::SubString{String} where {S<:Union{String,SubString{String}}}
     count = ncodeunits(text)
     if count > 0 && codeunit(text, count) == UInt8(10)
         count = count - 1

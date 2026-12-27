@@ -27,6 +27,9 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/codeunits.gl](../../../library/library/codeunits.gl) | `codeunits` | a text or a part of a text, as [a list of its bytes](#the-bytes-of-a-text) |
 | [library/eachsplit.gl](../../../library/library/eachsplit.gl) | `eachsplit` | the same values and keywords as `split`. The loop finds each part when it needs it. The value also goes into `first`, `collect`, `any` and `all`. |
 | | `pairs(text)` | the places and the characters of a text, for a loop |
+| [library/encoding.gl](../../../library/library/encoding.gl) | `bytes2hex`, `base64encode` | a list of bytes, for `base64encode` also a text. Julia has `base64encode` in the package `Base64`. |
+| | `escape_raw_string`, `shell_split` | a text, for `escape_raw_string` also the mark at its end. Julia does not export the two names. |
+| | `rsplit` | a text and a `Char`, with the keywords of `split` |
 | [library/search.gl](../../../library/library/search.gl) | `findfirst`, `findnext`, `findlast`, `findall` | a function, a `Char` or a text, and [the text](#the-ends-of-a-text-the-search-and-replace) where it looks. `findall` takes no `Char`, and with a text it has the keyword `overlap`. |
 | | `replace` | a text and one pair or more, with the keyword `count` |
 | | `split` | a text and another text that stands between the parts, with the same keywords |
@@ -40,10 +43,11 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `isnan`, `isinf`, `isfinite`, `isinteger` | each number |
 | | `isapprox` | two values of the type `Float64`, `Int` or `Float32`, of which at least one is a `Float64` or both are an `Int`, with the keyword `atol`, and with a float also `rtol` and `nans` |
 | | `signbit`, `iszero`, `copysign`, `eps` | an `Int` or a `Float64`, `copysign` two floats, and `eps` a `Float64` |
+| | `abs2`, `mul_with_overflow` | a number, and two values of the type `Int`: their product, and whether it is too large for an `Int` |
 | [library/power.gl](../../../library/library/power.gl) | `x ^ y` with a float as the exponent | [two values of the type `Float64`](#the-power-of-two-floats), or one of them and an `Int` or a `Float32` |
 | | `log`, `log10`, `exp10`, `cbrt` | [a `Float64` or an `Int`](#the-logarithms-and-the-power-of-10) |
 | | `fma` | three values of the type `Float64` |
-| [library/trigonometry.gl](../../../library/library/trigonometry.gl) | `sin`, `cos`, `atan`, `sind`, `cosd`, `rad2deg`, `deg2rad` | [a `Float64` or an `Int`](#the-angles) |
+| [library/trigonometry.gl](../../../library/library/trigonometry.gl) | `sin`, `cos`, `atan`, `sind`, `cosd`, `tand`, `rad2deg`, `deg2rad` | [a `Float64` or an `Int`](#the-angles) |
 | | `atan(y, x)`, `hypot(x, y)` | two values of the type `Float64` or `Int` |
 | [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the types `Int`, `Int32` and `Float64` |
 | | `zero` | the types `Int`, `Float64`, `Int32`, `UInt8` and `Bool`, and a value of the first two |
@@ -109,7 +113,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/set.gl](../../../library/library/set.gl) | `Set{T}()`, `Set(items)`, `IdSet{T}()`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `key in set`, `==`, `copy`, `collect` | [a set](#the-sets) |
 | | `unique`, `unique!` | a list, for `unique!` a `Vector`; `unique` also with a function before the list |
 | | `allunique`, `issubset` | one value with a loop, for `issubset` two of them |
-| | `union`, `union!`, `setdiff`, `setdiff!`, `intersect`, `intersect!`, `filter`, `filter!` | one set and another one; `union!`, `union`, `setdiff!` and `setdiff` also take an array |
+| | `union`, `union!`, `setdiff`, `setdiff!`, `symdiff`, `intersect`, `intersect!`, `filter`, `filter!` | one set and another one; `union!`, `union`, `setdiff!`, `setdiff` and `symdiff` also take an array |
 | [library/dictionary.gl](../../../library/library/dictionary.gl) | `Dict{K,V}()`, `Dict(pairs)`, `Dict(a => b, c => d)`, `IdDict{K,V}()`, `dictionary[key]`, `dictionary[key] = value`, `haskey` and `keys` also of a tuple with names, `get`, `get!`, `push!`, `delete!`, `pop!`, `empty!`, `length`, `isempty`, `==`, `copy`, `collect` | [a dictionary](#the-dictionaries) |
 | | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them; `merge` also takes one or more tuples with names |
 | | `get!(Type, dictionary, key)` | the type of the value that comes into the dictionary when the key has none |
@@ -211,7 +215,7 @@ constants of `library/character.gl`, which are texts of 27 KB together. Two of t
   Then the last bit differs for about 30 cosines of a million, and Julia has two results for the same call. The library has only the first one.
 - **`pi` is missing.** In Julia it is a value of the type `Irrational{:π}`. The language has no constant with the value of a struct, and only `Val` takes a symbol in its braces. In an operation with an `Int` or a `Float64`,
   the number `3.141592653589793` gives the same bits.
-- **Also missing:** `tan`, `asin`, `acos`, `tand`, `sincos`, the functions for a `Float32`, and `hypot` with three values.
+- **Also missing:** `tan`, `asin`, `acos`, `sincos`, the functions for a `Float32`, and `hypot` with three values.
 
 ## The bytes of a text
 
@@ -480,7 +484,7 @@ end
 - **The hash of an `IdSet` comes from `objectid`.** So a method that uses a set of objects can not declare `same_result`, because an object can have another number in each run.
 - **A set shows itself** as `Set([1, 2])` and `IdSet{Int64}([1, 2])`. Julia shows the fields of an `IdSet`.
 - **A program can add a constructor,** such as `function Set(basket::Basket)`, and in the same way one for a dictionary.
-- **What is missing:** `Set(key for key in keys)`, because the language has no lists from a rule; `symdiff`; `union` of three sets; `first(set)`; and `map` and `any` over a set.
+- **What is missing:** `Set(key for key in keys)`, because the language has no lists from a rule; `union` of three sets; `first(set)`; and `map` and `any` over a set.
 
 ## The dictionaries
 
@@ -732,9 +736,9 @@ function, and with the variable `GIULIA_SMALL_FUNCTION_TEXTS` set to 100 it has 
 [CollectionFunctionTest.jl](../../../test/CollectionFunctionTest.jl) calls the functions that take values of many types: `join`, `split`, `lpad`, `summary`, `issubset`, `allunique`, `checkbounds`, `isapprox`, `isinteger` and `Dict` with pairs. It also compares
 `isidentifier` of each character, at the start of a name and behind it, with stock Julia. [SmallFunctionUse.jl](../../../test/SmallFunctionUse.jl) has what the four tests use. [PowerTest.jl](../../../test/PowerTest.jl) compares the bits of `x ^ y`, `log10` and `exp10`.
 
-Six tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
+Seven tests run the same calls in Giulia and in stock Julia, with [LibraryCalls.jl](../../../test/LibraryCalls.jl): [TextFunctionTest.jl](../../../test/TextFunctionTest.jl) for the bytes, the lines and the parts of a text,
 [ListPartTest.jl](../../../test/ListPartTest.jl) for views, `splice!`, `copyto!` and the lists of `true` and `false`, [IteratorFunctionTest.jl](../../../test/IteratorFunctionTest.jl) for the loops over another collection,
-[DeepCopyTest.jl](../../../test/DeepCopyTest.jl) for copies, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
+[DeepCopyTest.jl](../../../test/DeepCopyTest.jl) for copies, [EncodingFunctionTest.jl](../../../test/EncodingFunctionTest.jl) for bytes and texts in another form, [ClockTest.jl](../../../test/ClockTest.jl) for `strftime` in three time zones, and [AngleFunctionTest.jl](../../../test/AngleFunctionTest.jl), which also has 20,000 random
 values for each function of an angle.
 
 [ListLibraryTest.jl](../../../test/ListLibraryTest.jl) calls the functions for each list with four own list types and with arrays, with known and with open types, and compares each text with stock Julia.
@@ -758,7 +762,7 @@ runs too early changes each action after it. The three ways of the table above m
 
 - **Only the functions for arrays that the cells and the JSON window call.** The text of the others is in [probe/library-of-arrays/](../../../probe/library-of-arrays/), and stock Julia gives the right results with it. They wait for the
   ranges, `AbstractVector{T}` and the lists from a rule ([the plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found)).
-- **Functions that are missing:** `split` with a list of characters as the separator, and `rsplit`.
+- **Functions that are missing:** `split` with a list of characters as the separator, and `rsplit` with another separator than a `Char`.
 - **Kinds of values that are missing:** other numbers than `Int` and `Float64`, more than three values for `max` and `min`, and `floor` and `ceil` with another type than `Int`.
   The compiler names the methods that exist.
 - **A `Char` whose bytes are not the UTF-8 of its code point** throws an error in `join`, `repeat`, `lpad`, `rpad` and `String` when it is the separator, the text, the pad or one of the characters, because the language has no way to read its bytes.

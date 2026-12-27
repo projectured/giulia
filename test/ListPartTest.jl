@@ -86,6 +86,11 @@ const FLAG_BODIES = ["flags = falses(3)\nflags[2] = true\npush!(flags, true)\nfl
     @test compare_bodies(PART_LIBRARY, "", [write_body.(calls); FLAG_BODIES]) == []
 end
 
+@testset "the keys that stand in only one of two sets" begin
+    calls = ["sort(collect(symdiff(Set($first), $second)))" for first in ("[1, 2, 3]", "Int[]") for second in ("Set([3, 4])", "[3, 4, 4, 1]", "Set(Int[])", "2:5")]
+    @test compare_bodies(PART_LIBRARY, "", write_body.(calls)) == []
+end
+
 @testset "a number and a list with one item have a value without a place" begin
     calls = ["5[]", "2.5[]", "[7][]", "[7, 8][]", ("open_value($value)[]" for value in ("5", "2.5", "true", "UInt8(3)", "[7]", "[7, 8]", "Ref(1)"))...]
     @test compare_bodies(PART_LIBRARY, "function open_value(value)::Any\n    return value\nend\n", write_body.(calls)) == []

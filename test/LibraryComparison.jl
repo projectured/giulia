@@ -13,7 +13,7 @@ const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 # `DeepCopyTest` and `ClockTest` have the groups that their names say.
 const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl",
                       "library/codeunits.gl", "library/eachsplit.gl", "library/trigonometry.gl", "library/view.gl", "library/deepcopy.gl", "library/iterator.gl", "library/flags.gl",
-                      "library/exception.gl", "library/clock.gl")
+                      "library/exception.gl", "library/clock.gl", "library/encoding.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))

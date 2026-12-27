@@ -25,14 +25,14 @@ const ANGLE_ARGUMENTS = [
     "degrees" => "return FUNCTION(Float64(a >> 52) * 0.25)",
     "a number near 1" => "return FUNCTION(1.0 + Float64(a) / 9.2e19)",
     "a whole number" => "return FUNCTION(a >> (b & 63))"]
-const ANGLE_FUNCTIONS = ["sin", "cos", "atan", "sind", "cosd", "rad2deg", "deg2rad", "cbrt", "log", "eps"]
+const ANGLE_FUNCTIONS = ["sin", "cos", "atan", "sind", "cosd", "tand", "rad2deg", "deg2rad", "cbrt", "log", "eps"]
 const PAIR_ARGUMENTS = [
     "two hard values" => "values = $ANGLE_LIST\nreturn FUNCTION(values[Int(reinterpret(UInt64, a) % UInt64($(length(ANGLE_FLOATS)))) + 1], values[Int(reinterpret(UInt64, b) % UInt64($(length(ANGLE_FLOATS)))) + 1])",
     "any bits" => "return FUNCTION(reinterpret(Float64, a), reinterpret(Float64, b))",
     "two numbers of one size" => "return FUNCTION(Float64(a) / 1.0e12, Float64(b) / 1.0e12)",
     "a number and a much smaller one" => "return FUNCTION(Float64(a) / 1.0e12, Float64(b) / 1.0e20)"]
 
-const ALONE_IN_JULIA = join("$name(arguments...) = Base.invokelatest(Base.$name, arguments...)::Float64\n" for name in ("sin", "cos", "atan", "sind", "cosd", "cbrt", "log", "hypot"))
+const ALONE_IN_JULIA = join("$name(arguments...) = Base.invokelatest(Base.$name, arguments...)::Float64\n" for name in ("sin", "cos", "atan", "sind", "cosd", "tand", "cbrt", "log", "hypot"))
 
 @testset "random angles have the bits of stock Julia" begin
     cases = [[NumberCase(["Int", "Int"], replace(body, "FUNCTION" => name); result_type = "Float64") for name in ANGLE_FUNCTIONS for (kind, body) in ANGLE_ARGUMENTS if name != "eps" || kind != "a whole number"];
@@ -44,10 +44,11 @@ const ALONE_IN_JULIA = join("$name(arguments...) = Base.invokelatest(Base.$name,
 end
 
 const LIMIT_CALLS = [
-    ["$name($number)" for name in ("signbit", "iszero") for number in ("0.0", "-0.0", "3", "-3", "NaN", "-Inf", "0")];
+    ["mul_with_overflow($a, $b)" for a in ("0", "-1", "1", "3037000500", "typemin(Int)", "typemax(Int)") for b in ("0", "-1", "2", "3037000500", "typemin(Int)")];
+    ["$name($number)" for name in ("signbit", "iszero", "abs2") for number in ("0.0", "-0.0", "3", "-3", "NaN", "-Inf", "0")];
     ["clamp($number, $limits)" for number in ("0.0", "-3.75", "300.5", "NaN", "Inf") for limits in ("0, 255", "1, 0")];
     ["eps()", "eps(Float64)", "floatmin(Float64)", "floatmax(Float64)", "iszero(false)"]; ["leading_zeros($number)" for number in (0, 1, -1, 255, 256, 4611686018427387904)]]
 
 @testset "the sign and the limits of a float" begin
-    @test compare_bodies(CALL_LIBRARY * read_groups("trigonometry.gl"), "", write_body.(LIMIT_CALLS)) == []
+    @test compare_bodies(CALL_LIBRARY * read_groups("trigonometry.gl"), "", write_body.(LIMIT_CALLS); julia_head = "using Base: mul_with_overflow\n") == []
 end

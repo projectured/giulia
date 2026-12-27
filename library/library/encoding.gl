@@ -1,0 +1,198 @@
+# Bytes and texts in another form, and the parts of a command.
+
+# The bytes as a text with two digits for each byte.
+function bytes2hex₈₃₈₈(bytes::B)::String where {B<:AbstractVector{UInt8}}
+    output = IOBuffer()
+    for byte in bytes
+        write(output, get_hex_digit(Int(byte) >> 4))
+        write(output, get_hex_digit(Int(byte) & 15))
+    end
+    return String(take!(output))
+end
+
+function get_hex_digit₈₃₈₉(value::Int)::UInt8
+    if value < 10
+        return UInt8(48 + value)
+    end
+    return UInt8(87 + value)
+end
+
+# The bytes in the form Base64: four characters for each three bytes, and `=` for a byte that is not there.
+function base64encode₈₃₉₀(bytes::B)::String where {B<:AbstractVector{UInt8}}
+    output = IOBuffer()
+    count = length(bytes)
+    place = 1
+    while place <= count
+        group = Int(bytes[place]) << 16
+        if place + 1 <= count
+            group = group | (Int(bytes[place + 1]) << 8)
+        end
+        if place + 2 <= count
+            group = group | Int(bytes[place + 2])
+        end
+        write(output, get_base64_digit(group >> 18))
+        write(output, get_base64_digit((group >> 12) & 63))
+        third = UInt8(61)
+        fourth = UInt8(61)
+        if place + 1 <= count
+            third = get_base64_digit((group >> 6) & 63)
+        end
+        if place + 2 <= count
+            fourth = get_base64_digit(group & 63)
+        end
+        write(output, third)
+        write(output, fourth)
+        place = place + 3
+    end
+    return String(take!(output))
+end
+
+function base64encode₈₃₉₀(text::S)::String where {S<:AbstractString}
+    return base64encode(codeunits(text))
+end
+
+function get_base64_digit₈₃₉₁(value::Int)::UInt8
+    if value < 26
+        return UInt8(65 + value)
+    elseif value < 52
+        return UInt8(71 + value)
+    elseif value < 62
+        return UInt8(value - 4)
+    elseif value == 62
+        return UInt8(43)
+    end
+    return UInt8(47)
+end
+
+# A text as the program writes it between the marks of `raw"..."`: a `\` stands before each mark, and before each `\` that stands before a mark.
+function escape_raw_string₈₃₉₂(text::S, mark::Char = '"')::String where {S<:AbstractString}
+    output = IOBuffer()
+    count = 0
+    for character in text
+        if character == '\\'
+            count = count + 1
+        else
+            if character == mark
+                write_backslashes(output, count + 1)
+            end
+            count = 0
+        end
+        print(output, character)
+    end
+    write_backslashes(output, count)
+    return String(take!(output))
+end
+
+function write_backslashes₈₃₉₃(output::IOBuffer, count::Int)::Nothing
+    for index in 1:count
+        print(output, '\\')
+    end
+    return nothing
+end
+
+# The words of a command, as a shell finds them. A space ends a word, but not between two marks and not after a `\`.
+function shell_split₈₃₉₄(command::S)::Vector{String} where {S<:AbstractString}
+    text = strip_shell_end(lstrip(command))
+    words = String[]
+    word = IOBuffer()
+    has_word = false
+    mark = ' '
+    place = 1
+    while place <= ncodeunits(text)
+        character = text[place]
+        place = nextind(text, place)
+        if mark == ' ' && isspace(character)
+            if has_word
+                push!(words, String(take!(word)))
+                has_word = false
+            end
+            continue
+        end
+        has_word = true
+        if character == '\'' && mark != '"' || character == '"' && mark != '\''
+            if mark == ' '
+                mark = character
+            else
+                mark = ' '
+            end
+        elseif character == '\\' && mark != '\''
+            if place > ncodeunits(text)
+                if mark == '"'
+                    error("unterminated double quote")
+                end
+                error("dangling backslash")
+            end
+            next = text[place]
+            if next == '\n' || next == '\r'
+                place = skip_line_end(text, place)
+            elseif mark == ' ' || next == '"' || next == '$' || next == '\\'
+                print(word, next)
+                place = nextind(text, place)
+            else
+                print(word, character)
+            end
+        else
+            print(word, character)
+        end
+    end
+    if mark == '\''
+        error("unterminated single quote")
+    elseif mark == '"'
+        error("unterminated double quote")
+    end
+    if has_word
+        push!(words, String(take!(word)))
+    end
+    return words
+end
+
+# Without the spaces at the end. One space after a `\` stays.
+function strip_shell_end₈₃₉₅(text::S)::SubString{String} where {S<:AbstractString}
+    stripped = rstrip(text)
+    stop = ncodeunits(stripped)
+    if stop > 0 && codeunit(text, stop) == UInt8(92) && stop < ncodeunits(text) &&
+       codeunit(text, stop + 1) == UInt8(32)
+        return SubString(text, 1, stop + 1)
+    end
+    return SubString(text, 1, thisind(text, stop))
+end
+
+# The place after a line end and after the spaces at the start of the next line.
+function skip_line_end₈₃₉₆(text::S, place::Int)::Int where {S<:AbstractString}
+    next = place + 1
+    if codeunit(text, place) == UInt8(13) && next <= ncodeunits(text) &&
+       codeunit(text, next) == UInt8(10)
+        next = next + 1
+    end
+    while next <= ncodeunits(text) &&
+          (codeunit(text, next) == UInt8(32) || codeunit(text, next) == UInt8(9))
+        next = next + 1
+    end
+    return next
+end
+
+# The parts between the separators, with a limit that counts from the end.
+function rsplit₈₃₉₇(text::S, separator::Char; limit::Int = 0,
+                    keepempty::Bool = true)::Vector{SubString{String}} where {S<:AbstractString}
+    parts = SubString{String}[]
+    stop = thisind(text, ncodeunits(text))
+    left = limit - 1
+    while left != 0
+        place = stop
+        while place > 0 && text[place] != separator
+            place = prevind(text, place)
+        end
+        if place == 0
+            break
+        end
+        if keepempty || place < stop
+            push!(parts, SubString(text, nextind(text, place), stop))
+            left = left - 1
+        end
+        stop = prevind(text, place)
+    end
+    if keepempty || stop > 0
+        push!(parts, SubString(text, 1, stop))
+    end
+    return reverse!(parts)
+end

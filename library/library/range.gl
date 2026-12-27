@@ -414,14 +414,14 @@ function deleteat!₈₂₈₅(items::Vector{T}, places::UnitRange{Int})::Vector
 end
 
 # Remove the items at the places of a range, and give them.
-function splice!₈₄₂₉(items::Vector{T}, places::UnitRange{Int})::Vector{T} where {T}
+function splice!₈₄₄₂(items::Vector{T}, places::UnitRange{Int})::Vector{T} where {T}
     taken = items[places]
     deleteat!(items, places)
     return taken
 end
 
 # The same, and put the items of a collection in their place. A range without a place, such as `3:2`, removes nothing, so the others then stand before the item 3.
-function splice!₈₄₂₉(items::Vector{T}, places::UnitRange{Int}, others::A)::Vector{T} where {T, A}
+function splice!₈₄₄₂(items::Vector{T}, places::UnitRange{Int}, others::A)::Vector{T} where {T, A}
     taken = items[places]
     first = places.start
     last = places.stop
@@ -446,13 +446,13 @@ function splice!₈₄₂₉(items::Vector{T}, places::UnitRange{Int}, others::A
 end
 
 # Remove the item at a place, and give it.
-function splice!₈₄₂₉(items::Vector{T}, place::Int)::T where {T}
+function splice!₈₄₄₂(items::Vector{T}, place::Int)::T where {T}
     item = items[place]
     deleteat!(items, place)
     return item
 end
 
-function splice!₈₄₂₉(items::Vector{T}, place::Int, others::A)::T where {T, A}
+function splice!₈₄₄₂(items::Vector{T}, place::Int, others::A)::T where {T, A}
     item = items[place]
     splice!(items, place:place, others)
     return item
