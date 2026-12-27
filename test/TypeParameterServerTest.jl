@@ -1030,6 +1030,81 @@ end
     end
 end
 
+# A call of a function as a value names no method, so no answer about the caller names the general code. The list of the errors and the count of the blocked functions follow the same calls.
+@testset "an error in a method with a type parameter that the program calls only as a value stands in the method" begin
+    write_program(call, result) = """
+        function apply(action, x)
+            return action(x)
+        end
+        struct Holder
+            action::Any
+        end
+        function fail(size)
+            return missing_number
+        end
+        function count_down(size::T) where {T}
+            if size < 1
+                return 1
+            end
+            return $result
+        end
+        function go(size::Int)::Int
+            value = $call
+            return 1
+        end
+        function test_go()
+            return go(3) == 1
+        end
+        """
+    for call in ("apply(count_down, size)", "Holder(count_down).action(size)"), (result, message) in ("count_down(size - 1)" => "count_down(Any) calls itself and has no written result type", "fail(size)" => "missing_number")
+        @testset "$call, $result" begin
+            with_new_server(mktempdir()) do send
+                answer = last(send("set", "main", "--all"; input = write_program(call, result)))
+                @test contains(answer, message) && contains(answer, "\"blocked\": [{\"test\": \"test_go()\"")
+                blocked_count = match(r"\"blocked_count\": \d+", answer).match
+                # A branch and an edit of another function show the same as the first edit.
+                send("branch", "other", "main")
+                for branch in ("main", "other")
+                    tests = last(send("test", branch, "--all"))
+                    @test contains(tests, "\"blocked\": [{\"test\": \"test_go()\", \"error_in\": ") && !contains(tests, "a fault in the server")
+                end
+                answer = last(send("set", "other", "--all"; input = "function other()\n    return 1\nend\n"))
+                @test contains(answer, message) && contains(answer, blocked_count)
+                # With the error away, the test runs.
+                answer = last(send("set", "other", "--all"; input = "function count_down(size::T) where {T}\n    return 1\nend\nfunction fail(size)\n    return 1\nend\n"))
+                @test contains(answer, "\"errors\": [], \"blocked_count\": 0") && contains(answer, "\"passed\": 1")
+            end
+        end
+    end
+end
+
+# The store still has the code of the method from before the edit, and no call can select it.
+@testset "an edit of a method that the program uses as a value leaves no error of its old code" begin
+    write_program(type) = """
+        struct Row{T}
+            items::Vector{T}
+        end
+        function get_item(row::Row{T}, place::Int = 1; shift::$type = 0) where {T}
+            return row.items[place + shift]
+        end
+        function apply(action, x)
+            return action(x)
+        end
+        function open_it(x)::Any
+            return x
+        end
+        function test_value()
+            return apply(get_item, open_it(Row([1, 2]))) == 1
+        end
+        """
+    with_new_server(mktempdir()) do send
+        for type in ("T", "Int")
+            answer = last(send("set", "main", "--all"; input = write_program(type)))
+            @test (type, contains(answer, "\"errors\": [], \"blocked_count\": 0"), contains(answer, "\"passed\": 1")) == (type, true, true)
+        end
+    end
+end
+
 # The general code has a result type in spite of its error, so no answer about its caller names the code.
 @testset "an error in a general code that only a selection reaches stands in the method, in both servers" begin
     with_both_servers() do ask

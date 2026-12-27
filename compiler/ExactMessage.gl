@@ -70,8 +70,8 @@ function is_needed_general_code(program::Program, slot::Int)
     return false
 end
 
-# Whether a run can come to a code although no call names it or a code before it: a call selects a general code when the program runs, and an open use such as `item.title` selects the code of an
-# own method for this name.
+# Whether a run can come to a code although no call names it or a code before it: an open call or an open use such as `item.title` selects the code when the program runs. The count of the
+# functions that can not run follows the same calls (`list_reaching_callers!`), so an error that stops a function has a place in the list of the errors.
 function is_selected_in_run(bound::BoundProgram, slot::Int)
     program = bound.program
     slots = [slot]
@@ -82,7 +82,7 @@ function is_selected_in_run(bound::BoundProgram, slot::Int)
             return true
         end
         callers = list_callers!(reached, slots[place])
-        add_numbers!(callers, list_property_users(program, slots[place]))
+        add_numbers!(callers, list_selecting_users!(reached, slots[place]))
         for caller in callers
             if !is_made_slot(program.names, caller)
                 return true
@@ -94,22 +94,55 @@ function is_selected_in_run(bound::BoundProgram, slot::Int)
     return false
 end
 
-# The functions with an open use of a property that can select the code of an own method for one name.
-function list_property_users(program::Program, code::Int)
+# The functions with an open call that can select a code, and the ones that have the function of a general code as a value: a call of the value has values of open types.
+function list_selecting_users!(reached::ReachedLists, code::Int)
+    program = reached.program
+    names = program.names
     users = Int[]
-    if find_slot_name(program.names, code) == 0
+    name = find_called_name(program, code)
+    if name == 0
         return users
     end
-    for read in list_call_questions!(program, get_general_slot(program.names, code))
+    value_slot = 0
+    if is_general_code(names, code) && can_value_select(program, name, code)
+        value_slot = get_type_slot(names, make_named_function_type(names, name))
+    end
+    for read in list_name_questions!(program, name)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
-            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID && !has_number(users, question.name) &&
-               is_program_function(program.names, question.name) && has_number(list_used_codes(program, question.answer), code)
-                push!(users, question.name)
+            if is_body_kind(question.kind) && get_question_state(program, reader) == STATE_VALID && !has_number(users, question.name) && is_program_function(names, question.name)
+                slots = list_reached_slots!(reached, question.answer)
+                if value_slot != 0 && has_number(slots, value_slot) || has_selection_of(program, slots, code)
+                    push!(users, question.name)
+                end
             end
         end
     end
     return users
+end
+
+# Whether the open calls among some slots can select a code.
+function has_selection_of(program::Program, slots::Vector{Int}, code::Int)
+    for slot in slots
+        if has_slot_start(program.names, slot, SELECT_SLOT_START) && can_select(program, get_inner_slot(program.names, slot), code)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether the call of a function as a value can select a code of now. An edit can leave a code of the method from before in the store.
+function can_value_select(program::Program, name::Int, code::Int)
+    types = Int[]
+    for type in get_slot_types(program.names, get_positional_slot(program.names, code))
+        push!(types, NAME_ANY)
+    end
+    return can_select(program, get_slot!(program.names, name, types), code)
+end
+
+function can_select(program::Program, call::Int, code::Int)
+    find_answer!(program, get_question!(program, ASK_POSSIBLE_SLOTS, call))
+    return has_number(read_lines(program, ask(program, ASK_POSSIBLE_SLOTS, call)), code)
 end
 
 # The codes of own methods for one name that the open uses of a function can select. `answer` is the answer about its body.
@@ -201,10 +234,13 @@ function describe_exact_types(program::Program, slot::Int)
 end
 
 # Whether a slot that the compiler makes has errors that no definition has: those that its types bring to an exact code, and that of the call at the end of
-# `default f(Shape)`, which can fit two methods. When the method with the default values has an error, the errors of `default f(Shape)` count as those of the method.
+# `default f(Shape)`, which can fit two methods. When the method with the default values has an error, the errors of `default f(Shape)` count as those of the method, also when
+# the types of a call or the general code gave this small code an exact slot.
 function has_own_errors(program::Program, slot::Int)
     if is_exact_slot(program.names, slot)
-        return true
+        if find_code_definition(program, slot) != 0
+            return true
+        end
     elseif !has_slot_start(program.names, slot, DEFAULT_SLOT_START)
         return false
     end

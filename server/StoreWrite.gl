@@ -413,6 +413,7 @@ end
 # here too. A new struct can bring a new code to a use whose answer stays the same, so the answers about the bodies count as well.
 function answer_made_slots!(program::Program)
     has_own_property = length(ask_methods(program, NAME_GETPROPERTY)) + length(ask_methods(program, NAME_SETPROPERTY)) > 0
+    seen_values = make_number_map()
     index = 1
     while index <= length(program.answered)
         number = program.answered[index]
@@ -426,12 +427,32 @@ function answer_made_slots!(program::Program)
         elseif question.kind == ASK_FUNCTION && get_question_state(program, number) == STATE_VALID
             text = get_answer_text!(program, question.answer)
             if text != ""
-                for slot in read_function_answer(program, text).called_slots
+                answer = read_function_answer(program, text)
+                for slot in answer.called_slots
                     answer_made_slot!(program, slot)
+                end
+                for slot in answer.value_slots
+                    if find_value(seen_values, slot) == 0
+                        set_value!(seen_values, slot, 1)
+                        answer_value_codes!(program, slot)
+                    end
                 end
             end
         end
         index = index + 1
+    end
+end
+
+# Answer the codes that the call of a function as a value can select. `slot` is the slot of the type of the function, as `value_slots` has it. The values of such a call have
+# open types, so the call selects the general code of a method with type parameters, and the answer about no function names this code.
+function answer_value_codes!(program::Program, slot::Int)
+    names = program.names
+    if is_type_slot(names, slot) && is_function_type(names, get_slot_type(names, slot)) && !is_closure_type(names, get_slot_type(names, slot))
+        for call in list_called_calls(program, get_slot_type(names, slot))
+            for code in find_possible_codes(program, call)
+                answer_made_slot!(program, code)
+            end
+        end
     end
 end
 
