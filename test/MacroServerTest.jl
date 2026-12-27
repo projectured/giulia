@@ -106,6 +106,29 @@ find_program_number(send, branch) = match(r"^# program (\d+)", accept(send, "sho
         end
     end
 
+    @testset "a macro takes the uses of another macro only" begin
+        with_macro_store() do send, folder, call
+            change(send, "set", "main"; input = "macro wrap_two(limit, target)\n    return target\nend")
+            text, program = show_branch(send, "main"), find_program_number(send, "main")
+            for (from, to) in (("@wrap_at", "fold"), ("fold", "@wrap_at"), ("@wrap_at", "LIMIT"), ("LIMIT", "@wrap_at"), ("@wrap_at", "Point"))
+                @test refuse(send, "bind", "main", "--from", program, from, to) == "{\"error\": \"only a macro can take the uses of a macro, and a macro can take no other uses\"}\n"
+            end
+            for (from, to) in (("@wrap_at", "Point.size"), ("Point.size", "@wrap_at"))
+                @test refuse(send, "bind", "main", "--from", program, from, to) == "{\"error\": \"a field can take only the uses of another field\"}\n"
+            end
+            @test show_branch(send, "main") == text
+            change(send, "bind", "main", "@wrap_at", "@wrap_two")
+            @test show_branch(send, "main") == replace(text, r"^@wrap_at"m => "@wrap_two")
+            # A deleted macro is a macro too.
+            old = match(r"macro (wrap_two[₀-₉]+)", show_branch(send, "main", "--numbers"))[1]
+            change(send, "delete", "main", "@wrap_two")
+            program = find_program_number(send, "main")
+            @test contains(refuse(send, "bind", "main", "--from", program, "@$old", "fold"), "only a macro can take the uses of a macro")
+            change(send, "bind", "main", "@$old", "@wrap_at")
+            @test filter(!isempty, split(show_branch(send, "main"), '\n')) == filter(!isempty, split(replace(text, r"macro wrap_two(?s:.*?)\nend\n" => ""), '\n'))
+        end
+    end
+
     @testset "an edit of a call takes things away, and the store makes its tables again" begin
         mktempdir() do folder
             call, text = with_new_server(folder; seed = 1) do send

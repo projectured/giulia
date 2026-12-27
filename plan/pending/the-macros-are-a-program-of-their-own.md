@@ -699,6 +699,8 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
   function gets a line of its own directly before the method.
 - **In the store, a call has members,** as a struct has its fields. No table of the store changed.
 - **The server in Julia, which only tests use, knows no call.** It refuses such a program with an error. The work for a second form of these rules has no use, because step 4 needs the server in Giulia.
+- **`giulia bind` gives the uses of a macro only to another macro,** also when the first one was deleted, and a macro takes no other uses. A call has a `@` before the name, so a function in its place gave the text
+  `@ouble 1` for the function `double`, and `save` wrote this text into git. This was fault 248, only on this branch.
 - **The errors before step 4 came in this part,** because the compiler stopped with a fault at a program with a call.
 - **One thing looks strange until step 4:** `giulia show` writes `line.size₁₆` with the number for a field of a struct in a call. The compiler knows no layout of this struct yet, so it can not say that
   `line.size` means the same.

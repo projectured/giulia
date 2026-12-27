@@ -478,6 +478,8 @@ function bind_thing!(bound::BoundProgram, reference::String, other::String)
         refuse!(bound, combine_texts([other, " is ", describe_kind_in_text(thing.kind), ", so a definition can not use it"]))
     elseif is_used_as_field(bound, from) != is_field(thing)
         refuse!(bound, "a field can take only the uses of another field")
+    elseif is_macro_name(bound.program.names, load_thing!(bound, from).name) != is_macro_name(bound.program.names, thing.name)
+        refuse!(bound, "only a macro can take the uses of a macro, and a macro can take no other uses")
     elseif from != to
         for user in copy(load_users!(bound, from))
             change_uses!(bound, user, load_thing!(bound, from).number, thing.number, is_field(thing))
