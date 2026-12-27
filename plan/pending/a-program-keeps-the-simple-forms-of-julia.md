@@ -286,6 +286,9 @@ text that Julia can read, because a `begin` is the first index there.
 **Two of these faults stand in the side parts of a method.** They have the numbers 225 (a condition with the character `'"'` stops the join) and 226 (the mark of an argument stays in a text such as `"$x"`), and tests of their own in
 [PrinterTest.gl](../../test/PrinterTest.gl).
 
+**A fault of `main` that this step does not correct.** In `box.count = change()`, where the closure `change` gives the variable `box` another value, Julia changes the new object, and Giulia changes the old one. `items[1] = change()` is right.
+`box.count += change()` has the tree of the long form, so it has the same fault.
+
 **The constants change with another branch.** On `computed-constants`, a constant can have a call as its value, so `const MASK = 0xff` is right after the merge with it. The document of the language and the row of the messages change there.
 
 **What an edit costs.** The key of the code comes from the tree without its notes, so an edit of the form alone compiles nothing. This holds when the value that stands two times in the long form is a name or a literal. For another value, no long text
@@ -319,7 +322,8 @@ report of the tests of Julia belong to each step.
   - [x] the parser, the notes, the printer, the side parts of a method and the messages
   - [x] the documents: the language, the guide of the agent, decision 241, and the lists of the report of the tests of Julia
   - [x] the forms in the random programs of the comparison `language` ([RandomShortForm.jl](../../test/RandomShortForm.jl)). They found that the printer lost a mark in a chain and in the place of an update, which is corrected.
-  - [ ] the runs that need a build of the package: `ReaderTest`, `PrinterTest`, `SimpleFormTest`, `ShortFormServerTest`, the comparisons and the near test files
+  - [x] the build of the package with `ReaderTest`, `PrinterTest`, `SimpleFormTest` and `ShortFormServerTest`; 300 random programs of only the short forms, and 30 of the comparison `language`: 0 differences
+  - [ ] the near test files
   - [ ] the merges with the branches that land before, the seed, and `run-measures.jl exact`
   *Done when* the points above hold, and an edit that changes only the form compiles no function and runs no test. *Needs* the four signs `÷`, `%`, `∘` and `|>` on `main`, because both change the operators in the parser.
 - [ ] **Step 2: the last value is the result** (section 4.2, decision 242).
