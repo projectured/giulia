@@ -48,6 +48,9 @@ A process can end at each place of its work
 
 - **The agent gets one answer.** The process can have sent a part of its answer before its end, or all of it. So the server sends a zero byte before the fault, and
   the command `giulia` takes only the fault.
+- **Each request has an end.** The server knows the end of each process from the system. When it fails at a step of its own work, for example because the system gives it no process, the agent
+  gets the reason, and the server ends what belongs to the request (`UnwatchedWork` in [Server.gl](../../../server/Server.gl)). The output of the server for its errors can be a pipe that nobody reads: the
+  server first ends the connection of the agent, and then it writes as much as the pipe takes at once.
 - **An answer has an end.** The last byte of each answer is a line end. The server does not wait for an agent, so an agent that takes no bytes can lose the
   fault. The command then ends with `the server gave only a part of the answer` and the exit code 100.
 - **An edit is in the store as a whole, or not at all.** The process writes it in one transaction before it sends its answer. So an edit can be in the store
@@ -64,7 +67,7 @@ call of `advance` waits for one event with `epoll`.
 
 `make_state` does this work in this order:
 
-1. It raises the limit of open files, and opens the newest LLVM of the system with `RTLD_GLOBAL`, so each copy shares the library.
+1. It takes a limit of at most 16,384 open files, because an event has 14 bits for the number of a file, and opens the newest LLVM of the system with `RTLD_GLOBAL`, so each copy shares the library.
 2. It takes the lock file `lock` of the folder. When another server has the store open, it ends with a message that says so.
 3. It copies its own program to the file `giulia` of the folder, through `giulia.new`, when the folder has another one.
 4. It makes the store ready ([OpenProgram.gl](../../../server/OpenProgram.gl)), and it does the rounds of a first start of a clone ([seed.md](seed.md)).
@@ -394,13 +397,14 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | --- | --- |
 | [NewServerTest.jl](../../../test/NewServerTest.jl) | each command, the facts of a method with their causes, the faults of each kind of process, and the files of a store |
 | [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
+| [RequestEndTest.jl](../../../test/RequestEndTest.jl) | each agent gets an answer when the system gives the server no process or no file, and when the error output of the server is closed or full |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
 | [CollectBesideRunTest.jl](../../../test/CollectBesideRunTest.jl) | `build`, `test`, `profile` and `explain` give the right answer when a `collect` ends in the middle of them, and the store keeps no wrong result |
 | [BranchRuleTest.jl](../../../test/BranchRuleTest.jl) | the setting `tests`: each command that moves a branch with an edit that passes and one that is refused, what the program before decides, and other requests, a `collect` and the end of the server during the tests |
 | [BuildTest.jl](../../../test/BuildTest.jl), [ExecutableSlotsTest.jl](../../../test/ExecutableSlotsTest.jl), [ExecutableTaskTest.jl](../../../test/ExecutableTaskTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the functions that an executable has; an executable with tasks and files; the seed; the start of a clone; a clone whose server has an error, or whose first start ends early |
 
-The random comparison `kills` ends the processes of a holder at each place. The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
+The random comparison `kills` ends the processes of a holder at each place, alone or two at the same time. The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
 ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 
 ## Limits of today

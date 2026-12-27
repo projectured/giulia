@@ -9,7 +9,8 @@ parts of its steps 3 and 4 ([below](#limits-of-today)).
 ## The region and its two forms
 
 A run keeps its structs that can change, its arrays and its texts in a region of memory. The region has the size of the limit of the run: 4 GB, or
-less when the request says so. In an executable, it has the size of the memory of the machine, or the half of the addresses that a limit gives
+less when the request says so. A process of the server has 8 GB, because it checks and compiles whole programs ([below](#the-memory-of-the-server)). In an executable, it has the size of the memory of the
+machine, or the half of the addresses that a limit gives
 ([decision 89](../../design/architecture-decisions.md#89-an-executable-takes-the-half-of-the-addresses-that-a-limit-gives)). The pages also need addresses beside the region:
 a sixty-fourth of its size for the marks, and a half for the list of the work of a search. [Machine.c](../../../runtime/Machine.c) has two forms of it:
 
@@ -55,7 +56,8 @@ give almost nothing back. A program can also start a search with `GC.gc()`, as i
 
 **A request of the server searches late.** Its process ends with its answer, and then all its memory goes back to the system. So the server calls `delay_searches` at the start of the process. A search that is
 due then reads how much memory the process can still take (`read_free_memory`): the free memory of the machine, or less when the control group of the process or a group above it has a limit. With 8 GB or
-more, the search waits for 256 MB more, and then it reads the free memory again. The last limit is a quarter of the region, which is 1 GB. With less than 8 GB, the search starts at once.
+more, the search waits for 256 MB more, and then it reads the free memory again. The last limit is 1 GB, or a quarter of a region with less than 4 GB. With less than 8 GB, the search starts at once.
+The memory of files that the system can take back counts as free, for the machine and for a group.
 
 The pages that such a search frees stay for the run, because a new page from the system costs more than a clear. A process that lives long goes back to the limits of the table with `end_search_delay`: the next
 holder, and the request of a program that runs. An executable, an instance, a test and a program that runs never search late
@@ -64,6 +66,13 @@ holder, and the request of a program that runs. An executable, an instance, a te
 In a traced run and in the compiler in the process of Julia, `GC.gc()` does nothing, because nothing becomes free during these runs
 ([decision 95](../../design/architecture-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system)). With a setting of the tests, a
 search also starts at a check of the code ([the settings of the tests](#the-settings-of-the-tests)).
+
+### The memory of the server
+
+A process of the server can use 8 GB (`SERVER_MEMORY_LIMIT`), and a small machine or a job can have less than this. So the server calls `watch_free_memory` when it starts, and its copies keep the setting. The first 4 GB are as in each other run. Behind
+them, a run that needs new memory from the system first reads how much the process can still take (`has_system_memory`), and again after each 256 MB. When less than 512 MB would be left (`SYSTEM_RESERVE`), the run searches, and then it stops:
+`the run used 4563402752 bytes of memory, and the system has only 498073600 more for it`. Without this, the system would end the process with a signal, and the agent would not know the reason. A page that the run wrote before needs no new memory, so it
+needs no look ([decision 267](../../design/architecture-decisions.md#267-a-process-of-the-server-has-8-gb-of-memory)).
 
 ## The search
 
