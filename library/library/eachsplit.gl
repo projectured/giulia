@@ -1,45 +1,45 @@
 # The parts of a text or its characters with their places, one after the other in a loop.
 
 # The parts of a text between the places of a text, of a character, or of the characters for which a test is `true`. The loop finds each part when it needs it.
-struct SplitIterator₈₅₈₈{S, F}
-    str₈₅₉₅::S
-    splitter₈₅₉₆::F
-    limit₈₅₉₇::Int
-    keepempty₈₅₉₈::Bool
+struct SplitIterator₈₇₈₈{S, F}
+    str₈₇₉₅::S
+    splitter₈₇₉₆::F
+    limit₈₇₉₇::Int
+    keepempty₈₇₉₈::Bool
 end
 
-function eachsplit₈₅₈₉(text::S, separator::P; limit::Int = 0,
+function eachsplit₈₇₈₉(text::S, separator::P; limit::Int = 0,
                        keepempty::Bool = true)::SplitIterator{S,P} where {S<:AbstractString,
         P<:Union{AbstractString,Char,Function}}
     return SplitIterator{S,P}(text, separator, limit, keepempty)
 end
 
 # Without a separator, the parts are the words of the text.
-function eachsplit₈₅₈₉(text::S; limit::Int = 0, keepempty::Bool = false) where {S<:AbstractString}
+function eachsplit₈₇₈₉(text::S; limit::Int = 0, keepempty::Bool = false) where {S<:AbstractString}
     return eachsplit(text, isspace; limit, keepempty)
 end
 
-function get_first_place₈₅₉₀(found::Int)::Int
+function get_first_place₈₇₉₀(found::Int)::Int
     return found
 end
 
-function get_first_place₈₅₉₀(found::UnitRange{Int})::Int
+function get_first_place₈₇₉₀(found::UnitRange{Int})::Int
     return found.start
 end
 
-function get_last_place₈₅₉₁(found::Int)::Int
+function get_last_place₈₇₉₁(found::Int)::Int
     return found
 end
 
-function get_last_place₈₅₉₁(found::UnitRange{Int})::Int
+function get_last_place₈₇₉₁(found::UnitRange{Int})::Int
     return found.stop
 end
 
 # Where a loop over the parts stands: the place where the next part starts, the place where the search goes on, and the count of the parts.
-struct SplitState₈₅₉₂
-    first₈₅₉₉::Int
-    place₈₆₀₀::Int
-    count₈₆₀₁::Int
+struct SplitState₈₇₉₂
+    first₈₇₉₉::Int
+    place₈₈₀₀::Int
+    count₈₈₀₁::Int
 end
 
 function Base.iterate(parts::SplitIterator{S,F})::Union{Nothing,Tuple{SubString{String},SplitState}} where {S,
@@ -116,11 +116,11 @@ function all₇₁₈₂(test::T, parts::SplitIterator{S,F})::Bool where {T, S, 
 end
 
 # The characters of a text with their places, as `for (place, character) in pairs(text)`.
-struct IterableStatePairs₈₅₉₃{S}
-    itr₈₆₀₂::S
+struct IterableStatePairs₈₇₉₃{S}
+    itr₈₈₀₂::S
 end
 
-function pairs₈₅₉₄(text::S)::IterableStatePairs{S} where {S<:AbstractString}
+function pairs₈₇₉₄(text::S)::IterableStatePairs{S} where {S<:AbstractString}
     return IterableStatePairs{S}(text)
 end
 

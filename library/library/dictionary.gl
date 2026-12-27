@@ -658,7 +658,7 @@ function summary₈₃₃₈(io::IO, values::ValueIterator{D})::Nothing where {D
 end
 
 # A new dictionary of the same type without an entry.
-function empty₈₅₆₀(entries::Dict{K,V})::Dict{K,V} where {K, V}
+function empty₈₇₆₀(entries::Dict{K,V})::Dict{K,V} where {K, V}
     return Dict{K,V}()
 end
 

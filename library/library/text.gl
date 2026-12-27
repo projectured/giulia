@@ -153,6 +153,8 @@ function endswith₁₄(text::S, character::Char)::Bool where {S<:AbstractString
     return ncodeunits(text) > 0 && text[thisind(text, ncodeunits(text))] == character
 end
 
+function occursin₁₅ end
+
 function occursin₁₅(pattern::String, text::String)
     if ncodeunits(pattern) == 0
         return true
@@ -402,6 +404,16 @@ function first₇₁₇₅(text::S)::Char where {S<:AbstractString}
     return text[1]
 end
 
+# The one character of a text.
+function only₈₂₉₁(text::S)::Char where {S<:AbstractString}
+    if isempty(text)
+        throw(ArgumentError("Collection is empty, must contain exactly 1 element"))
+    elseif nextind(text, 1) <= ncodeunits(text)
+        throw(ArgumentError("Collection has multiple elements, must contain exactly 1 element"))
+    end
+    return text[1]
+end
+
 function get_string₈₃₂₅ end
 
 # The text itself. For a part of a text it is a copy, which a function of C can read.
@@ -521,7 +533,7 @@ function all₇₁₈₂(test::F, text::S)::Bool where {F, S<:AbstractString}
 end
 
 # Whether the bytes of a text are UTF-8.
-function isvalid₈₆₆₀(text::S)::Bool where {S<:AbstractString}
+function isvalid₈₈₆₀(text::S)::Bool where {S<:AbstractString}
     place = 1
     while place <= ncodeunits(text)
         byte = Int(codeunit(text, place))
@@ -566,11 +578,11 @@ function isvalid₈₆₆₀(text::S)::Bool where {S<:AbstractString}
 end
 
 # Whether a character of the text starts at a place.
-function isvalid₈₆₆₀(text::S, place::Int)::Bool where {S<:AbstractString}
+function isvalid₈₈₆₀(text::S, place::Int)::Bool where {S<:AbstractString}
     return place >= 1 && place <= ncodeunits(text) && thisind(text, place) == place
 end
 
 # The bytes of a text.
-function sizeof₈₆₆₁(text::S)::Int where {S<:AbstractString}
+function sizeof₈₈₆₁(text::S)::Int where {S<:AbstractString}
     return ncodeunits(text)
 end

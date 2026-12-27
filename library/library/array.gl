@@ -385,12 +385,12 @@ function append!₇₁₇₄(items::Vector{T}, others::A, more::B, rest::C)::Vec
 end
 
 # A new collection of the same type without an item.
-function empty₈₅₆₀(items::Vector{T})::Vector{T} where {T}
+function empty₈₇₆₀(items::Vector{T})::Vector{T} where {T}
     return T[]
 end
 
 # Write the items of a list over the first items of another one.
-function copyto!₈₅₆₁(items::Vector{T}, others::Vector{S})::Vector{T} where {T, S}
+function copyto!₈₇₆₁(items::Vector{T}, others::Vector{S})::Vector{T} where {T, S}
     count = length(others)
     if count > length(items)
         throw(BoundsError(items, length(items) + 1))
@@ -418,7 +418,7 @@ function last₇₁₇₆(items::A, count::Int) where {A<:AbstractVector}
 end
 
 # The place of each number in a list that has the numbers from 1 to its length.
-function invperm₈₅₆₂(places::A)::Vector{Int} where {A<:AbstractVector{Int}}
+function invperm₈₇₆₂(places::A)::Vector{Int} where {A<:AbstractVector{Int}}
     count = length(places)
     result = fill(0, count)
     for index in 1:count

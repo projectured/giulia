@@ -11,7 +11,8 @@ const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 # `ShowErrorTest` has the output, `TextPartTest` has the parts of a text, `SmallFunctionTest` has `strip`, `replace`, `sum` and the others of their groups, `OrderFunctionTest` has `foldl`, `sort` and `isuppercase`, `CollectionFunctionTest` has the functions for values of any type, `TypeFunctionTest` has the functions that take a type. `ConversionTest` has `String` and
 # `PowerTest` has `^`, `log10` and `exp10`, and `AngleFunctionTest` has the angles, `log` and `cbrt`: these are functions of Julia that the comparison would replace. `TextFunctionTest`, `ListPartTest`, `IteratorFunctionTest`,
 # `DeepCopyTest`, `EncodingFunctionTest` and `ClockTest` have the groups that their names say.
-const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/command.gl", "library/process.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl",
+# `PatternTest` has the regular expressions.
+const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/command.gl", "library/process.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl", "library/pattern.gl", "library/match.gl",
                       "library/codeunits.gl", "library/eachsplit.gl", "library/trigonometry.gl", "library/view.gl", "library/deepcopy.gl", "library/iterator.gl", "library/flags.gl", "library/exception.gl", "library/clock.gl", "library/encoding.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
@@ -119,7 +120,7 @@ const LIBRARY_CALLS = [
     LibraryCall("startswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : first(text)))),
     LibraryCall("endswith", ["String", "String"], "Bool", with_text((random, text) -> (text, draw_end(random, text, false)))),
     LibraryCall("endswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : last(text)))),
-    (LibraryCall(name, ["String"], "Char", random -> (draw_pattern(random),)) for name in ("first", "last"))...,
+    (LibraryCall(name, ["String"], "Char", random -> (draw_pattern(random),)) for name in ("first", "last", "only"))...,
     (LibraryCall(name, ["String", "Int"], "String", with_text((random, text) -> (text, rand(random) < 0.9 ? rand(random, -1:9) : draw_number(random)))) for name in ("first", "last"))...,
     LibraryCall("occursin", ["String", "String"], "Bool", with_text((random, text) -> (draw_part(random, text), text))),
     LibraryCall("occursin", ["Char", "String"], "Bool", with_text((random, text) -> (draw_character_of(random, text), text))),

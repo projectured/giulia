@@ -1,25 +1,25 @@
 # The time of the machine as a text.
 
 # A time as the C library splits it, in the time zone of the machine. Only the C library reads the last five fields.
-mutable struct TmStruct₈₅₆₄
-    sec₈₅₆₆::Int32
-    min₈₅₆₇::Int32
-    hour₈₅₆₈::Int32
-    mday₈₅₆₉::Int32
-    month₈₅₇₀::Int32
-    year₈₅₇₁::Int32
-    wday₈₅₇₂::Int32
-    yday₈₅₇₃::Int32
-    isdst₈₅₇₄::Int32
-    _10₈₅₇₅::Int32
-    _11₈₅₇₆::Int32
-    _12₈₅₇₇::Int32
-    _13₈₅₇₈::Int32
-    _14₈₅₇₉::Int32
+mutable struct TmStruct₈₇₆₄
+    sec₈₇₆₆::Int32
+    min₈₇₆₇::Int32
+    hour₈₇₆₈::Int32
+    mday₈₇₆₉::Int32
+    month₈₇₇₀::Int32
+    year₈₇₇₁::Int32
+    wday₈₇₇₂::Int32
+    yday₈₇₇₃::Int32
+    isdst₈₇₇₄::Int32
+    _10₈₇₇₅::Int32
+    _11₈₇₇₆::Int32
+    _12₈₇₇₇::Int32
+    _13₈₇₇₈::Int32
+    _14₈₇₇₉::Int32
 end
 
 # The time of a count of seconds since the start of the year 1970 in UTC. A result depends on the time zone, so no call here is pure.
-function TmStruct₈₅₆₄(seconds::N)::TmStruct where {N<:Union{Float64,Int}}
+function TmStruct₈₇₆₄(seconds::N)::TmStruct where {N<:Union{Float64,Int}}
     start = [Int(floor(Float64(seconds)))]
     parts = fill(Int32(0), 14)
     ccall((:localtime_r, LIBC), Ptr{Int32}, (Ptr{Int}, Ptr{Int32}), start, parts)
@@ -28,7 +28,7 @@ function TmStruct₈₅₆₄(seconds::N)::TmStruct where {N<:Union{Float64,Int}
 end
 
 # A time as a text, such as `strftime("%H:%M:%S", time())`. The names of the days and of the months are those of the language of the machine. The text is empty when it has more than 127 characters.
-function strftime₈₅₆₅(format::S, time::TmStruct)::String where {S<:AbstractString}
+function strftime₈₇₆₅(format::S, time::TmStruct)::String where {S<:AbstractString}
     # The process starts with the language of C. The number 2 is `LC_TIME`, and an empty name asks for the language of the machine.
     ccall((:setlocale, LIBC), Ptr{UInt8}, (Int32, Ptr{UInt8}), Int32(2), "")
     characters = Int32[]
@@ -48,11 +48,11 @@ function strftime₈₅₆₅(format::S, time::TmStruct)::String where {S<:Abstr
     return String(take!(text))
 end
 
-function strftime₈₅₆₅(format::S, seconds::N)::String where {S<:AbstractString,
+function strftime₈₇₆₅(format::S, seconds::N)::String where {S<:AbstractString,
         N<:Union{Float64,Int}}
     return strftime(format, TmStruct(seconds))
 end
 
-function strftime₈₅₆₅(seconds::N)::String where {N<:Union{Float64,Int}}
+function strftime₈₇₆₅(seconds::N)::String where {N<:Union{Float64,Int}}
     return strftime("%c", TmStruct(seconds))
 end

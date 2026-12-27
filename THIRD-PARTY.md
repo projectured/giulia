@@ -14,6 +14,7 @@ its version and its licence. The notice of each licence is at the end.
 | [library/library/trigonometry.gl](library/library/trigonometry.gl) | `sin`, `cos`, `atan`, `sind` and `cosd`, and the steps that take the quarter turns from an angle, with the table of `1 / 2π` | `base/special/trig.jl` and `base/special/rem_pio2.jl` of Julia, which follow FDLIBM | v1.14.0-beta2 | MIT and the notice of Sun |
 | [library/library/trigonometry.gl](library/library/trigonometry.gl) | `hypot` | `base/math.jl` of Julia | v1.14.0-beta2 | MIT |
 | [library/library/character.gl](library/library/character.gl) | the classes, the cases and the widths of characters, which [test/make-character-tables.jl](test/make-character-tables.jl) reads from the functions of Julia | the library utf8proc, with the data of Unicode | the copy in Julia v1.14.0-beta2 | MIT and Unicode |
+| [library/library/pattern.gl](library/library/pattern.gl), [library/library/match.gl](library/library/match.gl) | the texts of the errors, and the classes and the cases of characters in regular expressions, which [test/make-character-tables.jl](test/make-character-tables.jl) reads from the answers of `Regex` of Julia. The engine itself has no code of PCRE2 | the library PCRE2, with the data of Unicode | 10.49, the copy in Julia v1.14.0-beta2 | BSD and Unicode |
 | [runtime/FloatText.c](runtime/FloatText.c) | the algorithm Ryū and the rules of `writeshortest` for the text of a float | `base/ryu/shortest.jl` and `base/ryu/utils.jl` of Julia | v1.14.0-beta2 | Boost |
 | [runtime/NumberText.c](runtime/NumberText.c) | the rules and the messages of `parse` and `tryparse`, the read of eight digits in one step, and the product of Eisel and Lemire for a float | `base/parse.jl`, `base/parsers/ints.jl` and `base/parsers/floats.jl` of Julia | v1.14.0-beta2 | MIT |
 | [runtime/FloatArithmetic.c](runtime/FloatArithmetic.c) | the power of a float with a whole exponent, and `power_by_squaring` | `base/special/pow.jl` and `base/intfuncs.jl` of Julia | v1.14.0-beta2 | MIT |
@@ -103,9 +104,43 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
+## The notice of PCRE2
+
+This is the notice in `pcre2.h` of the copy in Julia. The notice of the data of Unicode is [below](#the-notice-of-utf8proc-and-of-the-data-of-unicode).
+
+```
+Copyright (c) 2016-2024 University of Cambridge
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+
+    * Neither the name of the University of Cambridge nor the names of its
+      contributors may be used to endorse or promote products derived from
+      this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+```
+
 ## The notice of utf8proc and of the data of Unicode
 
-This is the file `LICENSE.md` of utf8proc, which Julia uses. The tables of `library/character.gl` have a part of the data in another form.
+This is the file `LICENSE.md` of utf8proc, which Julia uses. The tables of `library/character.gl` and of `library/pattern.gl` have a part of the data in another form.
 
 ```
 ## utf8proc license ##
