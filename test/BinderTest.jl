@@ -905,6 +905,17 @@ end
     @test contains(refuse(set(start, "struct Box\n    size::Int\nend"), "set"; input = "keeps(Box, ends)"), "Box is a struct, and the text has a function with this name")
 end
 
+@testset "a second method takes the calls that give a type parameter no type" begin
+    # `find_rest(Missing)` gives `T` no type. The first method uses `T`, so the program needs the second method for this call.
+    first_method, second_method = "function find_rest(::Type{Union{Missing,T}}) where {T}\n    return T\nend", "function find_rest(::Type{Missing})\n    return Union{}\nend"
+    lost = ["a call can leave T without a type, and this place uses it"]
+    alone = set(make_checked_program(make_program("")), first_method)
+    @test get_errors(alone) == lost
+    both = set(alone, second_method)
+    @test isempty(get_errors(both)) && isempty(get_errors(make_checked_program(make_program("$second_method\n\n$first_method\n"))))
+    @test get_errors(first(change(both, "delete", "find_rest(Type{Missing})"))) == lost
+end
+
 @testset "the commands" begin
     @testset "each edit of the table of the plan" begin
         with_server() do server

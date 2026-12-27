@@ -578,7 +578,11 @@ function test_checker_finds_a_type_parameter_that_a_call_can_leave_without_a_typ
         OwnErrorCase("function f(item::Union{Nothing,T}) where {T} return T[] end", "f(Any)", lost),
         OwnErrorCase("function f(items::Vector{Union{Nothing,T}}) where {T} return T[] end", "f(Vector{Union{Nothing,#1}})", lost),
         OwnErrorCase("function f(items::Vector{Union{Nothing,Vector{T}}}) where {T} return T[] end", "f(Vector{Union{Nothing,Vector{#1}}})", ""),
-        OwnErrorCase("function f(item::Union{Nothing,T}) where {T} return item end", "f(Any)", "")]) == ""
+        OwnErrorCase("function f(item::Union{Nothing,T}) where {T} return item end", "f(Any)", ""),
+        OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end", "f(Type{Union{Nothing,#1}})", lost),
+        # A second method takes exactly the calls that give T no type.
+        OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end\nfunction f(::Type{Nothing}) return Int end", "f(Type{Union{Nothing,#1}})", ""),
+        OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end\nfunction f(::Type{Int}) return Int end", "f(Type{Union{Nothing,#1}})", lost)]) == ""
 end
 
 # A method of a type in braces

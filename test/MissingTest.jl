@@ -133,6 +133,15 @@ const MISSING = """
     function get_maybe(::Type{T}) where {T}
         return Union{T,Missing}
     end
+    function find_rest(::Type{T}) where {T}
+        return T
+    end
+    function find_rest(::Type{Union{Missing,T}}) where {T}
+        return T
+    end
+    function find_rest(::Type{Missing})
+        return Union{}
+    end
     function catch_call(run)
         try
             return run()
@@ -164,6 +173,8 @@ const MISSING = """
                     "make_room(Int).value", "make_room(hide(Int)).value", "make_room(hide(Union{Nothing,Int})).value", "make_new_items(Union{Missing,Int})", "make_new_items(hide(Union{Missing,Int}))",
                     "make_new_items(hide(Union{Missing,Nothing,Int}))", "make_new_items(hide(Union{Nothing,Int}))", "make_new_items(hide(Missing))", "catch_call(() -> Empty().text)", "catch_call(() -> make_room(hide(String)).value)",
                     "Union{Label,Missing}", "Union{Nothing,Missing,Label}", "get_maybe(Int)", "get_maybe(hide(Int))", "get_maybe(hide(Union{Nothing,Int}))", "get_maybe(hide(Missing))", "Vector{Union{Missing,Label}}"])
+    types = ["Missing", "Int", "Nothing", "Any", "Item", "Union{Missing,Int}", "Union{Int,Missing}", "Union{Missing,Nothing}", "Union{Missing,Nothing,Int}", "Union{Missing,Item}", "Union{Nothing,Int}", "Vector{Union{Missing,Int}}", "Union{}"]
+    append!(calls, ["find_rest($type)" for name in types for type in (name, "hide($name)")])
     @test find_call_differences(MISSING, ["string($call)" for call in calls]) == []
 end
 
@@ -178,10 +189,9 @@ end
 const COMPARISONS = ["==", "!=", "<", "<=", ">", ">="]
 
 """
-The comparison that gives `missing` first in Julia for a comparison of two values: its name and its types. For a struct, the other comparisons call `==` and `<`, and `a > b` is `b < a`.
+The comparison that gives `missing` first in Julia for a comparison of two values: its name and its types. `a != b` calls `==`, `a <= b` calls `<`, and `a > b` is `b < a`.
 """
 function find_first_missing(name, first, second)
-    "Label" in (first, second) || return name, first, second
     name in (">", ">=") && return "<", second, first
     return (name == "!=" ? "==" : name == "<=" ? "<" : name), first, second
 end
@@ -190,7 +200,8 @@ end
     types = ["Missing" => "missing", "Int" => "1", "String" => "\"a\"", "Nothing" => "nothing", "Label" => "Label(1)"]
     pairs = [(first, second) for other in types for (first, second) in ((types[1], other), (other, types[1]))]
     describe(name, first, second) = "`$name` of $first and $second gives `missing` in Julia, and the language does not have this yet; ask first with `=== missing`, or compare with `isequal`"
-    bodies = ["return $value $name $other" => describe(find_first_missing(name, type, other_type)...) for name in COMPARISONS for ((type, value), (other_type, other)) in pairs]
+    # The compiler has a rule for each comparison of two values of the language. Two values of a struct go through `==` and `<`.
+    bodies = ["return $value $name $other" => describe(("Label" in (type, other_type) ? find_first_missing(name, type, other_type) : (name, type, other_type))...) for name in COMPARISONS for ((type, value), (other_type, other)) in pairs]
     found = [body => [last(error) for error in find_errors(ask_about("$(MISSING)function run(text::String)\n$body\nend\n"))] for (body, _) in bodies]
     @test found == [body => [message] for (body, message) in bodies]
 end
@@ -201,8 +212,8 @@ end
     for name in COMPARISONS, (type, value) in ("Missing" => "missing", "Int64" => "1", "Float64" => "2.5", "String" => "\"a\"", "Label" => "Label(1)", "Nothing" => "nothing")
         push!(ends, "hide(missing) $name hide($value)" => describe(find_first_missing(name, "Missing", type)...), "hide($value) $name hide(missing)" => describe(find_first_missing(name, type, "Missing")...))
     end
-    for name in ("+", "-", "*", "/", "^", "%", "÷")
-        push!(ends, "hide(missing) $name 1" => describe(name, "Missing", "Int64"), "hide(2.5) $name hide(missing)" => describe(name, "Float64", "Missing"))
+    for (name, called) in ("+" => "+", "-" => "-", "*" => "*", "/" => "/", "^" => "^", "%" => "rem", "÷" => "div")
+        push!(ends, "hide(missing) $name 1" => describe(called, "Missing", "Int64"), "hide(2.5) $name hide(missing)" => describe(called, "Float64", "Missing"))
     end
     append!(ends, ["hide(missing) & true" => describe("&", "Missing", "Bool"), "hide(missing) | hide(missing)" => describe("|", "Missing", "Missing"), "xor(hide(missing), 1)" => describe("xor", "Missing", "Int64"),
                    "hide(missing) * hide(\"a\")" => describe("*", "Missing", "String"), "!hide(missing)" => describe("!", "Missing"), "-hide(missing)" => describe("-", "Missing"), "sqrt(hide(missing))" => describe("sqrt", "Missing"),
