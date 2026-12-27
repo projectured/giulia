@@ -366,8 +366,12 @@ Written on 2026-12-27, before the first count of the whole program. The three li
 | the trial of the marks | our form with 1, 2, 4 and 8 threads | the walk of today is a row of its own, and our form also runs with a fetch of the next values before their use | A gain must be against the walk of today, and not against our form on one thread. A fetch before the use helps on one thread too, without a new design. |
 | a sixth number | not there | the largest memory of the process, and what lives at each search | The program comes near to its limit of memory. A search starts after as many new bytes as live, so the largest memory can be two times what lives. The numbers show which way changes it. |
 | the old values that a quick search reads again | their bytes | also the bytes in parts of 512 bytes | One write into an array with 100,000 elements must not count as a read of the whole array, because a build of C would keep a list of parts. The limit of C uses the whole values, as before. |
+| the rows of the comparison | A, B, C, and A with B | also B with C, and [a compiler that makes less garbage](the-compiler-makes-less-garbage.md) | The owner asked on 2026-12-27 why B and C can not come together. They can: the ways are an order and not a choice of one. The garbage of the compiler takes the same time, and the owner gave it to the same agent on 2026-12-27. |
 
 A block **joins** when it puts a value that can change into an older value, at a place that does not use `make_beside`. A text, or a value with at most 64 bytes that can not change, is copied, as the model says. The free bytes of a block that joins count as nothing in the limit of A. The report also says how many of them the block around it frees.
+
+**The row of the compiler with less garbage is calculated,** and no run measures it. Its five changes take away 28 % of the new bytes, so the row has 28 % fewer searches. The 28 % come from a `set` of 9,197 functions on 2026-12-24, which
+is another program and an older compiler. The row leaves out the work that makes the garbage, so the true gain can be larger. The row does not add up with A: a block frees the same bytes at its end.
 
 ### 10.4 The results
 
