@@ -2403,6 +2403,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 4.5.2: the literals.** `r"…"` and `s"…"` in both readers and the printer, the constant, and the report of the edit. *Done when* the comparison `reader` has random literals, and an edit with each wrong pattern of the test gives the text of Julia. *Needs* `computed-constants` on `main`.
 - [ ] **Part 4.5.3: the functions for texts, and the measures.** `replace`, `split`, `findall` and the others with a pattern. *Done when* the converter writes the 119 methods that have only this cause, and this plan has the times and the size in Giulia. The limits are 10 times the
   time of PCRE2 for each case of the table above, and 150 kB for the engine in an executable. Part 4.5.1 passed both, and [the owner accepted its two values](#the-answers-of-the-owner). **If a value gets larger than these two, the plan stops for a decision of the owner.**
+  **The library is built on 2026-12-27 on the branch `regular-expressions-texts`** ([what it gave](#what-part-453-gave)). The converter is still open, and the land needs the word of the owner.
 
 - [ ] **Part 4.5.4: the machine code of the literals.** `library/search.gl`, the written method of a literal, and its limits. *Done when* the comparisons of part 4.5.1 run each pattern a second time with its written method and give the same
   results, an edit of a method without a new literal writes nothing, and this plan has the times of the table and the bytes for each literal in Giulia. *Needs* part 4.5.3, because the editor needs the results before the speed.
@@ -2441,6 +2442,34 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - *Found:* **the compiler refuses seven usual forms, because a group can be `nothing`:** `parse(Int, found[2])`, `tryparse(Int, found[2])`, `found[1] * "x"`, `"a $(found[1])"`, `string(found[1])`, `String[found[1]]`, and `join(found.captures, ",")`. Julia takes them, and throws only when the
   group is `nothing`. A program writes `found[2]::SubString{String}`. Part 4.5.3 needs an answer for the converter: it writes this type, or the compiler takes the form and throws in the run.
 - *Found:* **an early end inside of a part that keeps its ways** gave a match without its last letter for `(\S{0,2}){1,3}(\.|.)*+b`. Such an end now stops the whole search, and the test has this pattern.
+
+##### What part 4.5.3 gave
+
+`findfirst`, `findnext`, `findall`, `count`, `startswith`, `endswith`, `chopprefix`, `chopsuffix` and `split` with a pattern stand in `library/match.gl`. `replace` with a pattern, `SubstitutionString` and `unescape_string` stand in the new group `library/replacement.gl`.
+
+- **One search object goes through the whole text.** `PatternSearch` holds the pattern, the text, and the limits of a search: only at this place, no empty match here, the end of the match there. So `replace` makes no `RegexMatch`, and it reads the groups from the places
+  of the last match.
+- **`library/search.gl` does not know the type `Regex`.** `replace` asks `make_finder` what finds a pattern, and `library/replacement.gl` has the method for a `Regex`. So a program with `replace("a", "b" => "c")` has nothing of the engine.
+- **The comparison `patterns` has a second part** for these functions: 1,500 random patterns gave 26,415 answers in Giulia, each one of up to nine results, and 0 differences. The same code in stock Julia gave 0 differences in 421,588 results of 3,963 patterns.
+- **The times,** the least one of three runs by turns on one core:
+
+  | Case | stock Julia with PCRE2, µs | Giulia, µs | Giulia / Julia |
+  | --- | --- | --- | --- |
+  | `replace(text, r"\s*\R\s*" => " ")`, three lines | 0.24 | 0.46 | 1.9 |
+  | `replace("camelCaseNameOfTheType", r"(?<=[a-z0-9])(?=[A-Z])" => " ")` | 0.23 | 0.98 | 4.4 |
+  | `replace("HTTPServerName and XMLReader", r"([A-Z]+)([A-Z][a-z])" => s"\1 \2")` | 0.28 | 0.72 | 2.5 |
+  | `replace` of `\s+` in 100 kB, 21,000 matches | 886 | 1,082 | 1.2 |
+  | `replace` of two words by `\2 \1` in 100 kB | 1,127 | 2,794 | 2.5 |
+  | `split("one, two; three,four;five", r"[,;]\s*")` | 0.21 | 0.28 | 1.4 |
+  | `split` at `\s+` in 100 kB | 1,032 | 1,148 | 1.1 |
+  | `findall` of `\w+` in 100 kB | 757 | 716 | 0.9 |
+  | `startswith("name = 12", r"\w+ =")` | 0.075 | 0.059 | 0.8 |
+
+- **The size:** the program of part 4.5.1 with `occursin` gets 2.9 kB more. A program with `replace` and a pattern has 96 kB more than one with `replace` and a text, and `SubstitutionString` adds 12 kB.
+- **`parse` takes no part of a text,** and a constant can not hold a tuple. Both are limits of the language that this part met. The library copies the digits of a group, and the tuple stands in its function.
+- **A decision of the assistant about the seven refused forms:** the converter writes the type, as in `parse(Int, found[2]::SubString{String})`. The compiler keeps its rule that a call needs a method for each possible value, because this rule finds real faults, and a group is not
+  special. *Rejected:* a call that throws in the run when the group is `nothing`.
+- *Open:* `eachsplit` with a pattern, which needs the `eachsplit` of the branch `editor-functions`.
 
 **The patterns that come first** are the 17 that the start of the whole editor, YAML, JSON, RST and Mermaid need. The session that builds the whole editor named them on 2026-12-27, and the comparison above has each of them. Until the engine exists, the converter puts a small function in the
 place of each one (`tool/converter/rule/LinePatterns.jl` and `FormatReplacements.gl` on the branch `whole-executable` of projectured-julia). Part 4.5.3 takes away these functions.
