@@ -1,7 +1,7 @@
 # A blocked method gets no false error
 
 > **Status (2026-12-27):** the user approved the repair of fault 187 on a branch on the same day ("yes to all questions, including the lands and the push", question 11). The land needs a word of its own.
-> The branch is `no-error-behind-an-error`.
+> The repair lands with seven others on the branch `bundle-repairs`: the faults 193, 194, 199, 204, 205, 206 and 209. The user approved this land, and three records that get more than 2 % worse, on 2026-12-27.
 
 ## 1. The fault
 
@@ -83,5 +83,7 @@ in each pass, and an edit that puts an error into `broken` never got its answer.
 - [x] A random comparison, `own-errors`, puts an error into one function of a program without errors, and checks that no other function gets a message of its own.
 - [x] The documents of the compiler have the rule, and decision 271 has its reason.
 - [ ] The converter session checks the 25 methods on the program with 0 errors.
-- [ ] No measure gets more than 2 % worse.
-- [ ] The land, with a word of the user.
+- [x] The measures of the bundle of eight repairs. The compiler needs 3.3 % more memory for CompilerRounds, and 3.0 % more as a file that compiles its source. The memory grows in steps of about 7 %, and the source, which is
+  0.5 % longer, passes such a step: the compiler before the repairs needs 509,888 kB for the new source too. The instructions of an edit of an older program with one edit by others are 2.6 % over their record, and `main` has the same
+  value. The user accepted these three records. No other row gets more than 1.2 % worse than its record.
+- [x] The land, with a word of the user.
