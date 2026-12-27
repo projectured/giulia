@@ -2817,8 +2817,8 @@ function parse_constant!(parser::Parser)::Node
     value = node.children[2]
     if value.kind == NODE_OTHER
         return finish_node(parser, start, NODE_OTHER, value.name, Node[])
-    elseif target.kind != NODE_NAME && target.kind != NODE_TYPED_NAME || value.kind == NODE_ASSIGNMENT
-        # In Julia, `const FIRST = second = 1` makes `second` a variable of the module.
+    elseif target.kind != NODE_NAME && target.kind != NODE_TYPED_NAME || target.name == 0 || value.kind == NODE_ASSIGNMENT
+        # In Julia, `const FIRST = second = 1` makes `second` a variable of the module. The target `::Int` has no name.
         return finish_other(parser, start, CONSTANT_FORM)
     elseif value.kind == NODE_CALL && value.name == NAME_SCOPED_VALUE && (target.kind == NODE_TYPED_NAME || !is_scoped_value_call(value))
         return finish_other(parser, start, SCOPED_VALUE_FORM)
