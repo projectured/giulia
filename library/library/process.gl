@@ -782,6 +782,43 @@ function list_search_folders₈₄₆₄(path::String)::Vector{String}
     return folders
 end
 
+# Whether this process can start the file of a path. For a folder, it says whether the process can go into it.
+function isexecutable₈₉₀₈(path::S)::Bool where {S<:AbstractString}
+    name = get_string(path)
+    check_c_text("access", name)
+    return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), name, Int32(1)) == Int32(0)
+end
+
+# The whole path of a program, or `nothing`. A name without a `/` stands in a folder of `PATH`. Julia has this function as `Sys.which`.
+function which₈₉₀₉(name::S)::Union{Nothing,String} where {S<:AbstractString}
+    if ncodeunits(name) == 0
+        return nothing
+    end
+    folders = [dirname(name)]
+    if folders[1] == ""
+        folders = list_search_folders(get(ENV, "PATH", ""))
+    end
+    for folder in folders
+        path = joinpath(abspath(folder), basename(name))
+        if is_program(path)
+            return path
+        end
+    end
+    return nothing
+end
+
+# Whether a path names a file that this process can start. A folder that the process can not read has none.
+function is_program₈₉₁₀(path::String)::Bool
+    try
+        return isfile(path) && isexecutable(path)
+    catch exception
+        if has_error(exception, NO_ACCESS)
+            return false
+        end
+        rethrow()
+    end
+end
+
 # Whether a search goes on in the next folder after an error, as in `execvp`.
 function is_no_program_here₈₄₆₅(error::Int)::Bool
     return error == NO_ENTRY || error == NO_ACCESS || error == NO_FOLDER || error == NO_DEVICE ||
