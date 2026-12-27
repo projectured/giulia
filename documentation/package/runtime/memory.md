@@ -126,6 +126,9 @@ The marks are one bit for each 8 bytes of the region, beside it. A walk over the
 behind them, so a run uses only what it writes ([decision 91](../../design/architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
 [decision 92](../../design/architecture-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
 
+The time limit of a run does not stop a search in the middle. An instance without a backup keeps its memory after a stop, and a half search leaves marks without their values and pointers to old addresses. So the signal of the limit waits until the search ends
+([the run of a function](runtime.md#the-run-of-a-function)).
+
 ### The last search
 
 A large value needs free pages in a row, and a normal search can leave the free pages apart. So when the run has no row that is long enough, one more search starts before the run stops. This search empties one row for the value

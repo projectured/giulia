@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -875,6 +876,8 @@ bool was_stack_full(void);
 void follow_runs(void (*follow)(const Program *program, bool is_start));
 int64_t read_processor_time(void);
 int64_t read_steady_time(void);
+sigset_t hold_time_limit(void);
+void release_time_limit(sigset_t before);
 struct pollfd;
 void sleep_in_run(int64_t end, struct pollfd *files, int64_t count);
 
