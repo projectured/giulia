@@ -7,9 +7,10 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/mman.h>
-#include <sys/time.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <ucontext.h>
+#include <unistd.h>
 
 // The stack ends with one page without access. One page is enough, because the code of a program touches each page of its frames. The last
 // part of the stack is the reserve: a function of the machine starts only above it, so it has this much stack, or more, for its work.
@@ -34,9 +35,28 @@ static void (*follow_run)(const Program *program, bool is_start);
 
 void follow_runs(void (*follow)(const Program *program, bool is_start)) { follow_run = follow; }
 
+// The timer of the time limit. It counts the processor time of the thread that runs the program, and not that of the helpers of a search. A copy of a process
+// has no timer of the process, so each process makes its own at its first run with a limit.
+static timer_t limit_timer;
+static pid_t limit_process;
+
 static void set_timer(int64_t microseconds) {
-    struct itimerval limit = {.it_value = {microseconds / 1000000, microseconds % 1000000}};
-    if (setitimer(ITIMER_PROF, &limit, NULL) < 0) fail("cannot set the time limit");
+    if (limit_process != getpid()) {
+        if (microseconds <= 0) return;
+        struct sigevent event = {.sigev_notify = SIGEV_THREAD_ID, .sigev_signo = SIGPROF};
+        event.sigev_notify_thread_id = (int)syscall(SYS_gettid);
+        if (timer_create(CLOCK_THREAD_CPUTIME_ID, &event, &limit_timer) < 0) fail("cannot make the timer of the time limit");
+        limit_process = getpid();
+    }
+    struct itimerspec limit = {.it_value = {microseconds / 1000000, microseconds % 1000000 * 1000}};
+    if (timer_settime(limit_timer, 0, &limit, NULL) < 0) fail("cannot set the time limit");
+}
+
+// The microseconds that are left of the time limit, or 0 without a limit.
+static int64_t read_time_left(void) {
+    struct itimerspec limit = {0};
+    if (limit_process == getpid()) timer_gettime(limit_timer, &limit);
+    return (int64_t)limit.it_value.tv_sec * 1000000 + limit.it_value.tv_nsec / 1000;
 }
 
 // Each run sets its limit at its start, and takes it away at its end, whichever way it ends.
@@ -78,12 +98,12 @@ sigset_t hold_time_limit(void) {
     sigset_t limit, before;
     sigemptyset(&limit);
     sigaddset(&limit, SIGPROF);
-    sigprocmask(SIG_BLOCK, &limit, &before);
+    pthread_sigmask(SIG_BLOCK, &limit, &before);
     return before;
 }
 
 // A signal that waited ends the run here, so this function does not return then.
-void release_time_limit(sigset_t before) { sigprocmask(SIG_SETMASK, &before, NULL); }
+void release_time_limit(sigset_t before) { pthread_sigmask(SIG_SETMASK, &before, NULL); }
 
 // Handles a place without access. When it is the end of the stack, the run goes on at the last `try` that waits, as `jump_to_handler` of `Machine.c`
 // does: the return of this function gives the processor the registers of the handler. A C function that needs more than the reserve can be in the
@@ -176,10 +196,10 @@ void prepare_calls(size_t memory_size) {
     sigprocmask(SIG_UNBLOCK, &signals, NULL);
 }
 
-// The processor time of the process, in microseconds: the time that the limit of a call counts.
+// The processor time of this thread, in microseconds: the time that the limit of a call counts.
 int64_t read_processor_time(void) {
     struct timespec now;
-    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &now);
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
     return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
@@ -194,9 +214,7 @@ int64_t read_steady_time(void) {
 // the run gets shorter by its time.
 void sleep_in_run(int64_t end, struct pollfd *files, int64_t count) {
     finish_output(false);
-    struct itimerval limit;
-    getitimer(ITIMER_PROF, &limit);
-    int64_t rest = (int64_t)limit.it_value.tv_sec * 1000000 + limit.it_value.tv_usec, start = read_steady_time();
+    int64_t rest = read_time_left(), start = read_steady_time();
     bool is_limited = rest > 0;
     if (is_limited && (end - start) / 1000 > rest) end = start + rest * 1000;
     int64_t pause = end > start ? end - start : 0;

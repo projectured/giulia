@@ -17,9 +17,6 @@
 #include <ucontext.h>
 #include <unistd.h>
 
-#ifndef sigev_notify_thread_id
-#define sigev_notify_thread_id _sigev_un._tid
-#endif
 
 #define SAMPLE_SIGNAL SIGRTMIN
 enum { SAMPLE_STEP = 1000000 };         // in ns

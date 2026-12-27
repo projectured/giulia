@@ -17,6 +17,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifndef sigev_notify_thread_id
+#define sigev_notify_thread_id _sigev_un._tid
+#endif
+
 // A function that runs seldom. It has small code, and its callers do not hold it.
 #define RARE __attribute__((noinline, cold))
 
