@@ -1,6 +1,10 @@
 # The library gets the functions that it lacks
 
-Status on 2026-12-27: **a list for a decision of the owner. Nothing here is approved or built.** The numbers come from `main` 66db71d8d.
+Status on 2026-12-27: **the first table is built on the local branch `library-gaps`, without three rows. It is not landed.** The owner said yes to about 275 lines of the first table on a branch. The land is a question of its own, and so is the second table.
+The counts of the methods come from `main` 66db71d8d, and the branch stands on 444945075.
+
+- **What is built:** 325 lines more in the library, with the comments and the empty lines. Each function has a comparison with stock Julia in the tests.
+- **What is not built:** `range(first, last; length)`, because it needs about 120 lines more, which is above what the owner agreed to; `IOBuffer(text)`; and `atexit(action)`.
 
 The program `projectured` calls functions of Julia that the library of Giulia does not have. This list names them, and says how many methods of the program each one stops.
 
@@ -15,29 +19,33 @@ The program `projectured` calls functions of Julia that the library of Giulia do
 | Function | Methods | On `main` | Lines | Remark |
 | --- | --- | --- | --- | --- |
 | `split`, `findall` and `s"..."` with a regular expression | 6 | yes | 0 | not tried again with the program |
-| `read(io, count)`, `read(io, Int32)` and `skip(io, count)` for an `io` of an open type | 3 | no | 40 | the only method for a type has the result `String` for each type, so the sizes of a GIF and a JPEG and the records of the search get the type `String` |
+| `read(io, count)`, `read(io, Int32)`, `read(io, UInt8)` and `skip(io, count)` for an `io` of an open type | 3 | built | 65 | the only method for a type had the result `String` for each type, so the sizes of a GIF and a JPEG and the records of the search got the type `String` (fault 242) |
 | `IOBuffer(text)` | 3 | no | not known | the checker refuses the form, so a method of the library alone is not enough |
 | `addenv` with pairs or a dictionary | 2 | yes | 0 | not tried again with the program |
-| `nonmissingtype(type)` | 2 | no | 5 | |
-| `escape_string(text)` | 1 | no | 25 | |
-| `eachindex(text)` | 1 | no | 9 | tried as a method of the library: two tests pass, also with a hidden type |
-| `first:last` of two `Int32` | 1 | no | 30 | the range also needs its own `getindex` and `iterate`; a try with `:` alone ran without an end |
-| `range(first, last; length)` of two `Float64` | 1 | no | 30 | the exact numbers of Julia need a sum of two parts |
-| `round(x; digits)` | 1 | no | 15 | |
-| `write(io, first, others...)` | 1 | no | 8 | |
-| `write(io, bytes)` for a list of the program | 1 | no | 8 | |
-| `isvalid(Char, number)` of a `UInt32` | 1 | no | 3 | |
-| `startswith(start)` with one value | 1 | no | 3 | it gives a function; `endswith` and `contains` have the same form |
-| `contains(text, part)` as a value | a constant | no | 4 | the converter writes `occursin` for a call |
-| `isprint(character)` | 1 | no | 10 | it needs the kinds of the characters |
-| `tempname(folder; cleanup)` | 1 | no | 3 | |
-| `strerror(number)` | 1 | no | 4 | |
-| `expanduser(path)` | 1 | no | 10 | |
-| `getkey(table, key, default)` | 1 | no | 8 | the program writes its own method of it |
-| `isoperator(name)`, `operator_precedence(name)` | 2 | no | 60 | a table of the operators of Julia |
+| `nonmissingtype(type)` | 2 | no | 0 | it is on the branch `missing-and-empty-union` |
+| `escape_string(text)` | 1 | built | 20 | |
+| `eachindex(text)` | 1 | built | 40 | |
+| `first:last` of two `Int32` | 1 | built | 38 | the range has its own `length`, `getindex` and `iterate` |
+| `range(first, last; length)` of two `Float64` | 1 | no | 120 | the exact numbers of Julia need a sum of two parts and an own type of range. The first estimate of 30 lines was wrong |
+| `round(x; sigdigits = 6)` | 1 | no | not known | `round(x; digits)` is a part of the language, and `sigdigits` is not, so this is a change of the compiler |
+| `write(stream, first, others...)` | 1 | built | 18 | only for a stream of the library. See below |
+| `write(buffer, bytes)` for a list of the program | 1 | no | 0 | `write(buffer, collect(bytes))` works, so the converter can write it |
+| `isvalid(Char, number)` of a `UInt32` | 1 | built | 4 | |
+| `startswith(start)` with one value | 1 | built | 8 | it gives a function; `endswith` and `contains` have the same form |
+| `contains(text, part)` as a value | a constant | built | 8 | the converter writes `occursin` for a call |
+| `isprint(character)` | 1 | built | 5 | `repr` of a character knows it already |
+| `tempname(folder; cleanup)` | 1 | built | 1 | |
+| `strerror(number)` | 1 | built | 9 | |
+| `expanduser(path)` | 1 | built | 45 | it shares the search for a user with `username()` |
+| `getkey(table, key, default)` | 1 | built | 9 | the program writes its own method of it |
+| `isoperator(name)`, `operator_precedence(name)` | 2 | built | 82 | `repr` of a symbol knows the operators already, and the classes need a table |
 | `atexit(action)` | 1 | no | not known | the run process must call the action at its end |
 
-This is 33 methods and one constant. `main` has the functions for 8 of them, and 25 wait. About 275 lines of the library are for 21 of these 25 and for the constant. The other 4 wait for `IOBuffer(text)` and `atexit`.
+This is 33 methods and one constant. `main` has the functions for 8 of them. The branch has the functions for 16 more and for the constant. The program did not run with them yet, and a method can need more than one row.
+
+- **The reader refuses each own method of `write` that takes `IO` and only values of the language,** so that a call with only types of the language keeps its meaning. So the library can give `write` of a character and of several values only to its own streams.
+  `write(buffer, Int32(4))` and `write(buffer, first, second)` for an `IOBuffer` need a change of the compiler or a form of the converter. `_append_meaning_records!` waits for one of them. It is the method of the row `write(buffer, bytes)`.
+- **At the end of a stream, `read(stream, Int32)` takes no byte,** as in Julia: the bytes that are too few stay there for the next read.
 
 ## Functions that stop no method
 

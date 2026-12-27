@@ -223,6 +223,10 @@ function skip₇₀₄₁(stream::IOStream, count::Int)::IOStream
     return stream
 end
 
+function skip₇₀₄₁(stream::IOStream, count::N)::IOStream where {N<:Integer}
+    return skip(stream, Int(count))
+end
+
 function mark₇₀₄₂(stream::IOStream)::Int
     stream.mark = position(stream)
     return stream.mark
@@ -352,12 +356,50 @@ function read₆₈₃₈(stream::T, count::Int)::Vector{UInt8} where {T<:InputS
     return bytes
 end
 
-# The rest of the file as a text. The type must be `String`.
-function read₆₈₃₈(stream::T, type::DataType)::String where {T<:InputStream}
-    if type !== String
-        throw(ArgumentError("the library reads a file only as a `String` or as its bytes"))
-    end
+function read₆₈₃₈(stream::T, count::N)::Vector{UInt8} where {T<:InputStream, N<:Integer}
+    return read(stream, Int(count))
+end
+
+# The rest of the file as a text.
+function read₆₈₃₈(stream::T, ::Type{String})::String where {T<:InputStream}
     return String(copy(read(stream)))
+end
+
+function read₆₈₃₈(stream::T, ::Type{UInt8})::UInt8 where {T<:InputStream}
+    if !has_byte!(stream)
+        throw(EOFError())
+    end
+    return read(stream, 1)[1]
+end
+
+function read₆₈₃₈(stream::IOStream, ::Type{UInt8})::UInt8
+    byte = peek(stream)
+    stream.next = stream.next + 1
+    return byte
+end
+
+function put_back!₈₉₃₂ end
+
+# Give a stream back the bytes that a read took at its end. A stream without a place for them loses them.
+function put_back!₈₉₃₂(stream::T, bytes::Vector{UInt8})::Nothing where {T<:InputStream}
+    return nothing
+end
+
+function put_back!₈₉₃₂(stream::IOStream, bytes::Vector{UInt8})::Nothing
+    stream.part = bytes
+    stream.next = 1
+    return nothing
+end
+
+# The first byte is the lowest one of the number, as the processor keeps it. When fewer than 4 bytes are left, they stay there for the next read.
+function read₆₈₃₈(stream::T, ::Type{Int32})::Int32 where {T<:InputStream}
+    bytes = read(stream, 4)
+    if length(bytes) < 4
+        put_back!(stream, bytes)
+        throw(EOFError())
+    end
+    bits = UInt32(bytes[1]) | (UInt32(bytes[2]) << 8) | (UInt32(bytes[3]) << 16)
+    return reinterpret(Int32, bits | (UInt32(bytes[4]) << 24))
 end
 
 function read_up_to!₇₀₅₀ end

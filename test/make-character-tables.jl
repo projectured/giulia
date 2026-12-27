@@ -1,6 +1,6 @@
 # Writes the tables of characters of the library. Those of `library/character.gl` come from the functions of Julia: which characters are letters, which ones have no width or a
 # double width, the other case of a character, which ones are large or small letters, and which ones a name can have. Those of `library/pattern.gl` come from the regular expressions of Julia, whose
-# library PCRE2 has other tables: the kind of each character, and which characters are equal without the case. Run it with the version of Julia that the tests compare with, and give the output to the
+# library PCRE2 has other tables: the kind of each character, and which characters are equal without the case. That of `library/operator.gl` comes from the parser of Julia: how strong each operator binds. Run it with the version of Julia that the tests compare with, and give the output to the
 # branch `library` of a store:
 #
 #   julia test/make-character-tables.jl | store/giulia set library --from <program>
@@ -89,6 +89,13 @@ function make_other_cases()
     return join(entries)
 end
 
+"The class of the operators of one character that is not ASCII: each code point where the class changes, with a digit for the class from there on. `0` is no operator."
+function make_operator_classes()
+    get_class(code) = code > 127 && isvalid(Char, code) ? Base.operator_precedence(Symbol(Char(code))) : 0
+    classes = map(get_class, 0:0x1ffff)
+    return join(string(write_number(code), '0' + classes[code+1]) for code in 1:0x1ffff if classes[code+1] != classes[code])
+end
+
 print("""
     # group library/character.gl
 
@@ -129,4 +136,10 @@ print("""
     # The characters that are equal to more than one other character when the case has no meaning, as PCRE2 knows them, and those that have another case only in `LOWERCASE_RANGES` or `UPPERCASE_RANGES`. An entry
     # has a character and one of the others, or two times the character when it has none.
     const OTHER_CASES = "$(make_other_cases())"
+
+    # group library/operator.gl
+
+    # The class of the operators of one character that is not ASCII. An entry has 5 digits for a code point and a digit for the class of the characters from there on, or `0` for no operator.
+    # `test/make-character-tables.jl` writes the table from the answers of Julia.
+    const OPERATOR_CLASSES = "$(make_operator_classes())"
     """)
