@@ -1358,6 +1358,9 @@ Each use of the name gives a value that is `===` to that of each other use, as i
 - **The call gives a value to each field.** A struct with a method of its own for these values is an error, because such a method can compute, and it can give another value each time.
 - **A struct with type parameters has its types in braces,** as in `const ONE = Box{Int}(1)`.
 - **A `maintains` of the struct holds** for the value of a constant too. Each use checks it.
+- **It is no state of the program,** also when it names something of the outside, as `ENV` and `stdin` of [the library](../library/library.md#the-standard-streams) do. The process of the system keeps the environment and the open files,
+  and the struct only names them. So a test that uses `ENV` needs `declares(outside_effect)`: it runs each time, in a copy of its process, and a change of `ENV` reaches no other test. A file that a test reads needs no such statement,
+  because [the server records what the test read](../library/library.md#the-files-of-the-machine-in-a-test), and it does not record the environment.
 - **Not in the language yet:** a call of the constant, such as `COUNTER(5)` for a struct with a method `(counter::Counter)(number::Int)`. Give the constant to a variable, and call the variable.
 
 ## A method with any number of values, and the elements of a list

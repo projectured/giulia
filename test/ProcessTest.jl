@@ -487,6 +487,41 @@ const SERVER_TESTS = """
         ccall((:abort, LIBC), Cvoid, ())
         return true
     end
+    function test_late_output()
+        declares(outside_effect)
+        run(`echo from the late program`, devnull, stdout, stderr; wait = false)
+        ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(300000))
+        return parse(Int, "no number") == 1
+    end
+    function test_variable_before()
+        declares(outside_effect)
+        return !haskey(ENV, "GIULIA_TEST_CHANGE")
+    end
+    function test_variable_change()
+        declares(outside_effect)
+        ENV["GIULIA_TEST_CHANGE"] = "new"
+        return ENV["GIULIA_TEST_CHANGE"] == "new" && read(`printenv GIULIA_TEST_CHANGE`, String) == "new\\n"
+    end
+    function test_variable_last()
+        declares(outside_effect)
+        return !haskey(ENV, "GIULIA_TEST_CHANGE")
+    end
+    """
+
+# Each step of `giulia run` starts a program and does not wait for it.
+const STEP_TEXT = """
+    # group step.gl
+    function print_step(step::Int)::Int
+        run(`echo step \$step`, devnull, stdout; wait = false)
+        ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(300000))
+        return step
+    end
+    function make_state()
+        return print_step(0)
+    end
+    function advance(state::Int)
+        return print_step(state + 1)
+    end
     """
 
 # The process that runs the tests ends in the middle of a test, as when a person stops the server.
@@ -510,6 +545,15 @@ const KILL_TEST = """
             send("start", "main", "first")
             run_code(code) = (answer = ask_json(send, "evaluate", "first", code); (answer["outcome"], answer["value"], get(answer, "output", ""), get(answer, "error_output", "")))
             @test run_code("println(\"a\"); run(`echo b`); println(\"c\"); run(`sh -c 'echo d; echo e >&2'`); println(stderr, \"f\"); 0") == ("passed", "0", "a\nb\nc\nd\n", "e\nf\n")
+            # The text of a program is in the answer of its own request, also when the program ended before the first look at it, because the process slept and no task
+            # ran. The request waits for the program then, or it ends in one of the other ways. Without a wait, the task that waits for the program did not end.
+            late = "program = run(`sh -c 'echo a; echo b >&2'`, devnull, stdout, stderr; wait = false); ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(300000)); "
+            for (code, outcome, output) in [("wait(program); println(\"c\")", "passed", "a\nc\n"), ("println(\"c\")", "stopped", "c\na\n"), ("parse(Int, \"no number\")", "stopped", "a\n"),
+                                            ("while true\nend", "time_over", "a\n"), ("ccall((:abort, LIBC), Cvoid, ())", "crashed", "a\n")]
+                answer = ask_json(send, "evaluate", "first", late * code, "--time", "1")
+                @test (code, get(answer, "outcome", answer), get(answer, "output", ""), get(answer, "error_output", "")) == (code, outcome, output, "b\n")
+                @test run_code("0") == ("passed", "0", "", "")
+            end
             @test run_code("run(`cat`); length(read(`cat`))") == ("passed", "0", "", "")
             # Stock Julia 1.14 throws `shutdown: socket operation on non-socket` here.
             @test run_code("process = open(`cat`, \"r+\"); write(process, \"text\"); closewrite(process); count = length(read(process)); wait(process); count") == ("passed", "4", "", "")
@@ -518,16 +562,27 @@ const KILL_TEST = """
             @test run_code("stream = open(\"$folder/lines\"); line = readline(stream); rest = read(pipeline(`cat`; stdin = stream), String); string(line, rest, eof(stream))") ==
                   ("passed", repr("ab\nc\ntrue"), "", "")
             send("stop", "first")
+            send("branch", "steps", "main")
+            @test first(send("set", "steps"; input = STEP_TEXT)) == 0
+            process = open(`$(joinpath(folder, "giulia")) run steps`)
+            with_time_limit(process) do
+                readline(process)
+                lines = [readline(process) for _ in 1:6]
+                kill(process)
+                @test lines == [line for step in 0:2 for line in ("{\"step\": $step, \"output\": \"step $step\\n\"}", "{\"step\": $step, \"state\": $step}")]
+            end
             seconds = "98765.$(getpid())"
             answer = send("set", "main"; input = replace(SERVER_TESTS, "SECONDS" => seconds))
-            @test contains(answer[2], "\"passed\": 2, \"outside_count\": 4")
+            # A change of `ENV` in a test reaches the programs that the test starts, and no other test.
+            @test contains(answer[2], "\"passed\": 5, \"outside_count\": 8")
             reasons = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\",(?: \"exception\": \"ArgumentError\",)? \"reason\": \"((?:[^\"\\]|\\.)*)\"", answer[2]))
-            @test sort(collect(keys(reasons))) == ["test_left_programs_of_a_fault()", "test_without_statement()"]
+            @test sort(collect(keys(reasons))) == ["test_late_output()", "test_left_programs_of_a_fault()", "test_without_statement()"]
             @test contains(get(reasons, "test_without_statement()", ""), "has no effect outside of the program unless it declares `outside_effect`, and its run called the function `call_system`")
             @test contains(answer[2], r"\"test\": \"test_left_programs_of_a_crash\(\)\", \"outcome\": \"crashed\"")
             has_left_programs() = success(`pgrep -f $("sleep $seconds")`)
             @test !has_left_programs()
             @test contains(last(send("explain", "main", "test_left_programs_of_a_fault()")), "no number")
+            @test contains(last(send("explain", "main", "test_late_output()")), "from the late program")
             @test !has_left_programs()
             send("set", "main"; input = replace(KILL_TEST, "SECONDS" => seconds))
             @test timedwait(() -> !has_left_programs(), 20.0; pollint = 0.05) === :ok

@@ -244,6 +244,13 @@ static void wait_for_call(int64_t time, bool has_fault) {
     }
 }
 
+// Calls a function of the program. The text of the programs that it started comes before the text about the step.
+static enum Outcome call_step(int64_t caller, int64_t slot, char *result, const char *state) {
+    enum Outcome outcome = call_function(&program, caller, slot, result, state, header.time_limit);
+    SERVER_PROGRAMS.take_outputs((const Machine *)program.table[0]);
+    return outcome;
+}
+
 _Noreturn void run_program(int connection, const char *folder) {
     server = connection;
     store_folder = folder;
@@ -261,7 +268,7 @@ _Noreturn void run_program(int connection, const char *folder) {
     take_interrupts();
 
     char *state = allocate(header.state_size, 1), *next_state = allocate(header.state_size, 1);
-    enum Outcome outcome = call_function(&program, header.make_caller, header.make_slot, state, NULL, header.time_limit);
+    enum Outcome outcome = call_step(header.make_caller, header.make_slot, state, NULL);
     if (outcome != COMPLETE) {
         print_fault(0, outcome);        // there is no state to wait with
         exit(1);
@@ -273,7 +280,7 @@ _Noreturn void run_program(int connection, const char *folder) {
         wait_for_call(time, outcome != COMPLETE);
         time = get_time();
         called_step = step;
-        outcome = call_function(&program, header.advance_caller, header.advance_slot, next_state, state, header.time_limit);
+        outcome = call_step(header.advance_caller, header.advance_slot, next_state, state);
         if (outcome != COMPLETE) {
             print_fault(step, outcome);
             continue;

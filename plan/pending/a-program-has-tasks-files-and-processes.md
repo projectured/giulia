@@ -1528,7 +1528,9 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - The comparisons `files` (48,000 actions) and `library` (1,360,000 calls) show no difference.
     - Of 38 random faults in `Constant.gl`, `StructConstantTest` finds 29 and `ReaderComparisonTest` 2 more. The faults that both missed gave two new cases and one new text for the readers. Six others change nothing that a program sees.
     - A test that reads `ENV` or `stdin` or asks `getpid()` without the statement has an error at this step. A test that only writes to `stdout`, `stderr` or `devnull` needs no statement.
-  - [ ] **`withenv` and the loop over `ENV`,** when the type `Pair` is on `main`. The branch `dictionaries` brings it, and lands after this part.
+  - [ ] **`withenv` and the loop over `ENV`.** The type `Pair` is on `main` since the branch `dictionaries` landed, so nothing blocks them now.
+  - **What the whole editor uses,** counted on 2026-12-27 by the names in its source, and not compiled: this part has each form of `ENV`, `homedir` and `getpid` that it needs. It also writes into `ENV` at two places, before its window opens.
+    Four small things lack: `addenv` and `setenv` with pairs or a dictionary, `Base.Filesystem.path_separator`, `Sys.which` and `withenv`.
 - [x] **Part 2: commands.** The literal, `Cmd`, `pipeline`, `Pipe`, `run`, `open`, `read`, and all functions of the table for a program that runs.
   *Done when* each one has a test against stock Julia, also for the errors, no test leaves a program behind, and 10,000 programs one after the other leave no open file and no dead process.
   It has four pieces. The facts of the build stand at each one, and each choice there is one of the assistant:
@@ -1578,9 +1580,24 @@ The number is fixed. Each part ends with green tests, the documents up to date a
       - `call_system(:outputfile, 1)` is the one new name of the run process: in a run of the server, a program gets a pipe in the place of the file 1.
       - A test that declares an outside effect has one more process, which ends all programs of the test. It replaces the list of the programs and `PR_SET_PDEATHSIG`. It also finds the programs of a program, and those of a test that crashes.
       - The number of an error of C stands at a place that the next search for a C function can change. So the library asks for this place before each call.
+      - **The text of a program could come in the answer of the next request** (found on 2026-12-27 by a check that failed one time). `:poll` returns at once when the file is ready and no other task can run, and on this way it did not take the text from the
+        pipe. This happened when a program ended before the first look at it. Now each `:poll` takes the text, and so does each answer: after the end of a request, an exception, the time limit and a crash, after each step of `giulia run`, and in the report of
+        `explain`. `ProcessTest` checks each of these ways, and each check failed before the repair.
       - A test can give an open `IOStream` to a program only with `declares(outside_effect)`. Without it, `call_system(:lseek, …)` ended the whole run process, because the files of a test did not know this call. Now they do, and the test fails with the error of the declaration.
     - **An idea, not built:** with the option `-z lazy` of the linker, the system looks up each C function at its first call. The start of the small run process then needs 140,684 in place of 210,891 instructions. Two risks: the table of the addresses stays writable during the run, and the first
       call of a function needs some stack, which nobody measured on the stack of a task.
+    - **Fault 208, not repaired,** found by reading and with the server of this branch. The function is that of `main`, and no server of `main` was asked. `evaluate` refuses a keyword when the same code uses a constant with the name of the keyword:
+
+      ```julia
+      const width = 3
+      function get_width(; width::Int = 1)::Int
+          return width
+      end
+      get_width(; width = width)       # in `evaluate`: get_width() has no keyword width
+      ```
+
+      The same call in a function of the program works. `bind_request_code!` finds that `width` means the constant and writes the number of the constant at each token with this text, also at the name of the keyword. The usual form
+      `pipeline(command; stdout = stdout)` meets it. The repair must follow the rule of a function of the program: the name before `=` of a keyword, the name of a field in `(; width = width)` and a name after a dot are no use of a constant.
     - An executable that only prints one text has 295 kB, one that reads a file has 400 kB, and one with ``run(`true`)`` has 455 kB.
 
 **Parts 3 to 5 wait.** On 2026-12-25 the owner decided that the JSON editor goes first, and work that it does not need stops after its land. The JSON editor uses parts 1 and 2: it asks the environment and starts `xrdb` and `xrandr`.

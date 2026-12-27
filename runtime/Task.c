@@ -643,7 +643,11 @@ int64_t wait_for_file(char **table, int64_t file, int64_t events, const int64_t 
     TaskRecord *record = tasks->current;
     if (!tasks->first) {
         struct pollfd one = {.fd = (int)file, .events = (short)events};
-        if (poll(&one, 1, 0) > 0) return one.revents & POLLNVAL ? -EBADF : one.revents;
+        if (poll(&one, 1, 0) > 0) {
+            // The file can be the end of a program, and all that the program wrote comes before the next text of this run.
+            if (server_programs) server_programs->take_outputs(get_machine(table));
+            return one.revents & POLLNVAL ? -EBADF : one.revents;
+        }
     }
     record->file = (int)file;
     record->events = events;

@@ -345,7 +345,10 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
         munmap(side->outer_machine.machine.region, MEMORY_SIZE);
         munmap(side->inner_machine.machine.region, MEMORY_SIZE);
     }
-    if (side == &sides[1]) output.size = error_output.size = 0;
+    if (side == &sides[1]) {
+        SERVER_PROGRAMS.take_outputs(&side->outer_machine.machine);        // the end of the run before
+        output.size = error_output.size = 0;
+    }
     side->input = input;
     fill_table(&side->inner, input->traced_offsets, input->normal_offsets);
     if (is_all_traced) fill_table(&side->outer, input->traced_offsets, input->normal_offsets);
@@ -673,6 +676,7 @@ void compare_test_runs(const char *code_path, const char *agent_folder) {
     write_calls(&last_calls, last_calls.count < CALL_LIMIT ? 0 : last_calls.total_count);
     // The report is complete. The run still has the rest of its text.
     if (header.can_print) continue_run(new_side, &no_call);
+    SERVER_PROGRAMS.take_outputs(&sides[1].outer_machine.machine);     // a program can end while nothing waits for it
     write_kept_output(&output);
     write_kept_output(&error_output);
 }

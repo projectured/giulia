@@ -612,7 +612,10 @@ static void add_kept_output(Writer *answer, const KeptOutput *kept) {
     add_text(answer, end, copy_output_end(kept, end));
 }
 
+// Each answer comes here, also after a stop, a time limit and a crash. A program of the request can end while nothing waits for it, so its text can still be in
+// the pipe, and the answer of the next request would show it.
 static void add_output(Writer *answer) {
+    SERVER_PROGRAMS.take_outputs((const Machine *)program.table[0]);
     add_kept_output(answer, output);
     add_kept_output(answer, &output[1]);
 }
