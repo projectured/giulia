@@ -26,6 +26,7 @@
 #   prints     200 values of random types, some with own methods of `show` and `print`: `show`, `print`, `repr` and `string` give the texts of stock Julia, and
 #              `ismutable` and `isbits` its answers; and for 50 pairs of random types, `<:`, `nameof`, `supertype`, the five tests such as `isabstracttype`,
 #              `subtypes` and `list_argument_types` too
+#   patterns   3,000 random regular expressions with 8 texts each, some with bytes that belong to no character: the matches, their prints and the errors are those of stock Julia
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
 #   properties 15 programs whose structs have own methods of `getproperty`, `setproperty!`, `hasproperty` and `propertynames` give the results of stock Julia; and
 #              after 20 random edits of such methods, and after 20 of own methods for abstract types and of the types above them, the compiler gives the answers of a new program
@@ -115,6 +116,7 @@ const COMPARISONS = Dict(
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "operations" => (; helper = "OperationComparison", short = 16, night = 1000, compare = random -> compare_operations(random, 4000)),
     "prints" => (; helper = "PrintComparison", short = 24, night = 900, compare = random -> compare_prints(random, 5, 40)),
+    "patterns" => (; helper = "PatternComparison", short = 8, night = 900, compare = random -> compare_patterns(random, 3000)),
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
     "properties" => (; helper = "PropertyComparison", short = 16, night = 600, compare = random -> compare_properties(random, 15, 2, 10)),
     "structs" => (; helper = "StructCheckComparison", short = 16, night = 900, compare = random -> compare_struct_programs(random, 40)),
