@@ -181,11 +181,29 @@ The comparison counts these differences apart:
 | `old_callers` | 1 | fault 196 below |
 | `unknown` | 584 of the outcomes | a limit of the language that Julia does not have, such as no known winner between two methods |
 
+**The small example of the round 1002:**
+
+```julia
+function make_pair(first::T)::Tuple{T,Int} where {T}
+    return 9
+end
+function test_exact()
+    return make_pair(1) === nothing
+end
+```
+
+- The method has no error, because the compiler checks its result type only for a known `T`. The code for `T = Int` has one, and the answer to the edit says it as a warning of `test_exact()`: "make_pair(T) with T = Int, line 2: the result of make_pair(Any) is Tuple{Int,Int}, the value gives Int, so the run stops there".
+  So an agent gets the cause and the line before it reads the result of the test.
+- The test ends with this text, and no `catch` takes it. With an open argument, `make_pair(hide(1))` ends with a `MethodError`, as in stock Julia, and a `catch` takes it. So one call has two ends, and the type that the compiler knows decides which one. `main` has this too.
+- With `return first.size` in place of `return 9`, the run ends with a `FieldError`, as in stock Julia. So the missing exception belongs to the change into the written result type.
+
+The coordinator decides if this is a fault. It gets the number 202 then.
+
 **The check of rule 4 holds in each program:** each edit compiled only functions with another machine code and ran only tests whose record had a change. For 2,663 tests, the comparison can not decide if the record had one.
 
 **Two faults of `main` break rule 3.** Step 2 needs neither of them, so they stay for a repair of their own.
 
-- **Fault 195: a step that brings a missing type and sends its method again is refused.** The first step gives only the method, so its type is a name that is missing:
+- **Fault 195: a step that brings a missing type and sends its method again is refused.** It is not fault 98, which is about the memory of an edit that joins circles. The first step gives only the method, so its type is a name that is missing:
 
   ```julia
   function f(x::S3)
@@ -286,6 +304,35 @@ P1 to P5 hold as they stand above. These points were decided or found during the
 - **A write through another name** is found: `const TITLES = NAMES` and `push!(TITLES, "a")` give the error at the edit.
 - **A closure can be the value,** and `DOUBLE(4)` calls it.
 - **`explain NUMBER --facts`** gives the facts of the computation, and `set`, `show` and `list` give its result type and its users, as for a method.
+
+### What the trial merge found
+
+The trial is the branch `computed-constants-trial` (2026-12-27): this branch with `call-without-a-meaning` (c4b0a4b0c) and `commands` (fec822b59). It never lands. Its files and `git rerere` have the solutions for the real merge.
+
+- **Decision 219 becomes a case of decision 266.** The branch `commands` lets a constant hold a struct, such as `const RED = Color(255, 0, 0)`, and makes the struct again at each use (`compiler/Constant.gl`). A computed constant does this too, and it also takes a struct that can change. So the trial
+  has one mechanism: `Constant.gl` goes away, and `ENV`, `stdin`, `stdout`, `stderr` and `devnull` of the library are computed constants. The owner approved decision 219 on 2026-12-25, so the question about the land names this change.
+- **Three repairs of this branch:** a call of an own `setindex!` that names a constant was refused as a write; the server in Julia and `explain` named a constant as `value BROKEN()`; the comparison with the parser of Julia did not know a constant with a computed value.
+- **A constant could change with no error** in an instance without a backup. The time limit ended a request in the middle of a copy, and the pages of this copy stayed open for the next request. The start of each run closes them now.
+- **Each program under `ulimit -v 1000000` stopped at its start,** also without a constant, because the list of the constants had room for the largest possible program. The list has the size of the program now.
+- **The copy of a constant uses no memory of C.** An end by the time limit in the middle of `malloc` could damage it. The copies have their places in the memory that a search uses for its open work.
+- **The constants can take a quarter of the memory of a run,** 1 GB of 4 GB.
+
+**The size of an executable.** The numbers are those of the run process with `--small`, without a program:
+
+| Runtime | Bytes | Against `main` | Code over the last page limit |
+|---|---:|---:|---:|
+| `main` (80c05cd08) | 284,944 | | |
+| `commands` | 289,040 | + 1 page | |
+| this branch | 289,040 | + 1 page | |
+| the trial | 297,232 | + 3 pages | 393 bytes |
+
+- The parts add up, and the read-only data also passes a page limit. So after `commands`, this branch costs two pages: 8 kB, 2.8 % of the row "the size of a file that only gives a number, with `--small`". Its limit is 1 %.
+- The code of the constants became 1.5 kB smaller with the new copy and the mark `RARE`. This did not reach the page limit.
+- *Two options can give more back.* Both belong to no step of this plan. The linker option `-z noseparate-code` puts the parts into the file without the space between them: 289,040 bytes for the trial, two pages less. The option `-fno-asynchronous-unwind-tables` leaves out the tables that
+  only a debugger reads: 260,368 bytes, 12 % less.
+
+**`NewServerTest` failed one time under load** (2026-12-27, `all(>(0), values(hits))` at line 4003, with 3, 0 and 3 hits). The check sends `SIGKILL` to a `collect` at random times, and each of three moments must get a hit in 40 tries. The moment without a hit was the short write into the store. The
+file passed two times alone and one time in the trial. If it fails again, it gets a number and a repair.
 
 **Limits:**
 
@@ -459,6 +506,7 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - [x] The compiler, both servers, the instances and the executables, with decision 266, the documents and the tests of each error of P2, P3 and P5.
   - [x] The random programs of `orders` with constants, lists, tables, a write and circles of constants: 400 programs, no difference.
   - [x] The key press program with its constants as constants: 71 in the text of 2026-12-26, which had 73 in the text before. A draw needs no longer than with the form of the converter.
+  - [x] A trial merge with the branches `call-without-a-meaning` and `commands` on a branch of its own, and the repair of what it found ("What the trial merge found" in section 4).
   - [ ] The merge of `main`, one time, after the branches of three other sessions, then the new seed.
   - [ ] The exact measures with this seed, at a time that the coordinator gives, and the tests on GitHub.
   - [ ] The land, with a new word of the owner. The question names the change of GAR-NO-GLOBAL-STATE and each row that is worse.
@@ -633,7 +681,12 @@ Each step fills one more column. The command of the plan "the same JSON editor i
 - *The text after* has a constant for each of its 71 constants, and no form of the converter: 0 errors, and its 131 tests pass. The times are those of a text with 43 of them, because other jobs used the computer during the run with 71. The instructions, the sizes and the memory are those with 71.
 - The first picture needs 16 to 17 ms in place of 23.6 ms, and the memory after it is 20.8 MB in place of 29.1 MB, because the start computes no table that nobody reads. The smallest program needs 19 % fewer instructions from its start to its end.
 
-**What got larger, for the question about the land:** the smallest executable of the measure tool by 1.4 % (287,256 to 291,352 bytes, one page), and the load of the library into a new store by 2.1 % (5.33 G to 5.44 G instructions). The exact measures with the real seed decide both numbers.
+**What got larger, for the question about the land:**
+
+- *The smallest executable of the measure tool* by 1.4 % (287,256 to 291,352 bytes, one page). It has a row in `measure/record.tsv`: "the size of a file that only gives a number, with `--small`", with the record 286,811 bytes and a limit of 1 %. After `commands`, the cost is two pages (section 4).
+- *The load of the library into a new store* by 2.1 % (5.33 G to 5.44 G instructions). `measure/record.tsv` has no row for it. Only the measure tool of the converter has one.
+
+The exact measures with the real seed decide both numbers.
 
 ## 12. The questions that only the owner can answer
 
