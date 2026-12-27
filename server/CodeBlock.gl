@@ -25,6 +25,7 @@ const LLVM_TEXT_END = "attributes #0 = { nounwind \"no-builtins\" \"no-realign-s
 !8 = !{!4, !4, i64 0}
 "
 
+
 # A section of an object file in the 64-bit ELF format. `first` is the offset of its first byte in the file, and `place` is its offset in the block, or -1.
 mutable struct ObjectSection
     name::String
@@ -87,6 +88,18 @@ function read_sections(object::Vector{UInt8})
                                       read_number(object, header + 32, 8), read_number(object, header + 44, 4), read_number(object, header + 48, 8), 0 - 1))
     end
     return sections
+end
+
+# Tell whether an object file has a section that the code or the system changes, such as one with addresses. A block can not have it.
+function has_changed_section(object::Vector{UInt8})
+    table = read_number(object, 40, 8)
+    for index in 0:read_number(object, 60, 2) - 1
+        flags = read_number(object, table + 64 * index + 8, 8)
+        if (flags & FLAG_MEMORY) != 0 && (flags & FLAG_WRITE) != 0 && read_number(object, table + 64 * index + 32, 8) > 0
+            return true
+        end
+    end
+    return false
 end
 
 # The block of the function that an object file gives to others. This function starts at the first byte, and its helpers come after it.
