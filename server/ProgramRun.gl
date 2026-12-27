@@ -51,7 +51,7 @@ function answer_run(store::Store, branch::String, pause_text::String, level::Int
     reached = find_reached_slots(program, ASK_CODE, [entries.first_slot, entries.advance_slot])
     use = use_code!(program, reached, [combine_texts([state_type, "\n", state_type]), state_type])
     if use.fault != ""
-        error(use.fault)
+        error(show_names(bound, use.fault))
     end
     places = Int[]
     text = UInt8[]
@@ -496,7 +496,7 @@ function make_run_update(bound::BoundProgram, run::ProgramRun)
     reached = find_reached_slots(program, ASK_CODE, [entries.advance_slot])
     use = use_code!(program, reached, [combine_texts([run.state_type, "\n", run.state_type])])
     if use.fault != ""
-        error(use.fault)
+        error(show_names(bound, use.fault))
     end
     append_word!(words, length(reached))
     append_word!(words, use.file)
