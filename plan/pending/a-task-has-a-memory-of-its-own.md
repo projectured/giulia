@@ -492,7 +492,7 @@ The order that the owner gave on 2026-12-26 has A directly after this measuremen
 1. [x] **F, the fetch ahead,** done on 2026-12-27 ([decision 282](../../documentation/design/architecture-decisions.md#282-a-search-fetches-the-next-values-before-it-follows-them)). The first check of the whole editor needs 13 to 17 % less time in three comparisons beside other work,
    and all searches 40 % less. Its form is not that of the trial: a value waits after its mark and not before it, 32 values wait and not 16, and the processor fetches 128 bytes of each one. The trial gave 1.72 times for the marks at the largest search, and this form 2.6 times. A run on a quiet computer is still open:
    88 s before, and about 75 s after are calculated.
-2. [ ] **B, the search on many threads.** [Section 11](#11-the-search-on-many-threads) is its design. The owner sees it before the build.
+2. [ ] **B, the search on many threads.** [Section 11](#11-the-search-on-many-threads) is its design. The owner approved it on 2026-12-28.
 3. [ ] **A, the open arenas.** It is step 2 of this plan.
 4. [ ] **C, the search of only the new values.** The owner sees a benefit in it. The assistant proposes to decide after a new measurement, because F, B and A each take a part of its gain.
 
@@ -535,7 +535,7 @@ So the first three stay below the limit of 2 %, and a loop that only moves refer
 
 ## 11. The search on many threads
 
-> **A design, and nothing of it is built.** The owner ordered it on 2026-12-27. Each choice here is a proposal of the assistant, until the owner agrees.
+> **The design is approved, and nothing of it is built.** The owner ordered it on 2026-12-27 and agreed to build it on 2026-12-28 ([the answer](#1111-the-answer-of-the-owner)).
 
 A search stops the program. Today one thread does all its work. With this change, helper threads share the two long steps, and the program waits a shorter time. The program itself keeps its one thread and sees no difference.
 
@@ -559,7 +559,8 @@ order of the helpers. The moves need 1.3 % of the search. For this price, a sear
 A helper lives only during one shared step. The search starts the helpers, works as one of them, and waits until all of them ended. This removes four problems:
 
 - **A copy of the process** has only the thread that made it. No helper exists when the program runs, so a copy misses none.
-- **A signal** comes to any thread that does not block it. Each helper blocks all signals, so the time limit and the samples come to the thread of the program, as today.
+- **A signal** comes to any thread that does not block it. Each helper blocks all signals, so the time limit and the samples come to the thread of the program, as today. A new thread takes the blocked signals of the thread that starts it. So the search blocks all of them before it starts the helpers and
+  sets them back after it, and no signal can reach a helper between its start and its first instruction. All of this uses `pthread_sigmask`, also `hold_time_limit`, because the standard does not define `sigprocmask` for a process with threads.
 - **A program that waits** has no other thread, so nothing changes in its memory and in the lists of the system.
 - **An error in the helpers** can not come between two searches.
 
@@ -585,9 +586,9 @@ The new address of a moved value lies in its old place. The moves are complete b
 
 - **Only a long search.** Below a limit of live bytes at the last search, one thread is as fast. Step 1 measures the limit; it is probably between 8 and 64 MB. The first search of a run, which can give up, always uses one thread.
 - **A stopped thread of the program can be a helper.** A shared step is one function that a thread enters with its number and the count of all threads. Today the search starts the threads for it. When programs have threads, those that stopped for the search enter it, so 8 workers never need 16 threads. Threads that run code are not part of this design. They are step 5 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md).
-- **At most 8 threads,** and at most the processors that the process can use.
+- **At most 8 threads** when no person sets another number, and at most the processors that the process can use.
 - **The free processors limit only the threads that the search starts itself.** The process reads the count of the threads that run from `/proc/loadavg`. That count is for the whole computer, and it can contain threads of the program that are still on their way to the stop. So the stopped threads of the program enter the step without this check: the program used their processors before the search.
-- **A setting** names the largest number: `GIULIA_SEARCH_THREADS`. With 1, the search is that of today.
+- **A person can set the largest number** ([section 11.12](#1112-how-a-person-sets-the-number)). With 1, the search is that of today.
 - **A helper that finds no thread** (the system refuses it) is no error. The search goes on with fewer.
 
 ### 11.6 What else changes
@@ -595,7 +596,7 @@ The new address of a moved value lies in its old place. The moves are complete b
 | Part | Today | Change |
 | --- | --- | --- |
 | the time limit of a run | counts the processor time of the process (`ITIMER_PROF`) | counts the time of the thread of the program. Else 8 helpers use the limit 8 times as fast. When a program has threads, step 5 of the plan of the tasks decides whose time counts |
-| a stop at the time limit | leaves the search at once, also in the middle (fault 251) | waits until the search ends. Else helpers would write into the memory while the program goes on. **The repair of fault 251 comes first** |
+| a stop at the time limit | leaves the search at once, also in the middle (fault 251) | done with the repair of fault 251: it waits until the search ends (`hold_time_limit`). Else helpers would write into the memory while the program goes on |
 | the clock of the print | the processor time of the process | that of the thread |
 | the samples of a profile | the clock of the thread | no change. The time of a search is then shorter in a profile |
 | the exact measures, and the limit of a test file | count the instructions of all threads | run with `GIULIA_SEARCH_THREADS=1` |
@@ -615,9 +616,10 @@ So a page that was alone at one search stays alone until the next copy. The sear
 
 ### 11.9 The steps
 
-1. [ ] **The marks with helpers,** the setting, the limit and the time limit of a run. *Done when* proofs 1 to 3 hold, and the marks of the whole editor are at least 5 times as fast with 8 free processors as with one thread.
+1. [ ] **The marks with helpers,** the variable `GIULIA_SEARCH_THREADS`, the limit and the time limit of a run. *Done when* proofs 1 to 3 hold, and the marks of the whole editor are at least 5 times as fast with 8 free processors as with one thread.
 2. [ ] **The corrections with helpers.** *Done when* proofs 1 to 4 hold, and the longest search of the check is at most 0.12 s, against 0.40 s before the fetch ahead.
 3. [ ] **A computer without free processors.** Four checks run at the same time on 4 processors. *Done when* none of them is more than 2 % slower than with one thread. Else the rule of section 11.5 changes.
+4. [ ] **The option `--search-threads`** of `giulia run`, `giulia start` and `giulia build`, with its text in the command reference. *Done when* a test shows for each of the three that the number arrives, and that a wrong one is an error.
 
 For the first check of the whole editor, on a quiet computer with 8 free processors. The moves stay on one thread, so the last row is 0.5 s longer than in [section 10.4](#the-comparison-of-the-ways):
 
@@ -634,7 +636,20 @@ For the first check of the whole editor, on a quiet computer with 8 free process
 - **With threads,** all threads of the program stop for a search, so their processors are free, and the helpers use them. The search is then the part that limits the gain, so the helpers matter most there: with 8 threads the check needs about 29 s with only the fetch ahead, and about 15 s with the helpers. Both are calculated from 75 s for one thread, of which 20 s are searches.
 - **With processes,** each process has its own memory and its own search. When all processors work, no processor is free, and each search uses one thread. The rule of section 11.5 must see this, and step 3 tests it.
 
-### 11.11 The question for the owner
+### 11.11 The answer of the owner
 
-**Can each program use helpers by default?** A program with one thread then uses up to 8 processors for some milliseconds at each long search. The proposal is yes, with the limits of section 11.5. The other way: only the compiler does, and a program asks for it with the setting.
-Julia 1.14 uses one thread for the search of a program with one thread, and 8 for a program with 8 threads.
+**Each program uses helpers by default.** The question was: *"Can I build way 2, the search on many threads, as the design says, with many threads for every program by default?"* The owner answered on 2026-12-28: *"Yes to all"*, and *"Yes, number of GC threads could be an option"*.
+A program with one thread then uses up to 8 processors for some milliseconds at each long search, with the limits of section 11.5. **Rejected:** only the compiler uses helpers, and a program asks for them. Julia 1.14 uses one thread for the search of a program with one thread, and 8 for a program with 8 threads.
+
+### 11.12 How a person sets the number
+
+The names and the places are a proposal of the assistant. The number is the largest count of threads of one search, with the thread of the program: 1 means no helper. It never changes a result, only the time, so it is not a part of a stored result.
+
+| For | The way |
+| --- | --- |
+| each process of Giulia, and each executable | the variable `GIULIA_SEARCH_THREADS` of the environment |
+| the server, with its requests, its tests and its instances | the variable at the start of the server. The processes that it starts get the same environment |
+| one run of a program, one instance | `giulia run <branch> --search-threads <number>` and `giulia start <branch> <name> --search-threads <number>` |
+| an executable | `giulia build <branch> <function> <file> --search-threads <number>` writes the number into the file. The variable is stronger, so a user of the executable can change it. The executable has no option of its own, because its function gets each argument of the command line |
+
+Without any of them, the rules of section 11.5 choose. A value that is no number from 1 to 64 is an error at the start, and not a silent 1.
