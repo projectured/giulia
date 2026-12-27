@@ -2023,7 +2023,22 @@ precompile(peek, (Cell{Any},))           # one type in the list has a `,` after 
   ```
 
   So each line says the exact types of the call.
-- A list can not name the type of a function, `typeof(f)`, the type of a `Val`, such as `Val{1}`, or a keyword. So a method that needs a keyword can not have a line yet, and its error names the keyword.
+- **For an argument that is a function,** write `typeof(name)` with the name of a function that is a value, as in Julia. The code is the same for each function, also for a closure:
+
+  ```julia
+  function increase(value::Int)
+      return value + 1
+  end
+
+  function apply(compute::Function, cell::Cell{T}) where {T}
+      return compute(cell.value)
+  end
+
+  precompile(apply, (typeof(increase), Cell{Int}))     # also for `apply(value -> value + 2, cell)` with a `Cell{Int}`
+  ```
+
+  When the function stands in the place of a type parameter, as in `show(compute::F) where {F}`, the code is only for this function.
+- A list can not name the type of a closure, the type of a `Val`, such as `Val{1}`, or a keyword. So a method that needs a keyword can not have a line yet, and its error names the keyword.
 
 ## The check of the condition of a struct
 
@@ -2273,7 +2288,8 @@ reach the method.
 | ``the text defines maintains(List) two times; write one `maintains` for a struct, with `&&` between its conditions`` | two conditions of one struct in one text |
 | `` `maintains` needs Bool, the value gives Int`` | a condition that gives no `Bool` |
 | ``write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: …`` | another form of `precompile`, such as one with `Tuple{Cell{Int}}`, or without the `,` after a single type |
-| `no value has the type Any itself, so no call has this list; …` | a list with `Any`, an abstract type, a union, or a struct without its types in braces. The message names the type to write when only one fits the method there |
+| `no value has the type Any itself, so no call has this list; …` | a list with `Any`, an abstract type, a union, or a struct without its types in braces. The message names the type to write when only one fits the method there, and `typeof(name)` for `Function` |
+| ``there is no function gone``, ``a `typeof` in a `precompile` names a function, and Dot is a type``, ``… names a function that is a value, and string is none`` | a list with `typeof(name)`, where `name` is no function that a program can use as a value |
 | ``no value has the type Val itself, so no call has this list; a `precompile` can not name the value in the braces of a `Val` yet`` | a list with `Val`, or with a tuple that has a `Val` |
 | ``there is no peek(Cell{Int}, Int); peek exists as peek(Cell)`` | a `precompile` whose types no method of the function takes. A call has the same message. |
 | ``no method of the program fits getindex(Vector{Int}, Int), so this `precompile` does nothing`` | a `precompile` for a call that the language computes itself |

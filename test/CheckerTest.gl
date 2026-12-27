@@ -4348,6 +4348,7 @@ function make_peek_text(line::String)::String
     return combine_texts(["mutable struct Cell{T}\n value::T\nend\nabstract type Shape end\nstruct Dot <: Shape\n size::Int\nend\nstruct Wrong\n size::Gone\nend\n",
                           "function peek(cell::Cell{T}) where {T}\n return cell.value\nend\nfunction put(cell::Cell{T}, value) where {T}\n return cell\nend\n",
                           "function swap(cell::Cell{T}, value::T) where {T}\n return value\nend\n",
+                          "function apply(compute::Function, cell::Cell{T}) where {T}\n return compute(cell.value)\nend\n",
                           "function find_sides(shape::Shape)\n return 1\nend\nfunction join(a::Shape, b::Dot)\n return 1\nend\nfunction join(a::Dot, b::Shape)\n return 2\nend\n",
                           "function Base.getindex(cell::Cell{T}) where {T}\n return cell.value\nend\nfunction start()\n return 1\nend\nfunction draw(shape::Dot; size::Int = 1)\n return size\nend\n",
                           line])
@@ -4362,7 +4363,8 @@ function test_checker_takes_a_precompile()
     cases = CheckCase[]
     for line in ["precompile(peek, (Cell{Any},))", "precompile(peek, (Cell{Union{Int,Nothing}},))", "precompile(peek, (Cell{Cell{Shape}},))", "precompile(put, (Cell{Int}, Int))",
                  "precompile(put, (Cell{Int}, Tuple{Int,Dot}))", "precompile(find_sides, (Dot,))", "precompile(getindex, (Cell{Any},))", "precompile(start, ())",
-                 "precompile(draw, (Dot,))", "precompile(Cell{Any}, (Int,))", "precompile(Cell, (Int,))", "precompile(Dot, (Int,))", "precompile(put, (Cell{Int}, Nothing))"]
+                 "precompile(draw, (Dot,))", "precompile(Cell{Any}, (Int,))", "precompile(Cell, (Int,))", "precompile(Dot, (Int,))", "precompile(put, (Cell{Int}, Nothing))",
+                 "precompile(apply, (typeof(peek), Cell{Int}))", "precompile(apply, (typeof(length), Cell{Int}))", "precompile(put, (Cell{Int}, typeof(+)))"]
         push!(cases, CheckCase(make_peek_text(line), [SlotError("Wrong", 2, "there is no type Gone")]))
     end
     return find_first_wrong_case(cases) == ""
@@ -4390,6 +4392,17 @@ function test_checker_names_the_only_type_of_a_precompile()
         make_precompile_case("precompile(swap, (Cell{Any}, Any))", "precompile(swap, Cell{Any}, Any)", make_open_list_message("Any"))]) == ""
 end
 
+function test_checker_refuses_a_type_in_the_place_of_a_function_of_a_precompile()
+    return find_first_wrong_case([
+        make_precompile_case("precompile(apply, (Function, Cell{Int}))", "precompile(apply, Function, Cell{Int})",
+                             combine_texts(["no value has the type Function itself, so no call has this list; write `typeof(name)` with the name of a function; ",
+                                            "the code of an argument `::Function` is the same for each function"])),
+        make_precompile_case("precompile(put, (Cell{Int}, typeof(Dot)))", "precompile(put, Cell{Int}, Typeof {Dot})", "a `typeof` in a `precompile` names a function, and Dot is a type"),
+        make_precompile_case("precompile(put, (Cell{Int}, typeof(Int)))", "precompile(put, Cell{Int}, Typeof {Int})",
+                             "a `typeof` in a `precompile` names a function that is a value, and Int is none"),
+        make_precompile_case("precompile(peek, (typeof(peek),))", "precompile(peek, Typeof {peek})", "there is no peek(Typeof {peek}); peek exists as peek(Cell)")]) == ""
+end
+
 # Stock Julia does nothing for such a line, and it says nothing.
 function test_checker_refuses_a_precompile_that_does_nothing()
     return find_first_wrong_case([
@@ -4413,6 +4426,7 @@ end
 function test_checker_refuses_a_precompile_with_a_missing_name()
     return find_first_wrong_case([
         make_precompile_case("precompile(gone, (Int,))", "precompile(gone, Int)", "there is no function or struct gone"),
+        make_precompile_case("precompile(put, (Cell{Int}, typeof(gone)))", "precompile(put, Cell{Int}, Typeof {gone})", "there is no function gone"),
         make_precompile_case("precompile(peek, (Missing,))", "precompile(peek, Missing)", "there is no type Missing"),
         make_precompile_case("precompile(peek, (Cell{Missing},))", "precompile(peek, Cell{Missing})", "there is no type Missing"),
         make_precompile_case("precompile(peek, (Cell{Int,Int},))", "precompile(peek, Cell{Int,Int})", "Cell takes 1 type in its braces, and not 2"),

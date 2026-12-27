@@ -3995,8 +3995,12 @@ Each step is a branch of its own, and it starts and lands only with a word of th
   warning. After this, no pair is worse with a line, and 12 are better.
 - **Open: the same gap in a method that the exact code calls.** The general code of `outer` selects `inner` in the run, and the exact code of `outer` calls the exact code of `inner`, which can have such a step. The
   repair at the root is a step that behaves the same in both codes: the exact code gives the values of the step to the run as values of open types. It changes calls with known types too, so it is no part of this step.
-- **A list can not name a function.** 6 of the 122 lists of the trial have a value of the type `Function`: five of `get!(default::Function, dictionary, key)` and one of `set_cell_computation!(cell, compute::Function)`. Stock
-  Julia takes `typeof(time)` in such a line, and Giulia has no text for this type. With the type `Function` itself, Julia compiles the method only when its text does not call the function.
+- **An open type beside a struct with an error stopped the compiler,** as `precompile(put, (Cell, Wrong))` when the definition of `Wrong` names a missing type. The first form of this step had this fault, and `main` never had it.
+  The random comparisons `loads`, `merges` and `binder` found it, and the near tests did not. The line gets its errors now, and [CheckerTest.gl](../../test/CheckerTest.gl) has the case.
+- [x] **A list names a function with `typeof(name)`,** as in Julia. **The owner** agreed to this form on 2026-12-27. 6 of the 122 lists of the trial have a value of the type `Function`: five of
+  `get!(default::Function, dictionary, key)` and one of `set_cell_computation!(cell, compute::Function)`. For an argument `::Function`, the code is the same for each function, so the line can name any function that is a
+  value. With the type `Function` itself, Julia compiles the method only when its text does not call the function. So such a line stays an error, and the error names the form with `typeof`. Each of the 104 lines of the test in
+  [CheckerTest.jl](../../test/CheckerTest.jl) that Giulia takes compiles a method in Julia, and 8 of them name a function.
 
 ### What stays open
 

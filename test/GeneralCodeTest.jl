@@ -701,10 +701,10 @@ end
 end
 
 # A line `precompile` gives a method an exact code for one list of types. The call takes this code when it selects the method for values of these types, and its results stay the same.
-"The text of the type of a value, as a line `precompile` names it, or `nothing` for a function, whose type no text names."
+"The text of the type of a value, as a line `precompile` names it, or `nothing` for a closure, whose type no text names."
 function write_line_type(program_module, expression)
     value = Core.eval(program_module, expression)
-    value isa Function && return nothing
+    value isa Function && return startswith(string(nameof(value)), '#') ? nothing : "typeof($(nameof(value)))"
     return replace(repr(typeof(value); context = :module => program_module), "Int64" => "Int", ", " => ",")
 end
 
@@ -790,7 +790,28 @@ const LINE_PROGRAM = """
     function take(count::Int, value::T; text::String = "x") where {T}
         return text
     end
+    function increase(value::Int)
+        return value + 1
+    end
+    function apply_later(compute::Function, cell::Cell{T}) where {T}
+        return string(compute(cell.value))
+    end
+    function show_result(compute::F) where {F}
+        return string(compute(1))
+    end
     """
+
+# Only the type parameters choose the code, so a line for one function gives a code to the calls with each function, also with a closure.
+@testset "a line that names a function" begin
+    lines = ["precompile(apply_later, (typeof(increase), Cell{Int}))\n"]
+    for compute in ("increase", "hide(increase)", "hide(-)", "value -> 5", "hide(value -> value - 1)")
+        @test compare_calls_with_lines(LINE_PROGRAM, lines, ["apply_later($compute, hide(Cell{Int}(1)))"]) == ([], ["apply_later(Function, Cell) where {Int}"])
+    end
+    @test compare_calls_with_lines(LINE_PROGRAM, lines, ["apply_later(length, hide(Cell{String}(\"a\")))"]) == ([], [])
+    lines = ["precompile(show_result, (typeof(increase),))\n", "precompile(show_result, (typeof(-),))\n"]
+    calls = ["show_result(hide(increase))", "show_result(hide(-))", "show_result(hide(value -> value))"]
+    @test compare_calls_with_lines(LINE_PROGRAM, lines, calls) == ([], ["show_result(Any) where {Typeof {-}}", "show_result(Any) where {Typeof {increase}}"])
+end
 
 @testset "the exact codes that the lines give" begin
     list_codes(lines, calls) = compare_calls_with_lines(LINE_PROGRAM, lines, calls)

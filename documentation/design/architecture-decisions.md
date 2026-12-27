@@ -6023,10 +6023,12 @@ precompile(peek, (Cell{Any},))
   of the method, so `(Cell{Int}, Any)` is right for `swap(cell::Cell{T}, value::T)`. Then two different lines can mean one code, and a line does not say which code it asks for. The error names the type to
   write when only one fits, here `Int`.
 - **A line for a method without type parameters is right,** although it changes nothing: such a method has its code before the run. An edit that takes the type parameter of a method away then gives no error in another place.
-- **A list can not name the type of a function,** `typeof(f)`, because no text names this type today.
+- **`typeof(name)` in a list is the type of a function,** as in Julia. **The owner** agreed to this form on 2026-12-27. Its name is that of a function that is a value, so `typeof(string)` is an error here and right in Julia.
+  The form stands only in the list of a `precompile`, and not in the braces of a type. A command names the line as a person reads it: `precompile(apply, typeof(increase), Cell{Int})`. **Rejected: `Function` in the list.**
+  Julia compiles a method for it only when the method does not call the function, and says nothing in the other case. The error for `Function` names the form with `typeof`. The type of a closure has no text.
 - **Shown by:** the tests with `precompile` in [ReaderTest.gl](../../test/ReaderTest.gl), [PrinterTest.gl](../../test/PrinterTest.gl) and [CheckerTest.gl](../../test/CheckerTest.gl), "the types for which a method has a code of its own" in
   [BinderTest.jl](../../test/BinderTest.jl), [MergeTest.jl](../../test/MergeTest.jl) and [LoadTest.jl](../../test/LoadTest.jl), "each right line `precompile` compiles a method in stock Julia" in [CheckerTest.jl](../../test/CheckerTest.jl), which
-  compares 3,991 lines, and the random comparison of the readers in [LanguageComparison.jl](../../test/LanguageComparison.jl).
+  compares 5,012 lines, "a line `precompile` that names a function" in [BinderTest.jl](../../test/BinderTest.jl), and the random comparison of the readers in [LanguageComparison.jl](../../test/LanguageComparison.jl).
 
 ## 264. A call that selects its method in the run takes the exact code of a line
 
@@ -6053,7 +6055,7 @@ precompile(peek, (Cell{Any},))
   code does not say which kind a step has, and a code that stops needs no speed. **What stays open:** a method that the exact code calls with known types can have such a step, and then the run stops there, as after each
   other call with known types. The warning stands at the code of this method.
 - **All entries of a block give a result in one form.** An exact code can give an `Int` where the general code gives a value of an open type. Then each entry of the block gives its result in a box.
-- **Shown by:** "a call takes the exact code of a line precompile", "the exact codes that the lines give", "a type parameter as a value in the exact code of a line", "a line for a tuple", "a line and the errors of its method" and "at most 256 lines give a method an exact code" in
+- **Shown by:** "a call takes the exact code of a line precompile", "the exact codes that the lines give", "a type parameter as a value in the exact code of a line", "a line that names a function", "a line for a tuple", "a line and the errors of its method" and "at most 256 lines give a method an exact code" in
   [GeneralCodeTest.jl](../../test/GeneralCodeTest.jl), and the random programs of [LanguageComparison.jl](../../test/LanguageComparison.jl), [ExecutableComparison.jl](../../test/ExecutableComparison.jl) and
   [InstanceComparison.jl](../../test/InstanceComparison.jl), which have such lines.
 

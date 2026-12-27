@@ -52,7 +52,7 @@ function find_written_uses(text)
         foreach(add, filter(is_set_name, definition.args[1].args[2].args[2:end]))
     elseif definition.head === :call && definition.args[1] === :precompile
         add(definition.args[2])
-        foreach(add_type, definition.args[3].args)
+        foreach(type -> Meta.isexpr(type, :call) ? add(type.args[2]) : add_type(type), definition.args[3].args)
     elseif definition.head === :call
         # The line of a function with its set: `keeps(area, Algorithm)`.
         foreach(add, filter(is_set_name, definition.args[3:end]))

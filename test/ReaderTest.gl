@@ -1592,7 +1592,8 @@ end
 function test_reader_gives_each_precompile_its_own_slot()
     return read_slot_lines("# the cells of the window\nprecompile(peek, (Cell{Any},)); precompile(peek, (Cell{Int}, Tuple{Int, String}))\nprecompile(start, ())") ==
            "precompile(peek, Cell{Any})\nprecompile(peek, Cell{Int}, Tuple{Int,String})\nprecompile(start)" &&
-           read_slot_lines("precompile(Cell{Any}, (Int,))\nprecompile(getindex, (Cell{Any},))") == "precompile(Cell{Any}, Int)\nprecompile(getindex, Cell{Any})"
+           read_slot_lines("precompile(Cell{Any}, (Int,))\nprecompile(getindex, (Cell{Any},))\nprecompile(peek, (typeof(peek), typeof(+)))") ==
+           "precompile(Cell{Any}, Int)\nprecompile(getindex, Cell{Any})\nprecompile(peek, Typeof {peek}, Typeof {+})"
 end
 
 function test_reader_refuses_a_bad_form_of_a_precompile()
@@ -1604,7 +1605,8 @@ end
 
 function test_reader_refuses_a_precompile_with_a_value_as_a_type()
     return are_refused([
-        RefusedText("precompile(peek, (1,))", 1, "`1`: "), RefusedText("precompile(peek, (Int, x + 1))", 1, "`x + 1`: "), RefusedText("precompile(peek, (typeof(peek),))", 1, "`typeof(peek)`: "),
+        RefusedText("precompile(peek, (1,))", 1, "`1`: "), RefusedText("precompile(peek, (Int, x + 1))", 1, "`x + 1`: "), RefusedText("precompile(peek, (typeof(Cell{Int}),))", 1, "`typeof(Cell{Int})`: "),
+        RefusedText("precompile(peek, (start(),))", 1, "`start()`: "), RefusedText("precompile(peek, (typeof(),))", 1, "`typeof()`: "), RefusedText("precompile(peek, (length(peek),))", 1, "`length(peek)`: "),
         RefusedText("precompile(peek, (Cell{T} where {T},))", 1, "")])
 end
 

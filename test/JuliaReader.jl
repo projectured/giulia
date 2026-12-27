@@ -147,8 +147,11 @@ end
 function describe_precompile_line(args)
     check(length(args) == 3 && Meta.isexpr(args[3], :tuple) && (args[2] isa Symbol || Meta.isexpr(args[2], :curly)))
     called = args[2] isa Symbol ? describe_value(args[2]) : describe_type(args[2])
-    return join_parts("function", "precompile", join_parts(join_parts("-", called), (join_parts("-", describe_type(type)) for type in args[3].args)...), "-", "(block)")
+    return join_parts("function", "precompile", join_parts(join_parts("-", called), (join_parts("-", describe_listed_type(type)) for type in args[3].args)...), "-", "(block)")
 end
+
+"A type in the list of a `precompile`, or `typeof(name)` for the type of a function."
+describe_listed_type(type) = Meta.isexpr(type, :call, 2) && type.args[1] === :typeof && type.args[2] isa Symbol ? describe_value(type) : describe_type(type)
 
 "`maintains(List, list -> condition)`: a method of `maintains` with the argument `list::List`, which returns the condition. The struct can have types in braces."
 function describe_maintained_condition(args)

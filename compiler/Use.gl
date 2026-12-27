@@ -136,7 +136,7 @@ function collect_uses(names::TextTable, tree::Node)
     return uses
 end
 
-# Add the function of a `precompile`, and the types that its list names.
+# Add the function of a `precompile`, and the types and the functions that its list names.
 function add_precompile_uses!(uses::Vector{Use}, names::TextTable, arguments::Vector{Node})
     called = arguments[1].children[1]
     if !has_braces(names, called.name) && !is_language_name(called.name)
@@ -145,7 +145,12 @@ function add_precompile_uses!(uses::Vector{Use}, names::TextTable, arguments::Ve
         add_type_uses!(uses, names, called, Int[])
     end
     for index in 2:length(arguments)
-        add_type_uses!(uses, names, arguments[index].children[1], Int[])
+        type = arguments[index].children[1]
+        if !is_listed_function(type)
+            add_type_uses!(uses, names, type, Int[])
+        elseif !is_language_name(type.children[1].name)
+            push!(uses, make_use(type.children[1], USE_NAME))
+        end
     end
 end
 

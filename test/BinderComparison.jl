@@ -128,7 +128,7 @@ function make_random_text(random, checked)
     rand(random) < 0.04 && return "maintains($(make_name("struct")), x -> x.$(choose_name(random, "field")) == $(make_value(1)))"
     # A `precompile` names a function or a struct, and types. Many of its lists fit no method.
     if rand(random) < 0.04
-        listed() = rand(random, ("Int", make_name("struct"), make_name("struct"), "Vector{$(make_name("struct"))}", "$(make_name("struct")){Int}", make_name("abstract")))
+        listed() = rand(random, ("Int", make_name("struct"), make_name("struct"), "Vector{$(make_name("struct"))}", "$(make_name("struct")){Int}", make_name("abstract"), "typeof($(make_name("function")))"))
         types = [listed() for _ in 1:rand(random, 0:2)]
         return "precompile($(make_name(rand(random) < 0.8 ? "function" : "struct")), ($(join(types, ", "))$(length(types) == 1 ? "," : "")))"
     end
