@@ -337,6 +337,7 @@ exponent from -4,096 to 24,576 it multiplies, and for each other one it computes
 - **Each `muladd` of Julia is an `fma` here.** Julia lets the compiler join a multiplication and an addition into one operation, and its compiler does this on each processor that has it. So `x ^ y` has the bits of
   Julia there, and the library has the same bits on each processor. Without the join, 51 of 40,000,000 random powers have another last bit.
 - **`fma` is the function of the C library,** as `fmod` in `mod`. It is exact on each processor. An executable needs `libm.so.6` only when its program calls one of the two.
+- **`x ^ 2.0` and `x ^ 2` can differ in the last bit,** as in Julia: `x ^ 2` is `x * x`, and `x ^ 2.0` also adds the error of the product. This is so only for results near the smallest numbers, below about 4e-292.
 - **A negative base with an exponent that is not whole** throws the `DomainError` of Julia.
 - **The time:** one power in a loop with 10,000,000 different bases needed 82 ns, and 17 ns in Julia. It calls `fma` 21 times and reads 39 digits of the tables.
 
