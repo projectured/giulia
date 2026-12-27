@@ -221,7 +221,10 @@ function has_type(program::Program, type::Int)::Bool
             return false
         end
     end
-    return is_function_type(names, type) || (has_layout(program, type) || is_abstract_type(program, type)) && describe_parts_fault(program, type) == ""
+    if is_named_function_type(names, type)
+        return describe_function_fault(program, type) == ""
+    end
+    return is_closure_type(names, type) || (has_layout(program, type) || is_abstract_type(program, type)) && describe_parts_fault(program, type) == ""
 end
 
 # The answer about the body of the function in a slot, as a text, or "" when there is none. It has no error of a rule that needs facts, so the
@@ -1089,7 +1092,17 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
         return find_braces_type!(checker, type, node)
     elseif type == NAME_VECTOR || type == NAME_ABSTRACT_ARRAY || is_unknown_type(names, type)
         return type
-    elseif !is_function_type(names, type) && !has_layout(program, type) && !is_abstract_type(program, type)
+    elseif is_named_function_type(names, type)
+        fault = describe_function_fault(program, type)
+        if fault != ""
+            if has_argument(checker.tree, get_named_function(names, type))
+                fault = combine_texts([fault, "; no type sees an argument, and `first::T, second::T` with `where {T}` takes two values of one type"])
+            end
+            add_check_error!(checker, node, fault)
+            return 0
+        end
+        return type
+    elseif !is_closure_type(names, type) && !has_layout(program, type) && !is_abstract_type(program, type)
         if is_type_name(ask_tree(program, type))
             set_obstacle!(checker, type, node)
         else
@@ -1101,6 +1114,19 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
         return 0
     end
     return type
+end
+
+# Whether a method has an argument with a name.
+function has_argument(tree::Node, name::Int)
+    if tree.kind != NODE_FUNCTION
+        return false
+    end
+    for argument in tree.children[1].children
+        if get_argument(argument).name == name
+            return true
+        end
+    end
+    return false
 end
 
 # The type `Box{Int}`, or 0 when no value of it can exist: each type in the braces exists, the braces fit the definition, and the layout has no error.
@@ -1184,9 +1210,11 @@ function describe_address_fault(program::Program, type::Int)
     message = describe_unchecked_type(names, target)
     if is_plain_type(target) || is_tuple_type(names, target) || message != ""
         return message                       # the reader knows the plain types, and refuses a tuple
-    elseif !is_type_definition(ask_tree(program, target))
+    elseif is_named_function_type(names, target) && describe_function_fault(program, target) != ""
+        return describe_function_fault(program, target)
+    elseif !is_named_function_type(names, target) && !is_type_definition(ask_tree(program, target))
         return describe_missing_thing(program, target, "there is no type ", "type")
-    elseif !is_memory_type(program, target, Int[])
+    elseif is_named_function_type(names, target) || !is_memory_type(program, target, Int[])
         return combine_texts([get_text(names, target), " is no type of a value of C; ", ADDRESSES_ARE])
     end
     return ""
@@ -2913,7 +2941,7 @@ function find_last_index_type!(checker::FunctionChecker, node::Node)
     return join_types(checker.program, type, NAME_INT)
 end
 
-# Whether a name is a type, which can stand before `[…]`. The type of a function has no name in a program, so such a name comes from a type parameter.
+# Whether a name is a type, which can stand before `[…]`. A program writes the type of a function as `typeof(width)`, which is no name, so such a name comes from a type parameter.
 function stands_for_type(program::Program, name::Int)
     names = program.names
     return is_plain_or_address(names, name) || is_vector_type(names, name) || is_union_type(names, name) || is_tuple_type(names, name) ||

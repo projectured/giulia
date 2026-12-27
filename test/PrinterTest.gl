@@ -729,6 +729,14 @@ function test_printer_writes_a_precompile_in_its_form()
            "precompile(peek, (Cell{Any},))\n\nprecompile(put, (Cell{Any}, Vector{Int}, typeof(peek)))\n\nprecompile(start, ())\n\n# a type\nprecompile(Cell{Any}, (Int,))                # one\n"
 end
 
+# The type of a function has its written form at each place of a type.
+function test_printer_writes_the_type_of_a_function()
+    text = combine_texts(["function f(::typeof(g), a::Vector{typeof(<)}, b::typeof(+) = +; c::typeof(!) = !)::typeof(g)\n    d = c::Union{Nothing,typeof(*),typeof(-)}\n",
+                          "    e = new{typeof(g), typeof(a)}(g, a)\n    return (e, a::typeof(==), Box{<:typeof(g)}, hasmethod(g, Tuple{typeof(g), typeof(a)}))\nend\n"])
+    return print_text(text) == text &&
+           print_text("function f( :: typeof( g ),a::Vector{ typeof( ÷ ) })\n return a\nend") == "function f(::typeof(g), a::Vector{typeof(div)})\n    return a\nend\n"
+end
+
 # A list of long types stays in one line, as the text of a type does.
 function test_printer_keeps_a_long_precompile_in_one_line()
     types = ["Tuple{Int,String,Int,String,Int}", "Tuple{String,Int,String,Int,String}", "Vector{Vector{Vector{Vector{Int}}}}", "Vector{Vector{Vector{Vector{String}}}}"]

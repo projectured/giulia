@@ -27,11 +27,13 @@ function check_precompile_line!(checker::FunctionChecker)
     types = Int[]
     for index in 2:length(arguments)
         node = arguments[index].children[1]
-        if is_listed_function(node)
-            push!(types, find_listed_function_type!(checker, node.children[1]))
-        else
-            push!(types, find_type!(checker, node.name, node))
+        type = find_type!(checker, node.name, node)
+        if type != 0 && is_named_function_type(program.names, type)
+            # A call must be able to give this function to the method.
+            value = Node(NODE_NAME, get_named_function(program.names, type), Node[], node.first, node.last, node.line, node.number, 0, 0)
+            type = find_function_value_type!(checker, value)
         end
+        push!(types, type)
     end
     called = arguments[1].children[1]
     check_open_types!(checker, called.name, arguments, types)
@@ -60,22 +62,6 @@ function check_precompile_line!(checker::FunctionChecker)
     end
 end
 
-# The type of the function in `typeof(increase)`, or 0. Such a function is a value, so a call can give it to the method.
-function find_listed_function_type!(checker::FunctionChecker, node::Node)
-    program = checker.program
-    name = node.name
-    if !is_language_name(name) && is_type_definition(ask_tree(program, name))
-        add_check_error!(checker, node, combine_texts(["a `typeof` in a `precompile` names a function, and ", get_text(program.names, name), " is a type"]))
-    elseif is_value_function(name) || !is_language_name(name) && is_function_name(program, name)
-        return find_function_value_type!(checker, node)
-    elseif is_language_name(name)
-        add_check_error!(checker, node, combine_texts(["a `typeof` in a `precompile` names a function that is a value, and ", get_text(program.names, name), " is none"]))
-    else
-        add_check_error!(checker, node, describe_missing_thing(program, name, "there is no function ", "function"))
-    end
-    return 0
-end
-
 # The error for each type of a line that no value has itself. It names the type to write when only one fits the method there: Julia puts this type into the place of the open type, so it
 # takes `(Cell{Int}, Any)` for `swap(cell::Cell{T}, value::T)`. Here, the line itself says the types of the code that it asks for.
 function check_open_types!(checker::FunctionChecker, called::Int, arguments::Vector{Node}, types::Vector{Int})
@@ -97,7 +83,7 @@ function check_open_types!(checker::FunctionChecker, called::Int, arguments::Vec
     for index in open_places
         advice = "the type that a value has, with all types in its braces"
         if types[index] == NAME_FUNCTION_TYPE
-            advice = "`typeof(name)` with the name of a function; the code of an argument `::Function` is the same for each function"
+            advice = "`typeof(name)` with the name of a function; a method that declares `::Function` has one code for all functions"
         elseif length(fitting) > 0
             advice = combine_texts([get_text(program.names, fitting[index]), ", the only type that fits the method here"])
         end

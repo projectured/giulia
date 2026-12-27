@@ -2,7 +2,7 @@
 
 const USE_OWNER = 1                          # the name of the definition itself; for a method, that of its function
 const USE_MEMBER = 2                         # the name of a field in its struct
-const USE_TYPE = 3                           # a type of the program in a type, such as `State` in `Vector{State}`
+const USE_TYPE = 3                           # a type or a function of the program in a type, such as `State` and `width` in `Tuple{State,typeof(width)}`
 const USE_NAME = 4                           # a constant, a type or a function as a value, or the function of `hasmethod`
 const USE_CALL = 5                           # a function, or a struct whose value the call makes
 const USE_FIELD = 6                          # a field of an object
@@ -136,7 +136,7 @@ function collect_uses(names::TextTable, tree::Node)
     return uses
 end
 
-# Add the function of a `precompile`, and the types and the functions that its list names.
+# Add the function of a `precompile`, and the names in the types of its list.
 function add_precompile_uses!(uses::Vector{Use}, names::TextTable, arguments::Vector{Node})
     called = arguments[1].children[1]
     if !has_braces(names, called.name) && !is_language_name(called.name)
@@ -145,12 +145,7 @@ function add_precompile_uses!(uses::Vector{Use}, names::TextTable, arguments::Ve
         add_type_uses!(uses, names, called, Int[])
     end
     for index in 2:length(arguments)
-        type = arguments[index].children[1]
-        if !is_listed_function(type)
-            add_type_uses!(uses, names, type, Int[])
-        elseif !is_language_name(type.children[1].name)
-            push!(uses, make_use(type.children[1], USE_NAME))
-        end
+        add_type_uses!(uses, names, arguments[index].children[1], Int[])
     end
 end
 
@@ -170,7 +165,7 @@ function collect_side_uses(names::TextTable, tree::Node)
     return uses
 end
 
-# Add the types that a type names. `variables` are the names that are no type of the program there, such as the type parameters.
+# Add the types and the functions that a type names. `variables` are the names that are no type of the program there, such as the type parameters.
 function add_type_uses!(uses::Vector{Use}, names::TextTable, node::Node, variables::Vector{Int})
     types = Int[]
     collect_named_types!(types, names, node.name)

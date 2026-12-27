@@ -669,7 +669,35 @@ function test_reader_refuses_a_bad_hasmethod()
     return are_refused([
         make_refused_return("hasmethod(f)", form), make_refused_return("hasmethod(f, Int)", form),
         make_refused_return("hasmethod(a, Tuple{Int})", "a function as a value"), make_refused_return("hasmethod(f, Tuple{typeof(1)})", form),
-        make_refused_return("hasmethod(f, Tuple{typeof(c)})", form), make_refused_return("hasmethod(f, Tuple{1})", "a type is")])
+        make_refused_return("hasmethod(f, Tuple{typeof(a.b)})", form), make_refused_return("hasmethod(f, Tuple{1})", "a type is")])
+end
+
+# The type of a function stands at each place of a type, and it is one name there.
+function test_reader_takes_the_type_of_a_function()
+    return are_read([
+        "function f(a::typeof(g), ::typeof(+), b::Union{Nothing,typeof(g),typeof(<)} = nothing; c::typeof(!) = !)::typeof(g)\n return a\nend",
+        "struct Held{F<:typeof(g)}\n verb::typeof(g)\n verbs::Vector{typeof(-)}\n pair::Tuple{typeof(==),Vararg{typeof(<=)}}\n named::@NamedTuple{verb::typeof(g)}\nend",
+        "function f(a::T, g) where {T<:typeof(g)}\n return Vector{typeof(h)}(undef, 1), Box{typeof(h)}(h), a::typeof(h), a isa typeof(h), Union{typeof(h),Int}[], (b::typeof(h)) -> b\nend",
+        "function f(a)\n return hasmethod(h, Tuple{typeof(h), Vector{typeof(+)}}) || invoke(h, Tuple{typeof(h), typeof(a)}, h, a)\nend",
+        "struct Kept{F,T}\n verb::F\n value::T\n function Kept(value)\n  return new{typeof(g), typeof(value)}(g, value)\n end\nend",
+        "function Base.length(verb::typeof(g))\n return 1\nend\nfunction Base.:(∘)(::typeof(g), other::Int)\n return other\nend"])
+end
+
+function test_reader_gives_the_slot_of_a_method_that_selects_by_a_function()
+    return read_slot_lines("function f(::typeof(g), a::Vector{typeof(<)}, b::Union{typeof(!),Nothing}, c::Union{typeof(g)})\n return a\nend\nfunction g(a::T, ::typeof(÷)) where {T<:typeof(<=)}\n return a\nend") ==
+           "f(Typeof {g}, Vector{Typeof {<}}, Union{Nothing,Typeof {!}}, Typeof {g})\ng(Typeof {<=}, Typeof {div})"
+end
+
+function test_reader_refuses_a_bad_type_of_a_function()
+    form = "`typeof` of a variable is a type only in the braces of `new`"
+    return are_refused([
+        make_refused_return("a::typeof(a)", form), make_refused_return("Vector{Vector{typeof(a)}}(undef, 1)", form), make_refused_return("Union{Int,typeof(b)}[]", form),
+        make_refused_return("Vector{typeof(a)}(undef, 1)", "only `new` takes `typeof` of a variable in its braces"), make_refused_return("a::typeof(1)", "a type is"),
+        make_refused_return("a::typeof(f, f)", "a type is"), make_refused_return("a::typeof(Box{Int})", "a type is"), make_refused_return("a::f(1)", "a type is"),
+        RefusedText("function f(a::typeof(1))\n return a\nend", 1, "a type is"), RefusedText("function f(a::T, b::typeof(T)) where {T}\n return a\nend", 1, "T is a type parameter, and `typeof(T)` as a type names a function"),
+        RefusedText("function (a::typeof(g))(b)\n return b\nend", 1, "a method of the call of a value needs a struct or an abstract type of the program"),
+        RefusedText("function Base.show(io::IO, verb::typeof(g))\n return nothing\nend", 1, "needs a struct or an abstract type of the program"),
+        RefusedText("struct Held <: typeof(g)\n size::Int\nend", 1, "")])
 end
 
 function test_reader_refuses_getindex_and_setindex_as_calls()

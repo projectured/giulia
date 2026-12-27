@@ -4392,14 +4392,17 @@ function test_checker_names_the_only_type_of_a_precompile()
         make_precompile_case("precompile(swap, (Cell{Any}, Any))", "precompile(swap, Cell{Any}, Any)", make_open_list_message("Any"))]) == ""
 end
 
+function make_type_of_type_message(type::String)::String
+    return combine_texts(["`typeof` at the place of a type takes the name of a function, and ", type, " is a type; write `DataType`, or `Type{", type, "}` for an argument that takes only this type"])
+end
+
 function test_checker_refuses_a_type_in_the_place_of_a_function_of_a_precompile()
     return find_first_wrong_case([
         make_precompile_case("precompile(apply, (Function, Cell{Int}))", "precompile(apply, Function, Cell{Int})",
                              combine_texts(["no value has the type Function itself, so no call has this list; write `typeof(name)` with the name of a function; ",
-                                            "the code of an argument `::Function` is the same for each function"])),
-        make_precompile_case("precompile(put, (Cell{Int}, typeof(Dot)))", "precompile(put, Cell{Int}, Typeof {Dot})", "a `typeof` in a `precompile` names a function, and Dot is a type"),
-        make_precompile_case("precompile(put, (Cell{Int}, typeof(Int)))", "precompile(put, Cell{Int}, Typeof {Int})",
-                             "a `typeof` in a `precompile` names a function that is a value, and Int is none"),
+                                            "a method that declares `::Function` has one code for all functions"])),
+        make_precompile_case("precompile(put, (Cell{Int}, typeof(Dot)))", "precompile(put, Cell{Int}, Typeof {Dot})", make_type_of_type_message("Dot")),
+        make_precompile_case("precompile(put, (Cell{Int}, typeof(Int)))", "precompile(put, Cell{Int}, Typeof {Int})", make_type_of_type_message("Int")),
         make_precompile_case("precompile(peek, (typeof(peek),))", "precompile(peek, Typeof {peek})", "there is no peek(Typeof {peek}); peek exists as peek(Cell)")]) == ""
 end
 

@@ -491,6 +491,24 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a method that selects by a function" begin
+        with_program("function insert(value)\n    return value\nend\nfunction change(::typeof(insert), value)\n    return insert(value)\nend\n") do store, edit
+            # One branch renames the function, and the other one adds uses of its type.
+            edit("a", "rename", "insert", "add")
+            edit("b", "set"; input = "struct Held\n    verb::Union{Nothing,typeof(insert)}\nend\nfunction change(::typeof(insert), value::Int, count::Int)\n    return value\nend")
+            @test describe(() -> merge_branch!(store, "b", "a")) == [] && find_errors(store, "a") == []
+            text = show(store, "a")
+            @test count("typeof(add)", text) == 3 && !contains(text, "insert")
+            # One branch deletes the function, and the other one adds a method with its type.
+            edit("a", "delete", "add")
+            edit("b", "set"; input = "function change(::typeof(insert), value::String)\n    return value\nend")
+            merge_branch!(store, "b", "a")
+            @test unique(find_errors(store, "a")) == ["addₙ was deleted"] && count("::typeof(add", show(store, "a")) == 3
+            merge_branch!(store, "a", "b")
+            @test show(store, "a") == show(store, "b")
+        end
+    end
+
     @testset "one branch deletes what the other one uses" begin
         with_program(EXAMPLE) do store, edit
             edit("a", "delete", "wrap")

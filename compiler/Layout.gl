@@ -349,14 +349,20 @@ function check_type_parts!(program::Program, layout::Layout, node::Node, type::I
     return true
 end
 
-# Check that each type that a type names exists, and that what stands in braces fits. Return whether this is so.
+# Check that each type and each function that a type names exists, and that what stands in braces fits. Return whether this is so.
 function check_named_types!(program::Program, layout::Layout, node::Node, type::Int)::Bool
     names = program.names
     if is_unknown_type(names, type) || is_plain_type(type) || is_language_name(type)
         return true
     end
     name = get_type_name(names, type)
-    if !is_language_name(name) && !is_function_type(names, type)
+    if is_named_function_type(names, type)
+        message = describe_function_fault(program, type)
+        if message != ""
+            add_layout_error!(layout, node, message)
+        end
+        return message == ""
+    elseif !is_language_name(name) && !is_closure_type(names, type)
         tree = ask_tree(program, name)
         if is_type_name(tree)
             if layout.obstacle == 0

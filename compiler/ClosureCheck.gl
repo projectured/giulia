@@ -577,6 +577,35 @@ function is_function_name(program::Program, name::Int)
     return length(list_methods(program, name)) > 0 || is_thing_number(get_text(program.names, name)) && has_thing(program, name) && !is_constant(program, name)
 end
 
+# Why the type `Typeof {width}` of a text does not exist, or "": its name must be that of a function that is a value. The answer does not ask for the methods of a thing with a
+# number, so a new method of the function changes no answer about a text with `typeof(width)`.
+function describe_function_fault(program::Program, type::Int)
+    names = program.names
+    name = get_named_function(names, type)
+    text = get_text(names, name)
+    needed = "`typeof` at the place of a type takes the name of a function, and "
+    if is_value_function(name)
+        return ""
+    elseif is_language_name(name) && name >= FIRST_FUNCTION
+        return combine_texts([needed, text, " is a function of the language that is no value"])
+    end
+    is_other_value = is_language_name(name) && (name >= FIRST_VALUE || name == NAME_NOTHING)
+    is_type = is_language_name(name) && !is_other_value
+    if !is_language_name(name)
+        tree = ask_tree(program, name)
+        is_type = is_type_definition(tree) || is_type_name(tree)
+        is_other_value = tree.kind == NODE_CONSTANT
+    end
+    if is_type
+        return combine_texts([needed, text, " is a type; write `DataType`, or `Type{", text, "}` for an argument that takes only this type"])
+    elseif is_other_value
+        return combine_texts([needed, text, " is another value; write the type of the value"])
+    elseif is_thing_number(text) && has_thing(program, name) || !is_thing_number(text) && is_function_name(program, name)
+        return ""
+    end
+    return describe_missing_thing(program, name, "there is no function ", "function")
+end
+
 # ---------------------------------------------------------------------------------------------------------------------- the type of a value
 
 # The type of `value::Type`: the narrower one of the two types. Julia throws a `TypeError` when the value has another type. A value that changes into the type can have

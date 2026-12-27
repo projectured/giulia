@@ -1055,28 +1055,62 @@ function make_val_value(random, type)
     return rand(random, rand(random, 1:4) == 1 ? VAL_VALUES : get(fitting, type, VAL_VALUES))
 end
 
+# No tuple is in the two lists, because a call selects no method by the types in a tuple that only the run knows.
+const FUNCTION_ARGUMENT_TYPES = ["typeof(double)", "typeof(double)", "typeof(half)", "typeof(+)", "typeof(<)", "typeof(length)", "Function", "Function", "Any", "Any", "Int", "K", "L",
+                                 "Union{typeof(double),typeof(half)}", "Union{Nothing,typeof(double)}", "Union{Int,typeof(+)}", "Union{Int,Function}", "Vector{typeof(double)}", "Vector{K}",
+                                 "Vector{<:Function}", "Type{typeof(double)}", "Type{K}"]
+const FUNCTION_VALUES = ["double", "double", "half", "+", "-", "<", "<=", "length", "make_closure()", "nothing", "1", "Vector{typeof(double)}(undef, 0)", "Vector{typeof(half)}(undef, 0)", "Function[half]",
+                         "typeof(double)", "typeof(half)", "Int"]
+
+"The text of a value for an argument with the type `type`, which can be the type of a function. One of four values is a random one, which can also fit."
+function make_function_value(random, type)
+    fitting = Dict("Union{typeof(double),typeof(half)}" => ["double", "half"], "Union{Nothing,typeof(double)}" => ["nothing", "double"], "Union{Int,typeof(+)}" => ["1", "+"], "Int" => ["1"],
+                   "Vector{typeof(double)}" => ["Vector{typeof(double)}(undef, 0)"], "Type{typeof(double)}" => ["typeof(double)"],
+                   ("typeof($name)" => [name] for name in ("double", "half", "+", "<", "length"))...)
+    return rand(random, rand(random, 1:4) == 1 ? FUNCTION_VALUES : get(fitting, type, FUNCTION_VALUES))
+end
+
+"The random calls with functions as values that select another method than in stock Julia, for methods that name the type of a function."
+compare_function_selections(random, count) =
+    compare_value_selections(random, count, """
+        function double(value)
+            return 2 * value
+        end
+        function half(value)
+            return div(value, 2)
+        end
+        function make_closure()::Any
+            return value -> value
+        end
+        """, FUNCTION_ARGUMENT_TYPES, make_function_value, false)
+
+"The random calls with values `Val(x)` that select another method than in stock Julia, or that give another value for the `K` of `::Val{K}`."
+compare_val_selections(random, count) = compare_value_selections(random, count, "", VAL_ARGUMENT_TYPES, make_val_value, true)
+
 """
-The random calls with values `Val(x)` that select another method than in stock Julia, or that give another value for the `K` of `::Val{K}`. The compiler or only the run knows the value and
-its type. The other value has the counts of the calls, of those that the compiler refuses because it finds no winner, and of those where the run ends for this reason.
+The random calls that select another method than in stock Julia, for methods with arguments of the types `argument_types` and calls with the values of `make_value`. The compiler or only the
+run knows a value and its type. With `shows_parameters`, a method also gives the values of its type parameters `K` and `L`. The other value has the counts of the calls, of those that the
+compiler refuses because it finds no winner, and of those where the run ends for this reason.
 """
-function compare_val_selections(random, count)
+function compare_value_selections(random, count, definitions, argument_types, make_value, shows_parameters)
     program_module = Module()
-    text = "function hide(value::Any)::Any\n return value\nend\n"
+    Core.eval(program_module, Meta.parseall(definitions))
+    text = "function hide(value::Any)::Any\n return value\nend\n" * definitions
     run_texts = String[]
     for number in 1:count
         name, argument_count = "f$number", rand(random, 1:3)
-        lists = unique([rand(random, VAL_ARGUMENT_TYPES, argument_count) for _ in 1:rand(random, 1:5)])
-        parameters = [filter(parameter -> any(contains("{$parameter}"), types), ["K", "L"]) for types in lists]
+        lists = unique([rand(random, argument_types, argument_count) for _ in 1:rand(random, 1:5)])
+        parameters = [filter(parameter -> any(contains(Regex("\\b$parameter\\b")), types), ["K", "L"]) for types in lists]
         heads = [string(name, "(", join(("a$place::$type" for (place, type) in enumerate(types)), ", "), ")", isempty(names) ? "" : " where {$(join(names, ","))}")
                  for (types, names) in zip(lists, parameters)]
         foreach(head -> Core.eval(program_module, Meta.parse("$head = 1")), heads)
         # Two texts of one method, such as `f(::Val{K})` and `f(::Val{L})`, are no test of the selection.
         length(methods(Core.eval(program_module, Symbol(name)))) == length(heads) || continue
         for (place, (head, names)) in enumerate(zip(heads, parameters))
-            text *= "function $head\n return string($(join([place; names], ", \" \", ")))\nend\n"
+            text *= "function $head\n return string($(join([place; shows_parameters ? names : []], ", \" \", ")))\nend\n"
         end
         for _ in 1:8
-            values = [make_val_value(random, type) for type in rand(random, lists)]
+            values = [make_value(random, type) for type in rand(random, lists)]
             argument_count > 1 && rand(random, 1:4) == 1 && (values[end] = values[1])
             arguments = [rand(random, 1:3) == 1 ? value : startswith(value, "Val") && rand(random, 1:3) == 1 ? "Val(hide($(value[5:(end - 1)])))" : "hide($value)" for value in values]
             push!(run_texts, """
@@ -1094,7 +1128,8 @@ function compare_val_selections(random, count)
         end
     end
     refused = Dict(slot => message for (slot, _, message) in find_errors(ask_about(string(text, run_texts...))))
-    all(message -> contains(message, "there is no ") || contains(message, "none of them accepts fewer types"), values(refused)) || error(string(first(refused, 5)))
+    unknown = filter(message -> !contains(message, "there is no ") && !contains(message, "none of them accepts fewer types"), collect(values(refused)))
+    isempty(unknown) || error(join(first(unknown, 5), "\n"))
     counts = Dict("a call" => length(run_texts), "no winner" => 0, "no winner in the run" => 0)
     differences = String[]
     runs = [index for index in eachindex(run_texts) if !haskey(refused, "run_$index(String)")]
@@ -1151,11 +1186,13 @@ function compare_type_parameters(random, count)
     sure_differences, sure_count, _ = compare_sure_losses(random, count)
     apart_differences, _, apart_count, _ = compare_apart_methods(random, count)
     val_differences, val_counts = compare_val_selections(random, count ÷ 3)
+    function_differences, function_counts = compare_function_selections(random, count ÷ 3)
     differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; value_differences; run_value_differences;
-                          run_type_differences; empty_differences; sure_differences; apart_differences; val_differences])
+                          run_type_differences; empty_differences; sure_differences; apart_differences; val_differences; function_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
             made_by_default = made["the default constructor"], without_julia = made["no answer of Julia"], selected_in_run = run_selections["a call"],
-            types_selected_in_run = run_values["a call"], made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count, apart = apart_count, calls_with_val = val_counts["a call"])
+            types_selected_in_run = run_values["a call"], made_in_run = run_types, empty_values = empty_count, sure_without_winner = sure_count, apart = apart_count, calls_with_val = val_counts["a call"],
+            calls_with_function = function_counts["a call"])
 end

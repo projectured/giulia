@@ -147,11 +147,8 @@ end
 function describe_precompile_line(args)
     check(length(args) == 3 && Meta.isexpr(args[3], :tuple) && (args[2] isa Symbol || Meta.isexpr(args[2], :curly)))
     called = args[2] isa Symbol ? describe_value(args[2]) : describe_type(args[2])
-    return join_parts("function", "precompile", join_parts(join_parts("-", called), (join_parts("-", describe_listed_type(type)) for type in args[3].args)...), "-", "(block)")
+    return join_parts("function", "precompile", join_parts(join_parts("-", called), (join_parts("-", describe_type(type)) for type in args[3].args)...), "-", "(block)")
 end
-
-"A type in the list of a `precompile`, or `typeof(name)` for the type of a function."
-describe_listed_type(type) = Meta.isexpr(type, :call, 2) && type.args[1] === :typeof && type.args[2] isa Symbol ? describe_value(type) : describe_type(type)
 
 "`maintains(List, list -> condition)`: a method of `maintains` with the argument `list::List`, which returns the condition. The struct can have types in braces."
 function describe_maintained_condition(args)
@@ -335,8 +332,10 @@ function describe_tuple_type(parts)
     return names == ["Vararg{Any}"] ? "Tuple" : string("Tuple{", join(names, ","), "}")
 end
 
+"A type. The reader knows no variables, so `typeof(f)` is the type of a function here also when `f` is a variable."
 function describe_type(type)
     is_condition_type(type) && return "Base.Condition"
+    Meta.isexpr(type, :call, 2) && type.args[1] === :typeof && type.args[2] isa Symbol && return string("Typeof {", describe_value(type.args[2]), "}")
     type isa Symbol && return (check(!(type in (:Ptr, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
     is_named_tuple_type(type) && return describe_named_tuple_type(type)
     check(Meta.isexpr(type, :curly) && type.args[1] !== :NamedTuple)
@@ -564,8 +563,6 @@ function describe_value(value)
         family === :NamedTuple && return describe_computed_names(args)
         check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || length(args) == 2) && (family !== :Val || length(args) == 1))
         check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
-        # `new{typeof(a), T}(a, b)`.
-        any(part -> Meta.isexpr(part, :call), args[1].args) && return join_parts("call", describe_computed_type(args[1]), map(describe_value, args[2:end])...)
         return describe_call(describe_type(args[1]), args[2:end]; has_keywords = !(family in (:Ptr, :new)))
     elseif !(args[1] isa Symbol) || args[1] === :end                     # `end` is a value in an index
         check(!is_named_tuple_type(args[1]) && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
@@ -693,20 +690,7 @@ end
 
 function describe_question_types(args)
     check(args[2] isa Symbol && Meta.isexpr(args[3], :curly) && args[3].args[1] === :Tuple)
-    return join_parts("curly", "Tuple", map(describe_type_or_typeof, args[3].args[2:end])...)
-end
-
-"The braces of `new{typeof(a), T}(a, b)`. Only `new` takes `typeof` of a variable there, and no value such as `1`."
-function describe_computed_type(type)
-    check(type.args[1] === :new && !any(part -> part isa Union{Int,Bool} || is_symbol(part), type.args))
-    return join_parts("curly", "new", map(describe_type_or_typeof, type.args[2:end])...)
-end
-
-"A written type, or `typeof(x)` of a variable."
-function describe_type_or_typeof(type)
-    Meta.isexpr(type, :call) && type.args[1] === :typeof || return describe_type(type)
-    check(length(type.args) == 2 && type.args[2] isa Symbol)
-    return join_parts("typeof", describe_variable(type.args[2]))
+    return join_parts("curly", "Tuple", map(describe_type, args[3].args[2:end])...)
 end
 
 function describe_c_call(args)
@@ -774,10 +758,14 @@ function describe_node(names, node)
     kind == Compiler.NODE_CONTINUE && return "(continue)"
     kind == Compiler.NODE_TRY && return join_parts("try", name == "" ? "-" : name, parts...)
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
-    kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, parts...)
+    # In a list of types, `typeof(x)` of a variable reads as the type of a function, because `JuliaReader` knows no variables.
+    kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, map(describe_listed_type, children, parts)...)
     kind == Compiler.NODE_TYPE_PARAMETERS && return join_parts("where", parts...)
     kind == Compiler.NODE_BRACES && return join_parts("braces", parts...)
     kind == Compiler.NODE_CLOSURE && return join_parts("closure", name == "" ? "-" : name, parts[1], parts[2], describe_closure_block(names, children[3]))
+    # `new{typeof(a), T}(a, b)` with a variable `a`.
+    kind == Compiler.NODE_VALUE_CALL && children[1].kind == Compiler.NODE_PARAMETERS && names.texts[children[1].name] == "new" &&
+        return join_parts("new{" * join(map(describe_listed_type, children[1].children, [describe_node(names, part) for part in children[1].children]), ",") * "}", parts[2:end]...)
     # A call of a variable is a call as each other one in the tree of Julia.
     if kind == Compiler.NODE_LIST_CALL && children[1].kind == Compiler.NODE_SPLAT_TUPLE
         # The reader puts the values of the call into one tuple.
@@ -794,6 +782,9 @@ function describe_node(names, node)
     kind == Compiler.NODE_PROVIDES && return join_parts("provides", name == "" ? "-" : name, parts...)
     error("a tree holds a node of kind $kind")
 end
+
+"A type in a list of types from its node and its description: `Typeof {x}` for `(typeof x)`."
+describe_listed_type(node, text) = node.kind == Compiler.NODE_CALL ? replace(text, r"^\(typeof (.*)\)$" => s"Typeof {\1}") : text
 
 "The block of a closure, where one statement stands as `describe_closure_block` of `JuliaReader` gives it."
 function describe_closure_block(names, block)
