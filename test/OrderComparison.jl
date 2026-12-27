@@ -236,6 +236,12 @@ const LONG_NUMBER = r"var\"~[0-9a-z]{10}\"|(?:~|\\7E)[0-9a-z]{10}"
 "A text with the names of the things in the place of their long numbers."
 show_thing_names(names, text) = replace(text, LONG_NUMBER => found -> (number = replace(strip(chopprefix(found, "var"), '"'), "\\7E" => "~"); get(names, number, number)))
 
+"""
+The name of a question with the names of the things. A use of a field asks for the code with the number of the field or with only its name, and a program can ask both questions, so the first
+one gets a sign.
+"""
+show_question_name(names, name) = show_thing_names(names, replace(name, r"^field (?=~)" => "field number of "))
+
 # A field of a struct with its size in an answer. The size of a type with parameters differs, and the digits of the number before it can stand in front of it.
 const SIZED_FIELD = r"\d+:~[0-9a-z]{10}(?:\{[^\n]*?\})?\.~[0-9a-z]{10}"
 
@@ -302,7 +308,7 @@ function read_order_state(send, folder, branch, asked_slots)
     uses = Dict(slot => describe_uses(send("uses", branch, slot, "--all")) for slot in asked_slots)
     names = read_thing_names(folder)
     thing_names = intersect(Set(values(names)), Set(match(r"^[^({]*", slot).match for slot in keys(texts)))
-    answers = Dict((show_thing_names(names, name), kind) => show_thing_names(names, split_order_lists(kind, answer)) for ((name, kind), answer) in read_check_answers(folder, number)
+    answers = Dict((show_question_name(names, name), kind) => show_thing_names(names, split_order_lists(kind, answer)) for ((name, kind), answer) in read_check_answers(folder, number)
                    if !(kind in KINDS_OF_GROUPS || is_old_question(names, thing_names, name)))
     return (; branch, number, texts, tests, facts, shown, uses, answers)
 end
@@ -358,6 +364,35 @@ function sort_order_lines(text)
     return join(sort!([strip(line, ['[', ']', '{', '}', ',', ' ']) for line in split(text, '\n')]), '\n')
 end
 
+# The block of a call that selects its method in the run: its numbers, and the texts of the call and of each method that can fit.
+const METHOD_BLOCK = r"@f\$0 = constant \{ [^{}]* \} \{ \[\d+ x i64\] \[([^\]]*)\], \[\d+ x i8\] c\"([^\"]*)\\00\" \}"
+
+"""
+An answer with the methods in the block of a call in the order of their names. The block has a row for each method, and two methods that are equally exact stand there in the order of the long
+numbers. Its last numbers say for each method which other ones it wins against, one bit for each method, and with a mark also against which ones it surely does not win. They become lines
+with names. The numbers before them are the codes and the types of the methods, and they stay as a sorted list. Each slot that the block names gets a line too. The size of the text goes
+away, because it changes with the digits of the places behind the dollar signs.
+"""
+function sort_method_blocks(text)
+    contains(text, METHOD_BLOCK) || return text
+    text = replace(text, METHOD_BLOCK => function (found)
+        block = match(METHOD_BLOCK, found)
+        words = chopprefix.(split(block[1], ", "), "i64 ")
+        methods = split(sort_order_names(unescape_block_text(block[2])), '\n')[2:end]
+        width = cld(length(methods), 64)
+        relations = parse(Int, first(words)) & Compiler.HIDDEN_WINNER_MARK == 0 ? ["wins against"] : ["wins against", "surely does not win against"]
+        rows = reshape(parse.(Int, last(words, width * length(methods) * length(relations))), width, length(methods), length(relations))
+        lines = ["$method $relation $(join(sort([other for (index, other) in enumerate(methods) if rows[cld(index, 64), place, side] >> mod(index - 1, 64) & 1 == 1]), " and "))"
+                 for (side, relation) in enumerate(relations) for (place, method) in enumerate(methods)]
+        return join([lines; join(sort(replace.(words[begin:(end - length(rows))], r"\$\d+" => "\$")), ' ')], '\n')
+    end)
+    text = replace(text, r"\d+:(?=; the methods that can fit )" => "\n", r"(?<=\))(?=\d+:\w)" => "\n")
+    return join(split(text, '\n'; keepempty = false), '\n')
+end
+
+"The text in a constant for LLVM, where a sign that is no letter or digit is a number behind a backslash."
+unescape_block_text(text) = replace(text, r"\\[0-9A-F]{2}" => found -> string(Char(parse(UInt8, chop(found; head = 1, tail = 0); base = 16))))
+
 """
 The lines of a text for LLVM without the numbers of its values, when it tests the type of a value. It loads the members of a union in the order of the long numbers, so two members with other forms in
 memory give the values other numbers. Its functions and its types have this order too.
@@ -368,7 +403,7 @@ function hide_member_places(text)
 end
 
 # The known differences between two branches, each one with what hides it. All of them come from the order of the long numbers.
-const ORDER_CAUSES = (:union_order => hide_union_causes ∘ hide_union_tests, :examples => hide_examples, :list_order => sort_order_lines, :member_order => hide_member_places)
+const ORDER_CAUSES = (:union_order => hide_union_causes ∘ hide_union_tests, :examples => hide_examples, :list_order => sort_order_lines ∘ sort_method_blocks, :member_order => hide_member_places)
 
 "Compare one text of two branches. A difference that goes away without one of the known causes counts under the last one that it needs."
 function compare_order_texts(counts, place, text, expected)
