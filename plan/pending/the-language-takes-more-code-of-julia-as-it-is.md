@@ -160,6 +160,29 @@ here can prove rule 1 for programs with errors before step 2 of that plan is on 
 - *A use of a field keeps the number of its field* (decisions 21 and 200). An edit can give the use another type later, and the use is then an error until its text comes again. One step with the whole text gives a program without this error. The comparison counts it as `old_fields`.
 - *A definition that goes away leaves an error in each use,* until the text of the use or of the definition comes again. The same text in a new store has the same error.
 
+**The run of 1,000 programs** (2026-12-27, Giulia 80c05cd08, 250 rounds with the seeds 1000 to 1249, 2 processes, 88 minutes). It compared 16,471,714 texts of 90,882 definitions, 57,868 outcomes of tests and 3,964 edits. The compiler gave no wrong answer. Four rounds stopped or had a difference, and each one has a known cause:
+
+| Seed | What | Cause |
+|---|---|---|
+| 1002 | a test ends in Giulia with the text of an error, and in Julia with a `MethodError` | A code for exact types has an error that the method does not have for each type. The run ends there, as the design says. The comparison counts it as `unknown` now. |
+| 1112 | the code of a `show` loads two members of a union in the other order | The order of the long numbers, as fault 157. The comparison counts it as `member_order` now. |
+| 1172 | stock Julia had no function `f1` | A fault of the comparison: the test calls a method with a written result type that has an error, and stock Julia gets no definition with an error. Giulia blocks this test. |
+| 1180 | the reader refused `"\a"` | A fault of the comparison: stock Julia prints the character 7 in this way, and the language writes `"\x07"`. |
+
+The comparison counts these differences apart:
+
+| Count | How often | Cause |
+|---|---:|---|
+| `union_order`, `list_order` | 44,392 and 123,560 of the texts | the members of a union, and the lines of a list, come in the order of the long numbers (fault 157) |
+| `circles` | 1,118 | another member of a circle has the error. Step 2 of [the compiler names all](the-compiler-names-all-and-never-picks-one.md) removes it |
+| `refused_groups` | 158 | fault 195 below |
+| `examples` | 97 | a message names the first type that the search finds, also by this plan |
+| `old_fields` | 55 | the first exception above |
+| `old_callers` | 1 | fault 196 below |
+| `unknown` | 584 of the outcomes | a limit of the language that Julia does not have, such as no known winner between two methods |
+
+**The check of rule 4 holds in each program:** each edit compiled only functions with another machine code and ran only tests whose record had a change. For 2,663 tests, the comparison can not decide if the record had one.
+
 **Two faults of `main` break rule 3.** Step 2 needs neither of them, so they stay for a repair of their own.
 
 - **Fault 195: a step that brings a missing type and sends its method again is refused.** The first step gives only the method, so its type is a name that is missing:
@@ -174,6 +197,23 @@ here can prove rule 1 for programs with errors before step 2 of that plan is on 
   One step with the struct alone works. The comparison counts it as `refused_groups`.
 - **Fault 196: the callers of `show` can name a method that no longer calls the function.** With only `u1(::Vector)`, a call with a `Vector{Int}` makes a code of `u1(Vector)` for this type, and this code calls `take_field`. Then the method `u1(::Vector{<:Real})` comes and takes the call. No call needs the first code any more, but its answer
   stays, and `show take_field` still names `u1(Vector)`. `find_method_callers!` and `list_callers!` of [Query.gl](../../compiler/Query.gl) read each answer about a code that holds, and do not ask if a call needs it. The comparison counts it as `old_callers`.
+
+**The circles of the editor** (the key press program, Giulia 80c05cd08): 33 circles with 64 methods. The largest ones have six methods: `firstindex` and `isempty`, each with a method for a `Vararg`.
+
+| Methods in the circle | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|
+| Circles | 22 | 3 | 1 | 4 | 1 | 2 |
+
+**An edit in a large circle** (one core, written result types, the middle one of 7 edits). The time does not grow with the circle, because a written result type stops the wait for the other members:
+
+| Methods in the circle | Each method calls one | Each method calls three, and the edited one is not in the run of the test |
+|---:|---:|---:|
+| 10 | 20 ms | |
+| 100 | 18 ms | 6 ms |
+| 200 | 22 ms | |
+
+**The random programs of step 2** have constants that use other constants, lists and tables, one with a write, and circles of constants. 400 programs (100 rounds with the seeds 3000 to 3099) gave no difference: 6,707,990 texts, 24,112 outcomes and 1,600 edits. Before that, they found one fault of the step: `show` gave the old text
+of a constant after an edit of a function that it calls. The text follows the answer of the constant now.
 
 ## 4. Constants
 
