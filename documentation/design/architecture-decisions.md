@@ -6341,8 +6341,8 @@ as that editor keeps many values of open types, and the run process found the sa
 [a measurement with the whole editor](../../plan/pending/a-task-has-a-memory-of-its-own.md#104-the-results). **The form: a proposal.** When a search follows a value, it needs the bytes of this value, and in a large program they are mostly not in the cache
 of the processor. The processor then waits for the memory. So the search holds the next 32 values of its work, and the processor fetches the first 128 bytes of each one. The search follows the value that waited for the longest time, and its bytes are then in the cache.
 
-- **What it gives,** for the first check of the whole ProjecturEd, about 22,050 definitions, into a new store with one process. Both sides ran at the same time, each on a processor of its own, and then again with the processors exchanged. The computer had much other work, so
-  the seconds are longer than on a quiet one, and the last column is the result:
+- **What it gives,** for the first check of the whole ProjecturEd, about 22,050 definitions, into a new store with one process. Both sides ran at the same time, each on a processor of its own, and then again with the processors exchanged. The computer had much other work, and
+  its processors ran at about 2.2 GHz in place of up to 5.2 GHz. So the seconds are longer than on a quiet computer, and the last column is the result:
 
   | | Before | After | Less |
   | --- | --- | --- | --- |
@@ -6351,6 +6351,8 @@ of the processor. The processor then waits for the memory. So the search holds t
   | the longest search | 0.88 s and 0.93 s | 0.49 s and 0.57 s | 39 to 44 % |
   | the check | 191 s and 176 s | 167 s and 145 s | 13 and 17 % |
   | the largest memory of the process | 2.24 GB | 2.26 GB | |
+
+  At a low clock, a wait for the memory costs fewer steps of the processor, so the gain at the full clock can be larger. This is not measured with a pair. Two runs before the clock fell, one after the other, needed 102 s and 85 s, which is 16 % less.
 
   The instructions become fewer too, by 0.9 % for a `load` of 10,000 functions and for the compiler that compiles its source.
 - **Why a value waits after its mark:** an array with a million values puts all of them into the work at once. With a wait before the mark, the fetch comes too early for them, and their bytes leave the cache again before the search follows them. With 4 million values that
