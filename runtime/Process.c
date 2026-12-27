@@ -94,6 +94,12 @@ void *map_memory(size_t size, int protection, int flags) {
     return memory;
 }
 
+int make_copy(void) {
+    int copy = fork();
+    if (copy < 0) fail("cannot make a copy of the process");
+    return copy;
+}
+
 _Noreturn void fail(const char *message) {
     fprintf(stderr, errno ? "%s: %s\n" : "%s\n", message, strerror(errno));
     _Exit(100);

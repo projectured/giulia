@@ -93,7 +93,7 @@ const JULIA_TOKENS = [
     "\"\$"; "\$("; "\$a"; "\"\$(a)b\""; "\"\$a \$(b + 1)\""; "string(";
     "x[]"; "x[1, 2]"; "x[] ="; "x[1, 2] ="; "Base.length"; "Base.:(==)"; "Base.:+"; "function Base.length(x::State)"; "function Base.:(==)(x::State, y::State)";
     "@async"; "@async f(x)"; "@async(x)"; "@async begin\n"; "@async x, y"; "(@async f(x))"; "@spawn"; "Threads.@spawn"; "Base.Condition"; "Base.Condition()"; "::Base.Condition"; "Task(f)"; "wait(x)"; "function Base.wait(x::State)";
-    "maintains(State, x -> x.position > 0)"; "maintains("]
+    "maintains(State, x -> x.position > 0)"; "maintains("; "precompile(f, (State, Int))"; "precompile(State, (Vector{Int},))"; "precompile(f, ())"; "precompile("]
 
 """
 Read `count` random programs, and ten times as many random changes of texts. Both readers must accept each program.

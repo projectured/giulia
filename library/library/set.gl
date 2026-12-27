@@ -1,7 +1,7 @@
 # The sets `Set{T}` and `IdSet{T}`, and the index that they share with the dictionaries. A `Set` asks `isequal` whether two keys are one, and an `IdSet` asks `===`.
 # The order of the keys is the order in which the program put them in.
 
-abstract type AbstractSet₈₃₄₀{T} end
+abstract type AbstractSet₇₀₇₀{T} end
 
 # A set whose keys stand in a list with an index: a `Set`, an `IdSet`, and `keys(dictionary)`, which has the list of its dictionary.
 abstract type IndexedSet₇₀₈₉{T} <: AbstractSet{T} end
@@ -13,23 +13,23 @@ abstract type StoredSet₇₀₉₀{T} <: IndexedSet{T} end
 #
 # The hashes and the places of the keys of a set or of a dictionary. The keys stand beside it. So each search here has only exact types, also when only the run
 # knows the type of a key. A key that the program removes leaves a gap in the lists, so a loop can remove keys. A new key closes the gaps when the lists are full.
-mutable struct KeyIndex₈₄₆₀
+mutable struct KeyIndex₇₀₇₁
     # The hash of each key, in the order of the keys. 0 is a gap.
-    hashes₈₃₈₆::Vector{UInt32}
+    hashes₇₀₇₈::Vector{UInt32}
     # The place that the low bits of a hash name, or one behind it, holds the tag of the key: the number of the key in the low bits, and the high bits of the hash. So a
     # search reads no hash. 0 says that the place is empty. The count of the places is a power of two, and it says how many bits are low.
-    places₈₄₄₃::Vector{UInt32}
+    places₇₀₇₉::Vector{UInt32}
     # The count of the keys, without the gaps.
     count₇₁₃₁::Int
     # The count of all new keys since the start. A loop ends with an exception when it changes.
     added₇₁₃₂::Int
 
-    function KeyIndex₈₄₆₀()
+    function KeyIndex₇₀₇₁()
         return new(UInt32[], make_empty_places(8), 0, 0)
     end
 end
 
-function make_empty_places₈₃₄₅(count::Int)::Vector{UInt32}
+function make_empty_places₇₀₇₂(count::Int)::Vector{UInt32}
     places = Vector{UInt32}(undef, count)
     for place in 1:count
         places[place] = UInt32(0)
@@ -38,7 +38,7 @@ function make_empty_places₈₃₄₅(count::Int)::Vector{UInt32}
 end
 
 # The hash of a key in an index, from its `hash` or from a mix of its `objectid`. It has the 31 low bits of the number, and its highest bit is always 1. So no key has the hash 0.
-function make_key_hash₈₄₅₉(number::UInt64)::UInt32
+function make_key_hash₇₀₇₃(number::UInt64)::UInt32
     return UInt32(number & UInt64(2147483647)) | UInt32(2147483648)
 end
 
@@ -111,7 +111,7 @@ function make_room!₇₀₉₆(index::KeyIndex)
 end
 
 # Add the hash of the next key, for which the index has room.
-function add_key_hash!₈₄₃₉(index::KeyIndex, key_hash::UInt32)
+function add_key_hash!₇₀₇₅(index::KeyIndex, key_hash::UInt32)
     push!(index.hashes, key_hash)
     fill_place!(index.places, key_hash, length(index.hashes))
     index.count = index.count + 1
@@ -119,7 +119,7 @@ function add_key_hash!₈₄₃₉(index::KeyIndex, key_hash::UInt32)
     return nothing
 end
 
-function fill_place!₈₄₂₃(places::Vector{UInt32}, key_hash::UInt32, number::Int)
+function fill_place!₇₀₇₆(places::Vector{UInt32}, key_hash::UInt32, number::Int)
     mask = length(places) - 1
     place = (Int(key_hash) & mask) + 1
     while places[place] != UInt32(0)
@@ -254,25 +254,25 @@ function make_key₇₁₀₆(keys::Vector{K}, key::S)::K where {K, S}
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the sets
-mutable struct IdSet₈₄₁₇{T} <: StoredSet{T}
-    index₈₃₃₈::KeyIndex
-    keys₈₄₄₂::Vector{T}
+mutable struct IdSet₇₀₇₇{T} <: StoredSet{T}
+    index₇₀₈₁::KeyIndex
+    keys₇₀₈₀::Vector{T}
 
-    function IdSet₈₄₁₇{T}() where {T}
+    function IdSet₇₀₇₇{T}() where {T}
         return new(KeyIndex(), T[])
     end
 end
 
-function IdSet₈₄₁₇()
+function IdSet₇₀₇₇()
     return IdSet{Any}()
 end
 
-function IdSet₈₄₁₇{T}(items::I) where {T, I}
+function IdSet₇₀₇₇{T}(items::I) where {T, I}
     return union!(IdSet{T}(), items)
 end
 
 # A set of the same type takes the places of the keys as they are, so no key is hashed again.
-function IdSet₈₄₁₇{T}(items::IdSet{T}) where {T}
+function IdSet₇₀₇₇{T}(items::IdSet{T}) where {T}
     return copy(items)
 end
 
@@ -542,6 +542,43 @@ function issubset₇₁₂₂(first::U, other::W)::Bool where {U<:IndexedSet, W<
     return true
 end
 
+# Whether `item in others` goes through the items one after the other, so that a set of them finds each item faster.
+function searches_items₈₃₄₂(others::J)::Bool where {J}
+    return false
+end
+
+function searches_items₈₃₄₂(others::J)::Bool where {J<:Union{AbstractVector,Tuple}}
+    return true
+end
+
+# Whether each item of a list, of a tuple or of a set is in the other one.
+function issubset₇₁₂₂(items::I, others::J)::Bool where {I, J}
+    if items isa AbstractSet && length(items) > length(others)
+        return false
+    elseif length(others) > 70 && searches_items(others)
+        # A long list becomes a set, which finds an item at once.
+        return issubset(items, Set(others))
+    end
+    for item in items
+        if !(item in others)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether no two items of a list, of a tuple or of a set are equal.
+function allunique₈₃₃₇(items::I)::Bool where {I}
+    found = Set{Any}()
+    for item in items
+        if item in found
+            return false
+        end
+        push!(found, item)
+    end
+    return true
+end
+
 # Two sets are equal when they have the same keys, in any order and with any types of the keys.
 function Base.:(==)(first::U, second::W)::Bool where {U<:IndexedSet, W<:IndexedSet}
     return length(first) == length(second) && issubset(first, second)
@@ -707,4 +744,13 @@ function unique!₈₃₀₁(items::Vector{T})::Vector{T} where {T}
         end
     end
     return resize!(items, count)
+end
+
+function summary₈₃₃₈(io::IO, set::S)::Nothing where {S<:AbstractSet}
+    ending = " elements"
+    if length(set) == 1
+        ending = " element"
+    end
+    print(io, typeof(set), " with ", length(set), ending)
+    return nothing
 end

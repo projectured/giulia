@@ -111,8 +111,7 @@ static void delete_folder(const char *path) {
 static int start_cleaner(const char *path) {
     int ends[2];
     if (pipe2(ends, O_CLOEXEC) < 0) fail("cannot make a pipe");
-    pid_t process = fork();
-    if (process < 0) fail("cannot make a copy of the process");
+    pid_t process = make_copy();
     if (process == 0) {
         setsid();
         prctl(PR_SET_NAME, CLEANER_NAME);

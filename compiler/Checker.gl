@@ -234,6 +234,8 @@ function compute_body(program::Program, slot::Int)
     tree = ask_tree(program, slot)
     if tree.kind != NODE_FUNCTION
         return ""
+    elseif is_precompile_line(tree)
+        return write_precompile_answer(program, slot, tree)
     elseif drops_written_type(program, slot, tree)
         return ask(program, ASK_PROPERTY_BODY, slot)
     elseif has_type_parameters(tree)

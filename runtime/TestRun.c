@@ -91,8 +91,7 @@ static void start_test(TestCopy *copy, const RequestedTest *test) {
     memset(copy->fault, 0, sizeof *copy->fault);
     copy->selections[0] = copy->inputs[0] = 0;
     copy->slot = slot;
-    copy->process = fork();
-    if (copy->process < 0) fail("cannot make a copy of the process");
+    copy->process = make_copy();
     if (copy->process == 0) run_copy(copy, test->has_outside_effect);
 }
 

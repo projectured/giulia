@@ -6027,3 +6027,84 @@ end
 - **Rejected: the names of the methods in another order,** such as the order of the text. The order of the text changes when a function moves to another place, and then the facts change too.
 - **Shown by:** "methods with many values have the same facts under other names" and "the reason of a fact stays the same under other names" in [QuestionTest.gl](../../test/QuestionTest.gl), and the random comparison `questions`, which gives the
   functions of its programs other names. With the solver from before, both tests fail, and 5 of 60 random programs have another summary under other names.
+
+## 262. A tuple whose names only the run knows has the open type `NamedTuple`
+
+**The owner** answered on 2026-12-26 that the language gets the form as Julia has it. The points below are proposals of the assistant. `NamedTuple{(name,)}((value,))` makes a tuple with a name that is a value. In Julia, each list of names gives a new type in the run. Here the compiler gives each such tuple the type `NamedTuple`, and the run makes no type.
+
+```julia
+function constrain_field(name::Symbol, value)
+    if value === nothing
+        return NamedTuple()
+    end
+    return NamedTuple{(name,)}((value,))
+end
+```
+
+- **The form is the one of `(steps..., step)`.** An open tuple with names has the symbol of its names as its first part, such as `width,height`. So the reader turns `NamedTuple{names}(values)` into `(names, values...)` with a mark, and
+  each part of the compiler treats it as this form. The names come before the values, as in Julia.
+- **The run process has one more function,** `name_values`. It checks the names, joins them into one symbol, and lets the code of `(steps..., step)` make the tuple. A second tuple with the same names finds the same symbol.
+- **What it costs,** measured on 2026-12-26 in a loop with 300,000 passes, as the best of four runs:
+
+| The tuple | Giulia | Stock Julia |
+|---|---:|---:|
+| one name and one value | 120 ns | 45 ns |
+| 2 names, with the values in an array | 130 ns | 147 ns |
+| 2 of the 3 parts of another tuple | 141 ns | 330 ns |
+| 30 names, with the values in an array | 1,158 ns | 911 ns |
+| `merge` of 3 parts with one name | 286 ns | 90 ns |
+| 1,000 different names, for each one: the first time, and later | 140 ns, 135 ns | 784 ns, 54 ns |
+
+- **The types of the parts are lost for the compiler,** so `options.width` has the type `Any`. The editor uses the form for options and for themes, whose code reads the parts by a name.
+- **Rejected: a type for each list of names,** as in Julia. A type of the run needs a description, and the code that knows the type must be compiled in the run. No use in the editor needs this type.
+- **Rejected: the exact type when the text has the names,** as in `NamedTuple{(:a, :b)}(values)`. `(a = 1, b = 2)` is the form for that, and with two results the type would change when a name of the text becomes a variable.
+- **The limit of a type parameter decides before the types in a tuple.** `merge` of the library has a method with `first::D, other::D` for two dictionaries. A call with two open tuples stopped the run there, because only a tuple of a known
+  type can say whether two of them have one type. A tuple is below no dictionary, so now the method does not fit, and the call takes the method for tuples.
+- **Shown by:** [ComputedNamesTest.jl](../../test/ComputedNamesTest.jl), with about 1,500 calls that give what stock Julia gives, and the random comparison `keyword-lists`.
+
+## 263. A line of the text names the types for which a method has a code of its own
+
+**The owner** decided on 2026-12-26, in [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#22-the-exact-codes-the-design-for-the-owner): the types come from lines in the text and not from the tests,
+the line is `precompile(…)` as in Julia, and a line that does nothing is an error. A list with an open type is an error too, also where Julia takes it. The other points are choices of the assistant.
+
+```julia
+mutable struct Cell{T}
+    value::T
+end
+function peek(cell::Cell{T}) where {T}
+    return cell.value
+end
+precompile(peek, (Cell{Any},))
+```
+
+- **Today the compiler only checks the line.** The code for the types comes with step 2 of the plan. The line says for which types it is worth a code: no text of a caller names them, because only the run knows them.
+- **The same text gives the same program.** **Rejected: the types that came in the tests.** Then each test must run before a build, and a test does not run the codes that the program has.
+- **The line is a method of a function `precompile` of the language,** as [`maintains(List)`](#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls) is one of `maintains`. Its arguments are the function and each type of
+  the list, so its name is `precompile(peek, Cell{Any})`. The store, the merge, the load and the history need no new form, and two branches can add lines for one function without a conflict.
+  **Rejected: a part of the line of the function,** as `keeps(area, Algorithm)` is one. Then two branches that add a list have a conflict. A list can also name a type that the text defines after the function, and Julia stops
+  at such a line. **Rejected: a new kind of definition.** 167 lines of the compiler and the server ask for the kind of a method, and each one needs a second look then.
+- **The answer about the line has no code and no calls.** It names the function and the types, so an edit that takes one of them away gives the line an error, and a new name changes the line.
+- **Each type is one that a value has itself,** and not `Any`, an abstract type, a union or `Cell`. The method can have such an argument, as `value` in `put(cell::Cell{T}, value)`. The line needs a type for it too, and
+  two lines that differ only there mean one code. Julia gives `false` without a message for a list that leaves more than one type open. **Rejected: the rule of Julia,** which first cuts the list with the types
+  of the method, so `(Cell{Int}, Any)` is right for `swap(cell::Cell{T}, value::T)`. Then two different lines can mean one code, and a line does not say which code it asks for. The error names the type to
+  write when only one fits, here `Int`.
+- **A line for a method without type parameters is right,** although it changes nothing: such a method has its code before the run. An edit that takes the type parameter of a method away then gives no error in another place.
+- **A list can not name the type of a function,** `typeof(f)`, because no text names this type today.
+- **Shown by:** the tests with `precompile` in [ReaderTest.gl](../../test/ReaderTest.gl), [PrinterTest.gl](../../test/PrinterTest.gl) and [CheckerTest.gl](../../test/CheckerTest.gl), "the types for which a method has a code of its own" in
+  [BinderTest.jl](../../test/BinderTest.jl), [MergeTest.jl](../../test/MergeTest.jl) and [LoadTest.jl](../../test/LoadTest.jl), "each right line `precompile` compiles a method in stock Julia" in [CheckerTest.jl](../../test/CheckerTest.jl), which
+  compares 3,991 lines, and the random comparison of the readers in [LanguageComparison.jl](../../test/LanguageComparison.jl).
+
+## 265. The help of the command line is a text in the program `giulia`
+
+**Built** ([Help.txt](../../runtime/Help.txt), [Help.c](../../runtime/Help.c), [Usage.gl](../../server/Usage.gl)). **That the program has a help on the command line: the owner,
+2026-12-26. The way: a proposal.** `giulia help`, `giulia help <command>` and `giulia <command> --help` print a page of one text file, which `compile.sh` puts into the program
+([the help](../package/runtime/runtime.md#the-help)).
+
+- **Why in the program:** a person asks for the help first in a new clone, where no store exists. Before, only a server had the help, so `giulia --help` gave
+  `no server has this store open`, and `giulia start --help` made a store in a folder with the name `--help`.
+- **Why one text:** the server in the language and the server in Julia had a copy each. Now the first one calls `find_help_page` in the program that it runs in, and the second one reads the file.
+- **A wrong command gives the page of this command,** and not the text of all commands, which had 108 lines. An agent reads only what it needs for its next try. `giulia help --all` prints all pages.
+- **Rejected: the help from a table that gives each command its function.** [Decision 87](#87-the-tools-are-a-program-of-their-own) names this table. It would be a part of the server, so it needs a store.
+- **Rejected: the text outside of `runtime/`,** so that a change of the help keeps the version of the run process. Then a build of the program could have an old help under the same version, and
+  `build_runtime` would keep it.
+- **Cost:** 20 KB in `giulia`, and 24 bytes in an executable, for the name of the C file. A change of the help changes the version of the run process, as each change in `runtime/` does, so a store runs its tests again.

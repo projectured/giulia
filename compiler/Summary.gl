@@ -2382,6 +2382,11 @@ function add_splat_tuple_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         add_make!(facts, checker, node.type, node)
         add_list_throws!(facts, checker, node, parts)
     end
+    if node.name == NAME_NAMED_TUPLE
+        # `NamedTuple{names}(values)` checks the names and the count of the values.
+        add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+        add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
+    end
     if node.type == 0 || !can_hold_object(checker.program, node.type)
         return 0
     end

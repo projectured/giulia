@@ -407,14 +407,15 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
             @test ask("show", "main", "wrap(Int)") == (false, """{"error": "the program has no wrap(Int)"}""")
 
             @test ask("set", "main"; input = "x = 1\ny = 2") ==
-                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}, """ *
-                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}]}""")
+                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}, """ *
+                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"}]}""")
             # An edit gives a function another type, and it adds a caller.
             caller = "function use_number()\n return number() + 1\nend\n"
             @test first(ask("set", "main"; input = "function number()\n return 1\nend"))
             @test contains(last(ask("set", "main"; input = caller * "function number()\n return true\nend")), """"callers": ["use_number()"]""")
             @test ask("test", "nobody") == (false, """{"error": "there is no branch nobody"}""")
-            @test ask("tset", "main") == ask() == ask("set") == (false, chomp(Giulia.USAGE))
+            @test ask("tset", "main") == ask() == (false, chomp(Giulia.write_usage("giulia")))
+            @test ask("set") == (false, chomp(Giulia.write_usage("set")))
         end
     end
 

@@ -512,6 +512,43 @@ const KNOWN_USE_PROGRAM = """
     end
 end
 
+@testset "a struct loses a field one time, also when a use keeps the name of the field" begin
+    program = """
+        struct Label
+            width::Int
+            size::Int
+        end
+        struct Icon
+            size::Int
+        end
+        function get_label_size(label::Label)
+            return label.size
+        end
+        function get_size(item)
+            return item.size
+        end
+        """
+    struct_text(field) = "struct Label\n    width::Int\n$(field)end\n"
+    lost = ["get_size(Any)" => 0]
+    with_all_branches() do ask
+        ask("set", "main"; input = program)
+        number = match(r"size(\S+)::Int", ask("show", "main", "Label", "--numbers"))[1]
+        @test find_lost_uses(ask("set", "main"; input = struct_text(""))) == lost
+        foreach(branch -> ask("branch", branch, "main"), ("alice", "bob", "carol"))
+        # The field loses its name with its last use, but the struct has not had it since the edit before.
+        @test isempty(find_lost_uses(ask("set", "alice"; input = "function get_label_size(label::Label)\n    return label.width\nend")))
+        ask("set", "bob"; input = "function get_width(label::Label)\n    return label.width\nend")
+        @test isempty(find_lost_uses(ask("merge", "alice", "bob")))
+        # The field comes back with its number, so the struct can lose it again, with another name and with another text.
+        for _ in 1:2
+            @test isempty(find_lost_uses(ask("set", "carol"; input = struct_text("    size$number::Int\n"))))
+            @test find_lost_uses(ask("rename", "carol", "Label.size", "height")) == lost
+            @test isempty(find_lost_uses(ask("rename", "carol", "Label.height", "size")))
+            @test find_lost_uses(ask("set", "carol"; input = struct_text(""))) == lost
+        end
+    end
+end
+
 const RUN_USE_PROGRAM = """
     struct Label
         size::Int

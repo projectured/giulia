@@ -270,7 +270,8 @@ function continue_after_fault!(parser::Parser, place::Int)
         token = parser.tokens[parser.place]
         is_start = is_noinline(parser) ||
                    token.kind == TOKEN_KEYWORD && (token.name == NAME_FUNCTION || token.name == NAME_STRUCT || token.name == NAME_CONST) ||
-                   token.kind == TOKEN_NAME && (token.name == NAME_MUTABLE || token.name == NAME_ABSTRACT || token.name == NAME_MAINTAINS)
+                   token.kind == TOKEN_NAME && (token.name == NAME_MUTABLE || token.name == NAME_ABSTRACT || token.name == NAME_MAINTAINS ||
+                                               token.name == NAME_PRECOMPILE)
         if is_start && parser.tokens[parser.place - 1].kind == TOKEN_NEW_LINE && parser.tokens[parser.place - 1].last + 1 == token.first
             return
         end
@@ -471,6 +472,10 @@ function check_definition!(reading::Reading, node::Node)
 end
 
 function check_definition_parts!(reading::Reading, node::Node)
+    if is_precompile_line(node)
+        check_precompile_types!(reading, node)
+        return
+    end
     check_used_name!(reading, node.name, node.line)
     if !is_maintained_condition(node)
         check_condition_name!(reading, node.name, node.line)
@@ -538,7 +543,7 @@ end
 
 # The name of a function in the definition of a method: `Base.length` and `Base.:(==)` for a function of the language, as in Julia.
 function get_method_name(names::TextTable, name::Int)
-    if !takes_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS
+    if !takes_methods(name) || name == NAME_DECLARE || name == NAME_MAINTAINS || name == NAME_PRECOMPILE
         return get_printed_name(names, name)
     elseif name >= FIRST_SIGN && name <= LAST_SIGN && name != NAME_IN
         return combine_texts(["Base.:(", get_text(names, name), ")"])
@@ -553,6 +558,23 @@ function check_maintained_type!(reading::Reading, node::Node)
     type = node.children[1].children[1].children[1]
     if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || !is_own_type(reading.names, type.name)
         add_error!(reading, node.line, "a `maintains` names a struct of the program")
+    end
+end
+
+# The function of a `precompile` is one of the program, a struct, or one of the language whose methods a program can write. Only the checker knows which methods it has.
+function check_precompile_types!(reading::Reading, node::Node)
+    arguments = node.children[1].children
+    called = arguments[1].children[1]
+    if called.kind == NODE_PARAMETERS
+        check_type!(reading, called)
+    elseif is_language_name(called.name) && !takes_methods(called.name)
+        add_code_error!(reading, called, combine_texts(["a `precompile` names a function whose methods a program can write, and ", describe_language_name(reading.names, called.name)]))
+    else
+        check_used_name!(reading, called.name, called.line)
+        check_condition_name!(reading, called.name, called.line)
+    end
+    for index in 2:length(arguments)
+        check_type!(reading, arguments[index].children[1])
     end
 end
 
@@ -840,7 +862,7 @@ function takes_methods(name::Int)
         return name == NAME_NOT || name == NAME_DECLARE || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_SUBTYPE && name != NAME_AND && name != NAME_OR
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
-           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_LASTINDEX || is_wait_name(name) || name == NAME_MAINTAINS ||
+           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_LASTINDEX || is_wait_name(name) || name == NAME_MAINTAINS || name == NAME_PRECOMPILE ||
            name == NAME_WRITE || name == NAME_EACHINDEX || name == NAME_CMD_GEN || is_shown_name(name) || is_property_name(name) || lists_properties(name)
 end
 
@@ -984,9 +1006,10 @@ function check_used_name!(reading::Reading, name::Int, line::Int)
     end
 end
 
-# A condition, a declaration, a set of restrictions and what a struct maintains have their own forms, so only a field can have their names.
+# A condition, a declaration, a set of restrictions, what a struct maintains and a `precompile` have their own forms, so only a field can have their names.
 function check_condition_name!(reading::Reading, name::Int, line::Int)
-    if name == NAME_REQUIRES || name == NAME_PROVIDES || name == NAME_DECLARES || name == NAME_KEEPS || name == NAME_RESTRICTIONS || name == NAME_MAINTAINS
+    if name == NAME_REQUIRES || name == NAME_PROVIDES || name == NAME_DECLARES || name == NAME_KEEPS || name == NAME_RESTRICTIONS || name == NAME_MAINTAINS ||
+       name == NAME_PRECOMPILE
         add_error!(reading, line, combine_texts(["`", get_text(reading.names, name), "` can not be a name here; ", describe_condition_place(name)]))
     end
 end
@@ -1004,6 +1027,8 @@ function describe_condition_place(name::Int)
         return "`restrictions(…)` stands only as the value of a constant"
     elseif name == NAME_MAINTAINS
         return "a `maintains` stands only at the top level"
+    elseif name == NAME_PRECOMPILE
+        return "a `precompile` stands only at the top level"
     end
     return "a `provides` stands only at the start of the body of a method, after each `requires` and before each other statement"
 end
@@ -2268,7 +2293,10 @@ end
 # The call of a value: a variable, a type parameter, a field, or another expression. The compiler does not know the keywords of the function. The
 # parser makes a node of this kind for `Ptr{T}(address)`, `Vector{T}(undef, count)` and `Box{Int}(3)` too, because a type in braces is no name there.
 function check_value_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
-    if node.children[1].kind == NODE_PARAMETERS && has_computed_type(node.children[1])
+    if has_computed_names(node.children[1])
+        check_computed_names!(reader, node, assigned)
+        return
+    elseif node.children[1].kind == NODE_PARAMETERS && has_computed_type(node.children[1])
         check_computed_new!(reader, node, assigned)
         return
     elseif node.children[1].kind == NODE_PARAMETERS
@@ -2516,6 +2544,9 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         add_code_error!(reader.reading, node, get_joined_form(node.name))
     elseif node.name == NAME_SCOPED_VALUE
         add_code_error!(reader.reading, node, SCOPED_VALUE_FORM)
+    elseif node.name == NAME_NAMED_TUPLE && length(node.children) == 0
+        # `NamedTuple()` is `(;)`, and the name keeps how the text has it.
+        node.kind = NODE_NAMED_TUPLE
     elseif node.name == NAME_NAMED_TUPLE
         add_code_error!(reader.reading, node, NAMED_TUPLES_ARE)
     elseif node.name == NAME_IO_BUFFER

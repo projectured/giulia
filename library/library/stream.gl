@@ -3,13 +3,13 @@
 
 # How many bytes a read of an open file takes at a time, a count that no stream has, and the numbers of errors of Linux that a function here looks for.
 const STREAM_PART_SIZE₇₀₂₃ = 32768
-const MORE_THAN_ALL₇₀₆₇ = 4611686018427387904
+const MORE_THAN_ALL₈₃₄₈ = 4611686018427387904
 const CLOSED_FILE₇₀₂₄ = 9
 const IS_FOLDER₇₀₂₅ = 21
 const NO_PLACE₇₀₂₆ = 29
 
 # A stream that a program reads. Its own methods of `has_byte!`, `move_bytes!` and `read_up_to!` take the bytes, and all other reads are made from these three.
-abstract type InputStream₇₀₆₈ <: IO end
+abstract type InputStream₈₃₄₉ <: IO end
 
 # An open file. `place` is where the bytes after those in `part` start in the file, and `next` is the index of the next byte in `part`. A pipe and a terminal have
 # no places, and `has_places` is `false` after the first read or write of one. After a program got the file, both use one place, and the system knows it.
@@ -19,7 +19,7 @@ mutable struct IOStream₇₀₂₇ <: InputStream
     is_readable₇₀₅₈::Bool
     is_writable₇₀₅₉::Bool
     has_places₇₀₆₀::Bool
-    is_shared₈₃₈₉::Bool                      # whether a program got the file, so that `place` says nothing
+    is_shared₈₅₀₅::Bool                      # whether a program got the file, so that `place` says nothing
     place₇₀₆₁::Int
     part₇₀₆₂::Vector{UInt8}
     next₇₀₆₃::Int
@@ -503,7 +503,7 @@ function Base.write(stream::IOStream, byte::UInt8)::Int
 end
 
 # Go to a place of the file, also for the programs that use it.
-function move_to!₈₃₅₄(stream::IOStream, place::Int)
+function move_to!₈₃₅₀(stream::IOStream, place::Int)
     drop_part!(stream, place)
     if stream.is_shared
         call_system(:lseek, stream.file, place)
@@ -512,7 +512,7 @@ function move_to!₈₃₅₄(stream::IOStream, place::Int)
 end
 
 # Give the file to a program. Its first byte comes from the position of the stream, or goes there. The result is the number of the open file.
-function share_file!₈₃₇₁(stream::IOStream)::Int
+function share_file!₈₃₅₁(stream::IOStream)::Int
     if stream.file >= 0 && stream.has_places && !stream.is_shared
         stream.is_shared = true
         move_to!(stream, stream.place - (length(stream.part) - stream.next + 1))

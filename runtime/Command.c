@@ -67,11 +67,11 @@ const ServerPrograms SERVER_PROGRAMS = {find_output, list_outputs, take_outputs}
 const char CLEANER_NAME[] = "giulia-cleaner";
 
 static bool is_cleaner(int process) {
-    char path[40], name[32] = "";
+    char path[40], name[32];
     snprintf(path, sizeof path, "/proc/%d/comm", process);
     FILE *file = fopen(path, "re");
     if (!file) return false;
-    bool is_equal = fgets(name, sizeof name, file) && strncmp(name, CLEANER_NAME, sizeof CLEANER_NAME - 1) == 0;
+    bool is_equal = fscanf(file, "%31s", name) == 1 && strcmp(name, CLEANER_NAME) == 0;
     fclose(file);
     return is_equal;
 }
@@ -82,15 +82,13 @@ static const struct timespec PASS_WAIT = {.tv_nsec = 10000000};
 // Ends each child of this process, and each one that comes to it from a child that ended. The process that deletes the folder of a test stays. A child keeps its
 // number until this process waits for it, so no signal can reach another process.
 static void end_children(const sigset_t *signals) {
-    char path[48];
-    snprintf(path, sizeof path, "/proc/self/task/%d/children", (int)getpid());
     bool is_done = false;
     for (int pass = 0; pass < PASS_LIMIT && !is_done; pass++) {
         is_done = true;
         pid_t ended;
         while ((ended = waitpid(-1, NULL, WNOHANG)) > 0) is_done = false;
         if (ended < 0) return;                              // no child is left
-        FILE *children = fopen(path, "re");
+        FILE *children = fopen("/proc/thread-self/children", "re");
         if (!children) fail("cannot find the programs that a test left behind");
         for (int process; fscanf(children, "%d", &process) == 1;) {
             if (is_cleaner(process)) continue;
@@ -114,18 +112,20 @@ _Noreturn static void end_like(int status) {
     _exit(WEXITSTATUS(status));
 }
 
-// The function returns in a copy of this process, which ends when this process does. This one only waits, and then ends as the copy did.
-void continue_in_copy(void) {
+// Gives 0 in a copy of this process, which ends when this process does, and the number of the copy in this process.
+static pid_t make_bound_copy(void) {
     signal(SIGCHLD, SIG_DFL);           // without this, nobody learns how the copy ended when the parent process ignores the signal
-    pid_t copy = fork();
-    if (copy < 0) fail("cannot make a copy of the process");
-    if (copy == 0) {
-        prctl(PR_SET_PDEATHSIG, SIGKILL);
-        return;
-    }
+    pid_t copy = make_copy();
+    if (copy == 0) prctl(PR_SET_PDEATHSIG, SIGKILL);
+    return copy;
+}
+
+// The function returns in a copy of this process. This one only waits, and then ends as the copy did.
+void continue_in_copy(void) {
+    pid_t copy = make_bound_copy();
+    if (copy == 0) return;
     int status;
-    while (waitpid(copy, &status, 0) < 0)
-        if (errno != EINTR) fail("cannot wait for a copy of the process");
+    while (waitpid(copy, &status, 0) < 0) continue;         // only a signal can end this wait
     end_like(status);
 }
 
@@ -137,21 +137,16 @@ void end_programs_with_process(void) {
     sigaddset(&signals, SIGCHLD);
     sigaddset(&signals, SIGTERM);
     sigprocmask(SIG_BLOCK, &signals, &before);
-    signal(SIGCHLD, SIG_DFL);
     prctl(PR_SET_CHILD_SUBREAPER, 1);
     prctl(PR_SET_PDEATHSIG, SIGTERM);
-    pid_t copy = fork();
-    if (copy < 0) fail("cannot make a copy of the process");
+    pid_t copy = make_bound_copy();
     if (copy == 0) {
-        prctl(PR_SET_PDEATHSIG, SIGKILL);
         sigprocmask(SIG_SETMASK, &before, NULL);
         return;
     }
     int status;
-    pid_t ended;
-    while ((ended = waitpid(copy, &status, WNOHANG)) == 0)
+    while (waitpid(copy, &status, WNOHANG) == 0)
         if (sigwaitinfo(&signals, NULL) == SIGTERM) kill(copy, SIGKILL);        // the parent of this process ended
-    if (ended < 0) fail("cannot wait for a copy of the process");
     end_children(&signals);
     end_like(status);
 }

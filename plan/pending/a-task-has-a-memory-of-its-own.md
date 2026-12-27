@@ -1,7 +1,8 @@
 # A task has a memory of its own
 
-> **Status (2026-12-26): the design and the plan are approved, and no step is started.** The owner ordered the design, answered its four questions and approved both with *"Yes to all"* on 2026-12-26.
-> Each step needs a word of the owner of its own. Nothing is built.
+> **Status (2026-12-26): the design and the plan are approved, and step 1, the probe, is done** ([its numbers](#93-the-result-of-the-measurement)). The owner ordered the design, answered its four questions and approved both with *"Yes to all"* on 2026-12-26. On the same day the
+> owner said *"You can implement this plan"* (19:48 UTC). The steps go in their order, and the plan still stops where section 4 names a decision of the owner: step 2 needs the new measurement and a word of the owner with its numbers.
+> Nothing of the language is built.
 > The design is in [memory with threads](../../documentation/design/memory-with-threads.md).
 
 ## 1. The goal
@@ -56,12 +57,12 @@ the check on all processors needs them with threads and with copies. The price: 
 The owner also agreed on 2026-12-26 to wait for the measures of [the processors](the-processors-share-the-answers-of-a-check.md) of that evening. They belong to the new measurement. If they show that the memory is not the cause of
 the lost time, the order goes back to the owner. They show the opposite: the search for free memory is the largest part of the lost time, 4.4 of 11 s with 8 processes ([its section 3.8](the-processors-share-the-answers-of-a-check.md#38-what-the-probe-measures)). So the order stays.
 
-- [ ] **Step 1: the probe.** Two parts, both without the compiler.
-  1. *A model of the rules,* a small program in stock Julia. Its values, memories, tasks and loans are plain data. Random steps write, join, copy, search, lend and throw. After each step it checks that no value refers to a memory that the rule forbids, or to a value that is free.
+- [x] **Step 1: the probe, done on 2026-12-26.** Two parts, both without the compiler.
+  1. **Done on 2026-12-26** ([section 9.1](#91-the-model-of-the-rules)). *A model of the rules,* a small program in stock Julia. Its values, memories, tasks and loans are plain data. Random steps write, join, copy, search, lend and throw. After each step it checks that no value refers to a memory that the rule forbids, or to a value that is free.
      It must find each fault of the two reviews again when its repair is taken out, but for those that need C code.
-  2. *The time,* in a small C program with 1, 2, 4, 8 and 16 threads. Each thread makes much garbage and puts a few results into a common table. It runs in three forms: one memory with a
+  2. **Done on 2026-12-26** ([section 9.3](#93-the-result-of-the-measurement)): 4.66 times as fast. *The time,* in a small C program with 1, 2, 4, 8 and 16 threads. Each thread makes much garbage and puts a few results into a common table. It runs in three forms: one memory with a
   search that stops all, own memories with a search of each one, and own memories that become free at the end of a block. It measures the time of the whole run, the longest stop, the join, the end of a block of 64 KB and of 1 GB, and the check of a write.
-  *Done when* the model finds no fault in 100,000 random runs, and this plan has the numbers. **When 8 threads with own memories are less than 1.5 times as fast as 8 threads with one memory, the plan stops for the owner.** The probe also gives the time of 8 threads that share nothing. No memory model can be faster than this.
+  *Done when* the model finds no fault in 100,000 random runs, and this plan has the numbers. **When 8 threads with own memories are less than 1.5 times as fast as 8 threads with one memory, the plan stops for the owner.** The probe also gives the time of 8 processes that share nothing.
 - [ ] **Step 2: the open arena on one thread.** `run_in_arena` and `make_beside`, the check of a write, the join, the copy of small values, the wait inside a block, the search of one arena, and `search_after`.
   The switch of a task also exchanges its room and its limit. The search gets lists of its own for each memory and walks over the pages of this memory, where it walks over all pages today. The containers of the library make a new array with `make_beside`. It replaces parts 2 and 3 of step 7 of the older plan.
   *Done when* 10,000 random programs with arenas and tasks on one thread give the result of stock Julia, and measures 1 to 3 hold.
@@ -95,13 +96,13 @@ The C code also runs with the thread sanitizer of the C compiler.
 
 ## 6. The measures
 
-The limits are proposals of the assistant, approved with the plan.
+The limits are proposals of the assistant, approved with the plan. Measure 3 has a new limit after step 1 ([section 9.3](#93-the-result-of-the-measurement)), which the owner approved on 2026-12-26.
 
 | | Measure | Limit |
 |---|---|---|
 | 1 | a program without the new words: its machine code | equal to that before the plan |
 | 2 | an open arena that makes nothing, and a write with a check | 30 ns, and 2 ns more than without the check |
-| 3 | the end of a block with 1 GB, against one with 64 KB | at most two times the time, without the return of pages to Linux |
+| 3 | the end of a block with 1 GB | at most 1 µs, without the return of pages to Linux |
 | 4 | the time of a task that takes no memory, beside 7 tasks that search their own arenas | at most 2 % more than beside 7 tasks that only compute |
 | 5 | the longest stop of all tasks beside 7 tasks that search their own arenas | at most the longest search of an arena, and 1 ms |
 | 6 | 8 tasks with much garbage and few results, with arenas against the common memory | at least 1.5 times as fast, and no more memory |
@@ -117,9 +118,133 @@ The limits are proposals of the assistant, approved with the plan.
 ## 8. Risks
 
 - **The searches of the own memories eat the gain.** In the probe with processes, 8 processes were only 3.1 to 3.6 times faster, and the search was the largest part of the loss. A task with an own memory also searches it. The gain comes only when most
-  garbage becomes free at the end of a block. This is the reason for step 1.
+  garbage becomes free at the end of a block. This is the reason for step 1. Its result: the searches of arenas that keep 16 MB each have 37 % of the processor time of 8 threads, and the gain stays 4.66 times. How much garbage of a real program becomes free, step 2 must show.
 - **The processors share the memory of the machine.** This limit is smaller: 8 processes that share nothing slow each other by a factor of 1.15, and 16 by 1.30.
 - **An arena that always joins.** One forgotten write takes the gain away, and the program stays correct, so nobody sees it. The report of a run counts the joins and names their writes. A program such as the compiler needs a test that fails when this count grows.
 - **A write in the C code without a check.** Then a common value refers to a page that becomes free. The walk of the proof finds it, and [the table of the ways](../../documentation/design/memory-with-threads.md#a-write-that-breaks-the-rule) lists the places.
 - **Many tasks with arenas** need a page of 64 KB each.
 - **An edit reaches further.** The first `run_in_arena` of a program gives new machine code to each function that the block can reach, because their writes get a check.
+
+## 9. Step 1 in detail
+
+### 9.1 The model of the rules
+
+[probe/own-memory-rules.jl](../../probe/own-memory-rules.jl) runs random programs on two machines at the same time, one operation after the other:
+
+- **The machine with the rules.** Its memory is a list of numbered places. A reference is the number of a place, and a free place is used again at once. So a rule that is wrong reads a wrong value, as in the real machine.
+- **The machine of Julia.** It has one memory, and nothing becomes free.
+
+After each operation a check walks through all values that a task can reach, in both machines together. It fails when
+
+1. a reference leads to a free place, or to another value than in Julia,
+2. a value that can change exists two times, or its `objectid` or the address that C has is another one,
+3. a value refers to a memory that [the rule for references](../../documentation/design/memory-with-threads.md#one-rule-for-all-references) forbids,
+4. a task holds a value in the arena of another task without a loan, or takes memory from such an arena,
+5. a `WeakRef` is empty, but in Julia something still holds its value,
+6. two tasks use a lent value, and one of them changes it.
+
+| In the model | Its operations |
+| --- | --- |
+| values | nodes, lists of two parts, shared variables, texts of three sizes, structs that can not change, `WeakRef`, conditions, tasks |
+| blocks | `run_in_arena` in each other and for a whole task, `make_beside`, `with`, an exception that a block further out catches, the end with a result |
+| writes | into a field, a list and a shared variable, with the copy or the join; `objectid`, `fix_address!`, and an address for C |
+| tasks | a start with values, `wait` and `notify` with a value, the result, a task that nobody can wake |
+| loans | `lend` inside `@sync`, helpers that end with a result or an exception, an exception in the body |
+| searches | of each open arena, in two halves with other tasks between them, and of the common memory. Both move values. |
+
+The random choice leaves out what the compiler refuses, such as a helper that changes a lent value.
+
+**Each rule can be taken out.** Then the random programs must find the fault. The list of the rules has each repair of the two reviews that is not only a rule of the compiler or of C code.
+
+**Not in the model:** closed arenas, `Owned` and `Counted`, `never_races`, the copy of the process, and the order of the memory accesses of two processors. An operation of a task is one step, and the others run before or after it.
+
+**The result (2026-12-26).** With all rules, 1.5 million random programs with 236 million operations break nothing (260 s on two processors). They have 4.6 million searches of arenas, 5.2 million of the common memory, 1.5 million joins and
+0.7 million helpers. With one rule taken out, the programs find the fault for each of the 45 rules, the rarest after 22,000 programs. A first form of the programs was too weak: it missed one fault in 600,000 programs, so the programs got a mix of operations of their own
+and more values that only a `WeakRef` names.
+
+**The model found ten places where the design was wrong or silent,** after two reviews by a reader. The design has the rules now:
+
+| | What the design missed | What happened |
+| --- | --- | --- |
+| 1 | The end of a block must empty the table of the copied texts, and not only a search. | A new text at an old address got the contents of a dead one. |
+| 2 | The last exception of a task can lie in the arena of a block that ends. | The task named a free page. |
+| 3 | The arenas around a lent value can have no search either. | A helper read from the lent value into an outer arena, whose search moved the value. |
+| 4 | The words of a helper count in the search of the common memory, and not only the lent values. | A helper read a `WeakRef` of a lent value, and the search freed what the helper held. |
+| 5 | A search of an outer arena must empty a `WeakRef` to a dead value of an inner arena. | The program read a value whose parts were free. |
+| 6 | A `WeakRef` in the common memory must keep a text that was copied. | It became empty while the other copy lived. |
+| 7 | A task that nothing can wake can hold a value with a fixed address. | The value went away with the arena, while C could still use it. |
+| 8 | A long text of the parent can not leave its arena by the hand of a helper. | A helper changed the pages of another task. |
+| 9 | A block that opens inside of `make_beside` lies below the innermost arena, and not below the memory of `make_beside`. | A value of the inner arena referred to a memory that it was not below of. |
+| 10 | A helper that puts a value of its own into the common memory makes the arena of its parent join too. | The design did not say that a task can join the arena of another one. It can, because a join is one atomic write. |
+
+These rules change sentences of the design that the owner approved on 2026-12-26, and number 10 the most: the arena of the parent joins at the end of the helper that failed, and not at the end of the loan. The owner approved all ten on 2026-12-26 (*"yes to all"*).
+
+**Two differences from Julia stay,** both for a text that was copied: C gets its address after the copy, or `fix_address!` comes after the copy. The guide must say: give the address to C, or fix it, before the text goes to another place. The random programs leave both out.
+A `WeakRef` to a struct that can not change is not in the model.
+
+### 9.2 The measured program
+
+[probe/own-memory-times.c](../../probe/own-memory-times.c) has the shape of the checks of the compiler. All threads read one tree of 268 MB, "the program". They divide a fixed number of questions. A question makes 1 MB of values, of which 256 KB live
+at a time, and puts a result of 256 bytes into a common table under a lock. The memory has pages of 64 KB and a search that marks, frees the empty pages and moves the values out of the nearly empty ones, as in Giulia. Each write into a value that exists has the check.
+
+| Form | What it is |
+| --- | --- |
+| `common` | One memory. Its search stops all threads and runs on one of them. |
+| `own` | Each thread has one arena for all its questions and searches it alone. |
+| `common+` | As `common`, and each thread keeps 16 MB of its own that live to the end, such as a cache. |
+| `own+` | As `own`, with these 16 MB in the arena of the thread. |
+| `blocks` | Each question has an arena that becomes free at its end. |
+| `alone` | As `common`, but processes with one thread each that share nothing, also not the program. |
+| `alone+` | As `blocks`, but processes with one thread each. |
+
+**The decision, written before the first run with more than 2 threads.** `own+` against `common+` with 8 threads decides, as the median of 5 rounds, in the program where the search has the share of the whole editor: 43 % of the time of one thread, against 46 %
+of the cycles there. This is the hardest pair for the own memories, because they must read what lives in them at each search. A median below 1.5 stops the plan for the owner. A second program, where the search has about 13 %, and the other pairs are only for the report.
+
+Each run records the frequency of its processors and the processors that other programs used at the same time.
+
+### 9.3 The result of the measurement
+
+**The plan does not stop.** With 8 threads, `own+` is 4.66 times as fast as `common+` (4.42 to 4.76 in the five rounds), and the limit was 1.5. These are times of the C program, and not of Giulia.
+
+The first program, which decides: 4,000 questions, the median of 5 rounds. The search has 45 % of the time of `common` with one thread.
+
+| Form | 1 thread | 2 | 4 | 8 | 16 | highest memory with 8 | longest stop of all with 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `common` | 4.36 s | 3.14 s | 2.59 s | 2.32 s | 2.21 s | 0.52 GB | 140 ms |
+| `common+` | 4.31 s | 3.06 s | 2.57 s | 2.30 s | 2.05 s | 0.77 GB | 203 ms |
+| `own` | 2.36 s | 1.19 s | 0.60 s | 0.31 s | 0.17 s | 0.51 GB | none |
+| `own+` | 2.53 s | 1.34 s | 0.77 s | 0.49 s | 0.40 s | 0.64 GB | none |
+| `blocks` | 2.16 s | 1.05 s | 0.52 s | 0.27 s | 0.16 s | 0.26 GB | none |
+| `alone` | 4.41 s | 2.26 s | 1.25 s | 0.65 s | 0.39 s | 4.07 GB | each process stops alone |
+| `alone+` | 2.16 s | 1.18 s | 0.68 s | 0.38 s | 0.29 s | 2.01 GB | none |
+
+The second program: 1,200 questions with more reads, the median of 3 rounds. The search has 14 % there, and `own+` with 8 threads is 2.24 times as fast as `common+` (0.44 s against 0.99 s).
+
+| Step | Time |
+| --- | --- |
+| a write of a reference, without and with the check | 0.22 and 0.83 ns |
+| the end of a block with 64 KB and with 1 GB | 20 and 171 ns |
+| a join of an arena with 64 KB and with 1 GB | 20 and 170 ns |
+| a block with one value, with the clear of its page | 280 ns |
+
+**What the numbers say:**
+
+- **The 4.66 has two parts.** With one thread, `own+` is already 1.70 times as fast, because its search does not read the program of 268 MB. From 1 to 8 threads, `own+` becomes 5.2 times faster and `common+` 1.9 times, because the search of `common+` stops all threads and needs 2.0 s with each count of threads.
+- **What an arena keeps costs time.** With 8 threads, `own+` needs 0.18 s more than `own`. This is the time of its searches: 1.45 s of the processors, divided by 8. All arenas together get the garbage of one memory (M5), so 8 threads search 122 times and one thread 15 times. With 16 threads, the searches have 57 % of the processor time.
+- **`blocks` is the best form** in time and in memory. It becomes 8 times faster with 8 threads.
+- **The memory does not grow.** With 8 threads, `own+` has 0.64 GB and `common+` 0.77 GB. `common+` with one thread has 0.54 GB.
+- **Processes that share nothing are not the limit,** as this plan said before the run. With one thread, `blocks` and `alone+` are equal. With 8, `blocks` is 1.42 times as fast. The probable reason is that the processes read eight copies of the program, so the caches hold less of it. This is not measured.
+
+**What the numbers do not say:**
+
+- **A search of the common memory on many threads** is not in the probe. If it divided its work between 8 threads with no loss, `common+` would need 0.56 s (calculated). Then `own+` would be only 1.1 times as fast, and `blocks` 2.1 times. No real search divides so well, it gives nothing on one processor, and it still stops all threads.
+  So the 4.66 holds only against a search on one thread, as Giulia has and plans it. The same calculation for [the check of the whole editor](../../documentation/design/memory-with-threads.md#the-compiler-as-one-user-of-the-model) with 8 threads: 40 s without arenas, 33 s of it the search, become 11 s with a perfect search on 8 threads.
+  Arenas that free 84 % give 12 s with a search on one thread, and both together 8 s.
+- **A quick search that reads mostly new values** is not in the probe. It could give a part of the gain with one thread too.
+- **The whole editor.** All questions have the same size, and no question waits for the answer of another one. The lock of the common table and its results are in the program. So these numbers give no time for the check of the editor.
+- **How much garbage of a real program becomes free at the end of a block,** and how often an arena joins. Only step 2 can show it.
+
+**The run.** 2026-12-26, 22:26 to 22:34, on 16 logical processors of a computer with 32, and two of the 16 share a core. Other programs used 1.1 processors in the mean, and 4.3 in the most disturbed round (`blocks` with 16 threads). The range of the rounds with 8 threads is small in each form that decides.
+
+**Measure 3 has a new limit.** The old one was at most two times the time of a block with 64 KB. The end of a block does the same few steps for each size, but it needs 171 ns for 1 GB and 20 ns for 64 KB, so 8 times the time in place of at most two times. The probable reason is that the entries of the pages are no longer in the cache. This is not measured.
+The new limit is at most 1 µs for 1 GB, a proposal of the assistant that the owner approved on 2026-12-26.

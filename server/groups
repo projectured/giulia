@@ -70,6 +70,7 @@ compiler/File.gl
 compiler/Cause.gl
 compiler/Restriction.gl
 compiler/StructCondition.gl
+compiler/PrecompileLine.gl
 compiler/Cycle.gl
 compiler/Bound.gl
 compiler/Thing.gl

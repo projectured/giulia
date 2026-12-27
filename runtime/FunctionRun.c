@@ -76,8 +76,7 @@ void run_functions(const char *code_path) {
         argument->count = size;
         read_request(argument->bytes, size);
         if (slot < 1 || slot > program.slot_count || !program.table[slot]) fail("a function has no code");
-        pid_t process = fork();
-        if (process < 0) fail("cannot make a copy of the process");
+        pid_t process = make_copy();
         if (process == 0) run_copy(slot, argument);
         int status;
         if (waitpid(process, &status, 0) < 0) fail("cannot wait for a call");

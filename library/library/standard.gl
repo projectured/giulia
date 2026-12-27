@@ -2,30 +2,30 @@
 # the process at once, and the process holds the bytes that a read took from the input and that nobody used.
 
 # `stdout` is the stream 1, where each `print` goes, and `stderr` is the stream 2.
-struct StandardOutput₇₀₆₉ <: IO
-    number₈₄₆₁::Int
+struct StandardOutput₈₄₉₃ <: IO
+    number₈₅₅₃::Int
 end
 
-struct StandardInput₇₀₇₀ <: InputStream
+struct StandardInput₈₄₉₄ <: InputStream
 end
 
 # Takes each text and gives none.
-struct DevNull₇₀₇₁ <: InputStream
+struct DevNull₈₄₉₅ <: InputStream
 end
 
 function Base.show(io::IO, stream::DevNull)
     print(io, "Base.DevNull()")
 end
 
-const stdin₇₀₇₂ = StandardInput()
-const stdout₇₀₇₃ = StandardOutput(1)
-const stderr₇₀₇₄ = StandardOutput(2)
-const devnull₇₀₇₅ = DevNull()
+const stdin₈₄₉₆ = StandardInput()
+const stdout₈₄₉₇ = StandardOutput(1)
+const stderr₈₄₉₈ = StandardOutput(2)
+const devnull₈₄₉₉ = DevNull()
 
 # The result of a look at the input when it has no byte yet, the first size of a look for the end of a line, and the event of a file with bytes to read.
-const NOT_READY₇₀₇₆ = -11
-const LINE_PART_SIZE₇₀₇₇ = 256
-const READ_EVENT₇₀₇₈ = 1
+const NOT_READY₈₅₀₀ = -11
+const LINE_PART_SIZE₈₅₀₁ = 256
+const READ_EVENT₈₅₀₂ = 1
 
 # ------------------------------------------------------------------------------------------------------------------------------------ the output
 function Base.write(stream::StandardOutput, text::String)::Int
@@ -68,7 +68,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------------- the input
 #
 # Fill an array with the next bytes of the input, which stay the next ones. The other tasks run while the input has none. At its end, the array is empty.
-function look_at_input!₇₀₇₉(bytes::Vector{UInt8})
+function look_at_input!₈₅₀₃(bytes::Vector{UInt8})
     while true
         result = call_system(:peekinput, bytes)
         if result >= 0
@@ -134,20 +134,20 @@ function read_up_to!₇₀₅₀(stream::StandardInput, last::UInt8)::Vector{UIn
     end
 end
 
-function readavailable₇₀₈₀ end
+function readavailable₈₄₃₁ end
 
 # The bytes that are there now. Without one, it waits for the next ones.
-function readavailable₇₀₈₀(stream::StandardInput)::Vector{UInt8}
+function readavailable₈₄₃₁(stream::StandardInput)::Vector{UInt8}
     part = Vector{UInt8}(undef, STREAM_PART_SIZE)
     look_at_input!(part)
     call_system(:skipinput, length(part))
     return part
 end
 
-function bytesavailable₇₀₈₁ end
+function bytesavailable₈₄₃₀ end
 
 # How many bytes a read gets without a wait.
-function bytesavailable₇₀₈₁(stream::StandardInput)::Int
+function bytesavailable₈₄₃₀(stream::StandardInput)::Int
     return max(call_system(:peekinput, Vector{UInt8}(undef, STREAM_PART_SIZE)), 0)
 end
 
@@ -180,10 +180,10 @@ function eachline₆₈₄₀(stream::StandardInput; keep::Bool = false)
 end
 
 # The lines of a stream, each one when a loop asks for it. So a loop can work on a line before the next one is there. `ondone` runs after the last one.
-struct EachLine₈₄₆₈{T<:InputStream}
-    stream₈₃₅₃::T
-    ondone₈₃₇₉::Function
-    keep₈₃₉₀::Bool
+struct EachLine₈₅₀₄{T<:InputStream}
+    stream₈₅₅₄::T
+    ondone₈₅₅₅::Function
+    keep₈₅₅₆::Bool
 end
 
 function Base.iterate(lines::EachLine{T}) where {T<:InputStream}
@@ -223,7 +223,7 @@ function read_up_to!₇₀₅₀(stream::DevNull, last::UInt8)::Vector{UInt8}
     return UInt8[]
 end
 
-function bytesavailable₇₀₈₁(stream::DevNull)::Int
+function bytesavailable₈₄₃₀(stream::DevNull)::Int
     return 0
 end
 

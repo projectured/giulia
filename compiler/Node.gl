@@ -70,12 +70,14 @@ const NODE_JOINED_TEXT = 50                  # a text with values in it, such as
                                              # It starts and ends with a `NODE_TEXT`, which can be empty, so `"$("a")"` is not the text `"a"`.
 const NODE_LAST_INDEX = 51                   # `end` in an index; the checker gives it the object of the index as its child, or the call of `lastindex` with this object (`find_index_types!`)
 const NODE_TYPED_ARRAY = 52                  # only in the checker: the elements of `Item[a, b]`, and `name` is their written type
-const NODE_NAMED_TUPLE = 53                  # the parts of a tuple with names, such as `(width = 3, height = 4)`: each one is a `NODE_KEYWORD` with its value
+const NODE_NAMED_TUPLE = 53                  # the parts of a tuple with names, such as `(width = 3, height = 4)`: each one is a `NODE_KEYWORD` with its value.
+                                             # `NamedTuple()` has no part, and the name `NamedTuple`
 const NODE_STOP = 55                         # a place where a code stops because of its types; only `Stop.gl` makes one, in the tree of a checked function
 const NODE_BRACES = 56                       # the types in braces behind the name of a method, such as `T` of `function Box{T}(value) where {T}`
 const NODE_FIELD_NAME = 58                   # a symbol in the text that names a field in a call such as `getfield(x, :size)`; `name` is the field, as in a
                                              # `NODE_FIELD`
-const NODE_SPLAT_TUPLE = 59                  # a tuple with the elements of a list, such as `(steps..., step)`: its children are values and `NODE_SPLAT`
+const NODE_SPLAT_TUPLE = 59                  # a tuple with the elements of a list, such as `(steps..., step)`: its children are values and `NODE_SPLAT`. After the reader,
+                                             # `NamedTuple{names}(values)` is `(names, values...)` with the name `NamedTuple`
 const NODE_SPLAT = 60                        # `steps...`: its child is the list. In a made tree, `name` is the number of the first parts of a tuple that it leaves out
 const NODE_PAIR = 61                         # `NAME => value` in a `with`, and `:key => value` in an `IOContext`: its two children, which are parts of the call.
                                              # Each other `a => b` is a `NODE_CALL`.
@@ -233,6 +235,11 @@ end
 # `maintains` of the language: its argument is the value, and it returns the condition.
 function is_maintained_condition(node::Node)
     return node.kind == NODE_FUNCTION && node.name == NAME_MAINTAINS
+end
+
+# Whether a node is a line `precompile(peek, (Cell{Int},))`, which has the tree of a method without a body.
+function is_precompile_line(node::Node)
+    return node.kind == NODE_FUNCTION && node.name == NAME_PRECOMPILE
 end
 
 # The start of the slot of such a method, as `maintains(List)`.

@@ -1567,6 +1567,10 @@ The number is fixed. Each part ends with green tests, the documents up to date a
       | `main` before the merge | 322,368 | 79 | 112 |
       | with `:pipe`, `:spawn`, `:waitid`, `:kill` and the environment in C | 327,904 | 81 | 128 |
       | with these in the library | 322,832 | 79 | 112 |
+      | `main` 80c05cd08 | 322,880 | 79 | 113 |
+      | the branch after the merge of this `main` | 327,448 | 80 | 113 |
+
+      The last two rows differ by one page of 4 kB. The code has 2.7 kB more than on `main`: the wait for open files, the write into a pipe and the standard input. Before the merge, these bytes had room in the last page.
 
       What the build found:
       - The library starts a program with `posix_spawn`, looks for it in the `PATH` of the new environment itself, and starts a script without `#!` with the shell. The order and the errors are those of `execvp`, which stock Julia uses.
