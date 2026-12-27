@@ -1,0 +1,10 @@
+# The causes of differences of the comparisons that a plan names and that no commit on `main` repairs. The columns are separated by a tab. See "A difference with a known cause" in documentation/guide/testing-guide.md.
+cause	fault	kinds	date	pattern
+count-of-blocked-functions	174	servers store forms	2026-12-27	^at byte \d+ of the answer:\n(.*"blocked_count": )\d+(,.*)\n+expected:\n\1\d+\2$
+count-of-blocked-definitions	174	obstacles	2026-12-27	^the branch: (\(errors = .*, blocked_count = )\d+(, .*)\na new branch: \1\d+\2$
+type-without-a-name-in-the-program	106	instances	2026-12-27	^A difference after the request \d+: .*\n.*\nThe answer: .*"reason" => "a type that no text of the program names, in a run whose program can change, is not in the language yet"
+text-of-a-type-in-a-message	156	executables	2026-12-27	^the file must give: \(1, "", "\d+-1: the call .* fits .* with the types of its values, and none of them accepts fewer types;.*\nthe file: \(1, "", "\d+-1: the call .* fits .* with the types of its values, and none of them accepts fewer types;.*$
+method-of-an-abstract-type	209	store forms	2026-12-27	^the new store can not load the branch .* are no program: numbers has no line for the method .*$
+facts-of-a-circle-of-calls	216	questions	2026-12-27	^The summary of a function depends on the names .*$
+moved-field-of-two-structs	220	merges	2026-12-27	^EditException: \S+ is no field of this struct$
+wrong-type-of-an-array-behind-a-blocked-call	187	memory language	2026-12-27	^\S.*#1.*, line \d+: there is no (\w+)\(.*Vector\{(?:U?Int\d*|Float\d\d|Bool)\}.*\); \1 exists as \1\(.*Vector\{(?:U?Int\d*|Float\d\d|Bool)\}.*\)$

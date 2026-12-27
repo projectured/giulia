@@ -220,9 +220,24 @@ and four digits, such as `202612230000`, so each night does new work.
 - **An open issue of the night is a fault of `main`.** The owner gives it to a session. The session repeats the round on its machine, corrects the fault,
   adds a test that shows it, and closes the issue.
 - **A fault in the compiler that no test found is no issue.** It is in the summary of the job `faults`, because some faults change nothing that a program can see.
+- **A round whose cause a plan names already is not red** ([below](#a-difference-with-a-known-cause)). So a red job shows something new.
 
 `gh workflow run night.yml -f kind=proof -f count=20 -f seed=1000` starts one job by hand. Each of the three values can be left out, and `--ref <branch>` runs the
 code of a branch that is on GitHub.
+
+### A difference with a known cause
+
+A fault of Giulia that waits for its repair can show in many rounds each night. The file [known-differences.tsv](../../test/known-differences.tsv) has a line for each such cause: its name, the
+number of the fault in the plans, the kinds of comparison that show it, the day of the line, and a regular expression.
+
+- **What the runner does:** the expressions of a kind must find as many places in the output of a round as the round has differences. Then the round is not red, and the output has the line
+  `known cause <name>: <kind>, seed <seed>`. When one difference more has no place, the round is red. So a known difference does not hide a new one in the same round. This is so for the
+  random comparisons and for the comparison with stock Julia, at night, before a land and on your machine. The code is in [KnownDifferences.jl](../../test/KnownDifferences.jl).
+- **When to add a line:** the cause is proved, a plan has its number, and its message can not come from another fault. A message such as "the program is another one after the load" can have
+  many causes. It gets no line, and its rounds stay red. Let the expression say as much as possible: `^the answer has (.*) \d+\nand not \1 \d+$` fits only when nothing but the number differs.
+- **When to take a line away:** in the commit that repairs the fault. Then the comparisons of the land show that the repair works, and the fault is red when it comes back.
+- **What the night says:** its last job, `the known causes`, has a table with the rounds of each line. When no round of 30 days needed a line, the table says that the line must go away.
+  [report-known-causes.sh](../../.github/report-known-causes.sh) reads the numbers from the logs of the jobs.
 
 ## The helper files
 
@@ -276,6 +291,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `AgentNumbers.jl` | the comparison of the two ways of work: the ratio of a number with its interval, and Fisher's exact test |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Depot.jl` | not a helper of a test: each process of the tests keeps the compiled code of the packages in `build/depot`, so a build in another worktree does not delete it, and the machine code of single functions in `build/machine-code`, with at most 512 MB on the disk |
+| `KnownDifferences.jl` | not a helper of a comparison: the runners of the comparisons read with it which causes of differences a plan names already ([above](#a-difference-with-a-known-cause)) |
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
 | `make-character-tables.jl` | writes the tables of characters of `library/character.gl` from the functions of Julia ([library.md](../package/library/library.md#the-tables-of-characters)) |
