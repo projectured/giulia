@@ -19,7 +19,7 @@ end
 the whole editor of projectured, 25 correct methods had such a message, and an agent that reads it searches at the wrong place.
 
 A search over the whole editor shows the size of the fault. It hides the result of each of the 67,896 calls of its 44,377 methods and tuples of types, one after the other. The old checker gives 69
-different false messages. They come from five causes:
+different false messages. They come from six causes:
 
 | Cause | Example |
 | --- | --- |
@@ -28,6 +28,7 @@ different false messages. They come from five causes:
 | a call that never comes back counts as one that does | `item === nothing && fail()` |
 | a local function that uses such a variable is unknown in its own body | "there is no variable or constant visit" |
 | an array or a closure takes the type of its known values only | `[1, scale(n)]` |
+| a loop over a range counts with whole numbers when an end is not known | `for place in find_start(n):last` |
 
 ## 2. The rule
 
@@ -39,9 +40,10 @@ error gets a second check with hidden types, and only the errors that both check
 - A function without an obstacle or without an error gets no second check. So a program without an error pays nothing.
 - The messages of a function stay the same in each order of the edits, because the second check reads only what the first one reads.
 
-**Rejected:** a repair of the five causes in the first check alone. Each rule of the checker would need a case for a value without a known type, and the next new rule would bring the fault back. The
+**Rejected:** a repair of the six causes in the first check alone. Each rule of the checker would need a case for a value without a known type, and the next new rule would bring the fault back. The
 hidden type has these cases already. The search found some rules without such a case, and they are repaired for the methods with type parameters too: a choice with `&&`, the elements of an array,
-an index whose type is a parameter, and a variable after a branch with a call that can stay away.
+an index whose type is a parameter, a loop over a range with an end of an unknown type, and a variable after a branch with a call that can stay away. So correct methods with a type parameter
+lose false errors too. An example is `take_bytes([Int8(1), UInt8(7) ^ (get_part(value, :size)::Int & 7)])`, which the random comparison `memory` found with the seed 202612270100.
 
 **A second fault, number 222: a check that does not end.** The random comparison of this plan found it, and the old checker has it too. In the own check of a method with a type parameter, a variable of
 a loop got `nothing`, a known value and a value without a known type:
@@ -60,6 +62,9 @@ function f(items::Vector{Item}, count::Int, other::T) where {T}
     return count
 end
 ```
+
+A correct program can have this fault too: with `next = find_size(other, 1)` in place of the two calls, `find_size` gets a value of the type `T`, so the check of `f` does not know its result. The fault is on `main`
+since 354dc923c of 2026-12-23. Its repair is a land of its own, on the branch `check-that-ends`, before this one.
 
 The checker repeats its pass while the type of a variable grows. But `nothing` and an unknown value gave `Union{Nothing, unknown}`, and this type with an `Item` gave `unknown` alone. So the type changed
 in each pass, and an edit that puts an error into `broken` never got its answer. Now the unknown type wins against each other type, so a type only grows.
