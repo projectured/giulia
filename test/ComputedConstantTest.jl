@@ -212,7 +212,9 @@ end
         """
     find_constant_messages(definition) = find_messages(functions * definition, match(r"^const (\w+)", definition)[1])
     for definition in ("const A = 1 + 2", "const A = make_list()", "const A::Vector{Int} = make_list()", "const A::Any = make_list()", "const A = B\nconst B = make_list()", "const A = [make_list()]",
-                       "const A = (1, 2)", "const A = -make_list()[1]", "const A = Box(1, make_list())", "const A = x -> x", "const A = nothing", "const A = Inf", "const A = (() -> make_time())", "const A::Float64 = 1")
+                       "const A = (1, 2)", "const A = -make_list()[1]", "const A = Box(1, make_list())", "const A = x -> x", "const A = nothing", "const A = Inf", "const A = (() -> make_time())", "const A::Float64 = 1",
+                       "const A = Crate\nstruct Crate\n value::Int\nend\nfunction Crate(text::String)\n return Crate(ncodeunits(text))\nend",
+                       "const A = Crate{Int}\nstruct Crate{T}\n value::T\nend\nfunction Crate{Int}(text::String)\n return Crate{Int}(ncodeunits(text))\nend")
         @test (definition, find_constant_messages(definition)) == (definition, [])
     end
     outside, same = ", and nothing says when a constant computes its value", ", and the value of a constant never changes"
