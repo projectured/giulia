@@ -362,6 +362,8 @@ report of the tests of Julia belong to each step.
 - [ ] **Step 2: the last value is the result** (section 4.2, decision 242).
   *Done when* the points above hold, each program of the tests that Giulia accepts today is still accepted, and `nth_with` works. *The work goes back to the owner* when the machine code of the compiler gets more than 2 % larger. The other way is then
   that a call in the last place gives no result, as today, and that the message names the missing `return`. *Needs* the note of step 1.
+  *Open point, before the step starts:* what a function gives when its last value is `push!(items, x)`. Julia gives the array, and `push!` of Giulia gives no value. So a use of the result is an error in Giulia. The editor has
+  52 such places ([section 6](#6-what-the-converter-no-longer-needs)). No rule for it is decided.
 - [ ] **Step 3: a block with a value** (section 4.3, decision 243).
   *Done when* the points above hold, the order of the steps is right for 10,000 random calls with a block as an argument, and `a > b ? a : b` in a loop needs at most 1.1 times the time of stock Julia. *Needs* step 1. It can come before step 2.
 - [ ] **Step 4: a field that keeps its value, and the proof** (section 4.4, decision 244).
@@ -399,7 +401,7 @@ functions with `function` and the 682 closures with more than one line, and each
 
 A `return` without a value stands in 227 other places, and the converter writes `return nothing`.
 
-**What step 2 has no rule for yet:** `push!` gives no value in Giulia, and its array in Julia. So a function that ends with `push!(items, x)` gives no value after step 2 either, and the converter keeps its `return items`.
+**The open point of step 2** is `push!`, which gives no value in Giulia, and its array in Julia. Without a rule for it, a function that ends with `push!(items, x)` gives no value after step 2 either, and the converter keeps its `return items`.
 
 ## 7. What is not in this plan
 
