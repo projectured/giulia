@@ -33,6 +33,7 @@ const DESCRIPTION_TUPLE = 5                  # the form of each tuple in the pla
 const DESCRIPTION_WEAK = 6                   # `WeakRef`: the search for free memory does not follow its pointer
 const DESCRIPTION_UNION = 7                  # a union, `Any` or `Type`: no value has it
 const DESCRIPTION_TASK = 8                   # `Task`: the search for free memory also follows the stack of the task
+const DESCRIPTION_MISSING = 9                # `Missing`: a struct without fields, for which many operations of Julia have a rule of their own
 const DESCRIPTION_REPEATED = 10              # `Tuple{Int,Vararg{String}}`: no value has it; the types of the parts are in the place of the types above it
 
 # The names of the types of the language in the place of a type number before a list of types in braces.
@@ -174,6 +175,8 @@ function compute_description(program::Program, slot::Int)
             kind = DESCRIPTION_WEAK
         elseif type == NAME_TASK
             kind = DESCRIPTION_TASK
+        elseif type == NAME_MISSING
+            kind = DESCRIPTION_MISSING
         end
         add_places!(program, places, type, llvm_type, "i32 0")
         if !layout.is_mutable

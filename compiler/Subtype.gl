@@ -99,16 +99,17 @@ end
 
 # The type of numbers to which a value of the type `found` changes in a place of the type `type`, as `convert` of Julia does, or 0 when it does not change.
 # A place is a field, an element of an array, or the result of a method with a written type. A number, a `Bool` and a `Char` change into each of these types,
-# also in a place that takes `nothing` too.
+# also in a place that takes `nothing` or `missing` too.
 function find_placed_type(program::Program, found::Int, type::Int)
     if type == 0 || !(is_real_type(found) || found == NAME_CHAR) || is_subtype(program, found, type)
         return 0
     end
     needed = 0
     for member in get_member_types(program.names, type)
-        if member != NAME_NOTHING_TYPE && needed != 0
-            return 0
-        elseif member != NAME_NOTHING_TYPE
+        if member != NAME_NOTHING_TYPE && member != NAME_MISSING
+            if needed != 0
+                return 0
+            end
             needed = member
         end
     end

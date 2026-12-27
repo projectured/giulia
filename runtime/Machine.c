@@ -2796,6 +2796,7 @@ static bool is_same_value(char **table, const char *value, const char *other) {
         return text->count == other_text->count && memcmp(text->bytes, other_text->bytes, text->count) == 0;
     }
     if (description->kind == DESCRIPTION_TUPLE) return is_same_tuple(table, (const Tuple *)value, (const Tuple *)other);
+    if (description->kind == DESCRIPTION_MISSING) return true;
     return description->kind == DESCRIPTION_STRUCT && find_identity(description)[0] == IDENTITY_CONTENTS && is_same_content(table, description, value, other);
 }
 

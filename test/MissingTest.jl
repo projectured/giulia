@@ -1,0 +1,186 @@
+# `missing`, the value of Julia for "nothing is here". Each call is compared with stock Julia. An operation that gives `missing` in Julia ends the run, or it is an error of the edit when the
+# compiler knows the types.
+
+load_helpers("CallComparison", "LanguageRun", "LanguageText")
+
+const MISSING = """
+    const missing = Missing()
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    function Base.:(==)(first::Label, second::Label)
+        return first.size == second.size
+    end
+    function Base.isless(first::Label, second::Label)
+        return first.size < second.size
+    end
+    struct Cell
+        value::Union{Missing,Nothing,Float32}
+    end
+    mutable struct Slot
+        value::Union{Missing,Float64}
+        other::Any
+    end
+    struct Box{T}
+        value::T
+    end
+    struct Mark
+        size::Int
+    end
+    function Base.:(==)(first::Mark, second::Missing)
+        return true
+    end
+    function Base.:(==)(first::Missing, second::Mark)
+        return false
+    end
+    function Base.:<(first::Mark, second::Missing)
+        return true
+    end
+    function Base.:+(first::Mark, second::Missing)
+        return first.size
+    end
+    function Base.length(value::Mark)
+        return value.size
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function pick(value::Missing)
+        return "missing"
+    end
+    function pick(value::Item)
+        return "an item"
+    end
+    function pick(value)
+        return "another value"
+    end
+    function get_or_zero(value::Union{Missing,Int})
+        if value === missing
+            return 0
+        end
+        return value + 1
+    end
+    function find_label(name::String, default = missing)
+        if name == "a"
+            return Label(1)
+        end
+        return default
+    end
+    function find_size(; size::Union{Missing,Int} = missing)
+        if size === missing
+            return "none"
+        end
+        return string(size)
+    end
+    function set_value(value)
+        slot = Slot(1, 2)
+        slot.value = value
+        slot.other = value
+        return slot
+    end
+    function count_missing(items::Vector)
+        found = 0
+        for item in items
+            if item === missing
+                found = found + 1
+            end
+        end
+        return found
+    end
+    function choose(value)
+        if value
+            return 1
+        end
+        return 2
+    end
+    function call_one(action, value)
+        return action(value)
+    end
+    function call_two(action, value, other)
+        return action(value, other)
+    end
+    function give_int(value)::Int
+        return value
+    end
+    function give_maybe(value)::Union{Missing,Float32}
+        return value
+    end
+    function make_choices(value)
+        return Union{Missing,Float32}[value, 2, missing]
+    end
+    function catch_call(run)
+        try
+            return run()
+        catch exception
+            return string(typeof(exception))
+        end
+    end
+    """
+
+@testset "`missing` is a value" begin
+    questions = ["#", "typeof(#)", "string(#)", "string(\"a\", #, 1)", "pick(#)", "get_or_zero(#)", "find_label(\"b\", #)", "find_label(\"a\", #)", "find_size(; size = #)", "# === missing", "# !== missing",
+                 "# === nothing", "nothing === #", "# === Missing()", "# isa Missing", "# isa Union{Missing,Int}", "# isa Nothing", "# isa Item", "ismutable(#)", "isbits(#)", "Cell(#)", "Slot(#, #)", "Box(#)", "Box{Any}(#)",
+                 "Box{Union{Missing,Int}}(#)", "Box(#) === Box(missing)", "set_value(#)", "set_value(#).value === missing", "Any[#, 1]", "Union{Missing,Int}[#, 1]", "Missing[#]", "[#]", "typeof([#])", "(#, 1)", "(size = #, name = 1)",
+                 "(#, 1) === (missing, 1)", "make_choices(#)", "give_maybe(#)", "count_missing(Any[1, #, nothing, #])", "hash(#) == hash(missing)", "hash(#) == hash(nothing)", "hash(#, UInt64(3)) == hash(missing, UInt64(3))",
+                 "hash(#, UInt64(3)) == hash(missing)", "hash(Box(#)) == hash(Box(missing))", "hash((#, 1)) == hash((missing, 1))", "hash([#]) == hash([missing])", "Mark(1) == #", "# == Mark(1)", "Mark(1) != #", "Mark(1) < #", "Mark(1) <= #", "# > Mark(1)", "Mark(4) + #"]
+    calls = [replace(question, "#" => value) for question in questions for value in ("missing", "Missing()", "hide(missing)", "find_label(\"b\")")]
+    others = ["missing", "nothing", "1", "2.5", "\"a\"", "'a'", ":a", "true", "Label(1)", "Mark(1)", "Int", "[1]", "(1, 2)", "pick", "Box(1)"]
+    pairs = [(first, second) for other in others for (first, second) in (("missing", other), (other, "missing"), ("hide(missing)", other), (other, "hide(missing)"), ("hide(missing)", "hide($other)"), ("hide($other)", "hide(missing)"))]
+    append!(calls, ["isequal($first, $second)" for (first, second) in pairs])
+    # `isless` of an open value and a value of a known type needs a method that can fit.
+    append!(calls, ["isless($first, $second)" for (first, second) in pairs if contains(first, "hide(") == contains(second, "hide(") || any(in(("1", "2.5", "'a'", "true", "Label(1)")), (first, second))])
+    append!(calls, ["isequal([#], [missing])", "isequal([#], [1])", "isequal((#, 1), (missing, 1))", "isequal((#, 1), (missing, 2))", "isequal(Any[1, #], Any[1, missing])", "isequal(Any[1, #], [1])", "isequal(Box(#), Box(missing))",
+                    "Any[1, #] == Any[2, missing]", "(1, #) == (2, missing)", "Any[#] == Any[]"] .|> text -> replace(text, "#" => "hide(missing)"))
+    append!(calls, ["typeof(missing) === Missing", "Missing <: Any", "Missing <: Item", "Missing <: Union{Missing,Int}", "Union{Missing,Int}", "Union{Int,Missing,Nothing}", "Vector{Missing}", "Vector{Union{Missing,Float64}}", "isconcretetype(Missing)",
+                    "isstructtype(Missing)", "ismutabletype(Missing)", "isbitstype(Missing)", "isabstracttype(Missing)", "fieldcount(Missing)", "supertype(Missing)", "Missing[]", "find_size()", "get_or_zero(3)", "set_value(3)", "set_value(hide(3))",
+                    "Cell(3)", "Cell(hide(3))", "Cell(nothing)", "make_choices(1.5)", "make_choices(hide(UInt8(2)))", "give_maybe(3)", "give_maybe(hide(3))", "Union{Missing,Nothing,Float32}[1.5, 3, missing, nothing]", "Union{Missing,Float32}[]"])
+    @test find_call_differences(MISSING, ["string($call)" for call in calls]) == []
+end
+
+@testset "Julia has no method or another exception for `missing`" begin
+    actions = ["length(#)", "#[1]", "copy(#)", "#(1)", "choose(#)", "# << 1", "1 >> #", "# + hide(\"a\")", "# & hide(1.5)", "# + hide(nothing)", "hide(Label(1)) + #",
+               "hide([1]) + #", "Int(#)", "Float64(#)", "give_int(#)", "ncodeunits(#)", "push!(#, 1)",
+               "pop!(#)", "Label(#)", "set_value(\"a\")", "call_one(length, #)", "call_two(<<, #, 1)", "#.size", "[1, 2][#]", "Int[#]", "#::Int"]
+    calls = ["catch_call(() -> $(replace(action, "#" => "hide(missing)")))" for action in actions]
+    @test find_call_differences(MISSING, ["string($call)" for call in calls]) == []
+end
+
+const COMPARISONS = ["==", "!=", "<", "<=", ">", ">="]
+
+"""
+The comparison that gives `missing` first in Julia for a comparison of two values: its name and its types. For a struct, the other comparisons call `==` and `<`, and `a > b` is `b < a`.
+"""
+function find_first_missing(name, first, second)
+    "Label" in (first, second) || return name, first, second
+    name in (">", ">=") && return "<", second, first
+    return (name == "!=" ? "==" : name == "<=" ? "<" : name), first, second
+end
+
+@testset "a comparison that gives `missing` in Julia is an error of the edit" begin
+    types = ["Missing" => "missing", "Int" => "1", "String" => "\"a\"", "Nothing" => "nothing", "Label" => "Label(1)"]
+    pairs = [(first, second) for other in types for (first, second) in ((types[1], other), (other, types[1]))]
+    describe(name, first, second) = "`$name` of $first and $second gives `missing` in Julia, and the language does not have this yet; ask first with `=== missing`, or compare with `isequal`"
+    bodies = ["return $value $name $other" => describe(find_first_missing(name, type, other_type)...) for name in COMPARISONS for ((type, value), (other_type, other)) in pairs]
+    found = [body => [last(error) for error in find_errors(ask_about("$(MISSING)function run(text::String)\n$body\nend\n"))] for (body, _) in bodies]
+    @test found == [body => [message] for (body, message) in bodies]
+end
+
+@testset "the run ends where Julia gives `missing`" begin
+    describe(name, types...) = "Giulia has no `$name` of $(join(("`$type`" for type in types), " and ")) yet, and Julia has one"
+    ends = Pair{String,String}[]
+    for name in COMPARISONS, (type, value) in ("Missing" => "missing", "Int64" => "1", "Float64" => "2.5", "String" => "\"a\"", "Label" => "Label(1)", "Nothing" => "nothing")
+        push!(ends, "hide(missing) $name $value" => describe(find_first_missing(name, "Missing", type)...), "hide($value) $name hide(missing)" => describe(find_first_missing(name, type, "Missing")...))
+    end
+    for name in ("+", "-", "*", "/", "^", "%", "÷")
+        push!(ends, "hide(missing) $name 1" => describe(name, "Missing", "Int64"), "hide(2.5) $name hide(missing)" => describe(name, "Float64", "Missing"))
+    end
+    append!(ends, ["hide(missing) & true" => describe("&", "Missing", "Bool"), "hide(missing) | hide(missing)" => describe("|", "Missing", "Missing"), "xor(hide(missing), 1)" => describe("xor", "Missing", "Int64"),
+                   "hide(missing) * \"a\"" => describe("*", "Missing", "String"), "!hide(missing)" => describe("!", "Missing"), "-hide(missing)" => describe("-", "Missing"), "sqrt(hide(missing))" => describe("sqrt", "Missing"),
+                   "round(hide(missing))" => describe("round", "Missing"), "Any[1, missing] == Any[1, missing]" => describe("==", "Missing", "Missing"), "(1, hide(missing)) == (1, 2)" => describe("==", "Missing", "Int64"),
+                   "call_two(==, missing, 1)" => describe("==", "Missing", "Int64"), "call_one(!, missing)" => describe("!", "Missing"), "catch_call(() -> hide(missing) == 1)" => describe("==", "Missing", "Int64")])
+    text, runs = make_call_program(MISSING, ["string($(first(pair)))" for pair in ends])
+    results = run_calls(compile_program(text), runs)
+    @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
+    @test all(result -> result.outcome == Giulia.stopped, results)
+end

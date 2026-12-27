@@ -317,6 +317,7 @@ end
 # `struct Val key::Symbol end` is the type of each `Val{:dark}` as a value. Its 8 bytes are the key of `make_val_key` in `runtime/Machine.c`, which says what stands in the braces. They are 0
 # only in a place without a value, as for a `Symbol`.
 # `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
+# `struct Missing end` has no field. The run process knows its description, because `missing` has a rule of its own in many operations of Julia.
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
 # A `Task` and a `Base.Condition` are no exceptions. `runtime/Task.c` makes them, and the fields of a `Task` are those of the struct `Task` of
 # `runtime/Runtime.h`, each one with 8 bytes. A `TaskFailedException` holds the task that failed.
@@ -328,6 +329,8 @@ function make_defined_type_tree(names::TextTable, name::Int)
         fields = Node[]
         add_field!(fields, names, "value", NAME_ANY)
         return make_node(NODE_MUTABLE_STRUCT, name, fields)
+    elseif name == NAME_MISSING
+        return make_node(NODE_STRUCT, name, Node[])
     elseif name == NAME_VAL
         fields = Node[]
         add_field!(fields, names, "key", NAME_SYMBOL)

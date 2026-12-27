@@ -46,7 +46,7 @@ function find_language_method(names::TextTable, name::Int, types::Vector{Int})
         end
         return LANGUAGE_TREE
     elseif name == NAME_ISLESS
-        if first == NAME_CHAR && second == NAME_CHAR || is_real_type(first) && is_real_type(second)
+        if first == NAME_CHAR && second == NAME_CHAR || is_real_type(first) && is_real_type(second) || first == NAME_MISSING || second == NAME_MISSING
             return LANGUAGE_TREE
         end
         return LANGUAGE_NONE
@@ -116,6 +116,11 @@ function find_stopping_supertype(program::Program, name::Int, types::Vector{Int}
         end
     end
     return 0
+end
+
+# Whether Julia gives `missing` for a comparison, because one of the values is `missing`. The language has no such result, so the call is an error.
+function gives_missing(name::Int, types::Vector{Int})
+    return (name == NAME_EQUAL || name == NAME_NOT_EQUAL || name >= NAME_LESS && name <= NAME_GREATER_EQUAL) && has_number(types, NAME_MISSING)
 end
 
 # The method of the program that says when two values of a type are equal, or 0 when the language does: the `==` or the `isequal` for two values of the type, also one
@@ -373,6 +378,8 @@ end
 function get_isequal_body(names::TextTable, type::Int, other::Int)
     if type == NAME_ANY
         return ISEQUAL_OPEN_BODY
+    elseif type == NAME_MISSING || other == NAME_MISSING
+        return make_answer_body(type == other)
     elseif is_vector_type(names, type) && is_vector_type(names, other)
         return ISEQUAL_ARRAYS_BODY
     elseif is_tuple_type(names, type) && is_tuple_type(names, other)
@@ -420,6 +427,13 @@ function get_language_body(names::TextTable, name::Int, types::Vector{Int})
     return get_operator_body(names, name, types[1], types[2])
 end
 
+function make_answer_body(is_true::Bool)
+    if is_true
+        return "return true"
+    end
+    return "return false"
+end
+
 function get_operator_body(names::TextTable, name::Int, type::Int, other::Int)
     if name == NAME_EQUAL && is_vector_type(names, type) && is_vector_type(names, other)
         return EQUAL_ARRAYS_BODY
@@ -433,6 +447,8 @@ function get_operator_body(names::TextTable, name::Int, type::Int, other::Int)
         return EQUAL_VALUE_REFERENCE_BODY
     elseif name == NAME_EQUAL && type == NAME_ANY
         return EQUAL_OPEN_BODY
+    elseif name == NAME_ISLESS && (type == NAME_MISSING || other == NAME_MISSING)
+        return make_answer_body(type != NAME_MISSING)         # `missing` stands behind each other value
     elseif name == NAME_EQUAL
         return EQUAL_VALUES_BODY
     elseif name == NAME_NOT_EQUAL

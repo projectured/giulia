@@ -1194,6 +1194,10 @@ function add_undefined_lines!(body::PrintBody, index::String)
 end
 
 function add_struct_lines!(body::PrintBody, program::Program, type::Int)
+    if type == NAME_MISSING
+        add_print_text!(body, "missing")
+        return
+    end
     checker = make_slot_checker(program, type)
     push!(body.parts, "type_name(value)")
     add_print_text!(body, "(")

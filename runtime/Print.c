@@ -890,7 +890,10 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         put(printer, "()");
         break;
     case VALUE_ARRAY: show_array(printer, type, (const Array *)read_address(value), typeinfo); break;
-    case VALUE_STRUCT: show_struct(printer, type, value, value); break;
+    case VALUE_STRUCT:
+        if (get_description(printer, type)->kind == DESCRIPTION_MISSING) put(printer, "missing");
+        else show_struct(printer, type, value, value);
+        break;
     case VALUE_MUTABLE_STRUCT: show_struct(printer, type, read_address(value), read_address(value)); break;
     case VALUE_FUNCTION: put_name(printer, type); break;
     case VALUE_TUPLE:

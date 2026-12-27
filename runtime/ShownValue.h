@@ -210,7 +210,7 @@ static char *read_part(char **table, char *value, int64_t index) {
 }
 
 // The type of the elements of an array type or of a list, or that of the part of a tuple type at a place, from 1 on. At the place -1 stands the type itself, or for a union its
-// only type beside `Nothing`.
+// only type beside `Nothing` and `Missing`.
 static const TypeDescription *get_part_type(char **table, const TypeDescription *type, int64_t index) {
     const JuliaPart *part = find_julia_part(type);
     mark_type(table, part->type);

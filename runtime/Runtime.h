@@ -62,11 +62,11 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // is a union, `Any` or `Type`: it has the type numbers of its members in the place of the supertypes. `Any` has a 0 there, `Union{}` has none, and `Type`
 // has `DataType`, `UnionAll`, `Union` and `Core.TypeofBottom`. `DESCRIPTION_TUPLE` is the kind of two descriptions only, those of the slots `type Tuple` and
 // `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive. `DESCRIPTION_TASK` is `Task`, a struct whose stack
-// keeps values alive too. `DESCRIPTION_REPEATED` is a type such as `Tuple{Int,Vararg{String}}`, which no value has: the types of its parts are in the place of
+// keeps values alive too. `DESCRIPTION_MISSING` is `Missing`, a struct without fields. `DESCRIPTION_REPEATED` is a type such as `Tuple{Int,Vararg{String}}`, which no value has: the types of its parts are in the place of
 // the supertypes, and the last one is that of each part from there on. The description of `Tuple` has the type number of `Any` at its end, which is the type
 // of each part.
 enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK,
-                       DESCRIPTION_UNION, DESCRIPTION_TASK, DESCRIPTION_REPEATED = 10 };
+                       DESCRIPTION_UNION, DESCRIPTION_TASK, DESCRIPTION_MISSING, DESCRIPTION_REPEATED };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
@@ -162,7 +162,7 @@ static inline const JuliaPart *find_julia_part(const TypeDescription *descriptio
     return (const JuliaPart *)word;
 }
 
-// The type beside `Nothing` of a place: the type of the place, or the only other type in a union. It is 0 for a union with more types and for `Any`.
+// The type beside `Nothing` and `Missing` of a place: the type of the place, or the only other type in a union. It is 0 for a union with more types and for `Any`.
 static inline int64_t find_needed_type(char *const *table, int64_t type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     if (description->kind != DESCRIPTION_UNION) return type;
@@ -170,7 +170,8 @@ static inline int64_t find_needed_type(char *const *table, int64_t type) {
     int64_t needed = 0;
     for (int64_t index = 0; index < members[-1]; index++) {
         if (!members[index]) return 0;
-        if (find_julia_part((const TypeDescription *)table[members[index]])->kind == VALUE_NOTHING) continue;
+        const TypeDescription *member = (const TypeDescription *)table[members[index]];
+        if (member->kind == DESCRIPTION_MISSING || find_julia_part(member)->kind == VALUE_NOTHING) continue;
         if (needed) return 0;
         needed = members[index];
     }

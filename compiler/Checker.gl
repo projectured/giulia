@@ -3154,6 +3154,11 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
         return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, types)))
     elseif has_open_type(program, types)
         return find_open_method_type!(checker, node, name, types)
+    elseif gives_missing(name, types) && (!is_own || (name == NAME_EQUAL || name == NAME_LESS) && ask(program, ASK_SELECTION, get_slot!(names, name, types)) == "")
+        # For a type of the program, the other comparisons call `==` and `<`, and the program can have these two for `Missing`.
+        add_check_error!(checker, node, combine_texts(["`", get_text(names, name), "` of ", get_text(names, types[1]), " and ", get_text(names, types[2]),
+            " gives `missing` in Julia, and the language does not have this yet; ask first with `=== missing`, or compare with `isequal`"]))
+        return 0
     elseif !is_own && find_language_method(names, name, types) != LANGUAGE_TREE
         return NO_METHOD
     end
