@@ -1079,7 +1079,7 @@ const STOP_BODIES = [
 
 # The bodies have each kind of node and each function of the language, but not these: definitions and the parts of a definition, nodes and calls that hold no value, those
 # that only the compiler makes, a text that is not in the language, and `new`, which only a method of a struct has. A new kind or a new function needs a body or a place here.
-const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONTINUE, :NODE_DECLARES, :NODE_END, :NODE_FUNCTION_NAME, :NODE_KEEPS, :NODE_LIST_ARRAY,
+const KINDS_WITHOUT_BODY = [:NODE_ABSTRACT_TYPE, :NODE_BRACES, :NODE_CHARACTER, :NODE_CONSTANT, :NODE_CONSTANT_READ, :NODE_CONTINUE, :NODE_DECLARES, :NODE_END, :NODE_FUNCTION_NAME, :NODE_KEEPS, :NODE_LIST_ARRAY,
                             :NODE_MUTABLE_STRUCT, :NODE_NOINLINE, :NODE_OTHER, :NODE_PROVIDES, :NODE_REQUIRES, :NODE_RESTRICTIONS, :NODE_STOP, :NODE_STRUCT, :NODE_SUPERTYPE,
                             :NODE_TYPED_ARRAY]
 const NAMES_WITHOUT_BODY = [:NAME_APPEND_TEXT, :NAME_ASK, :NAME_CALL_NAME, :NAME_CATCH_BACKTRACE, :NAME_DROP, :NAME_END_TEXT, :NAME_FIX_ADDRESS, :NAME_FREE_ADDRESS, :NAME_GETINDEX,

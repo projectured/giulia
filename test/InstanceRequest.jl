@@ -303,8 +303,8 @@ function send_update!(instance::TestInstance, program::Integer; branch = "main",
     foreach(((place, type),) -> write(message, Int64[get_number(place), get_number(type)]), pairs)
     write(message, Int64[!isempty(entries) + 2 * only_checks, length(instance.names)])
     foreach((name, slot) -> (write_instance_text(message, name); write(message, Int64(instance.compiled.slot_numbers[slot]))), instance.names, slots)
-    # The new entries, without a name of a type and without a type that a variable can keep.
-    write(message, Int64[0, length(entries) ÷ 2, entries..., 0, 0])
+    # The new entries, without a name of a type and without a type that a variable can keep, and no constant whose value goes away.
+    write(message, Int64[0, length(entries) ÷ 2, entries..., 0, 0, 0])
     io = request!(instance, take!(message))
     io === nothing && return nothing
     return (read(io, Int64), read(io, Int64), read_instance_text(io), read_old_values(instance, io))
