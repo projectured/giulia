@@ -133,7 +133,7 @@ proposal is to leave it out until a program needs it.
     They found the case of a type parameter with a limit in section 7. They also found two methods for which `typeintersect` of stock Julia fills the stack, so the comparison leaves out such a pair.
   - [x] The machine code of an open `==`, `!=`, `<`, `+`, `===` and `isequal` is the same as on `computed-constants`, byte for byte, in nine functions.
   - [ ] The comparison `questions`. It needs 6.5 GB for a process.
-  - [ ] The seed and the exact measures, after the land of `computed-constants`.
+  - [ ] The seed and the exact measures, after the land of `computed-constants`. Then also `language` and `library` of the folder `comparison`, whose server starts from the seed.
 
 ## 7. What the question for the land names
 
