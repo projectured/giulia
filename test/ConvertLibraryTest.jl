@@ -236,3 +236,45 @@ const UNION_PLACE_PROGRAM = """
     parts = ["set_parts(hide($items), hide($corner))" for items in ("[1, 2]", "[1.0, 2.0]", "Any[1, 2]", "1:0", "nothing", "\"text\"") for corner in ("nothing", "(1, 2)", "(1.5, 2.5)", "(1, 2, 3)", "7")]
     @test find_call_differences(UNION_PLACE_PROGRAM, [kinds; corners; parts; "add_table()"]; library = CONVERT_LIBRARY) == []
 end
+
+# A method for `Type{AbstractVector{T}}` does not take the type `AbstractVector`, which leaves its elements open.
+const OPEN_PLACE_PROGRAM = """
+    struct Group
+        items::AbstractVector
+    end
+    mutable struct Slot
+        items::Union{Nothing,Vector}
+        pair::Pair
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function get_list(value)::AbstractVector
+        return value
+    end
+    function get_numbers(value)::Vector{<:Integer}
+        return value
+    end
+    function make_group(value)
+        return Group(value).items
+    end
+    function set_slot(value, pair)
+        slot = Slot(nothing, 1 => 2)
+        slot.items = value
+        slot.pair = pair
+        return string(slot.items, " ", slot.pair)
+    end
+    function push_list(value)
+        lists = AbstractVector[]
+        push!(lists, value)
+        return lists[1]
+    end
+    """
+
+@testset "a type that leaves a part open is the type of a place" begin
+    values = ["[1, 2]", "[\"a\"]", "nothing", "5", "(1 => 2)"]
+    lists = ["string($name(hide($value)))" for name in ("get_list", "get_numbers", "make_group", "push_list") for value in values]
+    ranges = ["string($name(hide(1:3)))" for name in ("get_list", "make_group", "push_list")]
+    slots = ["set_slot(hide($value), hide($pair))" for value in values for pair in ("(3 => \"b\")", "4")]
+    @test find_call_differences(OPEN_PLACE_PROGRAM, [lists; ranges; slots]; library = CONVERT_LIBRARY) == []
+end

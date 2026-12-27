@@ -30,8 +30,24 @@ function converts_by_method(program::Program, found::Int, type::Int)
     end
     needed = get_needed_type(names, type)
     for member in get_member_types(names, found)
-        if !can_take(program, type, member) && (has_own_convert(program, make_convert_slot(names, NAME_CONVERT, needed, member)) ||
-                                                needed != type && has_own_convert(program, make_convert_slot(names, NAME_CONVERT, type, member)))
+        if !can_take(program, type, member) && (has_convert_to(program, needed, member) || needed != type && has_convert_to(program, type, member))
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a method of the program or of the library can win `convert(type, value)` for a value of the type `found`. `find_possible_methods` compares a type in braces only by its name. So for a type
+# that leaves a part open, such as `Vector` or `AbstractVector`, the signature of each method decides: a method for `Type{AbstractVector{T}}` does not take `AbstractVector`, as in Julia.
+function has_convert_to(program::Program, type::Int, found::Int)
+    names = program.names
+    slot = make_convert_slot(names, NAME_CONVERT, type, found)
+    if !leaves_part_open(program, type)
+        return has_own_convert(program, slot)
+    end
+    types = [get_slot_types(names, slot)[1]]
+    for method in find_possible_methods(program, slot)
+        if !has_slot_start(names, method, LANGUAGE_SLOT_START) && fits_signature(program, types, cut_signature(names, ask_signature(program, method), 1, 0), Int[], false)
             return true
         end
     end
@@ -71,7 +87,7 @@ function place_scoped_child!(checker::FunctionChecker, node::Node, index::Int, f
     names = checker.program.names
     value = get_unplaced_value(node.children[index])
     node.children[index] = value
-    if found <= 0 || type == 0 || names_unknown_type(names, found) || !has_own_convert(checker.program, make_convert_slot(names, NAME_CONVERT, type, found))
+    if found <= 0 || type == 0 || names_unknown_type(names, found) || !has_convert_to(checker.program, type, found)
         return place_child!(checker, node, index, found, type)
     end
     return put_convert!(checker, node, index, NAME_CONVERTED, type, found)
