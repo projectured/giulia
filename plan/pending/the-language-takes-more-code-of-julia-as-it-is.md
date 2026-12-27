@@ -668,6 +668,9 @@ end
   place, and the code of the place stays behind the call. So an array and a struct still compute all their values before the first change, as in Julia.
 - **A message names `convert(Type{Radius}, Int)`** and not the call `%placed`, which nobody writes. The list of the calls of a run that stopped, `explain` and `profile` still show `language %placed(Type{Radius}, Int)`, because both servers show each call there
   as the run has it.
+- **A constant with a type also needs a name** (fault 250). `const ::Int = 1` stopped the reader, because the definition had the number 0 as its name. It gets the message about the form of a constant. The random texts of the comparison `reader` found it.
+- **`orders` compares more codes now.** With the repair of fault 177, each edit writes the code of the slots without a definition into the store, so the four branches have more answers in common. Two of them needed a rule in the comparison: the block
+  `methods f(T)` has its methods in the order of the long numbers, and `field x` with a number and with only a name are two questions. The compiler did not change.
 - **`ListPartTest` is two files.** It needed 98 % of its limit before this step and 100 % after it. `FlagListTest` has the last three of its tests, and no check went away.
 
 **What can go wrong:**

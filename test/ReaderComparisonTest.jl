@@ -136,6 +136,9 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     statements = ["if $sign(x, a)$(gap)g(x)\n end" for sign in ("+", "==", "<", "f") for gap in ("", " ")]
     @test compare_statements(statements).different == 0
     @test compare_readers(["const(LIMIT = 1)", "const (LIMIT = 1)\nconst A = 2", "const (LIMIT) = 1", "const LIMIT = (1)"]).different == 0
+    # A constant with a type also needs a name.
+    typed = ["const ::Int = 1", "const (::Int) = 1", "const ::Int = add(1, 2)", "const (LIMIT::Int) = 1"]
+    @test compare_readers(typed) == (; accepted = 1, rejected = 3, stricter = 0, different = 0)
     # Only Julia reads the index of a number with a `-`, and an operator as the name of a field.
     @test compare_readers(["function f(x)\n return x == -1[1, 2]\nend", "struct  Box ~\n value::Int\nend"]) == (; accepted = 0, rejected = 0, stricter = 2, different = 0)
     # Julia reads a text directly after `in` and after the name of a macro without its values, and the reader refuses each such text.

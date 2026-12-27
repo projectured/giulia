@@ -7,6 +7,7 @@ digraph plan_map_quality {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  CP4 [label="All processors 4 · one list\nfor the compile processes", group=CP];
   LO1 [label="Loop over an array 1 ·\nthe probe of ten loops", group=LO];
   SX2 [label="Smaller executables 2 · the\nbuild leaves out methods", group=SX];
   SX1 [label="Smaller executables 1 ·\nthe probe of six programs", group=SX];
@@ -42,7 +43,6 @@ digraph plan_map_quality {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  CP4 [label="All processors 4 · one list\nfor the compile processes\n(one measure is open)", group=CP];
   SF1 [label="Simple forms 1 · another\nspelling, such as f(x) = x\n(in work)", group=SF];
   F12 [label="Facts 12 · proof\n(the last measures are open)", group=F];
   TL3 [label="Limits of the tests 3 · the\nprobe of equal functions\n(in work)", group=TL];
@@ -58,12 +58,12 @@ digraph plan_map_quality {
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  CP3 [label="All processors 3 ·\nthe divided check\n(waits for the owner)", group=CP];
   GA2 [label="Less garbage 2 · the probe\nof five changes\n(waits for the owner)", group=GA];
   HO1 [label="A holder again 1 · the probe\n(waits for the owner)", group=HO];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  CP3 [label="All processors 3 ·\nthe divided check,\nwith threads", group=CP];
   WH7 [label="Without a search 7 · \nthe open arenas\n(the probe is done)", group=WH];
   TL2 [label="Limits of the tests 2 · at\nmost 20 jobs at GitHub", group=TL];
   TL4 [label="Limits of the tests 4 · equal\nfunctions compile one time", group=TL];

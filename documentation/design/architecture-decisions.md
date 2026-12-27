@@ -1583,10 +1583,11 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   which is 8 programs of 10,000 functions. And the runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so a
   holder waits inside one call. **Rejected:** each read in a copy of the holder, an edit in the holder itself, a holder for each program, and a holder that reads
   the changes of each edit from the store.
-- **Why an edit searches before the copy for its tests:** the next holder is a copy of the request, and what only the copy for the tests computes is lost. The code that selects
-  a method for a call, and the block of the methods of a name, are answers that only the tests ask for. In a program with 10,000 functions, where one function has 400
-  methods, each edit computed them again and took 414 ms. With the search in the request, it takes 34 ms. Both are the median on a quiet machine. With 10 methods, both ways take 13 ms.
-  The next edit writes these answers into the store, as it does with the answers of a read. The garbage of the search stays in the next holder until it searches for free memory:
+- **Why an edit searches before the copy for its tests:** the next holder is a copy of the request, and what only the copy for the tests computes is lost. The code that calls
+  a C function is an answer that only the tests ask for. The code that selects a method for a call, and the block of the methods of a name, are answers of the edit itself
+  ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)). In a program with 10,000 functions, where one function has 400
+  methods, an edit that computes these two again takes 414 ms, and one that has them in its memory takes 34 ms. Both are the median on a quiet machine. With 10 methods, both ways take 13 ms.
+  The next edit writes the answers of the search into the store, as it does with the answers of a read. The garbage of the search stays in the next holder until it searches for free memory:
   with 1,000 tests, each edit leaves 2.6 MB in place of 0.4 MB. So this search reads only the start of the tree of each test. In a series of edits without a pause, the program with
   400 methods meets the search for free memory at each 31st edit, which then takes about 215 ms. With a pause of 0.6 s, none does. **The owner** decided on 2026-12-24, after a probe,
   that the request searches. The search has a `catch`, because the branch has the edit already, and a fault must not take the answer of the edit. The memory then counts as one
@@ -5937,6 +5938,7 @@ circle, the computation stops, and the loop around it finds the answer as before
 | 4 | 35.6 s, 588.1 G instructions | 33.0 s, 588.3 G instructions |
 | 1 | – | 65.7 s, 587.0 G instructions |
 
+- **The work is divided evenly,** measured on 2026-12-27. With 32 processes, the longest share of the time of the processor is 1.08 to 1.17 times the mean for the `build` of the compiler, and 1.13 and 1.24 times for this `set`. With 16 processes, it is at most 1.04 times the mean.
 - **The memory is the price.** With 8 processors, the largest memory of all processes together is 1,780 MB in place of 1,565 MB. With 16, it is 1,877 MB in place of 1,674 MB. A process grows until its end, and the longest texts make it grow most. With the list, each process starts
   with such a text, and all of them end at the same moment. Then they have 525 MB of their own together, and with the fixed shares 318 MB at the largest moment.
 - **The bytes are equal.** The code file is the same with 1, 4, 8 and 16 processors, and in one server it is the same with the fixed shares and with the list. With planted faults, the answer is the same with 1 and with 4 processors.
