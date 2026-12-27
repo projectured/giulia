@@ -51,7 +51,7 @@ end
             write(compiler, "#!/bin/sh\nwhile [ \"\$1\" != -o ]; do shift; done\nexec cp $(get_runtime_path()) \"\$2\"\n")
             chmod(compiler, 0o700)
             for other in ("#!/bin/sh\necho another version\n", "#!/bin/sh\nexit 1\n")
-                write(path, other)
+                replace_program(path, other)
                 withenv(() -> build_runtime(path), "PATH" => "$(dirname(compiler)):$(ENV["PATH"])")
                 @test readchomp(`$path runtime-version`) == Giulia.compute_runtime_version()
             end

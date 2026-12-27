@@ -70,6 +70,9 @@ The rules:
   `facts-of-a-circle-of-calls` and `square-near-the-smallest-number` have only the log of the night as their proof: a process of `questions` needs up to 5.6 GB, and the local Julia does not show fault 223.
   Fault 220 (merges 202612270139) has no line: its message "… is no field of this struct" can also come from another fault of a merge, and the output does not have the decision that the merge refused.
 - [x] 4. The workflow, the job with the summary, and the testing guide. The script of the issue needs no change: it looks for lines that start with `seed`, and a round with a known cause has no such line.
+  The first entry of this branch at GitHub (run 52105199945) had 19 green comparisons and one red test, which `main` has too: `ExecutableSlotsTest` ran a program and wrote other bytes into its file, and
+  the system refused this with "Text file busy". The watch of the memory in `Workers.jl` reads `smaps_rollup` of each process, and such a read holds the memory of the program with its file, also after its
+  end. Beside two readers, 12 of 1,000 writes into the file of an executable failed, and 0 of 1,000 with `replace_program`, which makes a new file. `TestRunTest` had the same step.
 - [ ] 5. A run by hand on GitHub on a temporary branch, when the coordinator gives the time. It must show the known causes as known.
 
 The land comes after the word of the owner.
