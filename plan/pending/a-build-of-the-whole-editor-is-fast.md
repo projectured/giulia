@@ -50,7 +50,8 @@ A program with many methods behind open calls shows the growth. These are the in
   ([decision 284](../../documentation/design/architecture-decisions.md#284-the-methods-that-can-fit-a-call-are-an-answer-of-the-store)).
   - [x] The question `ASK_POSSIBLE_METHODS`, the search for the callers through it, the documents and the tests.
   - [x] A guard: the row "the check of 200 functions with 10 open calls each, 2000 methods" of the exact measures, in the group `open-builds`.
-  - [ ] The near tests and the random comparisons.
+  - [x] The near tests: 15 files with 25,320 checks.
+  - [ ] The random comparisons.
   - [ ] The proof for the whole editor: each answer of the check is equal with and without the stored list.
   - [ ] The numbers of the first check, of the small edits and of a build ([section 5](#5-the-stored-list-of-the-methods)).
 - [ ] **Step 6: a build after a change of one function.** The profile of step 4 decides the way. Known now: 46 % of the 31 s is the search for free memory in a job of 4 GB, and the methods of each block are found two times, for the list and for the names.
