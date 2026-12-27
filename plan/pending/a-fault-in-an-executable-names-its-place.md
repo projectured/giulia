@@ -113,6 +113,8 @@ Each word more costs 2 instructions. Five words gave +2.1 % and +2.2 % in the fi
 
 **The tests** (run 4, one process): `FaultPlaceTest` 94 checks, `ExecutableSlotsTest` 368, `WaitingCallsTest` 6,031, `ExecutableTaskTest` 9, `PrintTest` 124, `DocumentationTest` 311 and `NamesTest` 23. All pass.
 
+**Each fault of the table of the ends** has the line with the correct names. `FaultPlaceTest` and `executables` show it for all of them but two. I looked at these two one time by hand: the end of the memory, and Ctrl-C. An exit code that is not from 0 to 255 is no fault, and it has no calls.
+
 **The random comparison** `executables` (run 6, seeds 1001 to 1003): 3 rounds with 360 calls and no difference. 160 faults had the names of a test with the same call, and each size of a frame in the 60 files was that of the tables.
 
 **The slow files** (run 5): `BuildTest` passes with 903 checks and 64 % of its limit. All 12 checks of `CloneTest` pass, but it needs 538 G instructions, and its limit is 490 G. It was so in two runs. The seed in git holds the compiler from before this work, so the first start of a clone compiles

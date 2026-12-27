@@ -3,6 +3,8 @@
 load_helpers("CallTableUse", "ExecutableComparison", "InstanceUse")
 
 const FAULT_PLACES = """
+    const LIBC = "libc.so.6"
+    const ABSENT_LIBRARY = "libabsent-for-a-test.so.0"
     struct NoLabel <: Exception
         index::Int
     end
@@ -83,6 +85,19 @@ const FAULT_PLACES = """
         requires(index <= 3)
         return read_item(items, index)
     end
+    @noinline function ask_parent()::Int
+        return Int(ccall((:getppid, LIBC), Int32, ()))
+    end
+    @noinline function run_quiet(work::Function)::Int
+        declares(no_outside_effect)
+        return work()::Int + 1
+    end
+    @noinline function read_number(text::String)::Int
+        return parse(Int, text) + 1
+    end
+    @noinline function call_library(value::Int)::Int
+        return Int(ccall((:absent_function, ABSENT_LIBRARY), Int32, (Int32,), Int32(value))) + 1
+    end
     function run_kind(kind::String)::Int
         items = [1, 2, 3]
         if kind == "deep"
@@ -120,6 +135,12 @@ const FAULT_PLACES = """
             return keep_large_frame(items, 1, 2, 3, 4, 5, 6, 7, 8)
         elseif kind == "condition"
             return read_checked(items, 4)
+        elseif kind == "declaration"
+            return run_quiet(ask_parent)
+        elseif kind == "parse"
+            return read_number("3x")
+        elseif kind == "library"
+            return call_library(3)
         elseif kind == "long"
             return read_deep(items, 60)
         elseif kind == "stack"
@@ -134,14 +155,14 @@ const FAULT_PLACES = """
         return value + length(arguments) - 1    # a call at the end would be a jump, so `main` would not wait
     end
     """
-const EXACT_KINDS = ["deep", "copy", "closure", "throw", "error", "division", "finally", "after", "task", "open", "frame", "condition"]
+const EXACT_KINDS = ["deep", "copy", "closure", "throw", "error", "division", "finally", "after", "task", "open", "frame", "condition", "parse", "library"]
 const FAULT_KINDS = [EXACT_KINDS; "rethrow"; "wait"; "long"; "stack"; "wide"]
 
 "The calls of an entry as texts, the innermost one first, without the function that called `run_kind`."
 list_fault_calls(entry) = ["$(call["method"]): $(get(call, "expression", ""))" for call in entry["calls"] if !startswith(call["method"], "test_") && !startswith(call["method"], "main(")]
 
 @testset "the place of a fault in an executable" begin
-    tests = join("function test_$kind()\n    return run_kind(\"$kind\") == 0\nend\n" for kind in FAULT_KINDS)
+    tests = join("function test_$kind()\n    declares(outside_effect)\n    return run_kind(\"$kind\") == 0\nend\n" for kind in FAULT_KINDS)
     mktempdir() do folder
         with_new_server(folder) do send
             @test ask_json(send, "set", "main"; input = FAULT_PLACES * tests)["errors"] == []
@@ -162,6 +183,9 @@ list_fault_calls(entry) = ["$(call["method"]): $(get(call, "expression", ""))" f
                 @test answer["code"] == 0 && answer["program"] == 2 && !haskey(answer, "unknown_calls_after") && !haskey(answer, "more_calls")
                 @test list_fault_calls(answer) == list_fault_calls(problems["test_$kind()"]) != []
                 @test last(answer["calls"])["method"] == "main(Vector{String})" || kind == "task"
+            end
+            @testset "a broken declaration has its calls, which a test does not give" begin
+                @test list_fault_calls(explain(path, "declaration")) == ["ask_parent(): ccall((:getppid, LIBC), Int32, ())", "run_quiet(Function): work()", "run_kind(String): run_quiet(ask_parent)"]
             end
             @testset "the sizes of the frames are those of the tables in the store" begin
                 count, faults = compare_frame_sizes(path, folder)
