@@ -213,7 +213,7 @@ end
 - **`Regex(text, flags)` reads a pattern with the rules of Julia,** which has them from the C library PCRE2. The flags are `i`, `m`, `s` and `x`. A wrong pattern throws an `ErrorException` with the text and the offset of Julia.
 - **There is no literal `r"…"` yet,** and no `s"…"`. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-the-regular-expressions-part-45) has both. Until then, make a pattern one time and keep it in a
   field or a variable, because each `Regex(text)` reads the text again.
-- **A group can be `nothing`,** and it is a part of a text, so `parse`, `tryparse` and an array of texts need `String(found[2])`, as in `parse(Int, String(found[2]))`. It throws a `MethodError` for a group without a match, as Julia does for `parse(Int, found[2])`. The compiler refuses `string(found[1])` and `"$(found[1])"` without a test for `nothing`. `isempty(found[1])`, `length`, `strip`, `split`, `==` and `something(found[1], "")` need no test.
+- **A group can be `nothing`,** and it is a part of a text, so `parse`, `tryparse` and an array of texts need `String(found[2])`, as in `parse(Int, String(found[2]))`. It throws a `MethodError` for a group without a match, as Julia does for `parse(Int, found[2])`. `"$(found[1])"` and `string(found[1])` have the text `nothing` for such a group, as in Julia. `isempty(found[1])`, `length`, `strip`, `split`, `==` and `something(found[1], "")` need no test.
 - **The library has an engine of its own** ([decision 270](../../design/architecture-decisions.md#270-regular-expressions-have-an-own-engine-and-a-literal-has-machine-code-of-its-own)). `library/pattern.gl` reads a pattern into a tree and writes steps from it. `library/match.gl` goes through the steps. It keeps the
   ways that are left in an array, so a long text needs no deep stack.
 - **A search first looks for its first character.** The pattern knows which bytes a match can start with, and a text that each match has. So a long text without a match needs few steps.
@@ -366,6 +366,7 @@ exponent from -4,096 to 24,576 it multiplies, and for each other one it computes
 - **Each `muladd` of Julia is an `fma` here.** Julia lets the compiler join a multiplication and an addition into one operation, and its compiler does this on each processor that has it. So `x ^ y` has the bits of
   Julia there, and the library has the same bits on each processor. Without the join, 51 of 40,000,000 random powers have another last bit.
 - **`fma` is the function of the C library,** as `fmod` in `mod`. It is exact on each processor. An executable needs `libm.so.6` only when its program calls one of the two.
+- **`x ^ 2.0` and `x ^ 2` can differ in the last bit,** as in Julia: `x ^ 2` is `x * x`, and `x ^ 2.0` also adds the error of the product. This is so only for results near the smallest numbers, below about 4e-292.
 - **A negative base with an exponent that is not whole** throws the `DomainError` of Julia.
 - **The time:** one power in a loop with 10,000,000 different bases needed 82 ns, and 17 ns in Julia. It calls `fma` 21 times and reads 39 digits of the tables.
 

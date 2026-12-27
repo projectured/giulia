@@ -830,7 +830,7 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
             message = combine_texts(["the process of the tests ended with ", describe_process_end(code)])
         end
         open_object!(writer)
-        write_text_field!(writer, "error", combine_texts(["a fault in the server: ", message]))
+        write_text_field!(writer, "error", describe_fault(message))
         close_object!(writer)
     end
     close_file(output)
@@ -912,7 +912,7 @@ function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::Te
     shown = share_room([list_test_changes(bound, report.changes), problems, list_blocked_tests(bound, report)], request.limit)
     open_object!(writer)
     if length(report.faults) > 0
-        write_text_field!(writer, "error", combine_texts(["a fault in the server: ", show_names(bound, report.faults[1])]))
+        write_text_field!(writer, "error", describe_fault(show_names(bound, report.faults[1])))
     end
     write_number_field!(writer, "passed", count_passed(report))
     outside_count = count_outside_tests(bound.program, report)

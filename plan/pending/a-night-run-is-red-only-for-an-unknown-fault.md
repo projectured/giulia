@@ -34,7 +34,10 @@ Some more rounds looked like faults of a comparison and are not:
   correct call gets a false error behind a blocked call. This is fault 187, and the branch `no-error-behind-an-error` repairs it.
 - **numbers 270984:** Julia 1.14.0-rc1 computes `x ^ n` with an `n` of 2 that only the run knows as `x * x` (`n64 == 2 && return x * x` in `base/special/pow.jl`). `compute_float_power` in `runtime/FloatArithmetic.c`
   adds the error of the product, as an older Julia did. The results differ only near the smallest number: `2.6883278043121747e-154 ^ 2` is `7.227106383437918e-308` in Julia and `…919e-308` in Giulia. This is
-  fault 223, and this plan does not repair it. A local Julia without this line does not show the difference.
+  fault 223. A local Julia without this line does not show the difference.
+  **The repair has two places.** `compute_float_power` in `runtime/FloatArithmetic.c` gives `x * x` for an `n` of 2. Julia has this line only for a whole exponent, so `x ^ 2.0` keeps the error of the product.
+  `raise_to_float` in `library/library/power.gl` used the C function for each whole exponent, so it computes this square itself now. `PowerTest` has 20,000 squares near the smallest numbers for both: without the
+  change of the library, 106 results of `x ^ 2.0` are wrong, and without the change in C, 106 of `x ^ 2`. The line `square-near-the-smallest-number` left the list with the repair.
 
 ## 3. The list of the known causes
 

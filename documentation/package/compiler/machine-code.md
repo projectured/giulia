@@ -955,6 +955,12 @@ language, a seed and an executable of a build with `--processor x86-64` use the 
 [decision 183](../../design/architecture-decisions.md#183-a-build-makes-code-for-the-processor-of-the-machine)). LLVM makes both from the same text, and the key of a
 block holds the machine.
 
+## Tables of constants
+
+LLVM makes a table from a chain of comparisons whose branches give constants. A table of numbers or of distances lies behind the code of the block. A table of addresses can not, because a block runs at each address.
+LLVM makes one when a number inside the chain has no constant text of its own. Then the object file has a section that is not only read, and the server compiles the text a second time with the attribute
+`no-jump-tables` ([decision 272](../../design/architecture-decisions.md#272-a-function-whose-table-would-hold-addresses-is-compiled-a-second-time-without-tables)). The chain of this function then runs as comparisons.
+
 ## Copies of small functions
 
 A function holds a copy of each small function that it calls
