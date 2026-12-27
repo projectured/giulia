@@ -2279,7 +2279,10 @@ end
 # The call of a value: a variable, a type parameter, a field, or another expression. The compiler does not know the keywords of the function. The
 # parser makes a node of this kind for `Ptr{T}(address)`, `Vector{T}(undef, count)` and `Box{Int}(3)` too, because a type in braces is no name there.
 function check_value_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
-    if node.children[1].kind == NODE_PARAMETERS && has_computed_type(node.children[1])
+    if has_computed_names(node.children[1])
+        check_computed_names!(reader, node, assigned)
+        return
+    elseif node.children[1].kind == NODE_PARAMETERS && has_computed_type(node.children[1])
         check_computed_new!(reader, node, assigned)
         return
     elseif node.children[1].kind == NODE_PARAMETERS
@@ -2525,6 +2528,9 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         add_code_error!(reader.reading, node, get_joined_form(node.name))
     elseif node.name == NAME_SCOPED_VALUE
         add_code_error!(reader.reading, node, SCOPED_VALUE_FORM)
+    elseif node.name == NAME_NAMED_TUPLE && length(node.children) == 0
+        # `NamedTuple()` is `(;)`, and the name keeps how the text has it.
+        node.kind = NODE_NAMED_TUPLE
     elseif node.name == NAME_NAMED_TUPLE
         add_code_error!(reader.reading, node, NAMED_TUPLES_ARE)
     elseif node.name == NAME_IO_BUFFER
