@@ -4338,10 +4338,14 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
   definition that leads to the stop gets a warning, which says each step of the way.
 - **The errors and the warnings of an exact code do not wait for the repair of another definition.** After the first call of a definition with an error, the check of a function asks for no result type,
   and such a function has no code. So nothing would ask for the exact codes that only such a function calls. The answer about a function names each slot that it calls, and the server asks for the answers of
-  those that the compiler makes a tree for (`answer_made_slots!` in [StoreWrite.gl](../../server/StoreWrite.gl)). It also asks for the codes that the call of a function as a value can select, because no
-  answer names them.
-- **The list of the errors and the count of the blocked functions follow the same calls** (`is_selected_in_run` in [ExactMessage.gl](../../compiler/ExactMessage.gl), `list_reaching_callers!` in
-  [ShowAnswer.gl](../../server/ShowAnswer.gl)): the calls by name, the calls that select a method in the run, and the functions as values. So an answer that counts a blocked function names an error.
+  those that the compiler makes a tree for (`answer_made_slots!` in [StoreWrite.gl](../../server/StoreWrite.gl)).
+- **A function as a value needs its general code only when a call can reach it.** The value must get into an open place, such as a field of the type `Any`, also inside another value or as the result of a
+  function that gets there. Then the code of a slot without a tree leads to the general code: `type Holder`, `type Typeof {f}`, `called f(Any)`. So the server also asks for the code of these slots, and the
+  store has it before the first run. `make() = f` alone needs no code of `f`, and an error there blocks nothing.
+- **An error counts only when a definition of now needs its slot** (`is_needed_slot` in [ShowAnswer.gl](../../server/ShowAnswer.gl)). An edit can leave an older code in the store. The search follows the
+  called slots of each definition, as the server in Julia does (`get_made_slots`). The list of the errors and the count of the blocked functions use the same slots, so an answer that counts a blocked function
+  names an error.
+- **Rejected: each use of a function as a value needs its general code.** A test that can run is then blocked.
 - **A stop "not in the language yet" can not be caught.** Else a program could take another way than in Julia, and nobody would see it.
 - **A tuple with too few parts is such a place.** The stop for `a, b = value` holds the assignment `a, _ = value`, so `a` gets its part before the `BoundsError`, as in Julia. A loop over `()` is no such place: it is code
   that never runs, because Julia runs it zero times.

@@ -279,6 +279,90 @@ function find_made_callers!(made::MadeCallers, bound::BoundProgram)
     end
 end
 
+# The slots without a definition that the definitions of a program need now, directly or through each other. An edit can leave the answer about another one in the store, with
+# its errors. The memory of the program keeps the slots until an answer of the compiler changes.
+mutable struct NeededSlots
+    change_count::Int
+    slots::NumberMap
+end
+
+function make_needed_slots()
+    return NeededSlots(-1, make_number_map())
+end
+
+# Whether a definition of now needs a slot. The server in Julia keeps the checks of the same slots (`get_made_slots`). A function that has `f` only as a value which no call can
+# reach needs no code of `f`.
+function is_needed_slot(bound::BoundProgram, slot::Int)
+    program = bound.program
+    if !is_made_slot(program.names, slot)
+        return true
+    end
+    needed = program.store.needed_slots
+    if needed.change_count != program.change_count
+        needed.slots = find_needed_slots!(program)
+        # The search can answer questions too, but it changes no answer that it read.
+        needed.change_count = program.change_count
+    end
+    return find_value(needed.slots, slot) != 0
+end
+
+function find_needed_slots!(program::Program)
+    names = program.names
+    needed = make_number_map()
+    waiting = Int[]
+    for group in read_lines(program, ask(program, ASK_METHOD_GROUPS, NAME_MODULE))
+        for method in read_lines(program, ask(program, ASK_GROUP_METHODS, group))
+            push!(waiting, method)
+        end
+    end
+    while length(waiting) > 0
+        slot = pop!(waiting)
+        for called in list_needed_slots(program, slot)
+            if find_value(needed, called) == 0
+                set_value!(needed, called, 1)
+                if !is_c_slot(names, called)
+                    push!(waiting, called)
+                end
+            end
+        end
+    end
+    return needed
+end
+
+# The slots without a definition that a slot needs: those that its function calls, the trees of the comparisons that it has as values, and the exact code that blocks it. No
+# called slot names this code when it is behind another exact code whose method has an error.
+function list_needed_slots(program::Program, slot::Int)
+    names = program.names
+    needed = Int[]
+    if has_made_code(names, slot)
+        for called in read_code_slots(program, find_question_text!(program, ASK_CODE, slot))
+            if is_made_slot(names, called)
+                push!(needed, called)
+            end
+        end
+        return needed
+    end
+    text = find_question_text!(program, ASK_FUNCTION, slot)
+    if text == ""
+        return needed
+    end
+    answer = read_function_answer(program, text)
+    for called in answer.called_slots
+        if is_made_slot(names, called)
+            push!(needed, called)
+        end
+    end
+    for value in answer.value_slots
+        if has_made_tree(names, value)
+            push!(needed, value)
+        end
+    end
+    if answer.obstacle != 0 && is_exact_slot(names, answer.obstacle)
+        push!(needed, answer.obstacle)
+    end
+    return needed
+end
+
 # The functions that reach a slot through slots whose code the compiler makes.
 function list_made_callers(made::MadeCallers, names::TextTable, slot::Int)
     callers = Int[]
@@ -402,7 +486,10 @@ function list_reaching_callers!(search::CallerSearch, slot::Int)
         end
     end
     for value_slot in list_value_slots!(search, slot)
-        add_naming_callers!(callers, seen, search, selecting_readers, value_slot)
+        # The function as a value names no code of its own, so the code can be one that an edit left in the store.
+        if length(get_slot_list(search.callers, value_slot)) > 0 && is_needed_slot(search.bound, slot)
+            add_naming_callers!(callers, seen, search, selecting_readers, value_slot)
+        end
     end
     for selection in get_slot_list(search.calls, slot)
         add_naming_callers!(callers, seen, search, selecting_readers, selection)
@@ -476,8 +563,10 @@ function list_faults(bound::BoundProgram)
                 # An error in a method of the language is an error of each call. The errors of another slot that the compiler makes are those of the
                 # definition that it makes the slot from, when they are not its own.
                 if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
-                    is_own = find_made_definition(program, slot) == 0 || has_own_errors(program, slot)
-                    push!(faults, Fault(slot, is_function, has_errors && is_own))
+                    has_own = has_errors && (find_made_definition(program, slot) == 0 || has_own_errors(program, slot))
+                    if !has_own || !is_function || is_needed_slot(bound, slot)
+                        push!(faults, Fault(slot, is_function, has_own))
+                    end
                 end
             end
         end

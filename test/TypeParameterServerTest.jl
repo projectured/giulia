@@ -1078,6 +1078,59 @@ end
     end
 end
 
+# A call can reach a function as a value only when the value gets into an open place, also inside another value or as the result of a function that gets there. A program that only has the
+# value runs, although the general code has an error. An edit from one form to the other leaves the general code in the store.
+@testset "the general code of a function as a value blocks only the functions that can reach it, in both servers" begin
+    program = """
+        function apply(action, x)
+            return action(x)
+        end
+        struct Holder
+            action::Any
+        end
+        struct Keeper{F}
+            action::F
+        end
+        struct Counter
+            step::Int
+        end
+        function (counter::Counter)(size::T) where {T}
+            if size < 1
+                return 1
+            end
+            return counter(size - counter.step)
+        end
+        function count_down(size::T) where {T}
+            if size < 1
+                return 1
+            end
+            return count_down(size - 1)
+        end
+        function make()
+            return count_down
+        end
+        function hold(action::F) where {F}
+            return Holder(action)
+        end
+        """
+    write_go(line) = "function go(size::Int)::Int\n    $line\n    return 1\nend\nfunction test_go()\n    return go(3) == 1\nend\n"
+    reached = ("apply(count_down, size)", "Holder(count_down)", "Any[(count_down, 1)]", "[count_down]", "string((count_down, 1))", "Holder(() -> count_down)", "(() -> Holder(count_down))()", "Holder(make())", "Holder(make)",
+               "hold(count_down)", "Holder(Keeper(count_down))", "Holder((action = count_down, size = 1))", "Holder(Counter(1))", "string(Counter(1))")
+    unreached = ("count_down", "(count_down, 1)", "(() -> count_down)()", "() -> Holder(count_down)", "make()", "Keeper(count_down).action", "(action = count_down, size = 1)", "count_down === make", "Counter(1)")
+    for (forms, can_reach) in (reached => true, unreached => false), form in forms
+        @testset "$form" begin
+            with_both_servers() do ask
+                for (text, is_blocked) in (program * write_go("value = $form") => can_reach, write_go("value = count_down") => false, write_go("value = $form") => can_reach)
+                    answer = ask("set", "--all"; input = text)
+                    @test contains(answer, "calls itself and has no written result type") == is_blocked
+                    @test contains(answer, "\"errors\": [], \"blocked_count\": 0") != is_blocked
+                    @test contains(ask("test", "--all"), is_blocked ? "\"blocked\": [{\"test\": \"test_go()\"" : "\"passed\": 1")
+                end
+            end
+        end
+    end
+end
+
 # The store still has the code of the method from before the edit, and no call can select it.
 @testset "an edit of a method that the program uses as a value leaves no error of its old code" begin
     write_program(type) = """
