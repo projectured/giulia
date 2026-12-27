@@ -56,7 +56,7 @@ function find_list_call_type!(checker::FunctionChecker, node::Node)
     elseif node.name != 0 && is_vector_type(names, node.name)
         return find_array_type_call!(checker, node)
     end
-    if has_number(types, 0) && !checker.has_unknown_types || !check_listed_name!(checker, node) || has_number(types, 0)
+    if has_number(types, 0) && !checker.hides_types || !check_listed_name!(checker, node) || has_number(types, 0)
         return 0
     end
     parts = read_tuple_parts(names, types[1])

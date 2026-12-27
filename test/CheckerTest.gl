@@ -5421,6 +5421,121 @@ function test_checker_checks_the_callers_of_a_function_with_a_written_result_typ
                                    [SlotError("f()", 2, "the result of f() is Int, the value gives Symbol")]) == ""
 end
 
+# A call behind a blocked call has no known type. So nothing that depends on it is an error.
+
+# The definitions for a method behind `broken()`, which has the only error. `make_span(n)` and `1:n` give a list of places, and `fail()` never comes back.
+function make_blocking_text()::String
+    return combine_texts(["function broken()\n return missing()\nend\nstruct Item\n size::Int\nend\nstruct Span\n last::Int\nend\n",
+                          "function Base.getindex(items::Vector{T}, span::Span)::Vector{T} where {T}\n return items\nend\nfunction make_span(n::Int)\n return Span(n)\nend\n",
+                          "function Base.:(:)(first::Int, last::Int)\n return Span(last)\nend\n",
+                          "function find(items::Vector{Item}, n::Int)\n for item in items\n if item.size == n\n return item\n end\n end\n return nothing\nend\n",
+                          "function pick(items::Vector{Item})\n return items[1]\nend\nfunction fail()\n throw(ErrorException(\"no item\"))\nend\nfunction scale(n::Int)\n return 1.5\nend\n",
+                          "function take(item::Item)\n return item.size\nend\nfunction take_all(items::Vector{Item})\n return length(items)\nend\n",
+                          "function take_float(x::Float64)\n return 1\nend\nfunction take_floats(x::Vector{Float64})\n return 1\nend\n"])
+end
+
+# The errors of a text, without the slots that another slot blocks.
+function find_own_errors(text::String)::Vector{SlotError}
+    own = SlotError[]
+    for entry in find_slot_errors(check_text(text))
+        if entry.line > 0
+            push!(own, entry)
+        end
+    end
+    return own
+end
+
+# The first statements of the method `f(Vector{Item}, Int)` behind `broken()` that give it an error, with this error, or "". Without `broken()`, the method is right too.
+function find_wrong_blocked_case(bodies::Vector{String})::String
+    for body in bodies
+        text = combine_texts([make_blocking_text(), "function f(items::Vector{Item}, n::Int)\n"])
+        error = SlotError("broken()", 2, "there is no function or struct missing")
+        wrong = find_wrong_errors(find_own_errors(combine_texts([text, " broken()\n", body, "\nend"])), [error])
+        if wrong != ""
+            return combine_texts([body, "\n=> ", wrong])
+        end
+        wrong = find_wrong_errors(find_own_errors(combine_texts([text, body, "\nend"])), [error])
+        if wrong != ""
+            return combine_texts(["without the blocked call: ", body, "\n=> ", wrong])
+        end
+    end
+    return ""
+end
+
+function test_checker_gives_no_error_for_an_index_behind_a_blocked_call()
+    return find_wrong_blocked_case([
+        " return take_all(items[make_span(n)])", " return (items[make_span(n)]...,)", " items[make_span(n)][1].size == 1 && return 1\n return 2",
+        " for item in items[make_span(n)]\n take(item)\n end\n return 1", " for place in 1:n\n take_all(items)\n end\n return 1", " rest = items[make_span(n)]\n return length(rest)",
+        " return take_all(items[(n + 1):end])", " rest = items[n:(n + 1)]\n return take_all(rest)"]) == ""
+end
+
+function test_checker_gives_no_error_for_a_variable_with_an_unknown_value()
+    return find_wrong_blocked_case([
+        " found = nothing\n while n > 1\n found = pick(items)\n n = n - 1\n end\n if found === nothing\n return 0\n end\n return take(found)",
+        " found = nothing\n if n > 1\n found = pick(items)\n else\n return 0\n end\n return take(found)",
+        " size = nothing\n if n > 1\n size = scale(n)\n end\n if size isa Float64\n return take_float(size)\n end\n return 1",
+        " found = find(items, n)\n if found === nothing\n found = pick(items)\n end\n return found.size"]) == ""
+end
+
+# The call of `fail()` never comes back, so the variable is no `nothing` behind it.
+function test_checker_gives_no_error_behind_a_blocked_call_that_never_comes_back()
+    text = combine_texts([make_blocking_text(), "function f(item::Union{Nothing,Item})\n broken()\n if item === nothing\n fail()\n end\n for n in item.size\n end\n return item.size\nend\n",
+                          "function g(size::Union{Nothing,Int})\n broken()\n size === nothing && fail()\n total = 0\n for n in [size]\n total = total + n\n end\n return total + rem(size, 2)\nend"])
+    return find_wrong_messages(text, "f(Union{Nothing,Item})", LineMessage[], LineMessage[]) == "" && find_wrong_messages(text, "g(Union{Nothing,Int})", LineMessage[], LineMessage[]) == ""
+end
+
+function test_checker_gives_no_error_for_a_closure_behind_a_blocked_call()
+    return find_wrong_blocked_case([
+        " function visit(size)::Int\n if size < 1\n return 0\n end\n return visit(size - 1) + take(pick(items))\n end\n return visit(n)",
+        " first = pick(items)\n function visit(item)::Nothing\n for other in items\n other === first || visit(other)\n end\n return nothing\n end\n visit(items[n])\n return n",
+        " get_part = size -> begin\n if size > 2\n return scale(size)\n end\n return 2.5\n end\n return take_float(get_part(n))",
+        " count = 0\n add = () -> begin\n count = count + take(pick(items))\n return 1\n end\n add()\n return items[count]"]) == ""
+end
+
+function test_checker_gives_no_error_for_a_joined_value_behind_a_blocked_call()
+    return find_wrong_blocked_case([
+        " return take_floats([1, scale(n)])", " return take_floats([scale(n), 1])", " x = 2.5\n if n > 1\n x = scale(n)\n end\n return take_float(x)", " return take_float(1 + scale(n))", " return take_float(scale(n) ^ -1)"]) == ""
+end
+
+# The check of a method with a type parameter does not know what `find_size` gives for a value of this type. So an array, a tuple and a variable that get this value have no known type.
+function test_checker_gives_no_error_for_a_joined_value_of_an_unknown_type()
+    head = combine_texts(["function find_size(value::T, size::Int) where {T}\n return size\nend\nfunction take_size(size::Int)\n return size\nend\nfunction take_all(sizes::Vector{Int})\n return length(sizes)\nend\n",
+                          "function take_bytes(bytes::Vector{UInt8})\n return length(bytes)\nend\nfunction take_pair(pair::Tuple{Int,Int})\n return length(pair)\nend\n",
+                          "function get_part(value, name::Symbol)\n return getfield(value, name)\nend\nfunction f(value::T, n::Int)::T where {T}\n"])
+    for body in [" take_all([1, find_size(value, 1)])", " take_all([find_size(value, 1), 1])", " take_bytes([Int8(1), UInt8(7) ^ (get_part(value, :size)::Int & 7)])", " take_pair((1, find_size(value, 1)))",
+                 " size = nothing\n if n > 1\n size = find_size(value, 1)\n else\n size = 3\n end\n take_size(size)",
+                 " size = nothing\n if n > 1\n size = find_size(value, 1)\n end\n if size !== nothing\n take_size(size)\n end",
+                 " size = nothing\n for place in 1:n\n if size === nothing\n size = 1\n else\n size = find_size(value, size)\n end\n end\n size === nothing || take_size(size)"]
+        wrong = find_wrong_check_errors(combine_texts([head, body, "\n return value\nend"]), SlotError[])
+        if wrong != ""
+            return false
+        end
+    end
+    return true
+end
+
+# The own errors of a method stay behind a blocked call, also in a loop.
+function test_checker_keeps_an_own_error_behind_a_blocked_call()
+    head = combine_texts([make_blocking_text(), "function f(items::Vector{Item}, n::Int)\n broken()\n"])
+    slot = "f(Vector{Item}, Int)"
+    message = "there is no take(Int); take exists as take(Item)"
+    return find_first_wrong_message_case([
+        make_message_error_case(combine_texts([head, " return take(1)\nend"]), slot, 3, message),
+        make_message_error_case(combine_texts([head, " rest = items[make_span(n)]\n take_all(rest)\n return take(n)\nend"]), slot, 5, message),
+        make_message_error_case(combine_texts([head, " while n > 1\n n = n - 1\n take(n)\n take(pick(items))\n end\n return 1\nend"]), slot, 5, message),
+        make_message_error_case(combine_texts([head, " return items.size\nend"]), slot, 3, "Vector{Item} has no field size")]) == ""
+end
+
+# A type parameter without a limit can be a list of places, and one below `Integer` is one place.
+function test_checker_knows_the_element_only_for_an_index_that_is_a_number()
+    head = combine_texts([make_blocking_text(), "function g(items::Vector{Item}, place::P) where {P"])
+    return find_first_wrong_message_case([
+        make_silent_case(combine_texts([head, "}\n return take_all(items[place])\nend"]), "g(Vector{Item}, Any)"),
+        make_silent_case(combine_texts([head, "<:Integer}\n return take(items[place])\nend"]), "g(Vector{Item}, Integer)"),
+        make_message_error_case(combine_texts([head, "<:Integer}\n return take_all(items[place])\nend"]), "g(Vector{Item}, Integer)", 2,
+            "there is no take_all(Item); take_all exists as take_all(Vector{Item})")]) == ""
+end
+
 # The check of a method with a type parameter ends when a variable of a loop gets `nothing`, a known value and one without a known type. The first text is a correct program. In the second one, the
 # value has no known type because `broken()` has an error.
 function test_checker_ends_for_a_variable_of_a_loop_with_a_value_of_an_unknown_type()
