@@ -1,7 +1,7 @@
 # A matrix is a type of the library
 
-> **Status (2026-12-27):** a design, and nothing is built. The owner approved the work on this design on 2026-12-27, and not its build. All proposals here are the assistant's.
-> The questions of [section 8](#8-the-questions-to-the-owner) are open. This plan is part 4.5 of [the plan of the values](the-language-gets-the-values-of-julia.md), for the matrices alone.
+> **Status (2026-12-27):** a design, and nothing is built. The owner approved the work on this design on 2026-12-27, and not its build. On the same day the owner chose way A, "matrices in the library",
+> with the two additions for the speed and the limit of [section 5](#5-the-recommendation). All other proposals here are the assistant's, and the questions 2 to 5 of [section 8](#8-the-questions-to-the-owner) are open. This plan is part 4.5 of [the plan of the values](the-language-gets-the-values-of-julia.md), for the matrices alone.
 
 ## 1. The problem
 
@@ -120,12 +120,24 @@ Each of the seven files changes to a list of lists, or to a list with a computed
 | Code of the library | one new file | little | none |
 | Changed files of the editor | none, or one with question 2 | none, or one | seven |
 | New seed | yes, for the three forms | yes, more than one time | no |
-| Speed of an element in a loop | like a list with a computed place; not measured | can be better later | like a list |
+| Speed of an element in a loop | can be equal to way B with the additions of section 5; not measured | a little better in the first version | like a list |
 
 ## 5. The recommendation
 
-**Way A.** It takes the code of the editor with the smallest change of the compiler. Speed does not decide here: the matrices of the charts and of the cursor are small, and the program reads each vector of `MeaningSearch.jl` one time from its matrix. Way A closes no door: when a program needs faster matrices, a later step
-can give the compiler more knowledge about this struct, and no program changes.
+**Way A,** and the owner chose it on 2026-12-27. The question of the owner was which way is more correct, more future-proof, combines better, and is faster on the long run.
+
+- **Correct:** one text says what a matrix does, and an agent can read and test it. With way B, the rules are in each place of the compiler and of the run process that knows an array.
+- **Future:** an array with three dimensions is one more struct. With way B, it is again work in all these places.
+- **It combines:** the type parameters, the open types, the tests, the merge of a changed struct and the instances take a struct as it is.
+- **Julia does the same since version 1.11:** its language has only a block of memory with a fixed size, `Memory{T}`, and `Array` with its size is a struct over it, written in Julia.
+
+**Two additions make the speed equal to way B on the long run:**
+
+1. **One check for each element.** `matrix[r, c]` checks the row and the column. After that, the place in `items` is always inside, so the read and the write of `items` have no second check. The library needs a read and a write without a check for this, and no program outside of the library can call them. The
+   sizes can not change, so LLVM can take the check of the row out of a loop over all rows. This is a part of step 1.
+2. **A block that can not grow,** like `Memory{T}` of Julia, in place of the `Vector{T}` in `items`. Today a program can call `push!(matrix.items, x)` and break the matrix, and a loop must read the place of the elements again after a write. This is step 4, because no program changes with it.
+
+**The limit:** the sum over all elements of a large matrix is at most 10 % slower than in Julia. Nobody measured it before step 1. If it is slower, step 1 stops and asks the owner.
 
 **Two parts of the editor need another answer than a matrix:**
 
@@ -157,29 +169,32 @@ The number of steps is fixed. Each step lands alone, and each start and each lan
 
 - [ ] **Step 1: the type and its functions.** The library gets the file `matrix.gl` with the struct, `size`, `length`, `axes`, `getindex`, `setindex!`, the loop, `==`, `isequal`, `hash`, `copy`, `print`, `show`, `zeros` and `fill` with two sizes, `hcat`, and
   `reduce(hcat, lists)`. The language gets `Matrix{T}(undef, m, n)` and `:` as an index. *Done when* 10,000 random calls agree with stock Julia, the matrix code of `PivotChartView.jl`, `CellTable.jl`, `ChartDocument.jl` and `OllamaLlm.jl` runs with the results of
-  Julia, and the time of a sum over all elements is measured beside Julia. *Needs* a new seed.
+  Julia, and the sum over all elements of a large matrix is at most 10 % slower than in Julia, with one check for each element. *Needs* a new seed.
 - [ ] **Step 2: the list from a rule with two `for`.** *Done when* random rules with two lists give the result of stock Julia, also with an empty list and with values of two types, and `CellMatrix.jl` runs if it stays. *Needs* step 1 and a new seed.
 - [ ] **Step 3: the text of a matrix,** `["name" "age"; "Alice" 30]`. A space then divides two values, so the parser, the printer and the notes learn it. *Done when* the example and the three test files of the editor run as they are. *Needs* step 1 and a new seed.
+
+- [ ] **Step 4: a block of memory with a fixed size** holds the elements of a matrix. *Done when* no program can change the length of `items`, the sum of step 1 is not slower than before, and a loop that writes elements reads their place in memory one time.
+  *Needs* step 1 and a new seed.
 
 **Parts of other work:** `falses` and `BitVector` belong to the work on ranges and lists, and so does `view`. When `falses(m, n)` is a matrix of bits as in Julia, a dictionary with the element type `Matrix{Bool}` converts it. This needs [the own
 `convert` of a type](the-language-takes-more-code-of-julia-as-it-is.md). Until then, `falses(m, n)` is refused, or it gives a `Matrix{Bool}` (question 4).
 
 ## 8. The questions to the owner
 
-1. **Is way A right,** a matrix as a struct of the library? The recommendation is yes.
+1. **Is way A right,** a matrix as a struct of the library? The owner on 2026-12-27: "yes to all three, matrices in the library", for way A with the read without a second check, the block of a fixed size as a later step, and the limit of 10 % against Julia.
 2. **Can the function that paints the pixels of the mouse cursor change in the editor,** from `CartesianIndices` to two loops? The recommendation is yes. The other answer is a step 4 with `CartesianIndex`, `CartesianIndices`, and `.=` for a part of a matrix.
    Today the converter has a replacement by hand for this picture, in its file `WindowReplacements.gl`: `make_glyph_cursor_pixels` returns `nothing`. So the pointer stays the arrow of the system where the editor in Julia shows a hand, for example on a tab that the user can drag and on a chart that the user moves.
    The quick test of the whole editor draws no pointer, so it does not show this loss. With step 1, step 2 and the two loops, the replacement goes away. The three functions of the picture then use no other matrix form than those of this plan: `fill(false, m, n)` stands in place of `falses`.
 3. **Can `CellMatrix` go out of the editor?** It has no user, but its name is exported. The recommendation is yes. If it stays, step 2 makes it run.
 4. **What does `falses(m, n)` give before the own `convert` is there?** The recommendation is a clear refusal, because `falses` gives a `BitMatrix` in Julia, and a program can see the difference. The other answer is a `Matrix{Bool}`: it lets the charts of the pivot table run earlier, with a wrong
    type in `typeof`.
-5. **Which steps, and when?** The recommendation is step 1 when the converter reaches the pivot charts, step 2 with the first program that needs it, and step 3 with the tests of the editor.
+5. **Which steps, and when?** The recommendation is step 1 when the converter reaches the pivot charts, step 2 with the first program that needs it, step 3 with the tests of the editor, and step 4 with the first program that has loops over large matrices.
 
 ## 9. The risks
 
 | Risk | What shows it | What then |
 | --- | --- | --- |
-| The struct is much slower than a matrix of Julia, because each element has two checks | the sum over all elements, in step 1 | one check for the row and one for the column, and the read of `items` without a second check |
+| The struct is much slower than a matrix of Julia, also with one check for each element | the sum over all elements, in step 1, with the limit of 10 % | step 1 stops and asks the owner; step 4 can come first |
 | `===` of two matrices differs from Julia for an empty matrix | a test with two empty matrices | each new matrix has its own `items`, also when it is empty |
 | `:` as an index is read as the start of a symbol, as in `matrix[:a]` | the comparison of the reader with Julia | `:` is the value `Colon()` only before `,`, `]` and `)` |
 | The library grows, and so does the load into a new store | the exact measures | the load of today and the new one stand in this plan |
