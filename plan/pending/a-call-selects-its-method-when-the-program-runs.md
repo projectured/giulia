@@ -3997,6 +3997,10 @@ Each step is a branch of its own, and it starts and lands only with a word of th
   repair at the root is a step that behaves the same in both codes: the exact code gives the values of the step to the run as values of open types. It changes calls with known types too, so it is no part of this step.
 - **An open type beside a struct with an error stopped the compiler,** as `precompile(put, (Cell, Wrong))` when the definition of `Wrong` names a missing type. The first form of this step had this fault, and `main` never had it.
   The random comparisons `loads`, `merges` and `binder` found it, and the near tests did not. The line gets its errors now, and [CheckerTest.gl](../../test/CheckerTest.gl) has the case.
+- **Fault 192, a fault that `main` had too, is repaired with this step.** The random comparison `loads` found it in its round 1017, because the random programs are others now. A program has `Cell{Vector{Int}}(value)` and an own method
+  of `Cell`, and an edit gives the type parameter of `Cell` the limit `Real`. The kept program answers the question about the default constructor of `Cell{Vector{Int}}` again, and the compiler stopped with "the index 0 is
+  outside" in place of the errors about the limit. Now this constructor has no tree, as one of a struct that is gone (`make_constructor_tree` in [Selection.gl](../../compiler/Selection.gl)). The test is in
+  [BinderTest.jl](../../test/BinderTest.jl).
 - [x] **A list names a function with `typeof(name)`,** as in Julia. **The owner** agreed to this form on 2026-12-27. 6 of the 122 lists of the trial have a value of the type `Function`: five of
   `get!(default::Function, dictionary, key)` and one of `set_cell_computation!(cell, compute::Function)`. For an argument `::Function`, the code is the same for each function, so the line can name any function that is a
   value. With the type `Function` itself, Julia compiles the method only when its text does not call the function. So such a line stays an error, and the error names the form with `typeof`. Each of the 104 lines of the test in

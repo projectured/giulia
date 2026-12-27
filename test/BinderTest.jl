@@ -553,6 +553,16 @@ const MOTION = """
         @test !isempty(get_errors(deleted)) && all(message -> contains(message, "Row"), get_errors(deleted))
     end
 
+    @testset "a type parameter gets a limit that a type in braces does not fit" begin
+        # The own method makes the call select its method in the run, so the program keeps a question about the default constructor of `Cell{Vector{Int}}`.
+        write_cell(limit) = "struct Cell{T$limit}\n    value::Any\nend"
+        checked = start_program(write_cell("") * "\n\nfunction Cell{Vector{Int}}(text::String)\n    return 1\nend\n\nfunction make(value)\n    return Cell{Vector{Int}}(value)\nend")
+        @test isempty(get_errors(checked))
+        limited, _ = change(checked, "set"; input = write_cell("<:Real"))
+        @test get_errors(limited) == fill("T of Cell takes only a type below Real, and not Vector{Int}", 2)
+        @test isempty(get_errors(set(limited, write_cell(""))))
+    end
+
     @testset "a name that no thing has" begin
         checked = start_program("function use(a::Int)\n return add(a) + LATER + a.count\nend\nfunction other(p::Pair)\n return p.first\nend")
         @test length(get_errors(checked)) == 4
