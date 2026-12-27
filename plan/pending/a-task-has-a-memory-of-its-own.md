@@ -2,6 +2,8 @@
 
 > **Status (2026-12-26): the design and the plan are approved, and step 1, the probe, is done** ([its numbers](#93-the-result-of-the-measurement)). The owner ordered the design, answered its four questions and approved both with *"Yes to all"* on 2026-12-26. On the same day the
 > owner said *"You can implement this plan"* (19:48 UTC). The steps go in their order, and the plan still stops where section 4 names a decision of the owner: step 2 needs the new measurement and a word of the owner with its numbers.
+> **The new measurement is done (2026-12-27)** ([its results](#104-the-results)), and all three ways hold. The assistant proposes another order of the changes. On the same day the owner said that this question waits: *"the design question should
+> wait"*. So the order of 2026-12-26 stays, and no change of the memory starts before a word of the owner.
 > Nothing of the language is built.
 > The design is in [memory with threads](../../documentation/design/memory-with-threads.md).
 >
@@ -484,7 +486,8 @@ It is a proposal of the assistant: **first F, then B, and then A as step 2 of th
 - **The weak side of B:** without free processors it gains nothing. Then F gives 79 s, and C would give 60 s.
 - **Less garbage** is as fast as F, and it can come at any time.
 
-The order that the owner gave on 2026-12-26 has A directly after this measurement. So the proposal changes it, and it needs a word of the owner.
+The order that the owner gave on 2026-12-26 has A directly after this measurement. So the proposal changes it, and it needs a word of the owner. **The owner saw the proposal on 2026-12-27 and said that the question waits.** Until then
+the order of 2026-12-26 stays, nobody builds F, and nobody writes the design of B.
 
 #### How to run it again
 
