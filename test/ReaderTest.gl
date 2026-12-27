@@ -101,7 +101,8 @@ function test_reader_takes_a_constant_with_a_computed_value()
             return false
         end
     end
-    return are_refused([RefusedText("const A = length", 1, "write a constant as"), RefusedText("const A, B = 1, 2", 1, "write a constant as"), RefusedText("const (A = 1)", 1, "write a constant as")])
+    return are_refused([RefusedText("const A = length", 1, "write a constant as"), RefusedText("const A, B = 1, 2", 1, "write a constant as"), RefusedText("const (A = 1)", 1, "write a constant as"),
+        RefusedText("const ::Int = 1", 1, "write a constant as"), RefusedText("const (::Int) = add(1, 2)", 1, "write a constant as")])
 end
 
 function test_reader_refuses_a_constant_with_a_taken_name()
