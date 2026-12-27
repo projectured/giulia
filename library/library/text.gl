@@ -485,13 +485,11 @@ function cmp₈₂₈₂(a::A, b::B)::Int where {A<:AbstractString, B<:AbstractS
     return sign(ncodeunits(a) - ncodeunits(b))
 end
 
-function comes_before₈₂₈₃ end
-
-function comes_before₈₂₈₃(a::A, b::B)::Bool where {A<:AbstractString, B<:AbstractString}
+function Base.isless(a::A, b::B)::Bool where {A<:AbstractString, B<:AbstractString}
     return cmp(a, b) < 0
 end
 
-function comes_before₈₂₈₃(a::Symbol, b::Symbol)::Bool
+function Base.isless(a::Symbol, b::Symbol)::Bool
     return cmp(string(a), string(b)) < 0
 end
 
