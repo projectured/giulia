@@ -6050,17 +6050,30 @@ precompile(peek, (Cell{Any},))
 
 - **Why:** the platform of the editor with its tests has 28,223 definitions and no error. Each request of it used up to 4.2 GB, and one request for the values of all constants stopped at the limit. A request needs about two times its live memory,
   because the next search starts after as many bytes as live.
+- **What it gives,** measured on 2026-12-27 with that platform and 6 cores. Each round changes 19,189 functions in one `set`, and both rounds go to one server:
+
+| | Limit 4 GB | Limit 8 GB |
+|---|---|---|
+| the first round | 453 s. The check ends, and the tests stop at the limit. | 442 s, 1,244 tests ran |
+| the largest process of it | 4,173 MB | 5,123 MB |
+| the second round | stops at the limit after 15 s, without an answer | 339 s, 1,244 tests ran |
+| the largest process of it | 4,155 MB | 5,737 MB |
+| a `set` that stays below 4 GB: processor time, largest process | 429.1 s, 3,222 MB | 429.9 s, 3,222 MB |
+
 - **It gives time, and no solution.** The live memory grows with the program, so the next larger program can stop again. A smaller memory of the check stays the work of
   [the plan of the check on all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md).
 - **A program keeps its limit,** because the limit is a part of what a test gives: a test that stops with 4 GB must stop on each machine.
 - **Above 4 GB, a run looks at the free memory of the system.** It reads the number before it takes new memory there, and again after each 256 MB. When less than 512 MB would be left, it searches, and then it stops with a message that has both
-  numbers. Without this, the system ends the process on a small machine or in a small job, and the answer has no reason.
+  numbers. Without this, the system ends the process on a small machine or in a small job, and the answer has no reason. In a job of 6 GB, the `set` of a text with 184 MB stops after 5.5 s with this message, and the server answers the next request.
+- **This helps against one process that grows, and not against many.** A process below 4 GB does not look. In a job of 6 GB, the processes of one `set` of that platform reached the limit together, with 4.0 GB in the largest one. The system then
+  ended the process of the tests, and the answer had `the process of the tests ended with the signal 9` in the place of their results.
 - **The memory of files counts as free in a control group too,** when the system can take it back (`inactive_file` and `active_file` of `memory.stat`). The store writes files, and their pages count for a group until its limit. Without
   this rule, a request in a job would stop while the job has enough memory.
 - **This changes the late search of [decision 187](#187-a-request-of-the-server-searches-for-free-memory-late) in a job,** because it reads the same number. A search waits only when 8 GB are free, so nothing changes in a job with a smaller
-  limit. In a larger job whose files fill a part of its memory, a search can now wait where it started at once before.
+  limit. In a larger job whose files fill a part of its memory, a search can now wait where it started at once before. The first `set` of the program for one key press in a job of 10 GB shows no difference: 488.5 G instructions and 2,278 MB for all
+  processes, against 489.2 and 490.2 G with 2,266 and 2,403 MB before.
 - **The late search keeps its 1 GB.** It was a quarter of the region, and it would have become 2 GB.
-- **Rejected: a look below 4 GB.** Each run of today works there without one, and a look can stop a request that would end.
+- **Rejected: a look below 4 GB.** It can stop a request that would end, because another process can give its memory back in the next moment.
 - **Rejected: a region as large as the memory of the machine,** as in an executable. A request that runs away then takes all memory of the machine before it stops.
 - **Cost:** a request that runs away takes 8 GB before it stops, and a process reserves 12.2 GB of addresses in place of 6.1 GB.
 - **Shown by:** "a run that watches the free memory stops when the system has less than the reserve, and it says how much is left" in [HolderTest.jl](../../test/HolderTest.jl).
