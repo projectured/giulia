@@ -1,21 +1,7 @@
 # A search for free memory on many threads gives the same memory as one on one thread, and no two threads use one place of the memory without an order.
 # `SearchThreads.c` makes the random values. The language programs of `compare_memory_settings` run with helpers too.
 
-"Compile `SearchThreads.c` with the run process into a folder, and return the path of the program."
-function build_search_program(folder, name, options...)
-    runtime = joinpath(dirname(@__DIR__), "runtime")
-    # `SearchThreads.c` contains `Machine.c`. The others have a `main` of their own, or need the code of the server.
-    sources = filter(name -> endswith(name, ".c") && !(name in ("Main.c", "ExecutableMain.c", "Machine.c", "Samples.c", "ProfileRun.c")), readdir(runtime))
-    common = `-std=c11 -D_GNU_SOURCE -O2 -g -ffp-contract=off -DRUNTIME_VERSION='"test"' $(collect(String, options))`
-    objects = asyncmap([joinpath(@__DIR__, "SearchThreads.c"); joinpath.(runtime, sources)]) do path
-        object = joinpath(folder, "$name-$(basename(path)).o")
-        run(`cc $common -ffunction-sections -fdata-sections -c $path -o $object`)
-        object
-    end
-    path = joinpath(folder, name)
-    run(`cc $common -Wl,--gc-sections -o $path $objects`)
-    return path
-end
+load_helpers("StepProcess")
 
 "Run a program with a number of threads for each search, and return whether it ended with the exit code 0, its output, and its errors."
 function run_search_program(command, thread_count, settings...)
@@ -26,7 +12,10 @@ end
 
 @testset "a search on many threads" begin
     mktempdir() do folder
-        path, races_path = fetch.([Threads.@spawn(build_search_program(folder, "search")), Threads.@spawn(build_search_program(folder, "races", "-fsanitize=thread"))])
+        # `SearchThreads.c` contains `Machine.c`. The two other files need the code of the server.
+        path, races_path = asyncmap((("search", ``), ("races", `-g -fsanitize=thread`))) do (name, more)
+            build_test_process(folder, "SearchThreads", ("Machine.c", "Samples.c", "ProfileRun.c"); more, path = joinpath(folder, name))
+        end
 
         @testset "the places of the values do not depend on the number of the threads" begin
             for seed in 1:3, move_all in ("1", nothing)

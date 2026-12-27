@@ -4294,6 +4294,7 @@ typedef struct {
     int64_t watched_room;               // the bytes that the run can take from the system before it reads the free memory again
     int64_t row_count;                  // in the last search before a run stops: the free pages in a row that the run needs, or 0
     int64_t row_first;                  // and the first page of the row that this search empties
+    bool was_limit_held;                // in a search: the signal of the time limit waited already before it
     bool is_searched;                   // a search ended since the region was empty, so its pages have marks
     int64_t live_values;                // the values that the last search marked
     int64_t thread_count;               // the setting `GIULIA_SEARCH_THREADS`: the threads of a long search, or 0 without it
@@ -5380,9 +5381,10 @@ static __attribute__((noinline)) void clear_stack(void) {
 
 // The frames of the search lie where a function that returned had its frames. The stack below is clear first, so that an old address there does not
 // keep a dead value alive. The time limit waits for the end of the search: one that stops in the middle leaves marks and pointers that the next run of an
-// instance cannot use.
+// instance cannot use. The frame of this function lies above the clear part, so it holds only words that the function writes as a whole: an old address in a byte
+// or in a struct that nothing filled would keep a dead value alive.
 static __attribute__((noinline)) void search_memory(char **table, int64_t most_live) {
-    sigset_t before = hold_time_limit();
+    memory.was_limit_held = hold_time_limit();
     int64_t start = memory.report_path ? read_steady_time() : 0;
     clear_stack();
     bool is_done = search_pages(table, most_live);
@@ -5391,7 +5393,7 @@ static __attribute__((noinline)) void search_memory(char **table, int64_t most_l
         memory.search_count += is_done;
         if (time > memory.longest_search) memory.longest_search = time;
     }
-    release_time_limit(before);
+    release_time_limit(memory.was_limit_held);
 }
 
 // With the setting `GIULIA_SEARCH_REPORT`, adds a line about the searches of this process to the file that the setting names:
