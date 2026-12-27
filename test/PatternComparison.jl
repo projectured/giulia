@@ -3,7 +3,7 @@
 
 load_helpers("LanguageRun", "SmallFunctionUse")
 
-const PATTERN_LIBRARY = string(SMALL_LIBRARY, "\n", join(map(read_library_group, ["pattern.gl", "match.gl", "replacement.gl"]), "\n"))
+const PATTERN_LIBRARY = string(SMALL_LIBRARY, "\n", join(map(read_library_group, ["eachsplit.gl", "pattern.gl", "match.gl", "replacement.gl"]), "\n"))
 
 # A call has a pattern, its flags and its texts with a `\1` between them. The result has a `\2` between the results of the texts. A text with
 # bytes that belong to no character has a `-` before it, and each other one a `+`: after an empty match, `eachmatch` of Julia goes on behind the next wrong byte and loses the matches before it, and the one of
@@ -117,6 +117,7 @@ const PATTERN_TEXT_PROGRAM = """
             describe_call(() -> string(startswith(text, pattern), " <", chopprefix(text, pattern), ">")),
             describe_call(() -> string(endswith(text, pattern), " <", chopsuffix(text, pattern), ">")),
             describe_call(() -> string(describe_parts(split(text, pattern)), " ", describe_parts(split(text, pattern; limit, keepempty = false)))),
+            describe_call(() -> string(describe_parts(collect(eachsplit(text, pattern))), " ", describe_parts(collect(eachsplit(text, pattern; limit, keepempty = false))))),
             describe_call(() -> replace(text, pattern => "<->")),
             describe_call(() -> replace(text, pattern => '#'; count = limit)),
             describe_call(() -> replace(text, pattern => part -> string("[", length(part), "]")))]

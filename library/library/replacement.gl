@@ -1,7 +1,7 @@
 # A text of `replace` that names the groups of a match: `\1` is a group with its number, `\g<name>` one with its name or its number, and `\0` is the whole match.
 
-struct SubstitutionString₈₇₆₃{T} <: AbstractString
-    string₈₇₇₂::T
+struct SubstitutionString₈₉₁₂{T} <: AbstractString
+    string₈₉₁₃::T
 end
 
 function Base.ncodeunits(text::SubstitutionString{T})::Int where {T}
@@ -90,11 +90,11 @@ function find_name_end₈₃₈₂(template::String, place::Int)::Int
     return stop::Int
 end
 
-function throw_replacement_error₈₇₆₄(text::String)
+function throw_replacement_error₈₉₀₄(text::String)
     error("Bad replacement string: $text")
 end
 
-function write_named_group₈₇₆₅(output::IOBuffer, pattern::P, name::String, text::String, first::Int,
+function write_named_group₈₉₁₅(output::IOBuffer, pattern::P, name::String, text::String, first::Int,
                                last::Int)::Nothing where {P}
     if all(isdigit, name)
         write_group(output, pattern, parse(Int, name), text, first, last)
@@ -105,7 +105,7 @@ function write_named_group₈₇₆₅(output::IOBuffer, pattern::P, name::Strin
 end
 
 # The number of a group, or -1 for a pattern that has no groups.
-function find_named_group₈₇₆₆(search::PatternSearch{S}, name::String)::Int where {S}
+function find_named_group₈₉₀₂(search::PatternSearch{S}, name::String)::Int where {S}
     group = find_group(search.pattern, name)
     if group == 0
         throw_replacement_error("Group $name not found in regex $(search.pattern)")
@@ -113,12 +113,12 @@ function find_named_group₈₇₆₆(search::PatternSearch{S}, name::String)::I
     return group
 end
 
-function find_named_group₈₇₆₆(pattern::P, name::String)::Int where {P}
+function find_named_group₈₉₀₂(pattern::P, name::String)::Int where {P}
     return -1
 end
 
 # Write the text of a group, or nothing for a group without a place.
-function write_group₈₇₆₇(output::IOBuffer, search::PatternSearch{S}, group::Int, text::String,
+function write_group₈₉₀₉(output::IOBuffer, search::PatternSearch{S}, group::Int, text::String,
                          first::Int, last::Int)::Nothing where {S}
     if group > length(search.pattern.names)
         error("PCRE error: unknown substring")
@@ -131,7 +131,7 @@ function write_group₈₇₆₇(output::IOBuffer, search::PatternSearch{S}, gro
     return nothing
 end
 
-function write_group₈₇₆₇(output::IOBuffer, pattern::P, group::Int, text::String, first::Int,
+function write_group₈₉₀₉(output::IOBuffer, pattern::P, group::Int, text::String, first::Int,
                          last::Int)::Nothing where {P}
     if group != 0
         throw_replacement_error("pattern is not a Regex")
@@ -148,7 +148,7 @@ function write_change₈₂₅₈(output::IOBuffer, search::PatternSearch{S}, ch
 end
 
 # One search finds all matches, and its slots have the groups of the last one.
-function make_finder₈₇₇₄(pattern::Regex, text::String)::PatternSearch{String}
+function make_finder₈₉₀₁(pattern::Regex, text::String)::PatternSearch{String}
     return make_search(pattern, text)
 end
 
@@ -162,7 +162,7 @@ function find_pattern₈₂₅₇(search::PatternSearch{S}, text::String,
 end
 
 # A text with the characters that its escape sequences name. A backslash before one of the characters `kept` stays, with this character.
-function unescape_string₈₇₆₈(text::S, kept::K = ())::String where {S<:AbstractString, K}
+function unescape_string₈₉₀₆(text::S, kept::K = ())::String where {S<:AbstractString, K}
     output = IOBuffer()
     source = String(text)
     size = ncodeunits(source)
@@ -190,7 +190,7 @@ end
 
 # Write the character of `\x41`, `\u00e9`, `\U1f600` or `\101`, whose digits start at a place. A number with `\x` or with octal digits is a byte. The result is the
 # place after the digits.
-function write_numbered_character₈₇₆₉(output::IOBuffer, text::String, kind::Char, start::Int)::Int
+function write_numbered_character₈₉₁₀(output::IOBuffer, text::String, kind::Char, start::Int)::Int
     base = 16
     most = 8
     place = start
@@ -232,7 +232,7 @@ function write_numbered_character₈₇₆₉(output::IOBuffer, text::String, ki
 end
 
 # The value of a digit, or -1.
-function find_digit₈₇₇₀(character::Char, base::Int)::Int
+function find_digit₈₉₀₃(character::Char, base::Int)::Int
     value = -1
     if '0' <= character && character <= '9'
         value = character - '0'
@@ -247,7 +247,7 @@ function find_digit₈₇₇₀(character::Char, base::Int)::Int
     return value
 end
 
-function find_escaped_character₈₇₇₁(kind::Char)::Char
+function find_escaped_character₈₉₁₁(kind::Char)::Char
     if kind == 'a'
         return '\x07'
     elseif kind == 'b'

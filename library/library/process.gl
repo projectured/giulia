@@ -1357,15 +1357,15 @@ function read₆₈₃₈(command::AbstractCmd, type::DataType)::String
 end
 
 function readchomp₈₄₉₂(command::AbstractCmd)::String
-    return chomp(read(command, String))
+    return String(chomp(read(command, String)))
 end
 
 function readchomp₈₄₉₂(stream::T)::String where {T<:InputStream}
-    return chomp(read(stream, String))
+    return String(chomp(read(stream, String)))
 end
 
 function readchomp₈₄₉₂(path::String)::String
-    return chomp(read(path, String))
+    return String(chomp(read(path, String)))
 end
 
 function readlines₆₈₃₉(command::AbstractCmd; keep::Bool = false)::Vector{String}

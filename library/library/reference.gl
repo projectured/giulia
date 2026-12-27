@@ -18,3 +18,8 @@ function Base.setindex!(reference::Ref{T}, value::S) where {T, S}
     reference.x = value
     return reference
 end
+
+# A number is a list with one place, itself: `x[]` gives the number.
+function Base.getindex(number::N)::N where {N<:Number}
+    return number
+end

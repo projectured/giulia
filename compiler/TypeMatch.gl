@@ -1305,7 +1305,8 @@ end
 # `f(::Box...)` wins against `f(::Any)` for `f(Box(1))`. Julia compares the types from the first place on, and a part that repeats has the type of a value at each place:
 #
 # - At each place, the type of the method that wins is the same as the other one or below it, and it is below at one place.
-# - When both have a part that repeats, the types there do not matter behind a place that decides.
+# - When both have a part that repeats, the types there matter behind a place that decides only when Julia prefers the type of the other method. So `f(::Union{Int,String}...)` wins against
+#   `f(::Any, ::String...)` for `f("a")`.
 # - The method whose arguments end first wins, also when the types at all places are the same, and so does the one with more arguments before two parts that repeat.
 #
 # Julia has more rules, for unions and for type parameters. Where one of them can decide, the answer is `false`.
@@ -1332,11 +1333,27 @@ function is_preferred(program::Program, signature::MethodSignature, other::Metho
         elseif is_subtype(program, type, other_type)
             is_below = is_below || !is_subtype(program, other_type, type) && !is_union_type(names, other_type)
         else
-            return is_below && repeated != 0 && other_repeated != 0 && index >= count && index >= other_count && !is_subtype(program, other_type, type) &&
-                   !is_union_type(names, type) && !is_union_type(names, other_type)
+            return is_below && repeated != 0 && other_repeated != 0 && index >= count && index >= other_count && is_never_preferred(program, other_type, type)
         end
     end
     return is_below || other_repeated != 0 && (repeated == 0 || count > other_count)
+end
+
+# Whether Julia surely does not prefer a type to another one. None of the two names a type parameter. Julia compares each member of a union with each member of the other one, so a type
+# is not preferred to a union that has it as a member: `String` beside `Union{Int,String}`. A type below a member is preferred, as `Box` beside `Union{Shape,Nothing}`. Two types with other
+# names in their chains count by these names alone, so `Score <: AbstractVector{Int}` can be preferred to `AbstractVector{String}`.
+function is_never_preferred(program::Program, type::Int, other::Int)
+    names = program.names
+    for member in get_member_types(names, type)
+        for other_member in get_member_types(names, other)
+            name = get_type_name(names, member)
+            other_name = get_type_name(names, other_member)
+            if member != other_member && (is_subtype(program, member, other_member) || name != other_name && is_subtype(program, name, other_name))
+                return false
+            end
+        end
+    end
+    return true
 end
 
 # Whether the method with a signature surely does not win in Julia against the one with the signature `other`. Julia has an order also for some types where none is below the
@@ -1345,7 +1362,8 @@ end
 # When the other one names a type parameter, only its name counts: `Score <: AbstractVector{Int}` can win against `AbstractVector{T}`.
 #
 # A part that repeats has the type of a value at each place. Two methods with such a part can have different types there: `f(::Int, ::String...)` wins against
-# `f(::Any, ::Int...)`, because the place before decides. So the last place decides only in the first case.
+# `f(::Any, ::Int...)`, because the place before decides. So the last place decides only in the first case, and for a union only when Julia can prefer the type of the other method to it
+# (`is_never_preferred`) or when no place before can decide.
 function loses_surely(program::Program, signature::MethodSignature, other::MethodSignature)
     names = program.names
     repeated = find_repeated_place(names, signature.types)
@@ -1364,6 +1382,7 @@ function loses_surely(program::Program, signature::MethodSignature, other::Metho
             repeated = 0
         end
     end
+    is_same = true                           # whether the types at all places before are the same
     for index in 1:length(signature.types)
         type = signature.types[index]
         other_type = other.types[index]
@@ -1375,8 +1394,11 @@ function loses_surely(program::Program, signature::MethodSignature, other::Metho
             above = get_type_name(program.names, other_type)
         end
         if (has_names || is_closed && is_subtype(program, other_type, type)) && !is_subtype(program, type, above)
-            return true
+            if index != repeated || is_same || !is_union_type(names, type) || !is_never_preferred(program, other_type, type)
+                return true
+            end
         end
+        is_same = is_same && type == other_type
     end
     return false
 end

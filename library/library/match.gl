@@ -34,11 +34,11 @@ mutable struct PatternSearch₈₆₈₃{S}
     # The count of the ways that the search took back.
     tried_count₈₇₅₂::Int
     # Whether a match can start only at the place where the search starts.
-    is_anchored₈₇₆₀::Bool
+    is_anchored₈₉₀₈::Bool
     # The place where an empty match is not allowed, or 0.
     refused_place₈₆₆₄::Int
     # The place where the match must end, or 0.
-    wanted_end₈₇₆₁::Int
+    wanted_end₈₉₀₅::Int
 end
 
 # The first match from a place on, or `nothing`.
@@ -81,7 +81,7 @@ function findfirst₆₈₇₅(pattern::Regex,
 end
 
 # The places of the match that a search found. The last one is the first byte of a character.
-function get_match_range₈₇₇₅(search::PatternSearch{S})::UnitRange{Int} where {S}
+function get_match_range₈₉₁₄(search::PatternSearch{S})::UnitRange{Int} where {S}
     return search.slots[1]:prevind(search.text, search.slots[2])
 end
 
@@ -150,6 +150,12 @@ end
 function split₇₁₉₇(text::S, separator::Regex; limit::Int = 0,
                    keepempty::Bool = true)::Vector{SubString{String}} where {S<:Union{String,SubString{String}}}
     return split_between(text, make_search(separator, text), limit, keepempty)
+end
+
+# The same parts, one after the other in a loop.
+function eachsplit₈₇₈₉(text::S, separator::Regex; limit::Int = 0,
+                       keepempty::Bool = true)::SplitIterator{S,Regex} where {S<:Union{String,SubString{String}}}
+    return SplitIterator{S,Regex}(text, separator, limit, keepempty)
 end
 
 function eachmatch₈₆₁₇(pattern::Regex, text::S;

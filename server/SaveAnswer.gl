@@ -12,12 +12,16 @@ struct FolderFiles
 end
 
 # Write the files of a branch into a folder. Only a file with another text is written, and the file of a group that the program does not have any more is
-# deleted. The answer has the number of the program, and the names of both kinds of files.
+# deleted. The answer has the number of the program, and the names of both kinds of files. A program whose files no load could read is refused, and no file changes.
 function answer_save(store::Store, holder::Holder, branch::String, folder::String)::Answer
     number = get_branch_program(store, branch)
     bound = open_held_program(holder, store, number)
     origins = get_origins_text(store, number)
-    files = make_folder_files(print_files!(bound), origins)
+    saved = print_files!(bound)
+    if bound.unlisted_thing != 0
+        refuse_request(store, describe_unlisted_thing(bound))
+    end
+    files = make_folder_files(saved, origins)
     lock = check_call(open_file(SAVE_LOCK, OPEN_READ_WRITE | OPEN_CREATE), "open the lock of the saves")
     try
         lock_file(lock, LOCK_ALONE)

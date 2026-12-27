@@ -1397,6 +1397,56 @@ The steps of part 5:
   Julia compiles a code for the types of each list, and Giulia has one code for all lists. The first form walked over the list four times and needed 170 ns for the tuple, and two walks are enough. A code for the types that a call often gets can be a later
   step, when the editor shows that these calls cost much time.
 
+#### The faults of part 5 that the night runs found
+
+The night runs of the random comparison `list-arguments` on 2026-12-26 (92c03b2a8) and 2026-12-27 (99f4183c4) made 22 differences from stock Julia. The programs stand in
+[issue 38](https://github.com/projectured/giulia/issues/38). The user approved the repairs on 2026-12-27. They are on the branch `list-order`, with tests in `ListArgumentTest` beside stock Julia. The lines are those of 99f4183c4. One round comes again with
+`julia --project test/run-comparisons.jl list-arguments 1 --seed <seed>`. The text of fault 205 leaves out `f47()`, which does not fit the call.
+
+- [x] **Fault 204: the order of two methods when the part that repeats has a union.** 20 of the 22 differences. It is a wrong result: the call throws a `MethodError`, which a `catch` can take, and Julia has a winner.
+
+  ```julia
+  function f56(a1::Any, a2::String...) return "1" end
+  function f56(a1::Union{Int,String}...) return "2" end
+  f56(pass_all(1)...)             # seed 202612270115: Julia gives 2, and Giulia throws a MethodError
+  ```
+
+  - *The rule of Julia* (`tuple_morespecific` and `type_morespecific_` in `src/subtype.c`): the first place decides for the second method, because `Union{Int,String}` is below `Any`. When both methods have a part that repeats, the
+    last place changes this only when the type of the other method is more specific there. `String` is not more specific than `Union{Int,String}`, because it is a member of the union itself. A type below a member is more specific,
+    such as `Box` beside `Union{Shape,Nothing}`.
+  - *The place:* `loses_surely` in [TypeMatch.gl](../../compiler/TypeMatch.gl), line 1349. It says that the second method surely loses, because `String` is below the union at the last place. So the block of the methods has no mark for a
+    winner that the language does not know, and the run throws in place of the end with "Julia can prefer one of them". `is_preferred`, line 1312, gives no answer for a union.
+  - *The repair:* `is_never_preferred` holds the rule of Julia for two types without a type parameter. `is_preferred` uses it in the last place, so Giulia selects the same method. For each union where the rule is not sure, `loses_surely` gives no
+    answer, and the run ends with the message. Two types with other names in their chains count by these names alone, so `Score <: AbstractVector{Int}` can be preferred to `AbstractVector{String}`, and the rule gives no answer there.
+  - *The seeds:* 202612260066, 202612260101, 202612260114, 202612260149, 202612260160, 202612260224, 202612260259, 202612260469 (two calls), 202612260524, 202612260552, 202612270099, 202612270115, 202612270178, 202612270416,
+    202612270452, 202612270567, 202612270568, 202612270570 and 202612270571.
+- [x] **Fault 205: an order of three methods that is not transitive.** Seed 202612260330. Giulia selects the third method, and Julia throws a `MethodError`.
+
+  ```julia
+  function f47(a1::Any) return "2" end
+  function f47(a1::Union{Int,Nothing}, a2::T...) where {T} return "3" end
+  function f47(a1::Any, a2::Vector...) return "4" end
+  f47(nothing, ()...)             # Julia throws a MethodError, and Giulia gives 3
+  ```
+
+  - *The cause:* "3" wins against "2", and "2" wins against "4". "3" and "4" have no order, because `Vector` is more specific than `T` at the last place. So no method wins against each other one.
+  - *The place:* `list_best_methods` in [Selection.gl](../../compiler/Selection.gl), line 91. It keeps each method that no other one beats, so "3" stays alone. `find_winner` in [Machine.c](../../runtime/Machine.c) asks that the winner
+    beats each other method that fits.
+  - *The repair:* `list_best_methods` asks the same as `find_winner`: a method that no other one beats must also win against each other method that fits. `find_winner` names a second method in its text also when the first one loses against none.
+- [x] **Fault 206: a call with an empty list that Giulia refuses.** Seed 202612260455. The edit has the error "there is no f46(Box, Int)", and Julia gives 3, because the list is empty in the run.
+
+  ```julia
+  function f46(a1::Union{T,Nothing}, a2::T, a3::Tuple{Int,Int}...) where {T} return "1" end
+  function f46(a1::Vector, a2::Union{Int,String}) return "2" end
+  function f46(a1::Shape) return "3" end
+  function f46() return "4" end
+  f46(Box(1), Int[]..., ()...)    # `Box <: Shape`
+  ```
+
+  - *The place:* `make_open_spread_tree` in [ListCall.gl](../../compiler/ListCall.gl) makes a call for each count of values. For one value from `Int[]` it asked if a method is *possible* for `(Box, Int)`. The first method is possible, because its type
+    parameter is open in this question, but it does not fit: `T` can not be `Int` for a `Box`. So the tree had a call that no method takes, and this call is an error of the edit.
+  - *The repair:* when the types are exact, the selection itself says if a method takes the call. A count without a method throws a `MethodError` in the run, as before for the other counts.
+
 #### How part 6 is built
 
 Written on 2026-12-25, before the code. These points are proposals of the assistant, inside the approved design above.
@@ -2448,7 +2498,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 ##### What part 4.5.3 gave
 
-`findfirst`, `findnext`, `findall`, `count`, `startswith`, `endswith`, `chopprefix`, `chopsuffix` and `split` with a pattern stand in `library/match.gl`. `replace` with a pattern, `SubstitutionString` and `unescape_string` stand in the new group `library/replacement.gl`.
+`findfirst`, `findnext`, `findall`, `count`, `startswith`, `endswith`, `chopprefix`, `chopsuffix`, `split` and `eachsplit` with a pattern stand in `library/match.gl`. `replace` with a pattern, `SubstitutionString` and `unescape_string` stand in the new group `library/replacement.gl`.
 
 - **One search object goes through the whole text.** `PatternSearch` holds the pattern, the text, and the limits of a search: only at this place, no empty match here, the end of the match there. So `replace` makes no `RegexMatch`, and it reads the groups from the places
   of the last match.
@@ -2481,7 +2531,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   - `hash(value)` with one value of a union.
 
   `==`, `isequal`, `isless` and the operators have no such method, because the compiler makes it either for exact types or for `(Any, Any)`.
-- *Open:* `eachsplit` with a pattern, which needs the `eachsplit` of the branch `editor-functions`.
+- **`eachsplit` with a pattern** gives the `SplitIterator` of `library/eachsplit.gl`, which finds each separator with `findnext`. The comparison has it beside `split`.
 
 **The patterns that come first** are the 17 that the start of the whole editor, YAML, JSON, RST and Mermaid need. The session that builds the whole editor named them on 2026-12-27, and the comparison above has each of them. Until the engine exists, the converter puts a small function in the
 place of each one (`tool/converter/rule/LinePatterns.jl` and `FormatReplacements.gl` on the branch `whole-executable` of projectured-julia). Part 4.5.3 takes away these functions.
@@ -2782,3 +2832,44 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
 - **Two uses of the key press need more than the library:** `map` of a tuple with names, and `eltype(colors) <: ThemeColor` with a type that a call gives.
 - **`all` asks with `test(item) || return false`.** With `!test(item)`, a test that gives no `Bool` threw the `MethodError` of `!`, and Julia throws a `TypeError`.
 - **`findfirst` counts with `1:length(items)`,** because `eachindex(items)` needs an array of an exact type, also in the code that runs for each type.
+
+### The functions for the whole ProjecturEd
+
+The converter counted the 29,061 methods of the whole editor that can run. A large part of the others waits only for functions of the library. The owner approved this work on 2026-12-27, on the branch `editor-functions`, and `strftime`
+on the same day. Its land needs a question of its own. [The document of the library](../../documentation/package/library/library.md) says what each function takes.
+
+- [x] **Group 1, what the start and the first formats need:** `codeunits`, `chomp`, `isvalid`, `eachsplit`, `pairs(text)`, `clamp`, `eps`, `foreach` with each collection, `append!` with more collections, `empty`, `copyto!`, `splice!`, `view`,
+  `deepcopy`, `sin`, `cos`, `hypot`, `CapturedException` and `number[]`.
+- [x] **Group 2, what the other methods need:** `atan`, `sind`, `cosd`, `rad2deg`, `deg2rad`, `cbrt`, `log`, `signbit`, `copysign`, `take`, `drop`, `flatten`, `countfrom`, `partition`, `falses`, `trues`, `invperm`, `sizeof(text)`,
+  `first(items, count)`, `last(items, count)` and `get!(Type, dictionary, key)`.
+- [x] **`strftime` and `TmStruct`** with the C library.
+- [x] **Nine small functions,** which each block one to four methods of the executable: `bytes2hex`, `base64encode`, `escape_raw_string`, `shell_split`, `rsplit`, `symdiff`, `tand`, `abs2` and `mul_with_overflow`. `only` also takes a text. `max` and `min` for more types belong to the session "Giulia text and number".
+
+**Decisions of the assistant,** each one with its reason:
+
+- **`deepcopy` of a struct of the program calls a method that the program writes.** The language can not make a value of a type from its fields when only the run knows the type. An error is better than the same value: a struct that can not
+  change can hold a list, and two values would then share it.
+- **`pi` is not in the library.** Its own type needs two changes of the compiler: a constant with the value of a struct, and a symbol in the braces of an own type. The editor uses `pi` in 11 lines, on 2026-12-27, each time in an operation with an
+  `Int` or a `Float64`. There, `3.141592653589793` gives the same bits, so the converter can write this number.
+- **`view` keeps the list and the places,** with the parameters `T`, `P` and `I`. The two other parameters of Julia are for matrices and for a fast index.
+- **`BitVector` holds one byte for each item.** The language has no list of bits, and the editor has short lists.
+- **`take`, `strftime` and the others of a module stand without its name,** because the language has no modules. The converter drops `Iterators.` and `Libc.`.
+- **`log` and `log10` are one function with two factors,** as in Julia. So `library/power.gl` has one table and one code for both.
+
+**The uses of `deepcopy` in the editor,** counted on 2026-12-27: `AcpConnection.jl:444` copies a `Dict{String,Any}` of values from JSON, `LayeredLayout.jl:546` and `567` copy lists of whole numbers, and the macro of `Theme.jl:403` copies a value
+of the text. `ObjectConversion.jl:124` can copy a struct, but no source file of the editor calls this conversion: only `ObjectFieldDocumentExample.jl` and `ObjectConversionTest.jl` do. So the converter has no method of `deepcopy_internal` to write for the
+executable.
+
+**The differences from Julia,** which the user must see before the land:
+
+| Call | Julia | The library |
+| --- | --- | --- |
+| `deepcopy` of a struct without a method `deepcopy_internal` | copies each field | throws a `MethodError` |
+| `typeof(view([1, 2], 1:1))` | `SubArray{Int64, 1, Vector{Int64}, Tuple{UnitRange{Int64}}, true}` | `SubArray{Int64, Vector{Int64}, UnitRange{Int64}}` |
+| `view([1, 2, 3], 2:3)[5]` | the `BoundsError` names `2-element view(::Vector{Int64}, 2:3) with eltype Int64` | it names `2-element SubArray{Int64, Vector{Int64}, UnitRange{Int64}}` |
+| `typeof(codeunits("a"))` | prints `Base.CodeUnits{UInt8, String}` | prints `CodeUnits{UInt8, String}` |
+| `maximum(codeunits("a"))` | a `UInt8` | a missing method of `max` |
+| `cosd` and the others of its kind | two results for about 30 of a million angles, because the compiler of Julia can round a `muladd` one time or two times | always the result with one rounding |
+| the state of a loop over `eachsplit(text, ",")` | a tuple | an own struct, because an open call can not choose a method by the types in a tuple |
+| a read of a view whose list became shorter | reads the old memory | throws a `BoundsError` |
+| `collect(take(items, 2))` and `length` of it | a list, and a number | a missing method |

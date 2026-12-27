@@ -307,3 +307,70 @@ function isapprox₈₃₃₀(a::Int, b::Int; atol::Int = 0)::Bool
     distance = reinterpret(UInt64, max(a, b) - min(a, b))
     return atol > 0 && distance <= UInt64(atol)
 end
+
+# A float between two whole numbers.
+function clamp₂₅(number::Float64, low::Int, high::Int)::Float64
+    if number > high
+        return Float64(high)
+    elseif number < low
+        return Float64(low)
+    end
+    return number
+end
+
+function iszero₈₈₄₇(number::N)::Bool where {N<:Number}
+    return number == 0
+end
+
+# The distance from a float to the next one, away from 0.
+function eps₈₈₄₈(number::Float64)::Float64
+    if !isfinite(number)
+        return 0.0 / 0.0
+    end
+    exponent = reinterpret(Int, abs(number)) >> 52
+    if exponent > 52
+        return reinterpret(Float64, (exponent - 52) << 52)
+    elseif exponent > 0
+        return reinterpret(Float64, 1 << (exponent - 1))
+    end
+    return reinterpret(Float64, 1)
+end
+
+# Whether a number has a minus sign, which `-0.0` also has.
+function signbit₈₈₄₉(number::Float64)::Bool
+    return reinterpret(Int, number) < 0
+end
+
+function signbit₈₈₄₉(number::Int)::Bool
+    return number < 0
+end
+
+# The size of a float with the sign of another one.
+function copysign₈₈₅₀(number::Float64, other::Float64)::Float64
+    if signbit(number) == signbit(other)
+        return number
+    end
+    return -number
+end
+
+function mod₃₂(number::Float64, divisor::Int)::Float64
+    return mod(number, Float64(divisor))
+end
+
+function mod₃₂(number::Int, divisor::Float64)::Float64
+    return mod(Float64(number), divisor)
+end
+
+function abs2₈₈₅₁(number::N)::N where {N<:Real}
+    return number * number
+end
+
+# The product, and whether it is outside of the numbers of `Int`.
+function mul_with_overflow₈₈₅₂(first::Int, second::Int)::Tuple{Int,Bool}
+    product = first * second
+    if first == 0 || first == -1
+        # Only the smallest number is its own product with -1.
+        return (product, first == -1 && second < 0 && product == second)
+    end
+    return (product, product ÷ first != second)
+end
