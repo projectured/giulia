@@ -295,14 +295,16 @@ function try_to_use_code!(program::Program, kind::Int, slots::Vector{Int}, signa
     compiled = Int[]
     caller_keys = Int[]
     works = CodeWork[]
+    work_places = make_number_map()          # the place in `works` of each key
     start_shared_writing!(store)
     for slot in slots
         slot_kind = get_slot_kind(program, kind, slot)
         push!(numbers, get_slot_number!(program, slot))
         key = store_question_answer!(program, slot_kind, slot)
         push!(keys, key)
-        if find_code_place(store, key, target.machine) < 0 && !has_code_work(works, key)
+        if find_code_place(store, key, target.machine) < 0 && find_value(work_places, key) == 0
             push!(works, CodeWork(key, make_code_text!(program, slot_kind, slot), slot))
+            set_value!(work_places, key, length(works))
             push!(compiled, slot)
         end
     end
@@ -310,8 +312,9 @@ function try_to_use_code!(program::Program, kind::Int, slots::Vector{Int}, signa
         signature = get_number!(program.names, text)
         caller_key = store_question_answer!(program, ASK_CALLER, signature)
         push!(caller_keys, caller_key)
-        if find_code_place(store, caller_key, target.machine) < 0 && !has_code_work(works, caller_key)
+        if find_code_place(store, caller_key, target.machine) < 0 && find_value(work_places, caller_key) == 0
             push!(works, CodeWork(caller_key, ask(program, ASK_CALLER, signature), 0))
+            set_value!(work_places, caller_key, length(works))
         end
     end
     end_shared_writing!(store)
@@ -389,15 +392,6 @@ end
 function has_no_place(places::Vector{Int})
     for place in places
         if place < 0
-            return true
-        end
-    end
-    return false
-end
-
-function has_code_work(works::Vector{CodeWork}, key::Int)
-    for work in works
-        if work.key == key
             return true
         end
     end
