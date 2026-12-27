@@ -19,7 +19,8 @@ end
 the whole editor of projectured, 25 correct methods had such a message, and an agent that reads it searches at the wrong place.
 
 A search over the whole editor shows the size of the fault. It hides the result of each of the 67,896 calls of its 44,377 methods and tuples of types, one after the other. The old checker gives 69
-different false messages. They come from six causes:
+different false messages. A wider search of the repaired checker also hides the calls of a value and those that the language answers itself. It gives 0 false messages for 195,951 hidden calls in the same 44,377 bodies, in 31 minutes
+(2026-12-27). The false messages of the old checker come from six causes:
 
 | Cause | Example |
 | --- | --- |
@@ -78,7 +79,7 @@ in each pass, and an edit that puts an error into `broken` never got its answer.
 ## 3. The steps
 
 - [x] The rule in the checker, and fixed tests of each cause in `test/CheckerTest.gl`.
-- [ ] The search over the compiler, the library, the language program and the whole editor gives no false message.
+- [x] The search over the compiler, the library, the language program and the whole editor gives no false message. The first three ran on the merge with `commands` and `server-memory`: 26,500 hidden calls.
 - [x] A random comparison, `own-errors`, puts an error into one function of a program without errors, and checks that no other function gets a message of its own.
 - [x] The documents of the compiler have the rule, and decision 271 has its reason.
 - [ ] The converter session checks the 25 methods on the program with 0 errors.
