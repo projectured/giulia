@@ -132,7 +132,7 @@ finished its current step.
 A store that was created from a clone contains its own server, in the folder `server/`, and always uses it. It also contains the `giulia` that belongs to this server. So
 the store keeps working after you update the clone. Start it as before: a newer `giulia` from the clone runs the one in the store, and prints a line that says so.
 
-Two problems can occur in stores that were created before 28 December 2026. In both cases, your programs are not affected:
+Two problems can occur in an older store, which has no file `server/runtime-version`. In both cases, your programs are not affected:
 
 - **Commands fail with `could not load symbol`.** The `giulia` in the store is older than its server. Stop the server, copy the `giulia` of the clone into the store, and start the server
   again. The start prints the exact command.
