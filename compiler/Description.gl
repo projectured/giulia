@@ -434,6 +434,8 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_t
             end
             add_text_words!(part, join_part_names(names, type))
         end
+    elseif type == NAME_TYPE_OF_BOTTOM
+        push!(part, "2")
     elseif type != NAME_DATA_TYPE && is_type_of_types(type) || type == NAME_TYPE_TYPE
         push!(part, "1")
     elseif leaves_part_open(program, type) && get_definition_kind(program, type) == NODE_STRUCT
@@ -735,7 +737,10 @@ end
 function is_bits_type(checker::FunctionChecker, type::Int)::Bool
     program = checker.program
     names = program.names
-    if is_shared_type(names, type) || is_open_type(program, type) || type == NAME_SYMBOL || is_type_of_types(type) || is_pointer_type(program, type)
+    if type == NAME_TYPE_OF_BOTTOM
+        # In Julia, it is a struct without fields.
+        return true
+    elseif is_shared_type(names, type) || is_open_type(program, type) || type == NAME_SYMBOL || is_type_of_types(type) || is_pointer_type(program, type)
         return false
     elseif is_plain_or_address(names, type) || type == NAME_VAL
         return true

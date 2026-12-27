@@ -1282,10 +1282,10 @@ function add_array_lines!(body::PrintBody, program::Program, type::Int)
     add_print_text!(body, "]")
 end
 
-# Whether a type has only one value: `Nothing`, and a struct that can not change, a function or a tuple whose parts all have such types.
+# Whether a type has only one value: `Nothing`, the type of `Union{}`, and a struct that can not change, a function or a tuple whose parts all have such types.
 function has_one_value(program::Program, type::Int)::Bool
     names = program.names
-    if type == NAME_NOTHING_TYPE
+    if type == NAME_NOTHING_TYPE || type == NAME_TYPE_OF_BOTTOM
         return true
     elseif is_basic_type(type) || is_vector_type(names, type) || is_address_type(names, type) || is_open_type(program, type)
         return false

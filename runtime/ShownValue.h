@@ -116,6 +116,8 @@ static bool is_bits_type(char **table, int64_t type) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const JuliaPart *part = find_julia_part(description);
     mark_type(table, type);
+    // In Julia, the type of `Union{}` is a struct without fields.
+    if (is_type_of_empty_union(part)) return true;
     // The places of the pointers also have those of a field that no print shows.
     if (description->place_count || is_address_kind(part->kind) || part->kind == VALUE_SYMBOL || part->kind == VALUE_DATA_TYPE || part->kind == VALUE_OPEN) return false;
     if (!has_inline_parts(part->kind)) return true;

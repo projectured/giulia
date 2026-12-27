@@ -210,6 +210,6 @@ end
                    "call_two(==, missing, 1)" => describe("==", "Missing", "Int64"), "call_one(!, missing)" => describe("!", "Missing"), "catch_call(() -> hide(missing) == 1)" => describe("==", "Missing", "Int64")])
     text, runs = make_call_program(MISSING, ["string($(first(pair)))" for pair in ends])
     results = run_calls(compile_program(text), runs)
-    @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
+    @test [pair => result.text for (pair, result) in zip(ends, results) if result.text != last(pair)] == []
     @test all(result -> result.outcome == Giulia.stopped, results)
 end

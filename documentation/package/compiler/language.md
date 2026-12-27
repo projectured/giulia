@@ -1793,7 +1793,7 @@ end
 | Function | It is `true` for |
 | --- | --- |
 | `ismutable(value)` | a `mutable struct`, an array, a text, a symbol, a type, a `WeakRef`, an `IOBuffer` and a `Task` |
-| `isbits(value)` | a number, a `Bool`, a character, an address, `nothing`, a function, and a struct, a tuple or a closure whose parts are all of these kinds |
+| `isbits(value)` | a number, a `Bool`, a character, an address, `nothing`, `Union{}`, a function, and a struct, a tuple or a closure whose parts are all of these kinds |
 
 - **A field of a struct counts with its written type.** So `isbits(WithOpen(1))` is `false` for a field without a type or with a union, also when the value in it is a number.
 - **A part of a tuple and a variable of a closure count with the type of their value,** because Julia gives a tuple and a closure this type: `isbits((get_open(1), 2))` is `true`. A tuple with a written type of its parts, such as

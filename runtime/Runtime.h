@@ -148,7 +148,7 @@ typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
     int64_t seed;                       // the number with which `objectid` starts for the type; for a struct that can change 1 when it can not change in Julia, and else 0
-    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll`, `Union` and `Type`;
+    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`, `UnionAll`, `Union` and `Type`; 2 for `Core.TypeofBottom`;
                                         // for a struct that leaves a type parameter open, an `OpenStruct`
     int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
                                         // for a tuple with names also the type number of `Symbol`, whether only the run
@@ -178,10 +178,13 @@ static inline int64_t find_needed_type(char *const *table, int64_t type) {
     return needed;
 }
 
-// Whether a type has only one value: `Nothing`, and a struct that can not change, a function or a tuple whose parts all have such types.
+// Whether a type is `Core.TypeofBottom`, whose only value is `Union{}`.
+static inline bool is_type_of_empty_union(const JuliaPart *part) { return part->kind == VALUE_DATA_TYPE && part->count == 2; }
+
+// Whether a type has only one value: `Nothing`, the type of `Union{}`, and a struct that can not change, a function or a tuple whose parts all have such types.
 static inline bool has_one_value(char *const *table, int64_t type) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    if (part->kind == VALUE_NOTHING) return true;
+    if (part->kind == VALUE_NOTHING || is_type_of_empty_union(part)) return true;
     if (!has_inline_parts(part->kind)) return false;
     for (int64_t index = 0; index < part->count; index++)
         if (!has_one_value(table, part->fields[2 * index + 1])) return false;

@@ -738,9 +738,15 @@ function write_open_operation!(writer::LlvmWriter, call::Int, is_direct::Bool, k
         add_way!(writer, ways, write_entry_result!(writer, entry, length(types), result, is_boxed), "selected", number)
         add_label!(writer, "missing", number)
         if equality != 0
-            # The run process looks for the types that Julia compares with its own method, and ends the run for them.
-            write_operation_test!(writer, operation + OPERATION_WITHOUT_METHOD)
-            add_way!(writer, ways, write_converted!(writer, write_equality_call!(writer, equality), NAME_BOOL, result), "missing", number)
+            # The run process compares a value with `missing` itself. It ends the run for the other types that Julia compares with its own method.
+            answer = write_operation_test!(writer, operation + OPERATION_WITHOUT_METHOD)
+            is_known = add_value!(writer, ["icmp sge i64 ", answer, ", 0"])
+            add_line!(writer, ["br i1 ", is_known, ", label %missing_known", number, ", label %equality", number])
+            add_label!(writer, "missing_known", number)
+            is_equal = add_value!(writer, ["icmp ne i64 ", answer, ", 0"])
+            add_way!(writer, ways, write_converted!(writer, is_equal, NAME_BOOL, result), "missing_known", number)
+            add_label!(writer, "equality", number)
+            add_way!(writer, ways, write_converted!(writer, write_equality_call!(writer, equality), NAME_BOOL, result), "equality", number)
         elseif operation == OPERATION_HASH
             write_equality_question!(writer, call, is_direct, keys)
             add_way!(writer, ways, write_converted!(writer, write_open_hash!(writer), NAME_UINT64, result), "missing", number)
