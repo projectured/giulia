@@ -228,13 +228,15 @@ code of a branch that is on GitHub.
 ### A difference with a known cause
 
 A fault of Giulia that waits for its repair can show in many rounds each night. The file [known-differences.tsv](../../test/known-differences.tsv) has a line for each such cause: its name, the
-number of the fault in the plans, the kinds of comparison that show it, the day of the line, and a regular expression.
+number of the fault in the plans, the kinds of comparison that show it, the day of the line, a regular expression, and two short outputs: one of this cause, and a similar one of another cause.
 
 - **What the runner does:** the expressions of a kind must find as many places in the output of a round as the round has differences. Then the round is not red, and the output has the line
   `known cause <name>: <kind>, seed <seed>`. When one difference more has no place, the round is red. So a known difference does not hide a new one in the same round. This is so for the
   random comparisons and for the comparison with stock Julia, at night, before a land and on your machine. The code is in [KnownDifferences.jl](../../test/KnownDifferences.jl).
 - **When to add a line:** the cause is proved, a plan has its number, and its message can not come from another fault. A message such as "the program is another one after the load" can have
   many causes. It gets no line, and its rounds stay red. Let the expression say as much as possible: `^the answer has (.*) \d+\nand not \1 \d+$` fits only when nothing but the number differs.
+- **What shows that a line hides nothing else:** its last two columns. `LandTest` checks that the expression finds the first output one time, and that the second one stays red. So take a second
+  output that is as near as possible: the same message with one more difference, or for a definition of another kind.
 - **When to take a line away:** in the commit that repairs the fault. Then the comparisons of the land show that the repair works, and the fault is red when it comes back.
 - **What the night says:** its last job, `the known causes`, has a table with the rounds of each line. When no round of 30 days needed a line, the table says that the line must go away.
   [report-known-causes.sh](../../.github/report-known-causes.sh) reads the numbers from the logs of the jobs.

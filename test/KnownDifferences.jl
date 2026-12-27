@@ -9,14 +9,16 @@ struct KnownDifference
     kinds::Vector{String}
     pattern::Regex                           # finds one place in the output of a round for each difference
     date::Date                               # when the line came into the file
+    example::String                          # an output with one difference of this cause
+    other::String                            # a similar output with another cause, in which the pattern finds nothing
 end
 
 "The lines of the file. A line that starts with `#` is a comment, and the first other line has the names of the columns."
 function read_known_differences(path = joinpath(@__DIR__, "known-differences.tsv"))
     lines = filter(line -> !isempty(line) && !startswith(line, '#'), readlines(path))
     return map(lines[2:end]) do line
-        cause, fault, kinds, date, pattern = split(line, '\t')
-        return KnownDifference(cause, parse(Int, fault), split(kinds, ' '), Regex(pattern, "m"), Date(date))
+        cause, fault, kinds, date, pattern, example, other = split(line, '\t')
+        return KnownDifference(cause, parse(Int, fault), split(kinds, ' '), Regex(pattern, "m"), Date(date), replace(example, "\\n" => '\n'), replace(other, "\\n" => '\n'))
     end
 end
 

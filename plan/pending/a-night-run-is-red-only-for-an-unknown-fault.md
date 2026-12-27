@@ -45,8 +45,10 @@ Some more rounds looked like faults of a comparison and are not:
 | `cause` | a short name, such as `hole-in-a-table`. The output names it |
 | `fault` | the number of the fault in the plans |
 | `kinds` | the kinds of comparison in which it can show |
-| `pattern` | a regular expression that finds one place of the output for each difference |
 | `date` | the day on which the line came into the file |
+| `pattern` | a regular expression that finds one place of the output for each difference |
+| `example` | a short output with one difference of this cause |
+| `other` | a similar output of another cause, in which the expression finds nothing |
 
 The rules:
 
@@ -54,6 +56,8 @@ The rules:
    least as many places as the round has differences. So one known difference in a round does not hide a second one.
 2. **A round with a known cause is not red.** The runner prints `known cause <name>: <kind>, seed <seed>`. The issue names only the other seeds.
 3. **A cause whose message says nothing gets no line,** such as "a difference after `show`". Its rounds stay red.
+   The columns `example` and `other` prove for each line that the expression is narrow enough, and `LandTest` checks both. They stand in the line itself, so the repair of a fault takes everything
+   away with one line.
 4. **The land of a repair takes its line away.** Then a round that has the fault again is red.
 5. **An old line shows.** The last job of the night counts the rounds of each cause from the logs of the jobs. For a line that is older than 30 days, it also reads the logs of this job of the
    last 30 nights. When no round needed the line, the summary says so. The logs are the memory, so there is no file with a state.
@@ -62,8 +66,9 @@ The rules:
 
 - [x] 1. The repairs of section 2, one commit for each cause, each with its seeds green.
 - [x] 2. The repair of the `KeyError`, with a test: `NewServerTest` compares both servers for such a struct. The six seeds are green.
-- [x] 3. The list, its reader, both runners, and the test of the rules. The 9 lines fit 23 rounds of the night of 2026-12-27. One round of 7 of the lines ran here. The lines
+- [x] 3. The list, its reader, both runners, and the test of the rules. The 8 lines fit 22 rounds of the night of 2026-12-27. One round of 6 of the lines ran here. The lines
   `facts-of-a-circle-of-calls` and `square-near-the-smallest-number` have only the log of the night as their proof: a process of `questions` needs up to 5.6 GB, and the local Julia does not show fault 223.
+  Fault 220 (merges 202612270139) has no line: its message "… is no field of this struct" can also come from another fault of a merge, and the output does not have the decision that the merge refused.
 - [x] 4. The workflow, the job with the summary, and the testing guide. The script of the issue needs no change: it looks for lines that start with `seed`, and a round with a known cause has no such line.
 - [ ] 5. A run by hand on GitHub on a temporary branch, when the coordinator gives the time. It must show the known causes as known.
 

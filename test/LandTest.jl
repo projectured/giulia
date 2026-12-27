@@ -266,7 +266,8 @@ end
 end
 
 @testset "a round is not red when each of its differences has a known cause" begin
-    known = [KnownDifference("one-number", 1, ["store", "forms"], r"^the answer has (.*) \d+\nand not \1 \d+$"m, Date(2026, 1, 1)), KnownDifference("lost-line", 2, ["store"], r"^no line for .*$"m, Date(2026, 1, 1))]
+    known = [KnownDifference("one-number", 1, ["store", "forms"], r"^the answer has (.*) \d+\nand not \1 \d+$"m, Date(2026, 1, 1), "", ""),
+             KnownDifference("lost-line", 2, ["store"], r"^no line for .*$"m, Date(2026, 1, 1), "", "")]
     find(text, count; kind = "store") = find_known_causes(known, kind, text, count)
     number, line, other = "the answer has blocked 2\nand not blocked 1\n", "no line for f(Int)\n", "the answer has blocked 2\nand not passed 1\n"
     @test find(number, 1) == find(number * number, 2) == ["one-number"]
@@ -280,6 +281,11 @@ end
     kinds = [found[1] for file in ("test/run-comparisons.jl", "comparison/compare.jl") for found in eachmatch(r"^    \"?([a-z-]+)\"? (?:=>|=) \(; (?:helper|file)"m, read(joinpath(folder, file), String))]
     causes = read_known_differences()
     @test all(difference -> !isempty(difference.kinds) && issubset(difference.kinds, kinds) && difference.fault > 0, causes) && allunique(difference.cause for difference in causes)
+    # Each line has a text that it finds, and a similar text of another cause that stays red.
+    @testset "$(difference.cause)" for difference in causes, kind in difference.kinds
+        @test find_known_causes(causes, kind, difference.example, 1) == [difference.cause]
+        @test isempty(find_known_causes(causes, kind, difference.example, 2)) && isempty(find_known_causes(causes, kind, difference.other, 1))
+    end
 end
 
 @testset "the night run counts the rounds of each known cause, and names a line that nobody needs" begin
