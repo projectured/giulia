@@ -56,6 +56,7 @@ not show the types, so a number with a star is an upper limit.
 | 9 | `items[places] = values` | not known | 25 |
 | 11 | `ismissing`, `minmax`, `isvalid(character)`, `mapreduce`, `axes`, `prepend!`, `argmax(items)`, `symdiff` of two lists, `titlecase(text)`, `similar`, `trailing_zeros`, `count_ones`, `sincosd`, `iscntrl`, `extrema`, `findfirst`, `findlast` and `unique` of a tuple | 36 | 150 |
 | 12 | `escape_raw_string(io, text)` | 0 | 5 |
+| 13 | `abs` of `Bool` and `UInt8`, and `*` of two texts; found by the session "Giulia plain tuples", and not in the 127 calls of the probe | not counted | 15 |
 
 - **Entry 1,** `Sys.username()`, is built on the local branch `user-name`. No method of the program calls it.
 - **Entry 9 needs no change of the compiler.** This method takes a range and a list of places. Nine tests with exact, open and hidden types pass, and the whole library has no error. It needs the repair of fault 235, or each open write of an element is an
