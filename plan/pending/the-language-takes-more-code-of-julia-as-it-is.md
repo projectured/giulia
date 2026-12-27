@@ -607,10 +607,10 @@ The session "Giulia converter" asked them one at a time, in this order.
 - **A computation that is only "unknown" can break its promise in an executable** at the levels 0 and 1. These are 42 of 70 constants. Then two runs can have two values. The tests run at the level 2 and find it there, if they reach the constant.
 - **The numbers get old fast.** Between the two texts, 45 definitions of the simple forms became 19, because the converter and Giulia got new forms. Step 1 counts all of them again.
 
-## 14. A method that selects by a function: a proposal
+## 14. A method that selects by a function
 
-> **Status (2026-12-27):** a design. The owner ordered it on 2026-12-27. Nothing here is approved, and nothing is built. Each point is a proposal of the assistant, from the text of the
-> compiler (99f4183c4) and from runs of stock Julia 1.14.0-beta2. No run of Giulia is behind it.
+> **Status (2026-12-27):** the owner approved way A on 2026-12-27, with its build on a local branch and without a land, and the rule that a delete of the function leaves the method with an error (P15). The land needs a question of its own.
+> P13 to P17 came with this way as proposals of the assistant. The branch is `function-types`. [Decision 269](../../documentation/design/architecture-decisions.md#269-typeoff-is-the-type-of-a-function-at-each-place-of-a-type) has the result.
 
 ### The problem
 
@@ -756,7 +756,7 @@ and no delete, so its name is no use. The rules for edits exist already:
 
 ### The step
 
-- [ ] **Step 10: `typeof(f)` as a type** (P13 to P17). It needs no other step of this plan. Its branch stands on `line-codes`, uses its four parts, and lands after it.
+- [ ] **Step 10: `typeof(f)` as a type** (P13 to P17). It needs no other step of this plan. Its branch `function-types` stands on `line-codes`, uses its four parts, and lands after it. *In work since 2026-12-27.*
   - Part 1: the form at each place, its messages, the slot, and the names: `show`, `uses`, `rename`, `delete`, `bind` and a merge.
   - Part 2: the converter takes its mark away, and counts the methods that are free.
   - *Done when* the tests below pass, no method of the editor stops because of `typeof(f)` in a head, and the measures of section 11 are in their limits.
@@ -770,10 +770,9 @@ and no delete, so its name is no use. The rules for edits exist already:
   function that looks for a limit in a text must not stop at such a name.
 - *The tests of `line-codes` with `typeof(…)`* stay green: "a line that names a function" in GeneralCodeTest, those in ReaderTest, PrinterTest and CheckerTest, and the functions in the lines of the random comparisons.
 
-### The questions for the owner
+### What the owner decided
 
-1. **Does Giulia take `::typeof(f)`** (way A)? I recommend yes.
-2. **Does the type stand at each place of a type,** and not only in the head of a method (P13)? I recommend yes.
-3. **Does a delete of the function leave the method with an error** (P15)? I recommend yes, as for a struct.
-4. **When does step 10 start?** This plan lets its steps wait for the JSON editor. I recommend to start now, because the goal is the whole ProjecturEd. The branch starts when
-   `call-without-a-meaning` is on `main`, because both change the same files. It stands on `line-codes`, which has parts of this step, and lands after it.
+- **Giulia takes `::typeof(f)`** (way A), on 2026-12-27. The type stands at each place of a type (P13), as the design proposed it.
+- **A delete of the function leaves the method with an error** (P15), as for a struct.
+- **The build starts now, on a local branch.** It starts from `line-codes`, which has parts of this step, and from `call-without-a-meaning`. It lands after `call-without-a-meaning`, the branch of the commands, `computed-constants` and `line-codes`, with a
+  question of its own.
