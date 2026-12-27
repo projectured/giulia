@@ -109,9 +109,13 @@ void write_log(const char *text, int64_t size) {
 }
 
 _Noreturn void fail(const char *message) {
-    char text[PATH_MAX + 200];
-    snprintf(text, sizeof text, errno ? "%s: %s\n" : "%s\n", message, strerror(errno));
-    if (has_log) write_log(text, strlen(text));
-    else fputs(text, stderr);
+    const char *format = errno ? "%s: %s\n" : "%s\n", *reason = strerror(errno);
+    if (has_log) {
+        char text[PATH_MAX + 200];
+        int size = snprintf(text, sizeof text, format, message, reason);
+        write_log(text, size < (int)sizeof text ? size : (int)sizeof text - 1);
+    } else {
+        fprintf(stderr, format, message, reason);
+    }
     _Exit(100);
 }
