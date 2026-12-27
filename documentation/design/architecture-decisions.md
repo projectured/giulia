@@ -6122,5 +6122,6 @@ starts before the run stops. It chooses a row of as many pages as the run needs,
 - **What it gives,** measured on 2026-12-27 with 300 random runs that keep arrays of 1 to 250 numbers and replace them all the time. In 258 of the runs, 8 to 48 of 1,000 arrays are large, with 17 to 217 kB. The measure tried sizes of the
   memory that grow by 6 %, and took the first one in which the run ended. 237 of the 258 runs end with less memory than before, in the median with about 10 % less and at best with 25 % less. No run needs more. The 42 runs without a large array need the same.
 - **Cost:** a run that comes to this point pays for one more search, also when it stops then. A run whose live values nearly fill its region can start such a search for each large value. All tries of the measure above, most of them
-  near the limit, needed 18.8 s in place of 13.8 s. A run that always finds a row pays nothing.
+  near the limit, needed 18.8 s in place of 13.8 s. A run that always finds a row pays nothing: in the exact measures, no program and no request needs more
+  instructions than the spread from run to run. The small run process has 384 bytes more of code, and each executable keeps its size.
 - **What stays:** with no free page at all, no value can move, and a row between two large values can be too short.

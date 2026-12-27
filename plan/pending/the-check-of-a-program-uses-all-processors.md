@@ -543,7 +543,7 @@ Each step lands alone, after its own word of the owner.
   `set` of section 5.8 needs 583.7 G instructions with it, and 581.0 G without it.
 - [x] **The four repairs of the memory, section 5.11.** *On `main` since 2026-12-26 (101245b2a), with the word of the owner.*
 - [x] **The limit of 8 GB for the server, way 1 of section 5.11.** *Built and proven on 2026-12-27 on the branch `server-memory`, with the word of the owner.*
-- [x] **The last search before a stop empties a row of pages, way 2 of section 5.11.** *Built on 2026-12-27 on the branch `last-search`, with the word of the owner. Open: the exact measures and the land.*
+- [x] **The last search before a stop empties a row of pages, way 2 of section 5.11.** *Built and measured on 2026-12-27 on the branch `last-search`, with the word of the owner. Open: the land.*
 - [ ] **Step 3: the divided check.** Section 5 in the compiler and in the server, with the best way of step 2, for each request that checks many functions. *Done when* measures 4 to 6 hold, and the comparison of section 7 passes 1,000 rounds.
   **This step waits for the plan of the threads.** Its probe reached 2.7 times with copies, and its goal was 4 times. If the owner approves the plan of the threads, that plan replaces this step.
 - [ ] **Step 4: one list for the compile processes.** *On `main` since 2026-12-26 (101245b2a), [section 5.10](#510-step-4-one-shared-list-the-largest-text-first). That section has the measure with 16 processors, and one with 32 is open.* P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each process moves the place by one
