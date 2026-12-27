@@ -6341,15 +6341,16 @@ as that editor keeps many values of open types, and the run process found the sa
 [a measurement with the whole editor](../../plan/pending/a-task-has-a-memory-of-its-own.md#104-the-results). **The form: a proposal.** When a search follows a value, it needs the bytes of this value, and in a large program they are mostly not in the cache
 of the processor. The processor then waits for the memory. So the search holds the next 32 values of its work, and the processor fetches the first 128 bytes of each one. The search follows the value that waited for the longest time, and its bytes are then in the cache.
 
-- **What it gives,** for the first check of the whole ProjecturEd, about 22,050 definitions, into a new store with one process. One run of each side, beside other work on the computer:
+- **What it gives,** for the first check of the whole ProjecturEd, about 22,050 definitions, into a new store with one process. Both sides ran at the same time, each on a processor of its own, and then again with the processors exchanged. The computer had much other work, so
+  the seconds are longer than on a quiet one, and the last column is the result:
 
-  | | Before | After |
-  | --- | --- | --- |
-  | the marks | 25.1 s | 9.5 s |
-  | all 124 searches | 37.9 s | 21.9 s |
-  | the longest search | 0.46 s | 0.26 s |
-  | the check | 101.7 s | 85.1 s |
-  | the largest memory of the process | 2.24 GB | 2.26 GB |
+  | | Before | After | Less |
+  | --- | --- | --- | --- |
+  | the marks | 44.0 s and 44.2 s | 17.8 s and 17.8 s | 60 % |
+  | all 124 searches | 67.5 s and 67.2 s | 40.5 s and 40.2 s | 40 % |
+  | the longest search | 0.88 s and 0.93 s | 0.49 s and 0.57 s | 39 to 44 % |
+  | the check | 191 s and 176 s | 167 s and 145 s | 13 and 17 % |
+  | the largest memory of the process | 2.24 GB | 2.26 GB | |
 
   The instructions become fewer too, by 0.9 % for a `load` of 10,000 functions and for the compiler that compiles its source.
 - **Why a value waits after its mark:** an array with a million values puts all of them into the work at once. With a wait before the mark, the fetch comes too early for them, and their bytes leave the cache again before the search follows them. With 4 million values that

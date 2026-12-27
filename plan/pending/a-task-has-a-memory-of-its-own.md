@@ -489,7 +489,9 @@ It is a proposal of the assistant: **first F, then B, and then A as step 2 of th
 The order that the owner gave on 2026-12-26 has A directly after this measurement, so the proposal needed a word of the owner. **The owner agreed in the evening of 2026-12-27.** The assistant had named the ways 1 to 4: F, B, A and C. The answer:
 *"Ok, do 1 and 2, but I guess 3 and 4 also makes sense, maybe not in all programs but there are certainly benefits. Are we going to do 3 and 4 too?"* So the order is:
 
-1. [ ] **F, the fetch ahead,** on a branch of its own.
+1. [x] **F, the fetch ahead,** done on 2026-12-27 ([decision 282](../../documentation/design/architecture-decisions.md#282-a-search-fetches-the-next-values-before-it-follows-them)). The first check of the whole editor needs 13 to 17 % less time in three comparisons beside other work,
+   and all searches 40 % less. Its form is not that of the trial: a value waits after its mark and not before it, 32 values wait and not 16, and the processor fetches 128 bytes of each one. The trial gave 1.72 times for the marks at the largest search, and this form 2.6 times. A run on a quiet computer is still open:
+   88 s before, and about 75 s after are calculated.
 2. [ ] **B, the search on many threads.** Its design comes first, in this plan, and the owner sees it before the build.
 3. [ ] **A, the open arenas.** It is step 2 of this plan.
 4. [ ] **C, the search of only the new values.** The owner sees a benefit in it. The assistant proposes to decide after a new measurement, because F, B and A each take a part of its gain.
