@@ -199,13 +199,13 @@ end
     describe(name, types...) = "Giulia has no `$name` of $(join(("`$type`" for type in types), " and ")) yet, and Julia has one"
     ends = Pair{String,String}[]
     for name in COMPARISONS, (type, value) in ("Missing" => "missing", "Int64" => "1", "Float64" => "2.5", "String" => "\"a\"", "Label" => "Label(1)", "Nothing" => "nothing")
-        push!(ends, "hide(missing) $name $value" => describe(find_first_missing(name, "Missing", type)...), "hide($value) $name hide(missing)" => describe(find_first_missing(name, type, "Missing")...))
+        push!(ends, "hide(missing) $name hide($value)" => describe(find_first_missing(name, "Missing", type)...), "hide($value) $name hide(missing)" => describe(find_first_missing(name, type, "Missing")...))
     end
     for name in ("+", "-", "*", "/", "^", "%", "÷")
         push!(ends, "hide(missing) $name 1" => describe(name, "Missing", "Int64"), "hide(2.5) $name hide(missing)" => describe(name, "Float64", "Missing"))
     end
     append!(ends, ["hide(missing) & true" => describe("&", "Missing", "Bool"), "hide(missing) | hide(missing)" => describe("|", "Missing", "Missing"), "xor(hide(missing), 1)" => describe("xor", "Missing", "Int64"),
-                   "hide(missing) * \"a\"" => describe("*", "Missing", "String"), "!hide(missing)" => describe("!", "Missing"), "-hide(missing)" => describe("-", "Missing"), "sqrt(hide(missing))" => describe("sqrt", "Missing"),
+                   "hide(missing) * hide(\"a\")" => describe("*", "Missing", "String"), "!hide(missing)" => describe("!", "Missing"), "-hide(missing)" => describe("-", "Missing"), "sqrt(hide(missing))" => describe("sqrt", "Missing"),
                    "round(hide(missing))" => describe("round", "Missing"), "Any[1, missing] == Any[1, missing]" => describe("==", "Missing", "Missing"), "(1, hide(missing)) == (1, 2)" => describe("==", "Missing", "Int64"),
                    "call_two(==, missing, 1)" => describe("==", "Missing", "Int64"), "call_one(!, missing)" => describe("!", "Missing"), "catch_call(() -> hide(missing) == 1)" => describe("==", "Missing", "Int64")])
     text, runs = make_call_program(MISSING, ["string($(first(pair)))" for pair in ends])

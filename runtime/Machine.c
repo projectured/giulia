@@ -1390,10 +1390,13 @@ static char *copy_parts(char *bytes, const TextPart *parts, int64_t count) {
     return bytes;
 }
 
-// The part of a plain value of an open type, for the text that `show` writes.
+// The part of a plain value of an open type, for the text that `show` writes. The only type among these values is `Union{}`: the functions of
+// `compiler/LanguagePrint.gl` ask first for the types whose print is their name.
 static TextPart make_shown_part(char **table, const char *value) {
-    static const Text NOTHING = {7, "nothing"};
-    int64_t kind = find_julia_part((const TypeDescription *)table[get_type(value)])->kind, word = 0;
+    static const Text NOTHING = {7, "nothing"}, MISSING = {7, "missing"}, EMPTY_UNION = {7, "Union{}"};
+    const TypeDescription *description = (const TypeDescription *)table[get_type(value)];
+    if (description->kind == DESCRIPTION_MISSING) return (TextPart){PART_TEXT, (int64_t)&MISSING};
+    int64_t kind = find_julia_part(description)->kind, word = 0;
     double number;
     float single;
     switch ((enum ValueKind)kind) {
@@ -1414,6 +1417,7 @@ static TextPart make_shown_part(char **table, const char *value) {
     case VALUE_CHAR: return (TextPart){PART_SHOWN_CHARACTER, *(const uint32_t *)value};
     case VALUE_BOOL: return (TextPart){PART_BOOL, *value & 1};
     case VALUE_NOTHING: return (TextPart){PART_TEXT, (int64_t)&NOTHING};
+    case VALUE_DATA_TYPE: return (TextPart){PART_TEXT, (int64_t)&EMPTY_UNION};
     default: fail("the print meets a value that is not plain");
     }
 }

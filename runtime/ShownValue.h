@@ -61,6 +61,7 @@ static bool knows_items(char **table, const TypeDescription *known, const TypeDe
 
 static enum ValueForm get_value_form(char **table, const TypeDescription *description, const char *value) {
     const JuliaPart *part = find_julia_part(description);
+    if (description->kind == DESCRIPTION_MISSING) return FORM_PLAIN;
     switch ((enum ValueKind)part->kind) {
     case VALUE_ARRAY: return FORM_ARRAY;
     case VALUE_STRUCT: case VALUE_MUTABLE_STRUCT:

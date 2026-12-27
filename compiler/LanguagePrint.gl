@@ -250,6 +250,8 @@ const PRINT_FUNCTIONS = """
             write(io, string("Type{", got, "}"))
         elseif got isa Union
             write(io, string("Type{", got, "}"))
+        elseif got === Union{}
+            write(io, "Type{Union{}}")
         else
             write(io, string("a value of type ", type_name(got)))
         end

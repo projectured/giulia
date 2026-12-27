@@ -148,6 +148,15 @@ const EMPTY_UNION = """
             return string(typeof(exception))
         end
     end
+    function catch_text(run)
+        try
+            return string(run())
+        catch exception
+            io = IOBuffer()
+            showerror(io, exception)
+            return String(Base.take!(io))
+        end
+    end
     """
 
 @testset "`Union{}` is a value" begin
@@ -160,7 +169,7 @@ const EMPTY_UNION = """
     types = ["Union{}", "Int", "Any", "Nothing", "Item", "Label", "Union{Nothing,Int}", "Box", "Vector{Int}", "Vector{Union{}}", "Tuple{Int}", "DataType"]
     append!(calls, ["compare($first, $second)" for type in types for (first, second) in ((type, "Union{}"), ("hide($type)", "Union{}"), (type, "hide(Union{})"), ("hide($type)", "hide(Union{})"))])
     append!(calls, ["Union{Union{},Int}", "Union{} <: Int", "Int <: Union{}", "find_domain()", "find_domain(; excluded = Label)", "catch_call(() -> take_data(hide(Union{})))", "catch_call(() -> get_first(hide(Union{}), hide(1)))",
-                    "catch_call(() -> choose(hide(Union{})))", "catch_call(() -> is_below(hide(Union{}), hide(Int)))", "catch_call(() -> DataType[hide(Union{})])", "catch_call(() -> hide(1)::Union{})",
+                    "catch_call(() -> choose(hide(Union{})))", "catch_call(() -> is_below(hide(Union{}), hide(Int)))", "catch_call(() -> DataType[hide(Union{})])", "catch_call(() -> hide(1)::Union{})", "catch_text(() -> hide(Union{})::Int)",
                     "typeof((Union{}, 1))", "typeof(NONE) === typeof(hide(Union{}))", "typeof(Union{}) <: Type", "typeof(Union{}) <: DataType", "isconcretetype(typeof(Union{}))", "ask(typeof(Union{}))"])
     @test find_call_differences(EMPTY_UNION, ["string($call)" for call in calls]) == []
 end
