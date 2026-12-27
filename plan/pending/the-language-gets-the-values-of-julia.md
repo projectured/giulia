@@ -1045,6 +1045,9 @@ the branch of the type parameters, as its session says.
 **The owner, 2026-12-27, 20:39:** "Yes", to the question "Can "Giulia executable" build the exact type of a tuple now, both halves, on a branch of Giulia with one new seed?" The two halves are `typeof` of a tuple that only the run
 knows, and a type parameter whose value is such a tuple. This is a word for a branch and for one seed, and not for a land or a push. The points below are decisions of the assistant inside this answer.
 
+**The owner, 2026-12-27, 23:01:** "Land: yes", in the session "Giulia executable", to the report of this step at 00a4f568a. The report named what comes before the land: the branches that land first, the new seed, and the exact measures on the
+joined commit.
+
 - **The way is that of [the next section](#what-is-known-before-step-2-of-part-62b),** with [decision 283](../../documentation/design/architecture-decisions.md#283-the-run-process-gives-the-exact-type-of-a-tuple-when-the-code-asks-for-it).
 - **The compiler can know a part of the type.** In `pair = (1, value)` with `value::Any`, it knows only `Tuple{Int,Any}`. `typeof(pair)` and `make_box(pair)` were errors of the edit. Both give the exact type now, such as
   `Tuple{Int64, String}` and `Box{Tuple{Int64, String}}`. The assistant reads this as a part of the answer, because it is the same question.
