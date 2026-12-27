@@ -261,7 +261,8 @@ const TYPE_PASSES = PRIVATE_MEMORY_FUNCTION * TUPLE_TYPES * """
     @test (result.outcome, result.text) == (Giulia.passed, "300 60000 true")
 end
 
-# Two functions of the editor. `=>` makes a `Pair` with a type parameter for the tuple with names, and `collect` asks for the type of each item.
+# Uses of the editor. `=>` makes a `Pair` with a type parameter for the tuple with names, and `push!` changes this pair into the type of the elements of a list. `collect` asks for the
+# type of each item, and `cell_type` for the type of a value that can be a tuple.
 const EDITOR_USES = """
     struct Rectangle
         name::String
@@ -288,10 +289,34 @@ const EDITOR_USES = """
         end
         return string(found, " ", list)
     end
+    function walk!(group, rectangle, result)
+        push!(result, group => rectangle)
+        return result
+    end
+    function walk_open(group, rectangle)
+        result = Pair{Rectangle,NamedTuple}[]
+        return walk!(group, rectangle, result)
+    end
+    function join_bounds(bounds...)
+        found = filter(bound -> bound !== nothing, Any[bounds...])
+        if isempty(found)
+            return nothing
+        end
+        return (minimum(first, found), maximum(last, found))
+    end
+    function cell_type(value)::Type
+        return cell_type(typeof(value))
+    end
+    function cell_type(::Type{T})::Type where {T}
+        return get_type_without_braces(T)
+    end
     """
 
 @testset "the uses of the editor" begin
     calls = ["string(find_place(hide(Rectangle(\"a\")), false))", "string(find_place(Rectangle(\"a\"), true))", "string(typeof(hide(Rectangle(\"a\")) => hide((x = 0.0, y = 1.0))))", "collect_shared(Any[(1.0, 2.0), (3.0, 4.0)])",
+             "string(walk_open(Rectangle(\"a\"), (x = 0.0, y = 1.0)))", "string(walk_open(hide(Rectangle(\"a\")), hide((x = 0.0, y = 1.0))))", "string(typeof(walk_open(Rectangle(\"a\"), hide((x = 0.0, y = 1.0)))[1]))",
+             "string(walk!(hide(1), hide((x = 0.0, y = 1.0)), hide(Any[])))", "string(join_bounds((0.0, 1.5), nothing, (-1.0, 2.0)))", "string(join_bounds(nothing, nothing, nothing))", "string(join_bounds(hide((1, 2)), hide(nothing)))",
+             "string(cell_type((0.5, 1.0)))", "string(cell_type(hide((0.5, 1.0))))", "string(cell_type(hide((a = 0.5,))))", "string(cell_type(hide(Rectangle(\"a\"))))", "string(cell_type(hide([1])))",
              "collect_shared(Any[(1.0, 2.0), nothing])", "collect_shared(hide(Any[(1, 2.0), (1, 2)]))", "collect_shared(((1, 2), (3, 4)))"]
     library = join(map(read_library_group, ["pair.gl", "array.gl", "function.gl", "order.gl", "text.gl", "number.gl", "character.gl"]), "\n") * "\n"
     @test find_call_differences(EDITOR_USES, calls; library) == []

@@ -1064,6 +1064,16 @@ knows, and a type parameter whose value is such a tuple. This is a word for a br
 - **A tuple with a `Val` whose value only the run knows** (fault 246). `make_list(hide((Val(:a), 1)))` gave `Vector{Tuple{Val, Int64}}`, which is wrong. Now the run ends with "the type of a tuple with a `Val` whose value only the run knows is not
   in the language yet". Stock Julia gives `Vector{Tuple{Val{:a}, Int64}}`. The language has no `typeof` of a `Val` at all, so **this form is open, for a later question to the owner.**
 
+**What is checked,** on 2026-12-27 at 211f8ff4d:
+
+- [x] `TupleTypeTest`: each form with 17 values, 120 random tuples, a loop that finds each type again, and the uses of the editor, beside stock Julia. An executable gives the same types (`ExecutableSlotsTest`).
+- [x] 30 near test files pass. They found one crash of the first version: a selection asked a new union for its description before it had one.
+- [x] Two rounds each of the random comparisons `prints`, `type-parameters`, `list-arguments`, `keyword-lists`, `executables`, `memory`, `properties` and `questions`: no difference.
+- [x] `CloneTest` with a seed of its own commit needs 460 G instructions, and 459 G before this step. With the old seed both need about 550 G, which is over the limit of 490 G, because the second round compiles again what the new
+  compiler writes in another way.
+- [ ] The exact measures. They run one time on the joined commit of the land, after its new seed. The coordinator decided this on 2026-12-27.
+- [ ] The new seed, with that of the other branches of the same land.
+
 #### What is known before step 2 of part 6.2b
 
 Written on 2026-12-27 on `main` 1d0a18d77, after a trial of the whole editor as an executable, before the build of step 2. The rules are those of [part 6.2b](#the-design-of-part-62). How the run finds the type is a proposal of the assistant.
