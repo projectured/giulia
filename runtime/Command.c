@@ -23,6 +23,16 @@ static struct { int source, target; } outputs[2];           // the two ends of t
 
 static TakeOutput *get_output(const Machine *machine, int index) { return index == 0 ? machine->take_output : machine->take_error_output; }
 
+static int open_output(int index) {
+    if (outputs[index].target > 0) return outputs[index].target;
+    int ends[2];
+    if (pipe2(ends, O_CLOEXEC) < 0) return -errno;
+    fcntl(ends[0], F_SETFL, O_NONBLOCK);
+    outputs[index].source = ends[0];
+    outputs[index].target = ends[1];
+    return outputs[index].target;
+}
+
 // A text that no answer takes, as in a test, goes nowhere.
 static int find_output(const Machine *machine, int file) {
     static int nowhere;
@@ -31,14 +41,14 @@ static int find_output(const Machine *machine, int file) {
         if (nowhere <= 0) nowhere = open("/dev/null", O_RDWR | O_CLOEXEC);
         return nowhere < 0 ? -errno : nowhere;
     }
-    if (outputs[index].target == 0) {
-        int ends[2];
-        if (pipe2(ends, O_CLOEXEC) < 0) return -errno;
-        fcntl(ends[0], F_SETFL, O_NONBLOCK);
-        outputs[index].source = ends[0];
-        outputs[index].target = ends[1];
-    }
-    return outputs[index].target;
+    return open_output(index);
+}
+
+// An instance makes the pipes before the copy that waits for the end of a request. When the request fails, the copy is the instance, and it still gets the text of
+// the programs of the request.
+void open_outputs(void) {
+    open_output(0);
+    open_output(1);
 }
 
 static int list_outputs(int files[2]) {
@@ -60,6 +70,16 @@ static void take_outputs(const Machine *machine) {
     }
 }
 
+// A copy of an instance has a name of its own, and the programs of the instance write only to the instance.
+void forget_outputs(void) {
+    for (int index = 0; index < 2; index++) {
+        if (outputs[index].source == 0) continue;
+        close(outputs[index].source);
+        close(outputs[index].target);
+        outputs[index].source = outputs[index].target = 0;
+    }
+}
+
 const ServerPrograms SERVER_PROGRAMS = {find_output, list_outputs, take_outputs};
 
 // -------------------------------------------------------------------------------------------------------------- the programs that a test leaves behind
@@ -71,9 +91,18 @@ static bool is_cleaner(int process) {
     snprintf(path, sizeof path, "/proc/%d/comm", process);
     FILE *file = fopen(path, "re");
     if (!file) return false;
-    bool is_equal = fscanf(file, "%31s", name) == 1 && strcmp(name, CLEANER_NAME) == 0;
+    if (!fgets(name, sizeof name, file)) name[0] = 0;
     fclose(file);
-    return is_equal;
+    name[strcspn(name, "\n")] = 0;
+    return strcmp(name, CLEANER_NAME) == 0;
+}
+
+// The next number in a list with a space after each number, or 0 at its end. It is not `fscanf`: with `_GNU_SOURCE`, the headers of the C library 2.38 make it
+// `__isoc23_fscanf`, and `giulia` then does not start with an older C library.
+static int read_process(FILE *list) {
+    int number = 0;
+    for (int byte; (byte = getc(list)) >= '0' && byte <= '9';) number = 10 * number + (byte - '0');
+    return number;
 }
 
 enum { PASS_LIMIT = 1000 };             // for a program that the system can not end, such as one that waits for a broken disk
@@ -90,7 +119,7 @@ static void end_children(const sigset_t *signals) {
         if (ended < 0) return;                              // no child is left
         FILE *children = fopen("/proc/thread-self/children", "re");
         if (!children) fail("cannot find the programs that a test left behind");
-        for (int process; fscanf(children, "%d", &process) == 1;) {
+        for (int process; (process = read_process(children)) > 0;) {
             if (is_cleaner(process)) continue;
             kill(process, SIGKILL);
             is_done = false;

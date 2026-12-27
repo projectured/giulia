@@ -447,6 +447,15 @@ end
         end
     end
 
+    @testset "a holder and the copy that it made for a request get SIGKILL at the same time, and the agent gets one answer" begin
+        for partner in (PARTNER_AFTER, PARTNER_BEFORE)
+            @test check_kills("copy"; partner).differences == String[]
+            (; counts, differences) = check_kills("edit"; first_call = partner == PARTNER_AFTER ? 1 : 4, step = 7, partner)
+            @test differences == String[]
+            @test counts["the fault"] > 0
+        end
+    end
+
     @testset "the command takes the fault after a part of an answer, also when the server closes the connection early" begin
         mktempdir() do folder
             cp(get_server_program(), joinpath(folder, "giulia"))
@@ -582,6 +591,38 @@ end
             """
         with_holders() do send, server, folder
             @test contains(last(send("set", "main"; input = program)), "\"tests\": {\"passed\": 1, \"outside_count\": 1, \"problems\": []")
+        end
+    end
+
+    @testset "a run that watches the free memory stops when the system has less than the reserve, and it says how much is left" begin
+        program = """
+            const RUNTIME = ""
+
+            function take_memory(reserve::Int)
+                declares(outside_effect)
+                ccall((:watch_free_memory, RUNTIME), Cvoid, (Int, Int), 0, reserve)
+                values = Int[]
+                for index in 1:1000000
+                    push!(values, index)
+                end
+                return length(values) == 1000000
+            end
+
+            function test_enough()
+                declares(outside_effect)
+                return take_memory(0)
+            end
+
+            function test_not_enough()
+                declares(outside_effect)
+                return take_memory(4611686018427387904)
+            end
+            """
+        with_holders() do send, server, folder
+            answer = last(send("set", "main"; input = program))
+            @test contains(answer, "\"tests\": {\"passed\": 1, \"outside_count\": 2, \"problems\": [")
+            (used, left) = parse.(Int, match(r"the run used (\d+) bytes of memory, and the system has only (\d+) more for it", answer).captures)
+            @test used < 2^20 && 0 < left <= Sys.total_memory()
         end
     end
 

@@ -2711,8 +2711,9 @@ function parse_struct!(parser::Parser, start::Token, kind::Int)::Node
     name = take_token!(parser)
     children = Node[]
     parameters = parse_head_parameters!(parser)
-    # A name directly after the brace of `struct Box{T}` is a factor in Julia, and no field.
-    if name.kind != TOKEN_NAME || !parse_supertype!(parser, children) || is_adjacent(parser) && get_token(parser).kind == TOKEN_NAME
+    # A name directly after the brace of `struct Box{T}` is a factor in Julia, and no field. In `struct Box in::IO`, the `in` is an operator, so a field with this
+    # name needs a new line or a `;` before it.
+    if name.kind != TOKEN_NAME || !parse_supertype!(parser, children) || is_adjacent(parser) && get_token(parser).kind == TOKEN_NAME || is_sign(get_token(parser), NAME_IN)
         if !parser.has_fault
             parser.place = place - 1
             skip_block!(parser)

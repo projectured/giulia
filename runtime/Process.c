@@ -4,6 +4,8 @@
 #include "Runtime.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -100,7 +102,26 @@ int make_copy(void) {
     return copy;
 }
 
+bool has_log;
+
+// After `poll`, a pipe takes PIPE_BUF bytes without a wait. The output of a server can be a pipe that nobody reads, or that its reader closed.
+void write_log(const char *text, int64_t size) {
+    struct pollfd output = {STDERR_FILENO, POLLOUT, 0};
+    while (size > 0 && poll(&output, 1, 0) > 0) {
+        ssize_t count = write(STDERR_FILENO, text, size < PIPE_BUF ? size : PIPE_BUF);
+        if (count < 0 && errno != EINTR) return;
+        if (count > 0) text += count, size -= count;
+    }
+}
+
 _Noreturn void fail(const char *message) {
-    fprintf(stderr, errno ? "%s: %s\n" : "%s\n", message, strerror(errno));
+    const char *format = errno ? "%s: %s\n" : "%s\n", *reason = strerror(errno);
+    if (has_log) {
+        char text[PATH_MAX + 200];
+        int size = snprintf(text, sizeof text, format, message, reason);
+        write_log(text, size < (int)sizeof text ? size : (int)sizeof text - 1);
+    } else {
+        fprintf(stderr, format, message, reason);
+    }
     _Exit(100);
 }
