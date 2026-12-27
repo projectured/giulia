@@ -1,10 +1,10 @@
 # The functions of angles and of triangles.
 
 # The bits of `1 / 2π` behind the point, 64 in each entry.
-const TURN_TABLE₈₄₄₇ = "2A?C0K>9I21::7N2>ENANDJ=K@3=F55<I7A1I0@7O52HM;KJML:H6KB8KAJ896M5H034B;G:178I473O1KJHLF4DJ>?;D84=?E5JMD913DIHL16FA?GL@4LI3EAI@=9CCM2>88GL;GGLB@><?OA5OOKH2I@3?GBN4<;;856J7=FC<OF?4O5@C==7D<?K6CI?ND;5JB?>F7M?BO2N<N@>>?GA9995J9EOFGMA3N6EJ21;06<26OAMFG:"
+const TURN_TABLE₈₆₆₃ = "2A?C0K>9I21::7N2>ENANDJ=K@3=F55<I7A1I0@7O52HM;KJML:H6KB8KAJ896M5H034B;G:178I473O1KJHLF4DJ>?;D84=?E5JMD913DIHL16FA?GL@4LI3EAI@=9CCM2>88GL;GGLB@><?OA5OOKH2I@3?GBN4<;;856J7=FC<OF?4O5@C==7D<?K6CI?ND;5JB?>F7M?BO2N<N@>>?GA9995J9EOFGMA3N6EJ21;06<26OAMFG:"
 
 # The sine of an angle in radians.
-function sin₈₄₄₈(angle::Float64)::Float64
+function sin₈₆₆₄(angle::Float64)::Float64
     size = abs(angle)
     if size < 0.7853981633974483
         if size < 1.4901161193847656e-8
@@ -28,12 +28,12 @@ function sin₈₄₄₈(angle::Float64)::Float64
     return -compute_cosine(rest, small_rest)
 end
 
-function sin₈₄₄₈(angle::Int)::Float64
+function sin₈₆₆₄(angle::Int)::Float64
     return sin(Float64(angle))
 end
 
 # The cosine of an angle in radians.
-function cos₈₄₄₉(angle::Float64)::Float64
+function cos₈₆₆₅(angle::Float64)::Float64
     size = abs(angle)
     if size < 0.7853981633974483
         if size < 1.0536712127723509e-8
@@ -57,12 +57,12 @@ function cos₈₄₄₉(angle::Float64)::Float64
     return compute_sine(rest, small_rest)
 end
 
-function cos₈₄₄₉(angle::Int)::Float64
+function cos₈₆₆₅(angle::Int)::Float64
     return cos(Float64(angle))
 end
 
 # The polynomial of the sine behind its first two terms, for the square of an angle up to an eighth of a turn.
-function compute_sine_tail₈₄₅₀(square::Float64)::Float64
+function compute_sine_tail₈₆₆₆(square::Float64)::Float64
     start = fma(square, fma(square, 2.7557313707070068e-6, -0.0001984126982985795),
                 0.00833333333332249)
     return start +
@@ -70,13 +70,13 @@ function compute_sine_tail₈₄₅₀(square::Float64)::Float64
 end
 
 # The sine of an angle up to an eighth of a turn.
-function compute_small_sine₈₄₅₁(angle::Float64)::Float64
+function compute_small_sine₈₆₆₇(angle::Float64)::Float64
     square = angle * angle
     return angle + square * angle * (-0.16666666666666632 + square * compute_sine_tail(square))
 end
 
 # The sine of `angle + rest`, for an angle up to an eighth of a turn and a rest that is much smaller.
-function compute_sine₈₄₅₂(angle::Float64, rest::Float64)::Float64
+function compute_sine₈₆₆₈(angle::Float64, rest::Float64)::Float64
     square = angle * angle
     cube = square * angle
     return angle -
@@ -85,7 +85,7 @@ function compute_sine₈₄₅₂(angle::Float64, rest::Float64)::Float64
 end
 
 # The cosine of `angle + rest`, for an angle up to an eighth of a turn and a rest that is much smaller.
-function compute_cosine₈₄₅₃(angle::Float64, rest::Float64)::Float64
+function compute_cosine₈₆₆₉(angle::Float64, rest::Float64)::Float64
     square = angle * angle
     fourth = square * square
     start = square *
@@ -101,7 +101,7 @@ function compute_cosine₈₄₅₃(angle::Float64, rest::Float64)::Float64
 end
 
 # The nearest whole number of quarter turns in an angle of at least an eighth of a turn, and what is left of the angle as the sum of two floats.
-function divide_by_quarter_turn₈₄₅₄(angle::Float64)::Tuple{Int,Float64,Float64}
+function divide_by_quarter_turn₈₆₇₀(angle::Float64)::Tuple{Int,Float64,Float64}
     # The first 32 bits of a float, without the sign, give its size up to a small part.
     head = (reinterpret(Int, angle) >>> 32) & 2147483647
     if head >= 1094263291
@@ -128,7 +128,7 @@ function divide_by_quarter_turn₈₄₅₄(angle::Float64)::Tuple{Int,Float64,F
 end
 
 # The same for an angle below a million quarter turns, with a quarter turn as the sum of up to four floats. Each further float counts only when what is left is much smaller than the angle.
-function subtract_quarter_turns₈₄₅₅(angle::Float64, head::Int)::Tuple{Int,Float64,Float64}
+function subtract_quarter_turns₈₆₇₁(angle::Float64, head::Int)::Tuple{Int,Float64,Float64}
     count = round(angle * 0.6366197723675814)
     exponent = head >> 20
     near = fma(-count, 1.5707963267341256, angle)
@@ -153,7 +153,7 @@ end
 
 # The same for a large angle, by the method of Payne and Hanek. The angle is `digits * 2^exponent`. The whole turns come from the first `exponent` bits of `1 / 2π`, so only the 192 bits behind
 # them count. Numbers of 128 bits stand in two integers without a sign.
-function divide_large_angle₈₄₅₆(angle::Float64)::Tuple{Int,Float64,Float64}
+function divide_large_angle₈₆₇₂(angle::Float64)::Tuple{Int,Float64,Float64}
     bits = reinterpret(Int, angle)
     digits = (bits & 4503599627370495) | 4503599627370496
     exponent = ((bits >>> 52) & 2047) - 1075
@@ -181,7 +181,7 @@ function divide_large_angle₈₄₅₆(angle::Float64)::Tuple{Int,Float64,Float
 end
 
 # The 64 bits of `1 / 2π` behind the first `skipped` bits, which can be a number from -63.
-function read_turn_bits₈₄₅₇(skipped::Int)::Int
+function read_turn_bits₈₆₇₃(skipped::Int)::Int
     entry = skipped >> 6
     shift = skipped & 63
     bits = 0
@@ -195,7 +195,7 @@ function read_turn_bits₈₄₅₇(skipped::Int)::Int
 end
 
 # The first 64 bits of the product of two integers without a sign, which has 128 bits.
-function multiply_high₈₄₅₈(first::Int, second::Int)::Int
+function multiply_high₈₆₇₄(first::Int, second::Int)::Int
     mask = 4294967295
     low = first & mask
     high = first >>> 32
@@ -206,7 +206,7 @@ function multiply_high₈₄₅₈(first::Int, second::Int)::Int
 end
 
 # A number of 128 bits with a sign, divided by `2^128`, as the sum of two floats. The first one has 26 digits.
-function make_fraction₈₄₅₉(high::Int, low::Int)::Tuple{Float64,Float64}
+function make_fraction₈₆₇₅(high::Int, low::Int)::Tuple{Float64,Float64}
     is_negative = high < 0
     first = high
     second = low
@@ -238,14 +238,14 @@ function make_fraction₈₄₅₉(high::Int, low::Int)::Tuple{Float64,Float64}
 end
 
 # How many bits before the first bit of a number of 128 bits are 0.
-function count_first_zeros₈₄₆₀(first::Int, second::Int)::Int
+function count_first_zeros₈₆₇₆(first::Int, second::Int)::Int
     if first == 0
         return 64 + leading_zeros(second)
     end
     return leading_zeros(first)
 end
 
-function shift_left₈₄₆₁(first::Int, second::Int, count::Int)::Tuple{Int,Int}
+function shift_left₈₆₇₇(first::Int, second::Int, count::Int)::Tuple{Int,Int}
     if count >= 64
         return (second << (count - 64), 0)
     elseif count == 0
@@ -255,12 +255,12 @@ function shift_left₈₄₆₁(first::Int, second::Int, count::Int)::Tuple{Int,
 end
 
 # The float `0.digits * 2^-zeros`, for 53 digits of which the first one is 1.
-function make_scaled_float₈₄₆₂(digits::Int, zeros::Int)::Float64
+function make_scaled_float₈₆₇₈(digits::Int, zeros::Int)::Float64
     return reinterpret(Float64, ((1021 - zeros) << 52) + digits)
 end
 
 # How many bits before the first bit of an integer are 0.
-function leading_zeros₈₄₆₃(number::Int)::Int
+function leading_zeros₈₆₇₉(number::Int)::Int
     if number == 0
         return 64
     end
@@ -278,11 +278,11 @@ function leading_zeros₈₄₆₃(number::Int)::Int
 end
 
 # The length of the longest side of a triangle with a right angle, `sqrt(x^2 + y^2)`, without a square that is too large or too small.
-function hypot₈₄₆₄(x::A, y::B)::Float64 where {A<:Union{Float64,Int}, B<:Union{Float64,Int}}
+function hypot₈₆₈₀(x::A, y::B)::Float64 where {A<:Union{Float64,Int}, B<:Union{Float64,Int}}
     return compute_longest_side(abs(Float64(x)), abs(Float64(y)))
 end
 
-function compute_longest_side₈₄₆₅(x::Float64, y::Float64)::Float64
+function compute_longest_side₈₆₈₁(x::Float64, y::Float64)::Float64
     if x == Inf || y == Inf
         return Inf
     end
@@ -315,7 +315,7 @@ function compute_longest_side₈₄₆₅(x::Float64, y::Float64)::Float64
 end
 
 # The angle whose tangent is a number, in radians.
-function atan₈₄₆₆(number::Float64)::Float64
+function atan₈₆₈₂(number::Float64)::Float64
     size = abs(number)
     if size >= 7.378697629483821e19
         return copysign(1.5707963267948966, number)
@@ -347,12 +347,12 @@ function atan₈₄₆₆(number::Float64)::Float64
     return copysign(known - (rest * compute_arctangent_tail(rest) - known_rest - rest), number)
 end
 
-function atan₈₄₆₆(number::Int)::Float64
+function atan₈₆₈₂(number::Int)::Float64
     return atan(Float64(number))
 end
 
 # The polynomial of the arctangent behind its first term.
-function compute_arctangent_tail₈₄₆₇(number::Float64)::Float64
+function compute_arctangent_tail₈₆₈₃(number::Float64)::Float64
     square = number * number
     fourth = square * square
     p = fma(fourth, 0.016285820115365782, 0.049768779946159324)
@@ -368,11 +368,11 @@ function compute_arctangent_tail₈₄₆₇(number::Float64)::Float64
 end
 
 # The angle of the point `(x, y)`, from `-pi` to `pi`.
-function atan₈₄₆₆(y::A, x::B)::Float64 where {A<:Union{Float64,Int}, B<:Union{Float64,Int}}
+function atan₈₆₈₂(y::A, x::B)::Float64 where {A<:Union{Float64,Int}, B<:Union{Float64,Int}}
     return compute_point_angle(Float64(y), Float64(x))
 end
 
-function compute_point_angle₈₄₆₈(y::Float64, x::Float64)::Float64
+function compute_point_angle₈₆₈₄(y::Float64, x::Float64)::Float64
     if x != x
         return x
     elseif y != y
@@ -420,16 +420,16 @@ function compute_point_angle₈₄₆₈(y::Float64, x::Float64)::Float64
     return angle
 end
 
-function rad2deg₈₄₆₉(angle::N)::Float64 where {N<:Union{Float64,Int}}
+function rad2deg₈₆₈₅(angle::N)::Float64 where {N<:Union{Float64,Int}}
     return Float64(angle) * 57.29577951308232
 end
 
-function deg2rad₈₄₇₀(angle::N)::Float64 where {N<:Union{Float64,Int}}
+function deg2rad₈₆₈₆(angle::N)::Float64 where {N<:Union{Float64,Int}}
     return Float64(angle) * 0.017453292519943295
 end
 
 # An angle in degrees as radians, in two parts.
-function split_radians₈₄₇₁(degrees::Float64)::Tuple{Float64,Float64}
+function split_radians₈₆₈₇(degrees::Float64)::Tuple{Float64,Float64}
     scaled = 134217729.0 * degrees
     high = scaled - (scaled - degrees)
     low = degrees - high
@@ -440,18 +440,18 @@ function split_radians₈₄₇₁(degrees::Float64)::Tuple{Float64,Float64}
              (high * 0.01745329238474369 - radians + low * 1.3519960527851425e-10)))
 end
 
-function compute_degree_sine₈₄₇₂(degrees::Float64)::Float64
+function compute_degree_sine₈₆₈₈(degrees::Float64)::Float64
     radians, rest = split_radians(degrees)
     return compute_sine(radians, rest)
 end
 
-function compute_degree_cosine₈₄₇₃(degrees::Float64)::Float64
+function compute_degree_cosine₈₆₈₉(degrees::Float64)::Float64
     radians, rest = split_radians(degrees)
     return compute_cosine(radians, rest)
 end
 
 # The sine of an angle in degrees. The angles 0, 30, 90 and so on give the exact result.
-function sind₈₄₇₄(degrees::N)::Float64 where {N<:Union{Float64,Int}}
+function sind₈₆₉₀(degrees::N)::Float64 where {N<:Union{Float64,Int}}
     angle = Float64(degrees)
     if angle != angle
         return angle
@@ -477,7 +477,7 @@ function sind₈₄₇₄(degrees::N)::Float64 where {N<:Union{Float64,Int}}
 end
 
 # The cosine of an angle in degrees.
-function cosd₈₄₇₅(degrees::N)::Float64 where {N<:Union{Float64,Int}}
+function cosd₈₆₉₁(degrees::N)::Float64 where {N<:Union{Float64,Int}}
     angle = Float64(degrees)
     if angle != angle
         return angle
@@ -497,6 +497,6 @@ function cosd₈₄₇₅(degrees::N)::Float64 where {N<:Union{Float64,Int}}
     return compute_degree_cosine(360.0 - size)
 end
 
-function tand₈₄₇₆(angle::N)::Float64 where {N<:Union{Float64,Int}}
+function tand₈₆₉₂(angle::N)::Float64 where {N<:Union{Float64,Int}}
     return sind(angle) / cosd(angle)
 end

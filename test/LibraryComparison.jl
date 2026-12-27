@@ -6,14 +6,13 @@ load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "RandomLanguag
 
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
-# These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryFunctionTest` has `Ref`,
+# These groups have no functions for texts and numbers. `TaskLibraryTest` has the groups of the tasks, `FileTest` and `StreamTest` have those of the files, `LibraryOutsideTest` has the standard streams and the environment, `ProcessTest` has the commands and the programs, `LibraryFunctionTest` has `Ref`,
 # `SignTest` has `|>`, `ArrayLibraryTest`, `CollectionLibraryTest`, `ListLibraryTest` and `RangeLibraryTest` have the functions for arrays, `SetLibraryTest` has the sets, `PairTest` and `DictionaryUseTest` have the pairs and the dictionaries,
 # `ShowErrorTest` has the output, `TextPartTest` has the parts of a text, `SmallFunctionTest` has `strip`, `replace`, `sum` and the others of their groups, `OrderFunctionTest` has `foldl`, `sort` and `isuppercase`, `CollectionFunctionTest` has the functions for values of any type, `TypeFunctionTest` has the functions that take a type. `ConversionTest` has `String` and
 # `PowerTest` has `^`, `log10` and `exp10`, and `AngleFunctionTest` has the angles, `log` and `cbrt`: these are functions of Julia that the comparison would replace. `TextFunctionTest`, `ListPartTest`, `IteratorFunctionTest`,
-# `DeepCopyTest` and `ClockTest` have the groups that their names say.
-const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl",
-                      "library/codeunits.gl", "library/eachsplit.gl", "library/trigonometry.gl", "library/view.gl", "library/deepcopy.gl", "library/iterator.gl", "library/flags.gl",
-                      "library/exception.gl", "library/clock.gl", "library/encoding.gl")
+# `DeepCopyTest`, `EncodingFunctionTest` and `ClockTest` have the groups that their names say.
+const OTHER_GROUPS = ("library/task.gl", "library/file.gl", "library/stream.gl", "library/standard.gl", "library/environment.gl", "library/command.gl", "library/process.gl", "library/channel.gl", "library/reference.gl", "library/function.gl", "library/array.gl", "library/list.gl", "library/range.gl", "library/order.gl", "library/fold.gl", "library/set.gl", "library/pair.gl", "library/dictionary.gl", "library/output.gl", "library/some.gl", "library/conversion.gl", "library/power.gl", "library/substring.gl", "library/type.gl", "library/trim.gl", "library/search.gl", "library/sum.gl",
+                      "library/codeunits.gl", "library/eachsplit.gl", "library/trigonometry.gl", "library/view.gl", "library/deepcopy.gl", "library/iterator.gl", "library/flags.gl", "library/exception.gl", "library/clock.gl", "library/encoding.gl")
 
 "The text of each group with functions for texts and numbers, by its name, without the small numbers that `giulia save` writes behind the names."
 read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl") && !(name in OTHER_GROUPS))
@@ -129,6 +128,7 @@ const LIBRARY_CALLS = [
     LibraryCall("titlecase", ["Char"], "Char", random -> (rand(random, Bool) ? Char(rand(random, 0x1c0:0x200)) : draw_any_character(random),)),
     LibraryCall("uppercasefirst", ["String"], "String", random -> (draw_cased_text(random),)),
     LibraryCall("codepoint", ["Char"], "UInt32", random -> (draw_any_character(random),)),
+    # In Julia the result is a `SubString`, so no random program makes this call.
     (LibraryCall("textwidth", [type], "Int", random -> (draw(random),)) for (type, draw) in (("Char", draw_any_character), ("String", draw_text)))...,
     (LibraryCall(name, [type], type, random -> (draw(random),)) for name in ("lowercase", "uppercase") for (type, draw) in (("Char", draw_any_character), ("String", draw_cased_text)))...,
     (LibraryCall(name, ["String", "Int"], "String", random -> (draw_text(random), rand(random, -2:30)); is_short = false) for name in ("lpad", "rpad"))...,
@@ -334,6 +334,7 @@ end
 function describe_characters(text::String)::String
     bytes = UInt8[]
     is_letter = false
+    is_space = false
     width = -1
     lower = 0
     upper = 0
@@ -341,13 +342,15 @@ function describe_characters(text::String)::String
         character = Char(code)
         new_lower = Int(lowercase(character)) - code
         new_upper = Int(uppercase(character)) - code
-        if isletter(character) != is_letter || textwidth(character) != width || new_lower != lower || new_upper != upper
+        if isletter(character) != is_letter || isspace(character) != is_space || textwidth(character) != width || new_lower != lower || new_upper != upper
             is_letter = isletter(character)
+            is_space = isspace(character)
             width = textwidth(character)
             lower = new_lower
             upper = new_upper
             write_bits!(bytes, UInt64(code))
             write_result!(bytes, is_letter)
+            write_result!(bytes, is_space)
             write_result!(bytes, width)
             write_result!(bytes, lower)
             write_result!(bytes, upper)
@@ -464,7 +467,7 @@ function compare_characters()
     answer.outcome == Giulia.passed || error("the look at each character ends with $(answer.text)")
     base_module = get_base_module()
     expected = Base.invokelatest(() -> base_module.describe_characters(""))
-    return (; changes = div(ncodeunits(expected), 37), is_different = answer.text != expected)
+    return (; changes = div(ncodeunits(expected), 39), is_different = answer.text != expected)
 end
 
 const LIBRARY_FUNCTIONS = [LanguageFunction(call.name, call.argument_types, 0, [], call.result_type) for call in LIBRARY_CALLS if call.is_short]

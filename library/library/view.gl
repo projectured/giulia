@@ -1,19 +1,19 @@
 # A part of a list without a copy.
 
 # Some items of a list, at the places of another list, without a copy. A read gives the item that the list has now, and a write changes the list.
-struct SubArray₈₄₈₁{T, P, I} <: AbstractVector{T}
-    parent₈₄₈₃::P
-    indices₈₄₈₄::I
+struct SubArray₈₆₉₆{T, P, I} <: AbstractVector{T}
+    parent₈₆₉₈::P
+    indices₈₆₉₉::I
 end
 
-function view₈₄₈₂(items::P, places::I)::SubArray{T,P,I} where {T, P<:AbstractVector{T},
+function view₈₆₉₇(items::P, places::I)::SubArray{T,P,I} where {T, P<:AbstractVector{T},
         I<:AbstractVector{Int}}
     checkbounds(items, places)
     return SubArray{T,P,I}(items, places)
 end
 
 # A part of a range is a range.
-function view₈₄₈₂(range::R, places::I) where {R<:AbstractRange{Int}, I<:AbstractRange{Int}}
+function view₈₆₉₇(range::R, places::I) where {R<:AbstractRange{Int}, I<:AbstractRange{Int}}
     return range[places]
 end
 

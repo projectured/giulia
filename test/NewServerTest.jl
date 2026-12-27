@@ -695,6 +695,34 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a field whose type is a struct with an error and with types in braces names the struct as the reason, as in the server in Julia" begin
+        program = """
+            struct Wrong{T}
+                self::Wrong
+            end
+            struct Holder
+                item::Wrong{Vector{Int}}
+            end
+            function copy_holder(holder::Holder)::Holder
+                return holder
+            end
+            function make_holder()::Holder
+                return copy_holder(make_holder())
+            end
+            function test_holder()
+                return copy_holder(make_holder()) isa Holder
+            end
+            """
+        julia_answer = with_server(server -> ask_server(server, "set", "main"; input = program).text)
+        @test contains(julia_answer, """"blocked": [{"test": "test_holder()", "error_in": "Wrong"}]""")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && chomp(answer) == chomp(julia_answer)
+            end
+        end
+    end
+
     @testset "a valid struct can name a type with an error, and the tests that need its type number run, as in the server in Julia" begin
         # A field that is an address needs only the names of its types. No value of `Holder` can exist, and `x isa Holder` needs its description all the same.
         wrong_types = ("struct Wrong\n self::Wrong\nend\nstruct Holder\n items::Vector{Wrong}\nend\n",

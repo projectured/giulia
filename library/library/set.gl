@@ -756,7 +756,7 @@ function summary₈₃₃₈(io::IO, set::S)::Nothing where {S<:AbstractSet}
 end
 
 # The keys that stand in only one of the two.
-function symdiff₈₄₄₃(first::U, items::I) where {U<:IndexedSet, I}
+function symdiff₈₆₅₉(first::U, items::I) where {U<:IndexedSet, I}
     result = copy_keys(first)
     # An item can stand in the other collection two times.
     others = union!(empty!(copy_keys(first)), items)

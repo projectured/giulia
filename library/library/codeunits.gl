@@ -1,11 +1,11 @@
 # The bytes of a text as a list.
 
 # The bytes of a text as a list, without a copy. No byte of it can change.
-struct CodeUnits₈₃₆₅{T, S} <: AbstractVector{T}
-    s₈₃₆₇::S
+struct CodeUnits₈₅₈₁{T, S} <: AbstractVector{T}
+    s₈₅₈₃::S
 end
 
-function codeunits₈₃₆₆(text::S)::CodeUnits{UInt8,S} where {S<:AbstractString}
+function codeunits₈₅₈₂(text::S)::CodeUnits{UInt8,S} where {S<:AbstractString}
     return CodeUnits{UInt8,S}(text)
 end
 

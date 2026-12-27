@@ -201,16 +201,16 @@ function log10₈₃₃₂(number::Int)::Float64
 end
 
 # The logarithm with the base e.
-function log₈₄₃₇(number::Float64)::Float64
+function log₈₆₅₃(number::Float64)::Float64
     return compute_logarithm(number, 1.0, 0.0, "log")
 end
 
-function log₈₄₃₇(number::Int)::Float64
+function log₈₆₅₃(number::Int)::Float64
     return log(Float64(number))
 end
 
 # The logarithm with the base e times `scale + scale_rest`, which gives the logarithm with another base.
-function compute_logarithm₈₄₃₈(number::Float64, scale::Float64, scale_rest::Float64,
+function compute_logarithm₈₆₅₄(number::Float64, scale::Float64, scale_rest::Float64,
                                name::String)::Float64
     if number > 0.0
         if number == Inf
@@ -239,7 +239,7 @@ function compute_logarithm₈₄₃₈(number::Float64, scale::Float64, scale_re
 end
 
 # The logarithm of `1 + f` for a small `f`.
-function compute_log_near_one₈₄₃₉(f::Float64, scale::Float64, scale_rest::Float64)::Float64
+function compute_log_near_one₈₆₅₅(f::Float64, scale::Float64, scale_rest::Float64)::Float64
     g = 1.0 / (2.0 + f)
     u = 2.0 * f * g
     v = u * u
@@ -252,7 +252,7 @@ function compute_log_near_one₈₄₃₉(f::Float64, scale::Float64, scale_rest
 end
 
 # The logarithm of `2^exponent * fraction`, for a fraction from 1 to 2. The table has the logarithm of the nearest number with 7 bits behind the point.
-function compute_log_of_parts₈₄₄₀(exponent::Float64, fraction::Float64, scale::Float64,
+function compute_log_of_parts₈₆₅₆(exponent::Float64, fraction::Float64, scale::Float64,
                                   scale_rest::Float64)::Float64
     near = fraction + 3.5184372088832e13 - 3.5184372088832e13
     f = fraction - near
@@ -268,7 +268,7 @@ function compute_log_of_parts₈₄₄₀(exponent::Float64, fraction::Float64, 
 end
 
 # The number whose third power is `number`.
-function cbrt₈₄₄₁(number::Float64)::Float64
+function cbrt₈₆₅₇(number::Float64)::Float64
     size = abs(number)
     if number != number || size == Inf || size == 0.0
         return number
@@ -291,6 +291,6 @@ function cbrt₈₄₄₁(number::Float64)::Float64
     return fma(near, step, near)
 end
 
-function cbrt₈₄₄₁(number::Int)::Float64
+function cbrt₈₆₅₇(number::Int)::Float64
     return cbrt(Float64(number))
 end

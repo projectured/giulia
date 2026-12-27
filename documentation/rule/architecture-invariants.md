@@ -57,7 +57,8 @@ questions is not in the record, so an edit of that input leaves a stale answer.
 
 ### GAR-NO-GLOBAL-STATE
 
-**The compiler and each program keep no state outside their arguments.** The language has no global variable. A constant has a literal value.
+**The compiler and each program keep no state outside their arguments.** The language has no global variable. A constant has a literal value,
+or a struct that can not change ([decision 219](../design/architecture-decisions.md#219-a-constant-can-hold-a-struct-that-can-not-change)).
 
 - **Stands on:** [decision 11](../design/architecture-decisions.md#11-no-global-state-and-no-macros-for-now),
   [decision 48](../design/architecture-decisions.md#48-scoped-values-and-no-other-global-state).

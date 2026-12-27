@@ -521,7 +521,7 @@ function all₇₁₈₂(test::F, text::S)::Bool where {F, S<:AbstractString}
 end
 
 # Whether the bytes of a text are UTF-8.
-function isvalid₈₄₄₄(text::S)::Bool where {S<:AbstractString}
+function isvalid₈₆₆₀(text::S)::Bool where {S<:AbstractString}
     place = 1
     while place <= ncodeunits(text)
         byte = Int(codeunit(text, place))
@@ -566,11 +566,11 @@ function isvalid₈₄₄₄(text::S)::Bool where {S<:AbstractString}
 end
 
 # Whether a character of the text starts at a place.
-function isvalid₈₄₄₄(text::S, place::Int)::Bool where {S<:AbstractString}
+function isvalid₈₆₆₀(text::S, place::Int)::Bool where {S<:AbstractString}
     return place >= 1 && place <= ncodeunits(text) && thisind(text, place) == place
 end
 
 # The bytes of a text.
-function sizeof₈₄₄₅(text::S)::Int where {S<:AbstractString}
+function sizeof₈₆₆₁(text::S)::Int where {S<:AbstractString}
     return ncodeunits(text)
 end

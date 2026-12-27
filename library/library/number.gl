@@ -318,12 +318,12 @@ function clamp₂₅(number::Float64, low::Int, high::Int)::Float64
     return number
 end
 
-function iszero₈₄₃₁(number::N)::Bool where {N<:Number}
+function iszero₈₆₄₇(number::N)::Bool where {N<:Number}
     return number == 0
 end
 
 # The distance from a float to the next one, away from 0.
-function eps₈₄₃₂(number::Float64)::Float64
+function eps₈₆₄₈(number::Float64)::Float64
     if !isfinite(number)
         return 0.0 / 0.0
     end
@@ -337,16 +337,16 @@ function eps₈₄₃₂(number::Float64)::Float64
 end
 
 # Whether a number has a minus sign, which `-0.0` also has.
-function signbit₈₄₃₃(number::Float64)::Bool
+function signbit₈₆₄₉(number::Float64)::Bool
     return reinterpret(Int, number) < 0
 end
 
-function signbit₈₄₃₃(number::Int)::Bool
+function signbit₈₆₄₉(number::Int)::Bool
     return number < 0
 end
 
 # The size of a float with the sign of another one.
-function copysign₈₄₃₄(number::Float64, other::Float64)::Float64
+function copysign₈₆₅₀(number::Float64, other::Float64)::Float64
     if signbit(number) == signbit(other)
         return number
     end
@@ -361,12 +361,12 @@ function mod₃₂(number::Int, divisor::Float64)::Float64
     return mod(Float64(number), divisor)
 end
 
-function abs2₈₄₃₅(number::N)::N where {N<:Real}
+function abs2₈₆₅₁(number::N)::N where {N<:Real}
     return number * number
 end
 
 # The product, and whether it is outside of the numbers of `Int`.
-function mul_with_overflow₈₄₃₆(first::Int, second::Int)::Tuple{Int,Bool}
+function mul_with_overflow₈₆₅₂(first::Int, second::Int)::Tuple{Int,Bool}
     product = first * second
     if first == 0 || first == -1
         # Only the smallest number is its own product with -1.
