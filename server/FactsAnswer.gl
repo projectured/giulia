@@ -22,7 +22,7 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
             push!(slots, thing.slot)
         elseif thing.kind == NODE_CONSTANT && find_code_slot(bound.program, thing.slot) != thing.slot
             push!(slots, find_code_slot(bound.program, thing.slot))
-        elseif thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
+        elseif can_have_methods(thing)
             for method in list_thing_methods(bound, index)
                 push!(slots, load_thing!(bound, method).slot)
             end

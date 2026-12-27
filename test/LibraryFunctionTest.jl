@@ -35,6 +35,36 @@ function test_own_list()
     return steps[end] == 8 && steps[end - 1] == 6 && lastindex(steps) == 4 && [1, 2, 3][end] == 3 && text == "2 4 6 8 "
 end
 """
+"Loops that add `step` for each item. Only the run knows the type of the value of the first one, so it can take each `iterate` of the library. The second one takes that for the matches of a pattern."
+make_loops(step) = """
+@noinline function hide_type(value)::Any
+    return value
+end
+
+function measure_open(value)
+    size = 0
+    for item in hide_type(value)
+        size = size + $step
+    end
+    return size
+end
+
+function measure_matches(text::String)
+    size = 0
+    for found in eachmatch(Regex("[a-z]*"), text)
+        size = size + $step
+    end
+    return size
+end
+
+function test_open_loop()
+    return measure_open([1, 2, 3]) == $(3 * step) && measure_open(eachmatch(Regex("[a-z]*"), "ab cd")) == $(4 * step)
+end
+
+function test_match_loop()
+    return measure_matches("ab cd") == $(4 * step)
+end
+"""
 "An edit that calls the function `max` of the program, that of the library, and other functions of the library."
 make_mixed_test(own, other) = """
 function test_mixed()
@@ -280,6 +310,10 @@ const KEEPER_SOURCE = """
                     @test contains(ask("set", "main"; input = constructor), "\"tests\": {\"passed\": 4, \"problems\": [], \"blocked\": []")
                     # `items[end]` of an own list calls `Base.lastindex`, which the library has.
                     @test contains(ask("set", "main"; input = OWN_LIST), "\"tests\": {\"passed\": 5, \"problems\": [], \"blocked\": []")
+                    # The second edit changes the body of each loop.
+                    @testset "loops with the step $step" for step in (1, 10)
+                        @test contains(ask("set", "main"; input = make_loops(step)), "\"tests\": {\"passed\": 7, \"problems\": [], \"blocked\": []")
+                    end
                 end
             end
         end

@@ -1486,7 +1486,8 @@ an old value hold its new address. Then the search corrects each pointer of each
 - **Why a page that a word of the stack points into does not move:** the search does not know if a word of the stack is a pointer or a number. So it
   can not change the word. Such a page stays where it is, and no word of the stack needs a correction.
 - **Why the frees come first:** a free page then takes the moved values, and a dead page never moves.
-- **Why less than half of a page:** a page that is more than half alive gives back less than half a page for a copy of more than half a page.
+- **Why less than half of a page:** a page that is more than half alive gives back less than half a page for a copy of more than half a page. The last search before a run stops chooses its pages in another way
+  ([decision 277](#277-the-last-search-before-a-run-stops-empties-a-row-of-pages)).
 - **Why a write only where a pointer changes:** a page with no moved value then stays clean, so a copy of the process shares it.
 - **Why at most a quarter of the region:** with the limits of [decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb) alone, a small region is full before its first
   search, so no page is free for the moves.
@@ -5587,7 +5588,8 @@ the work. The points about the made slots and about the order of the methods are
 - **A long list leaves nothing in the process.** `isa` of a tuple writes no row, so 10,000 lists with other types cost no memory. Only a list that is not longer than the fixed arguments of the methods selects as a
   call with values of open types does.
 - **The order of two methods compares their whole signatures.** A method with `...` accepts fewer types than another one when it does so for each number of values. When neither does, the rule `tuple_morespecific` of Julia decides, as for
-  `f(::Box...)` and `f(::Any)`, but only where no union and no type parameter decides. Else the call ends with the message for two methods.
+  `f(::Box...)` and `f(::Any)`. In the last place, a member of a union does not win against the union, so `f(::Union{Int,String}...)` wins against `f(::Any, ::String...)`. Where a type parameter or another rule for a union can decide, the call ends with
+  the message for two methods. This order is not transitive, so the winner must win against each other method that fits.
 - **A function with `...` as a value** has the entry `called f(Vararg{Any})` for each count that has no entry of its own. The run process gives it the address of the values, and it calls `spread f(Tuple)`.
 - **An array with a list,** `Cell[cell, row...]`, uses the walk of `(cell, row...)` over the values in the run process (`collect_list`). It counts the elements, takes the memory one time, and puts each element there as the type of the
   array needs it.
@@ -6197,3 +6199,94 @@ const NAMES::Vector{String} = String[]
 - **Rejected: a region as large as the memory of the machine,** as in an executable. A request that runs away then takes all memory of the machine before it stops.
 - **Cost:** a request that runs away takes 8 GB before it stops, and a process reserves 12.2 GB of addresses in place of 6.1 GB.
 - **Shown by:** "a run that watches the free memory stops when the system has less than the reserve, and it says how much is left" in [HolderTest.jl](../../test/HolderTest.jl).
+
+## 270. Regular expressions have an own engine, and a literal has machine code of its own
+
+**The engine is built, the literals and their machine code are not** ([the design](../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-the-regular-expressions-part-45)). **The own engine and the machine code for the literals: the owner,
+2026-12-27.** This took the place of the decision of 2026-12-17 to use PCRE2, the C library that Julia uses.
+
+- **The engine is code of the library.** It reads a pattern into a tree, writes steps from it, and goes through the steps. `Regex(text)` for a text that only the run knows uses it.
+- **A literal `r"…"` is known at the edit.** So the library writes a function from it, and the compiler makes machine code of this function, as of each other one. At a limit of its steps or of its depth, the function gives
+  up and the engine repeats the search.
+- **Why no PCRE2:** each executable with a pattern gets 656 kB more, and the run process has 318 kB today. A pattern then has memory outside of the program, so the run process needs a table and a rule when to free it.
+  `explain`, a profile and the facts of a method stop at the C function. The source of PCRE2 is also not on this computer.
+- **Rejected: the file `libpcre2-8.so` of the system,** because its version depends on the machine. This is the reason of [decision 56](#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies) against utf8proc.
+- **Rejected: only the engine, without machine code.** For the patterns with groups, the engine needs 2.4 to 5.6 times the time of PCRE2, and machine code 1.3 to 1.6 times.
+  The probe is [regular-expressions-as-machine-code.jl](../../probe/regular-expressions-as-machine-code.jl).
+- **Cost, accepted by the owner on 2026-12-27:** a form that the engine does not have, such as a recursion, is an error with a clear text. The engine adds 162 kB to an executable, and the slowest
+  case, a heading of Markdown, needs 11 times the time of PCRE2 without the machine code of its literal. The machine code of a literal
+  has 1.7 kB for the middle pattern of the editor, and 268 kB for all 115. The search for a text that is not there needs 4.4 times the time of PCRE2.
+
+## 271. Behind a blocked call, an error counts only when it holds for each type
+
+**Built** ([GeneralCheck.gl](../../compiler/GeneralCheck.gl), "the messages behind a blocked call"). **That a method without an own error gets no message behind a blocked call: the owner, 2026-12-27. The way: a proposal.**
+
+A definition that calls one with an error is blocked, and the checker does not know what this call and each later call gives. Some rules of the checker still took such a value for one of a known type. So
+`count(items[2:end])` behind a blocked call had the error "there is no count(Item)", because `2:end` without a type counted as one number. In the check of the whole editor, 25 correct methods had such a message.
+
+- **A second check decides which errors stay.** A function with a blocked call and an error is checked again, on a copy of its tree, with the hidden type in the place of each type that is not known. This is the
+  own check of a method with type parameters ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)), for which each rule knows what an unknown type means. An error stays when both checks find it.
+- **The second check changes nothing else.** The code, the numbers of the fields and the called definitions come from the first one.
+- **A right program pays nothing,** and also not a blocked function without an error.
+- **The hidden type wins against each other type** when a variable gets values of two types. So the type of a variable only grows, and the passes of a check end. Before, `nothing`, an unknown value and an `Item` in one loop
+  gave another type in each pass, and the check of a method with a type parameter did not end.
+- **Rejected: a case for an unknown value in each rule of the first check.** The search below found six kinds of wrong rules. The next new rule would bring the fault back.
+- **Rejected: no error of its own for a blocked function.** Then an agent that writes two wrong functions sees the second error only after it repaired the first one.
+- **The limits:** code behind a blocked call that never comes back has the errors of code that runs. And an own error of a value that flows back to itself in a loop, or of some closures, can wait until the call is no longer blocked.
+- **Shown by:** the tests "behind a blocked call" in [CheckerTest.gl](../../test/CheckerTest.gl), and the random comparison `own-errors` ([ErrorComparison.jl](../../test/ErrorComparison.jl)). A search also hid the result of each call
+  of a program in turn. In the 44,377 checked bodies of the editor, the old checker gave 69 different false messages for 67,896 hidden calls. With the second check, a wider search gives none
+  for 195,951 hidden calls: it also hides the calls of a value and those that the language answers itself.
+
+## 274. An abstract type has methods, and a constant has none
+
+**The owner** decided on 2026-12-27 that a program can have methods of an abstract type, as in Julia. The other points are proposals of the assistant in
+[an-abstract-type-has-methods.md](../../plan/done/an-abstract-type-has-methods.md).
+
+```julia
+abstract type Shape end
+struct Round <: Shape
+    size::Int
+end
+function Shape(size::Int)
+    return Round(size)
+end
+```
+
+- **The method belongs to the thing of the type,** as [a method of a struct](#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them) does. So a new name of the type is the new
+  name of its methods, and `delete` and `move` of the type take them with it. An abstract type has no default constructor and no `new`, because it has no value of its own.
+- **A struct and an abstract type can have one name,** as two structs can. A whole text then needs the number in the method, because without it the method could belong to both, and the edit is refused.
+- **Why:** the compiler could call such a method already, and Julia programs use the form to select a struct for a value. Only the edits refused it. But a merge takes the version of each thing by itself. When one
+  branch made an abstract type of a struct, and the other one wrote a method of the struct, the merge gave a program that `set` refuses. `save` then left the method out of the file `numbers` without a word,
+  and no store could load the files.
+- **A method of a constant is a conflict of the merge.** One branch can write a constant in the place of a function while the other branch writes a method of it. Julia refuses a method of a constant, so no rule can keep both
+  edits. The conflict has the slot of the method. `giulia merge agent main 'limit(Bool)'` takes the constant and deletes the method.
+- **`save` refuses a program that no load could read,** and it changes no file. `print_files!` marks each definition that gets a line in `numbers`, so the check needs no second look at the text. The error names the
+  definition. Only a store in which an older version of Giulia merged can have such a program, and `delete` of the method repairs it.
+- **A git branch that follows a branch does not stop at such a program.** Its commits come in the order of the programs, so one program without a commit would hold back all later ones. A load skips the commit and says so.
+- **Rejected: a conflict of the merge for an abstract type too.** An agent would then have to answer a question that Julia does not have.
+- **Rejected: a `save` that loads its own files.** For 10,000 functions, a first load has 36.7 G instructions and a save after an edit has 1.15 G.
+- **Shown by:** the tests "a method of an abstract type" and "a constant that has a method in a program of an older version" of [BinderTest.jl](../../test/BinderTest.jl), "a method of an abstract type" of
+  [LoadTest.jl](../../test/LoadTest.jl), "a struct that is an abstract type in one branch and gets a method in the other one" and "a function that is a constant in one branch and gets a method in the other one" of
+  [MergeTest.jl](../../test/MergeTest.jl), "a merge gives an abstract type a method, and an agent decides about a method of a constant, as in the server in Julia" of
+  [NewServerTest.jl](../../test/NewServerTest.jl), and "the methods of an abstract type are those of stock Julia" of [GeneralCodeTest.jl](../../test/GeneralCodeTest.jl).
+
+## 277. The last search before a run stops empties a row of pages
+
+**Built** ([Machine.c](../../runtime/Machine.c)). **The owner** approved the build on a branch on 2026-12-27. **The way: a proposal.** When a run needs free pages in a row and a normal search gives no such row, one more search
+starts before the run stops. It chooses a row of as many pages as the run needs, moves the values out of these pages, and moves no other value.
+
+- **Why:** a large value needs free pages in a row and never moves. A normal search moves only the values of pages that are less than half full, so its free pages can lie between pages that stay. One request of the server stopped at 4 GB with
+  1.55 GB in free pages.
+- **Which row:** each page has a cost in free bytes. A page in use costs the bytes of its live values, because they take the room of other free pages. A free page costs all its bytes, because it can not take values then. A row with a
+  large value, or with a page that can not move, is no choice. The search takes the row with the lowest cost, and only when all free pages together have as many bytes.
+- **Rejected: move all small values from the last page to the first.** This was the first form. It needs a free page before the page that moves. In the trial, 48 pages were in use, each of them partly, and the 16 free pages came after them. So
+  nothing moved, and the run stopped.
+- **Rejected: move the values of all pages, as with `GIULIA_MOVE_ALL`.** The moved values go into the first free pages, which can break the only long row. It also copies all live values, and the row needs only a part of them.
+- **What it gives,** measured on 2026-12-27 with 300 random runs that keep arrays of 1 to 250 numbers and replace them all the time. In 258 of the runs, 8 to 48 of 1,000 arrays are large, with 17 to 217 kB. The measure tried sizes of the
+  memory that grow by 6 %, and took the first one in which the run ended. 237 of the 258 runs end with less memory than before, in the median with about 10 % less and at best with 25 % less. No run needs more. The 42 runs without a large array need the same.
+- **Cost:** a run that comes to this point pays for one more search, also when it stops then. A run whose live values nearly fill its region can start such a search for each large value. All tries of the measure above, most of them
+  near the limit, needed 18.8 s in place of 13.8 s. A run that always finds a row pays nothing: in the exact measures, no program and no request needs more
+  instructions than the spread from run to run. The small run process has 384 bytes more of code, and each executable keeps its size.
+- **Proof:** a normal run seldom comes to this search, so a trial version of the run process emptied a row in every second search. With the check of the memory, 584 calls of random programs gave the results of stock Julia, and `LanguageTest`,
+  `TaskTest` and `ClosureTest` passed.
+- **What stays:** with no free page at all, no value can move, and a row between two large values can be too short.

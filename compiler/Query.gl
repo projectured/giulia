@@ -57,8 +57,8 @@ function find_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_li
         if is_language_thing(load_thing!(bound, used))
             return find_method_uses(bound, index, groups, size_limit)
         end
-        # A struct has its default constructor beside its methods.
-        if length(load_members!(bound, used)) > 1 || is_struct_thing(load_thing!(bound, used))
+        # The name of a type is not only the name of its methods: it stands in types too, and a struct has its default constructor.
+        if length(load_members!(bound, used)) > 1 || is_type_thing(load_thing!(bound, used))
             slot = load_thing!(bound, index).slot
         end
     end
