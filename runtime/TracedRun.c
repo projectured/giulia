@@ -314,7 +314,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.scoped_values = &side->scoped_values;
     machine.touched_values = &side->touched_values;
     machine.constant_values = &side->constant_values;
-    machine.constants = side->constant_values.values;
+    map_constants(&machine, table->slot_count);
     if (side == &sides[1]) machine.take_output = keep_run_output;
     machine.tasks = &side->tasks;
     machine.switch_task = switch_side_task;
@@ -342,9 +342,9 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
         if (mprotect(side->stack + STACK_LIMIT_SIZE, STACK_SIZE, PROT_READ | PROT_WRITE) < 0) fail("cannot make a stack");
         side->partners = map_memory(REGION_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
         side->writes = map_memory(WRITES_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+        side->constant_values.places = map_memory(MEMORY_LIMIT, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     }
     leave_scopes(&side->scoped_values, NULL);
-    map_constants(&side->constant_values);
     clear_constants(&side->constant_values);
     start_side_tasks(side);             // it writes into the tasks of the run before
     if (!is_first) {
@@ -360,8 +360,9 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
     make_side_machine(&side->outer_machine, side, &side->outer, ignore_write);
     make_side_machine(&side->inner_machine, side, &side->inner, note_write);
     // An object of a constant has a partner, as one of a changed call has, because one run can compute the constant before the other one.
-    side->constant_values.memory = side->constant_values.next = side->inner_machine.machine.region + MEMORY_SIZE;
+    side->constant_values.memory = side->constant_values.end = side->constant_values.next = side->inner_machine.machine.region + MEMORY_SIZE;
     side->constant_values.size = CONSTANT_SIZE;
+    side->constant_values.place_size = MEMORY_LIMIT;    // two regions, and 4 bytes for each 8
     side->constant_values.regions[0] = &side->outer_machine.machine;
     side->constant_values.regions[1] = &side->inner_machine.machine;
     side->young = side->inner_machine.machine.region;

@@ -354,7 +354,7 @@ static const WalkActions COUNT_ACTIONS = {.see_value = count_part, .see_pointer 
 static void count_old_values(OldSearch *search) {
     const OldTypes *old = search->old;
     search->actions = &COUNT_ACTIONS;
-    search->looks_at_pointers = old->pair_count > 0 || search->constants->count > 0;
+    search->looks_at_pointers = old->pair_count > 0 || search->constants->end > search->constants->memory;
     for (int64_t type = 1; type <= old->slot_count && !search->looks_at_pointers; type++)
         search->looks_at_pointers = old->kinds[type] == OLD_TYPE && search->table[type] && has_one_value(search->table, type);
     see_marked_values(search, count_marked_value);
@@ -610,14 +610,13 @@ static const WalkActions CORRECT_ACTIONS = {.see_value = skip_part, .see_pointer
 // are those of `find_old_values`.
 void correct_type_values(char **table, const OldTypes *types) {
     OldSearch search = {.actions = &CORRECT_ACTIONS, .table = table, .old = types, .constants = get_machine(table)->constant_values};
-    char *constants_end = round_to_system_page(search.constants->next, true);
     clear_constant_bits(&search);
     see_marked_values(&search, walk_marked_value);
     for (int64_t index = 0; index < types->variable_count; index++)
         if (types->variables[index].type) walk_place(&search, NULL, types->variables[index].type, types->variables[index].bytes);
-    protect_constants(search.constants->memory, constants_end, PROT_READ | PROT_WRITE);
+    protect_constants(search.constants->memory, search.constants->next, PROT_READ | PROT_WRITE);
     while (search.constant_count > 0) walk_value(&search, search.constant_work[--search.constant_count]);
-    protect_constants(search.constants->memory, constants_end, PROT_READ);
+    protect_constants(search.constants->memory, search.constants->next, PROT_READ);
     free_constant_bits(&search);
 }
 

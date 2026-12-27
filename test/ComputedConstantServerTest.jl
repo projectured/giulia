@@ -248,9 +248,63 @@ const CONSTANT_STEP_PROGRAM = """
             path = joinpath(folder, "count-names")
             @test first(send("build", "main", "count_names(Vector{String})", path)) == 0
             @test [run(ignorestatus(`$path $names`)).exitcode for names in (["a", "b"], ["a"])] == [28, 18]
+            # The system gives this process fewer addresses.
+            @test run(ignorestatus(`sh -c "ulimit -c 0; ulimit -v 1000000; exec $path a b"`)).exitcode == 28
             errors = IOBuffer()
             @test run(pipeline(ignorestatus(`$path write`); stderr = errors)).exitcode != 0
             @test contains(String(take!(errors)), "the run changed the value of the constant `NAMES`")
+        end
+    end
+end
+
+const PAIR_COUNT = 120
+
+"Pairs of a small constant and one with many objects, whose copy takes more time than their computation."
+const PAIRS_PROGRAM = """
+mutable struct Part
+    value::Int
+    next::Any
+end
+
+function make_parts(count::Int)
+    parts = Part[]
+    for index in 1:count
+        push!(parts, Part(index, nothing))
+    end
+    return parts
+end
+
+function change!(list::Vector{Int})
+    list[1] = 0
+    return list[1]
+end
+
+function pass_time(count::Int)
+    state = 1
+    for index in 1:count
+        state = (state * 48271) % 2147483647
+    end
+    return state
+end
+
+$(join("const SMALL_$index = [$index, 2, 3]\nconst PARTS_$index = make_parts(100_000)\n\n" for index in 1:PAIR_COUNT))"""
+
+@testset "a run that ends in the middle of a copy leaves no constant that the next run can change" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            @test contains(last(send("set", "main"; input = PAIRS_PROGRAM)), "\"errors\": []")
+            send("start", "main", "a", "--no-backup")
+            evaluate(code, options...) = last(send("evaluate", "a", "-", options...; input = code))
+            # The loop takes 0.7 s of the second, so the limit ends the request at one of the pairs.
+            count = 100_000_000
+            milliseconds = parse(Int, match(r"\"milliseconds\": (\d+)", evaluate("pass_time($count)"))[1])
+            count = round(Int, count * 700 / max(milliseconds, 1))
+            pairs = join(("SMALL_$index[1] + length(PARTS_$index)" for index in 1:PAIR_COUNT), " + ")
+            evaluate("pass_time($count) + $pairs", "--time", "1")
+            # An instance without a backup can end when the limit stops a search for free memory. Then each request gives an error.
+            for index in 1:PAIR_COUNT
+                @test !contains(evaluate("change!(SMALL_$index)"), "\"outcome\": \"passed\"") && !contains(evaluate("SMALL_$index[1]"), "\"value\": \"0\"")
+            end
         end
     end
 end

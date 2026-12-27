@@ -14,6 +14,8 @@ const CONSTANT_TEXT = TEXT_FUNCTIONS * """
         next::Union{Entry, Nothing}
         values::Vector{Any}
     end
+    mutable struct Mark
+    end
     struct Two
         first::Vector{Int}
         second::Vector{Int}
@@ -40,6 +42,11 @@ const CONSTANT_TEXT = TEXT_FUNCTIONS * """
         values = [1, 2, 3]
         return Two(values, values)
     end
+    function make_marks()
+        # A value without fields has the smallest memory.
+        mark = Mark()
+        return Any[mark, Mark(), mark, [mark], (Mark(), mark, Mark())]
+    end
     function make_short_list()
         # The array starts at a later element of its block, and the block has more room.
         values = Int[]
@@ -59,6 +66,7 @@ const CONSTANT_TEXT = TEXT_FUNCTIONS * """
     const MIXED::Vector{Any} = Any[1, "a", WHITE, NAMES]
     const RING = make_ring(WHITE)
     const TWO = make_two()
+    const MARKS = make_marks()
     const SHORT = make_short_list()
     const NONE = Int[]
     const SMALL = UInt8[1, 2, 255]
@@ -109,13 +117,24 @@ const CONSTANT_TEXT = TEXT_FUNCTIONS * """
     function run_names(text::String)
         return combine_texts([NAMES[1], join_texts(NAMES, " "), SAME_NAMES[3], NAMED.names[2], make_number_text(length(NAMES))])
     end
+    function count_same_marks()
+        inner = MARKS[5]::Tuple{Mark, Mark, Mark}
+        marks = Any[MARKS[1], MARKS[2], MARKS[3], (MARKS[4]::Vector{Mark})[1], inner[1], inner[2], inner[3]]
+        count = 0
+        for first in marks
+            for second in marks
+                count = 2 * count + Int(first === second)
+            end
+        end
+        return count
+    end
     # The same object at each use, also behind another name and inside of another constant.
     function run_same(text::String)
         second = RING.next
         is_ring = second isa Entry && second.next === RING && second.values[1] === RING
         fill_memory(1000)
         return make_number_text(Int(NAMES === NAMES) + 2 * Int(SAME_NAMES === NAMES) + 4 * Int(MIXED[4] === NAMES) + 8 * Int(is_ring) + 16 * Int(TWO.first === TWO.second) +
-                                32 * Int(NAMED.names === NAMES) + 64 * Int(objectid(RING) == objectid(RING)) + 128 * Int(objectid(RING) == objectid(NAMES)))
+                                32 * Int(NAMED.names === NAMES) + 64 * Int(objectid(RING) == objectid(RING)) + 128 * Int(objectid(RING) == objectid(NAMES)) + 256 * (count_same_marks() % 1000003))
     end
     function run_mixed(text::String)
         total = 0

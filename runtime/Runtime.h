@@ -342,21 +342,22 @@ typedef struct ConstantRecord {
     char *next;                         // the free part of the region of the run at the start
 } ConstantRecord;
 
+// The words before the copies of a constant. The next entry starts at the end of this one.
 typedef struct {
     int64_t slot;
-    const char *end;                    // of the memory of its value, which starts at the end of the entry before it
+    char *end;
 } ConstantEntry;
 
 // The computed constants of a run. The code reads the list `values`, with an address for each slot: that of the value of a constant in the form of a value of an open type, and
 // NULL before the first use. `ConstantValue.h` describes the memory.
 typedef struct {
     char **values;
-    ConstantEntry *entries;             // one for each value, in the order of the computations
-    int64_t count;
-    char *memory, *next;                // NULL before the first value; the free part starts at `next`
-    size_t size;
-    char *open_start, *open_end;        // the pages of the last copy, which are not read-only during the copy
-    const struct Machine *regions[2];   // the machines whose regions have the values of the run: both of a side of a traced run, or none for a run with pages
+    int64_t slot_room;                  // of the list
+    char *memory, *end, *next;          // NULL before the first value; the entries lie before `end`, and the copies that the run makes now before `next`
+    size_t size, place_size;            // of the memory, and of the places in bytes
+    uint32_t *places;                   // of the copies in units of 8 bytes, one for each 8 bytes of the regions; empty but for the time of a copy
+    char *open_start, *open_end;        // the pages that are not read-only now, or NULL
+    const struct Machine *regions[2];   // the machines whose regions have the values of the run: both of a side of a traced run, or the one of a run with pages
 } ConstantValues;
 
 // A value in a text that the process joins from values: its kind and its 8 bytes. `compiler/LlvmOperation.gl` has the same numbers.
@@ -910,8 +911,9 @@ Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
 void leave_scopes(ScopedValues *scoped, const Handler *handler);
 void clear_touched_values(TouchedValues *touched);
-void map_constants(ConstantValues *constants);
+void map_constants(Machine *machine, int64_t slot_count);
 void clear_constants(ConstantValues *constants);
+void close_constants(ConstantValues *constants);
 int64_t find_constant_slot(const ConstantValues *constants, const char *address);
 bool has_constant_value(int64_t slot);
 void forget_constant_value(int64_t slot);

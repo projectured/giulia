@@ -149,7 +149,7 @@ static void leave_measures(Machine *machine, const Handler *handler) {
 }
 
 // Takes the computations of constants that an exception leaves out of the list. The next use of such a constant computes it again.
-static void leave_constants(Machine *machine, const Handler *handler) {
+static RARE void leave_constants(Machine *machine, const Handler *handler) {
     while (machine->active_constants && is_left(machine->active_constants, handler)) machine->active_constants = machine->active_constants->outer;
 }
 
@@ -198,15 +198,8 @@ void leave_scopes(ScopedValues *scoped, const Handler *handler) {
 
 static ConstantValues main_constant_values;
 
-// Gives a machine the list of the constants. Only the pages of the slots of constants use memory.
-void map_constants(ConstantValues *constants) {
-    if (constants->values) return;
-    constants->values = map_memory(SCOPED_ROOM * (sizeof *constants->values + sizeof *constants->entries), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-    constants->entries = (ConstantEntry *)(constants->values + SCOPED_ROOM);
-}
-
 static char *keep_constant(char **table, int64_t slot, char *value);
-static void start_constant(char **table, int64_t slot, ConstantRecord *record) {
+static RARE void start_constant(char **table, int64_t slot, ConstantRecord *record) {
     Machine *machine = get_machine(table);
     for (const ConstantRecord *other = machine->active_constants; other; other = other->outer)
         if (other->slot == slot) stop(table, FAULT_CONSTANT, slot, CONSTANT_NEEDS_ITSELF);
@@ -2098,7 +2091,7 @@ static void free_address(char **table, char *value) {
 // The number of `objectid` of an array or of a struct that can change: the next number of the run at the first ask. It lies in the other 31 bits
 // of the flags, so a move copies it with the value. After 2^31 - 1 numbers the numbers start again at 1. This does no harm, because an `IdDict`
 // compares the values too.
-static void write_constant_flags(const ConstantValues *constants, char *value, uint32_t flags);
+static void write_constant_flags(ConstantValues *constants, char *value, uint32_t flags);
 static int64_t compute_object_number(char **table, char *value) {
     check_memory_change(table, "objectid");
     check_same_result(table, "objectid");
@@ -4207,7 +4200,6 @@ MAKE_OPEN_ENTRY(call_system, "");
 Machine make_machine(size_t size, void (*leave)(void)) {
     char *region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     fixed_count = 0;
-    map_constants(&main_constant_values);
     return (Machine){.next = region, .end = region + size, .stop = enter_stop, .allocate = allocate_in_region, .grow = enter_grow_array, .copy = enter_copy_array,
                      .make_text = enter_make_text, .join_parts = enter_join_parts, .compare = memcmp, .find_c_function = enter_find_c_function, .fix_address = enter_fix_address,
                      .free_address = enter_free_address, .search = enter_search_on_request, .note_c_address = enter_note_c_address,
@@ -4242,7 +4234,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .read_part = enter_read_part, .describe_value = enter_describe_value, .get_part_type = enter_get_part_type,
                      .take_called_field = enter_take_called_field, .write_called_field = enter_write_called_field, .ask_fields = enter_ask_fields,
                      .list_field_names = enter_list_field_names, .take_field_at = enter_take_field_at, .take_property = enter_take_property, .ask_type = enter_ask_type, .list_types = enter_list_types,
-                     .constants = main_constant_values.values, .start_constant = enter_start_constant, .keep_constant = enter_keep_constant, .constant_values = &main_constant_values,
+                     .start_constant = enter_start_constant, .keep_constant = enter_keep_constant, .constant_values = &main_constant_values,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};
 }
 
@@ -5185,10 +5177,7 @@ void check_memory(char **table) {
 }
 
 // Copies of the process keep what this function does.
-void prepare_memory(size_t size, void (*leave)(void)) {
-    machine = make_machine(size, leave);
-    main_constant_values.regions[0] = &machine;
-}
+void prepare_memory(size_t size, void (*leave)(void)) { machine = make_machine(size, leave); }
 
 void set_value_print(PrintValue *function) { print_value = function; }
 
@@ -5221,7 +5210,8 @@ void prepare_pages(size_t size, void (*leave)(void)) {
     memory.held = map_memory(HELD_ROOM * sizeof *memory.held, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     machine.allocate = enter_allocate_in_pages;
     machine.next = machine.end = NULL;
-    main_constant_values.regions[0] = NULL;
+    // No search runs during a copy, so the copies have their places in its list.
+    prepare_constants(size, (uint32_t *)memory.work);
 }
 
 // Each run after this one continues with all that the runs before it made: the values, the marks of the last search, and the fixed values.
@@ -5250,6 +5240,8 @@ void start_run(Program *program, const CallStack *stack) {
     leave_scopes(machine.scoped_values, NULL);
     start_tasks(&machine, stack);
     clear_fault();
+    map_constants(&machine, program->slot_count);
+    close_constants(machine.constant_values);
     if (is_region_kept && has_kept_run) return;
     has_kept_run = is_region_kept;
     clear_constants(machine.constant_values);
@@ -5351,9 +5343,7 @@ const char *get_fault_reason(int64_t *size) {
     else if (fault.kind == FAULT_DECLARES && place == FACT_MAKES_NOTHING)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run made a value", slot, place);
     else if (fault.kind == FAULT_CONSTANT)
-        count = snprintf(reason, sizeof reason, place == CONSTANT_NEEDS_ITSELF ? "the value of the constant in the slot %" PRId64 " needs the constant itself" :
-                         place == CONSTANT_IS_WRITTEN ? "the run changed the value of the constant in the slot %" PRId64 :
-                         "the value of the constant in the slot %" PRId64 " has a task that did not end", slot);
+        count = snprintf(reason, sizeof reason, "the constant in the slot %" PRId64 " has the fault %" PRId64, slot, place);
     else if (fault.kind == FAULT_DECLARES)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run called the function `%.*s`",
                          slot, place, (int)fault.size, fault.text);
