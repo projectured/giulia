@@ -13,6 +13,11 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     end
     @test compare_readers(["function wrap end", "function wrap # a comment\nend", "function wrap\n\nend"]) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
     @test compare_readers(["function wrap; end", "function end", "function wrap return 1 end"]).different == 0
+    # Behind the head of a struct, `in` is an operator in the same line, and the name of a field after a new line or a `;`.
+    heads = ("struct Size", "struct Size{T}", "struct Size <: Item", "mutable struct Size{T, S<:Item} <: Item{T}")
+    @test compare_readers(["$head$(gap)in::IO\nend" for head in heads for gap in ("\n", ";", " ; ", " # c\n")]) == (; accepted = 16, rejected = 0, stricter = 0, different = 0)
+    operators_in = compare_readers(["$head$(gap)in::IO$rest\nend" for head in heads for gap in ("", " ") for rest in ("", "\n    a::Int")] ∪ ["struct Size\n    a::Int in::IO\nend"])
+    @test operators_in.accepted == 0 && operators_in.different == 0
     # Julia takes `return 1 else` in one line, and no `break else`.
     jumps = ["function f(a::Bool)\n while a\n  if a\n   $jump else a = a\n  end\n end\nend" for jump in ("break", "continue", "break;", "return", "a = a", "break\n")]
     @test [compare_readers([text]).accepted for text in jumps] == [0, 0, 1, 1, 1, 1]

@@ -1600,7 +1600,13 @@ The number is fixed. Each part ends with green tests, the documents up to date a
 
       The same call in a function of the program works. `bind_request_code!` finds that `width` means the constant and writes the number of the constant at each token with this text, also at the name of the keyword. The usual form
       `pipeline(command; stdout = stdout)` meets it. The repair must follow the rule of a function of the program: the name before `=` of a keyword, the name of a field in `(; width = width)` and a name after a dot are no use of a constant.
-    - An executable that only prints one text has 295 kB, one that reads a file has 400 kB, and one with ``run(`true`)`` has 455 kB.
+    - On 2026-12-27, an executable that only prints one text has 332 kB, one that reads a file has 406 kB, one with ``run(`true`)`` has 504 kB, and one that uses `run`, `read`, `pipeline`, `ENV`, `homedir` and `getpid` has 520 kB.
+    - **The first run of all tests at GitHub** (2026-12-27, commit d6f29c4af, a test and no land) had one red job of 32: `compare.jl reader`, seed 7010. The reader took `mutable struct Runner{T, S<:Item}in::IO`. Stock Julia reads `in` there as an operator and refuses
+      the struct. Now a field with the name `in` needs a new line or a `;` before it. Without the repair, 12 of 17 forms of `ReaderComparisonTest` differ from Julia.
+    - **`giulia` needed the C library 2.38,** and the limit is 2.35. With `_GNU_SOURCE`, new headers turn `fscanf` into `__isoc23_fscanf`. The code now reads the numbers itself, and `BuildTest` also checks `giulia`, not only an executable.
+    - **The memory of `CompilerRounds` is 5.0 % more, and only the longer source of the compiler is the cause.** For one source, the compilers of `main` and of this branch need the same memory: 518,168 and 518,480 kB. The row does not grow with the source: with 2.4 % more
+      source it has 574,712 kB, and with 8.9 % more it has 543,908 kB. The moment of a search for free memory decides it.
+    - **`giulia` has 17,888 bytes more:** about 5.2 kB of code for the text of started programs and for the end of the programs that a test leaves behind, 4.8 kB in the small run process and in texts, 2.3 kB in the tables of the file, and the rest rounds its parts up to whole pages.
 
 **Parts 3 to 5 wait.** On 2026-12-25 the owner decided that the JSON editor goes first, and work that it does not need stops after its land. The JSON editor uses parts 1 and 2: it asks the environment and starts `xrdb` and `xrandr`.
 
