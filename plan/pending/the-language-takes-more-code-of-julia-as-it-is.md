@@ -197,7 +197,10 @@ end
 - The test ends with this text, and no `catch` takes it. With an open argument, `make_pair(hide(1))` ends with a `MethodError`, as in stock Julia, and a `catch` takes it. So one call has two ends, and the type that the compiler knows decides which one. `main` has this too.
 - With `return first.size` in place of `return 9`, the run ends with a `FieldError`, as in stock Julia. So the missing exception belongs to the change into the written result type.
 
-The coordinator decides if this is a fault. It gets the number 202 then.
+**This is fault 202** (the coordinator gave the number on 2026-12-27). It has a small effect, and `main` has it too. It is not repaired.
+
+**Fault 207: an instance without a backup can end by itself at the next request,** after a request that ended by its time limit. The test "a run that ends in the middle of a copy leaves no constant that the next run can change" of
+`test/ComputedConstantServerTest.jl` found it in 1 of 8 rounds, in a program without constants. The cause is not proved, and no small example repeats it each time. I did not run these rounds on `main`. It is not repaired.
 
 **The check of rule 4 holds in each program:** each edit compiled only functions with another machine code and ran only tests whose record had a change. For 2,663 tests, the comparison can not decide if the record had one.
 
@@ -311,6 +314,12 @@ The trial is the branch `computed-constants-trial` (2026-12-27): this branch wit
 
 - **Decision 219 becomes a case of decision 266.** The branch `commands` lets a constant hold a struct, such as `const RED = Color(255, 0, 0)`, and makes the struct again at each use (`compiler/Constant.gl`). A computed constant does this too, and it also takes a struct that can change. So the trial
   has one mechanism: `Constant.gl` goes away, and `ENV`, `stdin`, `stdout`, `stderr` and `devnull` of the library are computed constants. The owner approved decision 219 on 2026-12-25, so the question about the land names this change.
+  Three points of decision 219 must stay true after the merge, and the session of `commands` named them:
+  1. A test that only names `stdout`, `stderr` or `devnull` needs no `declares(outside_effect)`. A read of `ENV` or of `stdin` needs it.
+  2. The constants of the library hold no state: `ENV` has no fields, and a stream holds only the number of its file. So a copy of a process or an instance can compute them again.
+  3. The start and the size of a small executable without these constants do not grow.
+- **The text of decision 219 needs a change.** The owner approved it with the reason "no value that the program computes once". The text must say that decision 266 replaces this reason.
+- **Two conflicts have a known solution.** `test/TypeParameterFormTest.jl` takes the text of `commands` (502fbf704), without `:NODE_COMMAND` in `NAMES_WITHOUT_BODY`. The sentence of GAR-NO-GLOBAL-STATE takes the text of this branch.
 - **Three repairs of this branch:** a call of an own `setindex!` that names a constant was refused as a write; the server in Julia and `explain` named a constant as `value BROKEN()`; the comparison with the parser of Julia did not know a constant with a computed value.
 - **A constant could change with no error** in an instance without a backup. The time limit ended a request in the middle of a copy, and the pages of this copy stayed open for the next request. The start of each run closes them now.
 - **Each program under `ulimit -v 1000000` stopped at its start,** also without a constant, because the list of the constants had room for the largest possible program. The list has the size of the program now.
