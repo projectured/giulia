@@ -504,13 +504,13 @@ end
 
 - **An error is the exception of Julia with its text:** `SystemError` for a file that does not open, `IOError` for the other calls, and `ArgumentError` for a name with a byte 0, for a wrong mode, and for a copy onto itself.
   `IOError` is the `Base.IOError` of Julia. In the text of an error, a byte 0 in a name is `\0`, and another
-  byte that Julia writes as `\x` or `\u` stays as it is.
+  byte that Julia writes as `\x` or `\u` stays as it is. `showerror` gives a `SystemError` the words of the system, as in `SystemError: opening file "a.txt": No such file or directory`.
 - **`readdir` always gives the names in their order,** also with `sort = false`.
 - **`walkdir` and `eachline` give an array** with all values. Julia finds the values while the loop runs, so a program that changes the files in the loop can see another result there.
   An `ArgumentError` of `walkdir` comes directly, and Julia puts it into a `TaskFailedException`.
 - **`read(path, String)`** takes no other type than `String`.
 - **`mktempdir()` without a `do` leaves its folder,** where Julia deletes it at the end of the program. In a test, nothing stays.
-- **What is missing:** the words of the system for a `SystemError`, such as `No such file or directory`: `showerror` prints its fields. Also `cd`, `expanduser`, `mktemp`, `chown`, `hardlink`, `diskstat`, the keyword `onerror` of `walkdir`, the keyword `cleanup`, and the forms of `stat` and of its
+- **What is missing:** `cd`, `expanduser`, `mktemp`, `chown`, `hardlink`, `diskstat`, the keyword `onerror` of `walkdir`, the keyword `cleanup`, and the forms of `stat` and of its
   questions with more than one name.
 
 ### A file that stays open

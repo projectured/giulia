@@ -9,14 +9,11 @@ const PROCESS_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "task
 const PROCESS_LIBRARY = join(("# group library/$name\n" * read_library_file(name) for name in PROCESS_GROUPS), "\n")
 
 const DESCRIBE_TEXT = """
-    # The result of an action, or its exception as Julia shows it. The library has no text for a `SystemError`, so its fields stand here.
+    # The result of an action, or its exception as Julia shows it.
     function describe_result(action::Function)::String
         try
             return repr(action())
         catch exception
-            if exception isa SystemError
-                return string("SystemError ", exception.prefix, " ", exception.errnum)
-            end
             return sprint(showerror, exception)
         end
     end

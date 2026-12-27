@@ -1534,7 +1534,8 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - Stock Julia takes `addenv(command, texts)` for an array of `SubString` and then throws a `MethodError`. Here the array must be a `Vector{String}`.
     - `addenv` works on a `Dict`, which keeps the first order of the names. Before, it searched the whole list for each name.
     - `withenv` gives back only the variables of its pairs, also after an exception. When a change of a variable itself throws, the changes before it stay, as in Julia.
-    - `showerror` of a `SystemError` prints the fields and not the words of the system. This lack was there, and the tests compare the fields.
+    - **`showerror` of a `SystemError` gives the text of Julia.** Before, it printed the fields. The user said yes to this part on 2026-12-27. The words are a table of 134 texts in the library, beside that for an `IOError`. A call of `strerror` would be an effect of C:
+      a test that shows an exception of an open type could then need `declares(outside_effect)`. `test/FileTest.jl` compares each number from -3 to 140, three other numbers and a value in the third field with stock Julia.
     - Tests: three new functions in `test/ProcessTest.jl` compare 32 commands with a changed environment, 38 results with `withenv`, and 74 searches for a program with stock Julia. The short comparisons `library` (235,000 calls) and `files` (48,000 actions) show no difference.
   - [ ] **The loop over `ENV`.** The type `Pair` is on `main` since the branch `dictionaries` landed, so nothing blocks it now. The whole editor does not use it.
   - **What the whole editor uses,** counted on 2026-12-27 by the names in its source, and not compiled: this part has each form of `ENV`, `homedir` and `getpid` that it needs. It also writes into `ENV` at two places, before its window opens.
