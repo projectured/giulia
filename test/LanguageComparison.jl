@@ -330,7 +330,7 @@ function compare_selections(random, program, text, program_module)
     families = Dict(found[1] => length(collect(eachmatch(r"\ba\d+\b", found[2]))) for found in eachmatch(r"^function (h\d+)\((.*)\)::"m, text))
     isempty(families) && return (; compared, no_winner, different)
     # Each type of a struct with type parameters has its own description.
-    exact_types = [[found[1] for found in eachmatch(r"^(?:mutable )?struct (S\d+)"m, text)]; "Int"; "String"; "Nothing";
+    exact_types = [[found[1] for found in eachmatch(r"^(?:mutable )?struct (S\d+)"m, text)]; "Int"; "String"; "Nothing"; occursin("Union{Missing,", text) ? ["Missing"] : String[];
                    [found[1] for found in eachmatch(r"^function describe\(value::(P\d.*), depth::Int\)"m, text)]]
     for (name, argument_count) in sort!(collect(families))
         for _ in 1:8

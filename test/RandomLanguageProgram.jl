@@ -372,7 +372,9 @@ A tuple of another type has the descriptions of its parts, when the program has 
 function make_open_descriptions(generator)
     tests = join("    if value isa $type\n        return $(write_description(type, "value", "depth"))\n    end\n" for type in unique(filter(is_tuple, generator.types)))
     any(is_open_tuple, generator.types) && (tests *= OPEN_TUPLE_DESCRIPTION)
+    has_missing = any(startswith("Union{Missing,"), generator.types)
     return "function describe(value::Nothing, depth::Int)::String\n    return \"nothing\"\nend\n" *
+           (has_missing ? "const missing = Missing()\nfunction describe(value::Missing, depth::Int)::String\n    return \"missing\"\nend\n" : "") *
            "function describe(value, depth::Int)::String\n$(tests)    return \"other\"\nend\n"
 end
 
@@ -478,12 +480,14 @@ function make_abstract_types!(generator)
     return texts
 end
 
-"Add the open types that have values of a new struct: the abstract types above it, its union with `Nothing`, and a union with a struct before it."
+"Add the open types that have values of a new struct: the abstract types above it, its union with `Nothing` or `Missing`, and a union with a struct before it."
 function add_open_types!(generator, name)
     for abstract in find_struct_of(generator, name).supertypes
         abstract in generator.types || push!(generator.types, abstract, "Vector{$abstract}")
     end
     has_chance(generator, 0.4) && push!(generator.types, "Union{Nothing,$name}")
+    # The number of the types selects the structs that have a union with `Missing`. It takes no random number, so each program without such a struct is the same.
+    mod(length(generator.types) + sum(codeunits(name)), 6) == 0 && push!(generator.types, "Union{Missing,$name}")
     others = [other.name for other in generator.structs if other.name != name]
     !isempty(others) && has_chance(generator, 0.3) && push!(generator.types, "Union{$(choose(generator, others)),$name}")
 end
@@ -494,7 +498,7 @@ write_typed_name(generator, name, type) = type == "Any" && has_chance(generator,
 "The function of a type with values of other types that gives its value as a value of this type, so a variable of the type can hold it."
 make_open_helper(type) = "function as_$(make_tag(type))(value$(type == "Any" ? "" : "::$type"))::$type\n    return value\nend\n"
 
-"The exact types whose values a value of an open type can be. `Nothing` stands for the value `nothing`."
+"The exact types whose values a value of an open type can be. `Nothing` stands for the value `nothing`, and `Missing` for `missing`."
 function list_types_below(generator, type)
     type == "Any" && return ["Nothing"; unique(filter(!is_open, generator.types))]
     is_union(type) && return get_members(type)
@@ -621,7 +625,7 @@ function make_open_value(generator, variables, type, depth)
     is_number = other in NUMBER_TYPES || other in FLOAT_TYPES
     from_text = is_number && "Nothing" in list_types_below(generator, type) && has_chance(generator, 0.2)
     value = from_text ? "tryparse($other, $(make_number_source(generator, other, part -> make_value(generator, variables, part, depth - 1))))" :
-            other == "Nothing" ? "nothing" : make_value(generator, variables, other, depth - 1)
+            other in ("Nothing", "Missing") ? lowercase(other) : make_value(generator, variables, other, depth - 1)
     return has_chance(generator, 0.3) ? "as_$(make_tag(type))($value)" : value
 end
 
@@ -629,6 +633,7 @@ end
 function make_smallest_open_value(generator, variables, type)
     below = list_types_below(generator, type)
     "Nothing" in below && return "nothing"
+    "Missing" in below && return "missing"
     return make_smallest_value(generator, variables, first(below))
 end
 
@@ -666,14 +671,17 @@ function list_type_questions(generator, make_value_part)
     # A test of a variable tells the compiler the type of the variable in the branch, so the tested value is the result of a call.
     part(type) = "as_$(make_tag(type))($(make_value_part(type)))"
     tested = sort!(unique([[owner.name for owner in generator.structs]; collect(keys(generator.abstracts)); "Int"; "String"; "Nothing";
+                           any(startswith("Union{Missing,"), open_types) ? ["Missing", "Union{}"] : String[];
                            filter(type -> is_tuple(type) || is_open_tuple(type) || type == "NamedTuple", generator.types)]))
     push!(questions, () -> write_type_test(part(choose(generator, open_types)), choose(generator, tested)))
     # The type of a tuple in the place of an open type is not in the language yet.
     known = filter(type -> !is_open_tuple(type) && !any(other -> is_tuple(other) || is_open_tuple(other) || other == "NamedTuple", list_types_below(generator, type)), open_types)
-    isempty(known) || push!(questions, () -> (type = choose(generator, known); below = filter(other -> other != "Nothing" && !is_array(other), list_types_below(generator, type));
+    isempty(known) || push!(questions, () -> (type = choose(generator, known); below = filter(other -> !(other in ("Nothing", "Missing")) && !is_array(other), list_types_below(generator, type));
                                               isempty(below) ? "true" : "(typeof($(part(type))) === $(choose(generator, below)))"))
     with_nothing = filter(type -> "Nothing" in list_types_below(generator, type), open_types)
     isempty(with_nothing) || push!(questions, () -> "($(part(choose(generator, with_nothing))) $(choose(generator, ("===", "!=="))) nothing)")
+    with_missing = filter(type -> "Missing" in list_types_below(generator, type), open_types)
+    isempty(with_missing) || push!(questions, () -> "($(part(choose(generator, with_missing))) $(choose(generator, ("===", "!=="))) missing)")
     compared = filter(type -> !has_float(generator, type), open_types)
     isempty(compared) || push!(questions, () -> (type = choose(generator, compared); "($(part(type)) $(choose(generator, ("===", "!=="))) $(part(type)))"))
     # With types that the compiler knows, two methods without a winner are an error of the checker, where Julia gives `false`. So a question has
@@ -762,13 +770,14 @@ end
 
 """
 A condition that is true when a variable of an open type has a value of a narrower type, and this type: `x isa S`, or `x !== nothing` for a
-union of `Nothing` and one type. The type is "" when the open type has no other value than `nothing`.
+union of `Nothing` and one type, and `x !== missing` for one with `Missing`. The type is "" when the open type has no other value than `nothing`.
 """
 function make_type_condition(generator, name, type)
     below = list_types_below(generator, type)
-    others = filter(!=("Nothing"), below)
+    others = filter(type -> !(type in ("Nothing", "Missing")), below)
     isempty(others) && return "", ""
     length(below) == 2 && "Nothing" in below && has_chance(generator, 0.5) && return "$name !== nothing", only(others)
+    length(below) == 2 && "Missing" in below && has_chance(generator, 0.5) && return "$name !== missing", only(others)
     wide_tuples = type == "Any" ? filter(is_open_tuple, generator.types) : String[]
     narrow = !isempty(wide_tuples) && has_chance(generator, 0.4) ? choose(generator, wide_tuples) : choose(generator, others)
     return "$name isa $narrow", narrow
