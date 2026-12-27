@@ -136,7 +136,8 @@ The branches `line-codes`, `commands` and `computed-names` change `Checker.gl`, 
 - [ ] **Step 4: the documents,** the records and the land. After it, the session of the converter removes its forms.
   - The documents are done: [language.md](../../documentation/package/compiler/language.md#the-own-methods-of-an-operation), [library.md](../../documentation/package/library/library.md#the-order-of-values) and
     [decision 264](../../documentation/design/architecture-decisions.md#264-a-call-without-a-meaning-in-the-language-asks-for-a-method).
-  - Open: the merge with `main`, the new seed with `CloneTest` and `SeedTest`, the records with the word of the owner, and the land.
+  - `main` 99f4183c4 is merged. The new seed (95b739f0d) has 5,392 functions in 5,218,997 bytes, and a second clone writes the same bytes. `CloneTest` passes with 90 % of its limit, and `SeedTest` passes. The exact rows with this seed are those of step 3.
+  - Four records have their new values. Open: the record of "the compiler as a file compiles its source, instructions", which needs the word of the owner, and the land.
 
 ## 7. The decisions
 
