@@ -2440,8 +2440,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 - **The comparison is the kind `patterns`** of `run-comparisons.jl`, and [PatternTest.jl](../../test/PatternTest.jl) is its short form. A random pattern draws the texts that it can find, so two of three searches have a match.
 - **The oracle is PCRE2 without three of its parts:** its machine code, `NO_AUTO_POSSESS` and `NO_DOTSTAR_ANCHOR`. Each of them changes a result. The patterns of the editor and the wrong patterns run against `Regex` of Julia as it is.
-- *Found:* **the compiler refuses seven usual forms, because a group can be `nothing`:** `parse(Int, found[2])`, `tryparse(Int, found[2])`, `found[1] * "x"`, `"a $(found[1])"`, `string(found[1])`, `String[found[1]]`, and `join(found.captures, ",")`. Julia takes them, and throws only when the
-  group is `nothing`. A program writes `found[2]::SubString{String}`. Part 4.5.3 needs an answer for the converter: it writes this type, or the compiler takes the form and throws in the run.
+- *Found:* **the compiler refuses seven usual forms, because a group can be `nothing`.** Stock Julia takes them. For a group without a match, it throws a `MethodError` in four of them: `parse(Int, found[2])`, `tryparse(Int, found[2])`, `found[2] * "x"` and `String[found[2]]`.
+  In the other three, it writes the text `nothing`: `"a $(found[2])"`, `string(found[2])` and `join(found.captures, ",")`. [Part 4.5.3](#what-part-453-gave) has the answer for both kinds.
 - *Found:* **an early end inside of a part that keeps its ways** gave a match without its last letter for `(\S{0,2}){1,3}(\.|.)*+b`. Such an end now stops the whole search, and the test has this pattern.
 - *Found:* **a tuple as the state of `iterate` made each loop over a value of an open type an error,** because the selection of a method by the types in a tuple is not in the language yet. The session of the branch `editor-functions` found it. The state is the struct `MatchState`,
   and `LibraryFunctionTest` has a loop over such a value with the whole library.
@@ -2470,8 +2470,11 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 - **The size:** the program of part 4.5.1 with `occursin` gets 2.9 kB more. A program with `replace` and a pattern has 96 kB more than one with `replace` and a text, and `SubstitutionString` adds 12 kB.
 - **`parse` takes no part of a text,** and a constant can not hold a tuple. Both are limits of the language that this part met. The library copies the digits of a group, and the tuple stands in its function.
-- **A decision of the assistant about the seven refused forms:** the converter writes the type, as in `parse(Int, found[2]::SubString{String})`. The compiler keeps its rule that a call needs a method for each possible value, because this rule finds real faults, and a group is not
-  special. *Rejected:* a call that throws in the run when the group is `nothing`.
+- **A proposal of the assistant for the four forms that can throw:** the converter writes the type, as in `parse(Int, found[2]::SubString{String})`. The compiler keeps its rule that a call needs a method for each possible value, because this rule finds real faults, and a group is not
+  special. For a group without a match, the program then throws a `TypeError` in place of a `MethodError`. *Rejected:* a call that throws in the run when the group is `nothing`.
+- *Found:* **the three forms that write `nothing` are a fault of the compiler,** and they need no change of a program. The compiler makes a method of `print` or `show` for a union. The checker then uses a rule on it that is only for the methods of a program: an argument has an exact
+  type when a type of the union is below `Number`, `Real`, `AbstractString` or `AbstractChar`. No pattern is necessary: `string(money)` with a `Union{Nothing,Money}` is refused when `Money <: Number`, and it works without this type above `Money`. The rule must hold only for a method that a
+  program writes. The repair changes the compiler, so it needs a new seed.
 - *Open:* `eachsplit` with a pattern, which needs the `eachsplit` of the branch `editor-functions`.
 
 **The patterns that come first** are the 17 that the start of the whole editor, YAML, JSON, RST and Mermaid need. The session that builds the whole editor named them on 2026-12-27, and the comparison above has each of them. Until the engine exists, the converter puts a small function in the
