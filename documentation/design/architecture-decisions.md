@@ -6041,3 +6041,22 @@ precompile(peek, (Cell{Any},))
 - **Rejected: the text outside of `runtime/`,** so that a change of the help keeps the version of the run process. Then a build of the program could have an old help under the same version, and
   `build_runtime` would keep it.
 - **Cost:** 20 KB in `giulia`, and 24 bytes in an executable, for the name of the C file. A change of the help changes the version of the run process, as each change in `runtime/` does, so a store runs its tests again.
+
+## 269. Behind a blocked call, an error counts only when it holds for each type
+
+**Built** ([GeneralCheck.gl](../../compiler/GeneralCheck.gl), "the messages behind a blocked call"). **That a method without an own error gets no message behind a blocked call: the owner, 2026-12-27. The way: a proposal.**
+
+A definition that calls one with an error is blocked, and the checker does not know what this call and each later call gives. Some rules of the checker still took such a value for one of a known type. So
+`count(items[2:end])` behind a blocked call had the error "there is no count(Item)", because `2:end` without a type counted as one number. In the check of the whole editor, 25 correct methods had such a message.
+
+- **A second check decides which errors stay.** A function with a blocked call and an error is checked again, on a copy of its tree, with the hidden type in the place of each type that is not known. This is the
+  own check of a method with type parameters ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)), for which each rule knows what an unknown type means. An error stays when both checks find it.
+- **The second check changes nothing else.** The code, the numbers of the fields and the called definitions come from the first one.
+- **A right program pays nothing,** and also not a blocked function without an error.
+- **The hidden type wins against each other type** when a variable gets values of two types. So the type of a variable only grows, and the passes of a check end. Before, `nothing`, an unknown value and an `Item` in one loop
+  gave another type in each pass, and the check of a method with a type parameter did not end.
+- **Rejected: a case for an unknown value in each rule of the first check.** The search below found five kinds of wrong rules. The next new rule would bring the fault back.
+- **Rejected: no error of its own for a blocked function.** Then an agent that writes two wrong functions sees the second error only after it repaired the first one.
+- **The limits:** code behind a blocked call that never comes back has the errors of code that runs. And an own error of a value that flows back to itself in a loop, or of some closures, can wait until the call is no longer blocked.
+- **Shown by:** the tests "behind a blocked call" in [CheckerTest.gl](../../test/CheckerTest.gl), and the random comparison `own-errors` ([ErrorComparison.jl](../../test/ErrorComparison.jl)). A search also hid the result of each call
+  of a program in turn: in the 44,377 checked bodies of the editor, the old checker gave 69 different false messages.

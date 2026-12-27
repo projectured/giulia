@@ -2070,6 +2070,21 @@ the struct. A function that has `f` as a value is blocked by each method of `f` 
 that puts an `AtLeast`, or a value that holds one such as a `Vector{AtLeast}`, into a place of an open type, because a call of the value there can
 reach the method.
 
+Nobody knows the types of the values behind a blocked call. So a blocked definition gets an error of its own only when the error holds for each type that
+these values can have. In this text, only the line `take_name(1)` gets one, and `items[2:end]` can be a list for the checker, although it does not
+know the type of `2:end` there:
+
+```julia
+function count_rest(items::Vector{Item})
+    broken()                     # `broken` has an error
+    take_name(1)                 # there is no take_name(Int); take_name exists as take_name(String)
+    return count(items[2:end])   # no error
+end
+```
+
+- **An error can come later.** When `broken` is right again, the definition can get errors that nobody could know before.
+- **Code behind a call that never comes back** has the errors of code that runs while this call is blocked.
+
 | Message | When |
 | --- | --- |
 | `this is not in the language` | a construct of Julia that the language does not have, such as a second `;` in the arguments or a `;` with no keyword after it |

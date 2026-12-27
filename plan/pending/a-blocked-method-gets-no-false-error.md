@@ -75,7 +75,7 @@ in each pass, and an edit that puts an error into `broken` never got its answer.
 - [x] The rule in the checker, and fixed tests of each cause in `test/CheckerTest.gl`.
 - [ ] The search over the compiler, the library, the language program and the whole editor gives no false message.
 - [x] A random comparison, `own-errors`, puts an error into one function of a program without errors, and checks that no other function gets a message of its own.
-- [ ] The documents of the compiler have the rule.
+- [x] The documents of the compiler have the rule, and decision 269 has its reason.
 - [ ] The converter session checks the 25 methods on the program with 0 errors.
 - [ ] No measure gets more than 2 % worse.
 - [ ] The land, with a word of the user.
