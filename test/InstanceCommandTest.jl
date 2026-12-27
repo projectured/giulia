@@ -2175,6 +2175,36 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    # The program needs the code of `weigh` for `Box{Int}` only. The values of a request can need another code, or the general one.
+    @testset "a request that reaches the code of a method with a type parameter names the error of the method, method $head" for head in ("weigh(box::Box)::Int", "weigh(box::Box{T})::Int where {T}")
+        text = """
+            struct Box{T}
+                item::T
+            end
+            function open_box(item)::Any
+                return Box(item)
+            end
+            function $head
+                return missing_call(1)
+            end
+            function carry(box::Box{Int})::Int
+                return weigh(box)
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            describe(answer) = get(answer, "value", get(answer, "error", answer))
+            evaluate(code) = describe(ask_json(send, "evaluate", "a", code))
+            for code in ("weigh(Box(2))", "weigh(open_box(2))", "weigh(Box(\"a\"))", "weigh(open_box(\"a\"))", "carry(Box(2))", "Any[weigh(Box(\"a\"))]", "weigh(Box(Box(2)))")
+                @test (code, startswith(string(evaluate(code)), "the request can not run, because weigh(")) == (code, true)
+            end
+            @test evaluate("Box(2)") == "Box{Int64}(2)"
+            set_program!(send, replace(text, "missing_call(1)" => "1"))
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test evaluate.(["weigh(open_box(2))", "weigh(Box(\"a\"))", "carry(Box(2))"]) == ["1", "1", "1"]
+        end
+    end
+
     @testset "the print of an instance names each type as the program names it now" begin
         with_instance_server(; program = OPEN_PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")
