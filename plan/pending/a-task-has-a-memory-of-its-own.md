@@ -406,6 +406,29 @@ Measured on 2026-12-27 on `main` 431f12112 with the library of 408321fd8, beside
   run, because the tables of the probe need much memory between two searches.
 - **The program is the text that the converter gave at 11:57 on this day.** A newer one has more definitions.
 
+#### The comparison of the ways
+
+The program is the first check of the whole editor into a new store, with one process. **Open: the quiet runs.** Until they are there, the times come from runs beside other work, and the speed of B is an assumption: marks that are 5 times as
+fast with 8 threads. Only the first number of the first row is measured. [calculate-ways.py](../../probe/calculate-ways.py) calculates all others from the measured steps of the searches.
+
+| | The compiler on 1 thread | The compiler on 8 threads | Largest memory | The work to build it |
+| --- | --- | --- | --- | --- |
+| today | 97 s | 47 s | 2.0 GB | |
+| [the compiler makes less garbage](the-compiler-makes-less-garbage.md), 28 % less | 86 s | 37 s | 2.0 GB | the smallest: five places in the compiler and the server |
+| B, a search on 8 threads | 69 s | 20 s | 2.0 GB | medium: only the run process. There is no design |
+| A, open arenas | 68 s | 19 s | 2.0 GB | the largest: the compiler, the library and the run process. The design is approved |
+| C, a quick search | 65 s | 16 s | 2.0 GB | medium: the run process, and a check at the writes in the compiler and in the C code. There is no design |
+| A and B | 63 s | 14 s | 2.0 GB | both |
+| B and C | 63 s | 13 s | 2.0 GB | both, in the same part of the run process |
+| A, but with as many searches as today | 99 s | 50 s | 1.1 GB | as A |
+
+- **How A is calculated.** A search comes after as many bytes that are not free as today, so there are 81.1 % fewer. The end of a block reads the values that stay, 3.5 GB together, as fast as the marks read new values.
+- **How B is calculated.** The steps that helpers can divide become as much faster as the marks. The other ones stay.
+- **How C is calculated.** A quick search does not mark the old values, but it reads those with a reference to a new one, and it corrects only the references in these and in the new values. A full search comes when two times as much lives as
+  after the last full one: 3 times in this program. The check at each write costs 0.1 % of the other work.
+- **How the 8 threads are calculated.** The work outside of the searches is 6.2 times as fast as with one thread, as in the probe of the processors. The searches stop all threads.
+- **What today's compiler does not do.** The compiler has one thread, so the column with 8 threads needs the check on all processors first.
+
 #### The price of the check that C needs
 
 Measured on 2026-12-27. Each program ran three times without and three times with a check at each place that writes a reference, and the table has the instructions of the middle run. The check is a stand-in: it compares two addresses, and it never finds an old value. A real check also notes the old value, so its price is a little higher in a program that writes into many old values.
