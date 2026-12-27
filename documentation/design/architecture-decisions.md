@@ -6431,6 +6431,8 @@ open type, such as `measure(value)` with `value::Any`, needs the methods of `mea
 - **The store keeps the list,** and not only the memory, as for `ASK_POSSIBLE_SLOTS`. The answers about the bodies read it, so their records need it, and the next holder does not compare the types again.
 - **The search for the callers of a function goes through the lists.** A body that only reads the list for its call is no reader of `ASK_METHODS`. So `list_name_questions!` also gives the lists of a name, and those that read another list, as the list for a
   call with keywords does. Without this, the function with the call `draw(value; size = 2)` was no caller of `draw`.
+- **What it gives,** for a text of the editor with 22,401 definitions: the first check needs 862 G instructions in place of 1,456 G. An edit that adds a method of `print_document` needs 4.5 G in place of 12.6 G. All 570,744 answers that both checks have are equal.
+- **Cost:** 22,243 more answers in the store of this program, and 4 % more memory in the first check. The store is 1 % smaller, because a body reads one list in place of all methods.
 - **Rejected: a table of the lists in the memory of the process.** It makes the first check as fast. But no record says which list a body used, so an edit does not know which bodies it must check again.
 - **Shown by:** "an edit makes a list of the methods that can fit a call again only when it can change the list" and "the search for the callers of a function goes through the lists of the methods that can fit a call" in
   [QuestionTest.jl](../../test/QuestionTest.jl), and the random edits of the comparisons `questions` and `properties`.

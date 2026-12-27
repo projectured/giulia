@@ -54,7 +54,8 @@ A program with many methods behind open calls shows the growth. These are the in
   - [x] The random comparisons: 42 rounds of 12 kinds, no difference.
   - [x] The proof for the whole editor: each of the 570,744 answers that both checks have is equal, for the older text. The check with the list has 22,243 more questions, the lists.
     Each check also has 9 questions `ASK_SIGNATURE` that the other one does not have. No kept answer reads them: the first try of a function that waits for another one asks them, so the order of the work decides which ones a store has.
-  - [ ] The numbers of the first check, of the small edits and of a build ([section 5](#5-the-stored-list-of-the-methods)).
+  - [x] The numbers of the first check and of the small edits ([section 5](#5-the-stored-list-of-the-methods)).
+  - [ ] The numbers of a build, with 8 processors and with 1.
 - [ ] **Step 6: a build after a change of one function.** The profile of step 4 decides the way. Known now: 46 % of the 31 s is the search for free memory in a job of 4 GB, and the methods of each block are found two times, for the list and for the names.
 - [ ] **Step 7: the land,** with the open tuples and the repair of fault 249, with a new seed when a clone needs it.
 
@@ -87,9 +88,21 @@ The processor ran at about 2.2 GHz in place of 5.2 GHz in this evening, because 
 - **A fault of the probe:** the search for the callers of a function did not go through the lists, so it did not find `draw(value; size = 2)` as a call of `draw`. A test now has this case.
 - **The states of the first pair of branches** (decision 281 and the repair of fault 177) are 577,366 for the older text of the editor, and those of `main` 3c4f28fe9 are 448,786. All of the difference comes from the repair of fault 177: the check asks for the code of each
   slot that the compiler makes itself. About 73 % of the codes of the check are in the executable. The own `convert` methods add 2 questions. A small edit costs 0 to 0.45 s more.
-- **The small edits:** the first table of 2026-12-28 was not fair. The run without the list had a machine with more work, and the same edits in a second store without the list were nearly two times faster one hour later, at the same clock. Both sides
-  are measured again in new stores with instruction counts.
-- **The first check of the older text:** 187.7 s without the list, at 5.0 GHz, and 235 s with it, at 4.2 to 4.9 GHz with more other work. This is not fair either, and it is measured again.
+- **The older text with and without the list,** on 2026-12-28 at 4.9 to 5.0 GHz, one processor, each side in a new store, one run directly after the other. The instructions are those of the user code of all processes of the server. An earlier table had other work on
+  the machine beside one side only, so it is not here.
+
+| The step | Without the list | With the list | Fewer instructions |
+| --- | --- | --- | --- |
+| the first check, complete `load` | 1,456 G, 176 s | 862 G, 108 s | 41 % |
+| the deletion of the 44 tests | 60.5 G, 5.31 s | 60.3 G, 5.41 s | none |
+| the body of a function | 0.42 G, 0.22 s | 0.23 G, 0.14 s | 45 % |
+| a new struct below `Projection` | 0.81 G, 0.15 s | 0.46 G, 0.11 s | 43 % |
+| a method of `print_document` | 12.60 G, 1.26 s | 4.54 G, 0.55 s | 64 % |
+| a method for another argument | 12.11 G, 1.15 s | 4.45 G, 0.50 s | 63 % |
+| a method of `get_document_family` | 2.68 G, 0.41 s | 1.09 G, 0.18 s | 59 % |
+| another type above the struct | 8.18 G, 0.85 s | 2.04 G, 0.26 s | 75 % |
+
+- **The memory:** the largest memory of the first check is 3.92 GB with the list and 3.77 GB without it, 4 % more. The file of the store is 886 MB in place of 896 MB, because the bodies read fewer questions.
 - **The changed answers of the small edits** are the same with and without the list. Only the order of some lists differs, because it follows the random identity of a new definition. Two stores without the list differ in the same way.
 
 ## 6. The whole text without a change
