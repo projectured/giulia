@@ -18,7 +18,7 @@ function check_general_method(program::Program, slot::Int, tree::Node)
     lost_messages = String[]
     signature = MethodSignature(add_called_type(names, list_node_names(list_argument_nodes(tree)), find_made_type(names, tree)), parameters)
     for index in 1:length(parameters)
-        if !is_always_found(names, signature, index)
+        if !is_always_found(names, signature, index) && !has_method_for_rest(program, find_function_name(program, slot), signature, index)
             use = find_parameter_use(names, tree, parameters[index].name)
             if use.kind != NODE_NONE
                 push!(lost_nodes, use)
@@ -265,6 +265,17 @@ function is_always_found(names::TextTable, signature::MethodSignature, index::In
         end
     end
     return false
+end
+
+# Whether the program has a method for exactly the calls that give a type parameter no type. For `f(::Type{Union{Missing,T}}) where {T}`, only the call `f(Missing)` gives `T` no type, and the
+# method `f(::Type{Missing})` takes this call.
+function has_method_for_rest(program::Program, name::Int, signature::MethodSignature, index::Int)
+    names = program.names
+    types = Int[]
+    for type in signature.types
+        push!(types, replace_parameters(names, type, [signature.parameters[index]], [make_union_type(names, Int[])]))
+    end
+    return ask(program, ASK_SOURCE, get_slot!(names, name, types)) != ""
 end
 
 # Whether each value of a type gives a type parameter a type. A union does it when each member does, and a part that repeats does not, because a tuple can end
