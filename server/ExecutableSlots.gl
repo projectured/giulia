@@ -134,7 +134,7 @@ function list_inner_types(program::Program, type::Int)
     names = program.names
     inner = Int[]
     if type == NAME_TYPE_TYPE
-        return [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION]
+        return [NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_TYPE_OF_BOTTOM]
     elseif type == NAME_VAL
         return [NAME_SYMBOL, NAME_INT, NAME_BOOL]
     elseif type == NAME_ANY || type == NAME_VECTOR || type == NAME_TUPLE || type == NAME_NAMED_TUPLE || is_plain_type(type) || is_language_supertype(type) || is_function_type(names, type)

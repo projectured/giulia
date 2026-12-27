@@ -59,9 +59,9 @@ function get_language_supertype(type::Int)
     return NAME_ANY
 end
 
-# Whether each value of a type is a type: `DataType`, `UnionAll` for the types that stand for others, or `Union` for the unions.
+# Whether each value of a type is a type: `DataType`, `UnionAll` for the types that stand for others, `Union` for the unions, or `Core.TypeofBottom` for `Union{}`.
 function is_type_of_types(type::Int)
-    return type >= NAME_DATA_TYPE && type <= NAME_UNION
+    return type >= NAME_DATA_TYPE && type <= NAME_TYPE_OF_BOTTOM
 end
 
 # Whether one of some types is the type of a type as a value.
@@ -79,7 +79,7 @@ function has_selecting_value(types::Vector{Int})
     return has_type_of_types(types) || has_number(types, NAME_VAL)
 end
 
-# Whether a type is one of the abstract types above the types of the language, such as `Integer`, and `Type` above `DataType`, `UnionAll` and `Union`.
+# Whether a type is one of the abstract types above the types of the language, such as `Integer`, and `Type` above the types of the types.
 function is_language_supertype(type::Int)
     return type >= NAME_NUMBER && type <= NAME_ABSTRACT_CHAR || type == NAME_TYPE_TYPE
 end
@@ -647,6 +647,11 @@ function is_union_type(names::TextTable, type::Int)
     return starts_with(get_text(names, type), "Union{")
 end
 
+# Whether a type is `Union{}`, the union without members: no value has it, and it stands below each type.
+function is_empty_union(names::TextTable, type::Int)
+    return is_union_type(names, type) && get_byte(get_text(names, type), 7) == 125
+end
+
 # The types of a union, in the order of its text. Each other type is the only one.
 function get_member_types(names::TextTable, type::Int)
     members = Int[]
@@ -658,7 +663,7 @@ function get_member_types(names::TextTable, type::Int)
 end
 
 # The type that holds the values of some types. A union has one form: each type one time, `Nothing` first, and the others in the order of
-# their texts. There is at least one type.
+# their texts. Without a type, it is `Union{}`.
 function make_union_type(names::TextTable, types::Vector{Int})
     texts = String[]
     numbers = Int[]

@@ -1963,7 +1963,7 @@ function write_exception_types!(writer::LlvmWriter, name::String, others::Vector
     for type in (NAME_EXCEPTION + 1):LAST_EXCEPTION_TYPE
         push!(numbers, get_type_number!(writer, type))
     end
-    types = [NAME_STRING, NAME_NOTHING_TYPE, NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_TUPLE]
+    types = [NAME_STRING, NAME_NOTHING_TYPE, NAME_DATA_TYPE, NAME_UNION_ALL, NAME_UNION, NAME_TYPE_OF_BOTTOM, NAME_TUPLE]
     for type in FIRST_TYPE:LAST_NUMBER_TYPE
         push!(types, type)
     end

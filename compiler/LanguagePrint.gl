@@ -1434,9 +1434,12 @@ function add_show_lines!(body::PrintBody, program::Program, type::Int)
     end
 end
 
-# A test for each member of a union, so that each call has a value of an exact type.
+# A test for each member of a union, so that each call has a value of an exact type. No value has the type `Union{}`, so its print has no line.
 function add_member_lines!(body::PrintBody, names::TextTable, type::Int, name::String)
     members = get_member_types(names, type)
+    if length(members) == 0
+        return
+    end
     start = "if"
     for index in 1:(length(members) - 1)
         add_print_line!(body, combine_texts([start, " value isa ", name_print_type!(body, members[index]), "\n", name, "(io, value)"]))

@@ -1082,7 +1082,7 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
         end
         typed = get_argument(node)
         if typed.kind == NODE_TYPED_NAME && typed.name == 0 && role == "argument" && node.kind != NODE_KEYWORD && length(typed.children) != 2
-            check_type!(reading, typed.children[1])
+            check_place_type!(reading, typed.children[1], "an argument without a name")
             if has_default && !is_repeated
                 add_code_error!(reading, node, DEFAULT_FORM)
             end
@@ -1101,7 +1101,7 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
                     add_error!(reading, typed.line, combine_texts(["there are two ", role, "s with the name ", name]))
                 end
             end
-            check_type!(reading, typed.children[1])
+            check_place_type!(reading, typed.children[1], combine_texts(["the ", role, " ", get_text(reading.names, typed.name)]))
             if node.kind != NODE_KEYWORD && length(typed.children) == 2
                 has_default = true
             elseif node.kind != NODE_KEYWORD && has_default && !is_repeated
@@ -1164,6 +1164,14 @@ function check_type!(reading::Reading, node::Node)
     node.kind = NODE_NAME
     node.name = type
     node.children = Node[]
+end
+
+# Check the type of a place, such as `the field size`, which holds a value.
+function check_place_type!(reading::Reading, node::Node, place::String)
+    check_type!(reading, node)
+    if is_empty_union(reading.names, node.name)
+        add_code_error!(reading, node, combine_texts([place, " has the type `Union{}`, and no value has this type"]))
+    end
 end
 
 # Whether a name without braces can be a type.
@@ -1348,7 +1356,8 @@ function check_function_definition!(reading::Reading, node::Node)
     result_type = node.children[2]
     if result_type.kind != NODE_NONE
         reader.gives_value = true
-        check_inner_type!(reader, result_type)
+        check_written_names!(reader, result_type)
+        check_place_type!(reading, result_type, combine_texts(["the result of ", get_text(reading.names, node.name)]))
     end
     first = check_conditions!(reader, block, assigned)
     if is_maintained_condition(node)

@@ -114,7 +114,7 @@ function can_be_type(program::Program, type::Int)
         if is_subtype(program, member, NAME_TYPE_TYPE)
             return true
         end
-        for type_of_types in NAME_DATA_TYPE:NAME_UNION
+        for type_of_types in NAME_DATA_TYPE:NAME_TYPE_OF_BOTTOM
             if is_subtype(program, type_of_types, member)
                 return true
             end

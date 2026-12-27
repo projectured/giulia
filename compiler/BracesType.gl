@@ -274,10 +274,12 @@ end
 
 # ---------------------------------------------------------------------------------------------------------- the types of a type as a value
 
-# The type that a type has as a value, as `typeof` gives it: `Union` for a union, and `UnionAll` for a type that stands for others, such as `NamedTuple`, `Type`, `Vector`, and
+# The type that a type has as a value, as `typeof` gives it: `Union` for a union, `Core.TypeofBottom` for `Union{}`, and `UnionAll` for a type that stands for others, such as `NamedTuple`, `Type`, `Vector`, and
 # `Box` for each `Box{T}`. `get_type_place` of `runtime/MadeType.h` has the same answer.
 function get_type_of_type(program::Program, type::Int)
-    if is_union_type(program.names, type)
+    if is_empty_union(program.names, type)
+        return NAME_TYPE_OF_BOTTOM
+    elseif is_union_type(program.names, type)
         return NAME_UNION
     elseif type == NAME_NAMED_TUPLE || type == NAME_TYPE_TYPE || type == NAME_VAL || leaves_part_open(program, type)
         return NAME_UNION_ALL
@@ -542,6 +544,9 @@ function describe_inner_union(program::Program, type::Int)::String
     names = program.names
     if holds_tuples(names, type)
         for part in list_tuple_types(names, type)
+            if is_empty_union(names, part)
+                return combine_texts(["a part of ", get_text(names, type), " is `Union{}`, and Julia has no such type"])
+            end
             fault = describe_inner_union(program, part)
             if fault != ""
                 return fault
