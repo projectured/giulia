@@ -576,7 +576,13 @@ end
 # The types of the values of a call. A tuple with a part of an open type becomes a value of the type `Any` when a method uses the type of the tuple, as in `make_box((x, 1))` for
 # `make_box(value::T) where {T} = Box{T}(value)`. The run then selects the method, and its general code asks the run process for the type.
 function open_run_tuples!(program::Program, node::Node, types::Vector{Int})
-    if !has_run_tuple(program, types)
+    count = 0
+    for type in types
+        if is_run_tuple(program, type)
+            count = count + 1
+        end
+    end
+    if count == 0
         return types
     end
     opened = copy(types)

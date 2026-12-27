@@ -1060,6 +1060,8 @@ joined commit.
 - **`hasmethod` and `invoke` with `typeof(pair)`** stay errors of the edit when a part has an open type, because a call selects no method by the types in a tuple. Their text says this now.
 - **The text of a `FieldError` for a tuple with names** starts with "type NamedTuple", as in Julia (fault 254, found by the session "Giulia adversarial" on 2026-12-27). `string` of the type starts with `@NamedTuple{`, and the text took all
   before the `{`.
+- **An operator takes such a tuple too,** as in `(x, 1) => y` and `own + (x, 1)` (fault 256, found by the same session). The check of an operator refused it at the edit, because it did not make a value of the type `Any` of the tuple, as the
+  check of a call with a name does. The owner said "Land: yes" before this repair.
 
 **What still stops:**
 
