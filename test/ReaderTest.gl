@@ -874,6 +874,7 @@ function test_reader_takes_type_parameters_and_types_in_braces()
         "function f(::Type{T}, ::Val{K}) where {T, K}\n return Box{T}(K)\nend", "function f(x::T, y)\n return T\nend",
         "function f(x::T) where {T}\n return map(x, y::T -> T[y])\nend",
         "function f()\n return Val{:dark}() === Val(:dark) || Val{-1}() === Val{true}()\nend",
+        "function f(::Val{Symbol(\"git+file\")}, x::Val{Symbol(\"a b (c)\")})\n return Val{Symbol(\"end\")}()\nend",
         "function f(x::Box)\n return x isa Box{<:Item} && x isa Vector || x isa Type{Int}\nend",
         "function Box{T}(x::T; k::T = 1)::Box{T} where {T}\n return new(x)\nend",
         "function Box{Vector{T},Val{:a},Int}() where {T<:Item}\n return 1\nend", "function Channel{Int}(x)\n return x\nend"])
@@ -884,7 +885,8 @@ function test_reader_prints_each_type_in_one_form()
     return find_wrong_form([
         ExpectedText("Vector{<:Any}", "Vector"), ExpectedText("Box{Int,<:Any,<:Any}", "Box{Int}"), ExpectedText("Box{<:Any,Int}", "Box{<:Any,Int}"),
         ExpectedText("Type{Union{Int,Nothing}}", "Type{Union{Nothing,Int}}"), ExpectedText("Box{Cint, Val{ :a }}", "Box{Int32,Val{:a}}"),
-        ExpectedText("Vector{Val{0_1}}", "Vector{Val{1}}"), ExpectedText("Union{Box{Int},Box{Int, <:Any}}", "Box{Int}")],
+        ExpectedText("Vector{Val{0_1}}", "Vector{Val{1}}"), ExpectedText("Val{Symbol(\"dark\")}", "Val{:dark}"), ExpectedText("Val{ Symbol( \"a+b\" ) }", "Val{Symbol(\"a+b\")}"),
+        ExpectedText("Val{Symbol(\"end\")}", "Val{Symbol(\"end\")}"), ExpectedText("Union{Box{Int},Box{Int, <:Any}}", "Box{Int}")],
         "function f(x::", ")\n return x\nend", "function f(x::", ")\n    return x\nend\n") == ""
 end
 
@@ -950,6 +952,10 @@ function test_reader_refuses_a_bad_type_in_braces()
     takes = "`Val` takes a symbol"
     return are_refused([
         RefusedText("function f(x::Vector{:a})\n return x\nend", 1, takes), RefusedText("function f(x::Val{Int})\n return x\nend", 1, takes),
+        RefusedText("function f(x::Box{Symbol(\"a\")})\n return x\nend", 1, "a type is"), RefusedText("function f(x::Val{Symbol(y)})\n return x\nend", 1, takes),
+        RefusedText("function f(x::Val{Symbol(\"a,b\")})\n return x\nend", 1, "a symbol in the braces of `Val` has no comma"),
+        RefusedText("function f(x::Val{Symbol(\"a}\")})\n return x\nend", 1, "a symbol in the braces of `Val` has no comma"),
+        RefusedText("function f(x::Val{Symbol(\"a\\nb\")})\n return x\nend", 1, "a symbol in the braces of `Val` has no comma"),
         RefusedText("function f(x::Val{K})\n return x\nend", 1, takes), RefusedText("function f(x::Type{Int,Int})\n return x\nend", 1, "a type is"),
         RefusedText("function f(x::Ptr{<:Int})\n return x\nend", 1, "a type is"),
         RefusedText("function f(x::Union{Int,<:Item})\n return x\nend", 1, "a type is"),

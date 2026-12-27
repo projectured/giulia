@@ -870,8 +870,47 @@ end
 
 # Whether a part in braces is a value, as in `Val{:dark}`, `Val{-1}` and `Val{true}`.
 function is_type_value(names::TextTable, part::Int)
-    byte = get_byte(get_text(names, part), 1)
-    return byte == 58 || byte == 45 || is_digit(byte) || part == NAME_TRUE || part == NAME_FALSE
+    text = get_text(names, part)
+    byte = get_byte(text, 1)
+    return byte == 45 || is_digit(byte) || part == NAME_TRUE || part == NAME_FALSE || is_symbol_part(text)
+end
+
+# A symbol in braces whose text is no name stands as Julia prints it: `Val{Symbol("git+file")}`. The two signs at its end are the quote and the parenthesis.
+const SYMBOL_PART_START = "Symbol(\""
+
+# Whether the text of a part in braces is that of a symbol, such as `:dark` or `Symbol("git+file")`.
+function is_symbol_part(text::String)
+    byte = get_byte(text, 1)
+    return byte == 58 || byte == 83 && starts_with(text, SYMBOL_PART_START)
+end
+
+# The text of the symbol in a part in braces: `dark` for `:dark`.
+function get_symbol_text(part_text::String)
+    requires(is_symbol_part(part_text))
+    if get_byte(part_text, 1) == 58
+        return get_text_part(part_text, 2, ncodeunits(part_text))
+    end
+    return get_text_part(part_text, ncodeunits(SYMBOL_PART_START) + 1, ncodeunits(part_text) - 2)
+end
+
+# The text of the part in braces for a symbol. A name has one form, so `Val{Symbol("dark")}` is `Val{:dark}`.
+function make_symbol_part(names::TextTable, symbol::Int)
+    text = get_text(names, symbol)
+    if symbol > LAST_KEYWORD && is_name_text(text, 1, ncodeunits(text)) && symbol != NAME_IN && symbol != NAME_ISA && symbol != NAME_WHERE
+        return combine_texts([":", text])
+    end
+    return combine_texts([SYMBOL_PART_START, text, "\")"])
+end
+
+# Whether a symbol with this text can stand in braces. A comma and a brace split the text of a type, and this text has no `\` before a sign.
+function can_be_symbol_part(text::String)
+    for index in 1:ncodeunits(text)
+        byte = get_byte(text, index)
+        if byte < 32 || byte == 127 || is_byte_in(byte, "{},\"\\\$")
+            return false
+        end
+    end
+    return true
 end
 
 # The words that stand for a value in the place of a type number, in the list of the types in braces of a description: the kind of the value, which is larger than each type
