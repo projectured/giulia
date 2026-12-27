@@ -5,6 +5,8 @@
 > [section 12](#12-the-probe-step-1-2026-12-25) has the table and the proposed choice. A table from a quiet machine is open. Step 2 is not started, because the work for the JSON editor comes first.
 > The owner approved the land of this table and of the files of the probe on 2026-12-25, after the kinds of memory of the branch `write-notes-again` are on `main`.
 > The start of each step and each land need a word of the owner.
+>
+> **The order with the other plans (the owner, 2026-12-27):** step 2 waits until the owner chose the first change of the memory, because one of the ways needs a check at the same writes. [section 7.1 of the roadmap](the-roadmap.md#71-the-plans-that-work-on-the-same-parts) has the rules.
 
 ## 1. The goal
 
