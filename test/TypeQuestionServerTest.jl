@@ -174,3 +174,54 @@ const TYPE_RUN_PROGRAM = """
         end
     end
 end
+
+const UNION_PRINT_PROGRAM = """
+    $(join(("struct $name\n    size::Int\nend\n" for name in ("Fern", "Beta", "Dune", "Alpha", "Echo", "Crow"))))
+    struct Box{T}
+        item::T
+    end
+    function show_plants()
+        return string(Union{Fern,Beta,Nothing,Dune,Alpha,Echo,Crow})
+    end
+    function show_type(value)
+        return string(typeof(value))
+    end
+    function list_plants()
+        return string(show_type(Union{Fern,Beta,Nothing,Dune,Alpha,Echo,Crow}[]), " ", show_type(Box{Union{Beta,String,Alpha}}(Beta(1))))
+    end
+    function print_plants(arguments::Vector{String})
+        println(show_plants(), " ", list_plants())
+        return 0
+    end
+    function test_plants()
+        return show_plants() == "Union{Nothing, Alpha, Beta, Crow, Dune, Echo, Fern}"
+    end
+    function test_list()
+        return list_plants() == "Vector{Union{Nothing, Alpha, Beta, Crow, Dune, Echo, Fern}} Box{Union{Alpha, Beta, String}}"
+    end
+    """
+
+# A struct has a random number in the store, and a new number in each new store. The order of six numbers is that of the six names in one of 720 stores.
+@testset "the print of a union has the order of the names of now" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            @test contains(last(send("set", "main"; input = UNION_PRINT_PROGRAM)), "\"tests\": {\"passed\": 2,")
+            ask_json(send, "start", "main", "a")
+            evaluate(codes...) = [get(answer, "value", answer) for answer in (ask_json(send, "evaluate", "a", code) for code in codes)]
+            @test evaluate("show_plants()", "list_plants()") ==
+                  ["\"Union{Nothing, Alpha, Beta, Crow, Dune, Echo, Fern}\"", "\"Vector{Union{Nothing, Alpha, Beta, Crow, Dune, Echo, Fern}} Box{Union{Alpha, Beta, String}}\""]
+            # A new name that keeps the order compiles nothing, and one that changes the order gives the new order.
+            send("rename", "main", "Crow", "Cress")
+            @test find_repeated_tests(last(send("test", "main"))) == ["test_list", "test_plants"]
+            send("rename", "main", "Alpha", "Zinnia")
+            send("test", "main")
+            @test ask_json(send, "update", "a")["code"] == 0
+            shown = "Vector{Union{Nothing, Beta, Cress, Dune, Echo, Fern, Zinnia}} Box{Union{Beta, String, Zinnia}}"
+            @test evaluate("show_plants()", "list_plants()") == ["\"Union{Nothing, Beta, Cress, Dune, Echo, Fern, Zinnia}\"", "\"$shown\""]
+            path = joinpath(folder, "print-plants")
+            @test first(send("build", "main", "print_plants(Vector{String})", path)) == 0
+            @test read(`$path`, String) == "Union{Nothing, Beta, Cress, Dune, Echo, Fern, Zinnia} $shown\n"
+            send("stop", "a")
+        end
+    end
+end

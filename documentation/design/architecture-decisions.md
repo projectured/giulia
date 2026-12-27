@@ -4339,7 +4339,10 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
   definition that leads to the stop gets a warning, which says each step of the way.
 - **The errors and the warnings of an exact code do not wait for the repair of another definition.** After the first call of a definition with an error, the check of a function asks for no result type,
   and such a function has no code. So nothing would ask for the exact codes that only such a function calls. The answer about a function names each slot that it calls, and the server asks for the answers of
-  those that the compiler makes a tree for (`answer_made_slots!` in [StoreWrite.gl](../../server/StoreWrite.gl)).
+  those that the compiler makes a tree for (`answer_made_slots!` in [StoreWrite.gl](../../server/StoreWrite.gl)). It also asks for the codes that the call of a function as a value can select, because no
+  answer names them.
+- **The list of the errors and the count of the blocked functions follow the same calls** (`is_selected_in_run` in [ExactMessage.gl](../../compiler/ExactMessage.gl), `list_reaching_callers!` in
+  [ShowAnswer.gl](../../server/ShowAnswer.gl)): the calls by name, the calls that select a method in the run, and the functions as values. So an answer that counts a blocked function names an error.
 - **A stop "not in the language yet" can not be caught.** Else a program could take another way than in Julia, and nobody would see it.
 - **A tuple with too few parts is such a place.** The stop for `a, b = value` holds the assignment `a, _ = value`, so `a` gets its part before the `BoundsError`, as in Julia. A loop over `()` is no such place: it is code
   that never runs, because Julia runs it zero times.
