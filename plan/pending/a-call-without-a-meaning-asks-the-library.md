@@ -126,8 +126,17 @@ The branches `line-codes`, `commands` and `computed-names` change `Checker.gl`, 
   - **For lists with items of known types that have no order,** such as `["a"] < [1]`, the run ends with the message of the compiler, and stock Julia throws a `MethodError`. This is the form of each such call in a method with type parameters.
   - **`checkbounds` had two texts that differ from Julia,** which are repaired: a list of places is `[[1, 0]]` and not `[1, 0]`, and `eachindex(items)` is `[1:9]` and not `[Base.OneTo(9)]`.
   - **The sort of 10,000 tuples** needs 2,891 million instructions, and 5,911 million with `comes_before`.
+  - **The exact rows** of 36cedecda against 514225f41, whose code `main` 80c05cd08 has: "the compiler as a file compiles its source" has 3.76 % more instructions, "CompilerRounds: memory of the work" 1.76 % more memory, the compiler as a file
+    0.29 % more bytes, and its first build 0.35 % more instructions. `giulia` has the same size. The methods of the library change none of them: the numbers are those of step 2. "From an edit of an older program to its results, 1 edits by others" shows 3.42 % more,
+    but it moves between 172 and 178 million with the same code.
+  - **Fault 191 is repaired in a commit of its own:** `(4:7)[9]` said "attempt to access 0-element UnitRange{Int64}". The print function `count_items` had an empty body when each own list type of the program has an own `show`. The text of a `BoundsError`
+    counts the items of these lists too.
+  - **The branch needs a new seed.** The seed in git starts a clone of 36cedecda, but the clone then compiles the changed compiler again, and `CloneTest` needs 529 G instructions, with a limit of 490 G. The seed comes after the last merge with `main`.
   - **Not in this step:** `max`, `min`, `maximum` and `minimum` of texts and tuples end with a `MethodError`, as before. `isless` makes one general method possible. `isless` of two tuples with the same names is missing too.
 - [ ] **Step 4: the documents,** the records and the land. After it, the session of the converter removes its forms.
+  - The documents are done: [language.md](../../documentation/package/compiler/language.md#the-own-methods-of-an-operation), [library.md](../../documentation/package/library/library.md#the-order-of-values) and
+    [decision 264](../../documentation/design/architecture-decisions.md#264-a-call-without-a-meaning-in-the-language-asks-for-a-method).
+  - Open: the merge with `main`, the new seed with `CloneTest` and `SeedTest`, the records with the word of the owner, and the land.
 
 ## 7. The decisions
 
