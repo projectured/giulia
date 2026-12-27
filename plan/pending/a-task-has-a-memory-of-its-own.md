@@ -377,7 +377,7 @@ is another program and an older compiler. The row leaves out the work that makes
 
 ### 10.4 The results
 
-The measurement is not complete. This section gets each number when it is there.
+The measurement was complete on 2026-12-27. **All three ways hold their limits.** The [comparison](#the-comparison-of-the-ways) has the times, and [the proposal](#the-proposal) says which change comes first. The owner decides.
 
 #### The counts
 
@@ -406,28 +406,85 @@ Measured on 2026-12-27 on `main` 431f12112 with the library of 408321fd8, beside
   run, because the tables of the probe need much memory between two searches.
 - **The program is the text that the converter gave at 11:57 on this day.** A newer one has more definitions.
 
+#### The times
+
+Measured on 2026-12-27 on a quiet computer with 8 processors, each on a core of its own. The load of the computer was 1.9 to 3.3. The base is that of the counts. The program is the first check of the whole editor into a new store, with one process.
+
+| | |
+| --- | --- |
+| three runs | 88.1 s, 88.3 s, 89.1 s |
+| all searches together | 33.3 s, 38 % |
+| the marks | 22.1 s, 66 % of the searches |
+| the corrections of references | 8.1 s, 24 % |
+| the search for shared pages | 2.4 s, 7 % |
+| the other steps | 0.8 s |
+| the longest search | 0.40 s |
+| the largest memory of the process | 2.24 GB |
+
+**The trial of the marks,** at a search with 0.85 GB that lives. Each number is the middle of 5 rounds, and each round marked the same values as the search:
+
+| Threads | The walk of today | The walk that helpers can share | The same, and it fetches the next values before their use |
+| --- | --- | --- | --- |
+| 1 | 261 ms | 249 ms, 1.05 times as fast | 152 ms, **1.72 times** |
+| 2 | | 129 ms, 2.02 times | 85 ms, 3.09 times |
+| 4 | | 70 ms, 3.74 times | 46 ms, 5.72 times |
+| 8 | | 39 ms, **6.70 times** | 26 ms, **9.96 times** |
+
+So B holds too: its limits were 4 times with 8 threads, and 80 % of the search time in steps that helpers can divide. It is 92 %.
+
+**The fetch ahead is a new way with a small change.** It helps on one thread, it needs no new design, and each program gets it. The table calls it F.
+
 #### The comparison of the ways
 
-The program is the first check of the whole editor into a new store, with one process. **Open: the quiet runs.** Until they are there, the times come from runs beside other work, and the speed of B is an assumption: marks that are 5 times as
-fast with 8 threads. Only the first number of the first row is measured. [calculate-ways.py](../../probe/calculate-ways.py) calculates all others from the measured steps of the searches.
+The program is the same. Only the first row is measured, and only for one thread. [calculate-ways.py](../../probe/calculate-ways.py) calculates all others from the measured numbers above. The memory is that of the pages before a search.
 
 | | The compiler on 1 thread | The compiler on 8 threads | Largest memory | The work to build it |
 | --- | --- | --- | --- | --- |
-| today | 97 s | 47 s | 2.0 GB | |
-| [the compiler makes less garbage](the-compiler-makes-less-garbage.md), 28 % less | 86 s | 37 s | 2.0 GB | the smallest: five places in the compiler and the server |
-| B, a search on 8 threads | 69 s | 20 s | 2.0 GB | medium: only the run process. There is no design |
-| A, open arenas | 68 s | 19 s | 2.0 GB | the largest: the compiler, the library and the run process. The design is approved |
-| C, a quick search | 65 s | 16 s | 2.0 GB | medium: the run process, and a check at the writes in the compiler and in the C code. There is no design |
-| A and B | 63 s | 14 s | 2.0 GB | both |
-| B and C | 63 s | 13 s | 2.0 GB | both, in the same part of the run process |
-| A, but with as many searches as today | 99 s | 50 s | 1.1 GB | as A |
+| today | 88 s | 42 s | 2.0 GB | |
+| F, the marks fetch ahead | 79 s | 33 s | 2.0 GB | the smallest: one loop of the run process |
+| [the compiler makes less garbage](the-compiler-makes-less-garbage.md), 28 % less | 79 s | 33 s | 2.0 GB | small: five places in the compiler and the server |
+| B, a search on 8 threads | 62 s | 16 s | 2.0 GB | medium: only the run process. There is no design |
+| A, open arenas | 63 s | 17 s | 2.0 GB | the largest: the compiler, the library and the run process. The design is approved |
+| C, a quick search | 60 s | 14 s | 2.0 GB | medium to large: the run process, and a check at each write of a reference in the compiler and in the C code. There is no design |
+| F and B | 61 s | 15 s | 2.0 GB | |
+| F and A | 61 s | 15 s | 2.0 GB | |
+| F and C | 60 s | 13 s | 2.0 GB | |
+| F, A and B | 58 s | 12 s | 2.0 GB | |
+| F, B and C | 58 s | 12 s | 2.0 GB | |
+| A, but with as many searches as today | 90 s | 44 s | 1.1 GB | as A |
 
+- **How F is calculated.** Only the marks become faster, as in the trial.
 - **How A is calculated.** A search comes after as many bytes that are not free as today, so there are 81.1 % fewer. The end of a block reads the values that stay, 3.5 GB together, as fast as the marks read new values.
-- **How B is calculated.** The steps that helpers can divide become as much faster as the marks. The other ones stay.
+- **How B is calculated.** The marks become faster as in the trial. The other steps that helpers can divide become as much faster as the marks without a fetch ahead, and the trial did not measure this.
 - **How C is calculated.** A quick search does not mark the old values, but it reads those with a reference to a new one, and it corrects only the references in these and in the new values. A full search comes when two times as much lives as
   after the last full one: 3 times in this program. The check at each write costs 0.1 % of the other work.
-- **How the 8 threads are calculated.** The work outside of the searches is 6.2 times as fast as with one thread, as in the probe of the processors. The searches stop all threads.
-- **What today's compiler does not do.** The compiler has one thread, so the column with 8 threads needs the check on all processors first.
+- **How the 8 threads are calculated.** The work outside of the searches is 6.2 times as fast as with one thread, as in the probe of the processors. The searches stop all threads. The compiler has one thread today, so this column needs the check
+  on all processors first.
+- **Less garbage and A** free partly the same bytes, so their gains do not add up.
+
+**F and B with fewer free processors,** calculated for the compiler on one thread:
+
+| Free processors | The check | The longest search |
+| --- | --- | --- |
+| 1 | 79 s | 0.29 s |
+| 2 | 69 s | 0.16 s |
+| 4 | 64 s | 0.10 s |
+| 8 | 61 s | 0.07 s |
+
+A and C do not make the longest search shorter. With A it comes less often, and C still needs a full search at times.
+
+#### The proposal
+
+It is a proposal of the assistant: **first F, then B, and then A as step 2 of this plan.** C comes only if a later measure shows a need.
+
+- **The rule from before the run gives A,** and the proposal leaves it. The rule says that another way must be at least 10 % shorter than A on one thread. C is 5 % shorter, and B is 1 % shorter. The rule did not know F, and it did not look at the
+  work to build.
+- **F and B give the same time as A** in this program with less work, and each program gets them without a change. They break nothing in the approved model, and no write of a reference needs a check.
+- **A is still necessary,** but for other reasons than the time of this check: it can lower the largest memory, and a task with a memory of its own does not stop the others.
+- **The weak side of B:** without free processors it gains nothing. Then F gives 79 s, and C would give 60 s.
+- **Less garbage** is as fast as F, and it can come at any time.
+
+The order that the owner gave on 2026-12-26 has A directly after this measurement. So the proposal changes it, and it needs a word of the owner.
 
 #### How to run it again
 
