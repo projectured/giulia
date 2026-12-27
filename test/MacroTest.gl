@@ -122,6 +122,14 @@ function test_quote_has_its_printed_form()
         PrintedText(":(struct \$a end)", ":(struct \$a\n    end)"), PrintedText(":(\"\$a\")", ":(\"\$a\")"), PrintedText(":(\$(:(b + 1)) * 2)", ":(\$(:(b + 1)) * 2)")]) == ""
 end
 
+# In a `quote`, the command `` `git log $name` `` has the variable `name` of the made code, as a text has it.
+function test_command_in_a_macro_has_its_printed_form()
+    return find_wrong_expression([
+        PrintedText(":(run( `git  log \$name` ))", ":(run(`git log \$name`))"), PrintedText(":(run(`git log`, \$a))", ":(run(`git log`, \$a))"),
+        PrintedText("@m `git log` 1", "@m(`git log`, 1)")]) == "" &&
+           are_rejected(make_quote_texts([":(run(`git log \$(\$a)`))"]), 2, VALUE_IN_TEXT_FORM)
+end
+
 # One meaning has one tree.
 function test_quote_of_one_name_or_one_literal_is_a_value()
     return have_one_tree(":(a)", ":a") && have_one_tree(":(1)", "1") && have_one_tree(":(\"text\")", "\"text\"") && have_one_tree(":(begin\n a\n b\n end)", "quote\n a\n b\n end") &&
