@@ -20,11 +20,38 @@ const WRITE_EVENT₈₄₄₇ = 4
 const READER_IS_OURS₈₄₆₇ = 1
 const WRITER_IS_OURS₈₄₆₄ = 2
 
-# How many times the number of a signal stands in the answer of `:waitid`.
-const SIGNAL_UNIT₈₃₆₁ = 256
+# The numbers of Linux for a pipe and for a copy of an open file: `O_CLOEXEC`, `O_NONBLOCK`, `F_SETFL` and `F_DUPFD_CLOEXEC`.
+const CLOSE_AT_START = 524288
+const NEVER_WAIT = 2048
+const SET_FILE_FLAGS = 4
+const COPY_FILE = 1030
+
+# The numbers for the start of a program: `POSIX_SPAWN_SETSIGDEF` with `POSIX_SPAWN_SETSIGMASK`, `POSIX_SPAWN_SETSID`, and the flag of a `Cmd` for a session of its own.
+const NEW_SIGNALS = 12
+const NEW_SESSION = 128
+const IS_DETACHED = 8
+
+# The numbers of the calls of the kernel for an open file that stands for a program, which not each C library has as functions: `pidfd_open` and `pidfd_send_signal`.
+const OPEN_PROCESS = 434
+const SEND_SIGNAL = 424
+
+# The numbers for the end of a program: `P_PID`, `P_PIDFD`, `WNOHANG`, `WEXITED`, and `CLD_EXITED` of a program that no signal ended.
+const PROCESS_BY_NUMBER = 1
+const PROCESS_BY_FILE = 3
+const WITHOUT_WAIT = 1
+const WAIT_FOR_END = 4
+const ENDED_BY_ITSELF = 1
+
+# Where C looks for a program without a `PATH`, and the program for a script without `#!`.
+const USUAL_FOLDERS = "/bin:/usr/bin"
+const SHELL = "/bin/sh"
 
 # The numbers of errors of Linux that a function here looks for, and two flags of `open`.
 const NO_PROCESS₈₃₂₉ = 3
+const NO_PROGRAM_FORM = 8
+const NO_DEVICE = 19
+const NO_ANSWER_IN_TIME = 110
+const OLD_FILE = 116
 const NO_READER₈₃₇₇ = 32
 const OPEN_READ_WRITE₈₃₉₁ = 2
 const OPEN_AT_END₈₄₄₁ = 1024
@@ -69,12 +96,19 @@ end
 
 # The two open files of a new pipe: the end for the reads, and the end for the writes. `flags` says which of them never waits.
 function make_pipe_files₈₃₅₆(flags::Int)::Vector{Int}
-    files = [0, 0]
-    result = call_system(:pipe, files, flags)
+    files = [Int32(0), Int32(0)]
+    place = find_error_place()
+    made = ccall((:pipe2, LIBC), Int32, (Ptr{Int32}, Int32), files, Int32(CLOSE_AT_START))
+    result = get_c_result(made, unsafe_load(place))
     if result < 0
         throw_file_error("pipe", result, "")
     end
-    return files
+    for index in 1:2
+        if flags & index != 0
+            ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int), files[index], Int32(SET_FILE_FLAGS), NEVER_WAIT)
+        end
+    end
+    return [Int(files[1]), Int(files[2])]
 end
 
 function isopen₈₀(stream::PipeEndpoint)::Bool
@@ -666,34 +700,232 @@ function pipe_writer₈₃₈₁(chain::ProcessChain)::IO
     return chain.in
 end
 
-function add_program_text!₈₃₈₇(bytes::Vector{UInt8}, text::String)
-    for index in 1:ncodeunits(text)
-        byte = codeunit(text, index)
-        if byte == UInt8(0)
-            throw(ArgumentError(string("embedded NULs are not allowed in C strings: ",
-                                       quote_name(text))))
-        end
-        push!(bytes, byte)
+# What a new program gets, in the form of C. `actions` is a `posix_spawn_file_actions_t` with its files and its folder, and `settings` a `posix_spawnattr_t` with its
+# signals and its session. Both have more room than the 80 and the 336 bytes that C needs. The number of the program comes into `process`.
+struct ProgramStart
+    words::Vector{Ptr{UInt8}}
+    variables::Vector{Ptr{UInt8}}
+    actions::Vector{Int}
+    settings::Vector{Int}
+    process::Vector{Int32}
+end
+
+# Copies of texts in the memory of C, and the address 0 after the last one.
+function copy_texts_to_c(texts::Vector{String})::Vector{Ptr{UInt8}}
+    copies = Ptr{UInt8}[]
+    for text in texts
+        push!(copies, ccall((:strdup, LIBC), Ptr{UInt8}, (Ptr{UInt8},), text))
     end
-    push!(bytes, UInt8(0))
+    push!(copies, Ptr{UInt8}(C_NULL))
+    return copies
+end
+
+function free_texts_of_c(copies::Vector{Ptr{UInt8}})
+    for address in copies
+        ccall((:free, LIBC), Cvoid, (Ptr{UInt8},), address)
+    end
     return nothing
+end
+
+# Start the program in a file. The result is 0 or the number of an error, and so are those of the functions below.
+function spawn_file(start::ProgramStart, path::String, words::Vector{Ptr{UInt8}})::Int
+    return Int(ccall((:posix_spawn, LIBC), Int32,
+                     (Ptr{Int32}, Ptr{UInt8}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Ptr{UInt8}}, Ptr{Ptr{UInt8}}),
+                     start.process, path, start.actions, start.settings, words, start.variables))
+end
+
+# The shell runs a file that the system can not start, such as a script without `#!`, as after the function `execvp` of C.
+function start_file(start::ProgramStart, path::String)::Int
+    result = spawn_file(start, path, start.words)
+    if result == NO_PROGRAM_FORM
+        copies = copy_texts_to_c([SHELL, path])
+        words = [copies[1], copies[2]]
+        for index in 2:length(start.words)
+            push!(words, start.words[index])
+        end
+        result = spawn_file(start, SHELL, words)
+        free_texts_of_c(copies)
+    end
+    return result
+end
+
+# The `PATH` for the search of a program: that of its own environment, or that of this process.
+function find_search_path(command::Cmd)::String
+    env = command.env
+    if env !== nothing
+        for text in env
+            if startswith(text, "PATH=")
+                return copy_bytes(text, 6, ncodeunits(text))
+            end
+        end
+        return USUAL_FOLDERS
+    end
+    folders = find_variable("PATH")
+    if folders isa String
+        return folders
+    end
+    return USUAL_FOLDERS
+end
+
+# The folders of a `PATH`. An empty name between two signs `:` is a folder too.
+function list_search_folders(path::String)::Vector{String}
+    folders = String[]
+    first = 1
+    for place in 1:(ncodeunits(path) + 1)
+        if place > ncodeunits(path) || codeunit(path, place) == UInt8(58)
+            push!(folders, copy_bytes(path, first, place - 1))
+            first = place + 1
+        end
+    end
+    return folders
+end
+
+# Whether a search goes on in the next folder after an error, as in `execvp`.
+function is_no_program_here(error::Int)::Bool
+    return error == NO_ENTRY || error == NO_ACCESS || error == NO_FOLDER || error == NO_DEVICE ||
+           error == NO_ANSWER_IN_TIME || error == OLD_FILE
+end
+
+# Start the first program with the name of the command. A name with a `/` is a path. The search takes a path that is not absolute from the folder of the command.
+function find_and_start(start::ProgramStart, command::Cmd)::Int
+    name = command.exec[1]
+    if occursin('/', name) || name == ""
+        return start_file(start, name)
+    end
+    result = NO_ENTRY
+    is_refused = false
+    for folder in list_search_folders(find_search_path(command))
+        path = name
+        if folder != ""
+            path = string(folder, "/", name)
+        end
+        mode = call_system(:getmode, joinpath(command.dir, path))
+        result = -mode
+        if mode >= 0
+            result = start_file(start, path)
+        end
+        if !is_no_program_here(result)
+            return result
+        end
+        is_refused = is_refused || result == NO_ACCESS
+    end
+    if is_refused
+        return NO_ACCESS
+    end
+    return result
+end
+
+# The three open files for a program. In a run of the server, the outputs of the process have other files. A file below 3 in the place of another one gets a number
+# above them, so that no step of the start takes a file that a later step needs. The new numbers also go into `copies`.
+function list_start_files!(copies::Vector{Int32}, files::Vector{ProgramFile})::Vector{Int32}
+    numbers = Int32[]
+    for index in 1:3
+        number = files[index].file
+        if number == OUTPUT_NUMBER || number == ERROR_NUMBER
+            number = call_system(:outputfile, number)
+        end
+        if number >= 0 && number < 3 && number != index - 1
+            number = Int(ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int), Int32(number), Int32(COPY_FILE), 3))
+            if number >= 0
+                push!(copies, Int32(number))
+            end
+        end
+        push!(numbers, Int32(number))
+    end
+    return numbers
+end
+
+# Write the three files and the folder of a program into `actions`. Each other open file of this process closes.
+function set_program_files!(actions::Vector{Int}, numbers::Vector{Int32}, folder::String)::Int
+    ccall((:posix_spawn_file_actions_init, LIBC), Int32, (Ptr{Cvoid},), actions)
+    for index in 1:3
+        result = ccall((:posix_spawn_file_actions_adddup2, LIBC), Int32, (Ptr{Cvoid}, Int32, Int32), actions,
+                       numbers[index], Int32(index - 1))
+        if result != Int32(0)
+            return Int(result)
+        end
+    end
+    result = ccall((:posix_spawn_file_actions_addclosefrom_np, LIBC), Int32, (Ptr{Cvoid}, Int32), actions, Int32(3))
+    if result == Int32(0) && folder != ""
+        result = ccall((:posix_spawn_file_actions_addchdir_np, LIBC), Int32, (Ptr{Cvoid}, Ptr{UInt8}), actions, folder)
+    end
+    return Int(result)
+end
+
+# A new program has no signal that is held back and none that is ignored. With `detach`, it has a session of its own.
+function set_program_signals!(settings::Vector{Int}, flags::Int)
+    signals = zeros(Int, 16)
+    signals[1] = 2147483647                      # one bit for each of the signals from 1 to 31
+    value = NEW_SIGNALS
+    if flags & IS_DETACHED != 0
+        value = value + NEW_SESSION
+    end
+    ccall((:posix_spawnattr_init, LIBC), Int32, (Ptr{Cvoid},), settings)
+    ccall((:posix_spawnattr_setsigdefault, LIBC), Int32, (Ptr{Cvoid}, Ptr{Cvoid}), settings, signals)
+    ccall((:posix_spawnattr_setflags, LIBC), Int32, (Ptr{Cvoid}, Int16), settings, Int16(value))
+    return nothing
+end
+
+# Start the program of a command. The result is its number, or the number of an error below 0.
+function spawn_program(command::Cmd, files::Vector{ProgramFile})::Int
+    env = command.env
+    copies = Int32[]
+    numbers = list_start_files!(copies, files)
+    words = copy_texts_to_c(command.exec)
+    variables = Ptr{UInt8}[]
+    if env === nothing
+        variables = list_variable_addresses()
+    else
+        variables = copy_texts_to_c(env)
+    end
+    start = ProgramStart(words, variables, zeros(Int, 16), zeros(Int, 64), [Int32(0)])
+    set_program_signals!(start.settings, Int(command.flags))
+    result = set_program_files!(start.actions, numbers, command.dir)
+    call_system(:fflush)                         # the text of this process comes before that of the program
+    # The parent of this process can ignore the signal, and then nobody learns how a program ended.
+    ccall((:signal, LIBC), Ptr{Cvoid}, (Int32, Ptr{Cvoid}), Int32(SIGCHLD), C_NULL)
+    if result == 0
+        result = find_and_start(start, command)
+    end
+    ccall((:posix_spawn_file_actions_destroy, LIBC), Int32, (Ptr{Cvoid},), start.actions)
+    free_texts_of_c(words)
+    if env !== nothing
+        free_texts_of_c(variables)
+    end
+    for number in copies
+        call_system(:close, Int(number))
+    end
+    if result != 0
+        return -result
+    end
+    return Int(start.process[1])
+end
+
+# Open a file that is ready at the end of a program. Without one, the program ends at once, because nobody can wait for it.
+function open_program_end(number::Int)::Int
+    place = find_error_place()
+    opened = ccall((:syscall, LIBC), Int, (Int, Int, Int), OPEN_PROCESS, number, 0)
+    result = get_c_result(Int32(opened), unsafe_load(place))
+    if result < 0
+        ccall((:kill, LIBC), Int32, (Int32, Int32), Int32(number), Int32(SIGKILL))
+        ccall((:waitid, LIBC), Int32, (Int32, Int32, Ptr{Cvoid}, Int32), Int32(PROCESS_BY_NUMBER), Int32(number), C_NULL,
+              Int32(WAIT_FOR_END))
+    end
+    return result
 end
 
 function start_program₈₃₉₃(command::Cmd, files::Vector{ProgramFile})::Process
     if length(command.exec) == 0
         throw(ArgumentError("cannot spawn empty command"))
     end
-    bytes = UInt8[]
     for word in command.exec
-        add_program_text!(bytes, word)
+        check_c_text("", word)
     end
-    add_program_text!(bytes, command.dir)
-    variable_count = -1
+    check_c_text("", command.dir)
     env = command.env
     if env !== nothing
-        variable_count = length(env)
         for text in env
-            add_program_text!(bytes, text)
+            check_c_text("", text)
         end
     end
     tasks = Task[]
@@ -703,30 +935,38 @@ function start_program₈₃₉₃(command::Cmd, files::Vector{ProgramFile})::Pr
             push!(tasks, task)
         end
     end
-    numbers = [files[1].file, files[2].file, files[3].file, Int(command.flags),
-               length(command.exec), variable_count]
-    result = call_system(:spawn, String(copy(bytes)), numbers)
-    if result < 0
-        throw_file_error(string("could not spawn ", command), result, "")
+    number = spawn_program(command, files)
+    file = number
+    if number > 0
+        file = open_program_end(number)
     end
-    process = Process(command, tasks, numbers[1], numbers[2])
+    if file < 0
+        throw_file_error(string("could not spawn ", command), file, "")
+    end
+    process = Process(command, tasks, number, file)
     @async watch_program(process)
     return process
 end
 
-# Wait for the end of a program and note how it ended.
+# Wait for the end of a program and note how it ended. The wait for the open file also takes what the program wrote to the output of a run of the server.
 function watch_program₈₄₅₂(process::Process)
     file = process.file
-    result = call_system(:waitid, file)
-    while result == NOT_READY || result == -INTERRUPTED
+    # The numbers of the C struct `siginfo_t`: the third one is the kind of the end, the fifth one the number of the program, and the seventh one the exit code or the signal.
+    facts = zeros(Int32, 32)
+    place = find_error_place()
+    result = 0
+    while result == -INTERRUPTED || result == 0 && facts[5] == Int32(0)
         call_system(:poll, file, READ_EVENT)
-        result = call_system(:waitid, file)
+        asked = ccall((:waitid, LIBC), Int32, (Int32, Int32, Ptr{Int32}, Int32), Int32(PROCESS_BY_FILE), Int32(file), facts,
+                      Int32(WAIT_FOR_END + WITHOUT_WAIT))
+        result = get_c_result(asked, unsafe_load(place))
     end
     process.exitcode = result
     process.termsignal = Int32(0)
-    if result >= SIGNAL_UNIT
-        process.exitcode = 0
-        process.termsignal = Int32(result ÷ SIGNAL_UNIT)
+    if result == 0 && facts[3] == Int32(ENDED_BY_ITSELF)
+        process.exitcode = Int(facts[7])
+    elseif result == 0
+        process.termsignal = facts[7]
     end
     process.file = -1
     call_system(:close, file)
@@ -931,7 +1171,9 @@ end
 # Send a signal to a program. One that ended already gets none.
 function kill₈₃₅₀(process::Process, signal::Int = SIGTERM)
     if process_running(process)
-        result = call_system(:kill, process.file, signal)
+        place = find_error_place()
+        sent = ccall((:syscall, LIBC), Int, (Int, Int, Int, Int, Int), SEND_SIGNAL, process.file, Int(Int32(signal)), 0, 0)
+        result = get_c_result(Int32(sent), unsafe_load(place))
         if result < 0 && result != -NO_PROCESS
             throw_file_error("kill", result, "")
         end

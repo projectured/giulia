@@ -191,7 +191,7 @@ end
             bytes = Vector{UInt8}(undef, 3)
             numbers = Vector{Int}(undef, 14)
             results = [call_system(:pread, file, bytes, 1), call_system(:fstat, file, numbers), call_system(:pwrite, file, "x", 0), call_system(:ftruncate, file, 0),
-                       call_system(:close, file), call_system(:close, file)]
+                       call_system(:lseek, file, 4), call_system(:lseek, file, -1), call_system(:close, file), call_system(:close, file)]
             texts = String[]
             for result in results
                 push!(texts, string(result))
@@ -210,7 +210,7 @@ end
         write(path, "text of a file")
         symlink("a.txt", joinpath(folder, "link"))
         @test ask("read_whole", path) == ask("read_whole", joinpath(folder, "link")) == "14 14 false"
-        @test ask("read_parts", path) == "ext 14 3,0,-9,-22,0,-9"
+        @test ask("read_parts", path) == "ext 14 3,0,-9,-22,4,4,0,-9"
         @test ask("read_folder", folder) == "-21 a.txt,link $(basename(realpath(folder)))"
         write(joinpath(folder, "empty"), "")
         @test ask("read_whole", joinpath(folder, "empty")) == "0 0 false"

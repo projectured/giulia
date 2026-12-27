@@ -1451,14 +1451,11 @@ A search of `source/` of the editor on 2026-12-24, without the lines that are on
 | For | New names |
 |---|---|
 | the wait | `:poll` |
-| programs | `:spawn`, `:waitid`, `:kill`, `:getpid`, `:pipe` |
+| programs | `:outputfile`; the other parts are functions of the library on the C library since 2026-12-27 |
 | streams | `:write`, which writes what fits now and gives the count of the bytes, and `:print_error`. Three more at the build: `:peekinput` and `:skipinput`, because a constant such as `stdin` can hold no buffer, so the run process holds the bytes that a read took and nobody used, and `:fflush` for `flush(stdout)`. |
-| the environment | `:getenv`, `:setenv`, `:unsetenv`, `:environ` |
+| the environment | none: functions of the library on the C library since 2026-12-27 |
 | watched folders | `:inotify_init`, `:inotify_add_watch` |
 | sockets | `:socket`, `:bind`, `:listen`, `:accept`, `:connect`, `:getsockname`, `:lookup` |
-
-`:spawn` takes two values, because a call has room for two addresses: one text with the words, the folder and the environment, each one with a byte 0 after it, and one `Vector{Int}` with the numbers of the three files and the flags. The number of the process
-and of its `pidfd` come back in the same array.
 
 ### Commands
 
@@ -1563,17 +1560,20 @@ The number is fixed. Each part ends with green tests, the documents up to date a
       for the pipes and the list of the programs of a run in the server (`server_programs`), both buffers wait until their first use, and one function writes both outputs of an executable.
     - **The causes of the losses that stay** (2026-12-26). A small executable has 8,192 bytes more, from 5.0 kB of code in C and from the names of 17 functions of the C library. Its start needs 9,700 instructions more, 7,900 of them for the lookup of these names.
       The compiler as an executable needs 4.3 % more instructions for its own source: the source is 0.8 % longer, and so there are 10 searches for free memory in place of 9. For the source of `main` it needs 0.02 % more.
-    - **An open question for the owner: the code for programs as functions of the library.** The rule for the plain parts ([the roadmap](the-roadmap.md)) says that such a part becomes functions in Giulia. Measured with these C functions taken out of the small run process:
+    - **The code for programs and for the environment is in the library.** The rule for the plain parts ([the roadmap](the-roadmap.md)) says that such a part becomes functions in Giulia. The owner said yes on 2026-12-27, before the land. Measured with the small run process:
 
-      | What leaves the run process | Its bytes | Pages of 4 kB | Instructions of its start |
+      | The run process | Its bytes | Pages of 4 kB | Names of the C library |
       |---|---|---|---|
-      | nothing, as built | 327,856 | 81 | 210,970 |
-      | `:pipe`, `:spawn`, `:waitid`, `:kill` | 322,984 | 79 | 205,443 |
-      | these, and the environment with `:getpid` | 322,808 | 79 | 202,965 |
-      | `main`, for the comparison | 322,368 | 79 | 203,253 |
+      | `main` before the merge | 322,368 | 79 | 112 |
+      | with `:pipe`, `:spawn`, `:waitid`, `:kill` and the environment in C | 327,904 | 81 | 128 |
+      | with these in the library | 322,832 | 79 | 112 |
 
-      The wait for an open file, the buffer of the standard input and the text for `stderr` stay in C. The library needs `posix_spawn`, which decision 247 rejected. So it must look for the program in the `PATH` of the new environment itself, start a script without `#!` with the shell,
-      and `giulia` must end the programs of a test that breaks a limit in another way than `PR_SET_PDEATHSIG`.
+      What the build found:
+      - The library starts a program with `posix_spawn`, looks for it in the `PATH` of the new environment itself, and starts a script without `#!` with the shell. The order and the errors are those of `execvp`, which stock Julia uses.
+      - `call_system(:outputfile, 1)` is the one new name of the run process: in a run of the server, a program gets a pipe in the place of the file 1.
+      - A test that declares an outside effect has one more process, which ends all programs of the test. It replaces the list of the programs and `PR_SET_PDEATHSIG`. It also finds the programs of a program, and those of a test that crashes.
+      - The number of an error of C stands at a place that the next search for a C function can change. So the library asks for this place before each call.
+      - A test can give an open `IOStream` to a program only with `declares(outside_effect)`. Without it, `call_system(:lseek, …)` ended the whole run process, because the files of a test did not know this call. Now they do, and the test fails with the error of the declaration.
     - **An idea, not built:** with the option `-z lazy` of the linker, the system looks up each C function at its first call. The start of the small run process then needs 140,684 in place of 210,891 instructions. Two risks: the table of the addresses stays writable during the run, and the first
       call of a function needs some stack, which nobody measured on the stack of a task.
     - An executable that only prints one text has 295 kB, one that reads a file has 400 kB, and one with ``run(`true`)`` has 455 kB.
@@ -1784,4 +1784,4 @@ The limits are proposals of the assistant, and nobody measured them yet.
 - **The stacks between two requests.** The first task has the stack of the run, and `call_function` sets its state at each start. The design needs a start that keeps the other tasks. Part 1 begins with this change, because each other part stands on it.
 - **The interfaces of step 4.** The commands are not on `main` yet. Their list of the programs that run and their two pipes are for each process, and the backup has both. Part 3 looks at them again with the session that builds them.
 - **The number of a process is not safe in a backup.** The system can give it to another program after the first process took the end of the old one. So code that ends a program in a backup sends the signal through the open file of the program
-  (`pidfd_send_signal`), as `:kill` does. `end_programs` uses the number, and an instance does not call it today.
+  (`pidfd_send_signal`), as `kill` of the library does.

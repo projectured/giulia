@@ -1,4 +1,4 @@
-# The outside of a program through `call_system`: a task that waits until an open file is ready, the environment, the process, and the text for the standard
+# The outside of a program through `call_system`: a task that waits until an open file is ready, the standard input, and the text for the standard
 # error output. The tests of `call_system` in `FileTest.jl` have the calls for files.
 
 load_helpers("InstanceUse", "LanguageRun", "LanguageText", "NewServerUse")
@@ -205,72 +205,36 @@ const WAIT_TEXT = TEXT_FUNCTIONS * """
     end
 end
 
-const ENVIRONMENT_TEXT = TEXT_FUNCTIONS * """
+const PROCESS_TEXT = TEXT_FUNCTIONS * """
     function show_number(number::Int)
         return make_number_text(number)
-    end
-    function find_variable(name::String)
-        bytes = Vector{UInt8}(undef, 0)
-        size = call_system(:getenv, name, bytes)
-        if size < 0
-            return show_number(size)
-        end
-        bytes = Vector{UInt8}(undef, size)
-        call_system(:getenv, name, bytes)
-        return combine_texts([show_number(size), ":", String(copy(bytes))])
-    end
-    function run_variables(name::String)
-        log = [find_variable(name)]
-        push!(log, show_number(call_system(:setenv, name, "a value")))
-        push!(log, find_variable(name))
-        push!(log, show_number(call_system(:setenv, name, "")))
-        push!(log, find_variable(name))
-        push!(log, show_number(call_system(:unsetenv, name)))
-        push!(log, show_number(call_system(:unsetenv, name)))
-        push!(log, find_variable(name))
-        push!(log, show_number(call_system(:setenv, "", "x")))
-        push!(log, show_number(call_system(:setenv, "a=b", "x")))
-        push!(log, show_number(call_system(:setenv, name, String(copy(UInt8[97, 0])))))
-        return join_texts(log, ",")
-    end
-    function run_list(text::String)
-        few = UInt8[1]
-        size = call_system(:environ, few)
-        bytes = Vector{UInt8}(undef, size + 10)
-        call_system(:environ, bytes)
-        if length(few) == 1 && length(bytes) == size
-            return String(copy(bytes))
-        end
-        return "wrong"
-    end
-    function run_process(text::String)
-        return show_number(call_system(:getpid))
     end
     function run_error_text(text::String)
         return show_number(call_system(:print_error, text))
     end
+    # The files that a program gets in the place of the outputs of this process. This run takes no output, so both are one file that takes each text.
+    function run_output_files(text::String)
+        first = call_system(:outputfile, 1)
+        second = call_system(:outputfile, 2)
+        if first > 2 && first == second && call_system(:write, first, text, 0) == ncodeunits(text)
+            return join_texts([show_number(call_system(:outputfile, 0)), show_number(call_system(:outputfile, 3))], ",")
+        end
+        return "wrong"
+    end
     """
 
-@testset "the environment and the number of the process" begin
-    program = compile_program(ENVIRONMENT_TEXT)
-    calls = ["run_variables" => "GIULIA_TEST_VARIABLE", "run_list" => "", "run_process" => "", "run_error_text" => "nobody reads it"]
-    variables, list, number, written = withenv(() -> [result.text for result in run_calls(program, calls)], "GIULIA_TEST_VARIABLE" => "first")
-    @test variables == "5:first,0,7:a value,0,0:,0,0,-2,-22,-22,-4096"
-    expected = withenv(() -> Set("$name=$value" for (name, value) in ENV), "GIULIA_TEST_VARIABLE" => "first")
-    # A test that fails prints its values, and an environment can hold a secret.
-    is_equal = Set(split(list, '\0'; keepempty = false)) == expected
-    @test is_equal
-    @test parse(Int, number) != getpid() && parse(Int, number) > 1
-    @test written == "0"
+@testset "a text for the error output, and the files for the outputs of a program" begin
+    results = run_calls(compile_program(PROCESS_TEXT), ["run_error_text" => "nobody reads it", "run_output_files" => "nobody reads it"])
+    @test [result.text for result in results] == ["0", "-22,-22"]
 end
 
 const TEST_PROGRAM = """
-    function find_home()
+    function look_at_input()
         bytes = Vector{UInt8}(undef, 1000)
-        return call_system(:getenv, "HOME", bytes)
+        return call_system(:peekinput, bytes)
     end
-    function test_home()
-        return find_home() > 0
+    function test_input()
+        return look_at_input() == 0
     end
     function test_wait()
         return call_system(:poll, 99, 1) == -9
@@ -286,8 +250,8 @@ const TEST_PROGRAM = """
     with_both_servers() do ask
         find_messages(answer) = [match[1] => match[2] for match in eachmatch(r"\"slot\": \"([^\"]*)\", \"line\": \d+, \"message\": \"([^\"]*)\"", answer)]
         messages = find_messages(ask("set"; input = TEST_PROGRAM))
-        @test first.(messages) == ["test_home()", "test_wait()"] && all(message -> contains(last(message), "`call_system` has an effect outside of the program"), messages)
-        for name in ("test_home()", "test_wait()")
+        @test first.(messages) == ["test_input()", "test_wait()"] && all(message -> contains(last(message), "`call_system` has an effect outside of the program"), messages)
+        for name in ("test_input()", "test_wait()")
             ask("set"; input = replace(match(Regex("function \\Q$name\\E.*?\nend", "s"), TEST_PROGRAM).match, "()\n" => "()\n    declares(outside_effect)\n"; count = 1))
         end
         answer = ask("test")

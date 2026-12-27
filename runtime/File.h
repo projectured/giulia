@@ -37,18 +37,10 @@ enum SystemCall {
     CALL_WRITE_TEXT,                    // what the file takes now, from a place of the text or of the array on
     CALL_WRITE_BYTES,
     CALL_PRINT_ERROR,
-    CALL_GETENV,
-    CALL_SETENV,
-    CALL_UNSETENV,
-    CALL_ENVIRON,                       // each variable as `name=value`
-    CALL_GETPID,
     CALL_PEEKINPUT,                     // the next bytes of the standard input, which stay the next ones
     CALL_SKIPINPUT,                     // and the count of them that the program used
     CALL_FFLUSH,                        // writes the text of the prints that the process still holds
-    CALL_PIPE,                          // the programs of `Command.c`
-    CALL_SPAWN,
-    CALL_WAITID,
-    CALL_KILL,
+    CALL_OUTPUTFILE,                    // the open file that a program gets for the output 1 or 2 of this process
     CALL_LSEEK,                         // where a file stands that another program uses too, or a move to another place
 };
 const char *get_call_name(int64_t call);
@@ -68,6 +60,7 @@ int64_t answer_question(int64_t call, const char *path, Array *array);
 int64_t give_bytes(Array *array, const char *bytes, int64_t count);
 int64_t read_file(int file, Array *array, int64_t place);
 int64_t write_file(int file, const char *bytes, int64_t count, int64_t place);
+int64_t move_file_place(int file, int64_t place);
 int64_t describe_status(const struct stat *status, Array *numbers);
 int64_t list_folder(int file, Array *array);        // it closes the file
 
@@ -95,12 +88,6 @@ enum { REPLY_FOLDER = 1 };              // the result of `openread` for a folder
 extern const int64_t INPUT_LIMIT;       // the bytes of the files that one test can read
 Reply ask_system(int64_t call, const char *path);
 bool record_input(int64_t call, const char *path, const Reply *reply);
-
-// The programs that a program starts, in `Command.c`. Each one gives the number of an error below 0.
-int64_t make_pipe(Array *numbers, int64_t flags);
-int64_t start_program(const Machine *machine, const Text *text, Array *numbers);
-int64_t find_program_end(const Machine *machine, int64_t file);
-int64_t send_program_signal(int64_t file, int64_t signal);
 
 // The folder for files that nobody needs later, and the count of its bytes without a `/` at its end.
 const char *find_temporary_place(int *count);

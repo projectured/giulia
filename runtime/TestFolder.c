@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/random.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -114,6 +115,7 @@ static int start_cleaner(const char *path) {
     if (process < 0) fail("cannot make a copy of the process");
     if (process == 0) {
         setsid();
+        prctl(PR_SET_NAME, CLEANER_NAME);
         // The stop of a service asks each of its processes to end, and this one ends when the folder is gone.
         signal(SIGTERM, SIG_IGN);
         signal(SIGINT, SIG_IGN);
@@ -688,12 +690,13 @@ int64_t call_system_in_test(char **table, int64_t call, char *first, char *secon
     int file = -1;
     switch (call) {
         case CALL_CLOSE: case CALL_PREAD: case CALL_PWRITE_TEXT: case CALL_PWRITE_BYTES: case CALL_FTRUNCATE: case CALL_FUTIMENS: case CALL_FSTAT:
+        case CALL_LSEEK:
             file = find_file(folder, number);
             if (file < 0) return -EBADF;
     }
     const char *input = file < 0 ? NULL : folder->inputs[number - FIRST_FILE];
     if (input && call == CALL_FSTAT) return ask_outside(table, folder, CALL_STAT, input, (Array *)first);
-    if (input && call != CALL_CLOSE && call != CALL_PREAD) return call == CALL_FUTIMENS ? -EPERM : call == CALL_FTRUNCATE ? -EINVAL : -EBADF;      // it is open for reads
+    if (input && call != CALL_CLOSE && call != CALL_PREAD && call != CALL_LSEEK) return call == CALL_FUTIMENS ? -EPERM : call == CALL_FTRUNCATE ? -EINVAL : -EBADF;      // it is open for reads
     switch (call) {
         case CALL_OPEN: return open_file(tasks, folder, path, place, number, other);
         case CALL_OPENREAD: return open_file(tasks, folder, path, place, O_RDONLY, 0);
@@ -710,6 +713,7 @@ int64_t call_system_in_test(char **table, int64_t call, char *first, char *secon
             return result;
         }
         case CALL_FUTIMENS: set_time(file, NULL, read_test_time(tasks)); return 0;
+        case CALL_LSEEK: return move_file_place(file, other);
         case CALL_STAT: return describe_path(folder, path, 0, (Array *)second);
         case CALL_LSTAT: return describe_path(folder, path, O_NOFOLLOW, (Array *)second);
         case CALL_FSTAT: return describe_open_file(folder, file, (Array *)first);

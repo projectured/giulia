@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +51,9 @@ int64_t write_file(int file, const char *bytes, int64_t count, int64_t place) {
     }
     return written;
 }
+
+// Gives the place where the file stands, after a move to `place` when this is not below 0.
+int64_t move_file_place(int file, int64_t place) { return give_result(lseek(file, place < 0 ? 0 : place, place < 0 ? SEEK_CUR : SEEK_SET)); }
 
 // ------------------------------------------------------------------------------------------------------------------------------- questions
 
@@ -148,12 +152,13 @@ const char *find_temporary_place(int *count) {
 // --------------------------------------------------------------------------------------------------------------------------------- the call
 
 int64_t (*call_test_files)(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other);
+const ServerPrograms *server_programs;
 
 // The names in the order of `enum SystemCall`, which starts with 1.
 static const char *const CALL_NAMES[] = {"open", "close", "pread", "pwrite", "pwrite", "ftruncate", "futimens", "stat", "lstat", "fstat", "scandir", "readlink", "realpath",
                                          "getcwd", "mkdir", "rmdir", "unlink", "rename", "symlink", "chmod", "mkdtemp", "getrandom", "tempdir", "getmode", "getlinkmode",
-                                         "getsize", "openread", "poll", "write", "write", "print_error", "getenv", "setenv", "unsetenv", "environ", "getpid", "peekinput", "skipinput", "fflush",
-                                         "pipe", "spawn", "waitid", "kill", "lseek"};
+                                         "getsize", "openread", "poll", "write", "write", "print_error", "peekinput", "skipinput", "fflush",
+                                         "outputfile", "lseek"};
 
 const char *get_call_name(int64_t call) { return CALL_NAMES[call - 1]; }
 
@@ -199,18 +204,38 @@ static bool has_zero(const char *text) { return memchr(((const Text *)text)->byt
 
 int count_names(int64_t call) {
     switch (call) {
-        case CALL_RENAME: case CALL_SYMLINK: case CALL_SETENV: return 2;
+        case CALL_RENAME: case CALL_SYMLINK: return 2;
         case CALL_CLOSE: case CALL_PREAD: case CALL_PWRITE_TEXT: case CALL_PWRITE_BYTES: case CALL_FTRUNCATE: case CALL_FUTIMENS: case CALL_FSTAT: case CALL_GETCWD:
-        case CALL_GETRANDOM: case CALL_TEMPDIR: case CALL_POLL: case CALL_WRITE_TEXT: case CALL_WRITE_BYTES: case CALL_PRINT_ERROR: case CALL_ENVIRON: case CALL_GETPID:
-        case CALL_PEEKINPUT: case CALL_SKIPINPUT: case CALL_FFLUSH: case CALL_PIPE: case CALL_SPAWN:
-        case CALL_WAITID: case CALL_KILL: case CALL_LSEEK: return 0;
+        case CALL_GETRANDOM: case CALL_TEMPDIR: case CALL_POLL: case CALL_WRITE_TEXT: case CALL_WRITE_BYTES: case CALL_PRINT_ERROR: case CALL_PEEKINPUT:
+        case CALL_SKIPINPUT: case CALL_FFLUSH: case CALL_OUTPUTFILE: case CALL_LSEEK: return 0;
         default: return 1;
     }
+}
+
+static bool ignores_closed_pipes;       // whether this file changed what the signal `SIGPIPE` does
+
+// A write of the program into a pipe that nobody reads gives an error, and no signal ends the process.
+static void ignore_closed_pipes(void) {
+    static bool is_checked;
+    struct sigaction before;
+    if (is_checked) return;
+    is_checked = true;
+    if (sigaction(SIGPIPE, NULL, &before) < 0 || before.sa_handler != SIG_DFL) return;
+    signal(SIGPIPE, SIG_IGN);
+    ignores_closed_pipes = true;
+}
+
+// The output of the process itself keeps its end: when nobody reads it any more, the signal ends the process.
+void end_at_closed_pipe(void) {
+    if (!ignores_closed_pipes) return;
+    signal(SIGPIPE, SIG_DFL);
+    raise(SIGPIPE);
 }
 
 // Writes what an open file takes now, from a place of the bytes on. A pipe without room gives the error 11, and then a wait for the file helps.
 static int64_t write_part(int file, const char *bytes, int64_t count, int64_t place) {
     if (place < 0 || place > count) return -EINVAL;
+    ignore_closed_pipes();
     return give_result(write(file, bytes + place, count - place));
 }
 
@@ -218,22 +243,6 @@ static int64_t write_part(int file, const char *bytes, int64_t count, int64_t pl
 static int64_t print_error(const Machine *machine, const Text *text) {
     if (machine->take_error_output && text->count > 0) machine->take_error_output(text->bytes, text->count);
     return 0;
-}
-
-static int64_t find_variable(const char *name, Array *array) {
-    const char *value = getenv(name);
-    return value ? give_bytes(array, value, strlen(value)) : -ENOENT;
-}
-
-// Each variable has a byte 0 after it.
-static int64_t list_variables(Array *array) {
-    int64_t size = 0;
-    for (char **variable = environ; variable && *variable; variable++) size += strlen(*variable) + 1;
-    if (size > array->count) return size;
-    char *target = array->elements;
-    for (char **variable = environ; variable && *variable; variable++) target = stpcpy(target, *variable) + 1;
-    array->count = size;
-    return size;
 }
 
 // What a read took from the standard input and no program used yet. A process has one standard input, so a program that names it by a constant needs no
@@ -314,18 +323,12 @@ int64_t call_system(char **table, int64_t call, char *first, char *second, int64
         case CALL_POLL: return wait_for_file(table, number, other, (const int64_t *)first);
         case CALL_WRITE_TEXT: return write_part((int)number, ((const Text *)first)->bytes, ((const Text *)first)->count, other);
         case CALL_WRITE_BYTES: return write_part((int)number, ((const Array *)first)->elements, ((const Array *)first)->count, other);
-        case CALL_GETENV: return find_variable(path, (Array *)second);
-        case CALL_SETENV: return give_result(setenv(path, target, 1));
-        case CALL_UNSETENV: return give_result(unsetenv(path));
-        case CALL_ENVIRON: return list_variables((Array *)first);
-        case CALL_GETPID: return getpid();
         case CALL_PEEKINPUT: return peek_input((Array *)first);
         case CALL_SKIPINPUT: return skip_input(number);
-        case CALL_PIPE: return make_pipe((Array *)first, number);
-        case CALL_SPAWN: return start_program(machine, (const Text *)first, (Array *)second);
-        case CALL_WAITID: return find_program_end(machine, number);
-        case CALL_KILL: return send_program_signal(number, other);
-        case CALL_LSEEK: return give_result(lseek((int)number, other < 0 ? 0 : other, other < 0 ? SEEK_CUR : SEEK_SET));
+        case CALL_OUTPUTFILE:
+            if (number != STDOUT_FILENO && number != STDERR_FILENO) return -EINVAL;
+            return server_programs ? server_programs->find_output(machine, (int)number) : number;
+        case CALL_LSEEK: return move_file_place((int)number, other);
     }
     fail("a call of the system without a number");
 }

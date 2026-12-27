@@ -886,19 +886,18 @@ void set_value_print(PrintValue *print_value);
 void set_output(TakeOutput *take_output, TakeOutput *take_error_output, void (*finish)(bool is_signal));
 void finish_output(bool is_signal);
 
-// The programs that a program starts, in `Command.c`. In a run of the server, the process takes their text as that of a print, and it knows which ones run. `Main.c`
+// The programs that a program starts, in `Command.c`. In a run of the server, the process takes their text as that of a print. `Main.c`
 // writes these functions into `server_programs`. An executable has none of them: its programs write to its own files 1 and 2.
 typedef struct {
     int (*find_output)(const Machine *machine, int file);   // the pipe in the place of the file 1 or 2, or an error below 0
     int (*list_outputs)(int files[2]);                      // the pipes with the text; gives the count of them
     void (*take_outputs)(const Machine *machine);
-    void (*add_program)(int64_t process, bool is_detached);
-    void (*remove_program)(int64_t process);
 } ServerPrograms;
 extern const ServerPrograms *server_programs, SERVER_PROGRAMS;
-void end_programs_with_process(void);           // no program lives longer than this process, as in a test
-void end_programs(void);
-void end_at_closed_pipe(void);                  // ends the process at an output that nobody reads any more, when a pipe of the program changed the signal for it
+extern const char CLEANER_NAME[];               // of the process that deletes the folder of a test, below 16 bytes
+void continue_in_copy(void);                    // this process then only waits for the copy
+void end_programs_with_process(void);           // the same, and no program lives longer than the copy, as in a test
+void end_at_closed_pipe(void);                  // ends the process at an output that nobody reads any more, when a write of the program changed the signal for it
 int64_t read_instruction_sets(void);
 int write_instruction_sets(int64_t sets, char *text, size_t room);
 void move_array(char **table, Array *array, int64_t size);

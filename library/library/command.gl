@@ -157,16 +157,6 @@ function list_variable_texts₈₃₃₇(env::EnvDict)::Vector{String}
     return texts
 end
 
-# The place of the `=` after the name of a variable. A name has at least one letter, which can be a `=`.
-function find_name_end₈₄₆₂(text::String)::Int
-    for index in 2:ncodeunits(text)
-        if codeunit(text, index) == UInt8(61)
-            return index
-        end
-    end
-    return 0
-end
-
 function find_variable_name₈₄₄₅(text::String)::String
     place = find_name_end(text)
     if place == 0

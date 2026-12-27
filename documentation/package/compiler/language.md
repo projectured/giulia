@@ -1567,16 +1567,10 @@ count = call_system(:pread, file, bytes, 0)      # `bytes` has `count` elements 
 | `:poll` | the number of an open file, and the events of the C function `poll` that end the wait, such as 1 for bytes to read and 4 for room for more bytes. The result is the events that came ([below](#a-wait-for-an-open-file)). |
 | `:write` | the number of an open file, a `String` or a `Vector{UInt8}`, and the place of the first byte to write, where 0 is the first one of the value. It writes what the file takes now and gives the count of these bytes, or -11 when a file that never waits has no room. |
 | `:print_error` | a `String` for the standard error output. It goes where [a print](#a-print) goes, but to the other output. |
-| `:getenv`, `:setenv`, `:unsetenv` | the name of a variable of the environment, and for `:getenv` a `Vector{UInt8}` for the value, for `:setenv` the new value. `:getenv` gives -2 for a variable that does not exist. |
-| `:environ` | a `Vector{UInt8}`, which gets each variable as `name=value`, each one with a byte 0 after it |
-| `:getpid` | no value. The result is the number of the process. |
 | `:peekinput` | a `Vector{UInt8}`, which gets the next bytes of the standard input. They stay the next ones. The result is their count, 0 at the end of the input, or -11 when a read would wait. |
 | `:skipinput` | how many of these bytes the program used |
 | `:fflush` | no value. The text of the prints that an executable holds in its [buffer](../runtime/executable.md#the-output) goes out. |
-| `:pipe` | a `Vector{Int}`, which gets the two ends of a new pipe: the one for the reads and the one for the writes. The second value says which end never waits: 1 for the reads, 2 for the writes, 3 for both. |
-| `:spawn` | a `String` with the words of a command, its folder and the variables of its environment, each one with a byte 0 after it, and a `Vector{Int}` with the numbers of its input, its output and its error output, the flag 8 for a session of its own, the count of the words, and the count of the variables, or -1 for the environment of this process. The number of the new process and an open file for it come back in the first two places. |
-| `:waitid` | the open file of a program. The result is its exit code, 256 times the signal that ended it, or -11 while it runs. Only one call gets the end. `:poll` with the event 1 waits for it. |
-| `:kill` | the open file of a program, and a signal |
+| `:outputfile` | 1 or 2. The result is the open file that a program gets as the output or the error output of this process: the same number in an executable, and a pipe to the output of the run in a run of the server. |
 | `:lseek` | the number of an open file, and its new place, or -1 for no move. The result is the place where the file stands. |
 
 - **The result** is a number that is not negative, or the number of an error of Linux below 0, such as -2 for a path that does not exist. A path with a byte 0 gives -4096.
@@ -1584,7 +1578,7 @@ count = call_system(:pread, file, bytes, 0)      # `bytes` has `count` elements 
 - **A signal can end a call** that waits, with the result -4. The library then calls again.
 - **The facts of a method.** Each call can give another result each time. A call that changes files or folders is an effect outside of the program. A call that only reads them is no such effect, but it changes the memory of the run, as a read of the
   clock does: `:openread`, `:close`, `:pread`, `:stat`, `:lstat`, `:fstat`, `:getmode`, `:getlinkmode`, `:getsize`, `:scandir`, `:readlink`, `:realpath`, `:getcwd`, `:getrandom`, `:tempdir` and `:lseek`. `:print_error` and `:fflush` are an effect as [a print](#a-print), and
-  the other names of the outside are an effect as a C function: `:poll`, `:write`, `:getenv`, `:setenv`, `:unsetenv`, `:environ`, `:getpid`, `:peekinput`, `:skipinput`, `:pipe`, `:spawn`, `:waitid` and `:kill`.
+  the other names of the outside are an effect as a C function: `:poll`, `:write`, `:peekinput`, `:skipinput` and `:outputfile`.
 - **A test needs no statement for a call with files,** as for a print. It has [files of its own](../library/library.md#the-files-of-a-test), and what it reads from the machine is [an input of its result](../library/library.md#the-files-of-the-machine-in-a-test).
   It has no outside of its own, so a test that reaches one of the names of the outside needs `declares(outside_effect)`. `:print_error` and `:fflush` need no statement.
 

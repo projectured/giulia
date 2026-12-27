@@ -151,8 +151,8 @@ end
               ("futimens", "99"), ("stat", "path, numbers"), ("lstat", "path, numbers"), ("fstat", "99, numbers"), ("getmode", "path"), ("getlinkmode", "path"), ("getsize", "path"),
               ("scandir", "path, bytes"), ("readlink", "path, bytes"), ("realpath", "path, bytes"), ("getcwd", "bytes"), ("mkdir", "path, 448"), ("rmdir", "path"),
               ("unlink", "path"), ("rename", "path, path"), ("symlink", "path, path"), ("chmod", "path, 448"), ("mkdtemp", "path, bytes"), ("getrandom", "bytes"), ("tempdir", "bytes"),
-              ("poll", "99, 1"), ("write", "99, path, 0"), ("write", "99, bytes, 0"), ("print_error", "path"), ("getenv", "path, bytes"), ("setenv", "path, path"), ("unsetenv", "path"),
-              ("environ", "bytes"), ("getpid", ""), ("peekinput", "bytes"), ("skipinput", "0"), ("fflush", "")]
+              ("poll", "99, 1"), ("write", "99, path, 0"), ("write", "99, bytes, 0"), ("print_error", "path"), ("peekinput", "bytes"), ("skipinput", "0"),
+              ("fflush", ""), ("outputfile", "1"), ("lseek", "99, 0")]
     text = join("""
         function call_$place(path::String)::String
             bytes = Vector{UInt8}(undef, 100)
@@ -188,8 +188,8 @@ end
                                                                              for place in eachindex(values)))))) for slot in ["keep_$place(String)" for place in eachindex(values)]]
     has_effect, changes_run = find_refused("no_outside_effect"), find_refused("reads_only")
     names = first.(values)
-    @test unique(names[has_effect]) == ["open", "pwrite", "ftruncate", "futimens", "mkdir", "rmdir", "unlink", "rename", "symlink", "chmod", "mkdtemp", "poll", "write", "print_error", "getenv",
-                                        "setenv", "unsetenv", "environ", "getpid", "peekinput", "skipinput", "fflush"]
+    @test unique(names[has_effect]) == ["open", "pwrite", "ftruncate", "futimens", "mkdir", "rmdir", "unlink", "rename", "symlink", "chmod", "mkdtemp", "poll", "write", "print_error", "peekinput",
+                                        "skipinput", "fflush", "outputfile"]
     @test names[changes_run] == filter(!in(names[has_effect]), names)
     # What other tasks change during a wait is not known, as for a `sleep`. So the compiler takes the declaration, and the run ends at the call.
     changes_run[names .== "poll"] .= true

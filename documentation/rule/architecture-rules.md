@@ -11,7 +11,7 @@ says what the code must keep after it is in its place.
 | --- | --- | --- | --- |
 | [compiler/](../../compiler/) | Giulia | the files of `compiler/` above it in [server/groups](../../server/groups) | a C function, a file, a socket, a database, LLVM, git |
 | [server/](../../server/) | Giulia | `compiler/`, the files of `server/` above it, and C functions through `ccall` | a function of Julia |
-| [library/](../../library/) | Giulia | the language, and C functions through `ccall` that are pure | a function of `compiler/` or `server/`, a name of a special program |
+| [library/](../../library/) | Giulia | the language, and C functions through `ccall`: pure ones, and those of the outside for the environment and for programs ([decision 247](../design/architecture-decisions.md#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)) | a function of `compiler/` or `server/`, a name of a special program |
 | [runtime/](../../runtime/) | C | the C library of the system | the store, LLVM, SQLite, a name of a function of a program |
 | [src/](../../src/) | Julia | `compiler/` as machine code, the libraries of the system | a second implementation of a rule of the compiler |
 | [test/](../../test/) | Julia | each part, and stock Julia | |

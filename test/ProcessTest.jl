@@ -101,6 +101,75 @@ const PROCESS_CASES = DESCRIBE_TEXT * """
                      describe_result(() -> run(pipeline(`true`; stdin = joinpath(folder, "missing")))), describe_result(() -> run(pipeline(`true`; stdout = joinpath(folder, "missing", "x")))),
                      describe_result(() -> open(`true`, "x"))], "\\n")
     end
+    function write_program(path::String, text::String, mode::Int)
+        write(path, text)
+        chmod(path, mode)
+    end
+    function list_search_paths()::Vector{String}
+        return ["first:second:third", "third:second", "first", "missing", "missing:first:missing", "", ":second", "second:", "second//:x", "other/x:third"]
+    end
+    function list_search_names()::Vector{String}
+        return ["tool", "other", "first", "./tool", "second/tool", "missing"]
+    end
+    # The first `tool` has no right to start, and the second one has no `#!`.
+    function write_programs(folder::String)
+        for name in ["first", "second", "third"]
+            mkdir(joinpath(folder, name))
+        end
+        write_program(joinpath(folder, "first", "tool"), "echo first", 420)
+        write_program(joinpath(folder, "second", "tool"), "echo second \\\$0 \\\$1", 493)
+        write_program(joinpath(folder, "third", "tool"), "#!/bin/sh\\necho third \\\$0 \\\$1", 493)
+        mkdir(joinpath(folder, "first", "other"))
+        write_program(joinpath(folder, "other"), "echo other \\\$0", 493)
+    end
+    # A program without a `/` in its name stands in a folder of `PATH`. The search starts at the folder of the command.
+    function search_programs(folder::String)::String
+        write_programs(folder)
+        lines = String[]
+        before = ENV["PATH"]
+        for path in list_search_paths()
+            ENV["PATH"] = path
+            for name in list_search_names()
+                push!(lines, string(path, " ", describe_result(() -> read(Cmd(`\$name a`; dir = folder), String))))
+            end
+        end
+        ENV["PATH"] = joinpath(folder, "third")
+        push!(lines, describe_result(() -> read(`tool a`, String)))
+        push!(lines, describe_result(() -> read(Cmd(`tool a`; env = ["PATH=/nowhere"]), String)))
+        push!(lines, describe_result(() -> read(Cmd(`echo a`; env = ["A=1"]), String)))
+        push!(lines, describe_result(() -> read(Cmd([""]), String)))
+        ENV["PATH"] = before
+        return join(lines, "\\n")
+    end
+    # An environment of its own gives a command the same search. Stock Julia then runs no script without `#!`, and it gives the error of the last folder.
+    function compare_searches(place::String)::String
+        write_programs(place)
+        before = ENV["PATH"]
+        texts = String[]
+        for path in list_search_paths()
+            for name in list_search_names()
+                ENV["PATH"] = path
+                expected = describe_end(Cmd(`\$name a`; dir = place))
+                ENV["PATH"] = "/nowhere"
+                given = describe_end(Cmd(`\$name a`; dir = place, env = ["A=1", "PATH=\$path"]))
+                if given != expected
+                    push!(texts, string(path, " ", name, ": ", given, " and ", expected))
+                end
+            end
+        end
+        ENV["PATH"] = before
+        return join(texts, "\\n")
+    end
+    function describe_end(command::Cmd)::String
+        try
+            return read(command, String)
+        catch exception
+            if exception isa IOError
+                return string(exception.code)
+            end
+            return "another exception"
+        end
+    end
     function connect_programs(folder::String)::String
         path = joinpath(folder, "out")
         lines = String[]
@@ -325,8 +394,9 @@ end
     program = compile_program(join((PROCESS_LIBRARY, PROCESS_CASES), "\n"))
     julia_module = define_in_julia("const IOError = Base.IOError\nconst process_signaled = Base.process_signaled\n" * PROCESS_CASES)
     names = list_case_names(PROCESS_CASES)
-    @test length(names) == 10
+    @test length(names) == 11
     @test list_different_cases(program, julia_module, names) == []
+    @test mktempdir(folder -> only(run_calls(program, ["compare_searches" => folder]; time_limit = 20.0)).text) == ""
 end
 
 # A program and a script of Julia with the same text. The texts of both outputs show the order of what the programs and the process itself write.
@@ -343,6 +413,7 @@ const EXECUTABLE_TEXT = """
         run(`head -n 1`)
         run(pipeline(`printf 'b\\na\\n'`, `sort`))
         run(Cmd(`sh -c 'pwd; echo \$A'`; dir = arguments[1], env = ["A=1", "PATH=/usr/bin:/bin"]))
+        run(pipeline(`sh -c 'echo to the errors; echo to the output >&2'`; stdout = stderr, stderr = stdout))
         process = run(`sh -c 'echo nobody; exit 7'`; wait = false)
         wait(process)
         println(process.exitcode)
@@ -354,9 +425,9 @@ const EXECUTABLE_TEXT = """
         return 5
     end
 
-    # Writes until nobody reads. It started a program before, so the process holds back the signal of a closed pipe.
+    # Writes until nobody reads. It wrote into a pipe before, so the process holds back the signal of a closed pipe.
     function write_lines(arguments::Vector{String})::Int
-        run(`true`)
+        println(open(`cat`, "w"), "a text")
         while true
             println("a line")
         end
@@ -409,6 +480,25 @@ const SERVER_TESTS = """
         run(`sleep SECONDS`; wait = false)
         return parse(Int, "no number") == 1
     end
+    function test_left_programs_of_a_crash()
+        declares(outside_effect)
+        run(`sleep SECONDS`; wait = false)
+        run(detach(`sh -c 'sleep SECONDS & sleep SECONDS'`); wait = false)
+        ccall((:abort, LIBC), Cvoid, ())
+        return true
+    end
+    """
+
+# The process that runs the tests ends in the middle of a test, as when a person stops the server.
+const KILL_TEST = """
+    function test_left_programs_of_a_kill()
+        declares(outside_effect)
+        run(detach(`sleep SECONDS`); wait = false)
+        parent = ccall((:getppid, LIBC), Int32, ())
+        run(`sh -c 'kill -9 \$(ps -o ppid= -p "\$1")' sh \$parent`)
+        sleep(100)
+        return true
+    end
     """
 
 @testset "a program that starts programs in a server and as an executable" begin
@@ -430,11 +520,17 @@ const SERVER_TESTS = """
             send("stop", "first")
             seconds = "98765.$(getpid())"
             answer = send("set", "main"; input = replace(SERVER_TESTS, "SECONDS" => seconds))
-            @test contains(answer[2], "\"passed\": 2, \"outside_count\": 3")
+            @test contains(answer[2], "\"passed\": 2, \"outside_count\": 4")
             reasons = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\",(?: \"exception\": \"ArgumentError\",)? \"reason\": \"((?:[^\"\\]|\\.)*)\"", answer[2]))
             @test sort(collect(keys(reasons))) == ["test_left_programs_of_a_fault()", "test_without_statement()"]
             @test contains(get(reasons, "test_without_statement()", ""), "has no effect outside of the program unless it declares `outside_effect`, and its run called the function `call_system`")
-            @test !success(`pgrep -f $("sleep $seconds")`)
+            @test contains(answer[2], r"\"test\": \"test_left_programs_of_a_crash\(\)\", \"outcome\": \"crashed\"")
+            has_left_programs() = success(`pgrep -f $("sleep $seconds")`)
+            @test !has_left_programs()
+            @test contains(last(send("explain", "main", "test_left_programs_of_a_fault()")), "no number")
+            @test !has_left_programs()
+            send("set", "main"; input = replace(KILL_TEST, "SECONDS" => seconds))
+            @test timedwait(() -> !has_left_programs(), 20.0; pollint = 0.05) === :ok
 
             paths = Dict(name => joinpath(folder, name) for name in ("use_programs", "write_lines", "run_many"))
             for (name, path) in paths

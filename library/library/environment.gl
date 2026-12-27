@@ -1,29 +1,52 @@
-# The variables of the environment of the process with the functions of Julia for `ENV`, the home folder, and the number of the process. A test that uses one of them needs
-# `declares(outside_effect)`, because all of them are the outside.
+# The variables of the environment of the process with the functions of Julia for `ENV`, the home folder, and the number of the process. Each one calls the C library. A
+# test that uses one of them needs `declares(outside_effect)`, because all of them are the outside.
 
 struct EnvDict₈₃₄₄
 end
 
 const ENV₈₃₉₄ = EnvDict()
 
-# The first sizes of the arrays for the value of a variable, and for all variables.
-const VARIABLE_SIZE₈₃₆₀ = 256
-const ENVIRONMENT_SIZE₈₄₅₆ = 4096
+# The place where C writes the number of an error. A function asks for it before its call of C, because the search for the next C function can write there too.
+function find_error_place()::Ptr{Int32}
+    return ccall((:__errno_location, LIBC), Ptr{Int32}, ())
+end
+
+# The result of a C function in the form of `call_system`: the number of the error below 0 when C gives -1.
+function get_c_result(result::Int32, error::Int32)::Int
+    if result < Int32(0)
+        return -Int(error)
+    end
+    return Int(result)
+end
+
+# A text of C ends at its first byte 0, so a text with such a byte can not go there.
+function check_c_text(call::String, text::String, other::String = "")
+    if occursin(Char(0), text) || occursin(Char(0), other)
+        throw_file_error(call, NAME_WITH_ZERO, text, other)
+    end
+    return nothing
+end
 
 # The value of a variable, or `nothing`.
 function find_variable₈₃₃₅(name::String)::Union{Nothing,String}
-    bytes = Vector{UInt8}(undef, VARIABLE_SIZE)
-    result = call_system(:getenv, name, bytes)
-    if result > length(bytes)
-        bytes = Vector{UInt8}(undef, result)
-        result = call_system(:getenv, name, bytes)
+    check_c_text("getenv", name)
+    address = ccall((:getenv, LIBC), Ptr{UInt8}, (Ptr{UInt8},), name)
+    if address == C_NULL
+        return nothing
     end
-    if result >= 0
-        return String(copy(bytes))
-    elseif result == NAME_WITH_ZERO
-        throw_file_error("getenv", result, name)
+    return unsafe_string(address)
+end
+
+# The variables as C has them: the address of a text such as `A=1` for each one, and the address 0 after the last one.
+function list_variable_addresses()::Vector{Ptr{UInt8}}
+    place = ccall((:dlsym, LIBC), Ptr{Ptr{Ptr{UInt8}}}, (Ptr{Cvoid}, Ptr{UInt8}), C_NULL, "environ")
+    list = unsafe_load(place)
+    addresses = Ptr{UInt8}[]
+    while list != C_NULL && unsafe_load(list, length(addresses) + 1) != C_NULL
+        push!(addresses, unsafe_load(list, length(addresses) + 1))
     end
-    return nothing
+    push!(addresses, Ptr{UInt8}(C_NULL))
+    return addresses
 end
 
 function Base.getindex(environment::EnvDict, name::String)::String
@@ -57,44 +80,48 @@ end
 # Each value gives its text, as in Julia, so `nothing` gives the text `nothing`.
 function Base.setindex!(environment::EnvDict, value, name::String)
     text = string(value)
-    check_variable(call_system(:setenv, name, text), "setenv", name, text)
+    check_c_text("setenv", name, text)
+    place = find_error_place()
+    result = ccall((:setenv, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, Int32), name, text, Int32(1))
+    check_variable("setenv", get_c_result(result, unsafe_load(place)))
     return environment
 end
 
-function check_variable₈₃₃₁(result::Int, call::String, name::String, value::String)
-    if result == NAME_WITH_ZERO
-        throw_file_error(call, result, name, value)
-    elseif result < 0
+function check_variable₈₃₃₁(call::String, result::Int)
+    if result < 0
         throw(SystemError(call, Int32(-result), nothing))
     end
     return nothing
 end
 
 function delete!₇₁₁₄(environment::EnvDict, name::String)::EnvDict
-    check_variable(call_system(:unsetenv, name), "unsetenv", name, "")
+    check_c_text("unsetenv", name)
+    place = find_error_place()
+    result = ccall((:unsetenv, LIBC), Int32, (Ptr{UInt8},), name)
+    check_variable("unsetenv", get_c_result(result, unsafe_load(place)))
     return environment
+end
+
+# The place of the `=` after the name of a variable. A name has at least one letter, which can be a `=`.
+function find_name_end₈₄₆₂(text::String)::Int
+    for index in 2:ncodeunits(text)
+        if codeunit(text, index) == UInt8(61)
+            return index
+        end
+    end
+    return 0
 end
 
 # The names of all variables. A text without a `=` is none.
 function keys₇₁₅₃(environment::EnvDict)::Vector{String}
-    bytes = Vector{UInt8}(undef, ENVIRONMENT_SIZE)
-    size = call_system(:environ, bytes)
-    if size > length(bytes)
-        bytes = Vector{UInt8}(undef, size)
-        call_system(:environ, bytes)
-    end
     names = String[]
-    name = UInt8[]
-    is_name = true
-    for byte in bytes
-        if byte == UInt8(0)
-            name = UInt8[]
-            is_name = true
-        elseif is_name && byte == UInt8(61)
-            push!(names, String(copy(name)))
-            is_name = false
-        elseif is_name
-            push!(name, byte)
+    for address in list_variable_addresses()
+        if address != C_NULL
+            text = unsafe_string(address)
+            place = find_name_end(text)
+            if place != 0
+                push!(names, copy_bytes(text, 1, place - 1))
+            end
         end
     end
     return names
@@ -109,5 +136,5 @@ function homedir₈₃₈₀()::String
 end
 
 function getpid₈₃₉₅()::Int32
-    return Int32(call_system(:getpid))
+    return ccall((:getpid, LIBC), Int32, ())
 end
