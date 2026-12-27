@@ -108,6 +108,7 @@ old address there would keep a dead value alive.
    kernel, which it maps where the run read memory that it never wrote, does not count
    ([decision 97](../../design/architecture-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
    A page moves only when its values fit into free memory, and a large value never moves.
+   The last search before a run stops chooses its pages in another way ([The last search](#the-last-search)).
 6. It corrects each pointer of each marked value, and the elements of each array, to the new address. It writes only where a pointer changes. Then it
    frees the emptied pages.
 7. It gives the system back each free page that the run wrote, beyond as many as the run can take until the next search. The pages that stay cost
@@ -121,6 +122,19 @@ after:   page 1 free             page 2 free                  page 3 | d . . . |
 The marks are one bit for each 8 bytes of the region, beside it. A walk over the marks of a page reads 64 bits at a time. The list of the pages, the marks and the lists of the search are mapped without memory
 behind them, so a run uses only what it writes ([decision 91](../../design/architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
 [decision 92](../../design/architecture-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
+
+### The last search
+
+A large value needs free pages in a row, and a normal search can leave the free pages apart. So when the run has no row that is long enough, one more search starts before the run stops. This search empties one row for the value
+(`choose_row`). It takes the row that costs the fewest free bytes: a page in use costs the bytes of its live values, because they go into other pages, and a free page costs all its bytes, because it can not take values then.
+
+```
+before:  | a a . . | free | b b b . | L L L L | c c . . | free | d d . . |     a large value needs two pages in a row
+after:   | free           | b b b . | L L L L | c c . . | a a . . | d d . . |     L is a large value, which stays
+```
+
+A row has no large value, and no page that can not move. The run stops only when no row has a cost that the free pages can pay. A run that does not come to this point pays nothing
+([decision 277](../../design/architecture-decisions.md#277-the-last-search-before-a-run-stops-empties-a-row-of-pages)).
 
 ## An array that drops its first elements
 
@@ -227,7 +241,8 @@ A run that takes more memory than its region has ends with the outcome `stopped`
   can then show another result than the test has.
 - `WeakKeyDict` is part 5 of step 4 of the plan.
 - A value stays fixed only until the end of its run, because the memory of the run ends then.
-- A large value never moves, so many large values of different sizes can leave free pages that no new large value fits into.
+- A large value never moves, so many large values of different sizes can leave free pages that no new large value fits into. The last search moves only the small values between them.
+- When no page is free, no value can move, also when many pages have free places. A run can then stop although its live values need less than its region.
 - The search runs in the thread of the program. A run has one thread, which its tasks share.
 - A search with many waiting calls is slow: about 10 µs for each call that holds an address in a new page, so 0.4 s with 40,000 calls (2026-12-22). For each
   address in such a page, the search goes through the values of the page from its start.

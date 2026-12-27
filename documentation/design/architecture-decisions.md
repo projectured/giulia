@@ -1486,7 +1486,8 @@ an old value hold its new address. Then the search corrects each pointer of each
 - **Why a page that a word of the stack points into does not move:** the search does not know if a word of the stack is a pointer or a number. So it
   can not change the word. Such a page stays where it is, and no word of the stack needs a correction.
 - **Why the frees come first:** a free page then takes the moved values, and a dead page never moves.
-- **Why less than half of a page:** a page that is more than half alive gives back less than half a page for a copy of more than half a page.
+- **Why less than half of a page:** a page that is more than half alive gives back less than half a page for a copy of more than half a page. The last search before a run stops chooses its pages in another way
+  ([decision 277](#277-the-last-search-before-a-run-stops-empties-a-row-of-pages)).
 - **Why a write only where a pointer changes:** a page with no moved value then stays clean, so a copy of the process shares it.
 - **Why at most a quarter of the region:** with the limits of [decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb) alone, a small region is full before its first
   search, so no page is free for the moves.
@@ -6189,3 +6190,24 @@ language, so they call a method of the library. A method for values of the langu
 - **Cost, accepted by the owner on 2026-12-27:** a form that the engine does not have, such as a recursion, is an error with a clear text. The engine adds 162 kB to an executable, and the slowest
   case, a heading of Markdown, needs 11 times the time of PCRE2 without the machine code of its literal. The machine code of a literal
   has 1.7 kB for the middle pattern of the editor, and 268 kB for all 115. The search for a text that is not there needs 4.4 times the time of PCRE2.
+
+## 277. The last search before a run stops empties a row of pages
+
+**Built** ([Machine.c](../../runtime/Machine.c)). **The owner** approved the build on a branch on 2026-12-27. **The way: a proposal.** When a run needs free pages in a row and a normal search gives no such row, one more search
+starts before the run stops. It chooses a row of as many pages as the run needs, moves the values out of these pages, and moves no other value.
+
+- **Why:** a large value needs free pages in a row and never moves. A normal search moves only the values of pages that are less than half full, so its free pages can lie between pages that stay. One request of the server stopped at 4 GB with
+  1.55 GB in free pages.
+- **Which row:** each page has a cost in free bytes. A page in use costs the bytes of its live values, because they take the room of other free pages. A free page costs all its bytes, because it can not take values then. A row with a
+  large value, or with a page that can not move, is no choice. The search takes the row with the lowest cost, and only when all free pages together have as many bytes.
+- **Rejected: move all small values from the last page to the first.** This was the first form. It needs a free page before the page that moves. In the trial, 48 pages were in use, each of them partly, and the 16 free pages came after them. So
+  nothing moved, and the run stopped.
+- **Rejected: move the values of all pages, as with `GIULIA_MOVE_ALL`.** The moved values go into the first free pages, which can break the only long row. It also copies all live values, and the row needs only a part of them.
+- **What it gives,** measured on 2026-12-27 with 300 random runs that keep arrays of 1 to 250 numbers and replace them all the time. In 258 of the runs, 8 to 48 of 1,000 arrays are large, with 17 to 217 kB. The measure tried sizes of the
+  memory that grow by 6 %, and took the first one in which the run ended. 237 of the 258 runs end with less memory than before, in the median with about 10 % less and at best with 25 % less. No run needs more. The 42 runs without a large array need the same.
+- **Cost:** a run that comes to this point pays for one more search, also when it stops then. A run whose live values nearly fill its region can start such a search for each large value. All tries of the measure above, most of them
+  near the limit, needed 18.8 s in place of 13.8 s. A run that always finds a row pays nothing: in the exact measures, no program and no request needs more
+  instructions than the spread from run to run. The small run process has 384 bytes more of code, and each executable keeps its size.
+- **Proof:** a normal run seldom comes to this search, so a trial version of the run process emptied a row in every second search. With the check of the memory, 584 calls of random programs gave the results of stock Julia, and `LanguageTest`,
+  `TaskTest` and `ClosureTest` passed.
+- **What stays:** with no free page at all, no value can move, and a row between two large values can be too short.

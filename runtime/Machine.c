@@ -4268,6 +4268,8 @@ typedef struct {
     int64_t watched_page;               // the first page that `watch_free_memory` watches, or the number of the pages of the region
     int64_t watch_reserve;              // the bytes that the system must have beside a new page from there on
     int64_t watched_room;               // the bytes that the run can take from the system before it reads the free memory again
+    int64_t row_count;                  // in the last search before a run stops: the free pages in a row that the run needs, or 0
+    int64_t row_first;                  // and the first page of the row that this search empties
     bool is_searched;                   // a search ended since the region was empty, so its pages have marks
     int64_t live_values;                // the values that the last search marked
     char **work;                        // the marked values whose pointers the search did not follow yet
@@ -4673,10 +4675,37 @@ static int64_t free_pages(void) {
 
 static int64_t find_free_pages(int64_t count);
 
-static bool has_free_page(void) {
-    for (int64_t page = memory.free_page; page < memory.page_room; page++)
-        if (memory.pages[page].state == PAGE_UNUSED) return true;
-    return false;
+static bool is_in_row(int64_t page) { return page >= memory.row_first && page < memory.row_first + memory.row_count; }
+
+// Gives the next free page for moved values, which is not in the row that the last search empties, or the number of the pages of the region.
+static int64_t find_target_page(void) {
+    while (memory.free_page < memory.page_room && (memory.pages[memory.free_page].state != PAGE_UNUSED || is_in_row(memory.free_page))) memory.free_page++;
+    return memory.free_page;
+}
+
+// The free bytes that a search uses up when it empties this page: its values go into other pages, and a free page of the row can not take values.
+static int64_t get_row_cost(int64_t page) { return memory.pages[page].state == PAGE_UNUSED ? PAGE_SIZE : memory.pages[page].live; }
+
+// Chooses the row of `row_count` pages that the last search empties, and gives whether there is one: the row with the lowest cost. A row has no large value and no
+// page that can not move, and its cost is not more than all free pages have. Without a choice, no value moves, also when the frees made such a row.
+static bool choose_row(void) {
+    if (find_free_pages(memory.row_count) >= 0) return false;
+    int64_t free_count = 0, start = 0, cost = 0, least = INT64_MAX;
+    for (int64_t page = 0; page < memory.page_room; page++) {
+        const Page *entry = &memory.pages[page];
+        free_count += entry->state == PAGE_UNUSED;
+        if (entry->state != PAGE_UNUSED && (entry->state != PAGE_SMALL || entry->is_fixed)) {
+            start = page + 1;
+            cost = 0;
+            continue;
+        }
+        cost += get_row_cost(page);
+        if (page - start == memory.row_count) cost -= get_row_cost(start++);
+        if (page - start + 1 < memory.row_count || cost >= least) continue;
+        least = cost;
+        memory.row_first = start;
+    }
+    return least <= free_count * PAGE_SIZE;
 }
 
 static void close_moved_room(void) {
@@ -4688,7 +4717,7 @@ static void close_moved_room(void) {
 static char *allocate_moved(int64_t size) {
     if (!memory.moved_next || size > memory.moved_end - memory.moved_next) {
         close_moved_room();
-        int64_t page = find_free_pages(1);
+        int64_t page = find_target_page();
         if (memory.pages[page].is_dirty) memset(get_page_start(page), 0, PAGE_SIZE);
         memory.pages[page] = (Page){.state = PAGE_SMALL, .is_dirty = true, .is_target = true};
         if (page >= memory.page_count) memory.page_count = page + 1;
@@ -4713,13 +4742,15 @@ static void move_value(char **table, char *value) {
 }
 
 // Moves the values of each nearly empty page that no word of the stack points into, and gives whether a value moved. A page moves only
-// when its values fit into the room and one free page.
+// when its values fit into the room and one free page. The last search before a run stops moves the values of each page of its row, and no others.
 static bool empty_pages(char **table) {
     bool has_moved = false;
+    if (memory.row_count > 0 && !choose_row()) return false;
     for (int64_t page = 0; page < memory.page_count; page++) {
         Page *entry = &memory.pages[page];
-        if (entry->state != PAGE_SMALL || entry->is_fixed || entry->is_target || entry->live == 0 || entry->live >= memory.move_below) continue;
-        if (entry->live > memory.moved_end - memory.moved_next && !has_free_page()) break;
+        if (entry->state != PAGE_SMALL || entry->is_fixed || entry->is_target || entry->live == 0) continue;
+        if (memory.row_count > 0 ? !is_in_row(page) : entry->live >= memory.move_below) continue;
+        if (entry->live > memory.moved_end - memory.moved_next && find_target_page() == memory.page_room) break;
         for (int64_t last = (page + 1) * (PAGE_SIZE / 8), bit = find_mark(page * (PAGE_SIZE / 8), last); bit < last; bit = find_mark(bit + 1, last))
             move_value(table, memory.region + bit * 8 + HEADER_SIZE);
         entry->is_emptied = true;
@@ -5062,6 +5093,13 @@ static int64_t take_pages(char **table, int64_t count, enum PageState state) {
     bool has_memory = first < 0 || has_system_memory(first, count);
     if ((first < 0 || !has_memory) && memory.since > 0) {
         search_memory(table, INT64_MAX);
+        first = find_free_pages(count);
+        has_memory = first < 0 || has_system_memory(first, count);
+    }
+    if (first < 0) {
+        memory.row_count = count;
+        search_memory(table, INT64_MAX);
+        memory.row_count = 0;
         first = find_free_pages(count);
         has_memory = first < 0 || has_system_memory(first, count);
     }
