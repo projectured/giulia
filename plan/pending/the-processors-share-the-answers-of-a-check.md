@@ -4,6 +4,8 @@
 > [Section 3.8](#38-what-the-probe-measures) has the results of the probe. The numbers of section 1 are calculations from the time before it.
 >
 > **The order with the other plans (the owner, 2026-12-27):** this plan goes on when the first change of the memory is on `main`, and uses the program and the table of times of the plan of the memory. [section 7.1 of the roadmap](the-roadmap.md#71-the-plans-that-work-on-the-same-parts) has the rules.
+>
+> **Since 2026-12-27 the choice between copies and threads is open again.** The owner put a search on many threads before the open arenas. [Section 4.3](#43-copies-or-threads-after-the-new-order-of-the-memory) recommends threads, and [section 11](#11-the-questions-for-the-owner) has three questions. No step is approved by it.
 
 ## 1. The answer in short
 
@@ -487,6 +489,63 @@ The answers themselves, about 0.3 GB, are one time in the common part. So the la
 
 **How the probe counts.** The sum of the memory that each process shows counts a common page many times, so it is wrong here. The probe uses `memory.peak` of the control group, which counts each page one time, and `Pss` and `Private_Dirty` of each process, which say what belongs to it alone. Each helper also reports its live values, so the rest is garbage.
 
+### 4.3 Copies or threads, after the new order of the memory
+
+**A proposal of the assistant from 2026-12-27. It starts no step.** On this day the owner chose the order of the memory work: first the search fetches ahead, then it runs on many threads, and then the open arenas come ([the choice](a-task-has-a-memory-of-its-own.md#the-proposal)). This changes the comparison of section 4.
+
+**The recommendation: threads with one memory, and three rules of the copies.** The memory decides, and not the time. The search on many threads takes away the largest reason against threads, and it gives nothing to copies, because their processors all have work already.
+
+**The check of the whole editor,** about 22,050 definitions. Only the first row is measured. The gain of the fetch ahead comes from a run beside other work (marks of 9.3 s in place of 25.1 s), and its number on a quiet computer is open:
+
+| | Time | Largest memory |
+|---|---|---|
+| one process today | 88 s | 2.2 GB |
+| 8 copies, the form of the probe | 25 to 28 s | about 9 GB |
+| 8 copies, and the search fetches ahead | 20 to 23 s | about 9 GB |
+| 8 threads with the search of today | 42 s | about 2.2 GB |
+| 8 threads, and the search fetches ahead | 28 s | about 2.2 GB |
+| **8 threads, and the search fetches ahead and runs on 8 threads** | **15 s, and 24 s with more losses** | **about 2.2 GB** |
+
+- **The copies** come from section 3.8: 3.1 to 3.6 times as fast as one process, with 4.1 times its memory. Nobody measured the fetch ahead with 8 processes, which share one path to the memory.
+- **The threads** come from [the comparison of the ways](a-task-has-a-memory-of-its-own.md#the-comparison-of-the-ways), without a cost for locks and for the stop of all threads. 3.1 s of the searches stay on one thread. In the 24 s, everything else is only 4 times as fast on 8 threads.
+- **All numbers are for the check alone.** The first `set` also writes the store, plans the tests and makes the machine code.
+
+**Why threads:**
+
+1. **The memory.** Copies miss the limit of 2.5 times by far. This was the worry of the owner (decision 9).
+2. **The work is needed anyway.** Programs of users get threads (decision 3), and the owner decided on 2026-12-26 that [the compiler and the programs go the way of threads](../../documentation/design/memory-with-threads.md#what-is-decided), with an open form.
+3. **The time can still improve.** Threads gain from each change of the search. Copies stay at the limit of the common caches.
+
+**What speaks against threads:** nobody measured them, the run process must get threads first, and a race in the compiler is possible. Copies are quicker to build. Three rules keep the common part small:
+
+| The rule | What it avoids |
+|---|---|
+| Only finished answers are common, and they never change. The state of a running computation belongs to its worker. | locks at each read, and most races |
+| Each worker computes a circle of questions alone. | circles over two threads, the hardest part of section 5.3 |
+| No worker waits for an answer. It computes the answer itself, and the first one counts. | workers that wait for each other. In the probe, only 195 of 323,987 answers came two times. |
+
+```julia
+answer = find_finished(program.answers, question)          # common: complete or not there, without a lock
+if answer === nothing
+    answer = compute_answer(worker, program, question)     # the state and the open circles are in `worker`
+    answer = add_finished!(program.answers, question, answer)     # a lock; gives the first answer when another worker was faster
+end
+```
+
+**Who builds what.** The sessions of both plans agree on these borders:
+
+- **The search on many threads** lets a stopped worker help, so 8 workers never need 16 threads. Its helpers end before the search returns, so a copy of the process never loses one. It does not build threads that run code.
+- **Step 5 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md)** gives each thread its stack and its room for new values, and also the stop of all threads, `@spawn`, locks and atomic values.
+- **This plan** changes the compiler. Its tables of names, questions and answers become [tables that only grow](../../documentation/design/memory-with-threads.md#a-table-that-only-grows).
+
+**The steps with this form.** They replace the second probe of step 1, and steps 2 and 3 of section 7, when the owner agrees:
+
+1. **The store does not depend on the order of the work.** This is step 2 of section 7 without a change. It runs on one thread, and both forms need it.
+2. **The state of a computation gets an object of its own,** `Worker`, apart from `Program`. It runs on one thread and changes no byte of a store. No exact measure of an edit gets worse by more than 0.5 %.
+3. **A probe with threads,** on a branch that never lands, when the run process has threads. It checks the whole editor with 1, 2, 4 and 8 threads. **It stops and goes back to the owner** when 8 threads need more than 22 s, which is 4 times as fast as today, when they need more than 1.5 times the memory of one thread, or when
+   a program with one thread gets more than 2 % slower.
+4. **The check and the plan of the tests on many threads,** with the proof of section 8 for threads.
+
 ## 5. Design A in detail
 
 ```
@@ -644,7 +703,18 @@ Design C would cost each program with one thread the entry into the run process 
 
 4. ~~**Copies, copies after the open arenas, or threads?**~~ The copies in the form of the probe are dropped, and the choice comes after the same probe with the open arenas, the owner, 2026-12-26.
 
-No question is open now. The next one comes with the numbers of the second probe: copies or threads?
+**Open since 2026-12-27.** The new order of the memory work brings the choice forward. [Section 4.3](#43-copies-or-threads-after-the-new-order-of-the-memory) has the numbers.
+
+An example for all three: eight workers check the editor, and worker 1 finds the result type of `draw_button`. Worker 2 needs the same type for `draw_window`.
+
+- **With copies,** each worker is a process with a memory of its own. Worker 1 puts the type into a common part, and worker 2 reads it there. All other values of worker 1 are garbage in its own memory, and only worker 1 can free them.
+- **With threads,** all workers are in one process. Worker 2 reads the type directly, and one search frees the garbage of all.
+
+5. **Do the workers of the check become threads or copies?** By calculation, threads need 15 to 24 s and 2.2 GB, and copies 20 to 23 s and 9 GB. Copies are quicker to build, because a probe of them exists. *Recommendation: threads, with the three rules of section 4.3, and with a probe that can still stop them.*
+6. **Does the check still wait for the open arenas?** Decision 5 says yes. The search on many threads now takes the place that the arenas had, and the arenas would then save only about 3 of 15 s (calculated). *Recommendation: no. The check comes directly after the search on many threads. For this, the threads of step 5 of the plan of the
+   tasks come before other new parts of the language.*
+7. **Can the two parts that need no thread start now?** They are steps 1 and 2 of section 4.3. For example, two workers can finish `draw_button` and `draw_window` in another order each time. With step 1, the store gets the same bytes in both cases. *Recommendation: yes, on a branch, when the fetch ahead is on `main`. Each land gets its own
+   question.*
 
 ## 12. Not in this plan
 
