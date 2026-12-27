@@ -57,21 +57,8 @@ All other choices are proposals of the assistant. The owner approved them with t
 | 7 | **The new code is made in the folder `server-before/`.** When it is ready, `server/` and `server-before/` change their names in one call of the system (`renameat2` with `RENAME_EXCHANGE`). | The code goes into `server/`. A new server that does not compile then leaves a store without a server. |
 | 8 | **The branches `server` and `tools` get the sources of the clone,** and their old programs stay as `server-before` and `tools-before`. | A merge. It can stop with a conflict. |
 
-**Fault 232, open (found on 2026-12-27): a start with a newer `giulia` makes an older store useless.** Proposal 6 repairs it. A store of a clone of `e52d627f2` (2026-12-24 00:15)
-started with the `giulia` of `10a525f4c` (2026-12-27). The server said that it is ready, and then each command printed only the usage text.
-
-- **The cause, from a read of the code:** since `e8e18d55d` (2026-12-24 08:18), the client sends the number of the texts of a request as a negative number
-  ([Client.c](../../runtime/Client.c)). An older server reads a negative number as a request without arguments. So the fault needs a store of a clone from before this commit.
-- **The start also replaces the `giulia` in the folder of the store** (`prepare_folder` in [Server.gl](../../server/Server.gl)). So a new start with `store/giulia` had the same fault.
-- **The repair by hand:** a start with the `giulia` of `e52d627f2` made the store good again, and its program was still there.
-- **The limit of the test:** it tried only this one pair of versions. Nobody knows which other pairs fail, or how.
-
-A read of the code gave two facts for the step that builds proposal 6. No decision is made about them:
-
-- **No store of today has a `giulia` in `server/`.** The start looks only for `server/table`, and runs the code of `server/` with the program that the person started
-  ([Server.c](../../runtime/Server.c)). The file `giulia` in the folder of the store is the one of the last start. So it belongs to the server only when no other version started the store since.
-- **The first instance of a store reads the folder `tools/` beside the program that runs** ([Tools.gl](../../server/Tools.gl)). A program in `server/` has no such folder there. A trial showed the same
-  refusal for a start with `store/giulia`: `the server has no tools of an agent`.
+**Proposal 6 is built in another way** (2026-12-27, the branch `fault-232`). The owner said "yes" to "each store keeps its own `giulia`, and a warning when `giulia` is older than its source". [Section 3.6](#36-a-store-keeps-its-own-giulia)
+has the way, which is a proposal of the assistant.
 
 ## 3. The design
 
@@ -177,6 +164,31 @@ giulia test alice:main   only the tests that reach `wrap` give the error
 When step 7 of [the plan of the compiler](the-compiler-compiles-itself.md#a-new-compiler-becomes-the-server) is built, a move of the branch `server` in the store
 is one more word for a new server.
 
+### 3.6 A store keeps its own `giulia`
+
+Two faults on `main` need this before step 3:
+
+- **Fault 232: a start with a newer `giulia` makes an older store useless.** A store of a clone of `e52d627f2` (2026-12-24 00:15) started with the `giulia` of `10a525f4c` (2026-12-27). The server said that it is ready,
+  and then each command printed only the usage text. Since `e8e18d55d` (2026-12-24 08:18), the client sends the number of the texts of a request as a negative number, and an older server reads this as no arguments. The start
+  also replaced the `giulia` of the store, so a new start with that file had the same fault. A store of `655f5f9b4` (2026-12-26 11:21) works with the `giulia` of `d31246dce`. No other pair was tried.
+- **Fault 233: a compile of `giulia` in the clone stops a server that runs from this file.** The system removes the old file, and the server then can not start it for a test or an instance: `can not start …/giulia (deleted)`.
+  The server works again after a new start.
+
+**One file in the folder of the store,** and not a second one in `server/` as in proposal 6. The store has the file `giulia` already, and the client of an agent is the same file, so the two always have one version. Decision 266 and
+[seed.md](../../documentation/package/server/seed.md#the-program-giulia-of-a-store) have the rules. What the work showed:
+
+- **The C code of the start chooses the program,** because it runs before the server of the store. So the rule also holds for each store that exists.
+- **The store also needs `tools/`,** because the first instance reads this folder beside the program that runs. The start from a clone copies it.
+- **A store of today can not know which version it needs.** The line `maker` in `server/source` depends on the version, but a start with a newer `giulia` wrote this line again in a trial. So the start uses the file of the store,
+  which is the one that ran last. This makes no store worse.
+- **One case needs the hand of a person:** a store of today whose first start had a `giulia` that was too old. A start with a new one repaired it before, and now the person copies the file. The start prints the command. A store that
+  is made from now on has `server/runtime-version`, and repairs itself.
+- **A store that a newer `giulia` damaged before** needs one start with the older one, as before.
+
+**What this means for step 3:** `giulia` and `tools/` do not go with the folder when `server/` and `server-before/` change their names. So `--new-server` and `--server-before` must also exchange these two. `server/runtime-version` is in the folder
+and goes with it. One call of the system exchanges only one name, so a kill between two exchanges leaves a `giulia` that does not fit to the server. The start can see this, because `server/runtime-version` says which version the
+server needs.
+
 ## 4. The steps
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. A step that finds a fault of the design stops
@@ -192,6 +204,7 @@ the plan and asks the owner.
   *Done when* each row of the table of section 3.3 has a test, and the random comparison `versions` has no difference: the two servers take turns on one store, with 300 random
   commands, and the newer one finds each part and each row that it wrote.
 - [ ] **Step 3: the two words.** Section 3.5.
+  The two words also exchange `giulia` and `tools/` ([section 3.6](#36-a-store-keeps-its-own-giulia)).
   *Done when* a store with an edit that nobody saved takes a new server, goes back and goes forward again, and has all edits each time. 1,000 kills at random times during
   the two words leave a store that a plain start opens, with all edits. A clone whose server does not compile leaves the old server. Git keeps a small store of
   this commit as a text with SQL, and each later version must open it. The measures of section 5 are in this plan.

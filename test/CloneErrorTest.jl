@@ -72,6 +72,67 @@ end
     end
 end
 
+"The paths of the programs whose working folder is a folder. The server of a store is one of them."
+function list_programs_in(folder)
+    paths = String[]
+    for id in filter(name -> all(isdigit, name), readdir("/proc"))
+        try
+            readlink("/proc/$id/cwd") == realpath(folder) && push!(paths, readlink("/proc/$id/exe"))
+        catch
+            # The process ended, or it belongs to another user.
+        end
+    end
+    return unique(paths)
+end
+
+@testset "a store that has its own server runs its own `giulia`" begin
+    mktempdir() do folder
+        clone = make_small_clone(joinpath(folder, "clone"), SMALL_SERVER)
+        store, program, version = joinpath(clone, "store"), joinpath(clone, "giulia"), joinpath(clone, "store", "server", "runtime-version")
+        command = joinpath(realpath(clone), "store", "giulia")
+        function check_start()
+            fault = with_clone_server(clone) do store, round
+                # A person compiles the program of the clone again while the server runs.
+                cp(program, "$program.new")
+                mv("$program.new", program; force = true)
+                @test list_programs_in(store) == [command]
+            end
+            @test fault == ""
+            return read(joinpath(clone, "errors"), String)
+        end
+        @test check_start() == ""
+        @test read(joinpath(store, "tools", "groups")) == read(joinpath(clone, "tools", "groups"))
+        # A program with other bytes and the same version, as another C compiler makes it.
+        write(program, [read(program); 0x00])
+        kept = read(command)
+        errors = check_start()
+        @test contains(errors, "This start runs $command,")
+        @test contains(errors, "`cp $(realpath(clone))/giulia $command`")
+        @test read(command) == kept
+        write(version, "the version of another source")
+        @test check_start() == "This start runs $command, which belongs to the server of this store.\n"
+        @test read(command) == kept
+        write(version, Giulia.compute_runtime_version())
+        @test check_start() == ""
+        @test read(command) == read(program)
+        # A start over a link finds the program of the store.
+        symlink(command, joinpath(clone, "link"))
+        mv(joinpath(clone, "link"), program; force = true)
+        @test check_start() == ""
+    end
+end
+
+@testset "a server that another version of `giulia` runs gives a warning, and leaves the `giulia` of the store" begin
+    mktempdir() do folder
+        mkpath(joinpath(folder, "store", "server"))
+        write(joinpath(folder, "store", "server", "runtime-version"), "the version of another source")
+        write(joinpath(folder, "store", "giulia"), "the program of the store")
+        with_new_server(send -> nothing, joinpath(folder, "store"); errors = joinpath(folder, "errors"))
+        @test startswith(read(joinpath(folder, "errors"), String), "Warning: this giulia is not compiled from the source of this server")
+        @test read(joinpath(folder, "store", "giulia"), String) == "the program of the store"
+    end
+end
+
 @testset "a first start that ends early or is refused leaves no branch `server`, and the next start is a first one" begin
     mktempdir() do folder
         clone = make_small_clone(joinpath(folder, "clone"), SMALL_SERVER * MANY_FUNCTIONS)
