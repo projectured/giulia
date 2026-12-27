@@ -4,7 +4,7 @@
 load_helpers("FileComparison", "InstanceUse", "LanguageRun", "LanguageText", "NewServerUse")
 
 # Each group has its name, because the first comment of a text for a server belongs to a group.
-const PROCESS_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "task.gl", "file.gl", "stream.gl", "output.gl", "array.gl", "set.gl", "standard.gl", "environment.gl", "command.gl", "process.gl")
+const PROCESS_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "task.gl", "file.gl", "stream.gl", "output.gl", "array.gl", "set.gl", "function.gl", "substring.gl", "trim.gl", "standard.gl", "environment.gl", "command.gl", "process.gl")
 const PROCESS_LIBRARY = join(("# group library/$name\n" * read_library_file(name) for name in PROCESS_GROUPS), "\n")
 
 const DESCRIBE_TEXT = """

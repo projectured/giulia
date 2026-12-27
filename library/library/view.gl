@@ -1,0 +1,37 @@
+# A part of a list without a copy.
+
+# Some items of a list, at the places of another list, without a copy. A read gives the item that the list has now, and a write changes the list.
+struct SubArray₈₈₉₆{T, P, I} <: AbstractVector{T}
+    parent₈₈₉₈::P
+    indices₈₈₉₉::I
+end
+
+function view₈₈₉₇(items::P, places::I)::SubArray{T,P,I} where {T, P<:AbstractVector{T},
+        I<:AbstractVector{Int}}
+    checkbounds(items, places)
+    return SubArray{T,P,I}(items, places)
+end
+
+# A part of a range is a range.
+function view₈₈₉₇(range::R, places::I) where {R<:AbstractRange{Int}, I<:AbstractRange{Int}}
+    return range[places]
+end
+
+function size₇₁₇₂(items::SubArray{T,P,I})::Tuple{Int} where {T, P, I}
+    return (length(items.indices),)
+end
+
+function Base.getindex(items::SubArray{T,P,I}, place::Int)::T where {T, P, I}
+    if place < 1 || place > length(items.indices)
+        throw(BoundsError(items, place))
+    end
+    return items.parent[items.indices[place]]
+end
+
+function Base.setindex!(items::SubArray{T,P,I}, item::S, place::Int) where {T, P, I, S}
+    if place < 1 || place > length(items.indices)
+        throw(BoundsError(items, place))
+    end
+    items.parent[items.indices[place]] = item
+    return items
+end
