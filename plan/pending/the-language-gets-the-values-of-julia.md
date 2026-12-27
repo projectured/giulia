@@ -2528,7 +2528,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   because this rule finds real faults. *Rejected:* a call that throws in the run when the group is `nothing`.
 - *Found:* **the three forms that write `nothing` are a fault of the compiler, fault 234,** and they need no change of a program. The compiler makes a method of `print` or `show` for a union. The checker then uses a rule on it that is only for the methods of a program: an argument has an exact
   type when a type of the union is below `Number`, `Real`, `AbstractString` or `AbstractChar`. No pattern is necessary: `string(money)` with a `Union{Nothing,Money}` is refused when `Money <: Number`, and it works without this type above `Money`. The rule must hold only for a method that a
-  program writes. The repair changes the compiler, so it needs a new seed. It is no part of 4.5.3. The source shows which methods of the compiler the rule reaches, and only the first kind ran:
+  program writes. The repair is on `main` since 2026-12-27 (e0415afe6, with the second bundle): the rule holds only for a method that a program writes. It reached these methods of the compiler, and `SmallFormTest` has each kind:
   - `show`, `print` and `showerror` of a value of a union;
   - `print` of more than one value, when one is a `Money` and another one has an open type, and `print(target, money)`, when only the run knows whether `target` is an `IO`;
   - `hash(value)` with one value of a union.
