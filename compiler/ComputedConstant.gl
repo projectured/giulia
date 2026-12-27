@@ -55,9 +55,12 @@ function get_constant_name(program::Program, slot::Int)
     return find_function_name(program, get_inner_slot(program.names, slot))
 end
 
-# The slot with the code of a definition: that of the value for a computed constant, and the slot itself for each other definition.
+# The slot with the code of a definition: that of the value for a computed constant, and the slot itself for each other definition. The slot of a method
+# says that it is no constant, so this reads no tree of a method.
 function find_code_slot(program::Program, slot::Int)
-    if ask_tree_kind(program, slot) == NODE_CONSTANT && is_computed_constant(ask_tree(program, slot))
+    if find_slot_byte(get_text(program.names, slot), 40) != 0
+        return slot
+    elseif ask_tree_kind(program, slot) == NODE_CONSTANT && is_computed_constant(ask_tree(program, slot))
         return get_value_slot(program.names, slot)
     end
     return slot
