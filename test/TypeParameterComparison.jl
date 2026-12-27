@@ -420,8 +420,12 @@ function get_parameter_type(type)
     return type isa Type ? get_stored_type(type) : nothing
 end
 
-"Whether the compiler finds the types of Julia for the type parameters."
-has_same_types(found_types, julia_types) = length(found_types) == length(julia_types) && all(((found, type),) -> type === missing || found == type, zip(found_types, julia_types))
+"""
+Whether the compiler finds the types of Julia for the type parameters. When a limit leaves only `Union{}`, as for the `T` of `f(::Type{Union{Missing,T}}) where {T<:Item}` and the call `f(Missing)`,
+Julia gives `T` this type, and here `T` has no type. The compiler then refuses each use of `T`, so no program gets another result.
+"""
+has_same_types(found_types, julia_types) =
+    length(found_types) == length(julia_types) && all(((found, type),) -> type === missing || found == type || (found === nothing && type === Union{}), zip(found_types, julia_types))
 
 "The type that a method sees for the `T` of `f(x::T)`: `DataType` for the call `f(Label)`, whose value has the type `Type{Label}` for the selection."
 get_stored_type(type) = type
