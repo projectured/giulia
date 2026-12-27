@@ -694,10 +694,17 @@ The library has methods of `convert` for `Vector`, `Dict` and `Tuple`, so each p
 - **For a type that leaves a part open, the signature of a method decides.** The search for the methods that can run compares a type in braces by its name. So the method for `Type{AbstractVector{T}}` counted for `AbstractVector`, which Julia does not give to it, and
   each value of an open type at such a place was refused. 21 types without their parameters are as in stock Julia now, at a result, a field, a field that changes and `push!`.
 
+The method of the library for a tuple tests the type of each part now (fault 264). An own method of `convert` that gives a value of another type let it call itself without an end, and Julia throws a `TypeError`.
+
 What stays:
 
 - A program with an own method such as `convert(::Type{V}, list::Cells) where {V<:AbstractVector}` and a value of an open type at a place of the type `AbstractVector` is refused, because this type is no value of the language yet.
+  The editor has this method for its `CellVector`, and one such field, `vector` of `DataFrameColumnEdit`. The place can ask the run process, as a part of a tuple does: `%placed(Type, Any)` takes `AbstractVector` as a value that the run makes. This
+  repair changes the compiler, so it waits for a later seed.
 - `convert(Vector, 1:3)` has no method, so a range at a place of the type `Vector` throws, as on `main`.
+- One own method with the types of a tuple, such as `convert(::Type{Point}, value::Tuple{Int,Int})`, stops each place whose type or value only the run finds, also a place of the type `String`. The call that selects between all methods of `convert` has an
+  error then, because a call selects no method by the types in a tuple yet (part 6.2 of [the values](the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples)). A place whose type and value the compiler knows takes the method. No method of the
+  editor has such an argument, and `main` refuses the method. `value::Tuple` with a test of the parts in the method works.
 - A variable that gets a `Vector` and then a `Union{Nothing,Vector{Int}}` is refused (fault 259). The cause is the rule for the types of variables, and `main` refuses it too.
 - When two methods of a block `methods f(T)` have their codes in exchange, the comparison `orders` does not see it, because it compares the numbers of the block as one sorted list. The name of each slot in the place of its number would show it.
 
