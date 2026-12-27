@@ -259,7 +259,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, tests that use the memory of C, and edits of values of open types and of addresses for a report |
 | `OutputProgram.jl` | a program whose tests write to the standard output and read the standard input |
 | `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
-| `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
+| `StoreUse.jl` | a store for a test, the run process, a new file in the place of a program that ran, and the check of the code file |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
 | `TestPrograms.jl` | the programs of the tests in Giulia: the files of each one, and the run of its tests in a server |
 | `OwnMethodForms.jl` | the forms of a program that reach an own method through a method of the language, and the comparison of each one with stock Julia after each edit of the own method |
