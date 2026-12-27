@@ -379,6 +379,33 @@ is another program and an older compiler. The row leaves out the work that makes
 
 The measurement is not complete. This section gets each number when it is there.
 
+#### The counts
+
+Measured on 2026-12-27 on `main` 431f12112 with the library of 408321fd8, beside other work, one run for each row. Each number is for the first check of a program into a new store, with one process.
+
+| | The first window | The whole editor |
+| --- | --- | --- |
+| definitions | 13,763 | about 22,050 |
+| new bytes | 67.7 GB | 129.8 GB |
+| what lives at the end | 0.63 GB | 0.93 GB |
+| searches | 65 | 124 |
+| time of the check | 44.9 s | 97.0 s |
+| time of the searches | 13.3 s, 30 % | 37.8 s, 39 % |
+| largest memory of the process | 1.8 GB | 2.2 GB |
+| **A: new bytes that are free at the end of a question** (limit: at least 50 %) | **79.8 %** | **81.1 %** |
+| blocks that join an older one | 0 of 287,707 | 0 of 423,806 |
+| **C: the share of the marks for old values, in time** (limit: at least 75 %) | **93.0 %** | **96.8 %** |
+| **C: old values with a reference to a new one, in bytes** (limit: at most 5 %) | **1.8 %** | **1.6 %** |
+| the same, as parts of 512 bytes | 0.3 % | 0.2 % |
+| B: the steps that helpers can divide, in time (limit: at least 80 %) | 89.5 % | 91.6 % |
+| the time of the check when each search comes early | not repeated | 135.2 s, with 295 searches and 2.0 GB |
+
+- **The states and the rows of the stores are equal** with and without the blocks: 296,025 states for the first window, and 448,786 for the whole editor.
+- **A block joins none** because 12 places use `make_beside`: the 11 of the earlier probe, and `find_answer!`. Without the last one, 61.1 % in place of 84.0 % became free in a run of the compiler as a program.
+- **The number of A is a little too low.** A search that is due in open blocks gives them up in the probe, and they free nothing. This happened to 58 blocks of the whole editor with 2.1 GB. The whole editor ran with earlier searches in this
+  run, because the tables of the probe need much memory between two searches.
+- **The program is the text that the converter gave at 11:57 on this day.** A newer one has more definitions.
+
 #### The price of the check that C needs
 
 Measured on 2026-12-27. Each program ran three times without and three times with a check at each place that writes a reference, and the table has the instructions of the middle run. The check is a stand-in: it compares two addresses, and it never finds an old value. A real check also notes the old value, so its price is a little higher in a program that writes into many old values.
