@@ -1,0 +1,100 @@
+# A program has `missing` and `Union{}`
+
+This is step 4 of [the language takes more code of Julia as it is](the-language-takes-more-code-of-julia-as-it-is.md). The owner approved the step on 2026-12-27, on a branch, without a land and without a push. The branch is
+`missing-and-empty-union`. It starts at `computed-constants`, because `missing` is a computed constant.
+
+## 1. The problem
+
+The editor uses two forms of Julia that the language does not have. A method with such a form stops the conversion of the editor.
+
+**`Union{}` is the type that no value has.** The editor uses it as a mark for "no document type":
+
+```julia
+get_file_format_domain(::TextFileFormat) = Union{}                     # a text file holds no document
+make_document_seed(::Type{Union{}}) = ""                               # so its seed is an empty text
+make_document_seed(type::Type{<:Document}) = make_default(type)
+
+if get_file_format_domain(format) === Union{}
+    ...
+end
+```
+
+`write_document_file!`, which saves a file, stops for this form.
+
+**`missing` is a value that says "nothing is here".** The editor uses it as a default value that no document can hold:
+
+```julia
+target = evaluate_reference(document, path, missing)
+if target === missing
+    return
+end
+```
+
+## 2. What stock Julia answers
+
+A script asked stock Julia 1.14 for each line on 2026-12-27. These answers decide the design:
+
+| Question | Answer of Julia |
+| --- | --- |
+| `typeof(Union{})` | `Core.TypeofBottom` |
+| `Union{} isa DataType`, `isa UnionAll`, `isa Union` | `false`, each one |
+| `Union{} isa Type` | `true` |
+| `Union{} <: Int`, `Int <: Union{}` | `true`, `false` |
+| `f(Union{})` with `f(::Type{<:Item})` | calls it |
+| the same with a second method `f(::Type{<:Sheet})` | `MethodError`: the call is ambiguous |
+| the same with a third method `f(::Type{Union{}})` | calls the third one |
+| `f(Union{})` with `f(::Type{T}) where {T}` and `T[]` in it | `Union{}[]` |
+| `Tuple{T,Int}` there | an error: a part of a tuple can not be `Union{}` |
+| `isabstracttype`, `isconcretetype`, `isstructtype`, `ismutabletype`, `isbitstype` of it | `false`, each one |
+| `ismutable(Union{})`, `isbits(Union{})` | `false`, `true` |
+| `nameof(Union{})`, `supertype(Union{})` | `MethodError` |
+| `missing === Missing()`, `isequal(missing, missing)`, `isequal(missing, 1)` | `true`, `true`, `false` |
+| `string(missing)`, `string(Any[missing, 1])` | `missing`, `Any[missing, 1]` |
+| `missing == 1`, `missing < 1`, `!missing`, `missing + 1` | `missing` |
+| `length(missing)`, `missing[1]` | `MethodError` |
+| `if missing` | `TypeError` |
+| `Union{Missing,Float64}[1]` | the element is `1.0` |
+
+## 3. The design of `Union{}`
+
+**E1. `Union{}` is the union without members.** The compiler already has unions, and its rules for them hold: each member of `Union{}` stands below each type, so `Union{} <: T` is `true`. `T <: Union{}` is `true` only for `Union{}`.
+`Union{Union{},Int}` is `Int`.
+
+**E2. As a value, it has a type of its own below `Type`:** `Core.TypeofBottom`, beside `DataType`, `UnionAll` and `Union`. No program can write this name, as it can not write `Base.CodePointError{UInt32}`.
+
+- *The other way:* the type `Union`. It needs no new type, but `Union{} isa Union` is then `true`, and a method `pick(::Union)` takes it. Both are wrong answers.
+
+**E3. In the text, it stands as a value and in `Type{Union{}}`.** The checker refuses it as the type of a field, of an element, of an argument, of a variable, of a keyword and of a result, and in the braces of another type. No value has this type, so
+such a place can never hold one. When only the run knows that a `T` is `Union{}`, `Vector{T}` and `Box{T}` have the answers of Julia, and `Tuple{T,Int}` ends the run.
+
+**E4. A call with it selects its method as in Julia.** `Type{Union{}}` accepts fewer types than each `Type{<:Item}`, so it wins. Two methods for `Type{<:Item}` and `Type{<:Sheet}` stay correct, as in Julia: only the call with `Union{}` has no winner, and
+it throws a `MethodError`.
+
+## 4. The design of `missing`
+
+**M1. `Missing` is a struct without fields that the compiler defines,** as it defines `WeakRef`. The run process then knows its description. `missing` is a constant of the library: `const missing = Missing()`.
+
+- *The other way:* a struct of the library with own methods of `==`, `<` and `!`. Their only work is to end the run, and the library has no call that ends the run where no `catch` takes it. It would also need new methods in the direct code of each open `==`.
+
+**M2. An operation that gives `missing` in Julia ends the run,** as the owner decided (P11): "Giulia has no `==` of `Missing` and `Int64` yet, and Julia has one". No `catch` takes this end. When the compiler knows the types, it is an error of the edit.
+
+- This is the way that `==` of a `WeakRef` with an open type has today. An open `==` asks the run process only after it found no method of the program. So the code of an open `==` does not change.
+- An operation that Julia does not have either, such as `length(missing)`, throws the `MethodError` of Julia.
+
+**M3. These have the answer of Julia:** `===`, `!==`, `isequal`, `hash` (with another number, as for each value), `isa`, the print, `if missing`, and the change of a number in a place such as `Union{Missing,Float64}`.
+
+**M4. The library gets** `missing`, `ismissing(x)`, `nonmissingtype(T)`, `skipmissing(items)` and `coalesce(values...)`.
+
+## 5. `MethodError(f, args)`
+
+No source file of the editor makes a `MethodError`. Only one test of its kernel does, and this test is about the world age of Julia, which Giulia does not have. So this part has no user now. It needs a field with the called function in each `MethodError`. The
+proposal is to leave it out until a program needs it.
+
+## 6. The steps
+
+- [ ] **Step 1: `Union{}` in the compiler and in the run process** (E1 to E4). *Done when* each line of the first part of section 2 gives the answer of Julia, with `Union{}` in the text and as a value that only the run knows.
+- [ ] **Step 2: `Missing` in the compiler and in the run process** (M1 to M3). *Done when* each line of the second part gives the answer of Julia or ends the run, and the code of an open `==` is the same as before.
+- [ ] **Step 3: the functions of the library** (M4). *Done when* each one gives the results of stock Julia for random lists.
+- [ ] **Step 4: the documents, the random programs and the measures.** *Done when* the random programs have both forms, and no row of the exact measures is more than 2 % worse.
+
+The seed and the land come after the land of `computed-constants`. The land needs a word of the owner of its own.
