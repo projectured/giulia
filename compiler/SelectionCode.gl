@@ -1379,13 +1379,13 @@ end
 # Add the form of a value in the braces of a `Val`.
 function add_value_form!(words::Vector{String}, names::TextTable, value::Int)
     text = get_text(names, value)
-    if get_byte(text, 1) != 58
+    if !is_symbol_part(text)
         push!(words, make_number_text(TYPE_FORM_KNOWN))
         push!(words, make_number_text(make_val_word(names, value)))
         return
     end
     bytes = String[]
-    add_text_words!(bytes, get_text_part(text, 2, ncodeunits(text)))
+    add_text_words!(bytes, get_symbol_text(text))
     push!(words, make_number_text(TYPE_FORM_SYMBOL))
     push!(words, make_number_text(length(bytes)))
     for word in bytes

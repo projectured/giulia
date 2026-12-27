@@ -9,6 +9,8 @@ function identity₆₈₇₂(value)
     return value
 end
 
+function any₆₈₇₃ end
+
 # Whether the test is `true` for an item of the list. The items after the first one of them get no test.
 function any₆₈₇₃(test::F, items::A)::Bool where {F, A<:AbstractVector}
     for item in items
@@ -17,13 +19,6 @@ function any₆₈₇₃(test::F, items::A)::Bool where {F, A<:AbstractVector}
         end
     end
     return false
-end
-
-function foreach₆₈₇₄(action::F, items::A)::Nothing where {F, A<:AbstractVector}
-    for item in items
-        action(item)
-    end
-    return nothing
 end
 
 # The place of the first item for which the test is `true`, or `nothing`.
@@ -172,6 +167,8 @@ function any₆₈₇₃(test::F, items::I)::Bool where {F, I<:Union{NamedTuple,
     end
     return false
 end
+
+function all₇₁₈₂ end
 
 # Whether the test is `true` for each item of the list. The items after the first one without it get no test.
 function all₇₁₈₂(test::F, items::A)::Bool where {F, A<:AbstractVector}
@@ -403,4 +400,39 @@ function deleteat!₈₂₈₅(items::Vector{T}, flags::F)::Vector{T} where {T, 
         throw(BoundsError(items, flags))
     end
     return deleteat!(items, findall(flags))
+end
+
+function foreach₆₈₇₄(action::F, items::I)::Nothing where {F, I}
+    for item in items
+        action(item)
+    end
+    return nothing
+end
+
+# One item of each collection in each call, up to the end of the shorter one.
+function foreach₆₈₇₄(action::F, items::I, others::J)::Nothing where {F, I, J}
+    item = iterate(items)
+    if item === nothing
+        return nothing
+    end
+    other = iterate(others)
+    while other !== nothing
+        action(item[1], other[1])
+        item = iterate(items, item[2])
+        if item === nothing
+            return nothing
+        end
+        other = iterate(others, other[2])
+    end
+    return nothing
+end
+
+# The first place with `true`.
+function findfirst₆₈₇₅(flags::A)::Union{Nothing,Int} where {A<:AbstractVector{Bool}}
+    for place in 1:length(flags)
+        if flags[place]
+            return place
+        end
+    end
+    return nothing
 end

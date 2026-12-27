@@ -6,7 +6,7 @@ Giulia has five things that are built. This guide says how to build each one, an
 
 | What | Command | When |
 | --- | --- | --- |
-| the program `giulia` | `sh runtime/compile.sh <path>` | before the first start of a server, and after a change of `runtime/`. The server copies its own file into the store. The server in Julia makes the file itself. |
+| the program `giulia` | `sh runtime/compile.sh <path>` | before the first start of a server, and after a change of `runtime/`, for example by a `git pull`. The server copies its own file into the store. The server in Julia makes the file itself. |
 | the compiler as machine code in Julia | Julia builds the package | after a change of `compiler/` or `src/`, at the next load of the package |
 | the server in the language, for the tests | `julia --project --threads auto server/build.jl` | the tests do it themselves; the build keeps the code of each function that did not change |
 | the seed in git | `giulia write-seed server seed` | when a clone can not start with the old seed ([below](#a-new-seed)) |

@@ -19,7 +19,7 @@ A program holds structs, abstract types, functions and constants. The top level 
 | a method | `function name(argument::Type)` … `end`, with an optional `::Type` after the arguments. An argument without a type has the type `Any`. An argument can be without a name, as `::Label`. The last arguments can have a default value, as `b::Int = 2`. The arguments after a `;` are keywords, with a default value or without one, as `; color::Int = 0, size::Int`. `cells::Cell...` before the `;` [takes each other value](#a-method-with-any-number-of-values-and-the-elements-of-a-list), and `options...` as the last keyword [takes each other keyword](#keywords-from-a-value). |
 | a method with any number of values | `function name(first::Type, rest::Type...)` … `end` ([below](#a-method-with-any-number-of-values-and-the-elements-of-a-list)) |
 | a method that no caller copies | `@noinline function name(argument::Type)` … `end`, in one line up to the `)`. The code of the method is then in no caller ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). It stands also before an inner method of a struct. |
-| a method of a type | `function Name(argument::Type)` … `end`, where `Name` is a struct. A method that calls `new(...)` is an inner method, and it stands inside its struct, after the fields. |
+| a method of a type | `function Name(argument::Type)` … `end`, where `Name` is a struct or an abstract type. A method of a struct that calls `new(...)` is an inner method, and it stands inside its struct, after the fields. |
 | a method of a function of the language | `function Base.length(stack::Stack)` … `end`, and for an operator `function Base.:(==)(a::Color, b::Color)` … `end` ([below](#the-own-methods-of-an-operation)) |
 | a function without a method | `function name end` |
 | the restrictions of a function | `keeps(area, Algorithm, ends)`: the name of the function, then words of the language and names of sets. Each method of the function keeps them, also a later one and one with keywords ([below](#the-set-of-a-function)). The line takes the place of `function area end`. |
@@ -89,6 +89,9 @@ its methods and the default constructor, as each other call does
 A method with exactly the types of the fields takes the place of the default constructor, so it must call `new`. The text of a struct holds its
 inner methods after the fields, as Julia reads them, and a method inside a struct that does not call `new` stands after the struct
 ([decision 110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)).
+
+An abstract type can have methods too, such as `function Shape(size::Int)` that gives a `Round <: Shape`. It has no default constructor and no `new`, because it has no value of its own
+([decision 274](../../design/architecture-decisions.md#274-an-abstract-type-has-methods-and-a-constant-has-none)).
 
 A function whose name starts with `test_` and that has no argument is a test. A test must give a `Bool`.
 
@@ -214,6 +217,7 @@ among the methods as in Julia.
 
 - **The value in the braces** is a symbol, a whole number from -288230376151711744 to 288230376151711743, or a `Bool`. Julia takes more: each `Int`, and other values that are only bits. The checker refuses them, and a run stops for
   such a value that only the run knows.
+- **A symbol whose text is no name** stands there as `Val{Symbol("git+file")}`, as Julia prints it. `Val{Symbol("dark")}` is `Val{:dark}`. The text has no comma, no brace, no quote, no `\`, no `$` and no control character.
 - **`Val(name)` with a variable** selects its method when the program runs, but only when `f` has a method with a `Val{…}`. `hasmethod(f, Tuple{Val{name}})` asks the same question. `hasmethod` takes each
   written `Val` too: `Tuple{Val{:dark},Int}`, and `Tuple{Val,Int}` for a method that takes each `Val`. An `invoke` does not take a written `Val{:dark}` yet.
 - **`K` is a value in the method,** as in `get_color(::Val{K}) where {K} = K`. It is no type there: the checker refuses `x::K`, and also a limit such as `where {K<:Symbol}`. In the code for a value that only the run knows, `K` has the type
@@ -281,6 +285,20 @@ A variable that gets values of two types has the wider of the two types, or a un
 A struct that can not change lies inside the value that holds it. A struct that can change, an array and a text is an address. A value in a
 place of an open type is an address also, and a number there gets a box
 ([machine-code.md](machine-code.md#what-belongs-to-the-code), [decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)).
+
+**A struct can name itself in its fields** when a value of it can exist without another one, as in Julia:
+
+```julia
+struct Entry
+    name::String
+    others::Vector{Entry}            # an array can be empty
+    children::Dict{Any,Entry}        # a dictionary too
+    above::Union{Nothing,Entry}
+end
+```
+
+`entry::Entry`, `pair::Tuple{Int,Entry}` and `box::Box{Entry}` with `struct Box{T} value::T end` are the error "Entry holds itself", because each value needs another one first. Two structs whose definitions name each other are the same error,
+because Julia needs each of them before the other one: `struct A items::Vector{B} end` and `struct B items::Vector{A} end`. `Union{Nothing,B}` does not count there.
 
 ### The abstract types of the arrays
 
@@ -1419,8 +1437,10 @@ end
 | a call with the elements of a list | `count_cells(title, row...)`, `f(first..., 1, second...; width = 40)`, with a list at each place before the `;` |
 
 - **The method and its errors have the slot `count_cells(String, Vararg{Cell})`,** as Julia lowers the text.
-- **Of two methods that fit, the one wins that wins in Julia,** as `f(a::Int, b::Int)` before `f(a::Int, b...)`, and `f(::Box...)` before `f(::Any)`. When Julia needs a union or a type parameter to find its winner, the call is an
-  error that names both methods.
+- **Of two methods that fit, the one wins that wins in Julia,** as `f(a::Int, b::Int)` before `f(a::Int, b...)`, and `f(::Box...)` before `f(::Any)`. Julia compares the types from the
+  first place on. When both methods have a part that repeats, a type that is a member of a union there does not win against the union. So `f(::Union{Int,String}...)` wins against `f(::Any, ::String...)` for `f("a")`. When Julia needs a type
+  parameter or another rule for a union to find its winner, the call is an error that names both methods.
+- **A method wins only when it wins against each other method that fits,** as in Julia. Three methods with a part that repeats can have no winner although one of them loses against none.
 - **A list is what `(items...,)` takes:** a tuple, a tuple with names, an array, a text, a character or a number. All values come from left to right, and then the code reads the lists.
 - **When the compiler knows the count of each list,** the call is the call with the values, with the same errors. Else the call selects its method when the program runs, and a call that no method takes throws a `MethodError`.
   A function that the program does not have is an error of the edit in both cases.
@@ -1975,7 +1995,7 @@ In Julia, `label.size` is the call `getproperty(label, :size)`. These functions 
 | `getproperty(value, name)` | what `value.name` gives |
 | `setproperty!(value, name, other)` | the value that the field has after `value.name = other` |
 | `hasproperty(value, name)` | whether `propertynames(value)` has the name |
-| `propertynames(value)` | `fieldnames(typeof(value))`, but `()` for an array. A tuple with names gives its names, also when only the run knows them |
+| `propertynames(value)` | `fieldnames(typeof(value))`, but `()` for an array. A tuple with names gives its names, also when only the run knows them or the type of a part |
 
 All rules of [the section above](#the-functions-that-find-a-field-by-its-name) hold for them, with these differences:
 
@@ -2206,6 +2226,21 @@ the struct. A function that has `f` as a value is blocked by each method of `f` 
 that puts an `AtLeast`, or a value that holds one such as a `Vector{AtLeast}`, into a place of an open type, because a call of the value there can
 reach the method.
 
+Nobody knows the types of the values behind a blocked call. So a blocked definition gets an error of its own only when the error holds for each type that
+these values can have. In this text, only the line `take_name(1)` gets one, and `items[2:end]` can be a list for the checker, although it does not
+know the type of `2:end` there:
+
+```julia
+function count_rest(items::Vector{Item})
+    broken()                     # `broken` has an error
+    take_name(1)                 # there is no take_name(Int); take_name exists as take_name(String)
+    return count(items[2:end])   # no error
+end
+```
+
+- **An error can come later.** When `broken` is right again, the definition can get errors that nobody could know before.
+- **Code behind a call that never comes back** has the errors of code that runs while this call is blocked.
+
 | Message | When |
 | --- | --- |
 | `this is not in the language` | a construct of Julia that the language does not have, such as a second `;` in the arguments or a `;` with no keyword after it |
@@ -2346,6 +2381,7 @@ reach the method.
 | ``T is a type parameter, so nothing stands in braces behind it`` | `T{Int}` |
 | ``nothing stands in braces behind `Int` `` | braces behind another type or function of the language |
 | `` `Val` takes a symbol, a whole number, `true`, `false` or a type parameter in its braces, …`` | `Val{Int}`, and a value in the braces of another type, such as `Box{:dark}` |
+| ``a symbol in the braces of `Val` has no comma, no brace, no quote, …`` | `Val{Symbol("a,b")}` |
 | ``write `Val{:dark}()` without a value, or `Val(name)` with one`` | `Val{:dark}(x)` |
 | ``write each type in the braces here, and not a limit such as `<:Item` `` | `<:Item` in the braces of a supertype or of a call |
 | ``only a method that starts with `function` has a `where`; …`` | a `where` of a closure or of a local function |

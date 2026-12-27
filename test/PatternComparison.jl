@@ -1,0 +1,204 @@
+# The regular expressions of the library, `library/pattern.gl` and `library/match.gl`: random patterns and the patterns of the editor, each with random texts, give in Giulia the matches, the prints and
+# the errors of stock Julia. A pattern draws the texts that it can find, so most searches have a match.
+
+load_helpers("LanguageRun", "SmallFunctionUse")
+
+const PATTERN_LIBRARY = string(SMALL_LIBRARY, "\n", join(map(read_library_group, ["pattern.gl", "match.gl"]), "\n"))
+
+# A call has a pattern, its flags and its texts with a `\1` between them. The result has a `\2` between the results of the texts. A text with
+# bytes that belong to no character has a `-` before it, and each other one a `+`: after an empty match, `eachmatch` of Julia goes on behind the next wrong byte and loses the matches before it, and the one of
+# Giulia gives them.
+const PATTERN_PROGRAM = """
+    function describe_match(found::Union{Nothing,RegexMatch{String}})::String
+        if found === nothing
+            return "nothing"
+        end
+        texts = String[string(found.offset, " <", found.match, "> ", found.offsets, " ", found, " ", length(found), " ", keys(found))]
+        for (group, capture) in enumerate(found)
+            if capture === nothing
+                push!(texts, string("nothing ", found[group] === nothing))
+            else
+                push!(texts, string("<", capture, "> ", capture.offset, " ", found[group] == capture))
+            end
+        end
+        return join_texts(texts, "; ")
+    end
+    function describe_matches(pattern::Regex, text::String)::String
+        texts = String[]
+        for found in eachmatch(pattern, text)
+            push!(texts, describe_match(found))
+            if length(texts) > 40
+                break
+            end
+        end
+        return join_texts(texts, " / ")
+    end
+    function describe_error(call::F)::String where {F}
+        try
+            return call()
+        catch exception
+            if exception isa ErrorException
+                return string("error: ", exception.msg)
+            end
+            rethrow()
+        end
+    end
+    function run_search(pattern::Regex, text::String)::String
+        size = ncodeunits(text)
+        found = string(describe_match(match(pattern, text)), " ", occursin(pattern, text))
+        if size == 0
+            return found
+        end
+        first = thisind(text, 1 + div(size, 3))
+        last = thisind(text, size - div(size, 5))
+        return string(found, " | ", describe_match(match(pattern, SubString(text, first, last))), " | ", describe_match(match(pattern, text, first)))
+    end
+    function run_pattern(text::String)::String
+        parts = split(text, '\\x01')
+        pattern = make_expression(String(parts[1]), String(parts[2]))
+        results = String[string(pattern, " ", pattern == make_expression(String(parts[1]), String(parts[2])))]
+        for part in parts[3:end]
+            content = String(chop(part; head = 1, tail = 0))
+            push!(results, describe_error(() -> run_search(pattern, content)))
+            if startswith(part, "+")
+                push!(results, describe_error(() -> describe_matches(pattern, content)))
+            else
+                push!(results, "")
+            end
+        end
+        return join_texts(results, "\\x02")
+    end
+    """
+const MAKE_EXPRESSION = """
+    function make_expression(pattern::String, flags::String)::Regex
+        return Regex(pattern, flags)
+    end
+    """
+
+# PCRE2 without the parts of it that have other results than its own rules: its machine code finds no match of `(ab|b)\w{2}` in `xbcd`, one optimization finds none of `.+\R` in "ab\r", and another one leaves out
+# places of a text with bytes that are no character when the pattern starts with `.*`.
+const MAKE_EXACT_EXPRESSION = """
+    function make_expression(pattern::String, flags::String)
+        expression = Regex(pattern, flags)
+        Base.PCRE.free_re(expression.regex)
+        expression.regex = Base.PCRE.compile(pattern, expression.compile_options | Base.PCRE.NO_AUTO_POSSESS | Base.PCRE.NO_DOTSTAR_ANCHOR)
+        return expression
+    end
+    """
+
+compile_patterns(; settings...) = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM); settings...)
+const STOCK_PATTERNS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXPRESSION, PATTERN_PROGRAM))
+const EXACT_PATTERNS = define_in_julia(string(TEXT_FUNCTIONS, MAKE_EXACT_EXPRESSION, PATTERN_PROGRAM))
+
+"The text of a search that has too many ways."
+const LIMIT_TEXT = "error: PCRE.exec error: match limit exceeded"
+"The start of the error for a form of Julia that the library does not have."
+const MISSING_FORM = "Giulia has no "
+
+# The random patterns
+
+"An item of a random pattern: its text, and a function that draws a text which the item finds in most cases."
+struct PatternItem
+    text::String
+    draw::Function
+end
+
+const SMALL_ITEMS = [("a", ["a"]), ("b", ["b"]), ("ab", ["ab"]), ("k", ["k", "K", "\u212a"]), ("é", ["é", "É"]), ("0", ["0"]), (" ", [" "]), ("-", ["-"]), ("\\.", ["."]), ("\\n", ["\n"]), ("\\x41", ["A", "a"]), (".", ["a", "é", "\r", "😀"]),
+                     ("\\w", ["a", "Z", "_", "9", "é", "日"]), ("\\W", [" ", "-", "÷"]), ("\\d", ["0", "7", "٣"]), ("\\D", ["a", "."]), ("\\s", [" ", "\t", "\n", "\u85", "\u2028"]), ("\\S", ["a", "é", "."]), ("\\R", ["\n", "\r\n", "\r", "\u2028"]),
+                     ("[ab]", ["a", "b"]), ("[^a]", ["b", "\n", "é", "😀"]), ("[a-k]", ["c", "k", "K"]), ("[^\\s:]", ["a", "é", "-"]), ("[\\w-]", ["a", "-", "é"]), ("[é-ü]", ["é", "ö", "Ö"]), ("[0-9]", ["3"]), ("[]a]", ["]", "a"]), ("[^\"\\\\]", ["a", "é"]),
+                     ("[[:alpha:]_]", ["a", "é", "_"]), ("[^[:lower:]]", ["A", "0"]), ("[\\W\\d]", ["1", " "]), ("\\Qa.b\\E", ["a.b"])]
+const PLACES = ["^", "\$", "\\b", "\\B", "\\A", "\\z", "\\Z", "(?i)", "(?m)", "(?s)", "(?<=a)", "(?<!a)", "(?<=\\s|ab)", "(?<![\\w!])", "(?=b)", "(?!b)", "(?=.*a)", "(?!\\d+)", "(?#a note)", "(?<=(?:ab){2}|^)"]
+const REPEATS = [("*", 0:4), ("+", 1:4), ("?", 0:1), ("{2}", 2:2), ("{1,3}", 1:3), ("{,2}", 0:2), ("{2,}", 2:4)]
+const LETTERS = ["a", "b", "ab", "k", "A", "K", "0", "9", " ", "\t", "\n", "\r", "_", "-", ".", ":", "\"", "\\", "(", "]", "é", "ß", "÷", "日", "٣", "\u2028", "\u212a", "😀"]
+draw_letters(random, limit) = join(rand(random, LETTERS, rand(random, 0:limit)))
+
+function draw_item(random, depth)
+    choice = rand(random, 1:100)
+    if depth == 0 || choice <= 20
+        text, samples = rand(random, SMALL_ITEMS)
+        return PatternItem(text, () -> rand(random, samples))
+    elseif choice <= 45
+        first, second = draw_item(random, depth - 1), draw_item(random, depth - 1)
+        return PatternItem(first.text * second.text, () -> first.draw() * second.draw())
+    elseif choice <= 65
+        # One character or a group can stand before a repeat, and `ab*` repeats only the `b`.
+        item, (sign, counts), kind = draw_item(random, depth - 1), rand(random, REPEATS), rand(random, ("", "", "", "?", "+"))
+        is_group = length(item.text) > 1
+        return PatternItem(string(is_group ? rand(random, ("(", "(?:")) : "", item.text, is_group ? ")" : "", sign, kind), () -> join(item.draw() for _ in 1:rand(random, counts)))
+    elseif choice <= 80
+        first, second = draw_item(random, depth - 1), draw_item(random, depth - 1)
+        return PatternItem(string(rand(random, ("(", "(", "(?:", "(?<n>", "(?>")), first.text, "|", second.text, ")"), () -> rand(random, Bool) ? first.draw() : second.draw())
+    elseif choice <= 92
+        item, place = draw_item(random, depth - 1), rand(random, PLACES)
+        return PatternItem(rand(random) < 0.7 ? place * item.text : item.text * place, item.draw)
+    elseif choice <= 96
+        item = draw_item(random, depth - 1)
+        return PatternItem("($(item.text))\\1", () -> repeat(item.draw(), 2))
+    end
+    item = draw_item(random, depth - 1)
+    return PatternItem(string(rand(random, ("(?i:", "(?s-m:", "(?x: ", "(?=", "(?!")), item.text, ")"), item.draw)
+end
+
+"A part of a pattern that is wrong, or that changes how the pattern reads its rest."
+const WRONG_PARTS = ["(", ")", "[", "]", "+", "**", "{3,1}", "{1", "\\", "(?", "(?<", "(?<1>a)", "(?z)", "[z-a]", "[a-\\d]", "[[:foo:]]", "\\y", "\\8", "\\x{110000}", "(?<=a+)", "a{65536}", "\\K", "\\p{L}", "(?R)", "(?|a|b)", "(*UTF)"]
+
+"A random text for an item: letters, or what the item finds between letters. Some texts have a byte that belongs to no character, and some are long."
+function draw_pattern_text(random, item::PatternItem)
+    choice = rand(random)
+    choice < 0.15 && return draw_letters(random, 12)
+    choice < 0.18 && return join(rand(random, rand(random, (["a", "b"], ["a", "a", "k", "é"], ["a"])), rand(random, 30:200)))
+    text = join(string(rand(random, Bool) ? draw_letters(random, 3) : "", item.draw()) for _ in 1:rand(random, 1:3)) * draw_letters(random, 2)
+    (rand(random) < 0.9 || isempty(text)) && return text
+    bytes = Vector{UInt8}(text)
+    bytes[rand(random, eachindex(bytes))] = rand(random, 0x80:0xff)
+    return String(bytes)
+end
+
+make_pattern_call(pattern, flags, texts) = join([pattern; flags; [string(isvalid(text) ? "+" : "-", text) for text in texts]], "\1")
+
+"A call for a random pattern with some texts."
+function draw_pattern_call(random, text_count)
+    item = draw_item(random, 3)
+    text = item.text
+    if rand(random) < 0.08
+        place = rand(random, 0:length(text))
+        text = string(first(text, place), rand(random, WRONG_PARTS), chop(text; head = place, tail = 0))
+    end
+    flags = rand(random, ("", "", "", "i", "m", "s", "x", "im", "sx"))
+    return make_pattern_call(text, flags, [draw_pattern_text(random, item) for _ in 1:text_count])
+end
+
+"""
+Compare the calls with stock Julia. Return the number of the patterns and of the answers, where a text has one for `match` and one for `eachmatch`, of the answers with a match, of the patterns that both refuse, of those that both refuse with different texts, of those with
+a form that the library does not have, of the searches that stop at the limit of the steps in Giulia, and of the differences. The first differences are in the output. A pattern with two faults is refused with
+different texts, because the library can name the other one.
+"""
+function compare_pattern_calls(program, program_module, calls)
+    patterns, answers, found, wrong, other_texts, missing, limited, different = 0, 0, 0, 0, 0, 0, 0, 0
+    function report(call, stock, own)
+        different += 1
+        different <= 10 && println(repr(split(call, '\1')[1:2]), "\n  stock Julia: ", stock, "\n  Giulia:      ", own)
+    end
+    for (call, result) in zip(calls, run_calls(program, ["run_pattern" => call for call in calls]; time_limit = 60.0))
+        outcome, stock_text, exception = run_in_julia(program_module, "run_pattern", call)
+        patterns += 1
+        if startswith(result.text, MISSING_FORM)
+            missing += 1
+        elseif outcome != Giulia.passed || result.outcome != Giulia.passed
+            is_wrong_in_both = outcome == result.outcome && all(startswith("PCRE compilation error: "), (stock_text, result.text))
+            is_wrong_in_both ? (wrong += 1; other_texts += stock_text != result.text) : report(call, stock_text, result.text)
+        else
+            texts = [""; split(call, '\1')[3:end]]
+            for (place, (stock, own)) in enumerate(zip(split(stock_text, '\2'), split(result.text, '\2')))
+                answers += 1
+                found += contains(stock, '<')
+                own == LIMIT_TEXT && stock != own && (limited += 1; continue)
+                stock == own || report(call, repr(texts[place ÷ 2 + 1]) * " " * stock, own)
+            end
+        end
+    end
+    return (; patterns, answers, found, wrong, other_texts, missing, limited, different)
+end
+
+const COMPILED_PATTERNS = compile_patterns()
+compare_patterns(random, count) = compare_pattern_calls(COMPILED_PATTERNS, EXACT_PATTERNS, [draw_pattern_call(random, 8) for _ in 1:count])

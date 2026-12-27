@@ -19,7 +19,7 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
             refuse_request(store, combine_texts([show_name(bound, thing.slot), " has no facts, because it is no code: it names the types for which a method has a code of its own"]))
         elseif thing.kind == NODE_FUNCTION
             push!(slots, thing.slot)
-        elseif thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
+        elseif can_have_methods(thing)
             for method in list_thing_methods(bound, index)
                 push!(slots, load_thing!(bound, method).slot)
             end

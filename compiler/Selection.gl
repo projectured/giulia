@@ -85,7 +85,7 @@ function selects_by_types(program::Program, methods::Vector{Int})
     return false
 end
 
-# The methods that fit a slot of a call, where none accepts fewer types than another one. A method with a type that the checker refuses, such as
+# The method that fits a slot of a call and wins against each other one that fits, or two or more methods that fit when none does. A method with a type that the checker refuses, such as
 # `Vector{<:Item}`, is the one for each call with as many values when no method has exactly the types of the call. The call then has the method as its
 # obstacle, and does not run another method.
 function list_best_methods(program::Program, slot::Int)
@@ -116,6 +116,16 @@ function list_best_methods(program::Program, slot::Int)
         end
         if is_best
             push!(best, fitting[index])
+        end
+    end
+    if length(best) == 1
+        # The order of methods with a part that repeats is not transitive: `f(::Union{Int,Nothing}, ::T...)` wins against `f(::Any)`, which wins against `f(::Any, ::Vector...)`, and the
+        # first and the last one have no order.
+        winner = signatures[find_number_place(fitting, best[1])]
+        for index in 1:length(fitting)
+            if fitting[index] != best[1] && !wins_against(program, winner, signatures[index])
+                push!(best, fitting[index])
+            end
         end
     end
     return best

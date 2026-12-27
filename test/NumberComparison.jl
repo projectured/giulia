@@ -1,10 +1,10 @@
 # Compares each operation on two numbers with stock Julia: the bits and the type of the result, or the type of the exception. One program text runs in
 # both. It makes its random numbers itself, with the limits of each type among them, and gives a number for all results of a case. `x ^ y` with a float as the exponent
-# comes from the library, so the program in Giulia has two groups of it, and stock Julia has its own methods.
+# and the functions of angles come from the library, so the program in Giulia has three groups of it, and stock Julia has its own methods.
 
 load_helpers("LanguageRun", "LanguageText")
 
-const NUMBER_LIBRARY = read_library_group("number.gl") * "\n" * read_library_group("power.gl")
+const NUMBER_LIBRARY = join(map(read_library_group, ["number.gl", "power.gl", "trigonometry.gl"]), "\n")
 
 const WHOLE_NUMBERS = ["Int", "Int32", "Int16", "Int8", "UInt64", "UInt32", "UInt16", "UInt8"]
 const INTEGERS = [WHOLE_NUMBERS; "Bool"]
@@ -41,6 +41,13 @@ function write_whole_number(type, number)
     type == "UInt64" && number > typemax(Int) && return "reinterpret(UInt64, $(write_whole_number("Int", number - big(2)^64)))"
     return "$type($number)"
 end
+
+# Numbers that are hard for a power, a logarithm or an angle: the limits of a float, and the neighbours of 1 and of the places where another rule starts.
+const HARD_FLOATS = [0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 2.0, -2.0, 3.0, -3.0, Inf, -Inf, NaN, nextfloat(0.0), -nextfloat(0.0), floatmin(Float64), prevfloat(floatmin(Float64)), floatmax(Float64),
+                     -floatmax(Float64), nextfloat(1.0), prevfloat(1.0), 24576.0, 24577.0, -4096.0, -4097.0, -24577.0, 2.0^53 - 1, 1.0 - 2.0^53, 2.0^62, 1.5 * 2.0^62, 2.0^63, -2.0^63, 1e300, -1e300]
+
+"A list with the bits of each float, as a text of the language."
+write_float_list(floats) = string("[", join(("reinterpret(Float64, $(write_whole_number("UInt64", reinterpret(UInt64, float))))" for float in floats), ", "), "]")
 
 const NUMBER_FUNCTIONS = """
 mutable struct Source
@@ -261,13 +268,13 @@ end
 
 """
 Compare cases with stock Julia, each one with `count` random pairs. Return a text for each case that differs: its body, its types, the first pair that
-differs, and what Julia gives for it. An exception that the compiler does not know for the function differs too.
+differs, and what Julia gives for it. An exception that the compiler does not know for the function differs too. `julia_head` has what only stock Julia needs before the program.
 """
-function compare_numbers(cases, seed, count)
+function compare_numbers(cases, seed, count; julia_head = "")
     text = NUMBER_FUNCTIONS * NUMBER_TYPE_FUNCTIONS * replace(PLACE_TYPES, "struct Place" => "mutable struct Place") *
            join(write_number_case(number, case, seed) for (number, case) in enumerate(cases))
     program = compile_program(NUMBER_LIBRARY * "\n" * text)
-    program_module = define_in_julia(text)
+    program_module = define_in_julia(julia_head * text)
     results = run_calls(program, ["run_$number" => "1,$count" for number in eachindex(cases)]; time_limit = 60.0)
     differences = String[]
     for (number, (case, result)) in enumerate(zip(cases, results))

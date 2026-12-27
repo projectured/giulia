@@ -604,7 +604,7 @@ function read_tree!(reader::TextReader, names::TextTable)::Node
     return node
 end
 
-# Read the kind and the name of a node. The place of the reader is then the first child, or the end of the node.
+# Read the kind and the name of a node. A text, a symbol and a command can be empty, and another node without a name has the number 0. The place of the reader is then the first child, or the end of the node.
 function read_node_start!(reader::TextReader, names::TextTable)
     kind = get_byte(reader.text, reader.place)
     first = reader.place + 1
@@ -615,7 +615,7 @@ function read_node_start!(reader::TextReader, names::TextTable)
     name = 0
     if kind == NODE_INTEGER || kind == NODE_BOOL || kind == NODE_CHARACTER
         name = read_integer(reader.text, first, last - 1)
-    elseif last > first || kind == NODE_TEXT || kind == NODE_COMMAND
+    elseif last > first || kind == NODE_TEXT || kind == NODE_SYMBOL || kind == NODE_COMMAND
         name = get_number!(names, get_text_part(reader.text, first, last - 1))
     end
     reader.place = last + 1

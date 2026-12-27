@@ -565,7 +565,7 @@ function make_pieces()::Vector{String}
         "{Int}{Int}", "{Int\n, A}", "{Int}(1)", "{Int}()", "{Int}(1, a = 2)", "{Int} (1)", "{<:Int}(1)", "{Int}.x", "{Int}::Int", "Box{Int}",
         "Box{Int}(x)", "Box{Int}(x; a = 1)", "Box{Int}(a = 1)", "Box{<:Int}(x)", "Box{Int}(x) do y f(y) end", "Box{Int}(x).y", "Box{Int}[]",
         "Box{Int}[1]", "Box{Int, Bool}(x, x)", "Box{Box{Int}}", "Box{Int,<:Any}(x)", "Box{}", "Box{}(x)", "f(Box{Int})", "::Box{Int}",
-        "::Box{<:Item,Int}", "::Box{Item,<:Any}", "::Vector", "::Type", "::Type{Int}", "::Type{<:Item}", "::Type{Int, Int}", "::Val", "::Val{:a}",
+        "::Box{<:Item,Int}", "::Box{Item,<:Any}", "::Vector", "::Type", "::Type{Int}", "::Type{<:Item}", "::Type{Int, Int}", "::Val", "::Val{:a}", "::Val{Symbol(\"a+b\")}",
         "::Val{1}", "::Val{-1}", "::Val{true}", "::Val{Int}", "::Val{1.5}", "::Val{:a, :b}", "::Val{x}", "::Val{<:Int}", "::Ptr{<:Int}", "::Ptr",
         "::Union", "::Union{Int,<:Item}", "::Union{}", "::Union{Box{Int},Box{Bool},Nothing}", "::Int{Int}", "::Any{Int}", "::Nothing{Int}",
         "::Tuple{Int}", "::length{Int}", "::Cint{Int}", "::Box{Cint}", "::Vector{Cint}", "::Box{Vector}", "::Type{Type{Int}}", "::Box{Val{:a}}",
