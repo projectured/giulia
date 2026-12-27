@@ -183,7 +183,7 @@ function list_struct_fields(bound::BoundProgram, index::Int)
     return fields
 end
 
-# The methods of a function or of a type. A struct has its fields as members too.
+# The methods of a function or of a type. A struct has its fields as members too. The list can be the one of the program, so a caller that changes it takes a copy.
 function list_thing_methods(bound::BoundProgram, index::Int)
     if !is_struct_thing(load_thing!(bound, index))
         return load_members!(bound, index)
