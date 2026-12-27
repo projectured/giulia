@@ -240,3 +240,35 @@ const CONSTANT_STEP_PROGRAM = """
         end
     end
 end
+
+@testset "a constant shows, stays and moves as a method does" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            ask(arguments...; input = "") = last(send(arguments...; input))
+            # A field has its number in the text only while the compiler does not know the value before it.
+            ask("set", "main"; input = "struct Box\n    size::Int\n    name::String\nend\n\nconst BOX::Box = Box(3, \"a\")\n\nconst COPY = Box(SIZE, BOX.name)")
+            @test ask("show", "main", "COPY") |> contains("const COPY = Box(SIZE, BOX.name)")
+            ask("set", "main"; input = "const SIZE = make_size(4)")
+            ask("set", "main"; input = "function make_size(count::Int)\n    return count\nend")
+            @test ask("show", "main", "COPY") |> contains("const COPY = Box(SIZE, BOX.name)")
+
+            # A merge of a constant names the methods that its value needs, also one of an operator.
+            ask("branch", "other", "main")
+            ask("set", "other"; input = "function make_size(name::String)\n    return ncodeunits(name)\nend\n\nfunction Base.:(+)(first::Box, second::Box)\n    return Box(first.size + second.size, first.name)\nend\n\nconst SUM = (BOX + BOX).size + make_size(\"abc\")")
+            ask("branch", "target", "main")
+            answer = ask("merge", "other", "target", "--only", "SUM")
+            @test contains(answer, "make_size(String)") && contains(answer, "+(Box, Box)")
+            @test contains(ask("merge", "other", "target", "--only", "SUM", "--with-used"), "\"errors\": []")
+
+            # The code of a constant stays after a collect, so an edit of a test compiles only the test.
+            ask("set", "target"; input = "function test_sum()\n    return SUM == 9 && SIZE == 4\nend")
+            ask("collect")
+            answer = ask("set", "target"; input = "function test_sum()\n    return SIZE == 4 && SUM == 9\nend")
+            @test contains(answer, "\"passed\": 1") && contains(answer, "\"compiled_count\": 1,")
+
+            # A condition of a struct can break in the value of a constant.
+            ask("set", "target"; input = "struct Even\n    value::Int\nend\n\nmaintains(Even, even -> even.value % 2 == 0)\n\nconst EVEN = Even(make_size(4))")
+            @test contains(ask("explain", "target", "Even", "--facts"), """{"condition": "maintains(Even)", "can_break": [{"method": "EVEN", "line": 1, "step": "makes a value of the type Even"}]}""")
+        end
+    end
+end

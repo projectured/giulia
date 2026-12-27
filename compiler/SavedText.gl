@@ -192,7 +192,7 @@ function keep_thing_text!(bound::BoundProgram, texts::Vector{SavedText}, index::
     sources = list_text_sources(bound, texts, index, is_for_file)
     saved = get_kept_text!(texts, index)
     thing = load_thing!(bound, index)
-    answer = get_method_answer(bound, index)
+    answer = find_code_answer(bound, index)
     if saved.version == 0 || saved.content != thing.content || saved.requires != thing.requires || saved.provides != thing.provides ||
        saved.declares != thing.declares || saved.keeps != thing.keeps || saved.answer != answer || !has_same_numbers(saved.sources, sources)
         saved.content = thing.content
@@ -253,13 +253,13 @@ function get_named_thing(bound::BoundProgram, index::Int, place::Int)
     return 0
 end
 
-# The number of the answer about a method, or 0 for another thing.
-function get_method_answer(bound::BoundProgram, index::Int)
-    thing = load_thing!(bound, index)
-    if thing.kind != NODE_FUNCTION
+# The number of the answer about a method or about the value of a computed constant, or 0 for another thing.
+function find_code_answer(bound::BoundProgram, index::Int)
+    slot = find_thing_code(bound, index)
+    if slot == 0
         return 0
     end
-    return bound.program.questions[get_question!(bound.program, ASK_FUNCTION, thing.slot)].answer
+    return bound.program.questions[get_question!(bound.program, ASK_FUNCTION, slot)].answer
 end
 
 # ------------------------------------------------------------------------------------------------------------------ the file `numbers`

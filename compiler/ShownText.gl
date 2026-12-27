@@ -84,8 +84,7 @@ end
 # defines has its number.
 function make_shown_definition(bound::BoundProgram, index::Int, is_for_file::Bool)::Definition
     unfit = Int[]
-    thing = load_thing!(bound, index)
-    if thing.kind == NODE_FUNCTION || thing.kind == NODE_CONSTANT && find_code_slot(bound.program, thing.slot) != thing.slot
+    if find_thing_code(bound, index) != 0
         answer = read_method_answer(bound, index)
         unfit = answer.field_nodes
     end

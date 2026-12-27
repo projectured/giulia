@@ -587,6 +587,20 @@ function bind_open_names!(bound::BoundProgram)
     end
 end
 
+# The slot with the code of a method or of the value of a computed constant, or 0 for another thing.
+function find_thing_code(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    if thing.kind == NODE_FUNCTION
+        return thing.slot
+    elseif thing.kind == NODE_CONSTANT
+        slot = find_code_slot(bound.program, thing.slot)
+        if slot != thing.slot
+            return slot
+        end
+    end
+    return 0
+end
+
 # The answer of the compiler about a method, or about the value of a computed constant.
 function read_method_answer(bound::BoundProgram, index::Int)
     program = bound.program

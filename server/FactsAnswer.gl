@@ -158,7 +158,7 @@ function write_struct_condition!(writer::JsonWriter, bound::BoundProgram, index:
     write_key!(writer, "can_break")
     open_list!(writer)
     for method in list_struct_users(bound, index)
-        for code in list_fact_slots(bound, load_thing!(bound, method).slot)
+        for code in list_fact_slots(bound, find_thing_code(bound, method))
             for part in find_break_parts!(program, code)
                 if get_general_slot(program.names, part.method) == condition
                     write_part!(writer, bound, "method", CausePart(code, part.step, part.text, part.is_about_method))
@@ -170,7 +170,7 @@ function write_struct_condition!(writer::JsonWriter, bound::BoundProgram, index:
     close_object!(writer)
 end
 
-# The methods that name a struct or one of its fields, and those that make its values, in the order of the text.
+# The methods and the computed constants that name a struct or one of its fields, and the methods that make its values, in the order of the text.
 function list_struct_users(bound::BoundProgram, index::Int)
     found = Int[]
     for member in load_members!(bound, index)
@@ -187,7 +187,7 @@ function list_struct_users(bound::BoundProgram, index::Int)
     end
     methods = Int[]
     for user in found
-        if load_thing!(bound, user).kind == NODE_FUNCTION
+        if find_thing_code(bound, user) != 0
             push!(methods, user)
         end
     end

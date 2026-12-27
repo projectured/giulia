@@ -1,9 +1,9 @@
 # The part of the random programs of `RandomLanguageProgram.jl` with constants whose values a run computes: numbers, texts, lists, tuples, structs and closures, many of
 # them from constants before them, and a run that reads each one.
 
-# How a program reads a constant of each type as a number. A closure gives a number for a number.
+# How a program reads a constant of each type as a number. The call of a closure gives a value of an open type.
 const CONSTANT_READS = Dict("Int" => name -> name, "String" => name -> "ncodeunits($name)", "Vector{Int}" => name -> "add_items($name)", "Tuple{Int,String}" => name -> "$name[1] + ncodeunits($name[2])",
-                            "ConstantRecord" => name -> "$name.count + ncodeunits($name.text) + add_items($name.items)", "Any" => name -> "weigh_constant($name)", "Function" => name -> "$name($name(3))")
+                            "ConstantRecord" => name -> "$name.count + ncodeunits($name.text) + add_items($name.items)", "Any" => name -> "weigh_constant($name)", "Function" => name -> "weigh_constant($name($name(3)))")
 
 const CONSTANT_FUNCTIONS = """
     struct ConstantRecord
@@ -75,7 +75,7 @@ function make_constant_calls(random, name)
         function $name(text::String)
             found = String[]
         $(join(("    push!(found, make_number_text($read))" for read in reads), "\n"))
-            return join_texts(found, " ") * text
+            return combine_texts([join_texts(found, " "), text])
         end
         """
 end

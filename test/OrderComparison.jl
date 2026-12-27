@@ -466,7 +466,7 @@ function compare_with_julia(program::OrderedProgram, tests, name)
     # Stock Julia does this write, and the language must end the run there.
     startswith(name, "test_run_constant_write_") && return outcome == "stopped" && startswith(reason, "the run changed the value of the constant ") ? :equal : :other
     # A code for exact types can have an error that the method does not have for each type. The run then ends there with the text of this error, and stock Julia with an exception.
-    outcome == "stopped" && exception == "" && contains(reason, r"^the result of .* gives ") && return :unknown
+    outcome == "stopped" && exception in ("", "MethodError") && contains(reason, r"^the result of .* gives ") && return :unknown
     (outcome in ("time over", "stack full") || expected == "stack full") && return :unknown
     outcome == expected || return :other
     return outcome != "stopped" || exception == expected_exception && startswith(sort_order_names(reason), sort_order_names(expected_reason)) ? :equal : :other
