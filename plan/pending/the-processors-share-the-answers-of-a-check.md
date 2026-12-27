@@ -532,7 +532,7 @@ if answer === nothing
 end
 ```
 
-**Who builds what.** The sessions of both plans agree on these borders:
+**Who builds what.** The sessions of both plans agree on these borders. They are not a decision of the owner. The owner ordered the search on many threads on 2026-12-27, but did not see its design yet:
 
 - **The search on many threads** lets a stopped worker help, so 8 workers never need 16 threads. Its helpers end before the search returns, so a copy of the process never loses one. It does not build threads that run code.
 - **Step 5 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md)** gives each thread its stack and its room for new values, and also the stop of all threads, `@spawn`, locks and atomic values.
