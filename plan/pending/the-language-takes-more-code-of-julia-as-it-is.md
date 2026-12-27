@@ -698,9 +698,22 @@ The method of the library for a tuple tests the type of each part now (fault 264
 
 What stays:
 
-- A program with an own method such as `convert(::Type{V}, list::Cells) where {V<:AbstractVector}` and a value of an open type at a place of the type `AbstractVector` is refused, because this type is no value of the language yet.
+- A program with an own method such as `convert(::Type{V}, list::Cells) where {V<:AbstractVector}` and a value of an open type at a place of the type `AbstractVector` is refused (fault 266), because this type is no value of the language yet.
   The editor has this method for its `CellVector`, and one such field, `vector` of `DataFrameColumnEdit`. The place can ask the run process, as a part of a tuple does: `%placed(Type, Any)` takes `AbstractVector` as a value that the run makes. This
   repair changes the compiler, so it waits for a later seed.
+
+  ```julia
+  struct Cells
+      items::Vector{Int}
+  end
+  function Base.convert(::Type{V}, list::Cells)::V where {V<:AbstractVector}
+      return convert(V, list.items)
+  end
+  function get_list(value)::AbstractVector      # refused: `value` is `Any`
+      return value
+  end
+  ```
+
 - `convert(Vector, 1:3)` has no method, so a range at a place of the type `Vector` throws, as on `main`.
 - One own method with the types of a tuple, such as `convert(::Type{Point}, value::Tuple{Int,Int})`, stops each place whose type or value only the run finds, also a place of the type `String`. The call that selects between all methods of `convert` has an
   error then, because a call selects no method by the types in a tuple yet (part 6.2 of [the values](the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples)). A place whose type and value the compiler knows takes the method. No method of the
