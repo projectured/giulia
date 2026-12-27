@@ -87,3 +87,14 @@ The processor ran at about 2.2 GHz in place of 5.2 GHz in this evening, because 
 - **A fault of the probe:** the search for the callers of a function did not go through the lists, so it did not find `draw(value; size = 2)` as a call of `draw`. A test now has this case.
 - **The states of the first pair of branches** (decision 281 and the repair of fault 177) are 577,366 for the older text of the editor, and those of `main` 3c4f28fe9 are 448,786. All of the difference comes from the repair of fault 177: the check asks for the code of each
   slot that the compiler makes itself. About 73 % of the codes of the check are in the executable. The own `convert` methods add 2 questions. A small edit costs 0 to 0.45 s more.
+- **The small edits,** on 2026-12-28 at 4.9 GHz, with one processor and 4 GB, for the older text, one run each. The changed answers are the same in both stores. Only the order of some lists differs, because it follows the random identity of a new definition.
+
+| The edit | Without the list | With the list |
+| --- | --- | --- |
+| the deletion of the 44 tests | 10.28 s | 8.97 s |
+| the body of a function | 0.18 s | 0.12 s |
+| a new struct below `Projection` | 0.28 s | 0.18 s |
+| a method of `print_document` | 2.28 s | 0.85 s |
+| a method for another argument | 2.31 s | 0.83 s |
+| a method of `get_document_family` | 0.79 s | 0.28 s |
+| another type above the struct | 1.41 s | 0.45 s |
