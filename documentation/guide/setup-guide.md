@@ -100,6 +100,23 @@ Move disk 1 from A to C
 - The executable needs neither a server nor Giulia. `~/hanoi/hanoi 10` still works after the script has stopped its server.
 - If the program throws an exception, the executable prints the message and exits with status 1. For example, `~/hanoi/hanoi 3x` prints `hanoi: invalid base 10 digit 'x' in "3x"`.
 
+## Read the program in git
+
+With one command, a git branch follows a branch of the store. In this example, the branch `program` of the repository in the current folder follows `main`, and the store is the folder `store`:
+
+```sh
+git init                                           # if the folder is not a repository yet
+echo /store/ >> .gitignore                         # keep the store out of the repository
+store/giulia branch-settings main git=.:program:
+git log -p program
+```
+
+From then on, every change of `main` becomes a commit, with the text of the option `--message`. In git, every definition has a small number after its name, such as `get_total₅₄₃₅`,
+so that the program can be loaded from git with the same definitions.
+
+Giulia never pushes; run `git push origin program` when you want to. Do not check out this branch: while it is checked out, Giulia cannot commit to it, and the commits wait. For
+the other forms of the setting, see [the command reference](command-reference.md#a-git-branch-that-follows).
+
 ## Stop a server
 
 There is no stop command. Send a signal such as `SIGTERM` to the server process. Its other processes and its instances end with it, and so does a program started with `giulia run`, after it has
