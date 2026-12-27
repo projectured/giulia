@@ -1102,7 +1102,6 @@ static const int64_t *keep_selected_types(char **table, const int64_t *method, c
     TypeSet found[PARAMETER_LIMIT] = {0};
     fits_method(table, method, types, count, NULL, found, NULL);
     int64_t selected[PARAMETER_LIMIT] = {0};
-    bool has_tuple = false;
     for (int64_t index = 0; index < method[0]; index++) {
         if (found[index].count == 1 && is_part_value(found[index].types[0])) {
             selected[index] = found[index].types[0];        // the value in the braces of a `Val`
@@ -1114,9 +1113,11 @@ static const int64_t *keep_selected_types(char **table, const int64_t *method, c
         bool is_written_tuple = members.count == 1 && found[index].types[0] > 0 && is_any_tuple(table, members.items[0].type);
         if (members.count) selected[index] = find_union(table, &members);
         if (is_written_tuple) selected[index] = -selected[index];
-        has_tuple |= selected[index] > 0 && is_any_tuple(table, selected[index]);
     }
     if (ready_count < made_count) complete_new_types(table);
+    // A new union has its description only now.
+    bool has_tuple = false;
+    for (int64_t index = 0; index < method[0]; index++) has_tuple |= selected[index] > 0 && !is_part_value(selected[index]) && is_any_tuple(table, selected[index]);
     for (const KeptTypes *kept = kept_types; kept; kept = kept->next) {
         if (memcmp(kept->types, selected, sizeof selected) != 0 || kept->method != (has_tuple ? method : NULL)) continue;
         if (!has_tuple) return kept->types;

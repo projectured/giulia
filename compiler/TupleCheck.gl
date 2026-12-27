@@ -576,22 +576,33 @@ end
 # The types of the values of a call. A tuple with a part of an open type becomes a value of the type `Any` when a method uses the type of the tuple, as in `make_box((x, 1))` for
 # `make_box(value::T) where {T} = Box{T}(value)`. The run then selects the method, and its general code asks the run process for the type.
 function open_run_tuples!(program::Program, node::Node, types::Vector{Int})
-    names = program.names
     if !has_run_tuple(program, types)
         return types
     end
     opened = copy(types)
-    for method in find_possible_methods(program, get_slot!(names, node.name, types))
-        for place in 1:length(types)
-            if opened[place] != NAME_ANY && is_run_tuple(program, types[place]) && !is_open_type(program, types[place]) && needs_tuple_type(program, get_positional_slot(names, method), place)
-                value = node.children[place]
-                node.children[place] = make_inner_node(value, NODE_TYPED_VALUE, PLACED_VALUE, [value, make_inner_node(value, NODE_NAME, NAME_ANY, Node[])])
-                node.children[place].type = NAME_ANY
-                opened[place] = NAME_ANY
-            end
+    methods = find_possible_methods(program, get_slot!(program.names, node.name, types))
+    for place in 1:length(types)
+        if is_run_tuple(program, types[place]) && opens_tuple(program, methods, place)
+            value = node.children[place]
+            node.children[place] = make_inner_node(value, NODE_TYPED_VALUE, PLACED_VALUE, [value, make_inner_node(value, NODE_NAME, NAME_ANY, Node[])])
+            node.children[place].type = NAME_ANY
+            opened[place] = NAME_ANY
         end
     end
     return opened
+end
+
+# Whether one of the methods needs the whole type of a tuple at a place. A value of the type `Any` can not select a method that has a tuple type there, such as `Tuple{T,Int}`.
+function opens_tuple(program::Program, methods::Vector{Int}, place::Int)
+    needs_type = false
+    for method in methods
+        positional = get_positional_slot(program.names, method)
+        if names_tuple(program.names, get_method_types(program, positional)[place])
+            return false
+        end
+        needs_type = needs_type || needs_tuple_type(program, positional, place)
+    end
+    return needs_type
 end
 
 # Refuse the slot of a call that selects its method by the types of the parts of a tuple, which only the run knows, or whose method needs these types for its type

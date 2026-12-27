@@ -711,12 +711,13 @@ const OPEN_BODIES = [
     "return isdefined(label, name)" => "field ()",
     "return isdefined(value, :size)" => "field size",
     "return hasfield(Label, name)" => "field ()",
-    "return hasfield(typeof(value), :depth)" => "field depth",
+    "return hasfield(typeof(value), :depth)" => "typeof",
+    "return hasfield(type, :depth)" => "field depth",
     "return fieldtype(Label, name)" => "field ()",
     "return fieldtype(type, :size)" => "field size",
     "return fieldcount(type)" => "fieldcount",
     "return fieldnames(type)" => "fieldnames",
-    "return fieldnames(typeof(value))" => "fieldnames",
+    "return fieldnames(typeof(value))" => "typeof",
     "count = 0\nfor field in fieldnames(type)\ncount = count + 1\nend\nreturn count" => "fieldnames"]
 const EXACT_BODIES = [
     "return getfield(label, 1)", "return getfield((1, 2), label.size)", "return isdefined(label, label.size)", "return isdefined(sheet, 2)",
