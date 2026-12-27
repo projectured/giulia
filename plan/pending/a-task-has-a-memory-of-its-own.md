@@ -440,4 +440,7 @@ Measured on 2026-12-27. Each program ran three times without and three times wit
 | a dictionary with 5,000 texts, 200 times: each text gets a value five times | 5.0 million | 2.45 billion | 0.98 % | 4.8 |
 | the worst case: a loop that only moves references in an array | 100.0 million | 1.50 billion | 13.3 % | 2.0 |
 
+**The window of the editor** writes few references. 43 tests of the whole editor open it, and each process counted its own writes: 128,000 to 152,000 writes of a reference in 15 to 18 billion instructions. With 4.8 instructions for each check, the price is less than
+0.01 % (calculated). These tests reached the time limit of a test, so the numbers are for the start of the window and not for a complete gesture with keys.
+
 So the first three stay below the limit of 2 %, and a loop that only moves references goes over it. The table counts instructions and not seconds. Only a write that can put a reference into a value needs a check: in the compiler, these are 2.7 of 421 million writes.
