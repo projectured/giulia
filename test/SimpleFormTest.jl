@@ -3,6 +3,10 @@
 
 load_helpers("CallComparison", "LanguageComparison", "LanguageRun", "LanguageText")
 
+"The functions of the library that the programs call, such as `sum`. Stock Julia has its own ones."
+const FORM_LIBRARY = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl", "sum.gl",
+                                                   "search.gl", "range.gl", "power.gl"]), "\n")
+
 const FORM_DEFINITIONS = """
     mutable struct Log
         text::String
@@ -50,7 +54,7 @@ const FORM_DEFINITIONS = """
         size::Int
     end
     maintains(Small, small -> 0 <= small.size < 10)
-    double(x) = 2x
+    double(x::Int) = 2x
     function fail(count::Int)
         if count > 0
             error("stop")
@@ -91,7 +95,8 @@ make_form_program(bodies) =
 "The bodies that give another result than in stock Julia, for each kind of code."
 function find_wrong_forms(bodies)
     calls = ["run_$place" => "abc" for place in eachindex(bodies)]
-    return [(bodies[place], is_direct, found) for is_direct in (false, true) for found in find_differences(make_form_program(bodies), calls; is_direct)
+    text = make_form_program(bodies)
+    return [(bodies[place], is_direct, found) for is_direct in (false, true) for found in find_differences(compile_program("$FORM_LIBRARY\n$text"; is_direct), text, calls)
             for place in parse(Int, match(r"run_(\d+)", string(found)).captures[1])]
 end
 

@@ -29,13 +29,13 @@ const SHORT_FORM_DEFINITIONS = """
 
     "The value, after its number is in the log."
     function note_form!(log::FormLog, step::Int, value)
-        log.text *= string(step, " ")
+        log.text = string(log.text, step, " ")
         return value
     end
 
     "The value, or an error for a large one."
     function check_form!(log::FormLog, step::Int, value::Int)
-        log.text *= string(step, "! ")
+        log.text = string(log.text, step, "! ")
         9 < value % 16 && error("large")
         return value
     end
