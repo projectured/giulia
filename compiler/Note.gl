@@ -200,8 +200,7 @@ function read_head_notes!(reader::NoteReader, node::Node, head::Node, last::Int,
     reader.notes = Note[]
     above = ""
     for closure in closures
-        above = join_comments(above, take_comments!(reader, get_signature_last(closure)))
-        read_closure_notes!(reader, closure)
+        above = join_comments(above, read_long_part_notes!(reader, closure))
     end
     inner_notes = reader.notes
     reader.notes = notes
@@ -213,21 +212,25 @@ function read_head_notes!(reader::NoteReader, node::Node, head::Node, last::Int,
     end
 end
 
-# Collect the outermost closures of a node whose text has an `end`, in the order of the text. The closure of a `do` block is the first value of its call,
-# and stands after the others.
+# Collect the outermost closures of a node whose text has an `end`, in the order of the text, and with them each `quote … end` and each part of a macro call with lines of
+# its own. The closure of a `do` block is the first value of its call, and stands after the others.
 function collect_long_closures!(reader::NoteReader, closures::Vector{Node}, node::Node)
     if node.kind == NODE_CLOSURE && !has_short_text(reader, node)
-        push!(closures, node)
-        place = length(closures)
-        while place > 1 && closures[place - 1].first > node.first
-            closures[place] = closures[place - 1]
-            closures[place - 1] = node
-            place = place - 1
-        end
+        add_long_part!(closures, node)
+        return
+    elseif node.kind == NODE_QUOTE && node.children[1].kind == NODE_BLOCK
+        add_long_part!(closures, node)
+        return
+    elseif node.kind == NODE_MACRO_CALL
+        collect_long_parts!(reader, closures, node)
         return
     end
     for child in node.children
-        collect_long_closures!(reader, closures, child)
+        if is_block_value(node, child)
+            add_long_part!(closures, child)
+        else
+            collect_long_closures!(reader, closures, child)
+        end
     end
 end
 

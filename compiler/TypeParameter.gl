@@ -142,7 +142,7 @@ function read_type_part!(reading::Reading, node::Node, is_in_val::Bool)::Int
             add_code_error!(reading, node, VALUES_ARE)
         end
         return get_number!(names, print_flat_value(names, node))
-    elseif is_in_val && (node.kind != NODE_NAME || !has_number(reading.type_parameters, node.name))
+    elseif is_in_val && (node.kind != NODE_NAME || !has_number(reading.type_parameters, node.name) && !reading.is_in_code)
         add_code_error!(reading, node, VALUES_ARE)
         return NAME_TRUE
     elseif is_in_val

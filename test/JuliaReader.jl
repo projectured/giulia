@@ -59,7 +59,8 @@ function split_struct(definition)
 end
 
 "The name of a definition or of a type."
-describe_name(name) = (check(name isa Symbol && Base.isidentifier(name)); string(name))
+describe_name(name) = (check(name isa Symbol && is_name(name)); string(name))
+is_name(name) = Base.isidentifier(name) || is_value_mark(name)
 describe_variable(name) = (check(!(name in (:end, :begin, :Vector, :Ptr, :Union, :Tuple, :NTuple, :Type, :Val, :Cvoid))); describe_name(name))
 
 "The name of a struct or of an abstract type, and the type parameters in the braces behind it."
@@ -97,18 +98,19 @@ function describe_definition(expression)
     check(expression isa Expr)
     method = find_noinline_method(expression)
     method === nothing || return join_parts("noinline", describe_definition(method))
+    is_macro_call(expression) && return describe_macro_call(expression)
     (; head, args) = expression
     if head === :struct
         name, parameters = describe_head(args[2])
-        return join_parts(args[1] ? "mutable" : "struct", name..., map(describe_field, get_parts(args[3]))..., parameters...)
+        return join_parts(args[1] ? "mutable" : "struct", name..., map(describe_struct_part, get_parts(args[3]))..., parameters...)
     elseif head === :abstract
         name, parameters = describe_head(only(args))
         return join_parts("abstract", name..., parameters...)
     elseif head === :const
         check(Meta.isexpr(args[1], :(=), 2))
         name, value = args[1].args
-        is_type = value isa Symbol || Meta.isexpr(value, :curly) || is_condition_type(value)
-        check(is_type || is_literal(value) || is_scoped_value(value))
+        is_type = value isa Symbol && !(IS_IN_CODE[] && (value === :nothing || value in VALUE_OPERATORS)) || Meta.isexpr(value, :curly) || is_condition_type(value)
+        check(is_type || is_literal(value) || is_scoped_value(value) || is_macro_call(value) || IS_IN_CODE[])
         return join_parts("const", describe_name(name), is_type ? describe_type(value) : describe_value(value))
     elseif head === :function
         length(args) == 1 && return join_parts("function", describe_name(args[1]))
@@ -135,6 +137,8 @@ function describe_definition(expression)
         arguments = join_parts(called..., map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
         return join_parts("function", function_name, arguments, result_type === nothing ? "-" : describe_type(result_type), describe_block(args[2]), braces...,
                           describe_type_parameters(parameters)...)
+    elseif head === :macro
+        return describe_macro(args)
     elseif head === :call && args[1] === :maintains
         return describe_maintained_condition(args)
     elseif head === :call && args[1] === :precompile
@@ -411,6 +415,8 @@ function describe_condition(statement)
 end
 
 function describe_statement(statement)
+    # In code for a macro, a statement can be a value that nothing uses.
+    IS_IN_CODE[] && !is_statement(statement) && return describe_value(statement)
     check(statement isa Expr)
     (; head, args) = statement
     if head === :(=) && is_call_definition(args[1])
@@ -450,12 +456,16 @@ function describe_statement(statement)
     elseif head in (:&&, :||)
         # A guard is an `if`. Its last part is a statement, and not a value that nothing uses.
         condition, guarded = args
-        check(Meta.isexpr(guarded, (:(=), :return, :break, :continue, :&&, :||, :call, :do)) || is_async(guarded))
+        is_guard = Meta.isexpr(guarded, (:(=), :return, :break, :continue, :&&, :||, :call, :do)) || is_async(guarded) || is_macro_call(guarded)
+        # In code for a macro, `a && b` can be a value.
+        is_value = !is_guard || Meta.isexpr(guarded, :call) && guarded.args[1] in OPERATORS && guarded.args[1] !== :|>
+        IS_IN_CODE[] && is_value && return describe_value(statement)
+        check(is_guard)
         check(!Meta.isexpr(guarded, :call) || !(guarded.args[1] in OPERATORS) || guarded.args[1] === :|>)
         block = join_parts("block", describe_statement(guarded))
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
-    check(head in (:call, :do) || is_async(statement))
+    check(head in (:call, :do) || is_async(statement) || is_macro_call(statement))
     return describe_value(statement)
 end
 
@@ -487,9 +497,106 @@ end
 # `:name` is a `QuoteNode` with the symbol.
 is_symbol(value) = value isa QuoteNode && value.value isa Symbol
 
+# The forms of a macro. The parts of a macro call and the code of a `quote` can hold definitions, values that nothing uses, fields with a default value, and texts before them.
+const IS_IN_CODE = Ref(false)
+const MACROS_OF_JULIA = Set(name for owner in (Core, Base) for name in names(owner) if startswith(string(name), "@"))
+
+function describe_in_code(describe, value)
+    was_in_code = IS_IN_CODE[]
+    IS_IN_CODE[] = true
+    try
+        return describe(value)
+    finally
+        IS_IN_CODE[] = was_in_code
+    end
+end
+
+is_macro_call(value) = Meta.isexpr(value, :macrocall) && value.args[1] isa Symbol && !(value.args[1] in MACROS_OF_JULIA) && value.args[1] != Symbol("@NamedTuple")
+
+"`macro name(argument) … end` or `macro name end`."
+function describe_macro(args)
+    check(!IS_IN_CODE[])
+    name = args[1] isa Symbol ? args[1] : Meta.isexpr(args[1], :call) ? args[1].args[1] : reject()
+    check(name isa Symbol && !(Symbol("@", name) in MACROS_OF_JULIA))
+    length(args) == 1 && return join_parts("function", "@$(describe_name(name))")
+    method = replace(describe_definition(Expr(:function, args...)), "(function $name" => "(function @$name"; count = 1)
+    check(!any(argument -> Meta.isexpr(argument, :parameters), args[1].args))
+    return string(chop(method), " @)")
+end
+
+function describe_macro_call(call)
+    # Julia also takes a name such as `@quote` or `@+`.
+    check(Meta.parse(string(call.args[1])[2:end]; raise = false) isa Symbol && Base.isidentifier(string(call.args[1])[2:end]))
+    return join_parts(call.args[1], (describe_in_code(describe_code_part, part) for part in filter(!is_line, call.args[2:end]))...)
+end
+
+"A part of a macro call, or the code of a `quote`."
+function describe_code_part(part)
+    Meta.isexpr(part, :block) && return join_parts("block", map(describe_code_statement, get_parts(part))...)
+    Meta.isexpr(part, :..., 1) && return describe_call_value(part)
+    Meta.isexpr(part, (:&&, :||)) && !ends_with_statement(part) && return describe_value(part)
+    return describe_code_statement(part)
+end
+
+"Whether an operation such as `a && return b` is a guard in each place, and no value."
+ends_with_statement(value) = Meta.isexpr(value, (:&&, :||)) ? ends_with_statement(value.args[2]) : Meta.isexpr(value, (:(=), :return, :break, :continue))
+is_statement(value) = Meta.isexpr(value, (:(=), :if, :elseif, :while, :for, :return, :break, :continue, :try, :&&, :||)) || is_named_function(value)
+
+is_definition(value) = Meta.isexpr(value, (:struct, :abstract, :const)) || Meta.isexpr(value, :function) && !Meta.isexpr(value.args[1], (:tuple, :...)) || find_noinline_method(value) !== nothing
+
+function describe_code_statement(statement)
+    check(!Meta.isexpr(statement, (:macro, :block)))
+    return is_definition(statement) ? describe_definition(statement) : describe_statement(statement)
+end
+
+"A part of a struct: a field, which can have a default value in code for a macro, a text about the next field, or a method."
+function describe_struct_part(part)
+    IS_IN_CODE[] || return describe_field(part)
+    is_method(part) && return describe_definition(part)
+    (part isa String || Meta.isexpr(part, :string)) && return describe_value(part)
+    Meta.isexpr(part, :(=), 2) || return describe_field(part)
+    return join_parts(describe_typed_parts(part.args[1])..., describe_value(part.args[2]))
+end
+
+# The head of a `$` in the tree of a `quote`.
+const VALUE_HEAD = Symbol('$')
+
+# A name that stands for the value of a `$` in the code of a `quote`, such as `$12`. No text of a tree has these digits directly behind a `$`.
+is_value_mark(name) = occursin(r"^\$\d+$", string(name))
+
+"The code of a `quote`. The description of each `\$` goes into the place of the name that stands for it."
+function describe_quote(code)
+    check(!IS_IN_QUOTE[])
+    values = String[]
+    code = replace_values!(values, code)
+    IS_IN_QUOTE[] = true
+    text = try
+        describe_in_code(describe_code_part, code)
+    finally
+        IS_IN_QUOTE[] = false
+    end
+    return join_parts("quote", fill_values(text, values))
+end
+
+const IS_IN_QUOTE = Ref(false)
+
+fill_values(text, values) = replace(text, r"(?<!\\)\$(\d+)" => mark -> values[parse(Int, mark[2:end])])
+
+"The code with a name in the place of each `\$`. A `\$` between two values is an operator."
+function replace_values!(values, code)
+    code isa QuoteNode && Meta.isexpr(code.value, VALUE_HEAD) && return QuoteNode(replace_values!(values, code.value))
+    code isa Expr || return code
+    code.head === VALUE_HEAD || return Expr(code.head, map(part -> replace_values!(values, part), code.args)...)
+    value = only(code.args)
+    push!(values, join_parts("\$", describe_call_value(value)))
+    return Symbol("\$", length(values))
+end
+
 function describe_value(value)
     value isa Union{Int,Bool,String,Float64,Float32,Char} && return repr(value)
     is_symbol(value) && return repr(value.value)
+    # `:(1)` is the number itself.
+    value isa QuoteNode && return describe_value(value.value)
     # In the tree of Julia, `end` stands only in an index.
     value === :end && return "(end)"
     value in (:Vector, :Tuple, :Type, :Val, :Union) && return describe_name(value)
@@ -501,12 +608,19 @@ function describe_value(value)
         return join_parts(head, map(describe_value, args)...)
     elseif head === :string
         return describe_text(args)
+    elseif head === :block && IS_IN_CODE[]
+        return describe_code_part(value)
+    elseif head === :quote
+        only(args) isa Bool && return describe_value(only(args))
+        return describe_quote(only(args))
+    elseif is_macro_call(value)
+        return describe_macro_call(value)
     elseif head === :curly || is_named_tuple_type(value)
         return describe_type(value)
     elseif is_condition_type(value)
         return "Base.Condition"
     elseif head === :.
-        check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && Base.isidentifier(args[2].value))
+        check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && is_name(args[2].value))
         return join_parts(".", describe_value(args[1]), args[2].value)
     elseif head === :ref
         # Only the program says whether the name in `name[]` is a type or a variable.
@@ -586,7 +700,7 @@ function describe_value(value)
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
     args[1] in (:+, :*) && length(values) > 2 && return foldl((left, right) -> join_parts(args[1], left, right), values)
-    check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Vector, :Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
+    check(args[1] in OPERATORS || is_name(args[1]) && !(args[1] in (:Vector, :Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(get(C_TYPES, args[1], args[1]), values...)
 end
@@ -608,7 +722,7 @@ describe_call_value(value) = Meta.isexpr(value, :..., 1) ? join_parts("...", des
 
 "`f(title, row...)`. The language has no such call of an operator."
 function describe_list_call(args)
-    check(Base.isidentifier(args[1]) && !(args[1] in OPERATORS))
+    check(is_name(args[1]) && !(args[1] in OPERATORS))
     return describe_call(get(C_TYPES, args[1], args[1]), args[2:end]; has_keywords = true)
 end
 
@@ -735,6 +849,13 @@ function describe_node(names, node)
     kind == Compiler.NODE_FUNCTION && Compiler.has_noinline(node) && return join_parts("noinline", join_parts("function", Compiler.get_method_name(names, node.name), parts[1:(end - 1)]...))
     kind == Compiler.NODE_FUNCTION && return join_parts("function", Compiler.get_method_name(names, node.name), parts...)
     kind == Compiler.NODE_NOINLINE && return "@noinline"
+    kind == Compiler.NODE_MACRO && return "@"
+    kind == Compiler.NODE_MACRO_CALL && return join_parts(name, parts...)
+    if kind == Compiler.NODE_QUOTE
+        # The names of the values are `$11`, `$12` and so on, and `$210` for the tenth one.
+        code = replace(parts[1], r"(?<!\\)\$\d(\d+)" => s"$\1")
+        return join_parts("quote", JuliaReader.fill_values(code, [join_parts("\$", part) for part in parts[2:end]]))
+    end
     kind == Compiler.NODE_FUNCTION_NAME && return join_parts("function", name)
     kind == Compiler.NODE_LIST && return join_parts(parts...)
     kind == Compiler.NODE_NONE && return "-"

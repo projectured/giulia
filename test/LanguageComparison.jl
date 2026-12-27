@@ -1,7 +1,7 @@
 # The random comparisons of the language: the reader with the parser of Julia, the printer with the reader, and the results of a program with
 # those of stock Julia.
 
-load_helpers("CallDepths", "Example", "JuliaReader", "KeptObjects", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
+load_helpers("CallDepths", "Example", "JuliaReader", "KeptObjects", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomMacro", "RandomProgram")
 
 # The new reader knows more rules than the syntax. These are parts of the messages of these rules.
 const LANGUAGE_RULES = r"before it has a value|give the variable another name|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|stands only at the start of the body|a name that no argument and no variable has|is a type parameter|can not be a type parameter|can name only the type parameters before it|can not be a limit|is no abstract type|nothing stands in braces behind|`Val` takes|without a value, or `Val|needs an argument that takes only structs|takes no method of a program here|names a struct of the program|of a struct with type parameters is not|write `object\[index\]` for|write `Vector\{T\}\(undef|a method of `Base"
@@ -10,15 +10,18 @@ const LANGUAGE_RULES = r"before it has a value|give the variable another name|ca
 # line, and a value right after a number or a text, which Julia reads as a product. A closure has only plain arguments, and stands in no condition.
 # A condition has one value and its level, and a declaration has the name of a fact and its values. `a:b:<(c)` is an error as `a:<(c)`, though Julia
 # accepts it with its old parser after an error in the new one.
-const FORM_RULES = r"write a space between|when another letter, a digit|of a range in parentheses|holds no value: write|for the sign, or|outside of the text|write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing before `where`|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as|write a task as|write `(Task|schedule|sleep|errormonitor|Base\.(Condition|isempty|_wait2))\(|takes no value|a method of the call of a value|write a method of a function|write what each value of a struct keeps as|with a list is not in the language|with a list, such as|have no argument with|write a list in a tuple with a|a part that repeats is the last one|a value is missing before `\.\.\.`|takes each other value of a call|with keywords from a value is not in the language|give its other keywords to a call|write a list of names behind"
+const FORM_RULES = r"write a space between|when another letter, a digit|of a range in parentheses|holds no value: write|for the sign, or|outside of the text|write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing before this `\$`|missing before `where`|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as|write a task as|write `(Task|schedule|sleep|errormonitor|Base\.(Condition|isempty|_wait2))\(|takes no value|a method of the call of a value|write a method of a function|write what each value of a struct keeps as|with a list is not in the language|with a list, such as|have no argument with|write a list in a tuple with a|a part that repeats is the last one|a value is missing before `\.\.\.`|takes each other value of a call|with keywords from a value is not in the language|write the call of a macro as|Julia gives a macro the values around|are the last part of the call of a macro|start another value of the macro|a `quote` in a `quote`|write a value in a `quote` as|holds no value of the macro|Julia reads a text above a statement|write the whole name as one value of the `quote`|Julia gives this `\$` to a `quote`|write a macro as|a macro can not have the name|give its other keywords to a call|write a list of names behind"
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
 # has its `*`, `!` and the `-` of one value stand in the line of the value, `!` stands before no list, no line in an array or a struct and no first field starts with an operator, no value follows an `end` directly,
 # a number with a `-` has no index, an operator stands before no closure with a list in two parentheses, and `==` stands between its values, not before them, as Julia allows after another operator.
-const STRICTER_TEXTS = r"\b(in|isa)\b|\.\s*where\b|(?<!\w)!\s*where\b|(?<![\w)\]}\"'!\s])\s*\bwhere\b|(\n|\b(return|if|elseif|else|while|begin|do|type|struct|function|const))\s*\bwhere\b|::(\s|#[^\n]*\n)*(baremodule|begin|break|const|continue|do|export|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|[,(\[]\s*[-+]\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/÷%∘<>=!&|^$:~\\]|\n\s*\.\.|\bstruct\s+\w+(\{[^\n]*\})?\s*(=>|[-+*/÷%∘~!&|^$:])|-\d[\w.]*\[|[-+*/÷%∘&|^]==\(|[\"']\(.*\) do\b"
+const STRICTER_TEXTS = r"\b(in|isa)\b|\.\s*where\b|(?<!\w)!\s*where\b|(?<![\w)\]}\"'!\s])\s*\bwhere\b|(\n|\b(return|if|elseif|else|while|begin|do|type|struct|function|const))\s*\bwhere\b|::(\s|#[^\n]*\n)*(baremodule|begin|break|const|continue|do|export|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|[,(\[]\s*[-+]\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/÷%∘<>=!&|^$:~\\]|\n\s*\.\.|\bstruct\s+\w+(\{[^\n]*\})?\s*(=>|[-+*/÷%∘~!&|^$:])|-\d[\w.]*\[|[-+*/÷%∘&|^]==\(|[\"']\(.*\) do\b|@\(|(^|\n)\(\s*@\w"
 # A condition or a declaration is a statement of its own, so nothing follows it in its last line.
 const CONDITION_IN_VALUE = r"\b(requires|provides|declares)(\(.*\)|(\(([^()]|(?3))*\)))[^\n;#]*[^\s;#)]"
 # After the comma of a condition stands its level.
 const CONDITION_WITHOUT_LEVEL = r"\b(requires|provides)\(.*,\s*\)"
+
+# In a struct of a macro call, the text about a field stands in a line of its own.
+const TEXT_BEFORE_FIELD = r"\"[ \t]+(#=.*?=#[ \t]*)?\w"
 
 # A variable can have the name of a question, and a call of it then calls this variable. The parser of Julia does not know the variables, so its tree has
 # the question.
@@ -47,7 +50,8 @@ const CALLED_SYMBOL = r"^`:[^\w\s(]+\(|^`:(baremodule|begin|break|const|continue
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages) ||
                               any(message -> occursin(CALLED_SYMBOL, message) && endswith(message, "this is not in the language"), messages) ||
                               occursin(CONDITION_IN_VALUE, text) && any(contains("is missing between two statements"), messages) ||
-                              occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages)
+                              occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages) ||
+                              occursin(TEXT_BEFORE_FIELD, text) && any(contains("is missing between two statements"), messages)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
 
 """
@@ -92,17 +96,21 @@ const JULIA_TOKENS = [
     "\"\$"; "\$("; "\$a"; "\"\$(a)b\""; "\"\$a \$(b + 1)\""; "string(";
     "x[]"; "x[1, 2]"; "x[] ="; "x[1, 2] ="; "Base.length"; "Base.:(==)"; "Base.:+"; "function Base.length(x::State)"; "function Base.:(==)(x::State, y::State)";
     "@async"; "@async f(x)"; "@async(x)"; "@async begin\n"; "@async x, y"; "(@async f(x))"; "@spawn"; "Threads.@spawn"; "Base.Condition"; "Base.Condition()"; "::Base.Condition"; "Task(f)"; "wait(x)"; "function Base.wait(x::State)";
+    "quote\n"; "quote a end"; ":(x)"; ":("; ":(x = 1)"; "\$x"; "\$(x...)"; "\$(x + 1)"; "@m x"; "@m x y"; "@m(x, 1)"; "@m begin\n"; "@m struct A\n x::Int = 1\nend"; "macro m(x)\n"; "macro m end";
     "maintains(State, x -> x.position > 0)"; "maintains("; "precompile(f, (State, Int))"; "precompile(State, (Vector{Int},))"; "precompile(f, ())"; "precompile("]
 
 """
-Read `count` random programs, and ten times as many random changes of texts. Both readers must accept each program.
+Read `count` random programs, as many programs with macros, and ten times as many random changes of texts. Both readers must accept each program without macros, and nine of ten with
+macros, because a random `quote` can hold a form that the language does not have.
 """
 function compare_random_texts(random, count)
     programs = compare_readers(make_random_program(random) for _ in 1:count)
+    macros = compare_readers(make_macro_text(random) for _ in 1:count)
+    macros.accepted >= 0.9count || println("The readers accept only $(macros.accepted) of $count programs with macros")
     long_definitions = filter(text -> ncodeunits(text) > 200 && !startswith(text, "const"), read_compiler_definitions())
-    sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions; repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM); split_definitions(JOINED_TEXT_PROGRAM); split_definitions(TASK_PROGRAM); split_definitions(MAINTAINED_PROGRAM)], 10)]]
+    sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions; repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM); split_definitions(JOINED_TEXT_PROGRAM); split_definitions(TASK_PROGRAM); split_definitions(MAINTAINED_PROGRAM); split_definitions(MACRO_PROGRAM)], 10)]]
     (; accepted, rejected, stricter, different) = compare_readers(mutate(random, rand(random, sources); extra_tokens = JULIA_TOKENS) for _ in 1:10count)
-    return (; accepted, rejected, stricter, different = different + count - programs.accepted)
+    return (; accepted, rejected, stricter, different = different + count - programs.accepted + macros.different + (macros.accepted < 0.9count), macros = macros.accepted)
 end
 
 "A reading as values that Julia compares: the comment of the text, and each definition with its notes."
@@ -197,15 +205,17 @@ function change_layout(random, text)
 end
 
 """
-Print `count` random programs, these programs with another layout, and twenty times as many definitions of the compiler with another
-layout. The reader must accept each random program.
+Print `count` random programs, these programs with another layout, twenty times as many definitions of the compiler with another layout, and ten times as many programs with macros,
+each one with and without another layout. The reader must accept each random program without macros.
 """
 function compare_random_prints(random, count)
     programs = [first(make_language_program(random)) for _ in 1:count]
-    definitions = [read_compiler_definitions(); repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM); split_definitions(JOINED_TEXT_PROGRAM); split_definitions(TASK_PROGRAM); split_definitions(MAINTAINED_PROGRAM)], 20)]
+    macros = [make_macro_text(random) for _ in 1:10count]
+    definitions = [read_compiler_definitions(); repeat([split_definitions(CLOSURE_PROGRAM); split_definitions(TUPLE_PROGRAM); split_definitions(TYPE_PARAMETER_PROGRAM); split_definitions(JOINED_TEXT_PROGRAM); split_definitions(TASK_PROGRAM); split_definitions(MAINTAINED_PROGRAM); split_definitions(MACRO_PROGRAM)], 20)]
     changed_texts = [[change_layout(random, program) for program in programs]; [change_layout(random, rand(random, definitions)) for _ in 1:20count]]
     printed, changed = compare_printed(programs), compare_printed(changed_texts)
-    return (; changed.accepted, different = printed.different + changed.different + count - printed.accepted)
+    printed_macros = compare_printed([macros; [change_layout(random, text) for text in macros]])
+    return (; changed.accepted, different = printed.different + changed.different + count - printed.accepted + printed_macros.different, macros = printed_macros.accepted)
 end
 
 const TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)

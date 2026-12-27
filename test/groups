@@ -12,6 +12,7 @@ compiler/JuliaNames.gl
 compiler/Reader.gl
 compiler/TypeParameter.gl
 compiler/Printer.gl
+compiler/Macro.gl
 compiler/Field.gl
 compiler/EmptyStore.gl
 compiler/Question.gl
@@ -88,6 +89,7 @@ test/ReaderTest.gl
 test/LanguageText.gl
 test/Printing.gl
 test/PrinterTest.gl
+test/MacroTest.gl
 test/NamesTest.gl
 test/RequestTest.gl
 test/Checking.gl

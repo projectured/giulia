@@ -61,7 +61,7 @@ end
 # The top level holds only struct and function
 
 function test_reader_refuses_other_code_at_the_top_level()
-    return are_rejected(["x = 1", "f(1)", "macro m() end", "@show 1", "import A", "module A end", "if true\nend", "'a'"], 1, "the top level holds only")
+    return are_rejected(["x = 1", "f(1)", "@show 1", "import A", "module A end", "if true\nend", "'a'"], 1, "the top level holds only")
 end
 
 function test_reader_refuses_a_bad_top_level_with_its_message()
@@ -574,7 +574,7 @@ function test_reader_refuses_a_bad_form_of_a_value()
         make_refused_return("a[1, b = 2]", ""),
         make_refused_return("Vector{Int}(a)", ""), make_refused_return("Cvoid", "a type is"),
         make_refused_return(":end", "a symbol has the form"), make_refused_return(":+", "a symbol has the form"),
-        make_refused_return(":(a)", "a symbol has the form"), make_refused_return(":(=)", "a symbol has the form"),
+        make_refused_return(":(=)", "a symbol has the form"),
         make_refused_return(":(.=)", "a symbol has the form"), make_refused_return(":(::)", "a symbol has the form")])
 end
 

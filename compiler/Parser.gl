@@ -6,7 +6,7 @@ const NOT_IN_LANGUAGE = "this is not in the language"
 const IF_GIVES_NO_VALUE = "an `if` is a statement and gives no value"
 const TRY_GIVES_NO_VALUE = "a `try` is a statement and gives no value"
 const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `<:`, `in`, `&&`, `||`, `!`, `&`, `|`, `<<`, `>>>`, `:`, `∘`, `|>` and `=>`"
-const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const`, `keeps` and `precompile`"
+const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `maintains`, `function`, `macro`, `const`, `keeps`, `precompile` and the call of a macro"
 const STRUCT_FORM = "write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end`, `abstract type Name{T} end` or `abstract type Name <: Supertype end`"
 const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false`, a character, a symbol, a text, a type or `restrictions(…)`"
@@ -62,6 +62,8 @@ mutable struct Parser
     is_in_question::Bool                     # between `?` and `:`, where `:` is not an operator
     is_in_index::Bool                        # in the index of an array, where `begin` and `end` are places
     is_in_limit::Bool                        # in a type parameter without braces, such as `S<:T` of `where S<:T where T`, whose next `where` is one of the method
+    is_in_code::Bool                         # in the parts of a macro call or in the code of a `quote`, which can hold definitions (`Macro.gl`)
+    is_in_quote::Bool                        # in the code of a `quote`
     has_fault::Bool                          # after a fault, the parser stands at the end of the text
     fault_place::Int
     fault_line::Int
@@ -69,7 +71,7 @@ mutable struct Parser
 end
 
 function make_parser(text::String, names::TextTable, tokens::Vector{Token})
-    return Parser(text, names, tokens, 1, 0, false, false, false, false, false, 0, 0, "")
+    return Parser(text, names, tokens, 1, 0, false, false, false, false, false, false, false, 0, 0, "")
 end
 
 # What the brackets around a place mean for the tokens in them.
@@ -297,13 +299,19 @@ end
 
 # The statements up to the end of a block, which stays the next token.
 function parse_block!(parser::Parser)::Node
-    return parse_block!(parser, false)
+    return parse_block!(parser, BLOCK_OF_STATEMENTS)
 end
 
-# In the body of a struct, `function` starts a method of the struct.
-function parse_block!(parser::Parser, is_struct_body::Bool)::Node
+const BLOCK_OF_STATEMENTS = 1
+const BLOCK_OF_STRUCT = 2                    # `function` starts a method of the struct
+const BLOCK_OF_CODE = 3                      # the `begin` of a macro call or a `quote`, where definitions stand beside statements
+
+function parse_block!(parser::Parser, kind::Int)::Node
     start = get_token(parser)
     statements = Node[]
+    if is_value_behind_head(parser)
+        fail!(parser, "a new line is missing before this `\$`")
+    end
     while true
         while parser.tokens[parser.place].kind == TOKEN_NEW_LINE || is_sign(parser.tokens[parser.place], NAME_SEMICOLON)
             parser.place = parser.place + 1
@@ -311,8 +319,10 @@ function parse_block!(parser::Parser, is_struct_body::Bool)::Node
         if is_block_end(get_token(parser))
             return finish_node(parser, start, NODE_BLOCK, 0, statements)
         end
-        if is_struct_body && is_method_start(parser)
+        if kind == BLOCK_OF_STRUCT && is_method_start(parser)
             push!(statements, parse_method!(parser))
+        elseif kind == BLOCK_OF_CODE && is_definition_start(parser)
+            push!(statements, parse_definition!(parser))
         else
             push!(statements, parse_statement!(parser))
         end
@@ -395,7 +405,7 @@ function make_guard(node::Node)::Node
     end
     statement = make_guard(node.children[2])
     is_value = statement.kind != NODE_RETURN && statement.kind != NODE_BREAK && statement.kind != NODE_CONTINUE &&
-               statement.kind != NODE_ASSIGNMENT && statement.kind != NODE_C_CALL && statement.kind != NODE_VALUE_CALL && !is_guard(statement) &&
+               statement.kind != NODE_ASSIGNMENT && statement.kind != NODE_C_CALL && statement.kind != NODE_VALUE_CALL && statement.kind != NODE_MACRO_CALL && !is_guard(statement) &&
                (statement.kind != NODE_CALL || is_value_operator(get_sign_function(statement.name)))
     if is_value
         return node
@@ -618,8 +628,10 @@ end
 function parse_return!(parser::Parser)::Node
     start = take_token!(parser)
     values = Node[]
+    # As in Julia, the value stands in the line of the `return`, also in parentheses.
+    is_alone = parser.tokens[parser.place].kind == TOKEN_NEW_LINE
     token = get_token(parser)
-    is_end = is_sign(token, NAME_RIGHT_PARENTHESIS) || is_sign(token, NAME_RIGHT_BRACKET) || is_sign(token, NAME_RIGHT_BRACE) || is_sign(token, NAME_COMMA)
+    is_end = is_alone || is_sign(token, NAME_RIGHT_PARENTHESIS) || is_sign(token, NAME_RIGHT_BRACKET) || is_sign(token, NAME_RIGHT_BRACE) || is_sign(token, NAME_COMMA)
     if !is_statement_end(token) && !is_end
         push!(values, parse_expression!(parser, true))
     end
@@ -658,14 +670,14 @@ end
 
 # The block after the head of a construct. A bracket in the same line is no start of a statement in Julia.
 function parse_body!(parser::Parser)::Node
-    return parse_body!(parser, false)
+    return parse_body!(parser, BLOCK_OF_STATEMENTS)
 end
 
-function parse_body!(parser::Parser, is_struct_body::Bool)::Node
+function parse_body!(parser::Parser, kind::Int)::Node
     if get_bracket_step(get_token(parser)) == 1
         return fail!(parser, "a new line is missing before this bracket")
     end
-    return parse_block!(parser, is_struct_body)
+    return parse_block!(parser, kind)
 end
 
 function parse_while!(parser::Parser)::Node
@@ -1421,6 +1433,8 @@ function parse_field!(parser::Parser, start::Token, object::Node)::Node
         call = parse_macro_call!(parser)
         if call.kind == NODE_CALL
             return finish_other(parser, start, ASYNC_FORM)
+        elseif call.kind == NODE_MACRO_CALL
+            return finish_other(parser, start, NOT_IN_LANGUAGE)
         end
         return call
     end
@@ -1555,7 +1569,7 @@ function parse_keyword_value!(parser::Parser)::Node
 end
 
 # A construct with an `end` in the place of a value. Only a function without a name is a value. Each other one can be the body of a closure, as in
-# `x -> begin … end`, and the reader refuses it in each other place.
+# `x -> begin … end`, and the reader refuses it in each other place. Only in code for a macro, a `begin` block is a value.
 function parse_construct!(parser::Parser)::Node
     start = get_token(parser)
     if start.name == NAME_FUNCTION
@@ -1568,14 +1582,22 @@ function parse_construct!(parser::Parser)::Node
         return parse_while!(parser)
     elseif start.name == NAME_TRY
         return parse_try!(parser)
+    elseif start.name == NAME_BEGIN && parser.is_in_code && !is_behind_arrow(parser)
+        return parse_code_block!(parser)
     elseif start.name == NAME_BEGIN
         take_token!(parser)
         block = parse_block!(parser)
         take_end!(parser, start)
+        next = get_token(parser)
+        if parser.is_in_code && next.kind == TOKEN_SIGN && get_rank(next.name) > 0
+            return finish_other(parser, start, NOT_IN_LANGUAGE)
+        end
         # An error about the block is in the line of its `begin`.
         block.first = start.first
         block.line = start.line
         return block
+    elseif start.name == NAME_QUOTE
+        return parse_quote_block!(parser)
     end
     skip_block!(parser)
     return finish_other(parser, start, NOT_IN_LANGUAGE)
@@ -1613,23 +1635,32 @@ function parse_sign_value!(parser::Parser)::Node
         return parse_macro_call!(parser)
     elseif start.name == NAME_COLON
         take_token!(parser)
-        if is_adjacent(parser)
+        if is_adjacent(parser) && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && !has_only_sign(parser, get_token(parser))
+            return parse_quoted_value!(parser, start)
+        elseif is_adjacent(parser)
             node = parse_symbol!(parser, start)
             if node.kind != NODE_NONE
                 return node
             end
         end
     elseif start.name == NAME_DOLLAR
+        # `take_values!` took each value of a `quote` with a right form out of the tokens. It does not see the code in a text.
+        is_in_text = parser.is_in_quote && has_value_at(parser.tokens, parser.place)
         take_token!(parser)
         if is_adjacent(parser) && get_token(parser).kind != TOKEN_KEYWORD
             parse_value!(parser)
+            if is_in_text
+                return finish_other(parser, start, VALUE_IN_TEXT_FORM)
+            elseif parser.is_in_quote
+                return finish_other(parser, start, VALUE_OF_QUOTE_FORM)
+            end
             return finish_other(parser, start, DOLLAR_FORM)
         end
     end
     return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), "`"]))
 end
 
-# The call of a macro of Julia. Only `@async` is in the language.
+# The call of a macro. Of those of Julia, only `@async` is in the language.
 function parse_macro_call!(parser::Parser)::Node
     start = get_token(parser)
     name = parser.tokens[parser.place + 1]
@@ -1639,6 +1670,8 @@ function parse_macro_call!(parser::Parser)::Node
     end
     if text == "async"
         return parse_async!(parser)
+    elseif is_program_call_start(parser)
+        return parse_program_call!(parser)
     end
     skip_statement!(parser)
     if text == "lock"
@@ -1724,6 +1757,9 @@ function parse_symbol!(parser::Parser, start::Token)::Node
              token.name == NAME_SEMICOLON
     if token.kind == TOKEN_NAME
         take_token!(parser)
+        if is_value_mark(get_text(parser.names, token.name))
+            return finish_other(parser, start, SYMBOL_OF_VALUE_FORM)
+        end
         return finish_node(parser, start, NODE_SYMBOL, token.name, Node[])
     elseif token.kind == TOKEN_END_OF_TEXT || is_sign && is_end
         return make_node(NODE_NONE, 0, Node[])
@@ -2041,6 +2077,8 @@ function parse_text_code!(parser::Parser, code::Lexer)::Node
     start = take_token!(inner)
     inner.parentheses = 1
     inner.is_in_index = parser.is_in_index
+    inner.is_in_code = parser.is_in_code
+    inner.is_in_quote = parser.is_in_quote
     if length(code.comments) > 0
         inner.place = length(code.tokens)
         return finish_other(inner, start, TEXT_COMMENT_FORM)
@@ -2363,6 +2401,8 @@ function parse_definition!(parser::Parser)::Node
         return parse_struct!(parser, start, NODE_MUTABLE_STRUCT)
     elseif is_keyword(start, NAME_CONST)
         return parse_constant!(parser)
+    elseif is_keyword(start, NAME_MACRO)
+        return parse_macro!(parser)
     elseif start.kind == TOKEN_NAME && start.name == NAME_ABSTRACT && is_block_start(parser)
         return parse_abstract_type!(parser)
     elseif start.kind == TOKEN_NAME && start.name == NAME_MAINTAINS
@@ -2378,9 +2418,12 @@ function parse_definition!(parser::Parser)::Node
         parse_statement!(parser)
         return finish_other(parser, start, NOINLINE_FORM)
     end
+    is_macro_call = is_program_call_start(parser)
     node = parse_statement!(parser)
     if node.kind == NODE_KEEPS || node.kind == NODE_OTHER && node.name == get_number!(parser.names, KEEPS_FORM)
         return make_function_set(parser, start, node)
+    elseif node.kind == NODE_MACRO_CALL || is_macro_call && node.kind == NODE_OTHER
+        return node
     end
     is_short_method = node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_OTHER && node.children[1].name == get_number!(parser.names, WHERE_OF_METHOD)
     if node.kind == NODE_CLOSURE || is_short_method
@@ -2524,6 +2567,8 @@ function parse_function!(parser::Parser)::Node
                 return finish_other(parser, start, MAINTAINS_FORM)
             elseif function_name == NAME_PRECOMPILE
                 return finish_other(parser, start, PRECOMPILE_FORM)
+            elseif is_method && is_value_mark(get_text(parser.names, function_name))
+                return finish_other(parser, start, LANGUAGE_NAME_OF_VALUE)
             elseif is_method && !takes_methods(function_name)
                 return finish_other(parser, start, combine_texts(["`", get_text(parser.names, function_name), "` of Julia takes no method of a program here; ",
                     LANGUAGE_METHODS_ARE]))
@@ -2709,7 +2754,7 @@ function parse_struct!(parser::Parser, start::Token, kind::Int)::Node
         end
         return finish_other(parser, start, STRUCT_FORM)
     end
-    block = parse_body!(parser, true)
+    block = parse_body!(parser, BLOCK_OF_STRUCT)
     take_end!(parser, keyword)
     for field in block.children
         push!(children, field)
@@ -2807,7 +2852,7 @@ function parse_constant!(parser::Parser)::Node
                 return finish_other(parser, start, RESTRICTIONS_FORM)
             end
         end
-        if node.children[1].kind == NODE_NAME && (is_literal(value) || value.kind == NODE_NAME || value.kind == NODE_PARAMETERS ||
+        if node.children[1].kind == NODE_NAME && (parser.is_in_code && value.kind != NODE_OTHER || value.kind == NODE_MACRO_CALL || is_literal(value) || value.kind == NODE_NAME || value.kind == NODE_PARAMETERS ||
                                                   value.kind == NODE_RESTRICTIONS || is_scoped_value_call(value))
             return finish_node(parser, start, NODE_CONSTANT, node.children[1].name, [value])
         elseif node.children[1].kind == NODE_NAME && value.kind == NODE_CALL && value.name == NAME_SCOPED_VALUE

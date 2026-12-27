@@ -1,0 +1,181 @@
+# The forms of a macro in the parser, the reader and the printer: its definition, its call, and a `quote` with the values of its `$`. The text with each form is in
+# `make_macro_program`, and `PrinterTest.gl` prints it. `RandomMacro.jl` makes random texts for the comparison with the parser of Julia.
+
+# A `quote` with some code, as the value that a function returns.
+function make_quote_text(code::String)::String
+    return combine_texts(["function f(a, b, list)\n    return ", code, "\nend\n"])
+end
+
+function make_quote_texts(codes::Vector{String})::Vector{String}
+    texts = String[]
+    for code in codes
+        push!(texts, make_quote_text(code))
+    end
+    return texts
+end
+
+# Whether two codes in a function have one tree, so one meaning.
+function have_one_tree(left::String, right::String)::Bool
+    left_reading = read_text(make_quote_text(left))
+    right_reading = read_text(make_quote_text(right))
+    if length(left_reading.error_lines) > 0 || length(right_reading.error_lines) > 0
+        return false
+    end
+    return describe_tree(left_reading.names, left_reading.definitions[1].tree) == describe_tree(right_reading.names, right_reading.definitions[1].tree)
+end
+
+# The definition of a macro
+
+function test_macro_definition_has_the_forms_of_a_function()
+    return find_wrong_form([
+        ExpectedText("macro m end", "macro m end\n"), ExpectedText("macro m()\nend", "macro m()\nend\n"),
+        ExpectedText("macro   m( a,b::Int ) return a end", "macro m(a, b::Int)\n    return a\nend\n"),
+        ExpectedText("macro m(a, rest...)\n return rest\nend", "macro m(a, rest...)\n    return rest\nend\n"),
+        ExpectedText("macro m(a, b = 1)\n return a\nend", "macro m(a, b = 1)\n    return a\nend\n")], "", "", "", "") == ""
+end
+
+# A macro, a function and a struct can have one word, because the name of the macro starts with `@`.
+function test_macro_has_a_name_beside_the_functions()
+    return read_slot_lines("macro m(a)\n return a\nend\nfunction m(a)\n return a\nend\nstruct n end\nmacro n end") != "" && are_read(["function log(a)\n @log a\n return log\nend"])
+end
+
+function test_macro_refuses_another_form_of_a_definition()
+    return are_rejected([
+        "macro m(a)::Int\n return a\nend", "macro m(a; b = 1)\n return a\nend", "macro (a)\n return a\nend", "macro m\n return 1\nend", "macro m = 1 end",
+        "macro m(a) where {T}\n return a\nend"], 1, MACRO_FORM)
+end
+
+function test_macro_refuses_a_name_that_julia_uses()
+    message = "because Julia uses it"
+    return are_rejected(["macro show(a)\n return a\nend", "macro time end", "macro NamedTuple(a)\n return a\nend"], 1, message)
+end
+
+function test_macro_has_the_rules_of_a_function_in_its_body()
+    return are_refused([
+        RefusedText("macro m(a)\n return b(c)\n return a\nend", 3, "can never run"),
+        RefusedText("macro m(a, a)\n return a\nend", 1, "there are two arguments")])
+end
+
+# The call of a macro
+
+function test_macro_call_of_a_line_has_its_printed_form()
+    return find_wrong_form([
+        ExpectedText("@m", "@m\n"), ExpectedText("@m()", "@m\n"), ExpectedText("@m  a   1", "@m a 1\n"), ExpectedText("@m(a, 1)", "@m a 1\n"),
+        ExpectedText("@m (a, 1)", "@m (a, 1)\n"), ExpectedText("@m(a - 1, -b)", "@m a - 1 (-b)\n"), ExpectedText("@m :a [1, 2] \"t\"", "@m :a [1, 2] \"t\"\n"),
+        ExpectedText("@m x = 1", "@m x = 1\n"), ExpectedText("@m list...", "@m list...\n"), ExpectedText("@m x::Int 1 => 2", "@m x::Int 1 => 2\n"),
+        ExpectedText("@m function f end", "@m function f end\n"), ExpectedText("@m begin end", "@m begin\nend\n"),
+        ExpectedText("@m begin; f(1); 2 => 3; end", "@m begin\n    f(1)\n    2 => 3\nend\n"),
+        ExpectedText("@m @n a b", "@m @n(a, b)\n"), ExpectedText("@m @n(a) b", "@m @n(a) b\n"),
+        ExpectedText("@m struct A <: B\n a::Int = 1; \"text\"\n b\n end", "@m struct A <: B\n    a::Int = 1\n    \"text\"\n    b\nend\n")], "", "", "", "") == ""
+end
+
+function test_macro_call_in_a_value_has_parentheses()
+    return find_wrong_expression([
+        PrintedText("@m", "@m()"), PrintedText("@m a 1", "@m(a, 1)"), PrintedText("(@m a) + 1", "@m(a) + 1"), PrintedText("@m(a)", "@m(a)"),
+        PrintedText("f(@m(a), @m b)", "f(@m(a), @m(b))"), PrintedText("[@m(a), 1]", "[@m(a), 1]")]) == ""
+end
+
+function test_macro_call_keeps_its_comments()
+    text = "# Two parts.\n@m a begin                                   # the first\n    # a value\n    1 => 2                                   # one\n    # the last\nend\n"
+    return print_text(text) == text
+end
+
+function test_macro_call_refuses_a_text_that_is_easy_to_misread()
+    return are_rejected(["@m a -b", "@m a -1 b", "@m a [1] -b"], 1, MACRO_SIGN_FORM) && are_rejected(["@m a, b", "@m a 1, b"], 1, MACRO_COMMA_FORM) &&
+           are_rejected(["@m[1]", "@m{a}", "@m.a", "@m - 1"], 1, MACRO_CALL_FORM) &&
+           are_rejected(["@m const A = 1 b", "@m return a b"], 1, MACRO_LAST_FORM)
+end
+
+function test_macro_call_holds_code_that_a_function_refuses()
+    return are_read([
+        "@m a", "@m begin\n 1\n a\n b = c\nend", "@m function f end", "@m struct A\n a::Int = 1\nend", "@m x::Int", "function f()\n @m a = b\n return 1\nend"])
+end
+
+# A call at the top level and a value of a constant are the only places of a macro call outside of a function.
+function test_macro_call_is_the_value_of_a_constant()
+    return print_text("const A = @m 1 2") == "const A = @m(1, 2)\n" && are_rejected(["@m(1) + 1", "f(@m(1))", "x = @m 1"], 1, "the top level holds only")
+end
+
+function test_macro_call_refuses_a_macro_of_julia_and_of_a_module()
+    return are_rejected(["@show a", "@+ a"], 1, "the top level holds only") &&
+           are_rejected(["function f(a)\n return A.@m a\nend", "function f(a)\n return @show a\nend"], 2, NOT_IN_LANGUAGE)
+end
+
+function test_macro_call_refuses_a_text_above_a_statement()
+    return are_refused([
+        RefusedText("@m begin\n \"text\"\n f(1)\nend", 2, TEXT_ABOVE_FORM), RefusedText(make_quote_text("quote\n \"text \$a\"\n f(1)\n end"), 3, TEXT_ABOVE_FORM)]) &&
+           are_read(["@m begin\n f(1)\n \"text\"\nend"])
+end
+
+# The code of a `quote`
+
+function test_quote_has_its_printed_form()
+    return find_wrong_expression([
+        PrintedText(":( a+b )", ":(a + b)"), PrintedText("quote a end", "quote\n        a\n    end"), PrintedText("quote end", "quote\n    end"),
+        PrintedText(":(x = 1)", ":(x = 1)"), PrintedText(":(\$( a ) + \$(f( b )))", ":(\$a + \$(f(b)))"), PrintedText(":(f(\$(list...); b = \$b))", ":(f(\$(list...); b = \$b))"),
+        PrintedText(":(\$a.\$b)", ":(\$a.\$b)"), PrintedText(":(Vector{\$a}[])", ":(Vector{\$a}[])"), PrintedText(":(x::Union{Nothing,\$a})", ":(x::Union{Nothing,\$a})"),
+        PrintedText(":(struct \$a end)", ":(struct \$a\n    end)"), PrintedText(":(\"\$a\")", ":(\"\$a\")"), PrintedText(":(\$(:(b + 1)) * 2)", ":(\$(:(b + 1)) * 2)")]) == ""
+end
+
+# One meaning has one tree.
+function test_quote_of_one_name_or_one_literal_is_a_value()
+    return have_one_tree(":(a)", ":a") && have_one_tree(":(1)", "1") && have_one_tree(":(\"text\")", "\"text\"") && have_one_tree(":(begin\n a\n b\n end)", "quote\n a\n b\n end") &&
+           have_one_tree(":(\$(a))", ":(\$a)") && !have_one_tree(":(a + b)", ":(\$a + b)")
+end
+
+# A variable has one value in a `quote`, and the values stand in the order of the tree.
+function test_quote_holds_each_variable_once()
+    tree = read_text(make_quote_text(":(f(\$a, \$b, \$a, \$(g(a)), \$(g(a))))")).definitions[1].tree
+    statement = tree.children[3].children[1]
+    code = statement.children[1]
+    return code.kind == NODE_QUOTE && length(code.children) == 5
+end
+
+function test_quote_takes_a_value_at_each_place_of_a_name()
+    return are_read(make_quote_texts([
+        ":(function \$a(x::\$b) return x end)", ":(function \$a end)", ":(struct \$a <: \$b\n \$a::\$b = \$a\n \$(list...)\n end)", ":(abstract type \$a end)", ":(const \$a = \$b)",
+        ":(new(\$(list...)))", ":(for \$a in \$b\n g(\$a)\n end)", ":(\$a = \$b)", ":(\$a[1] = \$b)", ":(\$a -> \$b)", ":((\$a = 1,))", ":(\$a isa \$b)", ":(@m \$a \$b)", ":(@m(\$a))",
+        ":(function f(x::T) where {T<:\$a}\n return x\n end)", ":(\$a{\$b}(1))", ":(Val{\$a}())", ":(try\n \$a\n catch \$b\n \$b\n end)"]))
+end
+
+function test_quote_refuses_another_value()
+    return are_rejected(make_quote_texts([":(\$1 + 2)", ":(\$\"t\")", ":(\$(a, b))", ":(\$())", ":(\$[1])"]), 2, VALUE_OF_QUOTE_FORM)
+end
+
+# In a `quote`, the text `"$a"` has the variable `a` of the made code.
+function test_quote_refuses_a_value_in_the_code_of_a_text()
+    return are_rejected(make_quote_texts([":(\"\$(\$a)\")", ":(\"\$(\$(a))\")", ":(f(\"a \$(g(\$a, 1))\"))"]), 2, VALUE_IN_TEXT_FORM)
+end
+
+function test_quote_refuses_a_quote_in_a_quote()
+    return are_rejected(make_quote_texts([":(f(:(a + 1)))", "quote f(quote a end) end", ":(quote a end)"]), 2, QUOTE_IN_QUOTE) &&
+           are_read(make_quote_texts([":(\$(f(:(a + 1))))"]))
+end
+
+# Behind the head of a construct and behind a value, Julia reads a `$` as an operator.
+function test_quote_refuses_a_value_in_the_line_of_a_head()
+    return are_rejected(make_quote_texts([":(if a \$b end)", ":(while a \$(b) end)", ":(for x in a \$b end)", ":(struct A \$b end)"]), 2, "a new line is missing before this `\$`") &&
+           are_unread(make_quote_texts([":(a \$b)", ":(a\$b)", ":(\$a \$b)", ":([a \$b])"])) && are_read(make_quote_texts([":(if a; \$b end)", ":(try \$b catch end)"]))
+end
+
+function test_quote_names_the_way_to_a_function_of_the_language()
+    return are_rejected(make_quote_texts([":(function Base.\$a(x) return 1 end)"]), 2, LANGUAGE_NAME_OF_VALUE) &&
+           are_rejected(make_quote_texts([":(f(:\$a))"]), 2, SYMBOL_OF_VALUE_FORM)
+end
+
+function test_quote_refuses_a_dollar_outside_of_it()
+    return are_rejected(["function f(a)\n return \$a\nend"], 2, DOLLAR_FORM) && are_unread(["@m \$a", "macro m(a)\n return \$a\nend"])
+end
+
+# The values of a `quote` are code of the function around it, so the rules of this function hold for them.
+function test_quote_checks_its_values_as_code_of_the_function()
+    return are_refused([RefusedText("function f(a)\n if a\n  c = 1\n end\n return :(\$c + c)\nend", 5, "before it has a value")]) &&
+           are_read(["function f(a)\n if a\n  c = 1\n end\n return :(c + 1)\nend"])
+end
+
+# The rules for the paths of a function hold for the code that a macro makes, and not for its parts.
+function test_quote_takes_code_that_is_no_whole_function()
+    return are_read(make_quote_texts([
+        "quote\n x\n x = 1\n end", "quote\n return 1\n y = 2\n end", "quote\n break\n end", "quote\n a && b\n (x, y)\n end", "quote\n struct A\n x = 1\n y::Int = 2\n end\n end",
+        "quote\n f(begin\n 1\n end, 2)\n end"]))
+end

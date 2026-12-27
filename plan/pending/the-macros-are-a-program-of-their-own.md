@@ -32,6 +32,7 @@ This plan answers one question:
 | 9 | The macro program, the main program and the code that macros make are in one database. | the owner, 2026-12-17 |
 | 10 | A field that a macro adds is a thing of the macro program, with one number. All structs that get this field share it (section 5). | a proposal after step 1; the owner agreed, 2026-12-17 |
 | 11 | The seven smaller rules that the model of step 1 needed (section 15 lists them). | a proposal after step 1; the owner agreed, 2026-12-17 |
+| 12 | `Code` is a type of our own with the tree of `Expr` of Julia: `head` and `args`. A program can call the parser of Giulia with `parse_code` (section 16). | the owner, 2026-12-27 |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -500,8 +501,8 @@ The forms need four functions that the editor has only as syntax today: `at`, `g
 
 ## 16. The design of step 2
 
-Written on 2026-12-27, before the code. All of it is a proposal, except where the text names the owner. **One question is open for the owner:** the form of
-`Code` ([below](#what-code-is-for-a-program)). Parts 1 to 3 do not need its answer.
+Written on 2026-12-27, before the code. All of it is a proposal, except where the text names the owner. The owner decided the form of
+`Code` on the same day ([below](#what-code-is-for-a-program)).
 
 ### What is different from the day of the plan
 
@@ -531,7 +532,10 @@ handles a function and its methods then needs a second case.
 **A `$` is a name with a number.** The language holds a type such as `Vector{Int}` as one name, and the name of a function, a struct or a field is a number in its node. With `$1` as a name, a
 `$` can stand in each of these places, and no other kind of node changes. Rejected: a node for `$`. It has no place in `function $name(position::Int)` or in `Vector{$type}`.
 
-**A default value of a field** in a call has the tree of a keyword of a definition: a `NODE_KEYWORD` with the typed name and the value.
+The same variable has the same number in one `quote`, so `$name` is `$1` at each place.
+
+**A default value of a field** in a call has the tree of a default value of an argument: a typed name with two children. A text before a field stays in the tree of a
+call, because `@settings` of the editor reads it.
 
 ### What a call and a `quote` can hold
 
@@ -548,6 +552,18 @@ Ordinary code refuses some code that a macro needs. In the parts of a call and i
 - **Two texts are an error, because they are easy to read in a wrong way:** `@wrap_at a -b`, which has two parts in Julia, and `@wrap_at a, b`, which has one part there. The error names the clear forms.
 - **A `quote` in a `quote`** is an error. The editor has none.
 - **`@async`, `@noinline`, `@NamedTuple` and the other words of the language** stay what they are. A macro can not have such a name.
+
+### The simple forms in a `quote`
+
+[The simple forms](a-program-keeps-the-simple-forms-of-julia.md) are on a branch of their own, which lands later. Its session and this one agreed on 2026-12-27: one meaning has one
+tree, also in a `quote` and in a call. The parser itself makes the hidden variable of a form such as `low <= f(x) < high`. After the merge of the two branches, four cases need a rule:
+
+| Case | The rule |
+|---|---|
+| `low <= $x < high` and `items[$i] += 1` | The value of a `$` also gets a hidden variable, else it stands two times in the tree. |
+| `$place += 1` | An error. The parser does not know the parts of the place, so a call in it would run two times. |
+| the numbers of the hidden variables | A `quote` counts for itself. Step 4 gives each hidden variable of the made code a new number, because two texts come into one method. |
+| a `$` or a macro call as a statement in the block of `for i in a, j in b` | An error. A `break` that comes from it would leave only the inner loop. |
 
 ### A call is a thing
 
@@ -569,7 +585,8 @@ Ordinary code refuses some code that a macro needs. In the parts of a call and i
 
 ### What `Code` is for a program
 
-**This question is open for the owner,** because it decides what each macro looks like. The smallest example is a program that reads the text `limit + 1`:
+**The owner, 2026-12-27: way B.** "Yes, use our own type Code with the tree of Expr". The question was open because it decides what each macro looks like. The smallest example is a program
+that reads the text `limit + 1`:
 
 | | Way | The program writes | For and against |
 |---|---|---|---|
@@ -577,7 +594,7 @@ Ordinary code refuses some code that a macro needs. In the parts of a call and i
 | B | A type `Code` with the tree of `Expr` | `code.head === :call`, `code.args[1] === :+`, `code.args[2] === :limit` | The words of Julia stay. `code.args` is a `Vector{Any}`, as in Julia, so the program asks for the type of a part when it runs. |
 | C | The `Expr` of Julia and `Meta.parse` | as B | Code of the editor needs no change. But the result must then be equal to that of Julia in each case, and it can not be. |
 
-**The proposal is B.** The macros of the editor use `head` and `args` everywhere, and the parser of Julia can check each tree of a random text. C breaks the first rule of the language, "the same result as Julia, or an error", in two places:
+**The reasons for B.** The macros of the editor use `head` and `args` everywhere, and the parser of Julia can check each tree of a random text. C breaks the first rule of the language, "the same result as Julia, or an error", in two places:
 
 - `Meta.parse("x += 1")` gives a tree with the head `:+=` in Julia. The tree of Giulia is that of `x = x + 1`.
 - Julia puts the number of the line before each statement of a block. A macro with one more empty line then makes other code, and each of its calls gives a new result.
@@ -604,7 +621,9 @@ code = parse_code("limit + 1")
 
   These are at most 548 definitions with 3,867 lines, counted by name. Rejected: a second parser in the library, because each new form of the language then needs two changes. Rejected: a copy in the folder
   `library/`, because each change of the parser must then write it again.
-- **Its things need the same numbers in each store,** or a second merge brings each of them twice. The numbers of the branch `tools` are different in each store. Part 4 finds the simplest way.
+- **Its things need the same numbers in each store,** or a second merge brings each of them twice. The numbers of the branch `tools` are different in each store. Part 4 finds the simplest way, after a look at
+  [the plan of the copy between stores](a-store-copies-the-versions-of-another-store.md), which gives a store an identifier.
+- **An agent does not need to know the command.** When a program calls `parse_code` and does not have it, the error names this command.
 - **A program that does not call the parser does not get larger,** because an executable has only the methods that it can reach. Part 4 shows this with the size of three executables: without the merge, with it
   but without a call, and with a call. The first two must have the same size.
 

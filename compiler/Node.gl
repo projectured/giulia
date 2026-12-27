@@ -90,6 +90,12 @@ const NODE_LIST_ARRAY = 63                   # only in the checker: an array wit
 const NODE_SPLAT_NAMED_TUPLE = 65            # a tuple with names from lists, such as `(; width = 3, options...)`: each child is a `NODE_KEYWORD`, and a list is one with the name 0 and
                                              # a `NODE_SPLAT`. It is also the value of the one keyword `...` that a call such as `draw(text; width = 3, options...)` has
 
+const NODE_MACRO_CALL = 67                   # `@wrap_at 100 function wrap end`: `name` is the macro with its `@`, and the children are the parts as they are written. One can be a
+                                             # definition, a statement or a `NODE_BLOCK` of `begin`. A field in it can have a default value, as its second child
+const NODE_QUOTE = 68                        # `quote … end` and `:( … )`: the code, which is a `NODE_BLOCK` for the first form, and then the value of each `$`. In the code, the name `$1`
+                                             # stands for the first value, `$2` for the second one, and so on. A variable has one number. `$(items...)` has a `NODE_SPLAT` as its value
+const NODE_MACRO = 69                        # the last child of a macro, whose tree is that of a function with a name such as `@wrap_at`; and the child of its line `macro wrap_at end`
+
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
 # assignment or of a `for`, the place of a field, or the called slot of a call.
@@ -552,7 +558,7 @@ end
 function has_result(node::Node)::Bool
     if node.kind == NODE_RETURN
         return !returns_nothing(node)
-    elseif node.kind == NODE_CLOSURE
+    elseif node.kind == NODE_CLOSURE || node.kind == NODE_QUOTE || node.kind == NODE_FUNCTION
         return false
     end
     for child in node.children

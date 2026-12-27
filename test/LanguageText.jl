@@ -166,6 +166,72 @@ const MAINTAINED_PROGRAM = """
     maintains(Share, share -> is_share(share.value))
     """
 
+# Each form of a macro: its line, its methods with a `quote`, and its calls as a definition, as a statement and as a value.
+const MACRO_PROGRAM = """
+    # The macro makes a function that goes back to 1 behind a limit.
+    macro wrap_at end
+
+    macro wrap_at(limit, target)
+        name = get_name(target)                  # the word behind `function`
+        fields = [:first, :second]
+        return quote
+            # One step.
+            function \$name(position::Int, rest::\$(find_type(limit))...)
+                if position == \$limit
+                    return \$(is_number(limit) || :(get_start(\$limit)))
+                end
+                @log "a step" position
+                return position + 1              # the next place
+            end
+
+            mutable struct \$(join_names(name, "State")) <: State{\$limit}
+                position::Union{Nothing,\$name} = \$limit
+                \$(fields...)
+            end
+        end
+    end
+
+    macro log(parts...)
+        parts == () && return :(\$(first(parts)).\$name = [\$(parts...)])
+        return :(print_line(\$(parts...)))
+    end
+
+    @wrap_at 100 function wrap end               # up to 100
+
+    @domain begin
+        abstract type JsonDocument <: Document end
+
+        struct JsonNothing <: JsonDocument       # `null`
+        end
+
+        const START = [1, 2]
+    end
+
+    @document struct JsonBool <: JsonDocument
+        "What the user sees."
+        value::Bool = true
+        # The steps back.
+        undo_capacity::Int = 100
+    end
+
+    @save_state
+
+    const TABLE = @make_table(Int, 4)
+
+    function find_place(places::Vector{Int}, value)
+        @log "a line" value
+        count = @count(place -> place == value, places) + 1
+        value == 0 && @log count
+        @gestures begin
+            KeyPress('n') => "a new line" => count
+            value.name => (() -> tell(2))
+        end
+        return @find_case(value, begin
+            1 => "one"
+        end)
+    end
+    """
+
 # Each form of a text with values in it.
 const JOINED_TEXT_PROGRAM = """
     # Write a line about each box.

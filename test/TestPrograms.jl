@@ -23,7 +23,7 @@ const TEST_PROGRAMS = [
 The files with the tests of the reader, the printer and the names, which `ReaderProgramTest.jl` runs. `TestProgramTest.jl` runs each other test of the first
 program, because both together need more than one file can use. Each part checks the whole compiler, so more parts make all files together cost more.
 """
-const READER_TEST_FILES = ["test/ReaderTest.gl", "test/PrinterTest.gl", "test/NamesTest.gl"]
+const READER_TEST_FILES = ["test/ReaderTest.gl", "test/PrinterTest.gl", "test/MacroTest.gl", "test/NamesTest.gl"]
 
 "The files of a program that fit a condition, or that are no file with tests: the compiler and the helpers."
 keep_test_files(is_kept, program) = (; program..., files = filter(name -> !endswith(name, "Test.gl") || is_kept(name), program.files))

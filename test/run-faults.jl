@@ -118,6 +118,7 @@ const COMPILER_PARTS = [
                      ["TestProgramTest", "NamesTest", "PrinterTest", "ReaderComparisonTest"]),
     "the type parameters" => (["TypeParameter", "Val", "BracesType", "TypeMatch", "GeneralCheck", "Stop", "ExactMessage"], ["TestProgramTest", "BinderTest", "StopTest"]),
     "the printer" => (["Printer", "ShownText", "SavedText"], ["SaveTest", "TestProgramTest", "PrinterTest", "QueryTest"]),
+    "the macros" => (["Macro"], ["ReaderProgramTest", "ReaderComparisonTest"]),
     "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "TestProgramTest", "BinderTest"]),
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
     "the queries and the requests" => (["Query", "NumberMap", "Request"], ["TestProgramTest", "RequestTest", "QueryTest", "InstanceTest"]),
