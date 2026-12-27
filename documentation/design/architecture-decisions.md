@@ -6265,3 +6265,28 @@ starts before the run stops. It chooses a row of as many pages as the run needs,
 - **Proof:** a normal run seldom comes to this search, so a trial version of the run process emptied a row in every second search. With the check of the memory, 584 calls of random programs gave the results of stock Julia, and `LanguageTest`,
   `TaskTest` and `ClosureTest` passed.
 - **What stays:** with no free page at all, no value can move, and a row between two large values can be too short.
+
+## 280. The run process does not repeat work for an open value
+
+**Built** ([Machine.c](../../runtime/Machine.c), [MadeType.h](../../runtime/MadeType.h)). **The owner** approved the build on a branch on 2026-12-27, after a measure of the start of the whole editor. **The way: a proposal.** A program such
+as that editor keeps many values of open types, and the run process found the same facts again and again. Three parts of it now keep or leave out what they do not need again.
+
+- **A walk over a long tuple continues where the last one stopped.** The parts of a tuple of an open type have different sizes, so the process finds part 20 with a walk over the 19 parts before it. A loop over all parts was a walk from the
+  first part for each one. `walk_to_part` keeps the end of its last walk with more than 4 parts. A search moves and frees values, so it forgets this walk, and so does the start of a run.
+- **A selection keeps no list of the types that it read when no type can change.** The list says when a kept selection is no longer true, which happens only when a program gets another version. An executable, a test, a call and a profile
+  have one version from the start to the end. A type that a run makes can go away again, but then the run ends, and no `catch` takes this end.
+- **The address of a text finds its symbol.** Most symbols are constants of the code, so the same text comes from the same address each time. A table of 1,024 places keeps the last symbol for each address. Another text can come to the same
+  address later, so the process compares the content, and only another content needs the hash.
+- **What it gives,** in instructions in user mode, measured on 2026-12-27 with a program for each part. The numbers are the same for the processor of the machine and for each x86-64 processor, to 1 %.
+
+  | One round | Before | After |
+  | --- | --- | --- |
+  | 6 searches for a symbol in an open tuple of 80 symbols, each one a loop to the place of the symbol | 541,694 | 63,226 |
+  | 1,600 calls that select one of 16 methods such as `weigh(value::Held{<:Group0}, other::Group1)` by the types of two open values | 1,348,400 | 1,118,805 |
+  | one symbol of 32 names, and one `===` with a symbol | 417 | 150 |
+
+- **Rejected: a table with the place of each part in a tuple.** It makes each such tuple larger, also those that no loop reads.
+- **Rejected: a kept symbol without the look at the content.** A text that a run makes and frees leaves its address to another text.
+- **Cost:** two more variables and a table of 8 kB in the memory of a process that uses symbols, and a file of an executable gets one page of 4 kB more when its code comes over the end of a page.
+- **Shown by:** "a walk over a long tuple continues where the last one stopped" in [OpenTupleTest.jl](../../test/OpenTupleTest.jl), also with a search at each allocation that moves all values, and the run of `run_refused` in
+  [MadeTypeTest.jl](../../test/MadeTypeTest.jl).
