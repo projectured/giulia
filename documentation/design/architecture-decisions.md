@@ -6381,6 +6381,8 @@ method of `convert` follows Julia completely. The points below are proposals of 
 - **Rejected: a call from the run process to the code of the program.** The walk of the calls that wait goes from code to code, so it can not pass a function of the run process in the middle. A stop, an exception and a search for free memory
   would then see a wrong chain of calls.
 - **Rejected: the code writer adds the call.** About ten places write a value, and each analysis of the compiler would have to learn the hidden call.
-- **Cost:** COST
+- **Cost:** a program whose places have exact types gets no code from it: the file of each small program has the same size with and without it. The file of `DictionaryCopies` gets 33 kB more (6.7 %), because its general code
+  `Dict{K,V}(table)` has places whose types only the run knows. The source of the compiler is 1.3 % longer. So the compiler as a file needs 1.4 % more instructions for its own source, and 4.8 % more memory. In a program where an error
+  stops 2,000 functions, an edit needs 4.5 million instructions more (6.9 %). The cause of this last number is not measured.
 - **Shown by:** [ConvertPlaceTest.jl](../../test/ConvertPlaceTest.jl) for each kind of place, [ConvertTest.jl](../../test/ConvertTest.jl) for the written call and for the order of the methods, and
   [ConvertLibraryTest.jl](../../test/ConvertLibraryTest.jl) for the methods of the library. All three compare with stock Julia.

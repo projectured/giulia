@@ -673,6 +673,29 @@ end
   `methods f(T)` has its methods in the order of the long numbers, and `field x` with a number and with only a name are two questions. The compiler did not change.
 - **`ListPartTest` is two files.** It needed 98 % of its limit before this step and 100 % after it. `FlagListTest` has the last three of its tests, and no check went away.
 
+**The checks of the pair** (6e787c2ba, 2026-12-27), which has this step, the constants with a computed value and the repairs of the faults 177 and 237:
+
+- All test files and the comparisons pass at GitHub, in two early runs. The first one, with all 55 kinds, found fault 250, and the second one ran all test files and the kinds that were red. The seed is equal in two rounds. `CloneTest` uses 94 % of its limit.
+- `reader` ran 132 rounds and `printer` 53 rounds on this computer after the repair of fault 250, and `orders` 16 rounds, without a difference.
+- The exact measures against the record of `main`, the rows with more than 2 %. The column "constants" is `computed-constants` 410d8bafc alone:
+
+| Measure | Constants | Pair |
+|---|---:|---:|
+| `DictionaryCopies`: the size of its file | +2.5 % | +9.4 % |
+| `load` of one more commit, 10,000 functions | +8.4 % | +8.1 % |
+| the compiler as a file compiles its source, largest memory | +2.1 % | +7.0 % |
+| an edit beside an error that stops 2,000 functions | -0.2 % | +6.9 % |
+| `CompilerRounds`: instructions of a round | +0.5 % | +5.5 % |
+| `CompilerRounds`: memory of the work | +0.9 % | +4.7 % |
+| `compare` of two branches, 10,000 functions | +3.0 % | +3.8 % |
+| `load` of 10 commits, for each commit | +3.8 % | +3.7 % |
+| `load` into an empty store | +0.9 % | +2.7 % |
+| the size of a small file, of `giulia` and of its small run process | +2.4 to 2.8 % | +2.4 to 3.0 % |
+| the size of the compiler as a file | +0.9 % | +2.1 % |
+
+- **`CompilerRounds`:** 3 rounds have 32 searches for free memory in place of 31, which is about 1.3 % of the 5.5 %. The longer source is about 1.4 %. The rest is not examined.
+- **The two rows of `load` and `compare`** come from the constants. The cause is not examined.
+
 **What can go wrong:**
 
 | Risk | What shows it | What then |
