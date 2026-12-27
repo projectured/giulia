@@ -421,6 +421,31 @@ const PRINTED_LISTS = ["Steps(3)", "Steps(0)", "Steps(25)", "Track{String}([\"a\
         """
     program = compile_program(program_text * LIBRARY_METHODS)
     @test find_differences(program, write_for_julia(program_text), [["run_$index" => "" for index in eachindex(PRINTED_LISTS)]; "run_wrong_place" => ""; "run_no_item" => "a"]; is_interpreted = true) == []
+    # The text of a `BoundsError` counts the items of a list, also when each list type of the program has an own `show`.
+    shown_text = """
+        struct Marked <: AbstractVector{Int}
+            items::Vector{Int}
+        end
+        function size(items::Marked)
+            return (length(items.items),)
+        end
+        function Base.getindex(items::Marked, place::Int)
+            return items.items[place]
+        end
+        function Base.show(io::IO, items::Marked)
+            print(io, "<", length(items.items), " items>")
+        end
+        function run_wrong_place(text::String)
+            try
+                throw(BoundsError(Marked([4, 5]), 3))
+            catch exception
+                io = IOBuffer()
+                showerror(io, exception)
+                return string(String(Base.take!(io)), " ", repr(exception))
+            end
+        end
+        """
+    @test find_differences(compile_program(shown_text * LIBRARY_METHODS), write_for_julia(shown_text), ["run_wrong_place" => ""]; is_interpreted = true) == []
     # Without a method for the length or for an item, the print ends the run, as each other use of the list does.
     results = run_calls(compile_program(ARRAY_TYPE_PROGRAM * "function run(text::String)\n return string(Steps(3))\nend\nfunction run_open(text::String)\n return string(get_open(Track{Int}([1])))\nend"),
                         ["run" => "", "run_open" => ""])

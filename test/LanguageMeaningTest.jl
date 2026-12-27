@@ -182,7 +182,7 @@ const ORDERED_VALUES = [["(1, 2)", "(1, 3)", "(1,)", "()", "(1.0,)", "(NaN,)", "
         function run_wrong_places(text::String)
             place = parse(Int, text)
             items, others, places = [1, 2, 3], Any["a", 2], [1, place]
-            return join([describe_end(() -> items[places]), describe_end(() -> hide(others)[hide(places)]), describe_end(() -> checkbounds(items, places)),
+            return join([describe_end(() -> items[places]), describe_end(() -> hide(others)[hide(places)]), describe_end(() -> (4:7)[places]), describe_end(() -> hide(4:7)[hide(place)]), describe_end(() -> checkbounds(items, places)),
                          describe_end(() -> items[place:(place + 1)]), describe_end(() -> checkbounds(items, place:(place + 1))), describe_end(() -> items[eachindex(1:place)]),
                          describe_end(() -> checkbounds(items, eachindex(1:place))), describe_end(() -> items[1:2:place]), describe_end(() -> checkbounds(items, 1:2:place)), describe_end(() -> checkbounds(items, place)),
                          describe_end(() -> hide((1, "a"))[place])], "; ")
