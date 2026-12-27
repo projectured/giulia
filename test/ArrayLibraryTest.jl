@@ -51,7 +51,9 @@ end
 @testset "a loop over `eachindex(items)` without a method of the program needs an array" begin
     @test only(find_messages("function eachindex(a::Row)\n return 1\nend")) |> endswith("eachindex is a function of the language; a method of it for a struct has the name `Base.eachindex`")
     @test find_messages("function Base.eachindex(a::Row)\n return 1\nend") == []
-    for type in ("Vector{Int}", "Tuple{Int,Int}", "String", "Any")
+    # The language computes nothing for a tuple and for a text, so a program can write such a method.
+    @test find_messages("function Base.eachindex(items::Union{Tuple,String})\n return 1\nend") == []
+    for type in ("Vector{Int}", "Vector", "Any")
         @test only(find_messages("function Base.eachindex(items::$type)\n return 1\nend")) |> contains("the method of `Base.eachindex` needs an argument that takes only structs and abstract types of the program")
     end
     @test only(find_messages(in_two_values("x = eachindex()"))) |> contains("`eachindex` needs a value")
