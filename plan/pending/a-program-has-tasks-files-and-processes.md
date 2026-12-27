@@ -1611,6 +1611,18 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - **The memory of `CompilerRounds` is 5.0 % more, and only the longer source of the compiler is the cause.** For one source, the compilers of `main` and of this branch need the same memory: 518,168 and 518,480 kB. The row does not grow with the source: with 2.4 % more
       source it has 574,712 kB, and with 8.9 % more it has 543,908 kB. The moment of a search for free memory decides it.
     - **`giulia` has 17,888 bytes more:** about 5.2 kB of code for the text of started programs and for the end of the programs that a test leaves behind, 4.8 kB in the small run process and in texts, 2.3 kB in the tables of the file, and the rest rounds its parts up to whole pages.
+    - **Five measures are more than 2 % worse than on `main`, and the owner approved the land with them on 2026-12-27.** The values are of the branch with the limit of 8 GB for the server and the repairs of the faults 208 and 221. The base is `main` before that limit,
+      which itself makes each of the three files 4 or 8 kB larger:
+
+      | Measure | `main` | This branch | |
+      |---|---|---|---|
+      | the size of `giulia` | 843,608 bytes | 861,624 bytes | +2.1 % |
+      | the size of the file of Hanoi | 325,729 bytes | 333,921 bytes | +2.5 % |
+      | the size of a file that only gives a number | 323,675 bytes | 331,867 bytes | +2.5 % |
+      | the memory of `CompilerRounds` | 493,148 to 502,572 kB | 518,024 kB | +3.1 to +5.0 % |
+      | the memory that a new instance has alone | 228 kB | 236 kB | +3.5 % |
+
+      The cause of the last row is not measured. An instance now keeps the text for `stderr` apart, and it opens two pipes for the output of the programs of a request.
 
 **Parts 3 to 5 wait.** On 2026-12-25 the owner decided that the JSON editor goes first, and work that it does not need stops after its land. The JSON editor uses parts 1 and 2: it asks the environment and starts `xrdb` and `xrandr`.
 

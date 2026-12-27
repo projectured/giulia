@@ -212,16 +212,34 @@ and four digits, such as `202612230000`, so each night does new work.
   machine is off: when the day has a run, the second one ends after its first job.
 - **A comparison ends itself after 45 minutes,** and says how many of its rounds it made. The rounds that ran then do not count. It passes when no round found a difference
   and it made at least the rounds of its short comparison. So a kind that needs more time for all its rounds opens no issue, and a kind that nearly stopped does.
-  The report of the faults ends itself in the same way, and says for each part of the compiler how many faults have no result.
+  The report of the faults ends itself in the same way, and says for each part of the compiler how many faults have no result. Another part comes first in each night, so
+  the last one, which has the least time, is another one too. The job passes when at least one fault has a result.
 - **A job that finds a difference opens an issue** with the label `night`. The issue has the seeds, the command that repeats the first one, and the commits after
   the last night in which all jobs of the kind passed. While the issue is open, the next night adds a comment to it.
   [report-night-fault.sh](../../.github/report-night-fault.sh) writes the issue.
 - **An open issue of the night is a fault of `main`.** The owner gives it to a session. The session repeats the round on its machine, corrects the fault,
   adds a test that shows it, and closes the issue.
 - **A fault in the compiler that no test found is no issue.** It is in the summary of the job `faults`, because some faults change nothing that a program can see.
+- **A round whose cause a plan names already is not red** ([below](#a-difference-with-a-known-cause)). So a red job shows something new.
 
 `gh workflow run night.yml -f kind=proof -f count=20 -f seed=1000` starts one job by hand. Each of the three values can be left out, and `--ref <branch>` runs the
 code of a branch that is on GitHub.
+
+### A difference with a known cause
+
+A fault of Giulia that waits for its repair can show in many rounds each night. The file [known-differences.tsv](../../test/known-differences.tsv) has a line for each such cause: its name, the
+number of the fault in the plans, the kinds of comparison that show it, the day of the line, a regular expression, and two short outputs: one of this cause, and a similar one of another cause.
+
+- **What the runner does:** the expressions of a kind must find as many places in the output of a round as the round has differences. Then the round is not red, and the output has the line
+  `known cause <name>: <kind>, seed <seed>`. When one difference more has no place, the round is red. So a known difference does not hide a new one in the same round. This is so for the
+  random comparisons and for the comparison with stock Julia, at night, before a land and on your machine. The code is in [KnownDifferences.jl](../../test/KnownDifferences.jl).
+- **When to add a line:** the cause is proved, a plan has its number, and its message can not come from another fault. A message such as "the program is another one after the load" can have
+  many causes. It gets no line, and its rounds stay red. Let the expression say as much as possible: `^the answer has (.*) \d+\nand not \1 \d+$` fits only when nothing but the number differs.
+- **What shows that a line hides nothing else:** its last two columns. `LandTest` checks that the expression finds the first output one time, and that the second one stays red. So take a second
+  output that is as near as possible: the same message with one more difference, or for a definition of another kind.
+- **When to take a line away:** in the commit that repairs the fault. Then the comparisons of the land show that the repair works, and the fault is red when it comes back.
+- **What the night says:** its last job, `the known causes`, has a table with the rounds of each line. When no round of 30 days needed a line, the table says that the line must go away.
+  [report-known-causes.sh](../../.github/report-known-causes.sh) reads the numbers from the logs of the jobs.
 
 ## The helper files
 
@@ -275,6 +293,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `AgentNumbers.jl` | the comparison of the two ways of work: the ratio of a number with its interval, and Fisher's exact test |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Depot.jl` | not a helper of a test: each process of the tests keeps the compiled code of the packages in `build/depot`, so a build in another worktree does not delete it, and the machine code of single functions in `build/machine-code`, with at most 512 MB on the disk |
+| `KnownDifferences.jl` | not a helper of a comparison: the runners of the comparisons read with it which causes of differences a plan names already ([above](#a-difference-with-a-known-cause)) |
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
 | `make-character-tables.jl` | writes the tables of characters of `library/character.gl` from the functions of Julia ([library.md](../package/library/library.md#the-tables-of-characters)) |
@@ -570,7 +589,7 @@ fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
 - **`report 30`** takes 30 random faults in each part of the compiler, such as the reader or the merge, and runs the test files of this part.
   `COMPILER_PARTS` in [run-faults.jl](../../test/run-faults.jl) has the parts, and each file of the compiler needs its place there. The answer has the form
   of Markdown. A missed fault does not change the exit code of a report. With `--time 2700`, the report ends after 2,700 s: each part gets the same share of the time that is
-  left, and says how many of its faults have no result. The exit code is 1 when a part has no result at all.
+  left, and says how many of its faults have no result. The seed says which part comes first. The exit code is 1 when no fault has a result.
 
 A random fault needs no build. The command compiles the changed functions once, and the process of a test gets their machine code in place of the real one. This
 process does one test file with one fault and ends, so a fault can not change the result of the next one. A server that a test starts as

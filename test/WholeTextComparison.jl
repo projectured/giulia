@@ -55,19 +55,21 @@ end
 
 """
 The text of some blocks as the server prints it, with their numbers. A method that calls `new` stands inside the struct with its name when the same group has it, after
-the fields and in the order of the group. `format_text` takes each method out of its struct.
+the fields and in the order of the group. A method without a number belongs to the struct with its name, also when the struct has a number. `format_text` takes each method out of
+its struct. Two constants with only such methods between them stand together without an empty line.
 """
 function format_blocks(blocks)
     parts = split(chomp(format_text(join(blocks, "\n\n"))), "\n\n")
     find_struct(name, number) = findfirst(part -> contains(part, Regex("^(mutable )?struct $name$number\\b", "m")), parts)
     owners = map(parts) do part
         found = calls_new(part) ? match(r"^(?:@noinline )?function ([A-Za-z_]\w*?)([₀-₉]*)[({]"m, part) : nothing
-        found === nothing ? nothing : something(find_struct(found[1], found[2]), find_struct(found[1], ""), Some(nothing))
+        found === nothing ? nothing : something(find_struct(found[1], found[2]), find_struct(found[1], isempty(found[2]) ? "[₀-₉]*" : ""), Some(nothing))
     end
-    return join(map(filter(place -> owners[place] === nothing, eachindex(parts))) do place
+    text = join(map(filter(place -> owners[place] === nothing, eachindex(parts))) do place
         methods = ["\n\n" * replace(part, r"^(?=.)"m => "    ") for (part, owner) in zip(parts, owners) if owner == place]
         isempty(methods) ? parts[place] : chopsuffix(parts[place], "\nend") * join(methods) * "\nend"
     end, "\n\n") * "\n"
+    return replace(text, r"^(const .*)\n\n(?=const )"m => s"\1\n")
 end
 
 "The text that `show` prints for some groups, without numbers. The line of a function with a method stands there only with a comment."
