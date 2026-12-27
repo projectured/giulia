@@ -567,7 +567,7 @@ function test_checker_reads_the_limit_of_a_type_parameter()
         OwnErrorCase("function f(item::T) where {T<:Item} return item::Int end", "f(Item)", "1: item gives T, which is never a Int"),
         OwnErrorCase("function f(item::T) where {T<:Item} return item::Label end", "f(Item)", ""),
         # The limit is a type, also when nothing else uses it.
-        OwnErrorCase("function f(items::Vector{T}) where {T<:Missing} return 1 end", "f(Vector{<:Missing})", "1: there is no type Missing"),
+        OwnErrorCase("function f(items::Vector{T}) where {T<:Absent} return 1 end", "f(Vector{<:Absent})", "1: there is no type Absent"),
         OwnErrorCase("function g() return 1 end\nfunction f(item::T) where {T<:Union{Int,g}} return 1 end", "f(Union{Int,g})", "1: there is no type g"),
         OwnErrorCase("function f(item::T, other::S) where {T<:Item, S<:Vector{T}} return 1 end", "f(#1<:Item, Vector{<:#1})", "")]) == ""
 end
@@ -2108,9 +2108,9 @@ end
 # A set holds words of the language and other sets, and it has no value.
 function test_checker_finds_the_errors_of_sets_of_restrictions()
     unknown = CheckCase[]
-    errors = [SlotError("f(Int)", 2, make_no_set_message("Limit")), SlotError("f(Int)", 2, make_no_set_message("Missing")),
+    errors = [SlotError("f(Int)", 2, make_no_set_message("Limit")), SlotError("f(Int)", 2, make_no_set_message("Absent")),
               SlotError("f(Int)", 2, make_no_set_message("f")), SlotError("f(Int)", 2, make_no_set_message("Int"))]
-    push!(unknown, CheckCase(combine_texts(["const Limit = 3\n", make_keeping_method_text("Limit, Missing, f, Int")]), errors))
+    push!(unknown, CheckCase(combine_texts(["const Limit = 3\n", make_keeping_method_text("Limit, Absent, f, Int")]), errors))
     # A word with a no, and the word of a fact that is no restriction, are no restrictions.
     push!(unknown, CheckCase(make_keeping_method_text("outside_effect, writes"),
                              [SlotError("f(Int)", 2, make_no_set_message("outside_effect")), SlotError("f(Int)", 2, make_no_set_message("writes"))]))
@@ -2122,10 +2122,10 @@ end
 
 # An error of a set stands at the set. Each set that holds it and each method that keeps it waits for it.
 function test_checker_puts_the_error_of_a_set_at_the_set()
-    wrong = combine_texts(["const Algorithm = restrictions(Missing)\nconst Query = restrictions(Algorithm)\n", make_keeping_method_text("Query")])
+    wrong = combine_texts(["const Algorithm = restrictions(Absent)\nconst Query = restrictions(Algorithm)\n", make_keeping_method_text("Query")])
     circle = "const One = restrictions(Two)\nconst Two = restrictions(ends, One)\nconst Three = restrictions(One)\nconst Self = restrictions(Self)"
     return find_first_wrong_case([
-        CheckCase(wrong, [SlotError("Algorithm", 1, make_no_set_message("Missing")), make_blocked_slot("Query", "Algorithm"),
+        CheckCase(wrong, [SlotError("Algorithm", 1, make_no_set_message("Absent")), make_blocked_slot("Query", "Algorithm"),
                           make_blocked_slot("f(Int)", "Query")]),
         CheckCase(circle, [SlotError("One", 1, "One holds itself"), SlotError("Two", 1, "Two holds itself"), SlotError("Self", 1, "Self holds itself"),
                            make_blocked_slot("Three", "One")])]) == ""
@@ -2659,10 +2659,10 @@ end
 # An error in the line stands at the line, and each method waits for it.
 function test_checker_puts_the_error_of_the_line_of_a_function_at_the_line()
     good = make_good_area_text()
-    missing_message = make_no_set_message("Missing")
+    missing_message = make_no_set_message("Absent")
     return find_first_wrong_case([
-        CheckCase(combine_texts(["keeps(area, Missing)\n", good]), [SlotError("keeps area", 1, missing_message), make_blocked_slot("area(Bool)", "keeps area")]),
-        CheckCase(combine_texts(["const Algorithm = restrictions(Missing)\nkeeps(area, Algorithm)\n", good]),
+        CheckCase(combine_texts(["keeps(area, Absent)\n", good]), [SlotError("keeps area", 1, missing_message), make_blocked_slot("area(Bool)", "keeps area")]),
+        CheckCase(combine_texts(["const Algorithm = restrictions(Absent)\nkeeps(area, Algorithm)\n", good]),
                   [SlotError("Algorithm", 1, missing_message), make_blocked_slot("keeps area", "Algorithm"),
                    make_blocked_slot("area(Bool)", "keeps area")])]) == ""
 end
@@ -2880,8 +2880,8 @@ end
 # The condition of a method with an unknown type has no error of its own. Its call finds no method, so it makes no value with fields.
 function test_checker_gives_no_error_to_a_condition_of_a_method_with_an_unknown_type()
     row = combine_texts(["struct Row\n name::Int\nend\nfunction Row(name::Int, count::Int)\n return Row(name + count)\nend\n",
-                         "function f(row::Missing)\n requires(Row(row) == row)\n return 1\nend"])
-    return find_wrong_check_errors(row, [SlotError("f(Missing)", 1, "there is no type Missing")]) == ""
+                         "function f(row::Absent)\n requires(Row(row) == row)\n return 1\nend"])
+    return find_wrong_check_errors(row, [SlotError("f(Absent)", 1, "there is no type Absent")]) == ""
 end
 
 # The call of a closure counts for a set, and the call of a value whose code the run finds breaks each word
@@ -3327,7 +3327,7 @@ function test_checker_finds_the_errors_of_the_words_of_exceptions()
         make_throws_form_case("throws_nothing, BoundsError", "`throws_nothing` takes no value"),
         make_throws_form_case("throws", "`throws` names the types of the exceptions that can leave the method, as in `declares(throws, BoundsError)`"),
         make_throws_form_case("throws, type = 1", "a value of `throws` has no name"),
-        make_throws_form_case("throws, Missing", "there is no type Missing"),
+        make_throws_form_case("throws, Absent", "there is no type Absent"),
         make_error_case("function f(a::Int)\n declares(throws, DivideError)\n declares(throws_nothing)\n return div(1, a)\nend", "f(Int)", 3,
                         "the method declares the fact of `throws_nothing` in a `declares` before this one")]) == ""
 end
@@ -4326,7 +4326,7 @@ end
 # A struct with an error blocks its condition.
 function test_checker_finds_that_the_name_of_a_condition_is_no_struct()
     return find_first_wrong_case([
-        make_error_case("maintains(Missing, value -> value.size > 0)", "maintains(Missing)", 1, "there is no type Missing"),
+        make_error_case("maintains(Absent, value -> value.size > 0)", "maintains(Absent)", 1, "there is no type Absent"),
         make_error_case("abstract type Shape end\nmaintains(Shape, value -> value.size > 0)", "maintains(Shape)", 1,
                         "a `maintains` names a struct, Shape is an abstract type"),
         CheckCase("struct Box\n size::Gone\nend\nmaintains(Box, value -> value.size > 0)",
@@ -4405,8 +4405,8 @@ end
 function test_checker_refuses_a_precompile_with_a_missing_name()
     return find_first_wrong_case([
         make_precompile_case("precompile(gone, (Int,))", "precompile(gone, Int)", "there is no function or struct gone"),
-        make_precompile_case("precompile(peek, (Missing,))", "precompile(peek, Missing)", "there is no type Missing"),
-        make_precompile_case("precompile(peek, (Cell{Missing},))", "precompile(peek, Cell{Missing})", "there is no type Missing"),
+        make_precompile_case("precompile(peek, (Absent,))", "precompile(peek, Absent)", "there is no type Absent"),
+        make_precompile_case("precompile(peek, (Cell{Absent},))", "precompile(peek, Cell{Absent})", "there is no type Absent"),
         make_precompile_case("precompile(peek, (Cell{Int,Int},))", "precompile(peek, Cell{Int,Int})", "Cell takes 1 type in its braces, and not 2"),
         CheckCase(make_peek_text("precompile(peek, (Wrong,))"), [SlotError("Wrong", 2, "there is no type Gone"), make_blocked_slot("precompile(peek, Wrong)", "Wrong")])]) == ""
 end

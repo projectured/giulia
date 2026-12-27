@@ -3778,7 +3778,7 @@ function test_question_kind_and_supertype_of_a_definition_are_those_of_its_whole
         "const LIMIT = 10\nabstract type Shape end\nabstract type Round <: Shape end\nstruct Circle <: Round\n size::Int\nend\n",
         "mutable struct Counter\n count::Int\nend\nstruct Empty end\n",
         "function count_up!(counter::Counter)\n counter.count = counter.count + LIMIT\n return Circle(counter.count)\nend\n"]))
-    names = ["LIMIT", "Shape", "Round", "Circle", "Counter", "Empty", "count_up!(Counter)", "Missing"]
+    names = ["LIMIT", "Shape", "Round", "Circle", "Counter", "Empty", "count_up!(Counter)", "Absent"]
     layouts = [false, false, false, true, true, true, false, false]
     kinds = Int[]
     supertypes = String[]

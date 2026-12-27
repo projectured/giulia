@@ -503,7 +503,7 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
     end
 
     @testset "a type that does not exist in a method blocks only the tests that ask for this method" begin
-        shapes = "struct Square\n    size::Int\nend\nstruct Box{T}\n    value::T\nend\nstruct Broken\n    part::Missing\nend\n"
+        shapes = "struct Square\n    size::Int\nend\nstruct Box{T}\n    value::T\nend\nstruct Broken\n    part::Absent\nend\n"
         circle = "struct Circle\n    size::Int\nend\n"
         program = """
             function has_area(value)

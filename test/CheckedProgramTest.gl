@@ -147,7 +147,7 @@ end
 
 # The function asks for no result type after its first obstacle, so it names a slot with keywords that no method has.
 function test_checked_program_tells_the_error_of_a_keyword_after_the_error_of_an_argument_is_gone()
-    definitions = combine_texts(["struct B <: Missing\nend\nstruct A\nend\nfunction A(x::Int; k::Int = 1)\n return 1\nend\n",
+    definitions = combine_texts(["struct B <: Absent\nend\nstruct A\nend\nfunction A(x::Int; k::Int = 1)\n return 1\nend\n",
                                  "function f(x::Int; k::Int = 1)\n return 1\nend\n"])
     calls = [KeywordCall("A(; k = 2)", "A() has no keyword k"), KeywordCall("A(1; q = 2)", "A(Int) has no keyword q"),
              KeywordCall("f(1; q = 2)", "f(Int) has no keyword q"), KeywordCall("f(1; k = \"a\")", "the keyword k of f(Int) needs Int, the call gives String")]
@@ -157,7 +157,7 @@ function test_checked_program_tells_the_error_of_a_keyword_after_the_error_of_an
         if length(get_slot_check(checked, "g(B)").errors) != 0 || describe_obstacles(checked) != "g(B) => B"
             return false
         end
-        if find_only_message(check_text(replace_text(text, " <: Missing", "")), "g(B)") != entry.message
+        if find_only_message(check_text(replace_text(text, " <: Absent", "")), "g(B)") != entry.message
             return false
         end
     end
@@ -214,8 +214,8 @@ end
 # `Row` has no error when its field can hold a value of another type. So the type with the error blocks the function.
 function test_checked_program_blocks_a_call_of_a_struct_with_an_error_by_the_struct()
     return find_first_wrong_row([
-        RowCase("struct Row\n size::Missing\nend\n", "Row", "Row"),
-        RowCase("struct Row <: Missing\n size::Int\nend\n", "Row", "Row"),
-        RowCase("struct Part\n size::Missing\nend\nstruct Row\n part::Part\nend\n", "Row", "Part"),
+        RowCase("struct Row\n size::Absent\nend\n", "Row", "Row"),
+        RowCase("struct Row <: Absent\n size::Int\nend\n", "Row", "Row"),
+        RowCase("struct Part\n size::Absent\nend\nstruct Row\n part::Part\nend\n", "Row", "Part"),
         RowCase("struct Part\n part::Part\nend\nstruct Row\n part::Union{Int,Part}\nend\n", "Part", "Part")]) == ""
 end

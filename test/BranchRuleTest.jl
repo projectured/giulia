@@ -123,7 +123,7 @@ end
                 answer = refuse(send, "set", "main"; input = "function wrap(x::Int)\n    return missing_name(x)\nend")
                 @test contains(answer, "\"refused\": {\"setting\": \"tests=no-worse\", \"tests\": [\"test_wrap()\"], \"errors_in\": [\"wrap(Int)\"]}")
                 @test contains(answer, "\"failed_before\": [\"test_blocked()\", \"test_later()\"], \"errors_before\": [\"find_none()\"]")
-                @test contains(refuse(send, "set", "main"; input = "struct Box\n    size::Missing\nend"), "\"tests\": [], \"errors_in\": [\"Box\"]")
+                @test contains(refuse(send, "set", "main"; input = "struct Box\n    size::Absent\nend"), "\"tests\": [], \"errors_in\": [\"Box\"]")
                 # A test that goes away stops nothing: one that is deleted, one with another name, and one that gets an argument.
                 @test contains(accept(send, "delete", "main", "test_blocked"), "\"removed_tests\": [\"test_blocked()\"]")
                 @test contains(accept(send, "rename", "main", "test_later", "check_later"), "\"removed_tests\": [\"test_later()\"]")

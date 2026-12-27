@@ -897,7 +897,7 @@ const WRONG_BODIES = [
     "return @NamedTuple{a::Tuple{Int,Any}}[]" => ["a part with the type Tuple{Int,Any} in the type of a tuple with names is not in the language yet; write `Any`"],
     "return @NamedTuple{a::Vector{@NamedTuple{b::NamedTuple}}}[]" => ["a part with the type NamedTuple in the type of a tuple with names is not in the language yet; write `Any`"],
     "size = (a = x,)\nreturn (size::@NamedTuple{a}).a" => ["size gives @NamedTuple{a::Int}, which is never a @NamedTuple{a}"],
-    "return @NamedTuple{a::Missing}[]" => ["there is no type Missing"]]
+    "return @NamedTuple{a::Absent}[]" => ["there is no type Absent"]]
 
 @testset "the checker of named tuples" begin
     @test [body => found for (body, expected) in GOOD_BODIES for found in [check_body(body)] if found != expected] == []
