@@ -176,7 +176,7 @@ end
 
 # A name that gets a value in a call, and an argument there, hide a thing with this name.
 function test_macro_call_hides_the_names_of_its_variables()
-    text = "@wrap_at₁₄ LIMIT = SIZE begin\n    f(LIMIT)\n\n    function use(SIZE::Int)\n        return SIZE\n    end\n\n    x -> x + SIZE₇\nend"
+    text = "@wrap_at₁₄ LIMIT = SIZE begin\n    f(LIMIT)\n\n    function use(SIZE::Int)\n        return SIZE\n    end\n\n    wrap -> wrap(SIZE₇)\nend"
     bound = change_wrap_program(replace_first(text, "₁₄", ""))
     call = load_thing!(bound, find_things(bound, "@wrap_at₁₄")[1])
     return length(call.uses) == 3 && length(call.open_names) == 1 && shows(bound, replace_first(text, "LIMIT = SIZE", "LIMIT = SIZE₇"))
@@ -234,14 +234,14 @@ end
 
 # What a call defines can move
 
-# The number of a function, its methods and the fields of a struct stay when a definition comes into a call or leaves it.
+# The number of a function, its methods and the fields of a struct stay when a definition comes into a call or leaves it. In the text, the struct stands behind the call that it leaves.
 function test_macro_call_takes_a_definition_of_the_program()
     bound = change_wrap_program("struct Line\n    size::Int\nend\n\nfunction long(line::Line)\n    return line.size\nend")
     before = combine_texts([get_number_name(bound, "Line"), " ", get_number_name(bound, "Line.size"), " ", get_number_name(bound, "long")])
     fault = edit_text!(bound, "@wrap_at 1 begin\n    struct Line\n        size::Int = 3\n    end\n\n    function long end\nend", false)
     inside = combine_texts([get_number_name(bound, "Line"), " ", get_number_name(bound, "Line.size"), " ", get_number_name(bound, "long")])
     is_there = shows(bound, "@wrap_at 1 begin\n    struct Line\n        size::Int = 3\n    end\n\n    function long end\nend\n") && !shows(bound, "\nstruct Line")
-    fault = combine_texts([fault, edit_text!(bound, "struct Line\n    size::Int\nend\n\n@wrap_at 1 function long end", false)])
+    fault = combine_texts([fault, edit_text!(bound, "@wrap_at 1 function long end\n\nstruct Line\n    size::Int\nend", false)])
     outside = combine_texts([get_number_name(bound, "Line"), " ", get_number_name(bound, "Line.size"), " ", get_number_name(bound, "long")])
     return fault == "" && is_there && before == inside && before == outside && shows(bound, "\nstruct Line\n    size::Int\nend\n") && shows(bound, "@wrap_at 1 function long end\n") &&
            shows(bound, "\nfunction long(line::Line)\n")
@@ -366,11 +366,19 @@ function merge_program!(target::BoundProgram, base::BoundProgram, source::BoundP
         end
         if is_different
             push!(numbers, number)
-            append!(versions, source_parts)
-            append!(versions, base_parts)
+            for part in source_parts
+                push!(versions, part)
+            end
+            for part in base_parts
+                push!(versions, part)
+            end
         end
     end
-    start_edit!(target, UInt64(7), max(source.last_short_number, target.last_short_number))
+    last_number = source.last_short_number
+    if target.last_short_number > last_number
+        last_number = target.last_short_number
+    end
+    start_edit!(target, UInt64(7), last_number)
     names = String[]
     for conflict in merge_things!(target, numbers, versions, 1, false, removed, "")
         push!(names, conflict.slot)
@@ -393,7 +401,7 @@ end
 end
 
 function long()
-    return 1
+    return fold(1)
 end
 "
 
@@ -418,6 +426,7 @@ function merge_edits(base::BoundProgram, source_text::String, target_text::Strin
     return target
 end
 
+# The method still uses the function of the call, which has only its name then.
 const MERGED_WITHOUT_CALL = "# group main.gl
 
 macro at(target)
@@ -425,7 +434,7 @@ macro at(target)
 end
 
 function long()
-    return 1
+    return fold₃(1)
 end
 "
 
@@ -485,4 +494,136 @@ function test_macro_call_takes_a_struct_with_fewer_fields()
     bound = start_wrap_program()
     fault = edit_text!(bound, "@wrap_at 5 begin\n    abstract type Shape end\n    const SIZE = 5\nend\n\n@wrap_at LIMIT begin\n    struct Point\n        x::Int\n    end\n\n    function wrap end\nend", false)
     return fault == "" && has_exact_name(bound, "Point.x", "x₁₁") && length(find_things(bound, "Point.y")) == 0
+end
+
+# A name in a `quote`
+
+# A program of macros whose code goes into the program of the tests above, after an edit that is not refused.
+function start_macro_program(text::String)::BoundProgram
+    bound = make_bound_program(make_program())
+    push!(bound.quoted_programs, start_wrap_program())
+    fault = edit_text!(bound, text, false)
+    if fault != ""
+        error(fault)
+    end
+    return bound
+end
+
+# The text of a macro with some code in its `quote`.
+function make_code_text(code::String)::String
+    return combine_texts(["macro at(target)\n    return quote\n        ", code, "\n    end\nend\n"])
+end
+
+# The exact names of the things that the code of the macro `@at` names, in the order of its text.
+function list_quoted_names(code::String)::String
+    bound = start_macro_program(make_code_text(code))
+    quoted = bound.quoted_programs[1]
+    names = String[]
+    for index in list_quoted_things(bound, quoted, find_things(bound, "@at(Any)")[1])
+        push!(names, get_exact_name(quoted, index))
+    end
+    return join_texts(names, " ")
+end
+
+# Whether the names in this code are these things, and the text shows the code as it was.
+function has_quoted_names(code::String, expected::String)::Bool
+    return list_quoted_names(code) == expected && shows(start_macro_program(make_code_text(code)), make_code_text(code))
+end
+
+function test_quote_names_things_of_the_other_program()
+    return has_quoted_names("wrap(LIMIT) + SIZE", "wrap₄ LIMIT₃ SIZE₇") && has_quoted_names("Point(1, 2) isa Shape", "Point₅ Shape₆") &&
+           has_quoted_names("rows = Vector{Point}(undef, LIMIT)", "Point₅ LIMIT₃") && has_quoted_names("map(value -> wrap(value), rows)", "wrap₄") &&
+           has_quoted_names("function wrap(point::Point)\n            return point.x\n        end", "wrap₄ Point₅")
+end
+
+# What the code makes itself, a value and an unknown name are no things of the other program. The field `x` can belong to any struct.
+function test_quote_makes_names_of_its_own()
+    return has_quoted_names("SIZE = 1\n        SIZE + LIMIT", "LIMIT₃") && has_quoted_names("map(wrap -> wrap(SIZE), rows)", "SIZE₇") && has_quoted_names("wrap = LIMIT\n        wrap(1)", "LIMIT₃") &&
+           has_quoted_names("\$target + Vector{\$target}(undef, 1).x + zz", "") && has_quoted_names("struct Point\n            x::Shape\n        end\n\n        Point(LIMIT)", "Shape₆ LIMIT₃") &&
+           has_quoted_names("function \$target(LIMIT::Int)\n            return LIMIT\n        end", "")
+end
+
+# The value of a `$` is code of the macro, and so is the name of a macro in the code.
+function test_quote_keeps_the_names_of_its_own_program()
+    bound = start_macro_program("macro at(target)\n    return :(@other \$(LIMIT + fold(target)) LIMIT)\nend\n\nmacro other(first, second)\n    return first\nend\n\nfunction fold(code)\n    return code\nend")
+    macro_thing = load_thing!(bound, find_things(bound, "@at(Any)")[1])
+    names = String[]
+    for used in macro_thing.uses
+        push!(names, get_exact_name(bound, used))
+    end
+    quoted = list_quoted_things(bound, bound.quoted_programs[1], find_things(bound, "@at(Any)")[1])
+    return join_texts(names, " ") == combine_texts([get_number_name(bound, "@other"), " ", get_number_name(bound, "fold")]) && length(quoted) == 1 &&
+           get_text(bound.program.names, macro_thing.open_names[1]) == "LIMIT" && length(macro_thing.open_names) == 1
+end
+
+# A new name in the other program changes the shown text of the macro, and not its content.
+function test_quote_follows_a_new_name_of_the_other_program()
+    text = make_code_text("position = 1\n        wrap(position)")
+    bound = start_macro_program(text)
+    quoted = bound.quoted_programs[1]
+    index = find_things(bound, "@at(Any)")[1]
+    before = load_thing!(bound, index).content
+    is_shown = shows(bound, text)
+    start_edit!(quoted, UInt64(1), quoted.last_short_number)
+    rename_thing!(quoted, "wrap", "enfold")
+    fault = end_edit!(quoted)
+    is_renamed = shows(bound, make_code_text("position = 1\n        enfold(position)"))
+    start_edit!(quoted, UInt64(1), quoted.last_short_number)
+    rename_thing!(quoted, "enfold", "position")
+    fault = combine_texts([fault, end_edit!(quoted)])
+    # The variable of the code hides the name now, so the name has its number.
+    hidden = make_code_text("position = 1\n        position₄(position)")
+    is_hidden = shows(bound, hidden)
+    fault = combine_texts([fault, edit_text!(bound, hidden, false)])
+    return fault == "" && is_shown && is_renamed && is_hidden && load_thing!(bound, index).content == before
+end
+
+function test_quote_needs_a_number_for_one_of_two_things()
+    bound = start_macro_program("macro at(target)\n    return target\nend")
+    quoted = bound.quoted_programs[1]
+    group = get_place(quoted, find_things(quoted, "LIMIT")[1])
+    set_thing!(quoted, "~aaaaaaaaaa", "LIMIT", combine_texts([group, "z"]), "const var\"~aaaaaaaaaa\" = 3", "40", "", "", "", "")
+    fault = edit_text!(bound, make_code_text("LIMIT + 1"), false)
+    other = edit_text!(bound, make_code_text("wrap₉₉(1)"), false)
+    return find_part(fault, "LIMIT₃", 1) != 0 && find_part(fault, "LIMIT₄₀", 1) != 0 && find_part(other, "there is no thing with the number of wrap₉₉", 1) != 0 &&
+           edit_text!(bound, make_code_text("LIMIT₄₀ + 1"), false) == "" && shows(bound, make_code_text("LIMIT₄₀ + 1"))
+end
+
+# The errors while no macro can run
+
+# The messages about a method, with the names of the things, and with the line of the text of each one.
+function list_method_errors(bound::BoundProgram, reference::String)::Vector{String}
+    update_program!(bound.program)
+    index = find_things(bound, reference)[1]
+    answer = read_function_answer(bound.program, ask(bound.program, ASK_FUNCTION, load_thing!(bound, index).slot))
+    lines = find_shown_lines(bound, index, answer.error_nodes)
+    messages = String[]
+    for place in 1:length(lines)
+        push!(messages, combine_texts([string(lines[place]), ": ", write_names(bound, answer.error_messages[place])]))
+    end
+    return messages
+end
+
+function has_method_errors(text::String, reference::String, expected::Vector{String})::Bool
+    return list_method_errors(change_wrap_program(text), reference) == expected
+end
+
+function test_macro_has_an_error_while_no_macro_can_run()
+    bound = start_wrap_program()
+    call = find_things(bound, "@wrap_at₁₃")[1]
+    layout = ask_layout(bound.program, load_thing!(bound, call).slot)
+    message = "`@wrap_at` is a macro, and Giulia can not run a macro call yet"
+    return list_method_errors(bound, "@wrap_at(Any,Any)") == ["1: the macro `@wrap_at` can not run yet: Giulia has no macro programs"] &&
+           length(layout.error_messages) == 1 && write_names(bound, layout.error_messages[1]) == message &&
+           has_method_errors("function long(x::Int)\n    y = x\n    return @wrap_at(1, y)\nend", "long(Int)", [combine_texts(["3: ", message])]) &&
+           has_method_errors("function long(x::Int)\n    @wrap_at(1, 2)\n    return x\nend", "long(Int)", [combine_texts(["2: ", message])]) &&
+           has_method_errors("function long(x::Int)\n    return :(x + 1)\nend", "long(Int)", ["2: a `quote` makes code for a macro, and Giulia has no macro programs yet"])
+end
+
+# What a call defines has an error at each use, and the other methods have none.
+function test_use_of_a_thing_in_a_call_has_an_error()
+    return has_method_errors("function long(x::Int)\n    y = SIZE\n    return wrap(x)\nend", "long(Int)",
+                             ["2: `SIZE` comes from a call of the macro `@wrap_at`, which can not run yet", "3: `wrap` comes from a call of the macro `@wrap_at`, which can not run yet"]) &&
+           has_method_errors("function long(point::Point)\n    return 1\nend", "long(Point)", ["1: `Point` comes from a call of the macro `@wrap_at`, which can not run yet"]) &&
+           has_method_errors("function long(x::Int)\n    return x + LIMIT\nend", "long(Int)", String[])
 end

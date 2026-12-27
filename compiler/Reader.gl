@@ -538,8 +538,11 @@ function check_type_name!(reading::Reading, node::Node)
     value = node.children[1]
     if value.kind == NODE_MACRO_CALL || reading.is_in_code && value.kind != NODE_NAME && value.kind != NODE_PARAMETERS && value.kind != NODE_RESTRICTIONS
         check_code_alone!(reading, value)
-    elseif value.kind == NODE_NAME && !reading.is_in_code && (value.name == NAME_NOTHING || value.name >= FIRST_VALUE && value.name <= LAST_FUNCTION || is_method_operator(value.name))
-        add_code_error!(reading, node, CONSTANT_FORM)
+    elseif value.kind == NODE_NAME && (value.name == NAME_NOTHING || value.name >= FIRST_VALUE && value.name <= LAST_FUNCTION || is_method_operator(value.name))
+        # Only a macro can give a constant such a value.
+        if !reading.is_in_code
+            add_code_error!(reading, node, CONSTANT_FORM)
+        end
     elseif value.kind == NODE_NAME || value.kind == NODE_PARAMETERS
         check_type!(reading, value)
     end

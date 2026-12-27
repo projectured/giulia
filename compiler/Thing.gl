@@ -82,11 +82,12 @@ mutable struct BoundProgram
     shown_texts::Vector{SavedText}           # the same for the texts that an agent sees
     saved_numbers::SavedText                 # the text of the file `numbers`
     last_text_version::Int
+    quoted_programs::Vector{BoundProgram}    # for a program of macros, the one that the code of a `quote` goes into; else none
 end
 
 function make_bound_program(program::Program)
     return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], UInt64(0), "", Int[], String[], SavedText[],
-                        SavedText[], make_saved_text(), 0)
+                        SavedText[], make_saved_text(), 0, BoundProgram[])
 end
 
 function make_saved_text()

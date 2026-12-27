@@ -526,7 +526,10 @@ end
 
 function describe_macro_call(call)
     # Julia also takes a name such as `@quote` or `@+`.
-    check(Meta.parse(string(call.args[1])[2:end]; raise = false) isa Symbol && Base.isidentifier(string(call.args[1])[2:end]))
+    name = string(call.args[1])[2:end]
+    check(Meta.parse(name; raise = false) isa Symbol && Base.isidentifier(name))
+    # The tree of `x"a"`, which is not in the language, is that of `@x_str "a"`.
+    check(!endswith(name, r"_(str|cmd)"))
     return join_parts(call.args[1], (describe_in_code(describe_code_part, part) for part in filter(!is_line, call.args[2:end]))...)
 end
 

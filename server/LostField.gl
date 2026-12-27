@@ -55,7 +55,8 @@ function list_changed_fields(bound::BoundProgram, changed::ChangedThings)
         before = changed.befores[place]
         if before.kind == KIND_NONE && before.owner != 0 && before.name != 0
             push!(fields, FieldReference(before.owner, before.name))
-        elseif (before.kind == NODE_STRUCT || before.kind == NODE_MUTABLE_STRUCT || before.kind == NODE_MACRO_CALL) && before.content != load_thing!(bound, index).content
+        elseif (before.kind == NODE_STRUCT || before.kind == NODE_MUTABLE_STRUCT || before.kind == NODE_MACRO_CALL) && before.content != "" &&
+               before.content != load_thing!(bound, index).content
             tree = read_content_text(bound, before.content).tree
             definitions = [tree]
             if tree.kind == NODE_MACRO_CALL

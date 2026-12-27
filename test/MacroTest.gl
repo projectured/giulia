@@ -96,6 +96,11 @@ function test_macro_call_is_the_value_of_a_constant()
     return print_text("const A = @m 1 2") == "const A = @m(1, 2)\n" && are_rejected(["@m(1) + 1", "f(@m(1))", "x = @m 1"], 1, "the top level holds only")
 end
 
+# Code for a macro can give a constant each value.
+function test_constant_in_code_has_each_value()
+    return are_read(["@m const A = nothing", "@m const A = Inf", "@m const A = +", "@m const A = f(b)", "@m const A = Int"]) && are_rejected(["const A = nothing", "const A = +"], 1, CONSTANT_FORM)
+end
+
 function test_macro_call_refuses_a_macro_of_julia_and_of_a_module()
     return are_rejected(["@show a", "@+ a"], 1, "the top level holds only") &&
            are_rejected(["function f(a)\n return A.@m a\nend", "function f(a)\n return @show a\nend"], 2, NOT_IN_LANGUAGE)

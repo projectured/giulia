@@ -237,6 +237,26 @@ function list_things(bound::BoundProgram, things::Vector{Int})
     return join_texts(list_exact_names(bound, things), ", ")
 end
 
+# Give the names in the code of each `quote` the things of the program that the code goes into. A name that no thing has there stays as it is.
+function bind_quoted_names!(bound::BoundProgram, tree::Node)
+    names = bound.program.names
+    for quoted in bound.quoted_programs
+        for node in list_quotes(tree)
+            for use in collect_quote_uses(names, node)
+                index = find_used_thing!(quoted, get_number!(quoted.program.names, get_text(names, get_used_name(names, use))))
+                if quoted.fault != ""
+                    refuse!(bound, quoted.fault)
+                    quoted.fault = ""
+                    return
+                elseif index != 0
+                    thing = load_thing!(quoted, index)
+                    set_used_name!(names, use, get_number!(names, get_text(quoted.program.names, thing.number)))
+                end
+            end
+        end
+    end
+end
+
 # The thing of a name in the text, or 0 when no thing has it.
 function find_used_thing!(bound::BoundProgram, name::Int)
     parts = split_name!(bound, name)
@@ -488,6 +508,10 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
             return 0
         end
     end
+    bind_quoted_names!(bound, tree)
+    if bound.fault != ""
+        return 0
+    end
     index = owner
     if tree.kind == NODE_FUNCTION
         index = find_method!(edit, owner, tree)
@@ -575,21 +599,24 @@ function find_calls!(edits::Vector{TextEdit}, covered::Vector{Int})
     check_definitions_of_text!(edits, taken, covered)
     for edit in edits
         for index in 1:length(edit.reading.definitions)
-            bind_call_fields!(edit.bound, edit.reading.definitions[index].tree, edit.defined_things[index])
+            bind_moved_fields!(edit.bound, edit.reading.definitions[index].tree, edit.things[index], edit.defined_things[index])
         end
     end
 end
 
-# Give each field in a call of a macro its number before a definition changes. A struct can move from one call of the text to another one, and it keeps its fields.
-function bind_call_fields!(bound::BoundProgram, tree::Node, defined_things::Vector{Int})
+# Give each field in a call of a macro, or in a struct that leaves a call, its number before a definition changes. So a struct keeps its fields when it moves, and the order of the
+# definitions in the text has no effect.
+function bind_moved_fields!(bound::BoundProgram, tree::Node, struct_thing::Int, defined_things::Vector{Int})
+    if tree.kind != NODE_MACRO_CALL && (!is_struct(tree) || bound.fault != "" || !is_defined_in_call(load_thing!(bound, struct_thing)))
+        return
+    end
     defined_count = 0
-    if tree.kind == NODE_MACRO_CALL
-        for use in collect_uses(bound.program.names, tree)
-            if use.role == USE_DEFINED
-                defined_count = defined_count + 1
-            elseif use.role == USE_MEMBER && bound.fault == ""
-                use.node.name = find_defined_field!(bound, defined_things[defined_count], use.node)
-            end
+    for use in collect_uses(bound.program.names, tree)
+        if use.role == USE_DEFINED
+            defined_count = defined_count + 1
+            struct_thing = defined_things[defined_count]
+        elseif use.role == USE_MEMBER && bound.fault == ""
+            use.node.name = find_defined_field!(bound, struct_thing, use.node)
         end
     end
 end

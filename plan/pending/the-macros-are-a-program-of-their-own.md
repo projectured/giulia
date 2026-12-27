@@ -663,6 +663,19 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 - **The errors before step 4 came in this part,** because the compiler stopped with a fault at a program with a call.
 - **One thing looks strange until step 4:** `giulia show` writes `line.size₁₆` with the number for a field of a struct in a call. The compiler knows no layout of this struct yet, so it can not say that
   `line.size` means the same.
+- **The order of the text has no effect** when a struct leaves a call: its fields keep their numbers also when the struct stands behind the call.
+
+**Part 3, a name in a `quote`:**
+
+- **A program of macros holds the program that it writes code for,** in the field `quoted_programs`. The list has one program or none. In step 2 only a test fills it. The
+  server fills it from step 3 on, and until then a name in a `quote` stays as it is written.
+- **The names that the second program does not see:** a variable and a definition of the `quote` itself, the value of a `$`, a field after a dot, and a macro. A macro is a thing of the macro program.
+- **A new name in the other program** changes only the text that `show` writes, because the content of the macro has the number. When a variable of the `quote` has the shown name, the thing gets its number
+  behind its name, as `position₄`.
+- **A name that means nothing** stays open and is no error, because the macro can come before the function. It does not bind later by itself. Step 3 decides when it does.
+- **Three questions for step 3:** what the program says when somebody deletes a thing that a macro names, what a check of the shown names costs in a large program, and how `uses` answers for two programs.
+- **Code for a macro takes each constant** that Julia takes, such as `const Entry = nothing`. In a program, the value `nothing` for a constant stays an error.
+- **The comparison with the parser of Julia found one old fault:** the parser took `catch x:y`, where Julia reads one value and stops with an error. It is an error now.
 
 ### The parts
 
@@ -670,8 +683,8 @@ The number of parts is fixed. Each one ends with its near tests green, the docum
 
 - [ ] **Part 1: the parser, the reader and the printer** know the forms. *Done when* 10,000 random programs with macros give the same tree and the same bytes again, the reader with the parser of Julia gives the
   same trees, and the new form of each of the 32 macros of [real-macros.jl](../../probe/real-macros.jl) goes through both.
-- [ ] **Part 2: a call is a thing,** with what it defines, its uses, its number in an edit, a rename, a merge, and `save` and `load`. *Done when* each rule of section 5 has a test, except for the fields that a
+- [x] **Part 2: a call is a thing,** with what it defines, its uses, its number in an edit, a rename, a merge, and `save` and `load`. *Done when* each rule of section 5 has a test, except for the fields that a
   macro adds.
-- [ ] **Part 3: a name in a `quote`,** with two programs, and the errors before step 4. *Done when* each rule for a name and each of the three errors has a test.
+- [x] **Part 3: a name in a `quote`,** with two programs, and the errors before step 4. *Done when* each rule for a name and each of the three errors has a test.
 - [ ] **Part 4: `Code` and `parse_code`.** *Done when* random texts give the tree that the parser of Julia gives, without the lines and with one form for one meaning, and the three sizes are in this section.
 - [ ] **Part 5: the documents,** with decision 273. *Done when* no document says that the language has no macros.

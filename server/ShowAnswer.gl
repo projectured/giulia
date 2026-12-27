@@ -17,10 +17,13 @@ function write_stored_names(bound::BoundProgram, shown::String)
         name = 0
         if has_thing_number(shown, index)
             thing = find_known_thing!(bound, get_number!(program.names, get_text_part(shown, index, index + THING_NUMBER_SIZE - 1)))
-            if thing != 0 && is_macro_call_thing(load_thing!(bound, thing))
-                name = get_number!(program.names, get_exact_name(bound, thing))      # the call of a macro has no name of its own
-            elseif thing != 0
-                name = get_stored_thing!(bound, thing).name
+            if thing != 0
+                load_thing!(bound, thing)
+                stored = get_stored_thing!(bound, thing)
+                name = stored.name
+                if stored.kind == NODE_MACRO_CALL
+                    name = get_number!(program.names, get_stored_call_name(bound, stored))
+                end
             end
         end
         if name == 0
@@ -31,6 +34,22 @@ function write_stored_names(bound::BoundProgram, shown::String)
             index = index + THING_NUMBER_SIZE
         end
     end
+    return make_text(bytes)
+end
+
+# The name of the call of a macro that the store has, with its number, such as `@wrap_at₁₀`.
+function get_stored_call_name(bound::BoundProgram, stored::StoredThing)
+    names = bound.program.names
+    definition = read_content_text(bound, stored.content)
+    name = definition.tree.name
+    if is_thing_number(get_text(names, name))
+        macro_thing = get_thing!(bound, name)
+        load_thing!(bound, macro_thing)
+        name = get_stored_thing!(bound, macro_thing).name
+    end
+    bytes = UInt8[]
+    append_text!(bytes, get_text(names, name))
+    append_short_number!(bytes, stored.short_number)
     return make_text(bytes)
 end
 

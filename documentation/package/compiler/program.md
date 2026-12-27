@@ -84,6 +84,9 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
     refused.
   - **A deleted call** takes with it what it defines. When a function or a struct of it still has a method, the function gets a line of its own before the first of these methods.
   - **`rename`** works for each thing that a call defines, and it changes no content of the call. `delete` and `move` need the call itself.
+- **A name in a `quote`** of a macro means a thing of the program that gets the code, and not of the program of the macro. The program of the macro holds the other one in `quoted_programs`, and the content
+  of the macro has the number of the thing. So a new name of the thing changes only the text that `show` writes. A variable or a definition of the `quote` itself, the value of a `$`, a field and a macro are
+  no such names. In the server, no program has a second one yet, so there each name in a `quote` stays as it is written.
 - **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function. It also keeps the call of a macro that defines such a struct or function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
   one, so a thing that moves changes no other thing. The keys of new things have two digits by chance. When a thing of the group has such a key

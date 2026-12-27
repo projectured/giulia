@@ -57,9 +57,13 @@ find_defining_call(text) = match(r"(@wrap_at[₀-₉]+) 100", text)[1]
 "Whether a branch has the call that defines `wrap`, with the text that it had at the start."
 has_first_call(send, branch) = contains(show_branch(send, branch), "@wrap_at 100 begin\n    function wrap end\n\n    struct Point\n        size::Int\n        place::Int = LIMIT\n    end\n")
 
-"Call a function with a new store that has the program of this file in the branch `main`, and with the call that defines things."
-with_macro_store(action) = mktempdir() do folder
+"""
+Call a function with a new store that has the program of this file in the branch `main`, and with the call that defines things. The store also has the empty
+branches.
+"""
+with_macro_store(action; empty_branches = String[]) = mktempdir() do folder
     with_new_server(folder; seed = 1) do send
+        foreach(branch -> accept(send, "branch", branch, "main"), empty_branches)
         accept(send, "set", "main", "--from", "1"; input = MACRO_PROGRAM)
         action(send, folder, find_defining_call(show_branch(send, "main", "--numbers")))
     end
@@ -71,16 +75,19 @@ find_program_number(send, branch) = match(r"^# program (\d+)", accept(send, "sho
 
 @testset "a call of a macro in a store" begin
     @testset "a new process reads the calls and what they define" begin
-        with_macro_store() do send, folder, call
-            text = show_branch(send, "main", "--numbers")
-            change(send, "rename", "main", "wrap", "enfold"), change(send, "rename", "main", "Point.size", "width")
-            text = replace(text, "function wrap" => "function enfold", "size" => "width")
-            with_new_server(folder; seed = 2) do send_other
-                @test show_branch(send_other, "main", "--numbers") == text
-                @test contains(accept(send_other, "test", "main"), "\"passed\": 1")
+        mktempdir() do folder
+            call, text = with_new_server(folder; seed = 1) do send
+                accept(send, "set", "main", "--from", "1"; input = MACRO_PROGRAM)
+                text = show_branch(send, "main", "--numbers")
+                change(send, "rename", "main", "wrap", "enfold"), change(send, "rename", "main", "Point.size", "width")
+                return find_defining_call(text), replace(text, "function wrap" => "function enfold", "size" => "width")
+            end
+            with_new_server(folder; seed = 2) do send
                 # The process finds what the call defines before it read the call.
-                @test contains(accept(send_other, "show", "main", "Point"), "\"slot\": \"$call\"")
-                @test contains(accept(send_other, "uses", "main", "LIMIT"), "\"definitions\": [{\"slot\": \"$call\", \"lines\": [\"place::Int = LIMIT\"]}]")
+                @test contains(accept(send, "show", "main", "Point"), "\"slot\": \"$call\"")
+                @test contains(accept(send, "uses", "main", "LIMIT"), "\"definitions\": [{\"slot\": \"$call\", \"lines\": [\"place::Int = LIMIT\"]}]")
+                @test show_branch(send, "main", "--numbers") == text
+                @test contains(accept(send, "test", "main"), "\"passed\": 1")
             end
         end
     end
@@ -133,7 +140,7 @@ find_program_number(send, branch) = match(r"^# program (\d+)", accept(send, "sho
             @test show_branch(send_other, "copy", "--numbers") == text
             # A person changes the file, and both calls with the same text keep their numbers.
             path = joinpath(program, "main.gl")
-            write(path, replace(read(path, String), "= 100" => "= 200", "size" => "width")), commit_folder(repository)
+            write(path, replace(read(path, String), "= 100" => "= 200", "size" => "width")), write_hash(program), commit_folder(repository)
             accept(send_other, "load", program, "copy")
             @test show_branch(send_other, "copy", "--numbers") == replace(text, "= 100" => "= 200", "size" => "width")
         end
@@ -154,15 +161,16 @@ find_program_number(send, branch) = match(r"^# program (\d+)", accept(send, "sho
     end
 
     @testset "a merge of one definition brings the call that has it" begin
-        with_macro_store() do send, folder, call
-            text = show_branch(send, "main", "--numbers")
-            accept(send, "branch", "deleted", "main"), change(send, "delete", "deleted", call)
-            accept(send, "branch", "point", "deleted"), accept(send, "merge", "main", "point", "--only", "Point")
-            @test show_branch(send, "point", "--numbers") == text
-            accept(send, "branch", "user", "deleted")
+        # Two branches never had the call.
+        with_macro_store(; empty_branches = ["point", "user"]) do send, folder, call
+            accept(send, "merge", "main", "point", "--only", "Point", "--with-used")
+            @test has_first_call(send, "point") && contains(show_branch(send, "point"), "macro wrap_at(limit, target)") && !contains(show_branch(send, "point"), "fold")
             change(send, "set", "main"; input = "function use(point::Point)\n    return LIMIT\nend")
             accept(send, "merge", "main", "user", "--only", "use", "--with-used")
             @test has_first_call(send, "user") && contains(show_branch(send, "user"), "function use(point::Point)\n    return LIMIT\nend")
+            # A branch that deleted the call decided already.
+            accept(send, "branch", "deleted", "main"), change(send, "delete", "deleted", call)
+            @test contains(accept(send, "merge", "main", "deleted", "--only", "Point"), "\"result\": \"deleted deleted it\"")
         end
     end
 

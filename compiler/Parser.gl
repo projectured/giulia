@@ -705,6 +705,11 @@ function parse_try!(parser::Parser)::Node
         if token.kind == TOKEN_NAME
             variable = token.name
             take_token!(parser)
+            next = parser.tokens[parser.place]
+            if next.kind == TOKEN_SIGN && next.name != NAME_SEMICOLON && (is_adjacent(parser) || get_rank(next.name) > 0)
+                # Julia reads `catch x:y` as one value.
+                fail!(parser, "a new line or `;` is missing after the variable of a `catch`")
+            end
         end
         catch_block = parse_block!(parser)
     end

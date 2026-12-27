@@ -178,7 +178,49 @@ function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{
             set_used_name!(names, use, shown)
         end
     end
+    show_quoted_names!(bound, definition.tree)
     return definition
+end
+
+# Put the names of the program that the code of a `quote` goes into in the place of its long numbers.
+function show_quoted_names!(bound::BoundProgram, tree::Node)
+    names = bound.program.names
+    for quoted in bound.quoted_programs
+        for node in list_quotes(tree)
+            variables = collect_quote_variables(names, node)
+            add_closure_variables!(variables, names, node.children[1])
+            for use in collect_quote_uses(names, node)
+                name = get_used_name(names, use)
+                if is_thing_number(get_text(names, name))
+                    thing = get_thing!(quoted, get_number!(quoted.program.names, get_text(names, name)))
+                    shown = get_number!(names, get_shown_name(quoted, thing))
+                    if has_number(variables, shown)
+                        shown = get_number!(names, get_exact_name(quoted, thing))
+                    end
+                    set_used_name!(names, use, shown)
+                end
+            end
+        end
+    end
+end
+
+# The things of the program that the code of a `quote` goes into, for each name in a definition that means one.
+function list_quoted_things(bound::BoundProgram, quoted::BoundProgram, index::Int)
+    names = bound.program.names
+    things = Int[]
+    thing = load_thing!(bound, index)
+    if thing.content != "" && thing.kind != KIND_GROUP
+        definition = read_content(bound, index)
+        for node in list_quotes(definition.tree)
+            for use in collect_quote_uses(names, node)
+                name = get_text(names, get_used_name(names, use))
+                if is_thing_number(name)
+                    push!(things, get_thing!(quoted, get_number!(quoted.program.names, name)))
+                end
+            end
+        end
+    end
+    return things
 end
 
 # Put the number of a call of a macro behind the name of its macro. What a call defines shows an agent which call it is, so the text for an agent has this number only when the call

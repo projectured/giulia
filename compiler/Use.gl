@@ -317,7 +317,8 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         end
         return
     elseif node.kind == NODE_QUOTE
-        # Its code is no code of this definition, but the values in it are.
+        # Its code is no code of this definition, but the macros that it calls and the values in it are of this program.
+        add_quoted_calls!(uses, node.children[1])
         for index in 2:length(node.children)
             collect_block_uses!(uses, names, node.children[index], variables)
         end
@@ -331,7 +332,8 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         end
         add_definition_uses!(uses, names, node, variables)
         return
-    elseif node.kind == NODE_MACRO_CALL || is_named_call(node) && !is_language_name(node.name)
+    elseif node.kind == NODE_MACRO_CALL || is_named_call(node) && !is_language_name(node.name) && !has_number(variables, node.name)
+        # In the code of a macro, a call of a variable has no node of its own.
         push!(uses, make_use(node, USE_CALL))
     elseif node.kind == NODE_PROVIDES && node.name != 0
         # The name of the result is a variable only in its condition.
@@ -343,6 +345,61 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
     for child in node.children
         collect_block_uses!(uses, names, child, variables)
     end
+end
+
+# Add the calls of macros in the code of a `quote`.
+function add_quoted_calls!(uses::Vector{Use}, node::Node)
+    if node.kind == NODE_MACRO_CALL
+        push!(uses, make_use(node, USE_CALL))
+    end
+    for child in node.children
+        add_quoted_calls!(uses, child)
+    end
+end
+
+# The nodes of a definition with a `quote`, in the order of the text.
+function list_quotes(tree::Node)
+    quotes = Node[]
+    add_quotes!(quotes, tree)
+    return quotes
+end
+
+function add_quotes!(quotes::Vector{Node}, node::Node)
+    if node.kind == NODE_QUOTE
+        push!(quotes, node)
+    end
+    for child in node.children
+        add_quotes!(quotes, child)
+    end
+end
+
+# The names that the code of a `quote` makes itself: each variable, and each name that it defines.
+function collect_quote_variables(names::TextTable, node::Node)
+    code = node.children[1]
+    variables = Int[]
+    collect_variables!(variables, names, code)
+    found = Use[]
+    collect_block_uses!(found, names, code, variables)
+    for use in found
+        if use.role == USE_DEFINED
+            push!(variables, use.node.name)
+        end
+    end
+    return variables
+end
+
+# The names in the code of a `quote` that can mean a thing of the program that the code goes into. The mark of a value, a field and a macro have no such name.
+function collect_quote_uses(names::TextTable, node::Node)
+    found = Use[]
+    collect_block_uses!(found, names, node.children[1], collect_quote_variables(names, node))
+    uses = Use[]
+    for use in found
+        is_name = use.role == USE_TYPE || use.role == USE_NAME || use.role == USE_RESTRICTION || use.role == USE_CALL && use.node.kind != NODE_MACRO_CALL
+        if is_name && !is_value_mark(get_text(names, get_used_name(names, use)))
+            push!(uses, use)
+        end
+    end
+    return uses
 end
 
 # The uses of the types in the `Tuple{...}` of a `hasmethod` or an `invoke`, or in the braces of `new`, which are types and calls of `typeof`.

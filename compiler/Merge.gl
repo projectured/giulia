@@ -618,8 +618,8 @@ end
 function restore_thing!(merge::Merge, index::Int)
     bound = merge.bound
     item = find_item(merge, index)
-    if item != 0 && get_version(merge, item, 0, PART_CONTENT) == ""
-        # The definition stands in the call of a macro, so the call comes back.
+    if item == 0 || get_version(merge, item, 0, PART_CONTENT) == ""
+        # The definition stands in the call of a macro, so the call comes back. The thing itself did not change when the target still uses its name.
         item = find_source_call(merge, index)
     end
     if item != 0

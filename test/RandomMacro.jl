@@ -1,10 +1,14 @@
 # Random programs with macros: the definition of a macro, calls of macros as definitions, as statements and as values, and code in a `quote` with values in it.
 
-"Where a piece of code stands. In a function, only the variables of the function have a value. In code for a macro, definitions and values stand as statements."
+"""
+Where a piece of code stands. In a function, only the variables of the function have a value. In code for a macro, values stand as statements. Definitions stand only in the code of a
+`quote` and in a call between the definitions, and not in another definition there.
+"""
 struct MacroPlace
     random::MersenneTwister
     is_in_code::Bool
     is_in_quote::Bool
+    holds_definitions::Bool
 end
 
 const VARIABLES = ("a", "b", "c", "list")
@@ -12,10 +16,11 @@ const TYPE_NAMES = ("Int", "String", "Any", "Vector{Int}", "Union{Nothing,Int}",
 
 choose(place::MacroPlace, values) = rand(place.random, values)
 is_chosen(place::MacroPlace, chance) = rand(place.random) < chance
-enter_code(place::MacroPlace) = MacroPlace(place.random, true, place.is_in_quote)
-enter_quote(place::MacroPlace) = MacroPlace(place.random, true, true)
+enter_code(place::MacroPlace) = MacroPlace(place.random, true, place.is_in_quote, place.holds_definitions)
+enter_quote(place::MacroPlace) = MacroPlace(place.random, true, true, true)
+enter_definition(place::MacroPlace) = MacroPlace(place.random, place.is_in_code, place.is_in_quote, false)
 "The place of the value of a `\$`: it is code outside of the `quote`."
-leave_quote(place::MacroPlace) = MacroPlace(place.random, false, false)
+leave_quote(place::MacroPlace) = MacroPlace(place.random, false, false, false)
 
 "A `\$` with a value: a variable, or a value in parentheses."
 function make_dollar(place, depth)
@@ -49,7 +54,7 @@ function make_macro_value(place, depth)
     choice == 5 && return string(choose(place, VARIABLES), choose(place, (" + ", " * ", " < ", " || ", " => ")), make(0))
     choice == 6 && return string(choose(place, VARIABLES), ".", make_name(place))
     # In an index, `begin` is the first place.
-    choice == 7 && return string(choose(place, VARIABLES), "[", make_macro_value(MacroPlace(place.random, false, place.is_in_quote), 0), "]")
+    choice == 7 && return string(choose(place, VARIABLES), "[", make_macro_value(MacroPlace(place.random, false, place.is_in_quote, false), 0), "]")
     choice == 8 && return string("[", make_values(place, depth, choose(place, 1:3)), "]")
     choice == 9 && return string("(", make_values(place, depth, choose(place, 2:3)), ")")
     choice == 10 && return string("(", choose(place, ("x", "(x, y)", "(x::Int)", "()")), " -> ", make(), ")")
@@ -77,7 +82,7 @@ function make_macro_block(place, depth)
 end
 
 function make_code_block(place, depth)
-    make() = is_chosen(place, 0.25) ? make_macro_definition(place, depth) : make_macro_statement(place, depth)
+    make() = place.holds_definitions && is_chosen(place, 0.25) ? make_macro_definition(place, depth) : make_macro_statement(place, depth)
     return join(filter(!is_text, [make() for _ in 1:choose(place, 0:3)]), choose(place, ("\n", "\n\n", "\n")))
 end
 
@@ -97,6 +102,7 @@ end
 
 "A definition in code for a macro."
 function make_macro_definition(place, depth)
+    place = enter_definition(place)
     name, type = make_name(place, ("Item", "Entry")), () -> make_macro_type(place)
     choice = choose(place, 1:6)
     if choice <= 2
@@ -116,7 +122,7 @@ end
 function make_part(place, depth)
     code = enter_code(place)
     choice = choose(place, 1:12)
-    choice == 1 && return make_macro_definition(code, depth)
+    choice == 1 && place.holds_definitions && return make_macro_definition(code, depth)
     choice == 2 && return string("begin\n", make_code_block(code, depth - 1), "\nend")
     choice == 3 && return string("x = ", make_macro_value(code, depth))
     choice == 4 && return string("x::", make_macro_type(code))
@@ -139,10 +145,10 @@ end
 
 "A random text with one to four definitions, each with a macro."
 function make_macro_text(random)
-    place = MacroPlace(random, false, false)
+    place = MacroPlace(random, false, false, false)
     definitions = map(1:choose(place, 1:4)) do index
         choice = choose(place, 1:5)
-        choice == 1 && return make_line_call(place, 2)
+        choice == 1 && return make_line_call(MacroPlace(random, false, false, true), 2)
         choice == 2 && return string("const VALUE$index = ", make_enclosed_call(place, 2))
         choice == 3 && return "macro made$index end"
         head = choice == 4 ? "macro made$index" : "function make$index"

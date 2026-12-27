@@ -221,6 +221,13 @@ function list_text_sources(bound::BoundProgram, texts::Vector{SavedText}, index:
         push!(sources, count_name_parts(bound, named))
         place = place + 1
     end
+    for quoted in bound.quoted_programs
+        for named in list_quoted_things(bound, quoted, index)
+            push!(sources, load_thing!(quoted, named).name)
+            push!(sources, load_thing!(quoted, named).short_number)
+            push!(sources, count_name_parts(quoted, named))
+        end
+    end
     for method in list_inner_methods(bound, index)
         push!(sources, method)
         push!(sources, keep_thing_text!(bound, texts, method, is_for_file).version)
