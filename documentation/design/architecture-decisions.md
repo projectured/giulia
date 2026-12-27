@@ -6124,4 +6124,6 @@ starts before the run stops. It chooses a row of as many pages as the run needs,
 - **Cost:** a run that comes to this point pays for one more search, also when it stops then. A run whose live values nearly fill its region can start such a search for each large value. All tries of the measure above, most of them
   near the limit, needed 18.8 s in place of 13.8 s. A run that always finds a row pays nothing: in the exact measures, no program and no request needs more
   instructions than the spread from run to run. The small run process has 384 bytes more of code, and each executable keeps its size.
+- **Proof:** a normal run seldom comes to this search, so a trial version of the run process emptied a row in every second search. With the check of the memory, 584 calls of random programs gave the results of stock Julia, and `LanguageTest`,
+  `TaskTest` and `ClosureTest` passed.
 - **What stays:** with no free page at all, no value can move, and a row between two large values can be too short.
