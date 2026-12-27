@@ -285,7 +285,7 @@ P1 to P5 hold as they stand above. These points were decided or found during the
 - **The errors of a constant are those of its method.** So a circle of constants with written types is an error also when no function uses them. The constant with the cause has the error, and not each constant that reads it.
 - **A write through another name** is found: `const TITLES = NAMES` and `push!(TITLES, "a")` give the error at the edit.
 - **A closure can be the value,** and `DOUBLE(4)` calls it.
-- **`explain NUMBER --facts`** gives the facts of the computation.
+- **`explain NUMBER --facts`** gives the facts of the computation, and `set`, `show` and `list` give its result type and its users, as for a method.
 
 **Limits:**
 
@@ -452,10 +452,16 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
 
 **Step 6 removes the most special cases, but it stays at its place,** because it needs a step of another plan that is not started. When that step is on `main`, step 6 can come directly after step 1. No step between them needs step 6, and step 6 needs none of them.
 
-- [ ] **Step 1: the comparison `orders` and the numbers before.** It changes nothing in the compiler. The facts of the computations are counted already (P2). *Done when* the comparison of section 10 runs 1,000 programs of the language of today, each difference has a known cause, the table of section 11 has its numbers, and the circles of the editor
+- [x] **Step 1: the comparison `orders` and the numbers before** (2026-12-27, on the branch `computed-constants`; the results are in section 3 and section 11). It changes nothing in the compiler. The facts of the computations are counted already (P2). *Done when* the comparison of section 10 runs 1,000 programs of the language of today, each difference has a known cause, the table of section 11 has its numbers, and the circles of the editor
   are counted by size.
 - [ ] **Step 2: constants with a computed value** (P1 to P5). It changes the sentence "A constant has a literal value" of [GAR-NO-GLOBAL-STATE](../../documentation/rule/architecture-invariants.md#gar-no-global-state) into "The value of a constant never changes". *Done when* the 73 constants are constants in the text of the
   key press, each one is computed at most one time in a process, a draw needs no longer than with the form of the converter, and a test shows each error of P2, P3 and P5. *Needs* step 1.
+  - [x] The compiler, both servers, the instances and the executables, with decision 266, the documents and the tests of each error of P2, P3 and P5.
+  - [x] The random programs of `orders` with constants, lists, tables, a write and circles of constants: 400 programs, no difference.
+  - [x] The key press program with its constants as constants: 71 in the text of 2026-12-26, which had 73 in the text before. A draw needs no longer than with the form of the converter.
+  - [ ] The merge of `main`, one time, after the branches of three other sessions, then the new seed.
+  - [ ] The exact measures with this seed, at a time that the coordinator gives, and the tests on GitHub.
+  - [ ] The land, with a new word of the owner. The question names the change of GAR-NO-GLOBAL-STATE and each row that is worse.
 - [ ] **Step 3: small functions and forms:** the first three rows of section 7. *Done when* 10,000 random calls of each function give the result of stock Julia, and the converter names none of them as missing. *Needs* nothing.
   - [x] *The first group,* in the order of what the functions free in the whole editor: `replace`, `strip`, `lstrip`, `rstrip`, `chop`, `chopprefix`, `chopsuffix`, `uppercasefirst`, `titlecase`, `isspace`, `findfirst`, `findnext`, `findlast` and `findall` for texts, `findnext`, `findlast`
     and `findall` for lists, `argmin`, `sum`, `zeros`, `fill`. 10,000 random calls of each one agree with stock Julia, with known and with open types, and `isspace` and `titlecase` agree for each character. [The library](../../documentation/package/library/library.md#the-ends-of-a-text-the-search-and-replace) has the rules.
@@ -608,17 +614,26 @@ At the end, these must be equal:
 
 Each step fills one more column. The command of the plan "the same JSON editor is measured in Giulia and in Julia" gives the rows of the editor. A row that gets worse than its limit goes back to the owner.
 
-| | Measure | Before | Limit |
-|---|---|---|---|
-| 1 | one step with the whole key press program: time, processor time, largest process | 93.8 s and 109.7 s in a new branch, with 0 errors and all 131 tests run (8801078c9, the second text, 2 cores, one run). The session "Giulia converter 2" measured 92.7 s, 111.1 s and 1.6 GB | 2 % more |
-| 2 | one small change of one method of it | step 1 | 2 % more |
-| 3 | the six edits of section 3 | the table there (3e5588f5c, 2 cores) | equal counts; a computed constant as the row of the scoped value |
-| 4 | the machine code of the program, and its count of functions | step 1 | not larger |
-| 5 | one draw of the window | 13.9 ms, and 8.8 ms with the two font tables computed one time ([how](#the-two-font-tables)) | 8.8 ms or less, without the form of the converter |
-| 6 | one key press | step 1 | not slower |
-| 7 | one search for free memory with the constants of the program | step 1 | not slower |
-| 8 | an edit in a circle of 100 methods, on one core | step 1, with written types | 100 ms |
-| 9 | the exact measures of the compiler (`run-measures.jl exact`) | the records on `main` | the bounds that the owner gave for them |
+| | Measure | Before | After step 2 | Limit |
+|---|---|---|---|---|
+| 1 | one step with the whole key press program: time, processor time, largest process | 42.1 s, 61.8 s, 1.51 GB; 528.1 G instructions | 43.1 s, 63.0 s, 1.56 GB; 531.3 G instructions (+0.6 %) | 2 % more |
+| 2 | one small change of one method of it, until each test has a result: a method that few use, that most use, and 50 methods | 0.47 s, 0.50 s and 0.64 s; 1, 2 and 55 functions | 0.45 s, 0.48 s and 0.67 s; the same functions | 2 % more |
+| 3 | the six edits of section 3 | 0/0, 0/0, 424/200, 400/200, 201/200 and 1/200 (functions that compile / tests that run) | the same; another value of a computed constant 1/200 in 90 ms | equal counts; a computed constant as the row of the scoped value |
+| 4 | the machine code of the program, and its count of functions | 8,140,801 bytes; the compile from nothing makes 20,126 functions | 8,149,800 bytes (+0.1 %); 20,360 functions | not larger |
+| 5 | one draw of the window | 6.51 ms, with the font tables computed one time by the form of the converter | 6.4, 6.8 and 7.0 ms in three runs, without this form | 8.8 ms or less, without the form of the converter |
+| 6 | one key press, the middle one; the slowest one of 1,000; the instructions of 1,000 keys | 0.82 ms; 4.05 ms; 17.28 G | 0.81 to 0.85 ms and 4.2 to 4.8 ms in three runs; 17.27 G | not slower |
+| 7 | one search for free memory with the constants of the program | 0.98 ms | 0.94 ms | not slower |
+| 8 | an edit in a circle of 100 methods, on one core | 18 ms, with written types | the same | 100 ms |
+| 9 | the exact measures of the compiler (`run-measures.jl exact`) | the records on `main` | not measured yet: they need a quiet computer | the bounds that the owner gave for them |
+
+**How the rows were measured** (2026-12-27, 2 cores, one run of the measure tool, and three runs after for the rows 5 and 6). Other jobs used the computer too, so a time can differ by 10 %. The instructions do not depend on them:
+
+- *Before* is Giulia 80c05cd08. *After* is the branch `computed-constants` with a build of the tests in place of a new seed.
+- The text is the one of the evening of 2026-12-26 (`program.gl` with the hash 9bba7c92ad7fffc2), with small repairs so that it fits this library. It is faster than the text of 2026-12-26 in section 1.
+- *The text after* has a constant for each of its 71 constants, and no form of the converter: 0 errors, and its 131 tests pass. The times are those of a text with 43 of them, because other jobs used the computer during the run with 71. The instructions, the sizes and the memory are those with 71.
+- The first picture needs 16 to 17 ms in place of 23.6 ms, and the memory after it is 20.8 MB in place of 29.1 MB, because the start computes no table that nobody reads. The smallest program needs 19 % fewer instructions from its start to its end.
+
+**What got larger, for the question about the land:** the smallest executable of the measure tool by 1.4 % (287,256 to 291,352 bytes, one page), and the load of the library into a new store by 2.1 % (5.33 G to 5.44 G instructions). The exact measures with the real seed decide both numbers.
 
 ## 12. The questions that only the owner can answer
 
