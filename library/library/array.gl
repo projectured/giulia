@@ -371,3 +371,62 @@ function vcat₈₂₉₂(first::A, second::B, third::C, fourth::D)::Vector{T} w
         A<:AbstractVector{T}, B<:AbstractVector{T}, C<:AbstractVector{T}, D<:AbstractVector{T}}
     return vcat(vcat(first, second), vcat(third, fourth))
 end
+
+# The items of two or three other collections, one after the other.
+function append!₇₁₇₄(items::Vector{T}, others::A, more::B)::Vector{T} where {T, A, B}
+    append!(items, others)
+    return append!(items, more)
+end
+
+function append!₇₁₇₄(items::Vector{T}, others::A, more::B, rest::C)::Vector{T} where {T, A, B, C}
+    append!(items, others)
+    append!(items, more)
+    return append!(items, rest)
+end
+
+# A new collection of the same type without an item.
+function empty₈₇₆₀(items::Vector{T})::Vector{T} where {T}
+    return T[]
+end
+
+# Write the items of a list over the first items of another one.
+function copyto!₈₇₆₁(items::Vector{T}, others::Vector{S})::Vector{T} where {T, S}
+    count = length(others)
+    if count > length(items)
+        throw(BoundsError(items, length(items) + 1))
+    end
+    for index in 1:count
+        items[index] = others[index]
+    end
+    return items
+end
+
+# The first or the last items of a list, or all of them when it has fewer.
+function first₇₁₇₅(items::A, count::Int) where {A<:AbstractVector}
+    if count < 0
+        throw(ArgumentError("Number of elements must be non-negative"))
+    end
+    return items[1:min(count, length(items))]
+end
+
+function last₇₁₇₆(items::A, count::Int) where {A<:AbstractVector}
+    if count < 0
+        throw(ArgumentError("Number of elements must be non-negative"))
+    end
+    size = length(items)
+    return items[(size - min(count, size) + 1):size]
+end
+
+# The place of each number in a list that has the numbers from 1 to its length.
+function invperm₈₇₆₂(places::A)::Vector{Int} where {A<:AbstractVector{Int}}
+    count = length(places)
+    result = fill(0, count)
+    for index in 1:count
+        place = places[index]
+        if place < 1 || place > count || result[place] != 0
+            throw(ArgumentError("argument is not a permutation"))
+        end
+        result[place] = index
+    end
+    return result
+end
