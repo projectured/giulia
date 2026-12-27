@@ -391,6 +391,21 @@ function find_julia_method(program_module, name, types)
 end
 
 """
+The line of the method that runs in stock Julia for the values of some types, or 0 when no method takes them or when a type has no value here. The lookup by types finds no method
+`f(::T, ::T) where {T}` for `Type{Int}` and `Type{String}`, but the call `f(Int, String)` runs it with `T = DataType`.
+"""
+function run_julia_method(program_module, name, texts, types)
+    values = [Core.eval(program_module, Meta.parse(make_fitting_value(text))) for text in texts]
+    all(((value, type),) -> value isa Type ? value isa type : typeof(value) == type, zip(values, types)) || return 0
+    try
+        return Base.invokelatest(Core.eval(program_module, name), values...)
+    catch exception
+        exception isa MethodError || rethrow()
+        return 0
+    end
+end
+
+"""
 The type that a method sees for a type parameter, `nothing` without one, or `missing` when the lookup of Julia does not know the type that the call finds. Julia gives the type, or for
 the `T` of `f(::Type{T})` a pair with a variable that has this type as its two limits.
 """
@@ -449,6 +464,11 @@ function compare_random_selections(random, count; takes_types = false)
             types = [read_julia_type(program_module, text) for text in texts]
             nothing in types && continue
             place, julia_types = find_julia_method(program_module, name, types)
+            is_found_by_call = false
+            if place == 0 && any(startswith("Type{"), texts)
+                place = run_julia_method(program_module, name, texts, types)
+                is_found_by_call = place > 0
+            end
             slot = Compiler.get_slot!(program.names, Compiler.get_number!(program.names, string(name)), [read_compiler_type(program, text) for text in texts])
             found = split(ask_answer(program, Compiler.ASK_SELECTION, slot), '\n', keepempty = false)
             call = string(join(functions, "; "), " for ", join(texts, ", "))
@@ -467,7 +487,8 @@ function compare_random_selections(random, count; takes_types = false)
             end
             found_types = Any[type == 0 ? nothing : read_julia_type(program_module, program.names.texts[type]) for type in Compiler.get_exact_types(program.names, exact_slot)]
             counts["types"] += length(found_types)
-            has_same_types(found_types, julia_types) || push!(differences, "$call: the types are $julia_types, and not $found_types")
+            # A call does not say which types the method sees.
+            is_found_by_call || has_same_types(found_types, julia_types) || push!(differences, "$call: the types are $julia_types, and not $found_types")
         end
     end
     return differences, counts

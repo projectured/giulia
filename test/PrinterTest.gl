@@ -748,6 +748,10 @@ function test_printer_keeps_each_form_of_a_tuple_with_names()
     return print_text(make_named_tuple_program()) == make_named_tuple_program()
 end
 
+function test_printer_keeps_each_form_of_a_command()
+    return print_text(make_command_program()) == make_command_program()
+end
+
 function test_printer_keeps_each_form_of_a_call_with_a_list()
     return print_text(make_list_call_program()) == make_list_call_program()
 end
@@ -918,6 +922,10 @@ end
 
 function test_printer_gives_the_same_definitions_for_the_named_tuple_program()
     return find_printer_fault(make_named_tuple_program()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_command_program()
+    return find_printer_fault(make_command_program()) == ""
 end
 
 function test_printer_gives_the_same_definitions_for_the_list_call_program()

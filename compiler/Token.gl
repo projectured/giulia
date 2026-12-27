@@ -97,7 +97,8 @@ function read_token!(lexer::Lexer)
     elseif is_digit(byte) || byte == 46 && is_digit(peek(lexer, 1))
         read_number!(lexer)
     elseif byte == 34 || byte == 96
-        if skip_quoted!(lexer)
+        has_end = byte == 34 && skip_quoted!(lexer) || byte == 96 && skip_command!(lexer)
+        if has_end
             add_token!(lexer, TOKEN_TEXT, 0, first, line)
         else
             add_fault!(lexer, "this text has no end", first, line)
@@ -345,7 +346,7 @@ end
 
 # Go over a text in quotes. Return whether it has an end. The code in `\$(…)` can hold other texts.
 function skip_quoted!(lexer::Lexer)::Bool
-    requires(peek(lexer, 0) == 34 || peek(lexer, 0) == 96)
+    requires(peek(lexer, 0) == 34)
     provides(result -> lexer.place >= 1 && lexer.place <= ncodeunits(lexer.text) + 1)
     quote_byte = peek(lexer, 0)
     size = 1
@@ -370,6 +371,54 @@ function skip_quoted!(lexer::Lexer)::Bool
         end
     end
     return false
+end
+
+# Go over a command in backticks. Return whether it has an end, which is the first backtick without a `\` before it, as in Julia: also in the code of a value.
+function skip_command!(lexer::Lexer)::Bool
+    requires(peek(lexer, 0) == 96)
+    provides(result -> lexer.place >= 1 && lexer.place <= ncodeunits(lexer.text) + 1)
+    size = 1
+    if peek(lexer, 1) == 96 && peek(lexer, 2) == 96
+        size = 3
+    end
+    lexer.place = lexer.place + size
+    while peek(lexer, 0) != -1
+        if peek(lexer, 0) == 92 && peek(lexer, 1) != -1
+            lexer.place = lexer.place + 1
+        elseif peek(lexer, 0) == 96 && (size == 1 || peek(lexer, 1) == 96 && peek(lexer, 2) == 96)
+            lexer.place = lexer.place + size
+            return true
+        end
+        skip_byte!(lexer)
+    end
+    return false
+end
+
+# Whether a byte of a command starts a value. `quote_byte` is the quote that is open before it: `'`, `"`, or 0 for none.
+function starts_command_value(byte::Int, quote_byte::Int)
+    return byte == 36 && quote_byte != 39
+end
+
+# Go over a byte of a command, or over a `\` and the byte that it changes. Return the quote that is open behind it.
+function skip_command_sign!(lexer::Lexer, quote_byte::Int)::Int
+    byte = peek(lexer, 0)
+    if byte == 92 && (quote_byte != 39 || peek(lexer, 1) == 96)
+        lexer.place = lexer.place + 1
+        skip_byte!(lexer)
+        return quote_byte
+    end
+    skip_byte!(lexer)
+    return find_open_quote(byte, quote_byte)
+end
+
+# The quote of a command that is open behind a byte, when `quote_byte` is open before it. 0 stands for none.
+function find_open_quote(byte::Int, quote_byte::Int)
+    if byte == quote_byte
+        return 0
+    elseif quote_byte == 0 && (byte == 34 || byte == 39)
+        return byte
+    end
+    return quote_byte
 end
 
 # Read the code in parentheses that starts here, which is a part of a text, with a lexer of its own. Its tokens have both parentheses and an end, as those
@@ -403,7 +452,7 @@ function list_name_tokens!(found::Vector{Token}, code::Lexer)
     for token in code.tokens
         if token.kind == TOKEN_NAME
             push!(found, token)
-        elseif token.kind == TOKEN_TEXT && get_byte(code.text, token.first) == 34
+        elseif token.kind == TOKEN_TEXT && get_byte(code.text, token.first) != 39
             list_text_name_tokens!(found, code, token)
         end
     end
@@ -411,9 +460,13 @@ end
 
 function list_text_name_tokens!(found::Vector{Token}, code::Lexer, token::Token)
     lexer = Lexer(code.text, code.names, Token[], Token[], token.first + 1, token.line)
+    is_command = get_byte(code.text, token.first) == 96
+    quote_byte = 0
     while lexer.place < token.last
         first = lexer.place + 1
-        if peek(lexer, 0) == 92
+        if is_command && !starts_command_value(peek(lexer, 0), quote_byte)
+            quote_byte = skip_command_sign!(lexer, quote_byte)
+        elseif peek(lexer, 0) == 92
             lexer.place = lexer.place + 2
         elseif peek(lexer, 0) == 36 && peek(lexer, 1) == 40
             lexer.place = first

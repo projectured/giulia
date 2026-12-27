@@ -166,18 +166,21 @@ static void print_json_bytes(const char *bytes, int64_t size) {
     }
 }
 
-// The line of one `print` of the program. The signal of the time limit waits until the line is complete.
-static void print_output(const char *bytes, int64_t size) {
+// The line of one text of the program. The signal of the time limit waits until the line is complete.
+static void print_text(const char *field, const char *bytes, int64_t size) {
     sigset_t limit, old;
     sigemptyset(&limit);
     sigaddset(&limit, SIGPROF);
     sigprocmask(SIG_BLOCK, &limit, &old);
-    printf("{\"step\": %" PRId64 ", \"output\": \"", called_step);
+    printf("{\"step\": %" PRId64 ", \"%s\": \"", called_step, field);
     print_json_bytes(bytes, size);
     fputs("\"}", stdout);
     end_line();
     sigprocmask(SIG_SETMASK, &old, NULL);
 }
+
+static void print_output(const char *bytes, int64_t size) { print_text("output", bytes, size); }
+static void print_error_output(const char *bytes, int64_t size) { print_text("error_output", bytes, size); }
 
 static void print_fault(int64_t step, enum Outcome outcome) {
     const char *name = outcome == STACK_FULL ? "stack_full" : outcome == TIME_OVER ? "time_over" : "stopped";
@@ -241,6 +244,13 @@ static void wait_for_call(int64_t time, bool has_fault) {
     }
 }
 
+// Calls a function of the program. The text of the programs that it started comes before the text about the step.
+static enum Outcome call_step(int64_t caller, int64_t slot, char *result, const char *state) {
+    enum Outcome outcome = call_function(&program, caller, slot, result, state, header.time_limit);
+    SERVER_PROGRAMS.take_outputs((const Machine *)program.table[0]);
+    return outcome;
+}
+
 _Noreturn void run_program(int connection, const char *folder) {
     server = connection;
     store_folder = folder;
@@ -254,11 +264,11 @@ _Noreturn void run_program(int connection, const char *folder) {
     free(code_path);
     take_message();
     prepare_calls(MEMORY_LIMIT);
-    set_output(print_output, NULL);
+    set_output(print_output, print_error_output, NULL);
     take_interrupts();
 
     char *state = allocate(header.state_size, 1), *next_state = allocate(header.state_size, 1);
-    enum Outcome outcome = call_function(&program, header.make_caller, header.make_slot, state, NULL, header.time_limit);
+    enum Outcome outcome = call_step(header.make_caller, header.make_slot, state, NULL);
     if (outcome != COMPLETE) {
         print_fault(0, outcome);        // there is no state to wait with
         exit(1);
@@ -270,7 +280,7 @@ _Noreturn void run_program(int connection, const char *folder) {
         wait_for_call(time, outcome != COMPLETE);
         time = get_time();
         called_step = step;
-        outcome = call_function(&program, header.advance_caller, header.advance_slot, next_state, state, header.time_limit);
+        outcome = call_step(header.advance_caller, header.advance_slot, next_state, state);
         if (outcome != COMPLETE) {
             print_fault(step, outcome);
             continue;

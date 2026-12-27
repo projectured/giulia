@@ -5433,6 +5433,17 @@ function test_checker_checks_the_callers_of_a_function_with_a_written_result_typ
                                    [SlotError("f()", 2, "the result of f() is Int, the value gives Symbol")]) == ""
 end
 
+# The check of a method with a type parameter ends when a variable of a loop gets `nothing`, a known value and one without a known type. The first text is a correct program. In the second one, the
+# value has no known type because `broken()` has an error.
+function test_checker_ends_for_a_variable_of_a_loop_with_a_value_of_an_unknown_type()
+    text = "function find_size(value::T, size::Int) where {T}\n return size\nend\nfunction f(value::T, n::Int)::T where {T}\n size = nothing\n for place in 1:n\n if size === nothing\n size = 1\n else\n size = find_size(value, size)\n end\n end\n return value\nend"
+    if find_wrong_check_errors(text, SlotError[]) != ""
+        return false
+    end
+    text = "function broken()\n return missing_definition()\nend\nfunction f(value::T, n::Int) where {T}\n size = nothing\n while n < 3\n if size === nothing\n size = 1\n else\n size = broken()\n end\n n = n + 1\n end\n return n\nend"
+    return find_wrong_check_errors(text, [SlotError("broken()", 2, "there is no function or struct missing_definition"), make_blocked_slot("f(Any, Int)", "broken()")]) == ""
+end
+
 # The answers do not depend on the order of the checks
 
 # A sequence of numbers that only its start gives.
