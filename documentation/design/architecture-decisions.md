@@ -3129,12 +3129,21 @@ gives to others goes through the system, so an end before each system call shows
   gets the fault, as for each other end of a process, and looks with `show` whether the store has the edit.
 - **What stays:** a copy without a holder ends its work without a watch, so the server does not end it when its agent leaves. After its end the system keeps its number until the
   server ends, because the server does not know that it must ask for it.
+- **A fault of the server itself ends the request too.** The server can fail at a step of its own work: the system gives it no process, or it has too many open files. Between two events, `epoll` names
+  each file of a request. While the server works at one event, `UnwatchedWork` names those that no event names. A fault ends this work: the new process, the files, and the connection, whose agent
+  gets the reason. Without it, the connection would stay open and its agent would wait without an end.
+- **The error output of the server decides about no answer.** It can be a pipe that nobody reads, or that its reader closed. So the server ends the connection of an agent before it writes the fault of
+  a request there. And `write_log` in [Process.c](../../runtime/Process.c) writes only what the output takes at once, and leaves the rest out.
+- **One spare file.** A server whose numbers of files are all in use can not take a connection. It then closes a file that it has only for this, takes the connection, and says that it has too many open files.
+  Else the agent would wait as long as the programs of the other agents run.
+- **Rejected:** a time after which the server ends each request. A request can run tests for a long time, and the server sees each end of a process without a time.
 - **Rejected:** a pipe through which the holder lets the copy start: each edit would wait for one more change of the process. Also rejected: a message
   before the copy. It wakes the server one more time, and a rename then took 1.5 % more instructions. Also rejected: an answer in a file in memory
   that the process and the server share, with its offset as the count of the bytes that went out: each request would pay for a second file.
 - **Cost:** one more call of the system for each request that is no read, and one byte for a fault.
 - **Shown by:** the kind `kills` of [run-comparisons.jl](../../test/run-comparisons.jl), and two cases of it in [HolderTest.jl](../../test/HolderTest.jl): a process of a
-  holder gets `SIGKILL` before each of its system calls in nine cases. The same test file has a server that closes a connection early.
+  holder gets `SIGKILL` before each of its system calls in eleven cases, alone or at the same time as the process that made it or that it made. The same test file has a server that closes a connection early.
+  [RequestEndTest.jl](../../test/RequestEndTest.jl) has a server without a process, without a free file, and with an error output that is closed or full.
 
 ## 138. A method declares that it ends with a measure, and a condition calls only methods that end
 

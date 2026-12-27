@@ -447,6 +447,15 @@ end
         end
     end
 
+    @testset "a holder and the copy that it made for a request get SIGKILL at the same time, and the agent gets one answer" begin
+        for partner in (PARTNER_AFTER, PARTNER_BEFORE)
+            @test check_kills("copy"; partner).differences == String[]
+            (; counts, differences) = check_kills("edit"; first_call = partner == PARTNER_AFTER ? 1 : 4, step = 7, partner)
+            @test differences == String[]
+            @test counts["the fault"] > 0
+        end
+    end
+
     @testset "the command takes the fault after a part of an answer, also when the server closes the connection early" begin
         mktempdir() do folder
             cp(get_server_program(), joinpath(folder, "giulia"))

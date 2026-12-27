@@ -48,8 +48,7 @@ const char *get_executable_run_process(int64_t *size) {
 static void describe_fault(void) {
     int64_t size;
     const char *text = get_fault_reason(&size);
-    fwrite(text, 1, size, stderr);
-    fflush(stderr);
+    write_log(text, size);
 }
 
 // The folder of the machine code of the server.
@@ -89,14 +88,15 @@ _Noreturn void start_server(const char *folder) {
     errno = 0;
     signal(SIGPIPE, SIG_IGN);           // a connection that an agent closed is no fault
     signal(SIGCHLD, SIG_DFL);
+    has_log = true;
     prepare_calls(MEMORY_LIMIT);
     pid_t server = getpid();
     char *state = allocate(header.state_size, 1), *next_state = allocate(header.state_size, 1);
     enum Outcome outcome = call_function(&program, header.make_caller, header.make_slot, state, NULL, 0);
     if (outcome != COMPLETE) {
-        if (getpid() == server) fprintf(stderr, "the server can not run: ");
+        if (getpid() == server) write_log("the server can not run: ", 24);
         describe_fault();
-        if (getpid() == server) fputc('\n', stderr);
+        if (getpid() == server) write_log("\n", 1);
         _exit(getpid() == server ? 1 : 100);
     }
     for (;;) {
@@ -109,7 +109,7 @@ _Noreturn void start_server(const char *folder) {
         }
         describe_fault();
         if (getpid() != server) _exit(100);
-        fputc('\n', stderr);
+        write_log("\n", 1);
         usleep(100000);                 // the same event can come again
     }
 }

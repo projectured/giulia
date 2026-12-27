@@ -1168,6 +1168,10 @@ void *allocate_object(int64_t type, size_t size);
 void free_object(void *object);
 void *reallocate(void *memory, size_t size);
 void *map_memory(size_t size, int protection, int flags);
+// Whether the error output of this process is the log of a server. No request may wait for the log, and a fault of the log is no fault of a request.
+extern bool has_log;
+// Writes a text to the error output as far as it takes the text now, and leaves the rest out.
+void write_log(const char *text, int64_t size);
 _Noreturn void fail(const char *message);
 void clear_selections(void);
 void record_selections(int64_t *record, int64_t size);

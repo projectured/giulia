@@ -9,6 +9,8 @@ const WAIT_FOR_WRITE = 4                     # `POLLOUT`
 const ERROR_NO_CHILD = 10
 const ERROR_TRY_AGAIN = 11
 const ERROR_EXISTS = 17
+const ERROR_SYSTEM_FILE_COUNT = 23           # the system has too many open files
+const ERROR_FILE_COUNT = 24                  # this process has too many
 
 const OPEN_READ = 0
 const OPEN_WRITE = 1
@@ -80,6 +82,11 @@ end
 
 function close_file(file::Int)
     ccall((:close, LIBC), Int32, (Int32,), Int32(file))
+end
+
+# Another number for an open file.
+function copy_file(file::Int)
+    return check_call(Int(ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int32), Int32(file), Int32(1030), Int32(3))), "copy a file")
 end
 
 # Read some bytes into an array, from the place `first` on. Return their number, which is smaller only at the end of the file.

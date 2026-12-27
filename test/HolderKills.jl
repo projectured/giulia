@@ -1,6 +1,6 @@
 # The proof that a holder can die at each place. A process of a holder gets SIGKILL before one of its system calls. Then these rules hold: the agent gets one
 # answer; the edit or the new branch is in the store as a whole or not at all, and it is there after a good answer; one process at most did the request; the next
-# request gets an answer; and the server has the files and the processes from before.
+# request gets an answer; and the server has the files and the processes from before. The same rules hold when a second process ends at the same time.
 
 load_helpers("Example", "NewServerUse")
 
@@ -10,7 +10,10 @@ using Mmap, Sockets
 @enum KillTarget HOLDER = 1 REQUEST_COPY NEXT_HOLDER SERVER_COPY
 
 "The place of each number that the tests and `KillAtCall.c` share."
-@enum OrderPlace ORDER = 1 TARGET CALL DONE PROCESS KILLED_CALL COUNT FOUND FINISHED
+@enum OrderPlace ORDER = 1 TARGET CALL DONE PROCESS KILLED_CALL COUNT FOUND FINISHED PARTNER
+
+"Whether the partner of the target gets the signal too, as `KillAtCall.c` says: the process that made the target, or the copy that a holder made for the request."
+@enum PartnerKill NO_PARTNER = 0 PARTNER_AFTER PARTNER_BEFORE
 
 const KILL_CASES = [
     "read" => HOLDER,             # the holder answers `show`
@@ -123,10 +126,10 @@ function wait_until_quiet(server, file_count)
     return false
 end
 
-"Let the target of the next request get SIGKILL before its system call with the number `call`."
-function order_kill!(server, target, call)
+"Let the target of the next request get SIGKILL before its system call with the number `call`, and its partner as `partner` says."
+function order_kill!(server, target, call, partner)
     foreach(place -> server.orders[Int(place)] = 0, (DONE, PROCESS, KILLED_CALL, COUNT, FOUND, FINISHED))
-    server.orders[Int(TARGET)], server.orders[Int(CALL)] = Int(target), call
+    server.orders[Int(TARGET)], server.orders[Int(CALL)], server.orders[Int(PARTNER)] = Int(target), call, Int(partner)
     Threads.atomic_fence()
     server.orders[Int(ORDER)] += 1
 end
@@ -149,7 +152,7 @@ end
 Kill the process of a case before its system calls with the numbers `first_call`, `first_call + step`, and so on, one in each request, until it ends before the
 call. Return how many processes got the signal, how many agents got which answer, and the differences from the rules.
 """
-function check_kills(case; first_call = 1, step = 1)
+function check_kills(case; first_call = 1, step = 1, partner = NO_PARTNER)
     target, is_edit, is_slow, is_branch = Dict(KILL_CASES)[case], case in ("copy", "edit", "next"), case in ("slow", "rest"), case in ("branch", "first")
     function_count = is_slow ? 5000 : 40
     counts, differences = Dict{String,Int}(), String[]
@@ -161,9 +164,9 @@ function check_kills(case; first_call = 1, step = 1)
             file_count, answer_size = wait_for_holder(server), length(read_answer_bytes(server, "show", "main"))
             program, ended = read_marked_program(server), Set{Int}()
             for (mark, call) in enumerate(Iterators.countfrom(first_call, step))
-                report(text) = push!(differences, "$case, call $call (system call $(server.orders[Int(KILLED_CALL)])): $text")
+                report(text) = push!(differences, "$case, $partner, call $call (system call $(server.orders[Int(KILLED_CALL)])): $text")
                 case == "start" && end_holders(server)
-                order_kill!(server, target, call)
+                order_kill!(server, target, call, partner)
                 bytes = is_edit ? read_answer_bytes(server, "set", "main", "--from", string(program.number); input = make_marked_program(mark, function_count)) :
                         is_branch ? read_answer_bytes(server, "branch", "side", "main") :
                         case == "list" ? read_answer_bytes(server, "list", "main", "work_1") :
@@ -230,11 +233,11 @@ function end_holders(server)
     end
 end
 
-"Kill the process of each case before each `step`-th system call, from a random first one."
+"Kill the process of each case before each `step`-th system call, from a random first one, alone or with its partner."
 function compare_kills(random, step)
     kills, answers, faults, different = 0, 0, 0, 0
     for (case, _) in KILL_CASES
-        (; counts, differences) = check_kills(case; first_call = rand(random, 1:step), step)
+        (; counts, differences) = check_kills(case; first_call = rand(random, 1:step), step, partner = rand(random, instances(PartnerKill)))
         foreach(println, differences)
         kills += get(counts, "kills", 0)
         answers += get(counts, "a good answer", 0)
