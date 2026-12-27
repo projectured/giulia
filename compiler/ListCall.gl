@@ -297,12 +297,19 @@ function make_open_spread_tree(program::Program, call::Int, tuple_type::Int)
             push!(types, parts.repeated)
         end
         slot = copy_keywords(names, opened, get_slot!(names, name, types))
+        can_have_method = has_possible_method(program, slot)
+        selected = Int[]
+        if !has_open_type(program, types)
+            selected = read_lines(program, ask(program, ASK_SELECTION, slot))
+            # A method with a type parameter can be possible for the types of a call, and not fit them. A list with this count then throws, as a list with each other count without a method.
+            can_have_method = can_have_method && (length(selected) > 0 || name == NAME_DECLARE)
+        end
         # The language has `iterate(items)` and `iterate(items, state)` for an array, a text and a tuple.
-        if !has_open_type(program, types) && length(read_lines(program, ask(program, ASK_SELECTION, slot))) > 1
+        if length(selected) > 1
             push!(counts, count)
             push!(throwing, false)
-            push!(counted, make_winner_stop(program, combine_texts(["the call ", get_text(names, get_positional_slot(names, slot))]), read_lines(program, ask(program, ASK_SELECTION, slot))))
-        elseif has_possible_method(program, slot) || find_language_method(names, name, types) != LANGUAGE_NONE
+            push!(counted, make_winner_stop(program, combine_texts(["the call ", get_text(names, get_positional_slot(names, slot))]), selected))
+        elseif can_have_method || find_language_method(names, name, types) != LANGUAGE_NONE
             fitting = find_possible_methods(program, slot)
             push!(counts, count)
             push!(throwing, name != NAME_DECLARE && throw_for_keywords(program, fitting))
