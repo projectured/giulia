@@ -129,7 +129,7 @@ function keys₇₁₅₃(environment::EnvDict)::Vector{String}
 end
 
 # Give a variable of a dictionary or of the environment a value. The value `nothing` takes the variable away.
-function change_variable!₈₅₆₀(variables, name::String, value)
+function change_variable!₈₉₀₃(variables, name::String, value)
     if value === nothing
         delete!(variables, name)
     else
@@ -139,7 +139,7 @@ function change_variable!₈₅₆₀(variables, name::String, value)
 end
 
 # Call a function while some variables have other values. The value `nothing` takes a variable away for this time. All tasks see the change.
-function withenv₈₅₆₁(action::Function, pairs::Pair{<:AbstractString}...)
+function withenv₈₉₀₄(action::Function, pairs::Pair{<:AbstractString}...)
     before = Dict{String,Union{Nothing,String}}()
     for pair in pairs
         name = string(pair.first)

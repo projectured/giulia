@@ -187,7 +187,7 @@ function list_variable_texts₈₃₆₄(env::Tuple)::Vector{String}
     return texts
 end
 
-function make_variable_text₈₅₅₇(name, value)::String
+function make_variable_text₈₉₀₀(name, value)::String
     return check_command_text(string(name, "=", value))
 end
 
@@ -218,7 +218,7 @@ function addenv₈₃₆₆(command::Cmd, pairs::Pair{<:AbstractString}...; inhe
 end
 
 # The variables that a program of the command gets.
-function find_command_variables₈₅₅₈(command::Cmd, inherit::Bool)::Dict{String,String}
+function find_command_variables₈₉₀₁(command::Cmd, inherit::Bool)::Dict{String,String}
     variables = Dict{String,String}()
     own = command.env
     if own !== nothing
@@ -233,7 +233,7 @@ function find_command_variables₈₅₅₈(command::Cmd, inherit::Bool)::Dict{S
     return variables
 end
 
-function add_variable_text!₈₅₅₉(variables::Dict{String,String}, text::String)
+function add_variable_text!₈₉₀₂(variables::Dict{String,String}, text::String)
     place = find_name_end(text)
     if place == 0
         throw(ArgumentError("malformed environment entry"))

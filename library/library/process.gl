@@ -783,14 +783,14 @@ function list_search_folders₈₄₆₄(path::String)::Vector{String}
 end
 
 # Whether this process can start the file of a path. For a folder, it says whether the process can go into it.
-function isexecutable₈₅₆₃(path::S)::Bool where {S<:AbstractString}
+function isexecutable₈₉₀₈(path::S)::Bool where {S<:AbstractString}
     name = get_string(path)
     check_c_text("access", name)
     return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), name, Int32(1)) == Int32(0)
 end
 
 # The whole path of a program, or `nothing`. A name without a `/` stands in a folder of `PATH`. Julia has this function as `Sys.which`.
-function which₈₅₆₄(name::S)::Union{Nothing,String} where {S<:AbstractString}
+function which₈₉₀₉(name::S)::Union{Nothing,String} where {S<:AbstractString}
     if ncodeunits(name) == 0
         return nothing
     end
@@ -808,7 +808,7 @@ function which₈₅₆₄(name::S)::Union{Nothing,String} where {S<:AbstractStr
 end
 
 # Whether a path names a file that this process can start. A folder that the process can not read has none.
-function is_program₈₅₆₅(path::String)::Bool
+function is_program₈₉₁₀(path::String)::Bool
     try
         return isfile(path) && isexecutable(path)
     catch exception
@@ -1394,15 +1394,15 @@ function read₆₈₃₈(command::AbstractCmd, type::DataType)::String
 end
 
 function readchomp₈₄₉₂(command::AbstractCmd)::String
-    return chomp(read(command, String))
+    return String(chomp(read(command, String)))
 end
 
 function readchomp₈₄₉₂(stream::T)::String where {T<:InputStream}
-    return chomp(read(stream, String))
+    return String(chomp(read(stream, String)))
 end
 
 function readchomp₈₄₉₂(path::String)::String
-    return chomp(read(path, String))
+    return String(chomp(read(path, String)))
 end
 
 function readlines₆₈₃₉(command::AbstractCmd; keep::Bool = false)::Vector{String}

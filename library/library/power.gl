@@ -149,65 +149,6 @@ function compute_exp_of_parts₈₁₃₃(x::Float64, rest::Float64)
     return reinterpret(Float64, result + (k << 52))
 end
 
-# The logarithm with the base 10.
-function log10₈₃₃₂(number::Float64)::Float64
-    if number > 0.0
-        if number == Inf
-            return number
-        elseif number > 0.9394130628134757 && number < 1.0644944589178595
-            return compute_log10_near_one(number - 1.0)
-        end
-        bits = reinterpret(Int, number)
-        exponent = bits >> 52
-        if exponent == 0
-            # A number without its first bit gets it, and an exponent that is lower by 54.
-            bits = reinterpret(Int, number * 1.8014398509481984e16)
-            exponent = (bits >> 52) - 54
-        end
-        fraction = reinterpret(Float64, (bits & 4503599627370495) | 4607182418800017408)
-        return compute_log10_of_parts(Float64(exponent - 1023), fraction)
-    elseif number == 0.0
-        return -Inf
-    elseif number != number
-        return NaN
-    end
-    throw(DomainError(number,
-                      "log10 was called with a negative real argument but will only return a complex result if called with a complex argument. Try log10(Complex(x))."))
-end
-
-function log10₈₃₃₂(number::Int)::Float64
-    return log10(Float64(number))
-end
-
-# The logarithm of `1 + f` for a small `f`.
-function compute_log10_near_one₈₃₃₃(f::Float64)::Float64
-    g = 1.0 / (2.0 + f)
-    u = 2.0 * f * g
-    v = u * u
-    p = fma(v, 0.0004348877777076146, 0.0022321399879194482)
-    p = fma(v, p, 0.012500000003771751)
-    p = fma(v, p, 0.08333333333333179)
-    q = u * v * p
-    rest = fma(fma(-u, f, 2.0 * (f - u)), g, q)
-    return fma(0.4342944819032518, u, fma(1.098319650216765e-17, u, 0.4342944819032518 * rest))
-end
-
-# The logarithm of `2^exponent * fraction`, for a fraction from 1 to 2. The table has the logarithm of the nearest number with 7 bits behind the point.
-function compute_log10_of_parts₈₃₃₄(exponent::Float64, fraction::Float64)::Float64
-    near = fraction + 3.5184372088832e13 - 3.5184372088832e13
-    f = fraction - near
-    place = 2 * (Int(128.0 * near) - 128)
-    table_logarithm = reinterpret(Float64, read_table_bits(LOG_STEP_TABLE, place))
-    table_rest = reinterpret(Float64, read_table_bits(LOG_STEP_TABLE, place + 1))
-    sum = exponent * 0.6931471805601177 + table_logarithm
-    sum_rest = exponent * -1.7239444525614835e-13 + table_rest
-    u = 2.0 * f / (fraction + near)
-    v = u * u
-    q = u * v * fma(v, 0.012500053168098584, 0.08333333333303913)
-    return fma(0.4342944819032518, sum,
-               fma(0.4342944819032518, u + (q + sum_rest), 1.098319650216765e-17 * sum))
-end
-
 # The power of 10 with a float as the exponent. The result has the form of that in `compute_exp_of_parts`.
 function exp10₈₃₃₅(x::Float64)::Float64
     if x != x
@@ -248,4 +189,108 @@ function read_table_bits₈₁₃₄(table::String, entry::Int)
         bits = (bits << 5) | (Int(codeunit(table, place)) - 48)
     end
     return bits
+end
+
+# The logarithm with the base 10.
+function log10₈₃₃₂(number::Float64)::Float64
+    return compute_logarithm(number, 0.4342944819032518, 1.098319650216765e-17, "log10")
+end
+
+function log10₈₃₃₂(number::Int)::Float64
+    return log10(Float64(number))
+end
+
+# The logarithm with the base e.
+function log₈₈₅₃(number::Float64)::Float64
+    return compute_logarithm(number, 1.0, 0.0, "log")
+end
+
+function log₈₈₅₃(number::Int)::Float64
+    return log(Float64(number))
+end
+
+# The logarithm with the base e times `scale + scale_rest`, which gives the logarithm with another base.
+function compute_logarithm₈₈₅₄(number::Float64, scale::Float64, scale_rest::Float64,
+                               name::String)::Float64
+    if number > 0.0
+        if number == Inf
+            return number
+        elseif number > 0.9394130628134757 && number < 1.0644944589178595
+            return compute_log_near_one(number - 1.0, scale, scale_rest)
+        end
+        bits = reinterpret(Int, number)
+        exponent = bits >> 52
+        if exponent == 0
+            # A number without its first bit gets it, and an exponent that is lower by 54.
+            bits = reinterpret(Int, number * 1.8014398509481984e16)
+            exponent = (bits >> 52) - 54
+        end
+        fraction = reinterpret(Float64, (bits & 4503599627370495) | 4607182418800017408)
+        return compute_log_of_parts(Float64(exponent - 1023), fraction, scale, scale_rest)
+    elseif number == 0.0
+        return -Inf
+    elseif number != number
+        return NaN
+    end
+    throw(DomainError(number,
+                      string(name,
+                             " was called with a negative real argument but will only return a complex result if called with a complex argument. Try ",
+                             name, "(Complex(x)).")))
+end
+
+# The logarithm of `1 + f` for a small `f`.
+function compute_log_near_one₈₈₅₅(f::Float64, scale::Float64, scale_rest::Float64)::Float64
+    g = 1.0 / (2.0 + f)
+    u = 2.0 * f * g
+    v = u * u
+    p = fma(v, 0.0004348877777076146, 0.0022321399879194482)
+    p = fma(v, p, 0.012500000003771751)
+    p = fma(v, p, 0.08333333333333179)
+    q = u * v * p
+    rest = fma(fma(-u, f, 2.0 * (f - u)), g, q)
+    return fma(scale, u, fma(scale_rest, u, scale * rest))
+end
+
+# The logarithm of `2^exponent * fraction`, for a fraction from 1 to 2. The table has the logarithm of the nearest number with 7 bits behind the point.
+function compute_log_of_parts₈₈₅₆(exponent::Float64, fraction::Float64, scale::Float64,
+                                  scale_rest::Float64)::Float64
+    near = fraction + 3.5184372088832e13 - 3.5184372088832e13
+    f = fraction - near
+    place = 2 * (Int(128.0 * near) - 128)
+    table_logarithm = reinterpret(Float64, read_table_bits(LOG_STEP_TABLE, place))
+    table_rest = reinterpret(Float64, read_table_bits(LOG_STEP_TABLE, place + 1))
+    sum = exponent * 0.6931471805601177 + table_logarithm
+    sum_rest = exponent * -1.7239444525614835e-13 + table_rest
+    u = 2.0 * f / (fraction + near)
+    v = u * u
+    q = u * v * fma(v, 0.012500053168098584, 0.08333333333303913)
+    return fma(scale, sum, fma(scale, u + (q + sum_rest), scale_rest * sum))
+end
+
+# The number whose third power is `number`.
+function cbrt₈₈₅₇(number::Float64)::Float64
+    size = abs(number)
+    if number != number || size == Inf || size == 0.0
+        return number
+    end
+    # A third of the bits is near the bits of the root, up to a constant.
+    head = reinterpret(Int, size) >> 32
+    if head >= 1048576
+        head = head ÷ 3 + 715094163
+    else
+        head = (reinterpret(Int, size * 9.007199254740992e15) >> 32) ÷ 3 + 696569320
+    end
+    near = copysign(reinterpret(Float64, head << 32), number)
+    r = near * near * (near / number)
+    start = fma(r, fma(r, 1.6214297201053545, -1.8849797954337717), 1.87595182427177)
+    near = near * (start + r ^ 3 * fma(r, 0.14599619288661245, -0.758397934778766))
+    # The root with 23 bits, so that its square is exact.
+    near = reinterpret(Float64, (reinterpret(Int, near) + 2147483648) & -1073741824)
+    quotient = number / (near * near)
+    step = (quotient - near) / (near + near + quotient)
+    return fma(near, step, near)
+end
+
+function cbrt₈₈₅₇(number::Int)::Float64
+    return cbrt(Float64(number))
 end

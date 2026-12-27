@@ -73,7 +73,7 @@ end
 
 # The texts of the C library for the errors 0 to 133 of Linux, in their order. The numbers 41 and 58 have none. A call of `strerror` would be an effect
 # of C, and then a test that shows an exception could need `declares(outside_effect)`.
-function list_system_errors₈₅₆₆()::Vector{String}
+function list_system_errors₈₉₀₅()::Vector{String}
     return ["Success", "Operation not permitted", "No such file or directory", "No such process",
             "Interrupted system call", "Input/output error", "No such device or address",
             "Argument list too long", "Exec format error", "Bad file descriptor",
@@ -123,7 +123,7 @@ function list_system_errors₈₅₆₆()::Vector{String}
 end
 
 # The text of the C library for an error, such as `No such file or directory`.
-function describe_system_error₈₅₆₇(number::Int)::String
+function describe_system_error₈₉₀₆(number::Int)::String
     texts = list_system_errors()
     if number >= 0 && number < length(texts) && texts[number + 1] != ""
         return texts[number + 1]
