@@ -35,7 +35,8 @@ function make_language_order(random)
     tests = Dict{String,Tuple{String,String,String}}()
     for run in runs, (place, argument) in enumerate(ORDER_ARGUMENTS)
         outcome, answer, _ = run_in_julia(program_module, run, argument)
-        outcome == Giulia.stack_full || (tests["test_$(run)_$place()"] = (run, argument, outcome == Giulia.passed ? answer : ""))
+        # A text of a program can not have the character 0.
+        outcome == Giulia.stack_full || contains(answer, '\0') || (tests["test_$(run)_$place()"] = (run, argument, outcome == Giulia.passed ? answer : ""))
     end
     function describe_test((run, argument, answer), program_module)
         outcome, found, exception = run_in_julia(program_module, run, argument)
@@ -218,11 +219,51 @@ read_thing_names(folder) =
     Dict{String,String}(thing => something(name, "") for (thing, name) in run_store_query(folder, """SELECT things.text, names.text FROM changes JOIN texts AS things ON things.number = thing
         LEFT JOIN texts AS names ON names.number = version WHERE part = ? ORDER BY program""", Giulia.PART_NAME))
 
-# A long number has ten letters. In an answer, the size of the next text can stand right behind it.
-const LONG_NUMBER = r"var\"~[0-9a-z]{10}\"|~[0-9a-z]{10}"
+# A long number has ten letters. In an answer, the size of the next text can stand right behind it. A text for LLVM has a number with an escape in a text of the program.
+const LONG_NUMBER = r"var\"~[0-9a-z]{10}\"|(?:~|\\7E)[0-9a-z]{10}"
 
 "A text with the names of the things in the place of their long numbers."
-show_thing_names(names, text) = replace(text, LONG_NUMBER => found -> (number = strip(chopprefix(found, "var"), '"'); get(names, number, number)))
+show_thing_names(names, text) = replace(text, LONG_NUMBER => found -> (number = replace(strip(chopprefix(found, "var"), '"'), "\\7E" => "~"); get(names, number, number)))
+
+# A field of a struct with its size in an answer. The size of a type with parameters differs, and the digits of the number before it can stand in front of it.
+const SIZED_FIELD = r"\d+:~[0-9a-z]{10}(?:\{[^\n]*?\})?\.~[0-9a-z]{10}"
+
+"""
+An answer with a line for each item of its lists that have the order of the long numbers, so `sort_order_lines` can order them: the fields in the answer about the facts of a method, and the
+methods in the answer about a circle of calls.
+"""
+function split_order_lists(kind, answer)
+    if kind == Compiler.ASK_CYCLE_FACTS
+        items, rest = String[], answer
+        while !isempty(rest)
+            size, rest = split(rest, ':'; limit = 2)
+            push!(items, split_order_lists(Compiler.ASK_SUMMARY, first(rest, parse(Int, size))))
+            rest = chop(rest; head = parse(Int, size), tail = 0)
+        end
+        return join(items, '\n')
+    end
+    return split_type_names(replace(answer, SIZED_FIELD => function (found)
+        size, field = split(found, ':'; limit = 2)
+        return "$(chopsuffix(size, string(ncodeunits(field))))\n$field\n"
+    end))
+end
+
+"""
+An answer with a line for each type that its text for LLVM names, such as `6:type S1`. These names have the order in which the text needs them, which can be that of the members of a union.
+"""
+function split_type_names(answer)
+    parts, rest = SubString{String}[], SubString(answer)
+    while (found = match(r"(\d+):type ", rest)) !== nothing
+        digits, start = found[1], found.offset + ncodeunits(found[1]) + 1
+        # The digits of the name before the size can stand in front of it. Behind the type comes another size.
+        ends = [(place, start + parse(Int, digits[place:end])) for place in eachindex(digits)]
+        fitting = findlast(((_, stop),) -> stop <= ncodeunits(rest) && isvalid(rest, stop) && occursin(r"^\d+:", SubString(rest, stop)), ends)
+        place, stop = fitting === nothing ? (length(digits) + 1, start) : ends[fitting]
+        push!(parts, rest[begin:prevind(rest, found.offset + place - 1)], rest[start:prevind(rest, stop)])
+        rest = SubString(rest, stop)
+    end
+    return join([parts; rest], '\n')
+end
 
 # The compiler puts the methods of a program into groups by their long numbers, so these answers are other ones in each branch.
 const KINDS_OF_GROUPS = (Compiler.ASK_METHOD_GROUPS, Compiler.ASK_GROUP_METHODS, Compiler.ASK_GROUP_CALLS)
@@ -250,9 +291,7 @@ function read_order_state(send, folder, branch, asked_slots)
     uses = Dict(slot => describe_uses(send("uses", branch, slot, "--all")) for slot in asked_slots)
     names = read_thing_names(folder)
     thing_names = intersect(Set(values(names)), Set(match(r"^[^({]*", slot).match for slot in keys(texts)))
-    # The fields in the answer about the facts of a method get lines of their own, so `sort_order_lines` can order them.
-    show_answer(answer) = show_thing_names(names, replace(answer, r"23:~[0-9a-z]{10}\.~[0-9a-z]{10}" => s"\n\0\n"))
-    answers = Dict((show_thing_names(names, name), kind) => show_answer(answer) for ((name, kind), answer) in read_check_answers(folder, number)
+    answers = Dict((show_thing_names(names, name), kind) => show_thing_names(names, split_order_lists(kind, answer)) for ((name, kind), answer) in read_check_answers(folder, number)
                    if !(kind in KINDS_OF_GROUPS || is_old_question(names, thing_names, name)))
     return (; branch, number, texts, tests, facts, shown, uses, answers)
 end
@@ -274,28 +313,42 @@ end
 sort_order_names(text) = sort_selection_names(sort_unions(text))
 
 """
-The same for a text for LLVM. The code tests the members of a union one after the other, so the numbers of the types in these tests go to the end of the text, in order.
+The same for a text for LLVM, without the numbers of the types in the tests of a value. The code tests the members of a union one after the other, and the last one needs no test, so the order
+of the members decides which type has more tests.
 """
-function sort_union_tests(text)
-    tests = [found[1] for found in eachmatch(r"icmp eq i64 %x\d+, (\$\d+)", text)]
-    return replace(sort_order_names(text), r"(icmp eq i64 %x\d+, )\$\d+" => s"\1") * join(sort!(tests), ' ')
+hide_union_tests(text) = replace(sort_order_names(text), r"(icmp eq i64 %x\d+, )\$\d+" => s"\1")
+
+"""
+A text without the types that the compiler takes as an example. It names the first types that it finds, and the search has the order of the long numbers: in the warning about a call without a
+winner, in the answer about such a call, and in the step that puts one of the fields with a name into a box.
+"""
+function hide_examples(text)
+    text = replace(text, r"\d+:(?=the call )" => "", r"(?<=for values of the types ).*?(?=, and none)" => "", r"(?<=write a method for ).*?(?=, or make)" => "")
+    return replace(text, r"(?<=puts a value of the type `)[^`]*" => "", BOX_STEP => s"\1")
 end
 
-"""
-A text without the types that a warning about a call without a winner takes as its example. The compiler names the first types that it finds, and the search has the order of the long
-numbers. The answer about such a call has the same example.
-"""
-hide_examples(text) = replace(text, r"\d+:(?=the call )" => "", r"(?<=for values of the types ).*?(?=, and none)" => "", r"(?<=write a method for ).*?(?=, or make)" => "")
+# The step that puts a value into a box, in the answer about the facts of a body: its kind, the target 0, its source, no slot, and the type of the value before the count 0 of its values.
+const BOX_STEP = Regex("(2:$(Compiler.STEP_MAKE_BOX)1:01:\\d0:)\\d+:.*?(?=1:0)")
 
-"The lines of a text, the exact codes of a method in the list of its facts, and the fields that such an entry names, in the order of their texts."
+"""
+A text about the facts of a method without the way to a cause behind a call with a union. The compiler asks the methods of the members one after the other, in the order of the long numbers,
+and the first method with the fact is the cause.
+"""
+hide_union_causes(text) = replace(text, r"(\"step\": \"[^\"]*Union\{[^\"]*\")\}[^\]]*\]" => s"\1")
+
+"""
+The lines of a text, the exact codes of a method in the list of its facts, and the fields that such an entry names, in the order of their texts. A text for LLVM names a type by its place in
+the list of its names, as a number behind a dollar sign, so the places go away.
+"""
 function sort_order_lines(text)
+    text = replace(text, r"\$\d+" => "\$")
     text = replace(text, r"\[?\{\"method\": \"[^\"]*\", \"facts\"" => s"\n\0")
     text = replace(text, r"\"fields\": \[[^\]]*\]" => found -> join(sort!(split(chop(found; head = 11, tail = 1), ", ")), ", "))
     return join(sort!([strip(line, ['[', ']', '{', '}', ',', ' ']) for line in split(text, '\n')]), '\n')
 end
 
 # The known differences between two branches, each one with what hides it. All of them come from the order of the long numbers.
-const ORDER_CAUSES = (:union_order => sort_union_tests, :examples => hide_examples, :list_order => sort_order_lines)
+const ORDER_CAUSES = (:union_order => hide_union_causes ∘ hide_union_tests, :examples => hide_examples, :list_order => sort_order_lines)
 
 "Compare one text of two branches. A difference that goes away without one of the known causes counts under the last one that it needs."
 function compare_order_texts(counts, place, text, expected)
@@ -350,6 +403,16 @@ function compare_order_states(send, counts, context, state, expected)
         text, other = (foldl((text, (_, hide)) -> hide(text), ORDER_CAUSES; init = text) for text in (text, other))
         println("$context: $place\n$(cut_same_part(text, other))\nthe first branch:\n$(cut_same_part(other, text))\n")
     end
+    # A program keeps the answer about the code of a method for exact types also when an edit takes the call away that needed it, and `callers` then names this method.
+    function has_old_callers(slot, text, other)
+        lists = [(found = match(r"\"callers\": \[(.*?)\]", shown); found === nothing ? [] : split(strip(found[1], '"'), "\", \"")) for shown in (text, other)]
+        hide(shown) = replace(shown, r"\"callers\": \[.*?\]" => "")
+        has_exact_code(state, caller) = any(((name, _),) -> startswith(name, "$caller where {"), keys(state.answers))
+        is_old = hide(text) == hide(other) && all(caller -> has_exact_code(state, caller) && !has_exact_code(expected, caller), setdiff(lists...)) &&
+                 all(caller -> has_exact_code(expected, caller) && !has_exact_code(state, caller), setdiff(reverse(lists)...))
+        counts[:old_callers] += is_old
+        return is_old
+    end
     for slot in union(keys(state.texts), keys(expected.texts))
         text, other = get(state.texts, slot, ""), get(expected.texts, slot, "")
         text == other || report("the text of $slot", text, other)
@@ -362,7 +425,8 @@ function compare_order_states(send, counts, context, state, expected)
         text, other = getfield(state, name)[slot], getfield(expected, name)[slot]
         # The state has the text of each definition already, and that of a struct has its inner methods in the order in which they came.
         hide(text) = replace(text, r"\"program\": \d+" => "", r"# program \d+" => "", r"\"text\": \"(?:[^\"\\]|\\.)*\"" => "")
-        compare_order_texts(counts, slot, hide(text), hide(other)) || has_same_errors(slot) || report("the $name of $slot", text, other)
+        compare_order_texts(counts, slot, hide(text), hide(other)) || name == :shown && has_old_callers(slot, hide(text), hide(other)) || has_same_errors(slot) ||
+            report("the $name of $slot", text, other)
     end
     for (key, answer) in expected.answers
         haskey(state.answers, key) || continue
@@ -378,7 +442,9 @@ function compare_with_julia(program::OrderedProgram, tests, name)
     if program.program_module === nothing
         return (outcome in ("stack full", "time over") ? "no end" : outcome) == expected ? :equal : :other
     end
-    outcome == "stopped" && (startswith(reason, "the run used ") || is_no_winner(reason) || is_missing_operation(program.program_module, reason)) && return :unknown
+    outcome == "stopped" && (startswith(reason, "the run used ") || contains(reason, "not in the language yet") || is_no_winner(reason) || is_missing_operation(program.program_module, reason)) && return :unknown
+    # A code for exact types can have an error that the method does not have for each type. The run then ends there with the text of this error, and stock Julia with an exception.
+    outcome == "stopped" && exception == "" && contains(reason, r"^the result of .* gives ") && return :unknown
     (outcome in ("time over", "stack full") || expected == "stack full") && return :unknown
     outcome == expected || return :other
     return outcome != "stopped" || exception == expected_exception && startswith(sort_order_names(reason), sort_order_names(expected_reason)) ? :equal : :other
@@ -475,7 +541,7 @@ Fill four branches with `count` random programs in four orders, compare them, an
 `union_order` and `list_order` count known differences, which come from the order of the long numbers.
 """
 function compare_orders(random, count)
-    counts = Dict(name => 0 for name in (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :examples, :error_in, :circles, :old_fields, :edits, :refused, :refused_groups, :compiled, :same_code, :ran, :unsure, :different))
+    counts = Dict(name => 0 for name in (:programs, :faulty, :with_errors, :definitions, :compared, :outcomes, :unknown, :union_order, :list_order, :examples, :error_in, :circles, :old_fields, :old_callers, :edits, :refused, :refused_groups, :compiled, :same_code, :ran, :unsure, :different))
     mktempdir() do folder
         with_new_server(folder) do send
             send_edit(send, "branch", "texts", "main")
