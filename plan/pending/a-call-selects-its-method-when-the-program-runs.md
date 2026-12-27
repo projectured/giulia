@@ -3964,7 +3964,7 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 ### Step 2, built on the branch `line-codes`: a call takes the exact code of a line
 
 **The owner** agreed to the start of this step on 2026-12-26 ("yes, refuse the inexact line and start step 2"). The branch starts from `precompile-lines`. The points below are choices of the assistant
-([decision 264](../../documentation/design/architecture-decisions.md#264-a-call-that-selects-its-method-in-the-run-takes-the-exact-code-of-a-line)).
+([decision 266](../../documentation/design/architecture-decisions.md#266-a-call-that-selects-its-method-in-the-run-takes-the-exact-code-of-a-line)).
 
 | Part | The places | What changes |
 |---|---|---|
