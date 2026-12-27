@@ -6173,7 +6173,7 @@ language, so they call a method of the library. A method for values of the langu
 - **Cost:** a request that runs away takes 8 GB before it stops, and a process reserves 12.2 GB of addresses in place of 6.1 GB.
 - **Shown by:** "a run that watches the free memory stops when the system has less than the reserve, and it says how much is left" in [HolderTest.jl](../../test/HolderTest.jl).
 
-## 273. A store runs its own `giulia`
+## 278. A store runs its own `giulia`
 
 **Built in [Server.c](../../runtime/Server.c), [Seed.gl](../../server/Seed.gl) and [Server.gl](../../server/Server.gl). That each store keeps its own `giulia`, and that a warning comes when `giulia` is older
 than its source: the owner, 2026-12-27. The way: a proposal.** A start of a store that has its own server goes on in the file `giulia` in the folder of the store. A program with another version replaces this file
@@ -6185,6 +6185,8 @@ only when it is the version that the server needs. [seed.md](../package/server/s
   - An older `giulia` started a new store with the server of a newer source, and the first command failed with `could not load symbol`.
 - **Why C chooses the program:** the server of an older store does not know the rule. The C code of the clone runs before it, so the rule also holds for the stores that exist.
 - **Why one file in the folder of the store, and not a second one in `server/`:** the store has this file already, and the client of an agent is the same file. So the client and the server always have one version.
+- **Why the variable `GIULIA_CLONE` has the number of the process:** the later rounds of a first start need the folder of the clone, and the program of the store does not know it. The number stays the same when
+  the start goes on in another file, so the start ignores a value that a person set. The server removes the variable before it is ready, so no program of a person sees it.
 - **Rejected: a refusal in place of the warning.** `giulia` with other options of `cc` has another version, and it works.
 - **Rejected: a search for the right version in a store without `server/runtime-version`.** The start of another version writes the only trace, the maker in `server/source`, again.
 - **Cost:** COST_OF_START

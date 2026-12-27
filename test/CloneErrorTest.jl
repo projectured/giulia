@@ -1,13 +1,15 @@
 # A first start of a clone that fails: the error of its server names the function, and the store starts again after the repair. The script of the example compiles
 # an older program `giulia` before its start.
 
-load_helpers("CloneUse")
+load_helpers("CloneUse", "InstanceUse")
 
 # The clone has a server of some small functions, so the start checks only them. `CloneTest` starts a clone with the whole server.
+# The server writes the variable `GIULIA_CLONE` that it gets into a file of its store.
 const SMALL_SERVER = """
     const LIBC = "libc.so.6"
 
     function make_state()
+        ccall((:system, LIBC), Int32, (Ptr{UInt8},), "printenv GIULIA_CLONE > variable")
         ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), "The server is ready.\\n", 21)
         return 1
     end
@@ -94,10 +96,11 @@ end
         clone = make_small_clone(joinpath(folder, "clone"), SMALL_SERVER)
         store, program, version = joinpath(clone, "store"), joinpath(clone, "giulia"), joinpath(clone, "store", "server", "runtime-version")
         command = joinpath(realpath(clone), "store", "giulia")
+        read_variable() = readchomp(joinpath(store, "variable"))
         function check_start()
             fault = with_clone_server(clone) do store, round
                 # A person compiles the program of the clone again while the server runs.
-                cp(program, "$program.new")
+                cp(program, "$program.new"; follow_symlinks = true)
                 mv("$program.new", program; force = true)
                 @test list_programs_in(store) == [command]
             end
@@ -105,6 +108,7 @@ end
             return read(joinpath(clone, "errors"), String)
         end
         @test check_start() == ""
+        @test occursin(Regex("^[0-9]+ \\Q$(realpath(clone))/\\E\$"), read_variable())
         @test read(joinpath(store, "tools", "groups")) == read(joinpath(clone, "tools", "groups"))
         # A program with other bytes and the same version, as another C compiler makes it.
         write(program, [read(program); 0x00])
@@ -119,10 +123,11 @@ end
         write(version, Giulia.compute_runtime_version())
         @test check_start() == ""
         @test read(command) == read(program)
-        # A start over a link finds the program of the store.
-        symlink(command, joinpath(clone, "link"))
-        mv(joinpath(clone, "link"), program; force = true)
-        @test check_start() == ""
+        # A start over a link finds the program of the store. A folder that a person sets has no effect.
+        rm(program)
+        symlink(command, program)
+        @test withenv(check_start, "GIULIA_CLONE" => "/another/clone/") == ""
+        @test read_variable() == ""
     end
 end
 
@@ -134,6 +139,20 @@ end
         with_new_server(send -> nothing, joinpath(folder, "store"); errors = joinpath(folder, "errors"))
         @test startswith(read(joinpath(folder, "errors"), String), "Warning: this giulia is not compiled from the source of this server")
         @test read(joinpath(folder, "store", "giulia"), String) == "the program of the store"
+    end
+end
+
+@testset "a program does not see the variables of the start of the server" begin
+    mktempdir() do folder
+        # The shell gives its number to the server.
+        server = `sh -c 'GIULIA_START_ROUND=3 GIULIA_CLONE="$$ /a/clone/" exec "$0" "$@"' $(get_server_program())`
+        with_new_server(folder; server) do send
+            text = "const LIBC = \"libc.so.6\"\n\nfunction has_variable(name::String)\n    return ccall((:getenv, LIBC), Int, (Ptr{UInt8},), name) != 0\nend\n"
+            @test first(send("set", "main"; input = text)) == 0
+            @test first(send("start", "main", "work")) == 0
+            has_variable(name) = ask_json(send, "evaluate", "work", "has_variable(\"$name\")")["value"]
+            @test has_variable.(["GIULIA_SEED", "GIULIA_START_ROUND", "GIULIA_CLONE"]) == ["true", "false", "false"]
+        end
     end
 end
 

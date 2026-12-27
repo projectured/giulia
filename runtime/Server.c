@@ -143,7 +143,7 @@ static void write_program_of_store(void) {
 // compiles the one of the clone again. A store without its own server runs the code beside the program that the person started.
 static void run_program_of_store(void) {
     if (access("server/table", F_OK) < 0) return;
-    char clone[PATH_SIZE], path[PATH_SIZE] = "", store_path[PATH_SIZE];
+    char clone[PATH_SIZE], variable[PATH_SIZE + 16], path[PATH_SIZE] = "", store_path[PATH_SIZE];
     if (!getcwd(store_path, 4096) || readlink("/proc/self/exe", path, 4096) < 0) fail("cannot find the folder of the store");
     strcat(store_path, "/giulia");
     if (is_program_of_store(path, store_path)) return;
@@ -158,11 +158,18 @@ static void run_program_of_store(void) {
             }
         }
     }
-    // The later rounds of a first start read the source of the clone.
+    // The later rounds of a first start read the source of the clone. The process keeps its number.
     find_program_path(clone, "");
-    if (setenv("GIULIA_CLONE", clone, 1) < 0) fail("GIULIA_CLONE");
+    snprintf(variable, sizeof variable, "%d %s", (int)getpid(), clone);
+    if (setenv("GIULIA_CLONE", variable, 1) < 0) fail("GIULIA_CLONE");
     execl("giulia", "giulia", "start", ".", NULL);
     fail("cannot run the giulia of the store");
+}
+
+// Removes the folder of a clone that this process did not write, such as the value that a person set.
+static void check_clone_variable(void) {
+    const char *variable = getenv("GIULIA_CLONE");
+    if (variable && strtol(variable, NULL, 10) != getpid()) unsetenv("GIULIA_CLONE");
 }
 
 // The working folder is the store. A store that has its own server has it in its folder `server`.
@@ -193,6 +200,7 @@ _Noreturn void start_server(const char *folder) {
     if (mkdir(folder, 0755) < 0 && errno != EEXIST) fail(folder);
     if (chdir(folder) < 0) fail(folder);
     copy_tools();
+    check_clone_variable();
     run_program_of_store();
     open_code();
     errno = 0;

@@ -51,6 +51,7 @@ function make_state()
         close_file(lock)
         start_again()
     end
+    remove_start_variables()
     if !has_needed_version()
         write_text(2, OTHER_VERSION_WARNING)
     end

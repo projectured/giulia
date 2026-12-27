@@ -70,7 +70,7 @@ call of `advance` waits for one event with `epoll`.
 1. It takes a limit of at most 16,384 open files, because an event has 14 bits for the number of a file, and opens the newest LLVM of the system with `RTLD_GLOBAL`, so each copy shares the library.
 2. It takes the lock file `lock` of the folder. When another server has the store open, it ends with a message that says so.
 3. It copies its own program to the file `giulia` of the folder, through `giulia.new`, when the folder has another one.
-4. It makes the store ready ([OpenProgram.gl](../../../server/OpenProgram.gl)), and it does the rounds of a first start of a clone ([seed.md](seed.md)). It writes a warning when the server needs another version of `giulia`.
+4. It makes the store ready ([OpenProgram.gl](../../../server/OpenProgram.gl)), and it does the rounds of a first start of a clone ([seed.md](seed.md)). Then it removes the variables of the start from its environment, because a program that it runs gets this environment. It writes a warning when the server needs another version of `giulia`.
 5. It starts the keeper, opens the socket file `socket`, and deletes the socket files of old instances.
 6. It prints `The server is ready. Its command is …`.
 
@@ -355,7 +355,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | `GIULIA_SETTINGS` | none | the settings of the compiler, such as `copy limit=0` ([questions.md](../compiler/questions.md#the-settings-of-the-compiler)) |
 | `GIULIA_SEED` | random | for the tests: the random keys and numbers of an edit then are those of the server in Julia. The seed of an edit is the variable plus the count of the programs that the store made. |
 | `GIULIA_START_ROUND` | set by the server | the round of the first start of a clone. A person does not set it. |
-| `GIULIA_CLONE` | set by the start | the folder of the `giulia` that the person started. A person does not set it. |
+| `GIULIA_CLONE` | set by the start | the number of the process of the server, and the folder of the `giulia` that the person started. A value with another number has no effect. |
 
 ## The files
 
