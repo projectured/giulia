@@ -1,6 +1,6 @@
-# `x ^ y` with a float as the exponent, which the library has: its tables are those of Julia, and random powers have the bits of stock Julia.
+# `x ^ y` with a float as the exponent, `log10(x)` and `exp10(x)`, which the library has: its tables are those of Julia, and random results have the bits of stock Julia.
 #
-# Stock Julia joins each `muladd` of its power into one operation on a processor that has it (FMA), and gives other bits for about one power of a million on another
+# Stock Julia joins each `muladd` of its power and of `exp10` into one operation on a processor that has it (FMA), and gives other bits for about one power of a million on another
 # processor. The library has the bits of the first kind on each processor.
 
 load_helpers("NumberComparison")
@@ -15,6 +15,7 @@ read_table(name) = match(Regex("const $name = \"([^\"]*)\""), NUMBER_LIBRARY)[1]
     # Each table is one long text in `library/library/power.gl`. This test gives the text for another version of Julia.
     @test read_table("LOG_TABLE") == join(write_table_bits(entry) * write_table_bits(reinterpret(UInt64, rest)) for (entry, rest) in Base.Math.t_log_table_compact)
     @test read_table("EXP_TABLE") == join(write_table_bits(entry) for entry in Base.Math.J_TABLE)
+    @test read_table("LOG_STEP_TABLE") == join(write_table_bits(reinterpret(UInt64, value)) for pair in Base.Math.t_log_Float64 for value in pair)
 end
 
 # Two random whole numbers of 64 bits become a base and an exponent of a kind.
@@ -39,6 +40,26 @@ const POWER_BODIES = [
 
 @testset "random powers have the bits of stock Julia" begin
     cases = [NumberCase(["Int", "Int"], body; result_type = "Float64") for (_, body) in POWER_BODIES]
+    differences = compare_numbers(cases, 20261226, 50_000)
+    foreach(println, differences)
+    @test isempty(differences)
+end
+
+const LOGARITHM_BODIES = [
+    "a hard value" => "values = [$HARD_LIST]\nreturn FUNCTION(values[Int(reinterpret(UInt64, a) % UInt64($(length(HARD_FLOATS)))) + 1])",
+    "any bits" => "return FUNCTION(reinterpret(Float64, a))",
+    "a positive number of any size" => "return FUNCTION(reinterpret(Float64, reinterpret(UInt64, a) >>> 1))",
+    "a number near 1" => "return FUNCTION(1.0 + Float64(a) / 9.2e19)",
+    "a number near an end of the special case of `log10`" => "ends = [0.9394130628134757, 1.0644944589178595]\nreturn FUNCTION(reinterpret(Float64, reinterpret(Int, ends[(a & 1) + 1]) + b % 1000))",
+    "a small number" => "return FUNCTION(reinterpret(Float64, reinterpret(UInt64, a) >>> (12 + (b & 31))))",
+    "a power of 10 and its neighbours" => "return FUNCTION(reinterpret(Float64, reinterpret(Int, 10.0 ^ (a % 308)) + b % 3))",
+    "each exponent of a result" => "return FUNCTION(Float64(a) / 9.223372036854775808e18 * 330.0)",
+    "an exponent near a limit" => "limits = [308.25471555991675, -323.60724533877976, -307.6526555685887, 0.0]\nreturn FUNCTION(limits[(a & 3) + 1] + Float64(b) / 9.0e21)",
+    "a whole number" => "return FUNCTION(a >> (b & 63))",
+    "a small whole number" => "return FUNCTION(a % 400)"]
+
+@testset "random logarithms and powers of 10 have the bits of stock Julia" begin
+    cases = [NumberCase(["Int", "Int"], replace(body, "FUNCTION" => name); result_type = "Float64") for name in ("log10", "exp10") for (_, body) in LOGARITHM_BODIES]
     differences = compare_numbers(cases, 20261226, 50_000)
     foreach(println, differences)
     @test isempty(differences)

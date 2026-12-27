@@ -214,6 +214,27 @@ function join₁₇(texts::Vector{S}, separator::T, last_separator::U)::String w
     return String(copy(bytes))
 end
 
+# The texts of the items of a list, of a tuple or of a set, one behind the other.
+function join₁₇(items::I)::String where {I}
+    return join(print_items(items))
+end
+
+function join₁₇(items::I, separator)::String where {I}
+    return join(print_items(items), string(separator))
+end
+
+function join₁₇(items::I, separator, last_separator)::String where {I}
+    return join(print_items(items), string(separator), string(last_separator))
+end
+
+function print_items₈₃₃₆(items::I)::Vector{String} where {I}
+    texts = String[]
+    for item in items
+        push!(texts, string(item))
+    end
+    return texts
+end
+
 function append_bytes!₁₈(bytes::Vector{UInt8}, text::S) where {S<:AbstractString}
     for index in 1:ncodeunits(text)
         push!(bytes, codeunit(text, index))
@@ -289,6 +310,15 @@ function lpad₅₄(text::S, width::Int, pad::P)::String where {S<:AbstractStrin
     return join([make_pad(get_string(pad), missing_width), get_string(text)])
 end
 
+# The same for the text of another value, such as a number.
+function lpad₅₄(value::V, width::Int)::String where {V}
+    return lpad(string(value), width)
+end
+
+function lpad₅₄(value::V, width::Int, pad::P)::String where {V, P<:Union{AbstractString,Char}}
+    return lpad(string(value), width, string(pad))
+end
+
 # The text with spaces after it, so that it takes at least this number of columns.
 function rpad₅₅(text::S, width::Int)::String where {S<:AbstractString}
     return rpad(text, width, " ")
@@ -304,6 +334,15 @@ function rpad₅₅(text::S, width::Int, pad::P)::String where {S<:AbstractStrin
         return get_string(text)
     end
     return join([get_string(text), make_pad(get_string(pad), missing_width)])
+end
+
+# The same for the text of another value, such as a number.
+function rpad₅₅(value::V, width::Int)::String where {V}
+    return rpad(string(value), width)
+end
+
+function rpad₅₅(value::V, width::Int, pad::P)::String where {V, P<:Union{AbstractString,Char}}
+    return rpad(string(value), width, string(pad))
 end
 
 # Copies of a text that take this number of columns. The last copy ends with the character that fills the rest, and a wide one can take a column more.

@@ -218,6 +218,16 @@ function isinf₈₂₈₀(number::N)::Bool where {N<:Number}
     return !isnan(number) && !isfinite(number)
 end
 
+# Whether a number has no fraction. A `NaN` and an infinite number are no whole numbers.
+function isinteger₈₃₂₉(number::N)::Bool where {N<:Number}
+    if number isa AbstractFloat
+        # With the written type, no method of a program for `==` of a tuple can fit.
+        rounded = round(number)::Number
+        return isfinite(number) && number == rounded
+    end
+    return true
+end
+
 # The count of the decimal digits of a number.
 function ndigits₈₂₈₁(number::Int)::Int
     count = 1
@@ -244,4 +254,56 @@ end
 
 function min₂₄(a::Float64, b::Int)::Float64
     return min(a, Float64(b))
+end
+
+# Whether two numbers are nearly equal: their distance is at most `atol`, or at most the part `rtol` of the larger one. Without an `atol`, `rtol` is half of the
+# digits of a `Float64`. With `nans`, two `NaN` are equal.
+function isapprox₈₃₃₀(a::Float64, b::Float64; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
+                      nans::Bool = false)::Bool
+    if a == b
+        return true
+    elseif !isfinite(a) || !isfinite(b)
+        return nans && isnan(a) && isnan(b)
+    end
+    distance = Float64(atol)
+    part = 0.0
+    if rtol !== nothing
+        part = Float64(rtol)
+    elseif !(distance > 0.0)
+        part = 1.4901161193847656e-8
+    end
+    return abs(a - b) <= max(distance, part * max(abs(a), abs(b)))
+end
+
+function isapprox₈₃₃₀(a::Int, b::Float64; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
+                      nans::Bool = false)::Bool
+    return isapprox(Float64(a), b; atol, rtol, nans)
+end
+
+function isapprox₈₃₃₀(a::Float64, b::Int; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
+                      nans::Bool = false)::Bool
+    return isapprox(a, Float64(b); atol, rtol, nans)
+end
+
+# A `Float32` has fewer digits, so `rtol` is larger beside one.
+function isapprox₈₃₃₀(a::Float32, b::Float64; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
+                      nans::Bool = false)::Bool
+    if rtol === nothing && !(Float64(atol) > 0.0)
+        return isapprox(Float64(a), b; atol, rtol = 0.0003452669770922512, nans)
+    end
+    return isapprox(Float64(a), b; atol, rtol, nans)
+end
+
+function isapprox₈₃₃₀(a::Float64, b::Float32; atol::Real = 0, rtol::Union{Nothing,Real} = nothing,
+                      nans::Bool = false)::Bool
+    return isapprox(b, a; atol, rtol, nans)
+end
+
+# Two whole numbers are nearly equal only with an `atol`. The distance of two numbers can be larger than each `Int`.
+function isapprox₈₃₃₀(a::Int, b::Int; atol::Int = 0)::Bool
+    if a == b
+        return true
+    end
+    distance = reinterpret(UInt64, max(a, b) - min(a, b))
+    return atol > 0 && distance <= UInt64(atol)
 end

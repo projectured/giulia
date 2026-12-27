@@ -1,4 +1,4 @@
-# The programs of `SmallFunctionTest`, `OrderFunctionTest` and `PartFunctionTest`: the groups of the library that they use, the helpers that read random calls from a text, and the comparison of the results with stock Julia.
+# The programs of `SmallFunctionTest`, `OrderFunctionTest`, `PartFunctionTest` and `CollectionFunctionTest`: the groups of the library that they use, the helpers that read random calls from a text, and the comparison of the results with stock Julia.
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
