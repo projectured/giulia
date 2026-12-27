@@ -1,0 +1,488 @@
+# The call of a macro between the definitions as a thing of the program: its number, its place, what it defines, and how an edit, a file and a merge find it.
+
+# The helpers
+
+# Edit a program in the memory. Return why the edit is refused, the first error of the text, or "".
+function edit_text!(bound::BoundProgram, text::String, is_whole::Bool)::String
+    start_edit!(bound, compute_text_hash(text), bound.last_short_number)
+    if is_whole
+        set_whole_text!(bound, text, "")
+    else
+        set_text!(bound, text, "")
+    end
+    return end_edit!(bound)
+end
+
+function end_edit!(bound::BoundProgram)::String
+    finish_edit!(bound)
+    if length(bound.error_messages) > 0
+        return bound.error_messages[1]
+    end
+    return bound.fault
+end
+
+# The exact name of the one thing that a name means, or a list of the things.
+function get_number_name(bound::BoundProgram, reference::String)::String
+    return list_things(bound, find_things(bound, reference))
+end
+
+# The calls of the program with their numbers, in the order of these numbers.
+function list_calls(bound::BoundProgram)::String
+    texts = String[]
+    for number in 1:length(bound.short_places)
+        index = bound.short_places[number]
+        if index != 0 && is_macro_call_thing(load_thing!(bound, index))
+            push!(texts, get_exact_name(bound, index))
+        end
+    end
+    return join_texts(texts, " ")
+end
+
+# A text with another part in the place of the first one that is equal to `from`.
+function replace_first(text::String, from::String, to::String)::String
+    place = find_part(text, from, 1)
+    return combine_texts([get_text_part(text, 1, place - 1), to, get_text_part(text, place + ncodeunits(from), ncodeunits(text))])
+end
+
+# How many things have another part after the last edit, in the texts of the program for git before it and after it.
+function count_changed_contents(bound::BoundProgram, before::Vector{String})::Int
+    count = 0
+    for index in 1:length(bound.things)
+        if index > length(before) || before[index] != load_thing!(bound, index).content
+            count = count + 1
+        end
+    end
+    return count
+end
+
+function list_contents(bound::BoundProgram)::Vector{String}
+    contents = String[]
+    for index in 1:length(bound.things)
+        push!(contents, load_thing!(bound, index).content)
+    end
+    return contents
+end
+
+# The start of the program of these tests, and its end behind the name of the macro in the last call.
+const WRAP_START = "# group main.gl
+
+macro wrap_at(limit, target)
+    return limit
+end
+
+const LIMIT = 100
+
+@wrap_at LIMIT function wrap end
+
+@wrap_at 5 begin
+    struct Point
+        x::Int
+        y::Int = LIMIT
+    end
+
+    abstract type Shape end
+    const SIZE = 5
+end
+
+@wrap_at"
+const WRAP_END = " LIMIT LIMIT
+
+function use(point::Point)
+    return wrap(point.x) + SIZE
+end
+"
+
+# The program as an agent sees it: the call that defines nothing has its number.
+function show_wrap_program()::String
+    return combine_texts([WRAP_START, "₁₃", WRAP_END])
+end
+
+function start_wrap_program()::BoundProgram
+    bound = make_bound_program(make_program())
+    fault = edit_text!(bound, combine_texts([WRAP_START, WRAP_END]), true)
+    if fault != ""
+        error(fault)
+    end
+    return bound
+end
+
+# The program after an edit that is not refused.
+function change_wrap_program(text::String)::BoundProgram
+    bound = start_wrap_program()
+    fault = edit_text!(bound, text, false)
+    if fault != ""
+        error(fault)
+    end
+    return bound
+end
+
+# Whether an edit is refused with a message that has a part.
+function is_edit_refused(text::String, part::String)::Bool
+    bound = start_wrap_program()
+    return find_part(edit_text!(bound, text, false), part, 1) != 0
+end
+
+# Whether the name of a thing, with its number, is in the program.
+function has_exact_name(bound::BoundProgram, reference::String, name::String)::Bool
+    return get_number_name(bound, reference) == name
+end
+
+function shows(bound::BoundProgram, text::String)::Bool
+    return find_part(show_program(bound, false), text, 1) != 0
+end
+
+# A call is a thing
+
+function test_macro_call_is_a_thing_with_a_number_and_a_place()
+    bound = start_wrap_program()
+    return show_program(bound, false) == show_wrap_program() && list_calls(bound) == "@wrap_at₉ @wrap_at₁₀ @wrap_at₁₃" && has_exact_name(bound, "@wrap_at₁₀", "@wrap_at₁₀")
+end
+
+# What a call defines is a thing of the program, and each other definition can use it.
+function test_macro_call_defines_things_of_the_program()
+    bound = start_wrap_program()
+    return has_exact_name(bound, "wrap", "wrap₄") && has_exact_name(bound, "Point.y", "y₁₂") && has_exact_name(bound, "Shape", "Shape₆") && has_exact_name(bound, "SIZE", "SIZE₇") &&
+           length(load_thing!(bound, find_things(bound, "use(Point)")[1]).open_names) == 0
+end
+
+# A name in a call has the thing that it means, so its content has the numbers, and the edit that gives another name changes no content.
+function test_macro_call_names_things_by_their_numbers()
+    bound = start_wrap_program()
+    before = list_contents(bound)
+    start_edit!(bound, UInt64(1), bound.last_short_number)
+    rename_thing!(bound, "LIMIT", "WIDTH")
+    rename_thing!(bound, "wrap", "fold")
+    rename_thing!(bound, "@wrap_at", "@fold_at")
+    rename_thing!(bound, "Point.y", "height")
+    return end_edit!(bound) == "" && count_changed_contents(bound, before) == 0 && shows(bound, "@fold_at WIDTH function fold end") && shows(bound, "        height::Int = WIDTH\n") &&
+           shows(bound, "@fold_at₁₃ WIDTH WIDTH") && shows(bound, "return fold(point.x) + SIZE")
+end
+
+function test_macro_keeps_the_sign_before_its_name()
+    bound = start_wrap_program()
+    start_edit!(bound, UInt64(1), bound.last_short_number)
+    rename_thing!(bound, "@wrap_at", "fold_at")
+    return end_edit!(bound) == "the name of a macro starts with `@`, so write `@fold_at`"
+end
+
+# The name of a method with a body in a call is a use, so the call needs a line of the function too.
+function test_macro_call_with_a_method_uses_the_name_of_the_function()
+    bound = change_wrap_program("@wrap_at 1 function fold(x::Int)\n    return x\nend")
+    call = load_thing!(bound, find_things(bound, "@wrap_at₁₄")[1])
+    is_open = length(call.open_names) == 1 && length(find_things(bound, "fold")) == 0
+    fault = edit_text!(bound, "@wrap_at₁₄ 1 begin\n    function fold end\n\n    function fold(x::Int)\n        return x\n    end\nend", false)
+    return is_open && fault == "" && length(call.open_names) == 0 && length(find_things(bound, "fold")) == 1 && list_calls(bound) == "@wrap_at₉ @wrap_at₁₀ @wrap_at₁₃ @wrap_at₁₄"
+end
+
+# A name that gets a value in a call, and an argument there, hide a thing with this name.
+function test_macro_call_hides_the_names_of_its_variables()
+    text = "@wrap_at₁₄ LIMIT = SIZE begin\n    f(LIMIT)\n\n    function use(SIZE::Int)\n        return SIZE\n    end\n\n    x -> x + SIZE₇\nend"
+    bound = change_wrap_program(replace_first(text, "₁₄", ""))
+    call = load_thing!(bound, find_things(bound, "@wrap_at₁₄")[1])
+    return length(call.uses) == 3 && length(call.open_names) == 1 && shows(bound, replace_first(text, "LIMIT = SIZE", "LIMIT = SIZE₇"))
+end
+
+# Which call an edit means
+
+# A call that defines something is the call that defined it before, and it keeps its number and its place.
+function test_macro_call_with_a_definition_is_the_call_that_defined_it()
+    bound = start_wrap_program()
+    fault = edit_text!(bound, "@wrap_at SIZE function wrap end", false)
+    return fault == "" && list_calls(bound) == "@wrap_at₉ @wrap_at₁₀ @wrap_at₁₃" && shows(bound, "const LIMIT = 100\n\n@wrap_at SIZE function wrap end\n\n@wrap_at 5 begin")
+end
+
+function test_macro_call_with_a_number_is_the_call_with_this_number()
+    bound = start_wrap_program()
+    fault = edit_text!(bound, "@wrap_at₁₃ 1", false)
+    return fault == "" && list_calls(bound) == "@wrap_at₉ @wrap_at₁₀ @wrap_at₁₃" && shows(bound, "\n\n@wrap_at₁₃ 1\n\nfunction use(")
+end
+
+function test_macro_call_with_the_same_content_is_the_same_call()
+    bound = start_wrap_program()
+    before = list_contents(bound)
+    fault = edit_text!(bound, "@wrap_at LIMIT LIMIT", false)
+    return fault == "" && count_changed_contents(bound, before) == 0
+end
+
+function test_macro_call_without_a_known_call_is_new()
+    bound = start_wrap_program()
+    fault = edit_text!(bound, "@wrap_at LIMIT 2\n\n@wrap_at LIMIT LIMIT\n\n@wrap_at LIMIT LIMIT", false)
+    return fault == "" && list_calls(bound) == "@wrap_at₉ @wrap_at₁₀ @wrap_at₁₃ @wrap_at₁₄ @wrap_at₁₅"
+end
+
+# The number behind the name can be the one of the macro.
+function test_macro_call_can_name_one_of_two_macros()
+    bound = start_wrap_program()
+    start_edit!(bound, UInt64(1), bound.last_short_number)
+    set_text!(bound, "macro fold(a)\n    return a\nend\n\n@fold SIZE", "")
+    fault = end_edit!(bound)
+    start_edit!(bound, UInt64(2), bound.last_short_number)
+    rename_thing!(bound, "@fold", "@wrap_at")
+    fault = combine_texts([fault, end_edit!(bound)])
+    other = edit_text!(bound, "@wrap_at 7", false)
+    exact = edit_text!(bound, "@wrap_at₁₄ 7", false)
+    same = edit_text!(bound, "@wrap_at₁₅ 8", false)
+    macro_index = find_things(bound, "@wrap_at₁₄")[1]
+    return fault == "" && find_part(other, "more than one thing has the name @wrap_at: @wrap_at₁₄, @wrap_at₂", 1) != 0 && exact == "" && same == "" &&
+           length(load_thing!(bound, macro_index).users) == 2 && shows(bound, "@wrap_at₁₅ 8\n") && shows(bound, "@wrap_at₁₆ 7\n")
+end
+
+function test_macro_call_refuses_the_number_of_another_thing()
+    return is_edit_refused("@wrap_at₃ 1", "is a constant, and the text has the call of a macro with this number") && is_edit_refused("@wrap_at₉₉ 1", "there is no thing with the number") &&
+           is_edit_refused("@wrap_at₁₃ 1\n\n@wrap_at₁₃ 2", "two times")
+end
+
+# What a call defines can move
+
+# The number of a function, its methods and the fields of a struct stay when a definition comes into a call or leaves it.
+function test_macro_call_takes_a_definition_of_the_program()
+    bound = change_wrap_program("struct Line\n    size::Int\nend\n\nfunction long(line::Line)\n    return line.size\nend")
+    before = combine_texts([get_number_name(bound, "Line"), " ", get_number_name(bound, "Line.size"), " ", get_number_name(bound, "long")])
+    fault = edit_text!(bound, "@wrap_at 1 begin\n    struct Line\n        size::Int = 3\n    end\n\n    function long end\nend", false)
+    inside = combine_texts([get_number_name(bound, "Line"), " ", get_number_name(bound, "Line.size"), " ", get_number_name(bound, "long")])
+    is_there = shows(bound, "@wrap_at 1 begin\n    struct Line\n        size::Int = 3\n    end\n\n    function long end\nend\n") && !shows(bound, "\nstruct Line")
+    fault = combine_texts([fault, edit_text!(bound, "struct Line\n    size::Int\nend\n\n@wrap_at 1 function long end", false)])
+    outside = combine_texts([get_number_name(bound, "Line"), " ", get_number_name(bound, "Line.size"), " ", get_number_name(bound, "long")])
+    return fault == "" && is_there && before == inside && before == outside && shows(bound, "\nstruct Line\n    size::Int\nend\n") && shows(bound, "@wrap_at 1 function long end\n") &&
+           shows(bound, "\nfunction long(line::Line)\n")
+end
+
+# A definition goes from one call of a text to another one, and a struct keeps its fields.
+function test_macro_call_takes_a_definition_of_another_call()
+    bound = start_wrap_program()
+    fault = edit_text!(bound, "@wrap_at 5 begin\n    abstract type Shape end\n    const SIZE = 5\nend\n\n@wrap_at LIMIT begin\n    struct Point\n        x::Int\n        y::Int\n    end\n\n    function wrap end\nend", false)
+    return fault == "" && has_exact_name(bound, "Point.x", "x₁₁") && has_exact_name(bound, "Point", "Point₅") && list_calls(bound) == "@wrap_at₉ @wrap_at₁₀ @wrap_at₁₃" &&
+           length(load_thing!(bound, find_things(bound, "use(Point)")[1]).open_names) == 0
+end
+
+function test_macro_call_and_another_definition_can_not_define_one_thing()
+    return is_edit_refused("function wrap end", "the call @wrap_at₉ defines wrap already; write this call too, without the definition") &&
+           is_edit_refused("@wrap_at₁₃ function wrap end", "the call @wrap_at₉ defines wrap already") &&
+           is_edit_refused("@wrap_at 1 function wrap end\n\nfunction wrap end", "the text defines wrap two times") &&
+           is_edit_refused("@wrap_at begin\n    const A = 1\n    const A = 2\nend", "the text defines A two times")
+end
+
+# A method outside of the call belongs to the function that the call defines.
+function test_macro_call_leaves_a_function_with_a_method_its_own_line()
+    bound = change_wrap_program("function wrap(text::String)\n    return 1\nend")
+    is_there = shows(bound, "@wrap_at LIMIT function wrap end\n") && has_exact_name(bound, "wrap", "wrap₄")
+    fault = edit_text!(bound, "@wrap_at₉ 1", false)
+    return is_there && fault == "" && has_exact_name(bound, "wrap", "wrap₄") && length(load_thing!(bound, find_things(bound, "wrap")[1]).content) > 0 && shows(bound, "\nfunction wrap(text::String)\n")
+end
+
+# The edits without a text
+
+function test_macro_call_goes_away_with_what_it_defines()
+    bound = start_wrap_program()
+    start_edit!(bound, UInt64(1), bound.last_short_number)
+    delete_thing!(bound, "@wrap_at₁₀")
+    fault = end_edit!(bound)
+    # The method still uses `Point` and `SIZE`, so they keep their names. Nothing uses `Shape`.
+    return fault == "" && list_calls(bound) == "@wrap_at₉ @wrap_at₁₃" && length(find_things(bound, "Point")) == 0 && has_exact_name(bound, "Point₅", "Point₅") && length(find_things(bound, "Shape₆")) == 0
+end
+
+function test_macro_call_keeps_what_it_defines()
+    bound = start_wrap_program()
+    start_edit!(bound, UInt64(1), bound.last_short_number)
+    delete_thing!(bound, "wrap")
+    fault = end_edit!(bound)
+    start_edit!(bound, UInt64(1), bound.last_short_number)
+    move_thing!(bound, "Point", "other.gl", "")
+    other_fault = end_edit!(bound)
+    start_edit!(bound, UInt64(1), bound.last_short_number)
+    rename_thing!(bound, "@wrap_at₁₀", "@fold_at")
+    last_fault = end_edit!(bound)
+    return fault == "the call @wrap_at₉ defines wrap; write the call without it" && other_fault == "the call @wrap_at₁₀ defines Point; move the call" &&
+           last_fault == "the call of a macro has no name of its own; give the macro another name"
+end
+
+function test_macro_call_moves_to_another_group()
+    bound = start_wrap_program()
+    start_edit!(bound, UInt64(1), bound.last_short_number)
+    move_thing!(bound, "@wrap_at₁₀", "other.gl", "")
+    return end_edit!(bound) == "" && shows(bound, "# group other.gl\n\n@wrap_at 5 begin\n    struct Point\n") && has_exact_name(bound, "Point.x", "x₁₁")
+end
+
+# Another thing takes the uses in a call too.
+function test_macro_call_takes_another_thing_for_a_name()
+    bound = start_wrap_program()
+    start_edit!(bound, UInt64(1), bound.last_short_number)
+    bind_thing!(bound, "LIMIT", "SIZE")
+    return end_edit!(bound) == "" && shows(bound, "@wrap_at₁₃ SIZE SIZE\n") && shows(bound, "        y::Int = SIZE\n") && shows(bound, "@wrap_at SIZE function wrap end\n")
+end
+
+# A merge of two programs
+
+# The parts of a thing in the order of the constants of the merge, or eight empty texts.
+function list_parts(bound::BoundProgram, number::String)::Vector{String}
+    index = find_known_thing!(bound, get_number!(bound.program.names, number))
+    if index == 0
+        return ["", "", "", "", "", "", "", ""]
+    end
+    thing = load_thing!(bound, index)
+    name = ""
+    if thing.name != 0
+        name = get_text(bound.program.names, thing.name)
+    end
+    short_number = ""
+    if thing.short_number != 0
+        short_number = string(thing.short_number)
+    end
+    return [name, get_place(bound, index), thing.content, short_number, thing.requires, thing.provides, thing.declares, thing.keeps]
+end
+
+# The long numbers of the things of a program.
+function list_thing_numbers(bound::BoundProgram)::Vector{String}
+    numbers = String[]
+    for thing in bound.things
+        if !is_language_thing(thing)
+            push!(numbers, get_text(bound.program.names, thing.number))
+        end
+    end
+    return numbers
+end
+
+function copy_program(bound::BoundProgram)::BoundProgram
+    copied = make_bound_program(make_program())
+    for number in list_thing_numbers(bound)
+        parts = list_parts(bound, number)
+        set_thing!(copied, number, parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], parts[7], parts[8])
+    end
+    copied.last_short_number = bound.last_short_number
+    return copied
+end
+
+# Merge a program into another one. Both came from `base`. Return why the merge is refused, the names of the things with a conflict, or "".
+function merge_program!(target::BoundProgram, base::BoundProgram, source::BoundProgram, removed::Vector{String})::String
+    numbers = String[]
+    versions = String[]
+    for number in list_thing_numbers(source)
+        source_parts = list_parts(source, number)
+        base_parts = list_parts(base, number)
+        target_parts = list_parts(target, number)
+        is_different = false
+        for part in 1:length(source_parts)
+            is_different = is_different || source_parts[part] != target_parts[part] && (source_parts[part] != base_parts[part] || target_parts[part] == "")
+        end
+        if is_different
+            push!(numbers, number)
+            append!(versions, source_parts)
+            append!(versions, base_parts)
+        end
+    end
+    start_edit!(target, UInt64(7), max(source.last_short_number, target.last_short_number))
+    names = String[]
+    for conflict in merge_things!(target, numbers, versions, 1, false, removed, "")
+        push!(names, conflict.slot)
+    end
+    if length(names) > 0
+        return join_texts(names, " ")
+    end
+    return end_edit!(target)
+end
+
+const MERGED_START = "# group main.gl
+
+macro at(target)
+    return target
+end
+
+@at begin
+    function fold end
+    const SIZE = 5
+end
+
+function long()
+    return 1
+end
+"
+
+function start_merged_program()::BoundProgram
+    bound = make_bound_program(make_program())
+    fault = edit_text!(bound, MERGED_START, true)
+    if fault != ""
+        error(fault)
+    end
+    return bound
+end
+
+# The merge of two edits of the same program: the first one goes into the second one.
+function merge_edits(base::BoundProgram, source_text::String, target_text::String, removed::Vector{String})::BoundProgram
+    source = copy_program(base)
+    target = copy_program(base)
+    fault = combine_texts([edit_text!(source, source_text, starts_with(source_text, "# group")), edit_text!(target, target_text, starts_with(target_text, "# group"))])
+    if fault != ""
+        error(fault)
+    end
+    target.fault = merge_program!(target, base, source, removed)
+    return target
+end
+
+const MERGED_WITHOUT_CALL = "# group main.gl
+
+macro at(target)
+    return target
+end
+
+function long()
+    return 1
+end
+"
+
+# The call of a macro stays while a function that only it defines has a method, on both ways of the merge.
+function test_macro_call_stays_in_a_merge_for_a_method()
+    base = start_merged_program()
+    method = "function fold(a::Int)\n    return a\nend"
+    kept = merge_edits(base, MERGED_WITHOUT_CALL, method, String[])
+    restored = merge_edits(base, method, MERGED_WITHOUT_CALL, String[])
+    gone = merge_edits(base, MERGED_WITHOUT_CALL, "function long()\n    return 2\nend", String[])
+    call = "@at begin\n    function fold end\n    const SIZE = 5\nend\n"
+    return kept.fault == "" && restored.fault == "" && gone.fault == "" && shows(kept, call) && shows(restored, call) && shows(restored, method) && !shows(gone, "@at") &&
+           list_calls(kept) == list_calls(base) && list_calls(restored) == list_calls(base)
+end
+
+# One side takes the function out of the call, and the other side gives it a method. The function has its own line now, directly before the method, so the text does not show it.
+function test_macro_call_leaves_a_function_with_a_method_in_a_merge()
+    base = start_merged_program()
+    method = "function fold(a::Int)\n    return a\nend"
+    changed_call = "@at₆ const SIZE = 5"
+    merged = merge_edits(base, method, changed_call, String[])
+    other = merge_edits(base, changed_call, method, String[])
+    name = get_number_name(base, "fold")
+    return merged.fault == "" && other.fault == "" && shows(merged, method) && has_exact_name(merged, "fold", name) && has_exact_name(other, "fold", name) &&
+           !shows(merged, "function fold end") && length(load_thing!(merged, find_things(merged, "fold")[1]).content) > 0
+end
+
+# Both sides put one definition into another call. The user can choose one of the calls, and the other one keeps the definition.
+function test_macro_call_of_each_side_can_not_define_one_thing()
+    base = start_merged_program()
+    source_text = "@at begin\n    function long end\n    const A = 1\nend"
+    target_text = "@at begin\n    function long end\n    const B = 1\nend"
+    refused = merge_edits(base, source_text, target_text, String[])
+    first = merge_edits(base, source_text, target_text, ["@at₈"])
+    second = merge_edits(base, source_text, target_text, ["@at₁₀"])
+    return refused.fault == "two calls define long₅: @at₈ and @at₁₀" && first.fault == "" && second.fault == "" && shows(first, source_text) && !shows(first, "const B") &&
+           shows(second, target_text) && !shows(second, "const A") && get_exact_name(first, get_defining_call(first, "long")) == "@at₁₀" &&
+           get_exact_name(second, get_defining_call(second, "long")) == "@at₈"
+end
+
+# The call that defines a thing, also when its own line defines it.
+function get_defining_call(bound::BoundProgram, name::String)::Int
+    return load_thing!(bound, find_things(bound, name)[1]).owner
+end
+
+# The source deletes the call and defines the constant itself. The open name in the deleted call gets its thing in the same merge, and the call does not come back.
+function test_macro_call_does_not_come_back_in_a_merge()
+    base = make_bound_program(make_program())
+    fault = edit_text!(base, "# group main.gl\n\n@at fold const SIZE = 5\n", true)
+    source_text = "# group main.gl\n\nconst SIZE = 5\n\nfunction fold()\n    return SIZE\nend\n"
+    merged = merge_edits(base, source_text, "macro at(first, second)\n    return second\nend", String[])
+    return fault == "" && merged.fault == "" && list_calls(merged) == "" && shows(merged, "\nconst SIZE = 5\n") && shows(merged, "\nmacro at(first, second)\n")
+end
+
+# A struct that goes to another call with fewer fields loses the others.
+function test_macro_call_takes_a_struct_with_fewer_fields()
+    bound = start_wrap_program()
+    fault = edit_text!(bound, "@wrap_at 5 begin\n    abstract type Shape end\n    const SIZE = 5\nend\n\n@wrap_at LIMIT begin\n    struct Point\n        x::Int\n    end\n\n    function wrap end\nend", false)
+    return fault == "" && has_exact_name(bound, "Point.x", "x₁₁") && length(find_things(bound, "Point.y")) == 0
+end

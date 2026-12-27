@@ -99,4 +99,5 @@ test/QuestionTest.gl
 test/MadeValueTest.gl
 test/KeptObjectTest.gl
 test/BinderTest.gl
+test/MacroCallTest.gl
 test/CodeTextTest.gl

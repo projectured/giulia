@@ -1,8 +1,11 @@
-# A program as things. A thing is a struct, an abstract type, a field, a function, a method of a function, a constant or a group. It has a long
-# number that never changes, and up to eight parts, which have versions of their own: its name, its place, its content, a short number for the
+# A program as things. A thing is a struct, an abstract type, a field, a function, a method of a function, a constant, a call of a macro or a group. It
+# has a long number that never changes, and up to eight parts, which have versions of their own: its name, its place, its content, a short number for the
 # people and the agents who read the program, and the `requires`, the `provides`, the `declares` and the `keeps` of a method. A function has a `keeps`
 # too: its content is its line, `function wrap end`, and its `keeps` is the set of its methods. A field has only a name and a short number: its long
 # number stands in the content of its struct. A method has no name and no short number, because its function has them.
+#
+# The call of a macro between the definitions has a short number and no name. What it defines, such as `wrap` in `@wrap_at 100 function wrap end`, is a thing with
+# a name, a short number and members, and without a content and a place: its definition stands in the content of the call, which is its owner.
 #
 # The content of a definition is its text, as the printer writes it, with the long numbers of the things in the place of their names. The
 # compiler gets this text, so a new name changes nothing for it.
@@ -22,8 +25,8 @@ mutable struct Thing
     declares::String
     keeps::String
     kind::Int
-    owner::Int                               # the function or the struct of a method, a struct of a field, or 0
-    members::Vector{Int}                     # the methods of a function, the fields and the methods of a struct, or the things of a group
+    owner::Int                               # the function or the struct of a method, a struct of a field, the call that defines a thing, or 0
+    members::Vector{Int}                     # the methods of a function, the fields and the methods of a struct, the things of a group, or what a call defines, with the fields
     slot::Int                                # where the compiler has the content, or 0
     uses::Vector{Int}                        # the things that the content names, each one time
     users::Vector{Int}                       # the things whose content names this one
@@ -162,6 +165,49 @@ function is_struct_thing(thing::Thing)
     return thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT
 end
 
+# Whether a thing is a call of a macro between the definitions.
+function is_macro_call_thing(thing::Thing)
+    return thing.kind == NODE_MACRO_CALL
+end
+
+# Whether the call of a macro has the definition of a thing. While more than one thing changes, a thing can have a definition of its own too for a moment.
+function is_defined_in_call(thing::Thing)
+    return thing.owner != 0 && has_global_name(thing)
+end
+
+# The thing whose content has the definition of a thing: mostly the thing itself, and else the call of a macro.
+function get_defining_thing(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    if is_defined_in_call(thing)
+        return thing.owner
+    end
+    return index
+end
+
+# What the call of a macro defines, in the order of its content, without the fields.
+function list_defined_things(bound::BoundProgram, index::Int)
+    defined = Int[]
+    if is_macro_call_thing(load_thing!(bound, index))
+        for member in load_members!(bound, index)
+            if !is_field(load_thing!(bound, member))
+                push!(defined, member)
+            end
+        end
+    end
+    return defined
+end
+
+# The things without a content of their own whose names the content of a thing gives: the fields of a struct, and what the call of a macro defines with its fields.
+function list_inner_things(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    if is_struct_thing(thing)
+        return list_struct_fields(bound, index)
+    elseif is_macro_call_thing(thing)
+        return copy(load_members!(bound, index))
+    end
+    return Int[]
+end
+
 # The fields of a struct, in the order of its content.
 function list_struct_fields(bound::BoundProgram, index::Int)
     fields = Int[]
@@ -175,7 +221,9 @@ end
 
 # The methods of a function, or of a struct, which has its fields as members too.
 function list_thing_methods(bound::BoundProgram, index::Int)
-    if !is_struct_thing(load_thing!(bound, index))
+    if is_macro_call_thing(load_thing!(bound, index))
+        return Int[]
+    elseif !is_struct_thing(load_thing!(bound, index))
         return load_members!(bound, index)
     end
     methods = Int[]
@@ -509,14 +557,16 @@ function set_definition_parts!(bound::BoundProgram, index::Int, parts::Definitio
     thing = load_thing!(bound, index)
     if has_definition_parts(thing, parts)
         # A refused edit can end between the kind of a thing and its content.
-        if content == ""
+        if content == "" && !is_defined_in_call(thing)
             set_kind!(bound, index, KIND_NONE)
         end
         return
     end
-    old_fields = Int[]
-    if is_struct_thing(thing)
-        old_fields = list_struct_fields(bound, index)
+    old_members = list_inner_things(bound, index)
+    call = get_defining_thing(bound, index)
+    if call != index && thing.content == ""
+        # Its own definition comes into the place of the one in the call.
+        set_definition!(bound.program, thing.number, "")
     end
     remove_links!(bound, index)
     thing.content = content
@@ -527,14 +577,17 @@ function set_definition_parts!(bound::BoundProgram, index::Int, parts::Definitio
     mark_changed!(bound, index)
     if content == ""
         set_kind!(bound, index, KIND_NONE)
+        if call != index
+            restore_defined_thing!(bound, index, call)
+        end
     elseif is_group_content(content)
         set_kind!(bound, index, KIND_GROUP)
     else
         add_links!(bound, index, read_content(bound, index))
     end
-    for field in old_fields
-        give_name!(bound, field)
-        push!(bound.released_things, field)
+    for member in old_members
+        give_name!(bound, member)
+        push!(bound.released_things, member)
     end
 end
 
@@ -575,19 +628,13 @@ function remove_links!(bound::BoundProgram, index::Int)
     end
     thing.open_fields = Int[]
     if thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT
-        methods = Int[]
-        for member in thing.members
-            # The next program can have a function or a group in the place of the struct, with its methods or its things here already. A field can have a definition
-            # of its own already.
-            other = load_thing!(bound, member)
-            if other.kind != NODE_FUNCTION
-                remove_field_owner!(bound, member, index)
-            end
-            if (other.kind == NODE_FUNCTION && other.owner == index || other.group == index) && !has_number(methods, member)
-                push!(methods, member)
-            end
+        remove_fields!(bound, index)
+    elseif thing.kind == NODE_MACRO_CALL
+        members = thing.members
+        thing.members = Int[]
+        for member in members
+            remove_defined_thing!(bound, member, index)
         end
-        thing.members = methods
     elseif thing.kind == NODE_FUNCTION
         owner = thing.owner
         remove_member!(bound, owner, index)
@@ -605,6 +652,99 @@ function remove_links!(bound::BoundProgram, index::Int)
     if thing.slot != 0
         set_definition!(bound.program, thing.slot, "")
         thing.slot = 0
+    end
+end
+
+# Take the fields of a struct away before its definition changes. Its methods stay.
+function remove_fields!(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    methods = Int[]
+    for member in thing.members
+        # The next program can have a function or a group in the place of the struct, with its methods or its things here already. A field can have a definition
+        # of its own already.
+        other = load_thing!(bound, member)
+        if other.kind != NODE_FUNCTION
+            remove_field_owner!(bound, member, index)
+        end
+        if (other.kind == NODE_FUNCTION && other.owner == index || other.group == index) && !has_number(methods, member)
+            push!(methods, member)
+        end
+    end
+    thing.members = methods
+end
+
+# A call defines a thing no more. The next program can have a definition of its own or another call for the thing already.
+function remove_defined_thing!(bound::BoundProgram, index::Int, call::Int)
+    thing = load_thing!(bound, index)
+    if thing.owner != call
+        return
+    end
+    thing.owner = 0
+    mark_changed!(bound, index)
+    if thing.content == ""
+        if is_struct_thing(thing)
+            remove_fields!(bound, index)
+        end
+        set_definition!(bound.program, thing.number, "")
+        set_kind!(bound, index, KIND_NONE)
+    end
+    # Two calls can define one thing for a moment, while more than one thing changes. Both are changed things then.
+    for other in bound.changed_things
+        if other != call && is_macro_call_thing(bound.things[other]) && find_part(bound.things[other].content, get_text(bound.program.names, thing.number), 1) != 0
+            restore_defined_thing!(bound, index, other)
+        end
+    end
+end
+
+# The call `call` defines a thing with a node of its content. The compiler gets the text of the call as the definition of the thing.
+function add_defined_thing!(bound::BoundProgram, index::Int, call::Int, node::Node)
+    thing = load_thing!(bound, index)
+    if thing.owner != 0 && thing.owner != call
+        # `check_defined_things!` looks at the other call when the edit ends. The fields come from this one now.
+        mark_changed!(bound, thing.owner)
+        if is_struct_thing(thing) && thing.content == ""
+            remove_fields!(bound, index)
+        end
+    end
+    if thing.owner != call
+        thing.owner = call
+        mark_changed!(bound, index)
+    end
+    if thing.content != ""
+        return
+    end
+    for field in get_defined_fields(node)
+        member = get_thing!(bound, field.name)
+        add_field_owner!(bound, member, index)
+        if !has_number(thing.members, member)
+            push!(thing.members, member)
+        end
+        give_name!(bound, member)
+    end
+    set_kind!(bound, index, node.kind)
+    set_definition!(bound.program, thing.number, get_definition_text(bound, call))
+end
+
+# The fields of a struct in the call of a macro, where a text can stand before a field.
+function get_defined_fields(node::Node)
+    fields = Node[]
+    if is_struct(node)
+        for field in get_fields(node)
+            if field.kind == NODE_TYPED_NAME
+                push!(fields, field)
+            end
+        end
+    end
+    return fields
+end
+
+# A thing has only the definition in a call now.
+function restore_defined_thing!(bound::BoundProgram, index::Int, call::Int)
+    definition = read_content(bound, call)
+    for node in list_defined_nodes(bound.program.names, definition.tree)
+        if node.name == load_thing!(bound, index).number
+            add_defined_thing!(bound, index, call, node)
+        end
     end
 end
 
@@ -629,8 +769,9 @@ function has_field_name_value(node::Node)::Bool
        node.children[2].kind != NODE_INTEGER)
         return true
     end
-    for child in node.children
-        if has_field_name_value(child)
+    for index in 1:length(node.children)
+        # The code of a `quote` is no code of this definition.
+        if (node.kind != NODE_QUOTE || index > 1) && has_field_name_value(node.children[index])
             return true
         end
     end
@@ -645,9 +786,16 @@ function add_links!(bound::BoundProgram, index::Int, definition::Definition)
     if has_field_name_value(tree)
         add_open_field!(bound, index, NAME_GETFIELD)
     end
+    is_call = tree.kind == NODE_MACRO_CALL
     for use in collect_uses(names, tree)
         name = get_used_name(names, use)
-        if use.role == USE_MEMBER
+        if use.role == USE_DEFINED
+            defined = get_thing!(bound, name)
+            push!(thing.members, defined)
+            add_defined_thing!(bound, defined, index, use.node)
+        elseif use.role == USE_MEMBER && is_call
+            push!(thing.members, get_thing!(bound, name))
+        elseif use.role == USE_MEMBER
             field = get_thing!(bound, name)
             add_field_owner!(bound, field, index)
             push!(thing.members, field)
@@ -674,10 +822,29 @@ function add_links!(bound::BoundProgram, index::Int, definition::Definition)
         end
     end
     set_kind!(bound, index, tree.kind)
-    if tree.kind != NODE_FUNCTION_NAME || has_function_set(tree)
-        thing.slot = find_slot(names, tree)
+    if is_call || tree.kind != NODE_FUNCTION_NAME || has_function_set(tree)
+        thing.slot = find_thing_slot(names, thing, tree)
         set_definition!(bound.program, thing.slot, get_definition_text(bound, index))
     end
+end
+
+# Where the compiler has the definition of a thing. A call of a macro has no name, so its own number is its slot.
+function find_thing_slot(names::TextTable, thing::Thing, tree::Node)
+    if tree.kind == NODE_MACRO_CALL
+        return thing.number
+    end
+    return find_slot(names, tree)
+end
+
+# The content of the line of a function or of a macro, without a comment and without a set.
+function make_function_line(bound::BoundProgram, index::Int)
+    names = bound.program.names
+    thing = load_thing!(bound, index)
+    children = Node[]
+    if is_macro_name(names, thing.name)
+        push!(children, make_node(NODE_MACRO, 0, Node[]))
+    end
+    return print_content(names, make_node(NODE_FUNCTION_NAME, thing.number, children), Note[])
 end
 
 # The version of the place of a thing: the number of the group and the key, or "".

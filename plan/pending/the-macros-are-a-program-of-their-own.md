@@ -523,16 +523,17 @@ Three new kinds of nodes are enough: 67, 68 and 69.
 | `macro wrap_at(limit, target) … end` | a `NODE_FUNCTION` with the name `@wrap_at` and a `NODE_MACRO` as its last child |
 | `@wrap_at 100 function wrap end` | a `NODE_MACRO_CALL` with the name `@wrap_at`; its children are the parts of the call, as they are written |
 | `quote … end`, `:( … )` | a `NODE_QUOTE`: its first child is the code, and the others are the values of its `$`, in the order of the text; `name` says which form it is |
-| `$name`, `$(f(x))`, `$(items...)` in a `quote` | in the code, the name `$1`, `$2`, …; the value stands behind the code |
+| `$name`, `$(f(x))`, `$(items...)` in a `quote` | in the code, the name `$11`, `$12`, …; the value stands behind the code |
 
 **A macro is a function whose name starts with `@`, as in Julia.** Decision 1 calls it a function. So it has methods, a line `macro wrap_at end`, tests and a group with no second mechanism. `@reference` of the
 editor has three methods today. A macro and a function can have the same word, such as `@document` and `document`. Rejected: a kind of thing of its own, because each part that
 handles a function and its methods then needs a second case.
 
-**A `$` is a name with a number.** The language holds a type such as `Vector{Int}` as one name, and the name of a function, a struct or a field is a number in its node. With `$1` as a name, a
+**A `$` is a name with a number.** The language holds a type such as `Vector{Int}` as one name, and the name of a function, a struct or a field is a number in its node. With `$11` as a name, a
 `$` can stand in each of these places, and no other kind of node changes. Rejected: a node for `$`. It has no place in `function $name(position::Int)` or in `Vector{$type}`.
 
-The same variable has the same number in one `quote`, so `$name` is `$1` at each place.
+The first digit is the count of the digits that follow: `$11` is value 1, and `$210` is value 10. Without it, the text `$1` with a `0` behind it is not different from `$10`. The same variable has the same number
+in one `quote`, so `$name` is `$11` at each place.
 
 **A default value of a field** in a call has the tree of a default value of an argument: a typed name with two children. A text before a field stays in the tree of a
 call, because `@settings` of the editor reads it.
@@ -570,8 +571,8 @@ tree, also in a `quote` and in a call. The parser itself makes the hidden variab
 - **What it defines.** `function wrap end`, a struct, an abstract type and a constant in a call are things of the main program, and the call is their owner, as a struct is the owner of its fields. They have a
   number and a name, and their text is in the call. A method with a body defines no function. Its name is a use, so the call also needs `function wrap end` for a new name.
 - **Which call an edit means.** A call has no name, so the binder needs a rule:
-  1. A call that defines something is the call that defined it before.
-  2. A call with the number of a call behind its name, such as `@gestures₄₁₃ …`, is this call. `giulia show` writes this number for each call that defines nothing.
+  1. A call with the number of a call behind its name, such as `@gestures₄₁₃ …`, is this call. `giulia show` writes this number for each call that defines nothing.
+  2. A call that defines something is the call that defined it before, when no other call of the text is it.
   3. A call with the same content as a call in the program is this call.
   4. Each other call is new.
 - **A name in a call** is a use, as in ordinary code. A new name for `wrap` or for a used thing changes no content of a call.
@@ -638,6 +639,30 @@ The store takes the program, and `show`, `merge`, `save` and `load` work with it
 | a use of `wrap` | `` `wrap` comes from a call of the macro `@wrap_at`, which can not run yet `` |
 
 Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and the test of the same bytes needs the way through the store.
+
+### What the parts showed
+
+**Part 1, the forms.** The parser of Julia is the measure, so the reader refuses each text that Julia reads in a way that is easy to misread, or that Giulia does not know:
+
+- **The last part of a call:** `@m a -b` has two parts, `@m - 1` is a call with `-1`, and `@m a, b` is one tuple. Each is an error that names the clear form.
+- **A constant or a `return` before another part** is an error, because Julia then reads the rest as a part of it.
+- **A text above a statement** in a `begin` block or in a `quote` is `@doc` in Julia. It is an error there.
+- **A `$` behind the head of a construct** in the same line, as in `while $x`, is an operator for Julia. It is an error, and `while ($x)` is the clear form.
+- **A `$` in a text of a `quote`** is an error. In Julia it is a value of the code and not of the macro.
+- **`:(name)`** is a symbol and `:(1)` a number, as in Julia. They are no `quote`.
+- **A definition in a call inside of a function** is an error, because a function can not define things of the program.
+- **Two of the 32 real macros wait** for the simple forms of the other branch: `gesture_case` and `reference_case`.
+
+**Part 2, a call is a thing:**
+
+- **A definition keeps its number, its methods and its fields** when it goes from the program into a call, out of it, or from one call to another one. Two definitions of one thing are an error that names both.
+- **A merge keeps a deleted call** while something that only this call defines has a method. This is the rule of a function that one side deleted. When the other side took the function out of the call, the
+  function gets a line of its own directly before the method.
+- **In the store, a call has members,** as a struct has its fields. No table of the store changed.
+- **The server in Julia, which only tests use, knows no call.** It refuses such a program with an error. The work for a second form of these rules has no use, because step 4 needs the server in Giulia.
+- **The errors before step 4 came in this part,** because the compiler stopped with a fault at a program with a call.
+- **One thing looks strange until step 4:** `giulia show` writes `line.size₁₆` with the number for a field of a struct in a call. The compiler knows no layout of this struct yet, so it can not say that
+  `line.size` means the same.
 
 ### The parts
 

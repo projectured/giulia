@@ -406,6 +406,16 @@ end
 
 # A name must be good for the reader. So the smallest definition of this kind with this name shows it.
 function check_new_name!(bound::BoundProgram, thing::Thing, name::String)
+    is_macro_thing = is_macro_name(bound.program.names, thing.name)
+    if is_macro_call_thing(thing)
+        refuse!(bound, "the call of a macro has no name of its own; give the macro another name")
+        return
+    elseif is_macro_thing && peek_byte(name, 1) != 64
+        refuse!(bound, combine_texts(["the name of a macro starts with `@`, so write `@", name, "`"]))
+        return
+    elseif is_macro_thing
+        name = get_text_part(name, 2, ncodeunits(name))
+    end
     if ncodeunits(name) == 0 || !is_name_text(name, 1, ncodeunits(name))
         refuse!(bound, combine_texts(["`", name, "` is no name"]))
         return
@@ -416,7 +426,9 @@ function check_new_name!(bound::BoundProgram, thing::Thing, name::String)
         return
     end
     text = combine_texts(["function ", name, " end"])
-    if is_field(thing)
+    if is_macro_thing
+        text = combine_texts(["macro ", name, " end"])
+    elseif is_field(thing)
         text = combine_texts(["struct StructOfTheField\n    ", name, "::Int\nend"])
     elseif thing.kind == NODE_CONSTANT && is_restriction_set(ask_tree(bound.program, thing.number))
         text = combine_texts(["const ", name, " = restrictions(", READS_ONLY_WORD, ")"])
@@ -443,6 +455,8 @@ function delete_found_thing!(bound::BoundProgram, index::Int, reference::String)
     thing = load_thing!(bound, index)
     if is_field(thing)
         refuse!(bound, combine_texts([reference, " is a field; write its struct without it"]))
+    elseif is_defined_in_call(thing)
+        refuse!(bound, combine_texts(["the call ", get_exact_name(bound, thing.owner), " defines ", reference, "; write the call without it"]))
     elseif !is_live(thing)
         refuse!(bound, combine_texts([get_exact_name(bound, index), " was deleted"]))
     elseif thing.kind == KIND_GROUP && length(load_members!(bound, index)) > 0
@@ -486,7 +500,7 @@ function bind_thing!(bound::BoundProgram, reference::String, other::String)
 end
 
 function can_be_used(thing::Thing)
-    return thing.kind != NODE_FUNCTION && thing.kind != KIND_GROUP
+    return thing.kind != NODE_FUNCTION && thing.kind != KIND_GROUP && !is_macro_call_thing(thing)
 end
 
 # Whether a text can mean a thing as a field, or as something else. Nothing says what a deleted thing without a use was.
@@ -518,7 +532,11 @@ function move_thing!(bound::BoundProgram, reference::String, group_name::String,
     end
     thing = load_thing!(bound, index)
     if thing.group == 0
-        refuse!(bound, combine_texts([reference, " has no place in a group"]))
+        message = combine_texts([reference, " has no place in a group"])
+        if is_defined_in_call(thing)
+            message = combine_texts(["the call ", get_exact_name(bound, thing.owner), " defines ", reference, "; move the call"])
+        end
+        refuse!(bound, message)
         return
     end
     moved = [index]

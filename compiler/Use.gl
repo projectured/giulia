@@ -7,6 +7,7 @@ const USE_NAME = 4                           # a constant, a type or a function 
 const USE_CALL = 5                           # a function, or a struct whose value the call makes
 const USE_FIELD = 6                          # a field of an object
 const USE_RESTRICTION = 7                    # a constant with a set of restrictions, in the `keeps` of a method or in another set
+const USE_DEFINED = 8                        # the name of a definition in the call of a macro: the line of a function, a type or a constant
 
 mutable struct Use
     node::Node
@@ -29,9 +30,13 @@ function collect_type_parameters(tree::Node)
     return names
 end
 
-# The names that have a meaning only in a definition: its type parameters, the arguments of a function, and each name that gets a value.
+# The names that have a meaning only in a definition: its type parameters, the arguments of a function, and each name that gets a value. In the call of a macro, these are the
+# names that get a value in its parts.
 function collect_definition_variables(names::TextTable, tree::Node)
     variables = collect_type_parameters(tree)
+    if tree.kind == NODE_MACRO_CALL
+        collect_variables!(variables, names, tree)
+    end
     if tree.kind == NODE_FUNCTION
         for argument in tree.children[1].children
             if get_argument(argument).name != 0
@@ -59,10 +64,17 @@ function collect_closure_variables(names::TextTable, node::Node, outer::Vector{I
     return variables
 end
 
-# Add the variables of each closure in a node.
+# Add the variables of each closure in a node, and those of each definition in the call of a macro.
 function add_closure_variables!(variables::Vector{Int}, names::TextTable, node::Node)
     if node.kind == NODE_CLOSURE
         for name in collect_closure_variables(names, node, Int[])
+            push!(variables, name)
+        end
+    elseif defines_thing(node)
+        for name in collect_definition_variables(names, node)
+            push!(variables, name)
+        end
+        for name in collect_result_names(node)
             push!(variables, name)
         end
     end
@@ -84,10 +96,24 @@ function collect_result_names(tree::Node)
     return names
 end
 
-# The uses of a definition, in the order of the text. A variable is no use.
+# The uses of a definition, in the order of the text. A variable is no use. The call of a macro has no name of its own, and it starts with the use of the macro.
 function collect_uses(names::TextTable, tree::Node)
-    uses = [make_use(tree, USE_OWNER)]
-    parameters = collect_type_parameters(tree)
+    uses = Use[]
+    if tree.kind == NODE_MACRO_CALL
+        collect_block_uses!(uses, names, tree, collect_definition_variables(names, tree))
+        return uses
+    end
+    push!(uses, make_use(tree, USE_OWNER))
+    add_definition_uses!(uses, names, tree, Int[])
+    return uses
+end
+
+# Add the uses of a definition behind its name. `outer` are the variables around it.
+function add_definition_uses!(uses::Vector{Use}, names::TextTable, tree::Node, outer::Vector{Int})
+    parameters = copy(outer)
+    for name in collect_type_parameters(tree)
+        push!(parameters, name)
+    end
     if has_type_parameters(tree)
         for parameter in get_type_parameters(tree)
             add_type_uses!(uses, names, parameter.children[1], parameters)
@@ -98,8 +124,17 @@ function collect_uses(names::TextTable, tree::Node)
             add_type_uses!(uses, names, tree.children[1], parameters)
         end
         for field in get_fields(tree)
+            if field.kind != NODE_TYPED_NAME
+                # A text about the next field, or an inner method.
+                collect_block_uses!(uses, names, field, parameters)
+                continue
+            end
             push!(uses, make_use(field, USE_MEMBER))
             add_type_uses!(uses, names, field.children[1], parameters)
+            if has_default_value(field)
+                # A name there is one of the program, also when a field before it has this name.
+                collect_block_uses!(uses, names, field.children[2], parameters)
+            end
         end
     elseif tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_NAME
         add_type_uses!(uses, names, tree.children[1], parameters)
@@ -126,14 +161,30 @@ function collect_uses(names::TextTable, tree::Node)
         if tree.children[2].kind != NODE_NONE
             add_type_uses!(uses, names, tree.children[2], parameters)
         end
-        collect_block_uses!(uses, names, tree.children[3], collect_definition_variables(names, tree))
+        variables = copy(outer)
+        for name in collect_definition_variables(names, tree)
+            push!(variables, name)
+        end
+        collect_block_uses!(uses, names, tree.children[3], variables)
     elseif has_function_set(tree)
         add_restriction_uses!(uses, names, tree.children[1])
     elseif tree.kind == NODE_CONSTANT
         # The sets in a set of restrictions, or the written type of a scoped value.
-        collect_block_uses!(uses, names, tree.children[1], Int[])
+        collect_block_uses!(uses, names, tree.children[1], outer)
     end
-    return uses
+end
+
+# The nodes that define a thing in the call of a macro, in the order of the text.
+function list_defined_nodes(names::TextTable, tree::Node)
+    nodes = Node[]
+    if tree.kind == NODE_MACRO_CALL
+        for use in collect_uses(names, tree)
+            if use.role == USE_DEFINED
+                push!(nodes, use.node)
+            end
+        end
+    end
+    return nodes
 end
 
 # Add the function of a `precompile`, and the types that its list names.
@@ -265,7 +316,22 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
             collect_block_uses!(uses, names, node.children[index], variables)
         end
         return
-    elseif is_named_call(node) && !is_language_name(node.name)
+    elseif node.kind == NODE_QUOTE
+        # Its code is no code of this definition, but the values in it are.
+        for index in 2:length(node.children)
+            collect_block_uses!(uses, names, node.children[index], variables)
+        end
+        return
+    elseif defines_thing(node)
+        # A method in the call of a macro defines no function. So its name is a use.
+        if node.kind != NODE_FUNCTION
+            push!(uses, make_use(node, USE_DEFINED))
+        elseif !is_language_name(node.name) && !has_number(variables, node.name)
+            push!(uses, make_use(node, USE_NAME))
+        end
+        add_definition_uses!(uses, names, node, variables)
+        return
+    elseif node.kind == NODE_MACRO_CALL || is_named_call(node) && !is_language_name(node.name)
         push!(uses, make_use(node, USE_CALL))
     elseif node.kind == NODE_PROVIDES && node.name != 0
         # The name of the result is a variable only in its condition.

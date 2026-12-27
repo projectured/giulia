@@ -620,7 +620,10 @@ end
 function list_run_slots(bound::BoundProgram, index::Int)
     names = bound.program.names
     thing = load_thing!(bound, index)
-    slots = [get_text(names, thing.slot)]
+    slots = String[]
+    if thing.slot != 0
+        push!(slots, get_text(names, thing.slot))
+    end
     if thing.kind == NODE_CONSTANT
         for user in load_users!(bound, index)
             push!(slots, get_text(names, load_thing!(bound, user).slot))
@@ -978,7 +981,7 @@ function find_used_nodes(bound::BoundProgram, index::Int, searched::SearchedName
     end
     nodes = Int[]
     for use in collect_uses(names, tree)
-        is_found = use.role != USE_OWNER && use.role != USE_MEMBER && get_used_name(names, use) == searched.name
+        is_found = use.role != USE_OWNER && use.role != USE_MEMBER && use.role != USE_DEFINED && get_used_name(names, use) == searched.name
         is_found = is_found && (use.role == USE_FIELD) == searched.is_field
         # A method of a struct is used only by a call. The name of the struct as a type uses the struct.
         if is_found && (searched.slot == 0 || is_called_use(names, use) && can_call_method(bound.program, calls, use.node.number, searched.slot))

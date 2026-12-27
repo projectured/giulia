@@ -55,13 +55,22 @@ function list_changed_fields(bound::BoundProgram, changed::ChangedThings)
         before = changed.befores[place]
         if before.kind == KIND_NONE && before.owner != 0 && before.name != 0
             push!(fields, FieldReference(before.owner, before.name))
-        elseif (before.kind == NODE_STRUCT || before.kind == NODE_MUTABLE_STRUCT) && before.content != load_thing!(bound, index).content
-            for use in collect_uses(names, read_content_text(bound, before.content).tree)
-                if use.role == USE_MEMBER
+        elseif (before.kind == NODE_STRUCT || before.kind == NODE_MUTABLE_STRUCT || before.kind == NODE_MACRO_CALL) && before.content != load_thing!(bound, index).content
+            tree = read_content_text(bound, before.content).tree
+            definitions = [tree]
+            if tree.kind == NODE_MACRO_CALL
+                definitions = list_defined_nodes(names, tree)
+            end
+            for definition in definitions
+                owner = index
+                if tree.kind == NODE_MACRO_CALL
+                    owner = get_thing!(bound, definition.name)
+                end
+                for node in get_defined_fields(definition)
                     # A field that changed itself can have another name now, and it is in the list with the name from before.
-                    field = get_thing!(bound, get_used_name(names, use))
+                    field = get_thing!(bound, node.name)
                     if find_value(is_listed, field) == 0 && load_thing!(bound, field).name != 0
-                        push!(fields, FieldReference(index, load_thing!(bound, field).name))
+                        push!(fields, FieldReference(owner, load_thing!(bound, field).name))
                     end
                 end
             end

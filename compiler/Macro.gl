@@ -12,6 +12,7 @@ const QUOTE_IN_QUOTE = "a `quote` in a `quote` is not in the language; make the 
 const VALUE_OF_QUOTE_FORM = "write a value in a `quote` as `\$name`, as `\$(value)`, or as `\$(list...)` for the elements of a list"
 const VALUE_IN_TEXT_FORM = "the code in a text of a `quote` holds no value of the macro; write `string(\"a \", \$name)`, or make the whole text outside of the `quote`"
 const TEXT_ABOVE_FORM = "Julia reads a text above a statement as a call of its macro `@doc`, which is not in the language; give the macro the text as a part of its call, or write a comment"
+const DEFINITION_IN_CALL_FORM = "a definition in the call of a macro is one of the program, so this call stands between the definitions and not in one of them"
 const LANGUAGE_NAME_OF_VALUE = "write the whole name as one value of the `quote`, as `function \$name(value)`, where `name` has the value `:(Base.length)`"
 const SYMBOL_OF_VALUE_FORM = "Julia gives this `\$` to a `quote` that the `:` starts; write the symbol outside of the `quote`, and put it in with a `\$`"
 
@@ -35,9 +36,17 @@ function get_macro_word(names::TextTable, name::Int)
     return get_text_part(text, 2, ncodeunits(text))
 end
 
-# Whether a program can have a macro with this name, which is written without its `@`.
+function is_macro_name(names::TextTable, name::Int)
+    return name != 0 && peek_byte(get_text(names, name), 1) == 64
+end
+
+# Whether a program can have a macro with this name, which is written without its `@`. The short number of a thing can stand behind it.
 function can_name_macro(text::String)
-    return is_thing_number(text) || ncodeunits(text) > 0 && is_name_text(text, 1, ncodeunits(text)) && !is_julia_macro(text)
+    last = ncodeunits(text)
+    if find_short_number(text) != 0
+        last = find_short_number(text) - 1
+    end
+    return is_thing_number(text) || last > 0 && is_name_text(text, 1, last) && !is_julia_macro(get_text_part(text, 1, last))
 end
 
 # The name that stands for a value of a `quote` in its code: `$11` for the first value, and `$210` for the tenth one. The count of the digits before the number gives the names the
@@ -390,7 +399,7 @@ function take_values!(parser::Parser, stop::Int, values::Vector{Node})
             continue
         end
         value = parse_inserted_value!(parser)
-        number = find_value(values, value)
+        number = find_equal_node(values, value)
         if number == 0
             push!(values, value)
             number = length(values) - 1
@@ -456,7 +465,7 @@ function parse_inserted_value!(parser::Parser)::Node
 end
 
 # The number of a value that is only a variable and stands in the `quote` already, or 0. The first child of the `quote` is its code.
-function find_value(values::Vector{Node}, value::Node)
+function find_equal_node(values::Vector{Node}, value::Node)
     if value.kind == NODE_NAME
         for index in 2:length(values)
             if values[index].kind == NODE_NAME && values[index].name == value.name
@@ -508,7 +517,9 @@ function check_text_above!(reading::Reading, block::Node, index::Int)
 end
 
 function check_code_statement!(reader::PathReader, node::Node, assigned::Vector{Bool})
-    if defines_thing(node)
+    if defines_thing(node) && !reader.reading.holds_definitions
+        add_code_error!(reader.reading, node, DEFINITION_IN_CALL_FORM)
+    elseif defines_thing(node)
         check_definition!(reader.reading, node)
     else
         check_statement!(reader, node, assigned)
@@ -518,6 +529,8 @@ end
 # The values of a `quote` see the variables around it. Its code sees only its own ones, and no type parameter of the function around it.
 function check_quote!(reader::PathReader, node::Node, assigned::Vector{Bool})
     reading = reader.reading
+    held_definitions = reading.holds_definitions
+    reading.holds_definitions = false
     for index in 2:length(node.children)
         value = node.children[index]
         if value.kind == NODE_SPLAT
@@ -529,6 +542,7 @@ function check_quote!(reader::PathReader, node::Node, assigned::Vector{Bool})
     type_parameters = reading.type_parameters
     value_parameters = reading.value_parameters
     reading.is_in_code = true
+    reading.holds_definitions = true
     reading.type_parameters = Int[]
     reading.value_parameters = Int[]
     code = node.children[1]
@@ -537,6 +551,7 @@ function check_quote!(reader::PathReader, node::Node, assigned::Vector{Bool})
     add_block_variables!(code_reader, code_assigned, code)
     check_code_part!(code_reader, code, code_assigned)
     reading.is_in_code = was_in_code
+    reading.holds_definitions = held_definitions
     reading.type_parameters = type_parameters
     reading.value_parameters = value_parameters
     order_values!(reading.names, node)

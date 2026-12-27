@@ -17,8 +17,9 @@ function write_stored_names(bound::BoundProgram, shown::String)
         name = 0
         if has_thing_number(shown, index)
             thing = find_known_thing!(bound, get_number!(program.names, get_text_part(shown, index, index + THING_NUMBER_SIZE - 1)))
-            if thing != 0
-                load_thing!(bound, thing)
+            if thing != 0 && is_macro_call_thing(load_thing!(bound, thing))
+                name = get_number!(program.names, get_exact_name(bound, thing))      # the call of a macro has no name of its own
+            elseif thing != 0
                 name = get_stored_thing!(bound, thing).name
             end
         end
@@ -518,6 +519,10 @@ function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
     end
     errors = ShownError[]
     thing = find_slot_thing(bound, slot)
+    if thing != 0 && is_defined_in_call(load_thing!(bound, thing))
+        # The call of a macro has this error too.
+        return errors
+    end
     # A made slot, such as a call with keywords, has the errors of its method, which the method names.
     if length(nodes) > 0 && thing != 0
         lines = find_shown_lines(bound, thing, nodes)
@@ -809,7 +814,7 @@ function answer_show(store::Store, holder::Holder, branch::String, references::V
     return make_answer(true, writer)
 end
 
-# The one thing with a text that a request means.
+# The one thing with a text that a request means. The text of a thing that the call of a macro defines is the call.
 function find_shown_thing(bound::BoundProgram, reference::String)
     link = bound.program.store
     things = find_things(bound, reference)
@@ -817,10 +822,12 @@ function find_shown_thing(bound::BoundProgram, reference::String)
         refuse_request(link.store, combine_texts(["the program has no ", reference]))
     elseif length(things) > 1
         refuse_request(link.store, combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, things)]))
-    elseif load_thing!(bound, things[1]).content == ""
+    end
+    index = get_defining_thing(bound, things[1])
+    if load_thing!(bound, index).content == ""
         refuse_request(link.store, combine_texts([reference, " has no text of its own"]))
     end
-    return things[1]
+    return index
 end
 
 # Write a thing as `show` answers it: its text, and what the compiler knows about it.

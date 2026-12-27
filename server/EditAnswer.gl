@@ -309,10 +309,8 @@ end
 # owner, the merge brings it back for the method, and the branch can have none of these names.
 function list_owner_names(edited::BoundProgram, owner::Int)
     names = copy(load_thing!(edited, owner).uses)
-    if is_struct_thing(load_thing!(edited, owner))
-        for field in list_struct_fields(edited, owner)
-            push!(names, field)
-        end
+    for inner in list_inner_things(edited, owner)
+        push!(names, inner)
     end
     return names
 end

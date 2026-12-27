@@ -9,7 +9,7 @@ function write_precompile_answer(program::Program, slot::Int, tree::Node)
     if program.needed != 0
         return ""
     end
-    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
+    answer = make_answer_without_code(checker)
     if length(checker.error_nodes) == 0 && checker.obstacle == 0
         answer.result_type = NAME_NOTHING_TYPE
     end

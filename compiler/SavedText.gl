@@ -3,6 +3,7 @@
 # places.
 
 const NUMBERS_FILE = "numbers"
+const CALLED_MACRO_MARK = "@"                # it stands before the number of the macro in the line of a call
 
 struct SavedFile
     name::String
@@ -173,9 +174,9 @@ function get_thing_text!(bound::BoundProgram, index::Int)
     return keep_thing_text!(bound, bound.saved_texts, index, true)
 end
 
-# The text of a definition, as `giulia show` prints it, without the end of its last line.
+# The text of a definition, as `giulia show` prints it, without the end of its last line. It is the whole call for a thing that the call of a macro defines.
 function show_definition(bound::BoundProgram, index::Int)
-    kept = keep_thing_text!(bound, bound.shown_texts, index, false)
+    kept = keep_thing_text!(bound, bound.shown_texts, get_defining_thing(bound, index), false)
     return kept.text
 end
 
@@ -273,8 +274,10 @@ end
 #     412(Int, 12) p8w4c6t1xz
 #     50 a7w3k9p2ds motion.gl
 #     51{12}(Int) r4t8m2x6cv
+#     60 m2n6b4v8cx @412
 #
-# The last one is a method of a type in braces, such as `Box₅₁{Point₁₂}(value::Int)`.
+# The line before the last one is a method of a type in braces, such as `Box₅₁{Point₁₂}(value::Int)`. The last one is the call of a macro with the number of the macro, because the text
+# of the call has the number of the call behind the name of its macro.
 # A function of the language has no number. The lines of its methods start with its name, and they stand before the others.
 function print_numbers(bound::BoundProgram, groups::Vector{GroupFile})
     bytes = UInt8[]
@@ -296,6 +299,10 @@ function print_numbers(bound::BoundProgram, groups::Vector{GroupFile})
             if thing.kind == KIND_GROUP
                 append_byte!(bytes, 32)
                 append_text!(bytes, find_file_name(groups, index))
+            elseif is_macro_call_thing(thing) && is_thing_number(get_text(bound.program.names, get_called_macro(bound, index)))
+                called = load_thing!(bound, get_thing!(bound, get_called_macro(bound, index)))
+                append_text!(bytes, combine_texts([" ", CALLED_MACRO_MARK]))
+                append_number!(bytes, called.short_number)
             end
             append_byte!(bytes, 10)
             if thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)

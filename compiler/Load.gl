@@ -110,7 +110,7 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------- the file `numbers`
 
-# A line such as `412(Int, 12) p8w4c6t1xz`, `51{12}(Int) r4t8m2x6cv`, `==(12, 12) v5t8q1x4zn`, or `50 a7w3k9p2ds motion.gl`. The numbers are places in the text.
+# A line such as `412(Int, 12) p8w4c6t1xz`, `51{12}(Int) r4t8m2x6cv`, `==(12, 12) v5t8q1x4zn`, `50 a7w3k9p2ds motion.gl`, or `60 m2n6b4v8cx @412`. The numbers are places in the text.
 struct NumberLine
     is_right::Bool
     first::Int
@@ -118,7 +118,7 @@ struct NumberLine
     types_first::Int                         # the place of the `(`, or of the `{` before it
     types_last::Int                          # the place of the `)`; it is before `types_first` when the line has no types
     long_first::Int
-    name_first::Int                          # the name of the file of a group; it is after `last` when the line has none
+    name_first::Int                          # the name of the file of a group, or the number of the macro of a call; it is after `last` when the line has none
     last::Int
 end
 
@@ -179,7 +179,7 @@ function read_numbers!(load::FileLoad)
         state = LOAD_LISTED
         if has_types
             state = LOAD_METHOD
-        elseif line.name_first <= line.last
+        elseif line.name_first <= line.last && !has_text_at(text, line.name_first, CALLED_MACRO_MARK)
             state = LOAD_GROUP
             push!(load.groups, GroupFile(get_text_part(text, line.name_first, line.last), index))
         end
@@ -304,10 +304,11 @@ function split_file!(bound::BoundProgram, name::String, text::String, is_complet
     return file
 end
 
-# Whether a part ends with the line that ends at `last`.
+# Whether a part ends with the line that ends at `last`. An empty line inside of a definition, such as one between two definitions in the call of a macro, has a line with spaces in
+# front of it behind it.
 function is_part_end(text::String, first::Int, last::Int)
     if peek_byte(text, last + 1) == 10
-        return true
+        return peek_byte(text, last + 2) != 32
     elseif !is_constant_at(text, last + 1)
         return false
     end
@@ -427,6 +428,9 @@ function read_file!(load::FileLoad, file::LoadedFile)
             if load_thing!(bound, part.thing).kind != NODE_FUNCTION
                 load.states[part.thing] = LOAD_PLACED
             end
+            for defined in list_defined_things(bound, part.thing)
+                set_entry!(load.states, defined, LOAD_PLACED)
+            end
         elseif bound.fault == ""
             read_part!(load, file, part)
         end
@@ -471,6 +475,9 @@ function read_part!(load::FileLoad, file::LoadedFile, part::FilePart)
             refuse_other_kind!(load)
             return
         end
+        if !find_listed_definitions!(load, file, definition.tree)
+            return
+        end
         push!(file.definitions, definition)
         push!(file.things, index)
         push!(file.items, length(file.definitions))
@@ -480,10 +487,28 @@ function read_part!(load::FileLoad, file::LoadedFile, part::FilePart)
     end
 end
 
+# Find what a call of a macro defines. Return whether the file `numbers` has a line for each of them.
+function find_listed_definitions!(load::FileLoad, file::LoadedFile, tree::Node)
+    names = load.bound.program.names
+    for node in list_defined_nodes(names, tree)
+        shown = get_text(names, node.name)
+        index = get_shown_thing(load, shown)
+        if index == 0
+            refuse!(load.bound, combine_texts([file.name, " has a definition of ", shown, ", and ", NUMBERS_FILE, " has no line for it"]))
+            return false
+        elseif !load.has_all_files && is_field(load_thing!(load.bound, index))
+            refuse_other_kind!(load)
+            return false
+        end
+        load.states[index] = LOAD_PLACED
+    end
+    return true
+end
+
 # Whether a definition of a struct has a field whose long number was not that of a field before.
 function gives_other_field(load::FileLoad, tree::Node)
     names = load.bound.program.names
-    if tree.kind == NODE_STRUCT || tree.kind == NODE_MUTABLE_STRUCT
+    if is_struct(tree) || tree.kind == NODE_MACRO_CALL
         for use in collect_uses(names, tree)
             if use.role == USE_MEMBER
                 index = get_shown_thing(load, get_text(names, get_used_name(names, use)))
@@ -562,6 +587,10 @@ function remove_missing_things!(load::FileLoad)
     for index in 1:load_things!(bound)
         thing = load_thing!(bound, index)
         state = get_state(load, index)
+        if is_defined_in_call(thing) && state != LOAD_PLACED && get_state(load, thing.owner) != LOAD_LISTED
+            # The new text of the call does not define it.
+            remove_defined_thing!(bound, index, thing.owner)
+        end
         is_gone = state == LOAD_MISSING
         if (state == LOAD_LISTED || state == LOAD_WITH_METHOD && is_struct_thing(thing)) && thing.group != 0
             group_state = get_state(load, thing.group)
@@ -582,7 +611,10 @@ function give_definition_name!(load::FileLoad, definition::Definition, index::In
     bound = load.bound
     names = bound.program.names
     thing = load_thing!(bound, index)
-    if is_language_thing(thing)
+    if definition.tree.kind == NODE_MACRO_CALL
+        give_call_names!(load, definition.tree, index)
+        return
+    elseif is_language_thing(thing)
         return
     end
     kind = definition.tree.kind
@@ -602,17 +634,42 @@ function give_definition_name!(load::FileLoad, definition::Definition, index::In
     end
 end
 
+# Give each thing that a call of a macro defines its name and its kind. It has no definition of its own and no place.
+function give_call_names!(load::FileLoad, tree::Node, call::Int)
+    bound = load.bound
+    names = bound.program.names
+    if is_live(load_thing!(bound, call)) && !is_macro_call_thing(load_thing!(bound, call))
+        remove_thing!(bound, call)
+    end
+    set_kind!(bound, call, NODE_MACRO_CALL)
+    for node in list_defined_nodes(names, tree)
+        index = get_shown_thing(load, get_text(names, node.name))
+        thing = load_thing!(bound, index)
+        set_name!(bound, index, get_name_before_number!(names, node.name))
+        if thing.content != "" || thing.group != 0
+            remove_thing!(bound, index)
+        end
+        set_kind!(bound, index, node.kind)
+    end
+end
+
 # Give a function the content without a comment and without a set, when it is new, and when it has no line of its own now. A struct has its own text.
 function give_function_line!(load::FileLoad, index::Int)
     bound = load.bound
     thing = load_thing!(bound, index)
-    if is_struct_thing(thing) || is_language_thing(thing)
+    if is_struct_thing(thing) || is_language_thing(thing) || is_line_in_call(load, index)
         return
     end
     has_old_text = has_function_text(thing) && get_state(load, index) != LOAD_PLACED && !is_in_other_file(load, index)
     if !is_live(thing) || has_old_text
-        set_content!(bound, index, print_content(bound.program.names, make_node(NODE_FUNCTION_NAME, thing.number, Node[]), Note[]))
+        set_content!(bound, index, make_function_line(bound, index))
     end
+end
+
+# Whether the call of a macro has the line of a function, and not the group of its first method.
+function is_line_in_call(load::FileLoad, index::Int)
+    thing = load_thing!(load.bound, index)
+    return thing.kind == NODE_FUNCTION_NAME && thing.content == ""
 end
 
 # Whether a function stays in a group whose file was not read.
@@ -632,6 +689,9 @@ function load_definition!(load::FileLoad, file::LoadedFile, definition::Definiti
     bound = load.bound
     names = bound.program.names
     tree = definition.tree
+    if tree.kind == NODE_MACRO_CALL
+        tree.name = find_listed_macro!(load, owner, get_name_before_number!(names, tree.name))
+    end
     for use in collect_uses(names, tree)
         name = get_used_name(names, use)
         shown = get_text(names, name)
@@ -645,12 +705,12 @@ function load_definition!(load::FileLoad, file::LoadedFile, definition::Definiti
             end
             if use.role == USE_MEMBER
                 set_name!(bound, index, get_name_before_number!(names, name))
-            else
+            elseif use.role != USE_DEFINED
                 push!(load.used_things, index)
                 push!(load.used_names, get_name_before_number!(names, name))
             end
             set_used_name!(names, use, load_thing!(bound, index).number)
-        elseif use.role != USE_FIELD
+        elseif use.role != USE_FIELD && !is_thing_number(shown)
             entry = get_named_things!(bound, name)
             if length(entry.things) == 1
                 set_used_name!(names, use, load_thing!(bound, entry.things[1]).number)
@@ -669,13 +729,44 @@ function load_definition!(load::FileLoad, file::LoadedFile, definition::Definiti
     add_to_order!(load, file, index)
 end
 
+# The name of the macro in a call: the long number of the thing in the line of the call in the file `numbers`, or `name` when this line has no macro. In the text of the call, the number
+# behind the name is the one of the call.
+function find_listed_macro!(load::FileLoad, call::Int, name::Int)
+    bound = load.bound
+    line = read_number_line(load.numbers, get_entry(load.line_starts, load_thing!(bound, call).short_number))
+    if line.name_first > line.last
+        return name
+    end
+    text = get_text_part(load.numbers, line.name_first + 1, line.last)
+    index = 0
+    if is_number_text(text)
+        index = find_short_thing!(bound, read_number_text(text))
+    end
+    if index == 0 || get_state(load, index) == LOAD_MISSING
+        refuse!(bound, combine_texts([NUMBERS_FILE, " has a wrong line: ", get_text_part(load.numbers, line.first, line.last)]))
+        return name
+    end
+    push!(load.used_things, index)
+    push!(load.used_names, name)
+    return load_thing!(bound, index).number
+end
+
+function is_number_text(text::String)
+    for index in 1:ncodeunits(text)
+        if !is_digit(get_byte(text, index))
+            return false
+        end
+    end
+    return ncodeunits(text) > 0 && ncodeunits(text) < 16
+end
+
 # Add a thing to the order of a file. A function without a line of its own stands directly before its first method. A struct has its own text, and a
 # function of the language stands in no file.
 function add_to_order!(load::FileLoad, file::LoadedFile, index::Int)
     thing = load_thing!(load.bound, index)
     if thing.kind == NODE_FUNCTION
         owner = load_thing!(load.bound, thing.owner)
-        if !is_struct_thing(owner) && !is_language_thing(owner) && get_state(load, thing.owner) != LOAD_PLACED && !is_in_other_file(load, thing.owner)
+        if !is_struct_thing(owner) && !is_language_thing(owner) && !is_line_in_call(load, thing.owner) && get_state(load, thing.owner) != LOAD_PLACED && !is_in_other_file(load, thing.owner)
             load.states[thing.owner] = LOAD_PLACED
             push!(file.order, thing.owner)
         end

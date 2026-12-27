@@ -234,6 +234,8 @@ function compute_body(program::Program, slot::Int)
     tree = ask_tree(program, slot)
     if tree.kind != NODE_FUNCTION
         return ""
+    elseif is_macro(tree)
+        return write_macro_answer(program, slot, tree)
     elseif is_precompile_line(tree)
         return write_precompile_answer(program, slot, tree)
     elseif drops_written_type(program, slot, tree)
@@ -453,6 +455,27 @@ function write_checker_answer(program::Program, slot::Int, checker::FunctionChec
         answer.closures = list_closure_answers(checker)
     end
     return write_function_answer(program, answer)
+end
+
+# An answer that holds only the errors of a check.
+function make_answer_without_code(checker::FunctionChecker)
+    return FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
+end
+
+# The answer about a method of a macro. No macro runs, so its code has no check.
+function write_macro_answer(program::Program, slot::Int, tree::Node)
+    checker = make_checker(program, slot, tree, false, false, Int[])
+    add_check_error!(checker, tree, combine_texts(["the macro `", get_text(program.names, tree.name), "` can not run yet: Giulia has no macro programs"]))
+    return write_function_answer(program, make_answer_without_code(checker))
+end
+
+# The error for a `quote` or a call of a macro in the body of a function.
+function add_macro_error!(checker::FunctionChecker, node::Node)
+    if node.kind == NODE_QUOTE
+        add_check_error!(checker, node, "a `quote` makes code for a macro, and Giulia has no macro programs yet")
+    else
+        add_check_error!(checker, node, describe_macro_call(checker.program, node.name))
+    end
 end
 
 function write_function_answer(program::Program, answer::FunctionAnswer)
@@ -1411,6 +1434,8 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
         check_kept_sets!(checker, statement)
     elseif statement.kind == NODE_STOP
         check_stop!(checker, statement)
+    elseif statement.kind == NODE_MACRO_CALL
+        add_macro_error!(checker, statement)
     end
     return !ends_path(statement)
 end
@@ -2609,6 +2634,9 @@ end
 function find_value_type!(checker::FunctionChecker, node::Node)::Int
     if node.kind == NODE_STOP
         check_stop!(checker, node)
+        return 0
+    elseif node.kind == NODE_QUOTE || node.kind == NODE_MACRO_CALL
+        add_macro_error!(checker, node)
         return 0
     end
     if !is_literal(node)
@@ -5276,7 +5304,9 @@ function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
     elseif length(methods) == 0 && ask_tree_kind(checker.program, node.name) != NODE_NONE
         methods = ask_methods(checker.program, get_braces_list_name(checker.program.names, node.name))
     end
-    if length(methods) == 0 && is_type_name(ask_tree(checker.program, node.name))
+    if length(methods) == 0 && ask_tree_kind(checker.program, node.name) == NODE_MACRO_CALL
+        add_check_error!(checker, node, describe_missing_thing(checker.program, node.name, "there is no function or struct ", "function"))
+    elseif length(methods) == 0 && is_type_name(ask_tree(checker.program, node.name))
         meaning = put_type_meaning(checker.program, node.name, ask_type_names(checker.program))
         if meaning == node.name
             set_obstacle!(checker, node.name, node)

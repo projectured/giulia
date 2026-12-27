@@ -8,14 +8,14 @@ has the form of each request, and [the store](../server/store.md) says where the
 
 ## Things, names and places
 
-A program is a set of things. A **thing** is a struct, a field, a function, a method of a function or of a struct, a constant or a group. It has a
+A program is a set of things. A **thing** is a struct, a field, a function, a method of a function or of a struct, a constant, a call of a macro or a group. It has a
 **long number** that never changes, such as `~k3f9a2m7qd`, and up to eight parts. Each part has versions of its own:
 
 | Part | What it is |
 | --- | --- |
-| name | one text. A method has none, because its function or its struct has it. |
-| place | a group, and a key in it. A field has none. |
-| content | the text of the definition, with the long numbers of things in the place of their names. A field has none. |
+| name | one text. A method has none, because its function or its struct has it. A call of a macro has none. |
+| place | a group, and a key in it. A field has none, and a thing that a call of a macro defines has none. |
+| content | the text of the definition, with the long numbers of things in the place of their names. A field has none, and a thing that a call of a macro defines has none. |
 | number | a small one, such as 412, that an agent can write behind the name: `wrap₄₁₂`. A method has none, because its function or its struct has it. |
 | requires | the conditions that a method needs from its caller, as the first lines of its body. An argument has its place, as `var"#2"`, in the place of its name. A level that is not the default is a second argument, as in `requires(is_sorted(values), 2)`. Only a method has it. |
 | provides | the conditions that a method gives back, after the lines of `requires`, in the same form. Only a method has it. |
@@ -74,7 +74,17 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   The methods that can break the condition are its callers, so `show` names them, and `uses` gives the lines of their steps.
 - **A line `precompile(peek, (Cell{Int},))`** is a method of the function `precompile` of the language, whose arguments are the function and each type of the list. So each list is a thing of its own: two
   branches can add lines for one function without a conflict, and `delete` takes one line. The line names the function and the types, so a new name of one of them changes the line, and `uses` finds it.
-- **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function.
+- **A call of a macro** between the definitions, such as `@wrap_at 100 function wrap end`, is a thing with a small number and without a name. The definitions of functions, structs, abstract types
+  and constants in it define things of the program: `wrap` has a name, a number and methods as each other function. But its definition stands in the content of the call, which is its owner, so an edit
+  of the definition is an edit of the call.
+  - **A method with a body in a call** defines no function, because only the macro knows what becomes of it. So a call that makes a new function also has the line `function wrap end`.
+  - **Which call a text means:** the call whose number stands behind the name of the macro, as in `@wrap_at₄₁₃ 100 …`. Without this number, it is the call that defined one of its things before, then a call
+    with the same content, and else a new one. An agent sees the number at each call that defines nothing.
+  - **A definition can move** from the program into a call, out of it, or into another call of the same text, and it keeps its number, its methods and its fields. A thing has one definition, so a second one is
+    refused.
+  - **A deleted call** takes with it what it defines. When a function or a struct of it still has a method, the function gets a line of its own before the first of these methods.
+  - **`rename`** works for each thing that a call defines, and it changes no content of the call. `delete` and `move` need the call itself.
+- **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function. It also keeps the call of a macro that defines such a struct or function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
   one, so a thing that moves changes no other thing. The keys of new things have two digits by chance. When a thing of the group has such a key
   already, the new things go behind it, so an edit gives no two things one key. Only a merge can do this.
@@ -162,6 +172,7 @@ the full merge, and so are the answer and the decision of a conflict.
 | `wrap`, a function | the function and all its methods |
 | `'wrap(Int)'`, a method | this method |
 | `State`, a struct | the struct with its fields and its methods |
+| `wrap`, which a call of a macro defines | the call, with all that it defines and the methods of these things |
 | `LIMIT`, a constant | the constant |
 | `motion.gl`, a group | all that stands in it in one of the two programs: its comment, its methods, and its structs with their fields |
 | `State.speed`, a field | nothing: a field comes only with its struct, so the command is refused |

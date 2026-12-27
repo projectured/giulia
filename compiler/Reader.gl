@@ -25,6 +25,7 @@ mutable struct Reading
     type_parameters::Vector{Int}             # those that the types see at a place of the text
     value_parameters::Vector{Int}            # those of them that stand for the value in a `Val`, such as `K` of `f(::Val{K}) where {K}`
     is_in_code::Bool                         # in the parts of a macro call or in the code of a `quote`, where the rules for the paths do not hold (`Macro.gl`)
+    holds_definitions::Bool                  # whether such code can define things: in a `quote`, and in a macro call between the definitions
 end
 
 # What gave a variable its value, up to a place of the text. The name of a local function gets only one.
@@ -83,7 +84,7 @@ function read_definitions(text::String, names::TextTable)
 end
 
 function read_definitions(text::String, names::TextTable, is_stored::Bool)
-    reading = Reading(text, names, "", Definition[], Int[], String[], Int[], Int[], Int[], false)
+    reading = Reading(text, names, "", Definition[], Int[], String[], Int[], Int[], Int[], false, false)
     lexer = read_tokens(text, names)
     parser = make_parser(text, names, lexer.tokens)
     has_fault = false
@@ -457,9 +458,18 @@ function check_definition!(reading::Reading, node::Node)
         add_code_error!(reading, node, get_text(reading.names, node.name))
         return
     elseif node.kind == NODE_MACRO_CALL
+        reading.holds_definitions = true
         check_code_alone!(reading, node)
+        reading.holds_definitions = false
         return
     end
+    held_definitions = reading.holds_definitions
+    reading.holds_definitions = false
+    check_definition_in_scope!(reading, node)
+    reading.holds_definitions = held_definitions
+end
+
+function check_definition_in_scope!(reading::Reading, node::Node)
     if !has_type_parameters(node) && length(reading.type_parameters) == 0
         check_definition_parts!(reading, node)
         return

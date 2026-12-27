@@ -35,7 +35,8 @@ mutable struct TextEdit
     last_place::Int
     key_starts::Vector{String}               # the starts of the keys of the new things
     reading::Reading
-    things::Vector{Int}                      # for each definition: the struct, the constant or the function; after `set_definitions!` the method
+    things::Vector{Int}                      # for each definition: the struct, the constant, the call of a macro or the function; after `set_definitions!` the method
+    defined_things::Vector{Vector{Int}}      # for each definition that is a call of a macro: what the call defines, in the order of its text
 end
 
 # The group of new things, when the request names no group.
@@ -65,11 +66,16 @@ end
 function find_defined_things!(edits::Vector{TextEdit}, covered::Vector{Int})
     for edit in edits
         edit.things = make_zeros(length(edit.reading.definitions))
+        edit.defined_things = Vector{Int}[]
+        for definition in edit.reading.definitions
+            push!(edit.defined_things, make_zeros(length(list_defined_nodes(edit.reading.names, definition.tree))))
+        end
     end
     written_names = Int[]
     last_number = edits[1].bound.last_short_number
     find_named_definitions!(edits, true, written_names, covered)
     find_named_definitions!(edits, false, written_names, covered)
+    find_calls!(edits, covered)
     for edit in edits
         for index in 1:length(edit.reading.definitions)
             # A new function stands where the text has its line, and otherwise before its first method.
@@ -99,13 +105,24 @@ function find_named_definitions!(edits::Vector{TextEdit}, has_number::Bool, writ
     for is_late in [false, true]
         for edit in edits
             for index in 1:length(edit.reading.definitions)
-                definition = edit.reading.definitions[index]
-                if edit.bound.fault == "" && is_name_with_number(edit.bound, definition.tree.name) == has_number &&
-                   is_method_of_struct(edit.reading.names, struct_names, definition.tree) == is_late
-                    edit.place = 2 * index - 1
-                    edit.things[index] = find_defined_thing!(edit, definition, is_late, covered)
+                tree = edit.reading.definitions[index].tree
+                edit.place = 2 * index - 1
+                if tree.kind != NODE_MACRO_CALL && edit.bound.fault == "" && is_name_with_number(edit.bound, tree.name) == has_number &&
+                   is_method_of_struct(edit.reading.names, struct_names, tree) == is_late
+                    edit.things[index] = find_defined_thing!(edit, tree, false, is_late, covered)
                     if edit.bound.fault == ""
                         check_one_name!(edit.bound, edit.things[index], written_names)
+                    end
+                end
+                if tree.kind == NODE_MACRO_CALL && !is_late
+                    nodes = list_defined_nodes(edit.reading.names, tree)
+                    for place in 1:length(nodes)
+                        if edit.bound.fault == "" && is_name_with_number(edit.bound, nodes[place].name) == has_number
+                            edit.defined_things[index][place] = find_defined_thing!(edit, nodes[place], true, false, covered)
+                            if edit.bound.fault == ""
+                                check_one_name!(edit.bound, edit.defined_things[index][place], written_names)
+                            end
+                        end
                     end
                 end
             end
@@ -119,12 +136,16 @@ function find_struct_names(edits::Vector{TextEdit}, has_number::Bool)
     struct_names = Int[]
     for edit in edits
         for definition in edit.reading.definitions
-            if is_struct(definition.tree)
-                name = definition.tree.name
-                if !has_number
-                    name = remove_short_number!(edit.bound.program.names, name)
+            nodes = list_defined_nodes(edit.reading.names, definition.tree)
+            push!(nodes, definition.tree)
+            for node in nodes
+                if is_struct(node)
+                    name = node.name
+                    if !has_number
+                        name = remove_short_number!(edit.bound.program.names, name)
+                    end
+                    push!(struct_names, name)
                 end
-                push!(struct_names, name)
             end
         end
     end
@@ -168,7 +189,7 @@ function set_definitions!(edits::Vector{TextEdit})
         for index in 1:length(edit.reading.definitions)
             if edit.bound.fault == ""
                 edit.place = 2 * index
-                edit.things[index] = set_definition_text!(edit, edit.reading.definitions[index], edit.things[index])
+                edit.things[index] = set_definition_text!(edit, edit.reading.definitions[index], edit.things[index], edit.defined_things[index])
             end
         end
     end
@@ -262,7 +283,9 @@ function find_numbered_thing!(bound::BoundProgram, name::Int, index::Int)
 end
 
 function describe_kind(kind::Int)
-    if kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT
+    if kind == NODE_MACRO_CALL
+        return "call of a macro"
+    elseif kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT
         return "struct"
     elseif kind == NODE_ABSTRACT_TYPE
         return "abstract type"
@@ -286,30 +309,30 @@ end
 
 # Find the type, the constant or the function that a definition is about, or make it. A function of the language is in each program. A name with
 # the number of a thing can be a new name for this thing. In a whole text, a method belongs to a struct that the text defines, or else to a struct that stays because the text does
-# not cover its group. When the struct goes away, its thing is the function of the methods, as after a load.
-function find_defined_thing!(edit::TextEdit, definition::Definition, is_struct_method::Bool, covered::Vector{Int})
+# not cover its group. When the struct goes away, its thing is the function of the methods, as after a load. `tree` is the definition, which can stand in the call of a macro.
+function find_defined_thing!(edit::TextEdit, tree::Node, is_in_call::Bool, is_struct_method::Bool, covered::Vector{Int})
     bound = edit.bound
     names = bound.program.names
-    kind = definition.tree.kind
+    kind = tree.kind
     is_method = kind == NODE_FUNCTION
-    if is_method && takes_methods(definition.tree.name)
-        return get_thing!(bound, definition.tree.name)
+    if is_method && takes_methods(tree.name)
+        return get_thing!(bound, tree.name)
     elseif is_method
         kind = NODE_FUNCTION_NAME
     end
-    parts = split_name!(bound, definition.tree.name)
+    parts = split_name!(bound, tree.name)
     index = parts.thing
     if index == 0 && bound.fault == "" && edit.is_whole
         if is_struct_method
-            index = find_thing_of_kind!(bound, definition.tree.name, NODE_STRUCT)
+            index = find_thing_of_kind!(bound, tree.name, NODE_STRUCT)
         else
-            index = find_thing_of_kind!(bound, definition.tree.name, kind)
+            index = find_thing_of_kind!(bound, tree.name, kind)
         end
         if index == 0 && is_method && bound.fault == ""
-            index = find_thing_of_kind!(bound, definition.tree.name, NODE_STRUCT)
+            index = find_thing_of_kind!(bound, tree.name, NODE_STRUCT)
         end
     elseif index == 0 && bound.fault == ""
-        index = find_used_thing!(bound, definition.tree.name)
+        index = find_used_thing!(bound, tree.name)
     end
     if bound.fault != ""
         return 0
@@ -318,38 +341,58 @@ function find_defined_thing!(edit::TextEdit, definition::Definition, is_struct_m
         name_new_thing!(bound, index, parts.name)
     end
     thing = load_thing!(bound, index)
-    if is_method && is_struct_thing(thing) && !is_kept_struct(edit, thing, is_struct_method, covered)
-        remove_thing!(bound, index)
+    if is_method && is_struct_thing(thing) && !is_kept_struct(edit, index, is_struct_method, covered)
+        leave_definition!(bound, index)
     end
     if !is_live(thing)
         check_no_field!(bound, index)
         # The program has no struct with the name, so the method would belong to the type of Julia. A number behind the name says that it is another one.
-        if is_method && parts.thing == 0 && !has_name_braces(definition.tree) && is_julia_name(get_text(names, thing.name))
+        if is_method && parts.thing == 0 && !has_name_braces(tree) && is_julia_name(get_text(names, thing.name))
             refuse!(bound, describe_julia_name(get_text(names, thing.name)))
         end
         if bound.fault != ""
             return 0
         end
-        # The content comes later, but a function has no other one.
-        if kind == NODE_FUNCTION_NAME
-            set_content!(bound, index, print_content(names, make_node(kind, thing.number, Node[]), Note[]))
+        # The content comes later, but a function has no other one. The definition in a call has no place.
+        if kind == NODE_FUNCTION_NAME && !is_in_call
+            set_content!(bound, index, make_function_line(bound, index))
         else
             set_kind!(bound, index, kind)
         end
-        add_to_group!(edit, index, get_new_group!(edit))
+        if !is_in_call
+            add_to_group!(edit, index, get_new_group!(edit))
+        end
     elseif describe_kind(thing.kind) != describe_kind(kind) && !(is_method && is_struct_thing(thing)) || is_field(thing)
-        refuse!(bound, combine_texts([get_text(names, definition.tree.name), " is ", describe_thing_kind(thing), ", and the text has ", describe_kind_in_text(kind),
+        refuse!(bound, combine_texts([get_text(names, tree.name), " is ", describe_thing_kind(thing), ", and the text has ", describe_kind_in_text(kind),
                                       " with this name"]))
         return 0
     end
     give_written_name!(bound, index, parts.name)
+    if thing.group == 0 && !is_in_call && !is_method
+        # Its definition leaves the call of a macro.
+        group = edit.group
+        if !edit.is_group_named
+            group = load_thing!(bound, get_defining_thing(bound, index)).group
+        end
+        add_to_group!(edit, index, group)
+    end
     return index
 end
 
 # Whether a thing is a struct that stays after the edit, so that a method can belong to it: a whole text keeps a struct when the text defines a
 # struct with its name, or when the text does not cover its group.
-function is_kept_struct(edit::TextEdit, thing::Thing, is_struct_method::Bool, covered::Vector{Int})
-    return is_struct_thing(thing) && (!edit.is_whole || is_struct_method || get_entry(covered, thing.group) != 1)
+function is_kept_struct(edit::TextEdit, index::Int, is_struct_method::Bool, covered::Vector{Int})
+    group = load_thing!(edit.bound, get_defining_thing(edit.bound, index)).group
+    return is_struct_thing(load_thing!(edit.bound, index)) && (!edit.is_whole || is_struct_method || group != 0 && get_entry(covered, group) != 1)
+end
+
+# Take the definition of a thing away, also when it stands in the call of a macro whose text goes away or changes.
+function leave_definition!(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    if is_defined_in_call(thing)
+        remove_defined_thing!(bound, index, thing.owner)
+    end
+    remove_thing!(bound, index)
 end
 
 # The thing with a name and a kind. A thing of another kind goes away when a whole text does not have it.
@@ -414,17 +457,24 @@ function add_to_group!(edit::TextEdit, index::Int, group::Int)
     set_place!(bound, index, group, make_counted_key(start, rem(edit.place - 1, START_COUNT) + 1))
 end
 
-# Bind each name of a definition, and give the thing its content. `owner` is the struct, the constant or the function. Return the thing.
-function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int)
+# Bind each name of a definition, and give the thing its content. `owner` is the struct, the constant, the call or the function, and `defined_things` is what a call defines.
+# Return the thing.
+function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int, defined_things::Vector{Int})
     bound = edit.bound
     names = bound.program.names
     tree = definition.tree
+    field_owner = owner
+    defined_count = 0
     for use in collect_uses(names, tree)
         if use.role == USE_OWNER
             thing = load_thing!(bound, owner)
             tree.name = thing.number
+        elseif use.role == USE_DEFINED
+            defined_count = defined_count + 1
+            field_owner = defined_things[defined_count]
+            use.node.name = load_thing!(bound, field_owner).number
         elseif use.role == USE_MEMBER
-            use.node.name = find_defined_field!(bound, owner, use.node)
+            use.node.name = find_defined_field!(bound, field_owner, use.node)
         elseif use.role == USE_FIELD
             bind_field_number!(bound, use.node)
         else
@@ -442,7 +492,14 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
     if tree.kind == NODE_FUNCTION
         index = find_method!(edit, owner, tree)
     elseif is_struct(tree)
-        check_fields!(bound, tree)
+        check_fields!(bound, get_fields(tree))
+    elseif tree.kind == NODE_MACRO_CALL
+        for node in list_defined_nodes(names, tree)
+            check_fields!(bound, get_defined_fields(node))
+        end
+        if index == 0 && bound.fault == ""
+            index = find_equal_call!(edit, definition)
+        end
     end
     if bound.fault != ""
         return 0
@@ -451,6 +508,12 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
         return 0
     end
     push!(bound.given_things, index)
+    for defined in defined_things
+        if load_thing!(bound, defined).content != ""
+            # Its definition moves into the call.
+            remove_thing!(bound, defined)
+        end
+    end
     set_definition_tree!(bound, index, tree, definition.notes)
     return index
 end
@@ -477,10 +540,161 @@ function find_method!(edit::TextEdit, owner::Int, tree::Node)
     elseif is_language_thing(load_thing!(bound, owner))
         group = get_new_group!(edit)
     elseif !edit.is_group_named
-        group = load_thing!(bound, owner).group
+        group = load_thing!(bound, get_defining_thing(bound, owner)).group
     end
     add_to_group!(edit, index, group)
     return index
+end
+
+# Find the call of a macro that each call of a text means, or make it. A call has no name, so these rules find it: the number of a call behind its name, and what it defined
+# before. A call without both has 0 here, and `find_equal_call!` finds it when its names have their things.
+function find_calls!(edits::Vector{TextEdit}, covered::Vector{Int})
+    taken = Int[]
+    for edit in edits
+        for index in 1:length(edit.reading.definitions)
+            tree = edit.reading.definitions[index].tree
+            if edit.bound.fault == "" && tree.kind == NODE_MACRO_CALL
+                edit.things[index] = find_numbered_call!(edit.bound, tree)
+                if edit.things[index] != 0 && has_number(taken, edit.things[index])
+                    refuse!(edit.bound, combine_texts(["the text has the call ", get_exact_name(edit.bound, edit.things[index]), " two times"]))
+                end
+                push!(taken, edit.things[index])
+            end
+        end
+    end
+    for edit in edits
+        for index in 1:length(edit.reading.definitions)
+            defined_things = edit.defined_things[index]
+            if edit.bound.fault == "" && edit.things[index] == 0 && length(defined_things) > 0
+                edit.place = 2 * index
+                edit.things[index] = find_defining_call!(edit, defined_things, taken)
+                push!(taken, edit.things[index])
+            end
+        end
+    end
+    check_definitions_of_text!(edits, taken, covered)
+    for edit in edits
+        for index in 1:length(edit.reading.definitions)
+            bind_call_fields!(edit.bound, edit.reading.definitions[index].tree, edit.defined_things[index])
+        end
+    end
+end
+
+# Give each field in a call of a macro its number before a definition changes. A struct can move from one call of the text to another one, and it keeps its fields.
+function bind_call_fields!(bound::BoundProgram, tree::Node, defined_things::Vector{Int})
+    defined_count = 0
+    if tree.kind == NODE_MACRO_CALL
+        for use in collect_uses(bound.program.names, tree)
+            if use.role == USE_DEFINED
+                defined_count = defined_count + 1
+            elseif use.role == USE_MEMBER && bound.fault == ""
+                use.node.name = find_defined_field!(bound, defined_things[defined_count], use.node)
+            end
+        end
+    end
+end
+
+# The call with the number behind the name in a call, as in `@gestures₄₁₃ Label`, or 0. This number can also be that of the macro. The tree gets the name of the macro alone.
+function find_numbered_call!(bound::BoundProgram, tree::Node)
+    names = bound.program.names
+    if !is_name_with_number(bound, tree.name)
+        return 0
+    end
+    parts = split_name!(bound, tree.name)
+    if parts.thing == 0 || load_thing!(bound, parts.thing).kind == NODE_FUNCTION_NAME || is_macro_name(names, load_thing!(bound, parts.thing).name)
+        # A call can still name a macro that was deleted.
+        return 0
+    elseif !is_macro_call_thing(load_thing!(bound, parts.thing))
+        refuse!(bound, combine_texts([get_text(names, tree.name), " is ", describe_thing_kind(load_thing!(bound, parts.thing)), ", and the text has the call of a macro with this number"]))
+        return 0
+    end
+    tree.name = parts.name
+    old_name = get_called_macro(bound, parts.thing)
+    if get_shown_macro_name(bound, old_name) == get_text(names, parts.name)
+        # More than one macro can have this name, and the call stays one of the same macro.
+        tree.name = old_name
+    end
+    return parts.thing
+end
+
+# The name of the macro in a call: the long number of its thing, or a name that no thing has.
+function get_called_macro(bound::BoundProgram, call::Int)
+    definition = read_content(bound, call)
+    return definition.tree.name
+end
+
+# The call that defined one of some things before and that no other call of the text is. Otherwise it is a new one.
+function find_defining_call!(edit::TextEdit, defined_things::Vector{Int}, taken::Vector{Int})
+    bound = edit.bound
+    for defined in defined_things
+        call = get_defining_thing(bound, defined)
+        if call != defined && !has_number(taken, call)
+            return call
+        end
+    end
+    return add_new_call!(edit)
+end
+
+function add_new_call!(edit::TextEdit)
+    bound = edit.bound
+    index = get_thing!(bound, make_thing_number!(bound))
+    set_short_number!(bound, index, bound.last_short_number + 1)
+    set_kind!(bound, index, NODE_MACRO_CALL)
+    add_to_group!(edit, index, get_new_group!(edit))
+    return index
+end
+
+# The call that has the content of a definition and that the text did not give yet. Otherwise it is a new one.
+function find_equal_call!(edit::TextEdit, definition::Definition)
+    bound = edit.bound
+    names = bound.program.names
+    content = print_content(names, definition.tree, definition.notes)
+    name = definition.tree.name
+    users = Int[]
+    if is_thing_number(get_text(names, name))
+        users = load_users!(bound, get_thing!(bound, name))
+    else
+        entry = get_named_things!(bound, name)
+        users = entry.users
+    end
+    for index in sort_things(bound, users)
+        thing = load_thing!(bound, index)
+        if is_macro_call_thing(thing) && thing.content == content && !has_number(bound.given_things, index)
+            return index
+        end
+    end
+    return add_new_call!(edit)
+end
+
+# A text can define a thing only one time, and not beside another definition that stays. `calls` are the calls of the text.
+function check_definitions_of_text!(edits::Vector{TextEdit}, calls::Vector{Int}, covered::Vector{Int})
+    written = Int[]
+    for edit in edits
+        for index in 1:length(edit.reading.definitions)
+            defined_things = edit.defined_things[index]
+            kind = edit.reading.definitions[index].tree.kind
+            if kind != NODE_FUNCTION && kind != NODE_MACRO_CALL
+                defined_things = [edit.things[index]]
+            end
+            for defined in defined_things
+                if edit.bound.fault == ""
+                    check_other_definition!(edit, defined, written, calls, covered)
+                end
+                push!(written, defined)
+            end
+        end
+    end
+end
+
+function check_other_definition!(edit::TextEdit, index::Int, written::Vector{Int}, calls::Vector{Int}, covered::Vector{Int})
+    bound = edit.bound
+    call = get_defining_thing(bound, index)
+    group = load_thing!(bound, call).group
+    if has_number(written, index)
+        refuse!(bound, combine_texts(["the text defines ", get_shown_name(bound, index), " two times"]))
+    elseif call != index && !has_number(calls, call) && !(edit.is_whole && get_entry(covered, group) == 1)
+        refuse!(bound, combine_texts(["the call ", get_exact_name(bound, call), " defines ", get_shown_name(bound, index), " already; write this call too, without the definition"]))
+    end
 end
 
 # The group of the struct or of the abstract type in the slot of a method of its call, or 0 when the program does not have this type.
@@ -494,7 +708,7 @@ function find_called_group(bound::BoundProgram, slot::Int)
     if index == 0
         return 0
     end
-    return load_thing!(bound, index).group
+    return load_thing!(bound, get_defining_thing(bound, index)).group
 end
 
 # The number of a field that a struct defines. Without a number, it is the field of this struct with this name, or a new one. It is also a new one when another
@@ -535,9 +749,9 @@ function find_defined_field!(bound::BoundProgram, owner::Int, node::Node)
 end
 
 # A struct can not have one field two times, such as once with its number and once without it.
-function check_fields!(bound::BoundProgram, tree::Node)
+function check_fields!(bound::BoundProgram, written_fields::Vector{Node})
     fields = Int[]
-    for field in get_fields(tree)
+    for field in written_fields
         if has_number(fields, field.name)
             refuse!(bound, combine_texts(["the text has the field ", get_exact_name(bound, get_thing!(bound, field.name)), " two times"]))
         end
@@ -566,7 +780,7 @@ function change_uses!(bound::BoundProgram, index::Int, from::Int, to::Int, is_fi
     names = bound.program.names
     definition = read_content(bound, index)
     for use in collect_uses(names, definition.tree)
-        if use.role != USE_OWNER && use.role != USE_MEMBER && (use.role == USE_FIELD) == is_field && get_used_name(names, use) == from
+        if use.role != USE_OWNER && use.role != USE_MEMBER && use.role != USE_DEFINED && (use.role == USE_FIELD) == is_field && get_used_name(names, use) == from
             set_used_name!(names, use, to)
         end
     end
@@ -678,8 +892,10 @@ function finish_edit!(bound::BoundProgram)
     if bound.fault != "" || length(bound.error_lines) > 0
         return
     end
+    restore_function_lines!(bound)
     bind_open_names!(bound)
     check_methods!(bound)
+    check_defined_things!(bound)
     if bound.fault != ""
         return
     end
@@ -709,6 +925,45 @@ function check_methods!(bound::BoundProgram)
     end
     if length(doubles) > 0
         refuse!(bound, combine_texts(["the function has another method ", list_exact_names(bound, doubles)[1], " already"]))
+    end
+end
+
+# A function that no call of a macro defines now and that still has a method gets a line of its own, beside the first of these methods.
+function restore_function_lines!(bound::BoundProgram)
+    for index in copy(bound.released_things)
+        thing = load_thing!(bound, index)
+        methods = Int[]
+        if !is_live(thing) && !is_language_thing(thing)
+            methods = sort_things(bound, load_members!(bound, index))
+        end
+        if length(methods) > 0 && load_thing!(bound, methods[1]).kind == NODE_FUNCTION
+            method = load_thing!(bound, methods[1])
+            low = ""
+            for other in load_members!(bound, method.group)
+                key = load_thing!(bound, other).key
+                if is_before(key, method.key) && is_before(low, key)
+                    low = key
+                end
+            end
+            set_content!(bound, index, make_function_line(bound, index))
+            set_place!(bound, index, method.group, make_middle_key(low, method.key))
+        end
+    end
+end
+
+# A thing has one definition: its own, or one in one call of a macro.
+function check_defined_things!(bound::BoundProgram)
+    for index in copy(bound.changed_things)
+        thing = load_thing!(bound, index)
+        if thing.content != "" && is_defined_in_call(thing)
+            refuse!(bound, combine_texts([get_exact_name(bound, index), " has a definition of its own and one in the call ", get_exact_name(bound, thing.owner)]))
+        end
+        for defined in list_defined_things(bound, index)
+            call = get_defining_thing(bound, defined)
+            if call != index
+                refuse!(bound, combine_texts(["two calls define ", get_exact_name(bound, defined), ": ", get_exact_name(bound, index), " and ", get_exact_name(bound, call)]))
+            end
+        end
     end
 end
 

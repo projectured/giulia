@@ -260,8 +260,12 @@ function give_all_inputs!(bound::BoundProgram, count::Int)
     for index in 1:count
         thing = load_thing!(bound, index)
         give_name!(bound, index)
-        if thing.slot != 0
-            set_definition!(program, thing.slot, get_definition_text(bound, index))
+        slot = thing.slot
+        if is_defined_in_call(thing)
+            slot = thing.number
+        end
+        if slot != 0
+            set_definition!(program, slot, get_definition_text(bound, get_defining_thing(bound, index)))
             if thing.kind == NODE_FUNCTION
                 push!(slots, thing.slot)
             elseif thing.kind == NODE_CONSTANT
@@ -284,6 +288,9 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
     program = bound.program
     thing = load_thing!(bound, index)
     get_question!(program, ASK_NAME, thing.number)
+    if is_defined_in_call(thing)
+        get_question!(program, ASK_SOURCE, thing.number)
+    end
     if thing.slot != 0
         get_question!(program, ASK_SOURCE, thing.slot)
         if thing.kind == NODE_FUNCTION

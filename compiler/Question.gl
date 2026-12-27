@@ -1003,7 +1003,19 @@ function describe_missing_thing(program::Program, name::Int, start::String, role
     elseif !has_thing(program, name)
         return combine_texts([text, " was deleted"])
     end
+    tree = ask_tree(program, name)
+    if tree.kind == NODE_MACRO_CALL
+        return combine_texts(["`", text, "` comes from a call of the macro `", get_text(program.names, tree.name), "`, which can not run yet"])
+    end
     return combine_texts([text, " is no ", role])
+end
+
+# The error for the call of a macro.
+function describe_macro_call(program::Program, name::Int)
+    if is_thing_number(get_text(program.names, name)) && !has_thing(program, name)
+        return combine_texts([get_text(program.names, name), " was deleted"])
+    end
+    return combine_texts(["`", get_text(program.names, name), "` is a macro, and Giulia can not run a macro call yet"])
 end
 
 # The numbers of the names in a text, with one name in each line.
