@@ -3889,6 +3889,13 @@ function find_call_type!(checker::FunctionChecker, node::Node)::Int
         return find_slot_call_type!(checker, node)
     end
     program = checker.program
+    if calls_constant(program, node)
+        # The parser knows no constants, as it knows no variables.
+        node.children = join_nodes([make_inner_node(node, NODE_NAME, node.name, Node[])], node.children)
+        node.kind = NODE_VALUE_CALL
+        node.name = 0
+        return find_value_call_type!(checker, node)
+    end
     if node.name == NAME_IO_BUFFER && length(node.children) == 0
         # The bytes of a new buffer.
         push!(node.children, make_inner_node(node, NODE_EMPTY_ARRAY, 0, [make_node(NODE_NAME, NAME_UINT8, Node[])]))

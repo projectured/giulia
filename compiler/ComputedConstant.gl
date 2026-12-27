@@ -80,6 +80,14 @@ function find_named_constant(program::Program, name::Int)
     end
 end
 
+# Whether a call names a constant with a value that the program computes, such as `ADD(1)` with `const ADD = x -> x + 1`.
+function calls_constant(program::Program, node::Node)
+    if ask_tree_kind(program, node.name) != NODE_CONSTANT
+        return false
+    end
+    return is_computed_constant(ask_tree(program, node.name)) || find_named_constant(program, node.name) != 0
+end
+
 # The method that gives the value of a computed constant, or a `NODE_NONE` when the program has no such constant.
 function make_value_tree(program::Program, slot::Int)
     tree = ask_tree(program, get_constant_name(program, slot))
