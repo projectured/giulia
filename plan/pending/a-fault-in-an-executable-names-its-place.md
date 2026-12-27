@@ -3,7 +3,7 @@
 **State:** in work on the branch `fault-place` (2026-12-27). **The owner** approved way A on 2026-12-27 at 16:31 local time ("Yes to question 1 and 2"), and the sizes of the frames in each file at 17:00 ("yes to both, the four new records and the exact fault message").
 The land and the push need a word of their own, with the measured numbers.
 
-**In short:** the executable writes the calls that waited, as numbers, and `giulia explain-fault <file>` gives their names from the store. Each file has the size of the frame of each function, 1 or 2 bytes for each one, and no other table.
+**In short:** the executable writes the calls that waited, as numbers, and `giulia explain-fault <file>` gives their names from the store. Each file has the sizes of the frame of each function, about 2 bytes for each one, and no other table.
 
 ## The problem
 
@@ -45,6 +45,9 @@ The design is in [executable.md](../../documentation/package/runtime/executable.
   instructions, because the code wrote these words just before.
 - **The first place alone does not help enough.** With only this place, a `finally` lost the calls between the throw and its function, and the main loop of the editor can lie in a `finally`. So the handler of a `finally` has a mark, and a throw makes the complete list when no `catch` waits.
   Only the machine code of a function with a `finally` changes.
+- **The first form of the sizes was ten times too large.** It kept all rows of the table for a function with more than one size, and I expected few such functions. In the compiler, 1,943 of 3,294 functions have more than one row, mostly because LLVM puts a small function for a fault behind them.
+  The form that is built now has a number for each size that a call or a full stack can meet. The table below has the numbers.
+- **The push of an argument needs a size too.** Only few functions have more arguments than registers, but they push up to 70 of them for one call. When the stack gets full at such an instruction, a list needs the size there. So each push has its byte.
 - **The small run process has little room.** The code of the walk is a part of `Executable.c`, because each separate C function costs 50 to 70 bytes in the read-only pages, and a new page costs 4,096 bytes in each file.
 
 ## The steps
@@ -67,4 +70,24 @@ The design is in [executable.md](../../documentation/package/runtime/executable.
 
 Each word more costs 2 instructions. Five words gave +2.1 % and +2.2 % in the first and the last row, so the number of the words is four: the limit is 2 %.
 
-The other measures come with the runs 3 to 6.
+**The size of a file** (run 1 and run 3). The smallest files grow by exactly one page of 4,096 bytes, and the read-only part of the run process is now full up to the last byte of its page.
+
+| File | `main` | Branch | Difference |
+| --- | --- | --- | --- |
+| a function that gives a number | 331,867 | 335,963 | +4,096 |
+| the same with `--small` | 290,907 | 295,003 | +4,096 |
+| 75 functions | 347,489 | 351,585 | +4,096 |
+| the compiler, 3,294 functions | 3,500,257 | 3,512,545 | +12,288 (+0.35 %) |
+
+**The sizes of the frames** in these files, and for the whole editor:
+
+| Form | The compiler, 3,294 functions (measured) | The whole editor, 107,007 functions (computed) |
+| --- | --- | --- |
+| all rows for a function with more than one size | 55,568 bytes | 1.8 MB |
+| the form that is built now | 5,995 bytes | 0.18 MB, and at most 0.25 MB |
+
+- The number for the whole editor comes from the machine code of the executable of the trial of 2026-12-27. A script followed the stack pointer through its 48.7 MB of code and counted 247,353 bytes. For the compiler, the same script counts 8,130 bytes and the file has 5,995, which is 74 %.
+  The script takes some instructions for a push that are none, so its number is the upper one.
+- **The sizes are exact.** The script `compare-third.py` compared them for the compiler with all rows of the table: at each of 2,242,863 places that a call can have, and at the 19,750 instructions where a size changes. No place had another size.
+
+The tests and the random comparison come with the runs 4 to 6.

@@ -447,6 +447,20 @@ file that you give to others, because the command needs it.
 
 If the program caught the error and threw it again, the calls between the first one and the `catch` are unknown; `unknown_calls_after` is the number of calls before that gap.
 
+A function whose last action is a call may be missing, because it is no longer active during that call. In this program, `run_editor` is not listed when `open_window` stops:
+
+```
+function run_editor(arguments::Vector{String})::Int
+    return open_window(arguments)
+end
+```
+
+If every task waits for another one, the answer has `tasks` instead of `calls`, with the calls of each task. A task whose last action is to wait has no calls, so its entry is empty:
+
+```
+{"program": 12, "tasks": [{"calls": [{"method": "wait_for_window(Base.Condition)", "expression": "fetch(task)"}, …]}, {}]}
+```
+
 ## More about each command
 
 | Command | Document |

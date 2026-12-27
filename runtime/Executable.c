@@ -33,7 +33,7 @@ typedef struct {
     int64_t text_type, array_type;      // the numbers of the types of the arguments, or 0 when the function takes none
     int64_t end_text_count;             // the functions for the texts of values
     int64_t instruction_sets;           // those of the processor that the code is for, or 0 for the code of each x86-64 processor
-    int64_t frame_size;                 // the bytes of the sizes of the frames, behind the conditions
+    int64_t frame_size;                 // the bytes of the other sizes of the frames, behind the conditions
 } ExecutableHeader;
 
 // The block of a function: its slot, its place in the code, and the number of its first frame (`FrameSizes.h`).
