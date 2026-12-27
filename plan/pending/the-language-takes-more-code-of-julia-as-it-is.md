@@ -674,6 +674,7 @@ end
 - **`ListPartTest` is two files.** It needed 98 % of its limit before this step and 100 % after it. `FlagListTest` has the last three of its tests, and no check went away.
 
 **What the programs with each type at each place found** (fault 258), on 2026-12-27 and 2026-12-28. Two sets of small programs, 16,240 together, have 28 types of a place, 20 kinds of a place, and values of 28 types. The pair refused 783 of them that `main` accepts.
+After the repairs it refuses none, also with 15 more types that leave a part open or have others below them, 26,890 programs together. `main` refuses 3,112 programs that the pair takes.
 The library has methods of `convert` for `Vector`, `Dict` and `Tuple`, so each place of these types is concerned. The four causes and their repairs:
 
 - **Of a union, only the types that do not fit the place need a method.** `sizes.items = value` with a `Union{Nothing,Vector{Int}}` asked for a method for `Nothing` and for `Vector{Int}`. When no method takes `nothing`, the run throws the `MethodError`, as in Julia.
