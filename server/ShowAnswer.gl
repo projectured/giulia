@@ -234,8 +234,8 @@ function get_slot_list(slots::SlotLists, slot::Int)
     return slots.lists[place]
 end
 
-# The callers of each slot whose code the compiler makes without a tree, such as `type State` and `called ::(State, Any)`. No question leads from such a slot
-# back to its callers, so they come from the answers about each function of the program.
+# The callers of each slot whose code the compiler makes without a tree, such as `type State` and `called ::(State, Any)`, and those of `language %placed(Type, Any)`, which changes the value of a place
+# that only the run finds. No question leads from such a slot back to its callers, so they come from the answers about each function of the program.
 mutable struct MadeCallers
     is_known::Bool
     callers::SlotLists
@@ -248,6 +248,7 @@ end
 function find_made_callers!(made::MadeCallers, bound::BoundProgram)
     program = bound.program
     names = program.names
+    change_slot = get_change_slot(names)
     made.is_known = true
     seen = make_number_map()
     waiting = Int[]
@@ -267,7 +268,7 @@ function find_made_callers!(made::MadeCallers, bound::BoundProgram)
         end
         for called in called_slots
             if called != slot && !is_c_slot(names, called)
-                if is_made || has_made_code(names, called)
+                if is_made || has_made_code(names, called) || called == change_slot
                     add_to_slot_list!(made.callers, called, slot)
                 end
                 if find_value(seen, called) == 0
@@ -480,7 +481,7 @@ function list_reaching_callers!(search::CallerSearch, slot::Int)
     callers = Int[]
     seen = make_number_map()
     add_naming_callers!(callers, seen, search, readers, slot)
-    if count_called_values(names, slot) > 0
+    if count_called_values(names, slot) > 0 || slot == get_change_slot(names)
         if !search.made.is_known
             find_made_callers!(search.made, search.bound)
         end

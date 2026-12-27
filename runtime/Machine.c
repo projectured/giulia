@@ -5332,6 +5332,7 @@ void start_run(Program *program, const CallStack *stack) {
     memset(machine.active_measures, 0, sizeof machine.active_measures);
     machine.active_throws = NULL;
     machine.active_constants = NULL;
+    machine.needed_type = NULL;         // the limit of the time can end a run between the write of this type and the call of `convert`
     leave_scopes(machine.scoped_values, NULL);
     start_tasks(&machine, stack);
     clear_fault();
