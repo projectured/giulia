@@ -169,7 +169,9 @@ static void run_program_of_store(void) {
 // Removes the folder of a clone that this process did not write, such as the value that a person set.
 static void check_clone_variable(void) {
     const char *variable = getenv("GIULIA_CLONE");
-    if (variable && strtol(variable, NULL, 10) != getpid()) unsetenv("GIULIA_CLONE");
+    char start[16];
+    int size = snprintf(start, sizeof start, "%d ", (int)getpid());
+    if (variable && strncmp(variable, start, size) != 0) unsetenv("GIULIA_CLONE");
 }
 
 // The working folder is the store. A store that has its own server has it in its folder `server`.
