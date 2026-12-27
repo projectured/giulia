@@ -64,6 +64,11 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     values = ["a...", "a.b...", "a[1]...", "g(a)...", "[a, b]...", "(a, b)...", "a ...", "a\n...", "(a + b)...", "a + b...", "a ? b : x...", "a == b...", "a && b...", "a::Int...", "-a...", "1:2...", "\"a\"...", "1...", "a => b..."]
     @test compare_statements([replace(list, "@" => value) for list in lists for value in values]).different == 0
     @test compare_statements([replace(list, "@" => value) for list in lists[1:7] for value in values[1:12]]).accepted == 70
+    # Julia gives an operator such as `&&` the list before it. The language has no such value.
+    list_values = ["$place$value$sign c" for place in ("", "return ", "x = ", "x = f(a, ", "x = [", "x = (a, ") for value in ("a...", "a + b ...", "a == b...", "a && b...", "a ? b : b...")
+                   for sign in (" &&", "||", " ==", "\n &&", " |>", " =>", " ? a :", " ->", " +", ":", " in", " isa", " .==")]
+    @test compare_statements([contains(text, "f(a, ") || contains(text, "(a, ") ? "$text)" : contains(text, "[") ? "$text]" : text for text in list_values]).different == 0
+    @test compare_statements(["x = a ? b... : a", "f(a == b + 1 ... && f(a))", "return a == b + 1 ...  && f(a)", "x = [a... b...]", "if a...\nend", "while a... && b\nend"]).different == 0
     heads = ["(@)", "(a, @)", "(@, a)", "(a = 1, @)", "(@; a = 1)", "(; @)", "(a; @)", "(@,)", "(a, @, b...)", "(@, a::Int = 1)"]
     names = ["b...", "b::Int...", "::Int...", "b::Vector{Int}...", "b... = 1", "b...::Int", "(b, c)...", "b::T... where T", "1...", "b.c...", "b ...", "b::Vararg{Int}"]
     definitions = ["function f$(replace(head, "@" => name))\n return 1\nend" for head in heads for name in names]

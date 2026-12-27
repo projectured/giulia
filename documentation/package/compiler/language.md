@@ -2336,7 +2336,7 @@ end
 | ``a space before this sign and none behind it start another value of the macro; write `value - other` for one value, or `(-other)` for another one`` | `@name value -other`, which gives the macro two values |
 | ``a `quote` in a `quote` is not in the language; make the inner one in a function of its own`` | `:(f(:(a + 1)))` |
 | ``write a value in a `quote` as `$name`, as `$(value)`, or as `$(list...)` for the elements of a list`` | `$1`, `$"text"` or `$(a, b)` in a `quote` |
-| ``write the `$` in the line of the `.` before it, because Julia reads `[value.` and `$name]` in two lines as an operator`` | `:([value.` in one line and `$name])` in the next one |
+| ``write the `$` in the line of the `.` or of the `::` before it, because Julia reads a `$` in the next line as an operator`` | `:([value.` or `:(@log value::` in one line, and `$name])` or `$name)` in the next one |
 | ``` `:( … )` holds one value; write more than one statement as `quote … end` ``` | `:(a; b = 1)`. As in Julia, `:(; a = 1)` is a tuple with names. |
 | ``the code in a text of a `quote` holds no value of the macro; write `string("a ", $name)`, or make the whole text outside of the `quote` `` | `:("$($name)")`. The text `"$name"` in a `quote` has the variable `name` of the made code. |
 | ``Julia reads a text above a statement as a call of its macro `@doc`, which is not in the language; give the macro the text as a part of its call, or write a comment`` | a text above a statement in a `begin … end` of a call or in a `quote` |

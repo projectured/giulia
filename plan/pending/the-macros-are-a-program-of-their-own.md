@@ -673,11 +673,13 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 - **A `$` behind the head of a construct** in the same line, as in `while $x`, is an operator for Julia. It is an error, and `while ($x)` is the clear form.
 - **A `$` in a text of a `quote`** is an error. In Julia it is a value of the code and not of the macro.
 - **`:(name)`** is a symbol and `:(1)` a number, as in Julia. They are no `quote`. `:(a; b)` is an error that names `quote … end`, and `:(; a = 1)` is a tuple with names.
-- **A `$` in the line behind its `.`** is an error, because Julia reads `[a.` and `$b]` in two lines as the operator `a.$`.
+- **A `$` in the line behind its `.` or its `::`** is an error, because Julia reads `[a.` and `$b]` in two lines as the operator `a.$`, and `@m a::` and `$b` as two parts, `a::$` and `b`.
 - **A comment behind the `end` of a `quote`** goes into the last line of its block when the `quote` is a statement, as behind the `end` of an `if`.
 - **A command in a `quote`** has its text as the name of its node, as a text has. So a `$` in it, such as the one in `` `awk '$1'` ``, is no value of the `quote`.
 - **The random programs agree with Julia.** On the final code, the reader gave the tree of Julia for 40,989 random programs with macros in 41 rounds, and the printer gave the same tree and the same bytes again for 7,893 in 10 rounds.
   Earlier rounds, with 40 seeds each, found the rare faults that ten rounds did not show. One text ended the reader.
+  After the last changes, 40 rounds of the printer and 10 of the reader found no difference. They followed the repair of three rare faults: a line of more than 100 letters between two long parts of a call, a `$` in the line behind a `::`,
+  and the message for a list before an operator, as in `a == b... && c`.
 - **The random programs also found faults of the reader without macros.** They have one number, 238, and this branch corrects them:
   - `ready && add_item(values...)` was no guard, although `add_item(values...)` alone is a statement.
   - The reader took `with(values..., NAME => 1)`, `hasmethod(values...)` and `invoke(values...)`, which the checker refuses. Now the reader refuses them, with a message that says what to write.

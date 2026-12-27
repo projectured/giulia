@@ -22,6 +22,7 @@ const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in fir
 const REST_FORM = "write a list in a tuple with a `,`, as in `(steps..., step)` or `(steps...,)`"
 # Julia reads `a == b...` as `a == (b...)`.
 const LIST_RANK_FORM = "write the value before `...` in parentheses, as `(a == b)...`; without them, Julia puts the elements of `b` behind the operator"
+const LIST_VALUE_FORM = "no operator takes a list with `...` as its value, as in `a... && b`; a list stands in a call, an array or a tuple"
 const OPERATOR_LIST_FORM = "the call of an operator with a list has the operator in parentheses, as in `(+)(pair...)`; for the elements of an array, write `reduce(+, numbers)`"
 const NAMED_TUPLE_FORM = "each part of a tuple with names has a name, as in `(width = 3, height = 4)`, or is a variable, as in `(; width, height)`"
 const NAME_FROM_VALUE_FORM = "`=>` in a tuple with names is not in the language yet; write each part, as in `(width = 3, height = 4)`"
@@ -849,6 +850,17 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
     is_range = false
     while true
         token = get_token(parser)
+        if is_sign(token, NAME_DOTS)
+            next = parser.tokens[parser.place + 1]
+            next_rank = get_rank(next.name)
+            if next_rank < lowest || next_rank == 0 || next_rank >= RANK_RANGE || next.kind != TOKEN_SIGN && next.kind != TOKEN_DOTTED_SIGN
+                return left
+            end
+            # Julia reads `a == b... && c` as `(a == b...) && c`.
+            take_token!(parser)
+            left = finish_other(parser, start, LIST_VALUE_FORM)
+            token = get_token(parser)
+        end
         rank = get_rank(token.name)
         if rank < lowest || rank == 0 || token.kind != TOKEN_SIGN && token.kind != TOKEN_DOTTED_SIGN
             return left
@@ -1080,7 +1092,10 @@ function parse_value_types!(parser::Parser, start::Token, value::Node)::Node
     node = value
     while is_sign(get_token(parser), NAME_DECLARE)
         take_token!(parser)
-        skip_new_lines!(parser)
+        if skips_line_to_value!(parser)
+            take_token!(parser)
+            return finish_other(parser, start, VALUE_LINE_FORM)
+        end
         type = parse_type!(parser)
         if node.kind == NODE_NAME
             node = finish_node(parser, start, NODE_TYPED_NAME, node.name, [type])
@@ -1428,12 +1443,19 @@ function is_condition_name(names::TextTable, object::Node, field::Token)
     return object.kind == NODE_NAME && get_text(names, field.name) == "Condition" && get_text(names, object.name) == "Base"
 end
 
-function parse_field!(parser::Parser, start::Token, object::Node)::Node
-    take_token!(parser)
+# Skip the new lines here. The result is whether one stands before the value of a `$`.
+function skips_line_to_value!(parser::Parser)
     place = parser.place
     skip_new_lines!(parser)
     token = get_token(parser)
-    if parser.place != place && token.kind == TOKEN_NAME && is_value_mark(get_text(parser.names, token.name))
+    return parser.place != place && token.kind == TOKEN_NAME && is_value_mark(get_text(parser.names, token.name))
+end
+
+function parse_field!(parser::Parser, start::Token, object::Node)::Node
+    take_token!(parser)
+    is_line_of_value = skips_line_to_value!(parser)
+    token = get_token(parser)
+    if is_line_of_value
         take_token!(parser)
         return finish_other(parser, start, VALUE_LINE_FORM)
     elseif token.kind == TOKEN_NAME && is_condition_name(parser.names, object, token)

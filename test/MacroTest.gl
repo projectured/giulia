@@ -96,6 +96,18 @@ function test_macro_call_keeps_its_comments()
     return print_text(text) == text
 end
 
+# The line between two parts with many lines is no longer than the limit. The parts stand in parentheses when it is.
+function test_line_between_two_long_parts_is_not_too_long()
+    for count in 60:75
+        text = combine_texts(["@log :(struct Item\n    size::Int\nend) [first, ", make_letters_name(count), "] :(struct Entry\n    size::Int\nend)"])
+        printed = print_text(text)
+        if has_line_longer_than(printed, 100) || print_text(printed) != printed
+            return false
+        end
+    end
+    return true
+end
+
 # As behind the `end` of an `if`, a comment behind the `end` of a `quote` belongs to its block when the `quote` is a statement.
 function test_comment_behind_the_end_of_a_quote_stands_in_its_block()
     text = "@m a begin\n    quote # the head\n        a\n    end # the end\n    b\nend\n"
@@ -193,9 +205,10 @@ function test_quote_refuses_another_value()
     return are_rejected(make_quote_texts([":(\$1 + 2)", ":(\$\"t\")", ":(\$(a, b))", ":(\$())", ":(\$[1])", ":(\$+)", ":(a.\$!=)", ":(\$ a)"]), 2, VALUE_OF_QUOTE_FORM)
 end
 
-# Julia reads `[a.` and `$b]` in two lines as the operator `a.$`.
-function test_quote_has_the_value_of_a_field_in_the_line_of_its_dot()
-    return are_rejected(make_quote_texts([":([a.\n\$b, 1])", ":(a.\n\$b)"]), 2, VALUE_LINE_FORM) && are_read(make_quote_texts([":([a.\$b, 1])", ":([a.\nb, 1])"]))
+# Julia reads `[a.` and `$b]` in two lines as the operator `a.$`, and `@m a::` and `$b` as two parts, `a::$` and `b`.
+function test_quote_has_a_value_in_the_line_of_the_dot_or_the_colons_before_it()
+    return are_rejected(make_quote_texts([":([a.\n\$b, 1])", ":(a.\n\$b)", ":(@m a::\n\$b)", ":(@m a::\n\n\$(b))", ":(f(a::\n\$b))"]), 2, VALUE_LINE_FORM) &&
+           are_read(make_quote_texts([":([a.\$b, 1])", ":([a.\nb, 1])", ":(@m a::\$b)", ":(@m a::\nInt)"]))
 end
 
 # As in Julia, `:(; b = 1)` is a tuple with names.

@@ -9,7 +9,7 @@ const MACRO_COMMA_FORM = "Julia gives a macro the values around this `,` as one 
 const MACRO_LAST_FORM = "a constant, a `return`, a `break` and a `continue` without parentheses are the last part of the call of a macro, because Julia reads no other part behind them"
 const MACRO_SIGN_FORM = "a space before this sign and none behind it start another value of the macro; write `value - other` for one value, or `(-other)` for another one"
 const QUOTE_IN_QUOTE = "a `quote` in a `quote` is not in the language; make the inner one in a function of its own"
-const VALUE_LINE_FORM = "write the `\$` in the line of the `.` before it, because Julia reads `[value.` and `\$name]` in two lines as an operator"
+const VALUE_LINE_FORM = "write the `\$` in the line of the `.` or of the `::` before it, because Julia reads a `\$` in the next line as an operator"
 const CODE_VALUE_FORM = "`:( … )` holds one value; write more than one statement as `quote … end`"
 const VALUE_OF_QUOTE_FORM = "write a value in a `quote` as `\$name`, as `\$(value)`, or as `\$(list...)` for the elements of a list"
 const VALUE_IN_TEXT_FORM = "the code in a text of a `quote` holds no value of the macro; write `string(\"a \", \$name)`, or make the whole text outside of the `quote`"
@@ -759,6 +759,7 @@ function print_line_call!(printer::Printer, node::Node, rest::Int)
     print!(printer, "@")
     print!(printer, get_macro_word(printer.names, node.name))
     printer.is_flat = was_flat || !has_long_part(printer, node)
+    is_too_long = false
     for index in 1:length(node.children)
         part = node.children[index]
         print!(printer, " ")
@@ -774,9 +775,11 @@ function print_line_call!(printer::Printer, node::Node, rest::Int)
             printer.line_start = part_line
             print_parts!(printer, part, true, 0)
         end
+        # Behind the last line of a long part, the next parts can fill this line.
+        is_too_long = is_too_long || is_line_too_long(printer, part_line)
     end
     printer.is_flat = was_flat
-    if !was_flat && (get_width(printer) + rest > LINE_LIMIT || is_line_too_long(printer, line_start))
+    if !was_flat && (get_width(printer) + rest > LINE_LIMIT || is_too_long)
         remove_bytes!(printer, count)
         printer.line_start = line_start
         print_enclosed_call!(printer, node, rest)
