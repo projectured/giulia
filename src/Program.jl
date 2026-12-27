@@ -194,7 +194,8 @@ is_valid(check::Check) = isempty(check.errors) && check.blocked_by === nothing
 """
 The functions that can not run, each with the definition whose error stops it. A function can not run
 when a run of it can reach a function that is not valid. When it can reach more than one, the first one in the
-order of `sort_slots!` counts, so the answer does not depend on the edits before. A function that has `f` as a value can reach each method of `f`.
+order of `sort_slots!` counts, so the answer does not depend on the edits before. A function that has `f` as a value can reach each method of `f`, and of a method
+with type parameters only the general code.
 """
 function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
     obstacles = Dict{String,String}()
@@ -205,7 +206,8 @@ function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
         is_valid(check) || (obstacles[slot] = find_error_slot(checks, slot))
         foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), [check.called_slots; check.value_slots])
     end
-    get_callers(slot) = [get(callers, slot, String[]); get(callers, make_function_type_slot(slot), String[])]
+    get_callers(slot) = is_exact_slot(slot) && !is_general_slot(slot) ? get(callers, slot, String[]) :
+                        [get(callers, slot, String[]); get(callers, make_function_type_slot(slot), String[])]
     for invalid_slot in sort_slots!(collect(keys(obstacles)))
         waiting = [invalid_slot]
         while !isempty(waiting)

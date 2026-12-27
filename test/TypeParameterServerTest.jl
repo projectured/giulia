@@ -1131,6 +1131,31 @@ end
     end
 end
 
+# The error is in the code for an `Int`, which only a call with an `Int` runs.
+@testset "an error in an exact code blocks no function that has the function only as a value, in both servers" begin
+    with_both_servers() do ask
+        answer = ask("set", "--all"; input = """
+            function count_down(size::T) where {T}
+                if size < 1
+                    return 1
+                end
+                return count_down(size - 1)
+            end
+            function make()
+                return count_down
+            end
+            function test_value()
+                return make() === count_down
+            end
+            function test_call()
+                return count_down(3) == 1
+            end
+            """)
+        @test contains(answer, "with T = Int: count_down(Any) calls itself and has no written result type") && contains(answer, "\"blocked_count\": 1,")
+        @test contains(answer, "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_call()\"")
+    end
+end
+
 # The store still has the code of the method from before the edit, and no call can select it.
 @testset "an edit of a method that the program uses as a value leaves no error of its old code" begin
     write_program(type) = """
