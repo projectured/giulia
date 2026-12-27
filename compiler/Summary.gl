@@ -1463,6 +1463,7 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     if target.kind == NODE_FIELD
         add_field_steps!(facts, checker, target)
     end
+    given = value
     value = place_value!(facts, checker, value, type, target.type, source)
     if target.kind == NODE_FIELD && find_field_struct(checker.program, target.children[1].type) == 0
         # The run process gets the value in a box, and writes it into the field.
@@ -1473,6 +1474,15 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         add_index_throws!(facts, checker, target)
     end
     add_placed_throws!(facts, checker, type, target.type, node)
+    changed = 0
+    if converts_by_method(checker.program, type, target.type)
+        # A part of a tuple, as in `disc.count, disc.radius = 1, value`, has no call of `%placed` in the tree. The code calls the method when the run process asks for it.
+        given = place_value!(facts, checker, given, type, NAME_ANY, source)
+        changed = add_call_step!(facts, checker, target, get_change_slot(checker.program.names), [0, given])
+    end
+    if changed != 0 && object != 0
+        add_step!(facts, STEP_STORE, object, changed, node)
+    end
     if object != 0
         add_step!(facts, STEP_STORE, object, value, node)
         # The compiler does not know the field of an open use, so the whole object changes.

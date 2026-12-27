@@ -378,19 +378,18 @@ function write_run_type_test!(writer::LlvmWriter, value::String, type::Int, test
     return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SUBTYPE), "(ptr %table, i64 ", get_type_number!(writer, type), ", i64 ", number, ")"])
 end
 
-# The value of a `return` as a value of the written type of the result.
-function write_run_conversion!(writer::LlvmWriter, value::String, node::Node)
-    open = write_converted!(writer, value, node.children[1].type, NAME_ANY)
-    number = write_type_number!(writer, node.children[2].name)
-    change = find_change_slot(writer.checker.program, node.children[1].type)
+# A value of the type `from` as a value of the type `to`, whose number is `number`. The run process changes it, or a method of `convert` that the code calls.
+function write_run_conversion!(writer::LlvmWriter, value::String, from::Int, number::String, to::Int)
+    open = write_converted!(writer, value, from, NAME_ANY)
+    change = find_change_slot(writer.checker.program, from)
     if change == 0
         changed = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_CONVERT_VALUE), "(ptr %table, i64 ", number, ", ptr ", open, ", ptr ", write_language_types!(writer), ")"])
-        return write_converted!(writer, changed, NAME_ANY, node.type)
+        return write_converted!(writer, changed, NAME_ANY, to)
     end
     round = write_change_start!(writer, open)
     changed = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_CONVERT_VALUE), "(ptr %table, i64 ", number, ", ptr %given", round, ", ptr ", write_change_types!(writer), ")"])
     write_change_end!(writer, change, round, changed)
-    return write_converted!(writer, changed, NAME_ANY, node.type)
+    return write_converted!(writer, changed, NAME_ANY, to)
 end
 
 # `T[a, b]`, and `[a, b]`, whose type the run process finds from the values.

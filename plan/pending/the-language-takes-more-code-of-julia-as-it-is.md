@@ -636,7 +636,7 @@ end
 - **The check puts the call around the value.** The place `disc.radius = 1` becomes `disc.radius = %placed(Radius, 1)`. Each pass of the check takes the call away and decides again, because the type of the value can grow.
 - **The code writes the value first and the call at the place.** Julia computes all values of an array and of a struct before it changes the first one. `new(a, b)`, `push!` and `return` change each value where it is.
 - **A scoped value has its own function,** `%converted`, without the test whether the value fits, because `with` of Julia asks `convert` for each value.
-- **A part of a tuple changes by no method yet:** `disc.radius, count = (1, 2)` is an error of the edit with this reason. The two assignments `radius, count = (1, 2)` and `disc.radius = radius` do the same.
+- **A part of a tuple has no node for its value,** as in `disc.radius, count = (1, 2)`. So its code asks the run process, as a place does whose type only the run finds, and calls `%placed` when the run process names the type.
 
 **What the code of 5.3 decided.** These points are decisions of the assistant, on 2026-12-27:
 
