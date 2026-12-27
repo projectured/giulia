@@ -28,7 +28,11 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `filter`, `count` | a function for a character, and a text |
 | [library/pattern.gl](../../../library/library/pattern.gl) | `Regex` | [the text of a regular expression](#regular-expressions), alone or with a text of flags, such as `"im"` |
 | [library/match.gl](../../../library/library/match.gl) | `match`, `eachmatch`, `occursin` | a `Regex` and a text or a part of a text, `match` also with a first place |
+| | `findfirst`, `findnext`, `findall`, `count`, `startswith`, `endswith`, `chopprefix`, `chopsuffix`, `split` | a `Regex` and [a text or a part of a text](#the-functions-for-texts-with-a-pattern), with the keywords that they have for a text |
 | | `found[1]`, `found["name"]`, `found[:name]`, `haskey`, `keys`, `length`, the loop with `iterate` | a `RegexMatch`, with the fields `match`, `captures`, `offset`, `offsets` and `regex` |
+| [library/replacement.gl](../../../library/library/replacement.gl) | `replace` | a text and one pair or more, of which some begin with a `Regex` |
+| | `SubstitutionString` | [a text that names the groups of a match](#the-functions-for-texts-with-a-pattern), such as `SubstitutionString("\\2, \\1")` |
+| | `unescape_string` | a text, alone or with the characters that keep their backslash |
 | [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isxdigit`, `isletter`, `isspace`, `isuppercase`, `islowercase`, `isascii`, `titlecase`, `lowercase`, `uppercase`, `textwidth`, `codepoint` | a `Char`; `isascii` also a text |
 | | `isidentifier` | a text, a part of a text or a `Symbol`. Julia does not export it, so write `Base.isidentifier` there. |
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two or three values of the type `Int`, or of the type `Float64`, or one value of each type |
@@ -160,7 +164,8 @@ end
 - **`replace(text, a => b, c => d)`** goes through the text one time. At each place the first pair that fits counts. A pattern is a text, a `Char`, a function for a character, or an array, a tuple or a set of characters. What stands behind the
   `=>` is a value that `print` writes, or a function that gets the part, or the character when the pattern is for a character.
 - **`strip(text, "ab")` is an error of the edit,** because Julia throws an `ArgumentError` there. Write `strip(text, ('a', 'b'))`.
-- **What is missing:** `replace`, `split`, `findfirst` and the others with a `Regex` ([regular expressions](#regular-expressions)); `findprev`; `replace` for a list; `replace(output, text, pairs...)`; `chopprefix` and `chopsuffix` with a `Char`.
+- **A `Regex` can stand in the place of the text that these functions look for** ([regular expressions](#the-functions-for-texts-with-a-pattern)).
+- **What is missing:** `findprev`; `replace` for a list; `replace(output, text, pairs...)`; `chopprefix` and `chopsuffix` with a `Char`.
 
 ## Regular expressions
 
@@ -177,12 +182,31 @@ end
 ```
 
 - **`Regex(text, flags)` reads a pattern with the rules of Julia,** which has them from the C library PCRE2. The flags are `i`, `m`, `s` and `x`. A wrong pattern throws an `ErrorException` with the text and the offset of Julia.
-- **There is no literal `r"…"` yet,** and `replace`, `split`, `findfirst` and the others take no pattern yet. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-the-regular-expressions-part-45) has both. Until then, make a pattern one time and keep it in a
+- **There is no literal `r"…"` yet,** and no `s"…"`. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-the-regular-expressions-part-45) has both. Until then, make a pattern one time and keep it in a
   field or a variable, because each `Regex(text)` reads the text again.
 - **A group can be `nothing`,** so the compiler takes `parse(Int, found[2])`, `"$(found[1])"` and `found[1] * "x"` only after a test for `nothing` or with `::SubString{String}`. `String(found[1])`, `isempty(found[1])`, `length`, `strip`, `split`, `==` and `something(found[1], "")` need no test.
 - **The library has an engine of its own** ([decision 270](../../design/architecture-decisions.md#270-regular-expressions-have-an-own-engine-and-a-literal-has-machine-code-of-its-own)). `library/pattern.gl` reads a pattern into a tree and writes steps from it. `library/match.gl` goes through the steps. It keeps the
   ways that are left in an array, so a long text needs no deep stack.
 - **A search first looks for its first character.** The pattern knows which bytes a match can start with, and a text that each match has. So a long text without a match needs few steps.
+
+### The functions for texts with a pattern
+
+```julia
+replace("Ada Lovelace", Regex("(\\w+) (\\w+)") => SubstitutionString("\\2, \\1"))     # "Lovelace, Ada"
+replace("a  b", Regex("\\s+") => " ", 'a' => "A")                                    # "A b"
+split("a, b;c", Regex("[,;]\\s*"))                                                  # ["a", "b", "c"]
+findall(Regex("[0-9]+"), "a1b22")                                                  # [2:2, 4:5]
+startswith("name = 1", Regex("\\w+ ="))                                             # true
+chopsuffix("photo.jpg", Regex("\\.\\w+"))                                           # "photo"
+```
+
+- **`SubstitutionString` names the groups of the match:** `\1` by its number, `\g<name>` by its name, and `\0` for the whole match. `\\` is a backslash, and `\n` and the other escape sequences work too. In a text of the program, each backslash needs a
+  second one. A wrong text throws the error of Julia, `Bad replacement string: …`.
+- **A function after `=>` gets the text of the match,** and not the groups.
+- **`replace`, `findall` and `split` make no `RegexMatch`.** One search goes through the whole text, so a match costs only its own steps.
+- **`startswith` and `chopprefix` look only at the start,** so the pattern needs no `^`. `endswith` and `chopsuffix` take the first match that ends at the end of the text.
+
+### Forms and results that differ from Julia
 
 **A form that the library does not have is an error,** for example ``Giulia has no `\K` in a pattern``, and never a wrong result:
 
@@ -206,6 +230,9 @@ end
 | `(ab\|b)\w{2}` in `xbcd` | `nothing`, a fault in the machine code of PCRE2 10.49 | the match `bcd` |
 | `.+\R` in `"ab\r"` | `nothing`, because PCRE2 thinks that `.` and `\R` have no character in common | the match |
 | `eachmatch` in a text with bytes that belong to no character, after an empty match | goes on behind the next wrong byte | gives also the matches before it |
+| `startswith`, `endswith`, `chopprefix` and `chopsuffix` with a pattern, in a text with bytes that belong to no character | the text also starts behind such a byte, and also ends before it | the text has one start and one end |
+| `findnext` or `match` from a place inside of a character | can lose the next matches | gives the first match after this character |
+| `findnext` with a pattern from a place before the text | an `InexactError` | the error `PCRE.exec error: bad offset value` |
 | a pattern with two faults, such as `[\w-\y]` | the error names one of them | the error can name the other one |
 
 ## Texts from other values

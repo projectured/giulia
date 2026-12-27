@@ -175,6 +175,8 @@ function findall₈₂₅₆(pattern::P, text::S;
     end
 end
 
+function find_pattern₈₂₅₇ end
+
 # The first and the last place of a pattern of `replace` from a place on. A pattern that is nowhere has a place behind the end of the text.
 function find_pattern₈₂₅₇(pattern::P, text::String,
                           place::Int)::Tuple{Int,Int} where {P<:Union{String,SubString{String}}}
@@ -202,6 +204,15 @@ function find_pattern₈₂₅₇(characters::C, text::String,
                           place::Int)::Tuple{Int,Int} where {C<:Union{AbstractSet,AbstractVector,Tuple}}
     return find_pattern(character -> character in characters, text, place)
 end
+
+function make_finder₈₇₅₄ end
+
+# What finds a pattern of `replace` in a text. Most patterns find themselves.
+function make_finder₈₇₅₄(pattern::P, text::String)::P where {P}
+    return pattern
+end
+
+function write_change₈₂₅₈ end
 
 # Write what stands in the place of a pattern. A function gets the text that was there.
 function write_change₈₂₅₈(output::IOBuffer, pattern::P, change::C, text::String, first::Int,
@@ -232,7 +243,8 @@ function replace₈₂₅₉(text::S, change::Pair{A,B};
     count == 0 && return whole
     check_change_count(count)
     size = ncodeunits(whole)
-    first, last = find_pattern(change.first, whole, 1)
+    pattern = make_finder(change.first, whole)
+    first, last = find_pattern(pattern, whole, 1)
     first > size + 1 && return whole
     output = IOBuffer()
     start = 1
@@ -241,7 +253,7 @@ function replace₈₂₅₉(text::S, change::Pair{A,B};
         # A pattern without a character does not stand directly behind the change before.
         if start == 1 || start <= last
             print(output, copy_bytes(whole, start, first - 1))
-            write_change(output, change.first, change.second, whole, first, last)
+            write_change(output, pattern, change.second, whole, first, last)
         end
         left = left - 1
         if first > size
@@ -254,7 +266,7 @@ function replace₈₂₅₉(text::S, change::Pair{A,B};
             start = first
         end
         left == 0 && break
-        first, last = find_pattern(change.first, whole, next)
+        first, last = find_pattern(pattern, whole, next)
     end
     print(output, copy_bytes(whole, start, size))
     return String(take!(output))
@@ -275,9 +287,12 @@ function replace₈₂₅₉(text::S, one::Pair, other::Pair, more::Pair...;
     check_change_count(count)
     size = ncodeunits(whole)
     changes = Any[one, other, more...]
+    patterns = Any[]
     found = Tuple{Int,Int}[]
     for change in changes
-        push!(found, find_pattern(change.first, whole, 1))
+        pattern = make_finder(change.first, whole)
+        push!(patterns, pattern)
+        push!(found, find_pattern(pattern, whole, 1))
     end
     place = find_first_change(found)
     found[place][1] > size + 1 && return whole
@@ -288,7 +303,7 @@ function replace₈₂₅₉(text::S, one::Pair, other::Pair, more::Pair...;
         first, last = found[place]
         if start == 1 || start <= last
             print(output, copy_bytes(whole, start, first - 1))
-            write_change(output, changes[place].first, changes[place].second, whole, first, last)
+            write_change(output, patterns[place], changes[place].second, whole, first, last)
         end
         left = left - 1
         if first > size
@@ -303,7 +318,7 @@ function replace₈₂₅₉(text::S, one::Pair, other::Pair, more::Pair...;
         left == 0 && break
         for number in 1:length(changes)
             if found[number][1] < next
-                found[number] = find_pattern(changes[number].first, whole, next)
+                found[number] = find_pattern(patterns[number], whole, next)
             end
         end
         place = find_first_change(found)
@@ -349,6 +364,12 @@ end
 function split₇₁₉₇(text::S, separator::T; limit::Int = 0,
                    keepempty::Bool = true)::Vector{SubString{String}} where {S<:AbstractString,
         T<:AbstractString}
+    return split_between(text, separator, limit, keepempty)
+end
+
+# The parts of a text between the places that `findnext` gives for a separator.
+function split_between₈₇₅₅(text::S, separator::T, limit::Int,
+                           keepempty::Bool)::Vector{SubString{String}} where {S<:AbstractString, T}
     parts = SubString{String}[]
     first = 1
     place = 1

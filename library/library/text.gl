@@ -103,6 +103,8 @@ function prevind₁₂(text::S, index::Int)::Int where {S<:AbstractString}
     return thisind(text, index - 1)
 end
 
+function startswith₁₃ end
+
 function startswith₁₃(text::String, start::String)
     count = ncodeunits(start)
     if count > ncodeunits(text) ||
@@ -124,6 +126,8 @@ end
 function startswith₁₃(text::S, character::Char)::Bool where {S<:AbstractString}
     return ncodeunits(text) > 0 && text[1] == character
 end
+
+function endswith₁₄ end
 
 function endswith₁₄(text::S, stop::T)::Bool where {S<:AbstractString, T<:AbstractString}
     offset = ncodeunits(text) - ncodeunits(stop)
