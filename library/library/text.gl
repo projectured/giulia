@@ -103,6 +103,8 @@ function prevind₁₂(text::S, index::Int)::Int where {S<:AbstractString}
     return thisind(text, index - 1)
 end
 
+function startswith₁₃ end
+
 function startswith₁₃(text::String, start::String)
     count = ncodeunits(start)
     if count > ncodeunits(text) ||
@@ -124,6 +126,8 @@ end
 function startswith₁₃(text::S, character::Char)::Bool where {S<:AbstractString}
     return ncodeunits(text) > 0 && text[1] == character
 end
+
+function endswith₁₄ end
 
 function endswith₁₄(text::S, stop::T)::Bool where {S<:AbstractString, T<:AbstractString}
     offset = ncodeunits(text) - ncodeunits(stop)
@@ -391,17 +395,6 @@ function append_character!₅₇(bytes::Vector{UInt8}, character::Char)
     return nothing
 end
 
-# The text without the `\n` or the `\r\n` at its end.
-function chomp₈₃₅₂(text::String)::String
-    size = ncodeunits(text)
-    if size == 0 || codeunit(text, size) != UInt8(10)
-        return text
-    elseif size == 1 || codeunit(text, size - 1) != UInt8(13)
-        return copy_bytes(text, 1, size - 1)
-    end
-    return copy_bytes(text, 1, size - 2)
-end
-
 # The bytes of a text from a place to a place. Both ends can be in the middle of a character.
 function copy_bytes₆₇₆₁(text::S, first::Int, last::Int)::String where {S<:AbstractString}
     bytes = UInt8[]
@@ -412,6 +405,16 @@ function copy_bytes₆₇₆₁(text::S, first::Int, last::Int)::String where {S
 end
 
 function first₇₁₇₅(text::S)::Char where {S<:AbstractString}
+    return text[1]
+end
+
+# The one character of a text.
+function only₈₂₉₁(text::S)::Char where {S<:AbstractString}
+    if isempty(text)
+        throw(ArgumentError("Collection is empty, must contain exactly 1 element"))
+    elseif nextind(text, 1) <= ncodeunits(text)
+        throw(ArgumentError("Collection has multiple elements, must contain exactly 1 element"))
+    end
     return text[1]
 end
 
@@ -531,4 +534,59 @@ function all₇₁₈₂(test::F, text::S)::Bool where {F, S<:AbstractString}
         test(character) || return false
     end
     return true
+end
+
+# Whether the bytes of a text are UTF-8.
+function isvalid₈₈₆₀(text::S)::Bool where {S<:AbstractString}
+    place = 1
+    while place <= ncodeunits(text)
+        byte = Int(codeunit(text, place))
+        if byte < 128
+            place = place + 1
+            continue
+        elseif byte < 194 || byte > 244
+            return false
+        end
+        # The byte after the first one has narrower limits when the code point has a shorter form, is a surrogate or is too large.
+        low = 128
+        high = 191
+        if byte == 224
+            low = 160
+        elseif byte == 237
+            high = 159
+        elseif byte == 240
+            low = 144
+        elseif byte == 244
+            high = 143
+        end
+        count = 1
+        if byte >= 240
+            count = 3
+        elseif byte >= 224
+            count = 2
+        end
+        if place + count > ncodeunits(text)
+            return false
+        end
+        for next in (place + 1):(place + count)
+            value = Int(codeunit(text, next))
+            if value < low || value > high
+                return false
+            end
+            low = 128
+            high = 191
+        end
+        place = place + count + 1
+    end
+    return true
+end
+
+# Whether a character of the text starts at a place.
+function isvalid₈₈₆₀(text::S, place::Int)::Bool where {S<:AbstractString}
+    return place >= 1 && place <= ncodeunits(text) && thisind(text, place) == place
+end
+
+# The bytes of a text.
+function sizeof₈₈₆₁(text::S)::Int where {S<:AbstractString}
+    return ncodeunits(text)
 end

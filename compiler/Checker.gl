@@ -728,7 +728,7 @@ function check_function_once!(checker::FunctionChecker)
         return
     end
     check_default_methods!(checker, tree)
-    if takes_methods(tree.name) && !is_property_name(tree.name) && !lists_properties(tree.name)
+    if takes_methods(tree.name) && !is_property_name(tree.name) && !lists_properties(tree.name) && !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
         check_open_places!(checker, tree)
     end
     body = tree.children[3]
@@ -773,6 +773,7 @@ end
 
 # Julia has methods of the functions of the language for the types below its abstract types, such as `+(::Number, ::Number)`. A method of a program for a type
 # below them wins when each argument has an exact type or an abstract type of the program. With another open type, as in `Base.:+(a::Money, b)`, none of the two wins.
+# A method that the language makes for the values of a call, such as `language show(IO, Union{Nothing,Money})`, wins against no other one, so it can have each type.
 # The methods of Julia that write a value take each `IO`, so `Base.show(io::IO, money::Money)` wins against `show(::IO, ::Signed)`.
 # A keyword selects no method, so its type does not matter. The variables of the keywords stand after the other arguments.
 function check_open_places!(checker::FunctionChecker, tree::Node)

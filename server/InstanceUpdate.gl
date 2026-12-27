@@ -161,7 +161,7 @@ function append_changed_types!(bytes::Vector{UInt8}, store::Store, bound::BoundP
     reached = find_reached_slots(new, ASK_CODE, list_good_slots(new, changed))
     use = use_code!(new, reached, String[])
     if use.fault != ""
-        error(use.fault)
+        error(show_names(newest, use.fault))
     end
     append_entries!(bytes, store, new, state, reached, use, Int[], renamed)
     return length(reached) > 0
@@ -609,7 +609,7 @@ function append_old_types!(bytes::Vector{UInt8}, store::Store, comparison::TypeC
     end
     use = use_code!(old, sent, String[])
     if use.fault != ""
-        error(use.fault)
+        error(show_names(comparison.old, use.fault))
     end
     append_entries!(bytes, store, old, state, sent, use, Int[], SlotNames(Int[], String[]))
     append_pairs!(bytes, kinds)

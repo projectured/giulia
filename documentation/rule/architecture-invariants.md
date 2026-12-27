@@ -163,7 +163,7 @@ each process, and the hash of its text for LLVM can be its key.
 - **In the code:** the text for LLVM must not name a function of the C library, and each thing in the text that can differ between two runs
   must be a part of the text ([machine-code.md](../package/compiler/machine-code.md)).
 - **Kept by:** [CodeBlock.gl](../../server/CodeBlock.gl) in both servers, which refuses a block that needs something
-  outside it, and the kind `compiler` of [comparison/](../../comparison/compare.jl), which makes the same text for LLVM two times, as machine code and in stock Julia.
+  outside it, [Llvm.gl](../../server/Llvm.gl), which compiles a function with a table of addresses again without tables, and the kind `compiler` of [comparison/](../../comparison/compare.jl), which makes the same text for LLVM two times, as machine code and in stock Julia.
 
 ### GAR-CODE-STAYS-WHILE-CALLED
 

@@ -663,11 +663,7 @@ function get_julia_type_name(program::Program, type::Int)::String
     elseif is_address_type(names, type)
         return combine_texts(["Ptr{", get_julia_type_name(program, get_address_target(names, type)), "}"])
     elseif is_union_type(names, type)
-        texts = String[]
-        for member in get_member_types(names, type)
-            push!(texts, get_julia_type_name(program, member))
-        end
-        return combine_texts(["Union{", join_texts(texts, ", "), "}"])
+        return get_julia_union_name(program, type)
     elseif is_tuple_type(names, type)
         return get_julia_tuple_name(program, type)
     elseif is_repeated_part(names, type) && get_type_arguments(names, type)[1] == NAME_ANY
@@ -687,6 +683,66 @@ function get_julia_type_name(program::Program, type::Int)::String
         return combine_texts([get_text(names, get_written_family(names, type)), "{", join_texts(texts, ", "), "}"])
     end
     return show_function_types(get_text(names, type))
+end
+
+# The name of a union as a run prints it, with its members in the order of `list_shown_members`.
+function get_julia_union_name(program::Program, type::Int)::String
+    texts = String[]
+    for member in list_shown_members(program, type)
+        push!(texts, get_julia_type_name(program, member))
+    end
+    return combine_texts(["Union{", join_texts(texts, ", "), "}"])
+end
+
+# The types of a union in the order that a print has: `Nothing` first, and then the others in the order of their texts with the names of now. The type itself has its members
+# in the order of their long numbers, which are random, so two stores with one program have two orders. `is_member_before` of the run process gives a union that a run makes
+# the same order.
+function list_shown_members(program::Program, type::Int)::Vector{Int}
+    members = Int[]
+    texts = String[]
+    first = 1                                # the first place that the order of the texts decides
+    for member in get_member_types(program.names, type)
+        text = get_order_text(program, member)
+        push!(members, member)
+        push!(texts, text)
+        place = length(members)
+        if member == NAME_NOTHING_TYPE
+            first = place + 1
+        end
+        while place > first && is_before(text, texts[place - 1])
+            members[place] = members[place - 1]
+            texts[place] = texts[place - 1]
+            place = place - 1
+        end
+        members[place] = member
+        texts[place] = text
+    end
+    return members
+end
+
+# The text of a type that gives it its place in a union: that of the compiler, such as `NamedTuple{:a,Tuple{Int}}` for `@NamedTuple{a::Int64}`, with the names of now and with
+# the order of the print in each union inside.
+function get_order_text(program::Program, type::Int)::String
+    names = program.names
+    if !has_braces(names, type)
+        return show_thing_names(program, show_function_types(get_text(names, type)))
+    elseif is_limit(names, type)
+        return combine_texts(["<:", get_order_text(program, get_limit_type(names, type))])
+    end
+    parts = Int[]
+    if is_union_type(names, type)
+        parts = list_shown_members(program, type)
+    else
+        parts = get_written_arguments(names, type)
+    end
+    if length(parts) == 0
+        return get_text(names, type)         # `AbstractVector` and `Tuple{}`
+    end
+    texts = String[]
+    for part in parts
+        push!(texts, get_order_text(program, part))
+    end
+    return combine_texts([show_thing_names(program, get_text(names, get_written_family(names, type))), "{", join_texts(texts, ","), "}"])
 end
 
 # The size of a value of a type in LLVM, as a number of 8 bytes in a constant.

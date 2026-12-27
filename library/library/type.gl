@@ -158,3 +158,26 @@ end
 function zero₇₁₉₂(::Type{Int32})::Int32
     return Int32(0)
 end
+
+# Whether a number is the code point of a character.
+function isvalid₈₈₆₀(::Type{Char}, number::Int)::Bool
+    return number >= 0 && number < 55296 || number > 57343 && number < 1114112
+end
+
+# The distance from 1.0 to the next larger float.
+function eps₈₈₄₈()::Float64
+    return 2.220446049250313e-16
+end
+
+function eps₈₈₄₈(::Type{Float64})::Float64
+    return 2.220446049250313e-16
+end
+
+# The smallest float above 0 that has all its digits, and the largest float.
+function floatmin₈₈₉₃(::Type{Float64})::Float64
+    return 2.2250738585072014e-308
+end
+
+function floatmax₈₈₉₄(::Type{Float64})::Float64
+    return 1.7976931348623157e308
+end
