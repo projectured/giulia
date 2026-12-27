@@ -955,6 +955,44 @@ end
     @test (moved.outcome, moved.text) == (Giulia.passed, "1")
 end
 
+@testset "the last search before a run stops makes a long row of free pages" begin
+    # The run has 64 pages, and the large array needs 23 in a row. The kept arrays have 1 KB each, and the program drops 64 of each 128, so about each second
+    # page is nearly empty. After a normal search, about 32 pages are free, but they lie between pages that are more than half full. The last search moves these.
+    program = compile_program(TEXT_FUNCTIONS * """
+        function take_large(text::String)
+            small = Int[]
+            for index in 1:120
+                push!(small, 0)
+            end
+            kept = Vector{Int}[]
+            for index in 1:3000
+                values = copy(small)
+                values[1] = index
+                push!(kept, values)
+            end
+            for index in 1:3000
+                if rem(div(index, 64), 2) == 0
+                    kept[index] = small
+                end
+            end
+            large = Vector{Int}(undef, 187500)
+            large[187500] = 1
+            sum = large[187500]
+            for values in kept
+                sum = sum + values[1]
+            end
+            return make_number_text(sum)
+        end
+        """)
+    # The check of the memory fills each free page with a byte, so a pointer to an old place gives a wrong sum.
+    for is_checked in (nothing, "1")
+        (taken,) = withenv("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => is_checked) do
+            run_calls(program, ["take_large" => ""]; memory_limit = 2^22)
+        end
+        @test (taken.outcome, taken.text) == (Giulia.passed, string(1 + sum(index for index in 1:3000 if rem(div(index, 64), 2) == 1)))
+    end
+end
+
 @testset "the checks" begin
     text = TEXT_FUNCTIONS * """
         function add_small(first::Int, second::Int)
