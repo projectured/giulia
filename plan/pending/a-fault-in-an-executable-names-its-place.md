@@ -2,9 +2,11 @@
 
 **State:** a proposal of the assistant (2026-12-27). Nothing is built. The owner decides.
 
+**In short:** the executable writes the places of the calls that waited, as numbers, and `giulia explain-fault <file>` gives their names from the store. Each file gets about 0.5 kB of code and no table.
+
 ## The problem
 
-A fault in an executable says only what went wrong:
+A fault in an executable says only what went wrong, and not where:
 
 ```text
 editor: the index 5 is outside, the number of elements is 4
@@ -33,7 +35,11 @@ The store has all three. [The table of the calls](../../documentation/package/co
 
 The two numbers of the whole editor are estimates: the JSON editor has 8.1 MB of code for 5,517 definitions, and the whole editor has 32,599. A name counts as 40 bytes.
 
-**Way A in detail.** At a fault, the run process looks at each word of the stack. When the word is an address in the code of the program, it writes the place of the word in the stack and the place of the address in the code. Some of these words are old and belong to no call that waits. The store finds them: it knows the size of each frame, so it goes from the first return address to the next one and takes only those. The answer is exact, and the file has no table.
+**Way A in detail.** At a fault, the run process looks at each word of the stack, from the stack pointer that each entry of the machine keeps. When the word is an address in the code of the program, it writes the place of the word in the stack and the place of the address in the code. Some of these words are old and belong to no call that waits. The store finds them: it knows the size of each frame, so it goes from the first return address to the next one and takes only those. The answer is exact, and the file has no table.
+
+The command reads the file too. The file has its program, its processor, its safety level, and the slot, the place and the code of each function. So the store compares the code of each function in the list with its own, and never gives a wrong name.
+
+The same fault, after this change:
 
 ```text
 editor: the index 5 is outside, the number of elements is 4
@@ -48,7 +54,10 @@ the index 5 is outside, the number of elements is 4
 
 - **It costs almost nothing in each file,** so it needs no option, and it also works for a file that a person already has.
 - **It is the same rule as P7 and section 5.4 of [the plan of the profile](a-profile-names-the-functions-that-cost-time-and-memory.md):** the file has numbers, and the store has the names. A file with `--profile` can write the list from its own table later, and it needs the same command for the names.
-- **Its limit:** without the store, or after a `collect` of the program, the numbers have no names. The answer then says so. A long stack gives a long line, so the line has the first 200 and the last 50 places.
+- **Its limits:**
+  - The names need the store and the file. After a `collect` of the program, or when another version of `giulia` made other code, the answer says that there are no names. The person then builds the program again.
+  - An exception that goes through a `catch` or a `finally` has lost the calls of its first throw. The line has the calls that wait for the function with the `catch`. A list at each throw would cost time in each program that catches exceptions.
+  - A long stack gives a long line, so the line has the first 200 and the last 50 places.
 - *Against C:* P7 already rejected tables in each executable. *Against B alone:* a fault comes when nobody expects it, and the person did not build with the option.
 
 ## The steps

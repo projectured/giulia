@@ -129,4 +129,18 @@ proposal is to leave it out until a program needs it.
   - Left out, because the editor does not need them: `skipmissing` of a tuple, a set or a dictionary, `sum`, `minimum` and `maximum` of a `skipmissing`, and `coalesce` with more than four values.
 - [ ] **Step 4: the documents, the random programs and the measures.** *Done when* the random programs have both forms, and no row of the exact measures is more than 2 % worse.
 
+## 7. What the question for the land names
+
+Two rules change what the compiler accepts: M6 and M7 of section 4. These programs give another result than in stock Julia, and none of them gives a wrong value:
+
+| Program | Stock Julia | Giulia |
+| --- | --- | --- |
+| `missing == 1`, `missing < 1`, `missing + 1`, `!missing` | `missing` | an error of the edit, or the end of the run, with the name of the operation |
+| `f(Missing)` with `f(::Type{Union{Missing,T}}) where {T<:Item}` and a use of `T` | `T` is `Union{}` | an error of the edit |
+| `label == missing` with only the own method `==(a::Label, b)` | a `MethodError`, because the call is ambiguous | calls the method |
+| `hasmethod(f, Tuple{Type{Union{}}})` | `true` or `false` | an error of the edit |
+| `[Union{}, Int]` | an array of types | an error of the edit; `Type[Union{}, Int]` is correct |
+| `min(missing, 1)`, and other functions of the library with `missing` | `missing` | no method |
+| `skipmissing` of a tuple, a set or a dictionary, and `sum` of a `skipmissing` | works | no method |
+
 The seed and the land come after the land of `computed-constants`. The land needs a word of the owner of its own.
