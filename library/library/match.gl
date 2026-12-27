@@ -15,6 +15,12 @@ struct RegexMatchIterator₈₆₉₄{S}
     overlap₈₆₅₆::Bool
 end
 
+# Where a loop over the matches stands: the place of the next search, and whether the match before it was empty.
+struct MatchState₈₇₅₄
+    place₈₇₅₅::Int
+    was_empty₈₇₅₆::Bool
+end
+
 mutable struct PatternSearch₈₆₈₃{S}
     text₈₇₂₈::S
     # The first place of the match and the place after it, the same for each group, the places where the groups wait for their ends, and the starts of the loops. 0 stands for none.
@@ -51,11 +57,11 @@ function eachmatch₈₆₁₇(pattern::Regex, text::S;
     return RegexMatchIterator{String}(pattern, String(text), overlap)
 end
 
-# The state has the place of the next search, and whether the match before it was empty.
 function Base.iterate(matches::RegexMatchIterator{S},
-                      state::Tuple{Int,Bool} = (1,
-                                                false))::Union{Nothing,Tuple{RegexMatch{String},Tuple{Int,Bool}}} where {S}
-    place, was_empty = state
+                      state::MatchState = MatchState(1,
+        false))::Union{Nothing,Tuple{RegexMatch{String},MatchState}} where {S}
+    place = state.place
+    was_empty = state.was_empty
     while true
         found = find_match(matches.regex, matches.string, place, was_empty)
         if found !== nothing
@@ -64,7 +70,7 @@ function Base.iterate(matches::RegexMatchIterator{S},
             if matches.overlap && !is_empty
                 next = nextind(matches.string, found.offset)
             end
-            return (found, (next, is_empty))
+            return (found, MatchState(next, is_empty))
         elseif !was_empty || place > ncodeunits(matches.string)
             return nothing
         end
