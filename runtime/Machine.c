@@ -369,6 +369,7 @@ static WaitingCalls thrown_calls;
 
 // The code of the program that reads the tables of the calls, or NULL. Without tables, each list is empty.
 static AddWaitingCalls *read_waiting_calls;
+static bool lists_each_fault;
 
 static void add_calls(WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end) {
     if (read_waiting_calls) read_waiting_calls(list, instruction, is_waiting, stack, end);
@@ -670,7 +671,8 @@ static RARE void write_undefined_text(char **table, int64_t type, const char *na
 // when the run changed an argument.
 static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t second) {
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
-    if (is_exception(kind)) fault.calls = thrown_calls;
+    if (lists_each_fault && !is_exception(kind) && kind != FAULT_WAIT) list_thrown_calls(NULL);
+    if (is_exception(kind) || lists_each_fault) fault.calls = thrown_calls;
     if (kind == FAULT_WAIT) list_waiting_tasks(get_machine(table)->tasks, &fault.tasks);
     switch ((enum FaultKind)kind) {
     case FAULT_ERROR:
@@ -5276,6 +5278,8 @@ void start_run(Program *program, const CallStack *stack) {
     machine.stop_delays = 0;
     is_stop_asked = false;
     read_waiting_calls = program->add_waiting_calls;
+    lists_each_fault = program->lists_each_fault;
+    thrown_calls.count = 0;
     machine.active_declaration = 0;     // a run that a fault ended did not write the old value back
     machine.active_writes_declaration = 0;
     machine.handler = NULL;

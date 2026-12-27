@@ -85,6 +85,8 @@ struct CodeImage
     numbers::Vector{Int}                     # the numbers again, in the order of the blocks
     offsets::Vector{Int}                     # the place of the block of each function in `code`
     callers::Vector{Int}                     # the place of the code for each signature
+    stored_places::Vector{Int}               # the place of each block in the code file of the store, and then those of the code for the signatures
+    stored_file::Int                         # the number of this code file
     largest::Int                             # the largest number
     compiled::Vector{Int}                    # the slots whose code this request made
     fault::String
@@ -95,7 +97,7 @@ function make_code_image(program::Program, reached::Vector{Int}, signatures::Vec
     store = program.store.store
     use = use_code_for!(program, ASK_DIRECT_CODE, reached, signatures, target)
     if use.fault != ""
-        return CodeImage(UInt8[], Int[], Int[], Int[], Int[], 0, Int[], use.fault)
+        return CodeImage(UInt8[], Int[], Int[], Int[], Int[], Int[], 0, 0, Int[], use.fault)
     end
     file = find_code_file(store, use.file)
     largest = 0
@@ -109,18 +111,21 @@ function make_code_image(program::Program, reached::Vector{Int}, signatures::Vec
     code = UInt8[]
     numbers = Int[]
     offsets = Int[]
+    stored_places = Int[]
     for number in 1:largest
         index = find_value(places, number)
         if index != 0
             push!(numbers, number)
+            push!(stored_places, use.places[index])
             push!(offsets, add_block!(code, file, use.places[index]))
         end
     end
     callers = Int[]
     for index in 1:length(use.callers)
         push!(callers, add_block!(code, file, use.callers[index]))
+        push!(stored_places, use.callers[index])
     end
-    return CodeImage(code, use.numbers, numbers, offsets, callers, largest, use.compiled, "")
+    return CodeImage(code, use.numbers, numbers, offsets, callers, stored_places, use.file, largest, use.compiled, "")
 end
 
 # The file of a code file that this process holds the lock of.

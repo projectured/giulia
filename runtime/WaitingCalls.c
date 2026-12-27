@@ -42,7 +42,8 @@ void forget_frames(void) {
     memset(sampled_frames, 0, sizeof sampled_frames);
 }
 
-static int64_t read_packed_number(const unsigned char **table) {
+// Reads a number with 7 bits in each byte, the lowest bits first. The highest bit of a byte says that the number goes on.
+int64_t read_packed_number(const unsigned char **table) {
     int64_t number = 0;
     for (int shift = 0;; shift += 7) {
         unsigned char byte = *(*table)++;
@@ -102,8 +103,8 @@ static const Frame *find_frame(Frame *known, const char *instruction) {
 // The place of the first of the last calls. A later call takes this place, and then the next one is the first.
 static int64_t get_last_place(const WaitingCalls *list) { return WAITING_CALL_LIMIT - LAST_CALL_COUNT + list->count % LAST_CALL_COUNT; }
 
-// A call of a made slot has the number 0, because it belongs to no expression.
-static void add_waiting_call(WaitingCalls *list, int64_t slot, int64_t call) {
+// Adds a call to a list. A call of a made slot has the number 0, because it belongs to no expression.
+void add_waiting_call(WaitingCalls *list, int64_t slot, int64_t call) {
     if (slot == 0 || call == 0) return;
     int64_t index = list->count < WAITING_CALL_LIMIT ? list->count : get_last_place(list);
     list->calls[index].slot = (int32_t)slot;
@@ -135,7 +136,7 @@ void add_waiting_calls(WaitingCalls *list, const char *instruction, bool is_wait
 }
 
 // The index of the call at a place of a list, in the order of the calls.
-static int64_t find_call_index(int64_t count, int64_t place) {
+int64_t find_call_index(int64_t count, int64_t place) {
     int64_t first_last = WAITING_CALL_LIMIT - LAST_CALL_COUNT;
     return count <= WAITING_CALL_LIMIT || place < first_last ? place : first_last + (count + place - first_last) % LAST_CALL_COUNT;
 }

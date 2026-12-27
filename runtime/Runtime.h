@@ -41,8 +41,9 @@ typedef struct {
                                         // and for a slot `field X` the name of the field
     struct Text **field_names;          // for the slot of a type the names of its fields, or NULL for a program without a slot `field X`
     // The code that reads the tables of the calls, or NULL without tables. In the code file of a store, the size of its code lies before each block, and the
-    // table of its calls behind it. An executable has no tables, so its run process does not have this code.
+    // table of its calls behind it. An executable has only the sizes of the frames, and code of its own that reads them (`FrameSizes.c`).
     AddWaitingCalls *add_waiting_calls;
+    bool lists_each_fault;              // the end of a run also has the calls that waited when no exception was the cause
 } Program;
 
 // A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of
@@ -280,6 +281,7 @@ typedef struct WaitingCalls {
 
 // The numbers of a list in an answer: the count of all calls, and the slot and the place of each call that is here, in their order.
 enum { WAITING_CALL_NUMBERS = 1 + 2 * WAITING_CALL_LIMIT };
+int64_t find_call_index(int64_t count, int64_t place);
 int64_t get_call_numbers(const WaitingCalls *list, int64_t *numbers);
 void read_call_numbers(WaitingCalls *list, const int64_t *numbers);
 
@@ -1076,6 +1078,10 @@ typedef struct {
 void start_run(Program *program, const CallStack *stack);
 void prepare_walk(const Program *program, const char *start_code);
 AddWaitingCalls add_waiting_calls;
+AddWaitingCalls add_executable_calls;
+int64_t read_packed_number(const unsigned char **table);
+void add_waiting_call(WaitingCalls *list, int64_t slot, int64_t call);
+void prepare_frame_sizes(Program *program, const int64_t *blocks, int64_t block_count, int64_t start_caller, int file, int64_t place, int64_t size);
 // The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
 // the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.
 enum { SAMPLED_CALL_LIMIT = 1000, LAST_SAMPLED_CALLS = 100 };

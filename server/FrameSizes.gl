@@ -1,0 +1,96 @@
+# The sizes of the frames of an executable. At a fault, its run process goes with them from a call to the call that waits for it (`runtime/FrameSizes.c`). They
+# come from the tables of the calls, which the store keeps behind each block (`CallTable.gl`). The file has no other part of these tables, so it has no name and
+# no expression.
+#
+# The sizes of a block are numbers in the form of `append_packed_number!`. A size is one more than the words between the stack pointer and the return address of the function, as
+# in the table.
+#   2 * size               each call of the block has this size. The function starts with the instructions that push registers, and then one subtraction makes its frame.
+#   1 + 2 * count          each other block: `count` rows follow, each one with the bytes from the place of the row before it, and the size from this place on
+
+const LARGEST_COMMON_SIZE = 513              # a larger frame touches its pages one after the other, so its size changes with each of them
+const PUSH_SIZE = 2                          # the most bytes of an instruction that pushes a register
+const SUBTRACTION_SIZE = 7                   # the most bytes of the instruction that takes the rest of the frame
+
+# The sizes of the frames of each block of an image, in the order of the blocks.
+function make_frame_sizes(store::Store, image::CodeImage)
+    file = find_code_file(store, image.stored_file)
+    bytes = UInt8[]
+    for place in image.stored_places
+        append_frame_sizes!(bytes, read_call_table(store, file, place))
+    end
+    return bytes
+end
+
+# Add the sizes of the frames of a block. `table` is the table of its calls.
+function append_frame_sizes!(bytes::Vector{UInt8}, table::Vector{UInt8})
+    reader = DebugReader(table, 0)
+    rows = take_table_rows!(reader)
+    size = find_common_size(rows)
+    if size >= 0 && !has_inner_function(reader)
+        append_packed_number!(bytes, 2 * size)
+        return
+    end
+    append_packed_number!(bytes, 1 + 2 * length(rows.places))
+    place = 0
+    for index in 1:length(rows.places)
+        append_packed_number!(bytes, rows.places[index] - place)
+        append_packed_number!(bytes, rows.values[index])
+        place = rows.places[index]
+    end
+end
+
+# Read the rows of the frames, which are the first part of a table.
+function take_table_rows!(reader::DebugReader)
+    rows = TableRows(Int[], Int[])
+    place = 0
+    for index in 1:take_packed_number!(reader)
+        place = place + take_packed_number!(reader)
+        push!(rows.places, place)
+        push!(rows.values, take_packed_number!(reader))
+    end
+    return rows
+end
+
+# The one size that each call of a block has, or -1. A call needs the stack at a multiple of 16 bytes, so an odd size is that of an instruction at the end of
+# the function, such as its return. A block without a function has the size 0.
+function find_common_size(rows::TableRows)
+    count = length(rows.places)
+    if count == 0
+        return 0
+    end
+    index = 1
+    while index < count && rows.values[index + 1] == rows.values[index] + 1 && rows.places[index + 1] <= rows.places[index] + PUSH_SIZE
+        index = index + 1
+    end
+    if index < count && rows.values[index + 1] > rows.values[index] && rows.places[index + 1] <= rows.places[index] + SUBTRACTION_SIZE
+        index = index + 1
+    end
+    size = rows.values[index]
+    if rows.places[1] != 0 || size > LARGEST_COMMON_SIZE
+        return 0 - 1
+    end
+    for later in index + 1:count
+        value = rows.values[later]
+        if value != size && (value > size || rem(value, 2) == 0)
+            return 0 - 1
+        end
+    end
+    return size
+end
+
+# Whether a block can have a function behind its first one, such as the copy of a small function that calls itself. `reader` is at the second part of the table, where
+# each such function starts with a row without a call.
+function has_inner_function(reader::DebugReader)
+    place = 0
+    for index in 1:take_packed_number!(reader)
+        place = place + take_packed_number!(reader)
+        copies = take_packed_number!(reader)
+        for number in 1:2 * copies
+            take_packed_number!(reader)
+        end
+        if take_packed_number!(reader) == 0 && copies == 0 && place > 0
+            return true
+        end
+    end
+    return false
+end
