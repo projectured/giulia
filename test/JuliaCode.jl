@@ -50,7 +50,7 @@ function change_code(value::Expr)
 end
 
 function change_call(args)
-    if args[1] in (:+, :*) && length(args) > 3
+    if args[1] in (:+, :*) && length(args) > 3 && !any(part -> Meta.isexpr(part, :...), args)
         return foldl((left, right) -> Expr(:call, args[1], left, right), change_codes(args[2:end]))
     elseif args[1] in (:requires, :provides) && length(args) == 3 && args[3] == (args[1] === :requires ? 1 : 2)
         args = args[1:2]

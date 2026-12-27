@@ -975,7 +975,14 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_name!(printer, NAME_INVOKE)
         print_call_values!(printer, parts, 1, rest)
     elseif node.kind == NODE_LIST_CALL && node.name != 0
-        print_name!(printer, node.name)
+        if is_method_operator(node.name)
+            # `(+)(pair...)`: the parser takes no list directly behind an operator.
+            print!(printer, "(")
+            print_name!(printer, node.name)
+            print!(printer, ")")
+        else
+            print_name!(printer, node.name)
+        end
         print_call_values!(printer, list_given_values(node), 1, rest)
     elseif node.kind == NODE_VALUE_CALL || node.kind == NODE_LIST_CALL
         values = node.children

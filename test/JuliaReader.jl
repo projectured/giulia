@@ -589,7 +589,7 @@ end
 "Whether the last part of a guard such as `a && b || c` does something, so that the guard is a statement."
 function ends_with_action(value)
     Meta.isexpr(value, (:&&, :||)) && return ends_with_action(value.args[2])
-    Meta.isexpr(value, :call) && return !(value.args[1] in OPERATORS) || value.args[1] === :|>
+    Meta.isexpr(value, :call) && return !(value.args[1] in OPERATORS) || value.args[1] === :|> || any(is_list, value.args)
     return Meta.isexpr(value, (:(=), :return, :break, :continue, :do)) || is_async(value) || is_macro_call(value)
 end
 
@@ -777,10 +777,11 @@ end
 "A value of a call, of an array or of a tuple, or a list whose elements are such values."
 describe_call_value(value) = Meta.isexpr(value, :..., 1) ? join_parts("...", describe_value(only(value.args))) : describe_value(value)
 
-"`f(title, row...)`. The language has no such call of an operator."
+"`f(title, row...)` or `(+)(pair...)`. The parser of Julia gives `+(pair...)` the same tree, and the language refuses this form."
 function describe_list_call(args)
-    check(is_name(args[1]) && !(args[1] in OPERATORS))
-    return describe_call(get(C_TYPES, args[1], args[1]), args[2:end]; has_keywords = true)
+    is_operator = args[1] in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, args[1])
+    check(is_operator || is_name(args[1]) && !(args[1] in OPERATORS))
+    return describe_call(get(C_TYPES, args[1], args[1]), args[2:end]; has_keywords = !is_operator)
 end
 
 "A call of a function or of a type with its values and its keywords."

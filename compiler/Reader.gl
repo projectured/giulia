@@ -2376,8 +2376,6 @@ function check_list_call!(reader::PathReader, node::Node, assigned::Vector{Bool}
         if is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_address_type(names, node.name) || node.name == NAME_ENUMERATE || node.name == NAME_ZIP ||
            node.name == NAME_HASMETHOD || node.name == NAME_INVOKE
             add_code_error!(reader.reading, node, combine_texts(["the call of `", get_text(names, node.name), "` with a list is not in the language yet; give it each value"]))
-        elseif is_operator(node.name) || node.name == NAME_NOT
-            add_code_error!(reader.reading, node, OPERATOR_LIST_FORM)
         elseif node.name == NAME_WITH
             add_code_error!(reader.reading, node, WITH_FORM)
         end

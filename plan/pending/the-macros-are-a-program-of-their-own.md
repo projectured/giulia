@@ -678,10 +678,14 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 - **A command in a `quote`** has its text as the name of its node, as a text has. So a `$` in it, such as the one in `` `awk '$1'` ``, is no value of the `quote`.
 - **The random programs agree with Julia.** On the final code, the reader gave the tree of Julia for 40,989 random programs with macros in 41 rounds, and the printer gave the same tree and the same bytes again for 7,893 in 10 rounds.
   Earlier rounds, with 40 seeds each, found the rare faults that ten rounds did not show. One text ended the reader.
-- **The random programs also found faults of the reader without macros.** They have one number, 238. `ready && add_item(values...)` was no guard, although `add_item(values...)` alone is a statement.
-  `with(values..., NAME => 1)`, `hasmethod(values...)` and `invoke(values...)` were taken, although the language has no such calls. `(+)(values...)` was taken, although `+(values...)` is an error. All of them are corrected on this branch.
+- **The random programs also found faults of the reader without macros.** They have one number, 238, and this branch corrects them:
+  - `ready && add_item(values...)` was no guard, although `add_item(values...)` alone is a statement.
+  - The reader took `with(values..., NAME => 1)`, `hasmethod(values...)` and `invoke(values...)`, which the checker refuses. Now the reader refuses them, with a message that says what to write.
+  - `giulia show` printed `(+)(values...)` as `+(values...)`, and the parser refuses this text. Now the printer writes the parentheses.
+
   **None of them gives a wrong result.** 76 calls with the compiler of `main` (046972585) showed it: the checker refuses all 18 with `with`, `hasmethod` and `invoke`. It takes 40 calls of an operator: 39 give the value or the
-  exception of Julia, and one stops at a limit that `a * b` has too. But `giulia show` prints `(+)(values...)` as `+(values...)`, and the reader refuses this text.
+  exception of Julia, and one stops at a limit that `a * b` has too. So `(+)(values...)` stays in the language.
+  **A proposal, not built:** the parser also takes `+(values...)`, which has the same tree in Julia. `main` refuses it with a message.
 - **A definition in a call inside of a function** is an error, because a function can not define things of the program.
 - **29 of the 32 real macros go through the reader and the printer** in their new form. Two wait for the simple forms of the other branch: `gesture_case` and `reference_case`. The new form of the last one,
   `reference_pattern_str`, is a call of the function `parse_reference_pattern` and no macro.

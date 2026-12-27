@@ -350,6 +350,7 @@ const SPREAD_CALLS = [
     "fill_closure(1, (2,))", "call_row((a, b = 2) -> (a, b), (1,))", "call_row(hide((a = 0, b = a) -> (a, b)), (1,))", "call_row((a, b, c = 3) -> (a, b, c), (1,))",
     "Point((1, 2)...).y", "Couple((1, 2)...).b", "Couple{Int}((1, 2)...).b", "Point((hide(1), hide(2.0))...).x", "Point((1.5, 2)...)",
     "string((1, \"a\", 'b')...)", "length(((1, 2),)...)", "ncodeunits((\"abc\",)...)", "iterate(([4, 5], 2)...)", "Int((2.0,)...)",
+    "(+)((1, 2)...)", "(+)(1, (2, 3.5)...)", "(-)((5,)...)", "(-)((5, 3)...)", "(÷)((7, 0)...)", "(%)((-7, 3)...)", "(<)((hide(1), 2)...)", "(==)((1, hide(1.0))...)", "(!)((true,)...)", "(+)((1, hide(\"a\"))...)",
     "push!((Stack([5]), 2)...).items", "list_items()", "fail(0)", "fail(1)", "count_down(5, 0)"]
 
 @testset "a call with a list whose count the compiler knows" begin
@@ -364,6 +365,8 @@ const SPREAD_ERRORS = [
     "return same((1, \"a\")...)" => "there is no same(Int, String); same exists as same(#1, #1)",
     "return Point((1,)...)" => "Point has 2 fields, it gets 1 values",
     "error((\"a\", 1)...)" => "`error` needs 1 values",
+    "return (+)((1,)...)" => "`+` needs two values",
+    "return (+)([1, 2]...)" => "the call of `+` with a list whose count only the run knows is not in the language yet",
     "return pair(nothing...)" => "`...` needs a tuple, a pair, an array, a text, a character or a number, nothing gives Nothing"]
 
 @testset "the errors of a call with a list" begin
