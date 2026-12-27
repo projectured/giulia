@@ -1281,7 +1281,7 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     end
     use = use_code!(program, reached, String[])
     if use.fault != ""
-        error(use.fault)
+        error(show_names(bound, use.fault))
     end
     numbers = [0]
     for slot in used
