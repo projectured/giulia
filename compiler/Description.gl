@@ -663,11 +663,7 @@ function get_julia_type_name(program::Program, type::Int)::String
     elseif is_address_type(names, type)
         return combine_texts(["Ptr{", get_julia_type_name(program, get_address_target(names, type)), "}"])
     elseif is_union_type(names, type)
-        texts = String[]
-        for member in get_member_types(names, type)
-            push!(texts, get_julia_type_name(program, member))
-        end
-        return combine_texts(["Union{", join_texts(texts, ", "), "}"])
+        return get_julia_union_name(program, type)
     elseif is_tuple_type(names, type)
         return get_julia_tuple_name(program, type)
     elseif is_repeated_part(names, type) && get_type_arguments(names, type)[1] == NAME_ANY
@@ -687,6 +683,32 @@ function get_julia_type_name(program::Program, type::Int)::String
         return combine_texts([get_text(names, get_written_family(names, type)), "{", join_texts(texts, ", "), "}"])
     end
     return show_function_types(get_text(names, type))
+end
+
+# The name of a union as a run prints it: `Nothing` first, and then the others in the order of their names of now. The type itself has its members in the order of
+# their long numbers, which are random, so two stores with one program have two orders.
+function get_julia_union_name(program::Program, type::Int)::String
+    texts = String[]
+    shown_texts = String[]
+    first = 1                                # the first place that the order of the names decides
+    for member in get_member_types(program.names, type)
+        text = get_julia_type_name(program, member)
+        shown = show_thing_names(program, text)
+        push!(texts, text)
+        push!(shown_texts, shown)
+        place = length(texts)
+        if member == NAME_NOTHING_TYPE
+            first = place + 1
+        end
+        while place > first && is_before(shown, shown_texts[place - 1])
+            texts[place] = texts[place - 1]
+            shown_texts[place] = shown_texts[place - 1]
+            place = place - 1
+        end
+        texts[place] = text
+        shown_texts[place] = shown
+    end
+    return combine_texts(["Union{", join_texts(texts, ", "), "}"])
 end
 
 # The size of a value of a type in LLVM, as a number of 8 bytes in a constant.
