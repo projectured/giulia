@@ -174,42 +174,85 @@ const USER_SIZE₈₉₂₇ = 2000
 const NO_MEMORY₈₉₂₈ = 12
 const RESULT_TOO_LARGE₈₉₂₉ = 34
 
-# The name of a user in the list of the users of the system, or the number of the error below 0. C writes the `size` bytes of texts into `memory`, and into
-# `entry` the address of each text, first that of the name. `memory` belongs to C, because nothing keeps an array alive while the program reads the name.
-function find_user_name₈₉₃₀(user::UInt32, size::Int)::Union{Int,String}
+# Let C look for a user with a number, or with a name, in the list of the users of the system. The result is the number of the error, or 0.
+function call_user_search₈₉₃₉(user::UInt32, entry::Vector{Ptr{UInt8}}, memory::Ptr{UInt8},
+                              size::Int, found::Vector{Ptr{UInt8}})::Int
+    return Int(ccall((:getpwuid_r, LIBC), Int32,
+                     (UInt32, Ptr{Ptr{UInt8}}, Ptr{UInt8}, Int, Ptr{Ptr{UInt8}}), user, entry,
+                     memory, size, found))
+end
+
+function call_user_search₈₉₃₉(user::String, entry::Vector{Ptr{UInt8}}, memory::Ptr{UInt8},
+                              size::Int, found::Vector{Ptr{UInt8}})::Int
+    return Int(ccall((:getpwnam_r, LIBC), Int32,
+                     (Ptr{UInt8}, Ptr{Ptr{UInt8}}, Ptr{UInt8}, Int, Ptr{Ptr{UInt8}}), user, entry,
+                     memory, size, found))
+end
+
+# The name of a user is the first part of the entry, and the home folder is the fifth one.
+const USER_NAME₈₉₄₀ = 1
+const USER_HOME₈₉₄₁ = 5
+
+# A text about a user of the system, or the number of the error below 0. C writes the `size` bytes of texts into `memory`, and into `entry` the address of each text.
+# `memory` belongs to C, because nothing keeps an array alive while the program reads the text.
+function find_user_text₈₉₃₀(user::U, part::Int,
+                            size::Int)::Union{Int,String} where {U<:Union{String,UInt32}}
     memory = ccall((:malloc, LIBC), Ptr{UInt8}, (Int,), size)
     if memory == C_NULL
         return -NO_MEMORY
     end
     entry = Vector{Ptr{UInt8}}(undef, 6)
     found = Vector{Ptr{UInt8}}(undef, 1)
-    error = Int(ccall((:getpwuid_r, LIBC), Int32,
-                      (UInt32, Ptr{Ptr{UInt8}}, Ptr{UInt8}, Int, Ptr{Ptr{UInt8}}), user, entry,
-                      memory, size, found))
-    name = ""
+    error = call_user_search(user, entry, memory, size, found)
+    text = ""
     if error == 0 && found[1] != C_NULL
-        name = unsafe_string(entry[1])
+        text = unsafe_string(entry[part])
     end
     ccall((:free, LIBC), Cvoid, (Ptr{UInt8},), memory)
     if error == RESULT_TOO_LARGE
-        return find_user_name(user, 2 * size)
+        return find_user_text(user, part, 2 * size)
     elseif error == INTERRUPTED
-        return find_user_name(user, size)
+        return find_user_text(user, part, size)
     elseif error != 0
         return -error
     elseif found[1] == C_NULL
         return -NO_ENTRY
     end
-    return name
+    return text
 end
 
 # The name of the user as whom the process runs. Julia has it as `Sys.username`.
 function username₈₉₃₁()::String
-    name = find_user_name(ccall((:geteuid, LIBC), UInt32, ()), USER_SIZE)
+    name = find_user_text(ccall((:geteuid, LIBC), UInt32, ()), USER_NAME, USER_SIZE)
     if name isa Int
         throw_file_error("getpw", name, "")
     elseif name == ""
         throw_file_error("username", -NO_ENTRY, "")
     end
     return name
+end
+
+# A path with a home folder in place of the `~` at its start: that of the process for `~`, and that of a user for `~name`. The path of a user that the system does not have stays as it is.
+function expanduser₈₉₄₂(path::S)::String where {S<:AbstractString}
+    text = String(path)
+    if !startswith(text, '~')
+        return text
+    end
+    stop = 1
+    while stop < ncodeunits(text) && codeunit(text, stop + 1) != UInt8(47)
+        stop = stop + 1
+    end
+    rest = String(SubString(text, stop + 1))
+    if stop == 1
+        return string(homedir(), rest)
+    end
+    user = String(SubString(text, 2, thisind(text, stop)))
+    if occursin(Char(0), user)
+        return text
+    end
+    home = find_user_text(user, USER_HOME, USER_SIZE)
+    if home isa String
+        return string(home, rest)
+    end
+    return text
 end
