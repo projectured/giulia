@@ -119,7 +119,7 @@ This plan does not plan these again. It names them, because the converter needs 
 | calls with open values, a type as a function, a type with a part from a variable (10 definitions) | [plan B](a-call-selects-its-method-when-the-program-runs.md), its step 4.5 is open |
 | a list or a set from a rule, `zip`, `pairs`, `@view`, `strip`, `replace`, `unique!` and the other functions of its table (42 definitions) | [plan A](the-language-gets-the-values-of-julia.md), parts 4.2, 4.3, 5.2 and 5.3 |
 | matrices: `Array` and `undef` in the refused list are one struct with a matrix (15 definitions) | plan A, part 4.5 |
-| **regular expressions** (14 definitions). They are no simple form: they need the library PCRE2, a value for a pattern, one for a match, and a rule for the facts of a call of C | plan A, part 4.5 |
+| **regular expressions** (14 definitions). They are no simple form: they need an engine in the library, a value for a pattern, one for a match, and the literal `r"…"` | plan A, part 4.5 |
 | `a ? b : c`, a block as a value, a function without `return` | [the simple forms](a-program-keeps-the-simple-forms-of-julia.md), 4 steps |
 | the same answer for each order of the methods | [the compiler names all](the-compiler-names-all-and-never-picks-one.md) |
 | `stdout` | [the tasks, files and processes](a-program-has-tasks-files-and-processes.md) |
