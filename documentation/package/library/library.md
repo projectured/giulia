@@ -254,7 +254,7 @@ chopsuffix("photo.jpg", Regex("\\.\\w+"))                                       
 
 | Case | Julia | Giulia |
 | --- | --- | --- |
-| a pattern with very many ways, such as `(\w*?)*-b` in a long word | a result or an error, as PCRE2 counts its steps | the same error, `PCRE.exec error: match limit exceeded`, after 10,000,000 own steps |
+| a pattern with very many ways, such as `(\w*?)*-b` in a long word | a result or the error `PCRE.exec error: match limit exceeded`, as PCRE2 counts its steps | a result or the same error, after 10,000,000 own steps, so only one of the two can have the error |
 | `(a\|b)+c` in a text with some 100,000 characters | the error `JIT stack limit reached` | the match |
 | `(ab\|b)\w{2}` in `xbcd` | `nothing`, a fault in the machine code of PCRE2 10.49 | the match `bcd` |
 | `.+\R` in `"ab\r"` | `nothing`, because PCRE2 thinks that `.` and `\R` have no character in common | the match |

@@ -75,6 +75,17 @@ end
     @test found > length(calls)
 end
 
+# Each match needs the `.` of `a.b`, which the text does not have. After 1,000 tries the library looks for such a text that each match needs, so it finds that there is no match. PCRE2 goes on to its limit of 10,000,000 steps.
+@testset "a search that stops at the limit of the steps in only one of the two" begin
+    call = join([raw"(?:(?:\w)+)*\R\s\Qa.b\E", "i", "b", "<>", "2", "ab"^30], "\1")
+    (; answers, limited, different) = compare_pattern_calls(COMPILED_PATTERN_TEXTS, EXACT_PATTERN_TEXTS, [call]; first_text = 6, answers_of_text = 3)
+    @test (; answers, limited, different) == (; answers = 4, limited = 3, different = 0)
+    parts = split(only(run_calls(COMPILED_PATTERN_TEXTS, ["run_pattern" => call])).text, '\2')
+    @test startswith(parts[2], "nothing nothing nothing\3") && !contains(parts[2], LIMIT_TEXT)
+    @test has_equal_results("a\3$LIMIT_TEXT\3c", "a\3b\3c") && has_equal_results("a\3b", "a\3$LIMIT_TEXT")
+    @test !has_equal_results("a\3$LIMIT_TEXT\3c", "a\3b\3d") && !has_equal_results("a\3b", "a") && !has_equal_results("a", "b")
+end
+
 # Places where the engine or PCRE2 had a fault, and the ends of what a pattern can have.
 @testset "chosen patterns" begin
     calls = [("a*?", "", ["aaa", ""]), ("(?:a|)*?", "", ["aab"]), (raw"(ab|b)\w{2}", "", ["xbcd", "abcd"]), (raw".+\R", "", ["ab\r", "ab\r\n"]), (raw"(\S{0,2}){1,3}(\.|.)*+b", "", ["a"^200 * "b" * "a"^100]), ("(a|b)+c", "", ["ab"^20_000 * "c"]),
