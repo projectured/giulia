@@ -225,3 +225,58 @@ const UNION_PRINT_PROGRAM = """
         end
     end
 end
+
+# The text of `@NamedTuple{a::Int64}` in the compiler is `NamedTuple{:a,Tuple{Int}}`, and this text gives the type its place in a union. The first types stand in the program. The
+# others are only there in the run, which makes them from the types of the values.
+@testset "a union has one order for a type of the program and for a type that the run makes" begin
+    text = """
+        struct Zebra
+            size::Int
+        end
+        struct Alpha
+            size::Int
+        end
+        struct Moth
+            size::Int
+        end
+        struct Box{T}
+            item::T
+        end
+        function hide(value)::Any
+            return value
+        end
+        function list_names()
+            return [string(Vector{Union{@NamedTuple{a::Float64},Float64}}), string(Vector{Union{@NamedTuple{b::Bool,a::Float64},Nothing,Box{Int}}}),
+                string(Union{@NamedTuple{b::Int},@NamedTuple{a::Int,c::Int}}), string(Union{Zebra,Tuple{Int,Int,Int,Int,Int},Alpha,String}),
+                string(Union{@NamedTuple{a::Zebra},Zebra,Alpha}), string(Union{Box{Union{Zebra,Alpha}},Box{Union{Moth,Alpha}},Box{Int}})]
+        end
+        function name_type(value)
+            return string(typeof(value))
+        end
+        function list_made_names(first::T, second::S, third::R) where {T,S,R}
+            return [name_type(Union{@NamedTuple{a::T},T}[]), name_type(Union{@NamedTuple{b::Bool,a::T},Nothing,Box{T}}[]),
+                name_type(Union{@NamedTuple{b::T},@NamedTuple{a::T,c::T}}[]), name_type(Union{S,Tuple{T,T,T,T,T},R,String}[]),
+                name_type(Union{@NamedTuple{a::T},S,R}[]), name_type(Union{Box{Union{S,R,T}},Box{Union{Moth,R,T}},Box{T}}[])]
+        end
+        function test_names()
+            return list_names() == ["Vector{Union{Float64, @NamedTuple{a::Float64}}}", "Vector{Union{Nothing, Box{Int64}, @NamedTuple{b::Bool, a::Float64}}}",
+                "Union{@NamedTuple{a::Int64, c::Int64}, @NamedTuple{b::Int64}}", "Union{Alpha, String, NTuple{5, Int64}, Zebra}",
+                "Union{Alpha, @NamedTuple{a::Zebra}, Zebra}", "Union{Box{Int64}, Box{Union{Alpha, Moth}}, Box{Union{Alpha, Zebra}}}"]
+        end
+        function test_made_names()
+            return list_made_names(hide(Float32(1)), hide(Zebra(1)), hide(Alpha(1))) == ["Vector{Union{Float32, @NamedTuple{a::Float32}}}",
+                "Vector{Union{Nothing, Box{Float32}, @NamedTuple{b::Bool, a::Float32}}}", "Vector{Union{@NamedTuple{a::Float32, c::Float32}, @NamedTuple{b::Float32}}}",
+                "Vector{Union{Alpha, String, NTuple{5, Float32}, Zebra}}", "Vector{Union{Alpha, @NamedTuple{a::Float32}, Zebra}}",
+                "Vector{Union{Box{Float32}, Box{Union{Alpha, Float32, Moth}}, Box{Union{Alpha, Float32, Zebra}}}}"]
+        end
+        """
+    with_new_server(mktempdir()) do send
+        # Each new branch gives the structs other long numbers.
+        for index in 1:6
+            branch = index == 1 ? "main" : "copy$index"
+            index == 1 ? send("branch", "empty", "main") : send("branch", branch, "empty")
+            answer = last(send("set", branch, "--all"; input = text))
+            @test contains(answer, "\"tests\": {\"passed\": 2,")
+        end
+    end
+end
