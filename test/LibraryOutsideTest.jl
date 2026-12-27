@@ -246,6 +246,16 @@ const ENVIRONMENT_TEXT = FAILURE_TEXT * """
     end
     """
 
+# The name of this user, and that of the user with a number or the number of the error. The texts get 1 byte at first, so C needs a larger memory each time.
+const USER_TEXT = """
+    function find_user(text::String)::String
+        return username()
+    end
+    function find_user_by_number(text::String)::String
+        return string(find_user_name(UInt32(parse(Int, text)), 1))
+    end
+    """
+
 @testset "the environment, the home folder and the number of the process are those of stock Julia" begin
     program = compile_program(join((OUTSIDE_LIBRARY, ACTION_TEXT, ENVIRONMENT_TEXT), "\n"))
     julia_module = define_in_julia("const IOError = Base.IOError\n" * ACTION_TEXT * "\n" * ENVIRONMENT_TEXT)
@@ -266,4 +276,18 @@ const ENVIRONMENT_TEXT = FAILURE_TEXT * """
         end
     end
     withenv(() -> (@test only(run_calls(program, ["find_home" => ""])).text |> contains("homedir(): no such file or directory (ENOENT)")), "HOME" => nothing)
+end
+
+@testset "the name of a user is that of stock Julia" begin
+    program = compile_program(join((OUTSIDE_LIBRARY, USER_TEXT), "\n"))
+    find_user_in_julia(number) = something(Libc.getpwuid(number, false), (; username = "-2")).username
+    # The user 3999999999 does not exist.
+    numbers = [[parse(UInt32, split(line, ':')[3]) for line in eachline("/etc/passwd") if count(':', line) == 6]; 0xee6b27ff]
+    user, others... = [result.text for result in run_calls(program, ["find_user" => ""; ["find_user_by_number" => string(number) for number in numbers]])]
+    # A test that fails prints its values, and the names of the users belong to the persons.
+    is_same_user = user == Sys.username()
+    @test is_same_user
+    are_same_users = others == find_user_in_julia.(numbers)
+    @test are_same_users
+    @test length(numbers) > 1 && last(others) == "-2"
 end

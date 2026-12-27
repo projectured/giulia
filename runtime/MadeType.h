@@ -65,6 +65,7 @@ static const char *made_type_refusal = "a type that no text of the program names
 void allow_made_types(void) { made_type_refusal = NULL; }
 void refuse_made_types(const char *reason) { made_type_refusal = reason; }
 bool has_made_types(void) { return made_count > 0; }
+static bool is_program_fixed(void) { return !made_type_refusal; }
 
 // What makes a type the same type: words that `write_type_key` gives. The kind is one of these.
 enum { KEY_BRACES = 1, KEY_UNION, KEY_TUPLE, KEY_NAMED_TUPLE, KEY_OPEN_TUPLE };

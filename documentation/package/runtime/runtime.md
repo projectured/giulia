@@ -154,6 +154,8 @@ The `1` of `AbstractArray{Int,1}` stands in the list of the types in braces as o
 
 Such an answer can change while the types at the places of the call stay the same: `Vector{Box}` is below `Vector{<:Shape}` until `Box` gets another supertype. So a row of the table also keeps each type that its
 selection read, with the address of its description. The row counts only while each of these addresses is still in the table of the program. A selection without such a type reads no other type, so its row has no list.
+In a run whose program never changes, such as an executable, a test, a call or a profile, no type gets another description, so no row has a list there. A type that the run makes and takes away again needs no list either, because
+the run ends then and no `catch` takes this end.
 
 ### A method with type parameters
 
@@ -211,6 +213,8 @@ A run process that is compiled with `-DCHECK_MADE_TYPES` also builds each type o
 
 `===` with two values of open types asks the process too, and so does `===` of two structs for each field of an open type: `is_same_value` compares the two values by the description of their type. All tuples have one type number in such a place, so
 the process reads the types of the parts in the tuple itself (`Tuple` and `find_next_part` in [Runtime.h](../../../runtime/Runtime.h)). `===`, `objectid`, the print and the search use this one walk over the parts.
+A loop asks for one part after the other. So `walk_to_part` keeps the end of its last walk, when the walk had more than 4 parts, and the next walk over the same tuple continues there. A search for free memory and the start of a
+run forget this walk, because another tuple can then have the address.
 All tuples with names have another number, and the first part of each one is a symbol with its names, so this walk compares the names too.
 
 `hasmethod` with `typeof` of a value of an open type asks `has_method`, which reads the block `has f(T)` and the same table. When no method fits, it
@@ -292,7 +296,8 @@ When no own `setproperty!` takes the new value, the process changes the field. T
 A symbol is the address of its record in the table of symbols of the process: `find_symbol` in [Machine.c](../../../runtime/Machine.c). The
 record holds the text of the symbol, with 8 zero bytes before and after it, in the memory of C. It is never freed, and a new code file keeps
 it. So a copy of the process keeps each symbol, and the number of a symbol never leaves the process. The table finds a record by the hash of
-its text, and it doubles its room when it is half full.
+its text, and it doubles its room when it is half full. Most symbols are constants of the code. So the process also keeps the last symbol for each of 1,024 places, and the address of a text gives its place there. When the symbol
+at this place has the content of the text, the process computes no hash.
 
 [Print.c](../../../runtime/Print.c) prints a symbol as `repr` of Julia does: `:size` for a name, `:(==)` and `:+` for an operator, and
 `Symbol("a b")` for each other text. The rules of a name and the list of the operators are the tables of
