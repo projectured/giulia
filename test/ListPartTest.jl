@@ -69,12 +69,10 @@ end
 const CHANGE_CALLS = [
     ["splice!(items, $places, $others)" for places in ("1:0", "2:1", "3:2", "4:3", "0:-1", "5:4", "1:1", "1:2", "2:2", "1:3", "2:4", "3:3", "0:1") for others in ("Int[]", "[7]", "[7, 8]", "(7, 8.0, 9)", "[7, 8, 9, 10]")];
     ["splice!(items, $places)" for places in ("2", "4", "0", "1:2", "2:1", "1:3", "2:4")];
-    ["splice!(items, 2, [5, 6])", "copyto!(items, [9, 8])", "copyto!(items, Int[])", "copyto!(items, [1.0, 2.0])", "append!(items, [2], [3, 4])", "append!(items, [2], (3, 4), [5])", "empty(items)", "empty(Dict(1 => \"a\"))"]]
+    ["splice!(items, 2, [5, 6])", "copyto!(items, [9, 8])", "copyto!(items, Int[])", "copyto!(items, [1.0, 2.0])", "copyto!(items, [1, 2, 3, 4])", "copyto!(items, Any[1, 2, 3, 4, 5])", "append!(items, [2], [3, 4])", "append!(items, [2], (3, 4), [5])", "empty(items)", "empty(Dict(1 => \"a\"))"]]
 
 @testset "a list gets other items in the place of some" begin
-    # A copy of too many items names a range of places in Julia, and the first place that is not there in the library.
     @test compare_bodies(PART_LIBRARY, "", ["items = [1, 2, 3]\nresult = $call\nreturn string(result, \" \", items)" for call in CHANGE_CALLS]) == []
-    @test compare_bodies(PART_LIBRARY, "", ["items = [1, 2, 3]\ntry\n    copyto!(items, [1, 2, 3, 4])\ncatch exception\n    return string(exception isa BoundsError, items)\nend\nreturn \"\""]) == []
 end
 
 const FLAG_CALLS = ["falses(3)", "trues(2)", "falses(0)", "length(falses(3))", "falses(2) == [false, false]", "sum(trues(3))", "count(trues(3))", "any(falses(3))", "all(trues(3))", "falses(2)[3]", "copy(trues(1))",

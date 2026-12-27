@@ -26,6 +26,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `chomp` | a text or a part of a text; it gives the text without one end of a line |
 | [library/codeunits.gl](../../../library/library/codeunits.gl) | `codeunits` | a text or a part of a text, as [a list of its bytes](#the-bytes-of-a-text) |
 | [library/eachsplit.gl](../../../library/library/eachsplit.gl) | `eachsplit` | the same values and keywords as `split`. The loop finds each part when it needs it. The value also goes into `first`, `collect`, `any` and `all`. |
+| | `pairs(text)` | the places and the characters of a text, for a loop |
 | [library/search.gl](../../../library/library/search.gl) | `findfirst`, `findnext`, `findlast`, `findall` | a function, a `Char` or a text, and [the text](#the-ends-of-a-text-the-search-and-replace) where it looks. `findall` takes no `Char`, and with a text it has the keyword `overlap`. |
 | | `replace` | a text and one pair or more, with the keyword `count` |
 | | `split` | a text and another text that stands between the parts, with the same keywords |
@@ -102,7 +103,6 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/some.gl](../../../library/library/some.gl) | `something` | one to four values, of which it gives the first one that is not `nothing` |
 | | `Some(value)` | a value that is there also when it is `nothing` |
 | [library/pair.gl](../../../library/library/pair.gl) | `a => b`, `pair.first`, `pair.second`, the loop with `iterate`, `==`, `isequal`, `hash`, `isless` | two values in a [`Pair{A,B}`](#pairs) |
-| | `pairs(text)` | the places and the characters of a text, for a loop |
 | [library/order.gl](../../../library/library/order.gl) | `sort!`, `sort`, `sortperm`, `issorted` | [a list](#the-order-of-values), for `sort!` a `Vector`, with the keywords `lt`, `by` and `rev` |
 | | `searchsortedfirst`, `searchsortedlast` | a list in this order and a value, with the same keywords |
 | | `cmp` | two values |

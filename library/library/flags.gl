@@ -1,15 +1,15 @@
 # A list of `true` and `false`.
 
 # A list of `true` and `false`, as `falses` and `trues` make it.
-mutable struct BitVector₈₃₈₉ <: AbstractVector{Bool}
-    items₈₃₉₂::Vector{Bool}
+mutable struct BitVector₈₃₉₂ <: AbstractVector{Bool}
+    items₈₃₉₅::Vector{Bool}
 end
 
-function falses₈₃₉₀(count::Int)::BitVector
+function falses₈₃₉₃(count::Int)::BitVector
     return BitVector(fill(false, count))
 end
 
-function trues₈₃₉₁(count::Int)::BitVector
+function trues₈₃₉₄(count::Int)::BitVector
     return BitVector(fill(true, count))
 end
 

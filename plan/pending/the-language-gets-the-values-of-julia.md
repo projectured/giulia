@@ -2514,5 +2514,4 @@ executable.
 | `cosd` and the others of its kind | two results for about 30 of a million angles, because the compiler of Julia can round a `muladd` one time or two times | always the result with one rounding |
 | the state of a loop over `eachsplit(text, ",")` | a tuple | an own struct, because an open call can not choose a method by the types in a tuple |
 | a read of a view whose list became shorter | reads the old memory | throws a `BoundsError` |
-| `copyto!(items, others)` with too many others | the `BoundsError` names a range | it names the first place that is not there |
 | `collect(take(items, 2))` and `length` of it | a list, and a number | a missing method |

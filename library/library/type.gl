@@ -165,11 +165,11 @@ function isvalid₈₄₃₀(::Type{Char}, number::Int)::Bool
 end
 
 # The distance from 1.0 to the next larger float.
-function eps₈₄₁₈()::Float64
+function eps₈₄₂₁()::Float64
     return 2.220446049250313e-16
 end
 
-function eps₈₄₁₈(::Type{Float64})::Float64
+function eps₈₄₂₁(::Type{Float64})::Float64
     return 2.220446049250313e-16
 end
 

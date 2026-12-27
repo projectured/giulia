@@ -1,11 +1,11 @@
-# The parts of a text, one after the other in a loop.
+# The parts of a text or its characters with their places, one after the other in a loop.
 
 # The parts of a text between the places of a text, of a character, or of the characters for which a test is `true`. The loop finds each part when it needs it.
 struct SplitIterator₈₃₇₂{S, F}
-    str₈₃₇₇::S
-    splitter₈₃₇₈::F
-    limit₈₃₇₉::Int
-    keepempty₈₃₈₀::Bool
+    str₈₃₇₉::S
+    splitter₈₃₈₀::F
+    limit₈₃₈₁::Int
+    keepempty₈₃₈₂::Bool
 end
 
 function eachsplit₈₃₇₃(text::S, separator::P; limit::Int = 0,
@@ -37,9 +37,9 @@ end
 
 # Where a loop over the parts stands: the place where the next part starts, the place where the search goes on, and the count of the parts.
 struct SplitState₈₃₇₆
-    first₈₃₈₁::Int
-    place₈₃₈₂::Int
-    count₈₃₈₃::Int
+    first₈₃₈₃::Int
+    place₈₃₈₄::Int
+    count₈₃₈₅::Int
 end
 
 function Base.iterate(parts::SplitIterator{S,F})::Union{Nothing,Tuple{SubString{String},SplitState}} where {S,
@@ -113,4 +113,26 @@ function all₇₁₈₂(test::T, parts::SplitIterator{S,F})::Bool where {T, S, 
         end
     end
     return true
+end
+
+# The characters of a text with their places, as `for (place, character) in pairs(text)`.
+struct IterableStatePairs₈₃₇₇{S}
+    itr₈₃₈₆::S
+end
+
+function pairs₈₃₇₈(text::S)::IterableStatePairs{S} where {S<:AbstractString}
+    return IterableStatePairs{S}(text)
+end
+
+function Base.iterate(characters::IterableStatePairs{S})::Union{Nothing,Tuple{Pair{Int,Char},Int}} where {S}
+    return iterate(characters, 1)
+end
+
+function Base.iterate(characters::IterableStatePairs{S},
+                      place::Int)::Union{Nothing,Tuple{Pair{Int,Char},Int}} where {S}
+    text = characters.itr
+    if place > ncodeunits(text)
+        return nothing
+    end
+    return (place => text[place], nextind(text, place))
 end

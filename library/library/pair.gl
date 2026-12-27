@@ -91,25 +91,3 @@ function show_side₇₀₈₆(io::IO, pair::Pair{A,B})::Nothing where {A, B}
     end
     return nothing
 end
-
-# The characters of a text with their places, as `for (place, character) in pairs(text)`.
-struct IterableStatePairs₈₄₂₁{S}
-    itr₈₄₂₃::S
-end
-
-function pairs₈₄₂₂(text::S)::IterableStatePairs{S} where {S<:AbstractString}
-    return IterableStatePairs{S}(text)
-end
-
-function Base.iterate(characters::IterableStatePairs{S})::Union{Nothing,Tuple{Pair{Int,Char},Int}} where {S}
-    return iterate(characters, 1)
-end
-
-function Base.iterate(characters::IterableStatePairs{S},
-                      place::Int)::Union{Nothing,Tuple{Pair{Int,Char},Int}} where {S}
-    text = characters.itr
-    if place > ncodeunits(text)
-        return nothing
-    end
-    return (place => text[place], nextind(text, place))
-end
