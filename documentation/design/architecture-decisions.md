@@ -6070,3 +6070,38 @@ const NAMES::Vector{String} = String[]
 - **A constant with a literal** and without a written type has no method: its value stands in the code of each use, as before.
 - **Limit: a constant is no second name of a function,** as `const RUN = walk`. A closure is a value of a constant, as `const RUN = () -> walk()`.
 - **Shown by:** [ComputedConstantTest.jl](../../test/ComputedConstantTest.jl), which compares the values with stock Julia, and [ComputedConstantServerTest.jl](../../test/ComputedConstantServerTest.jl).
+
+## 275. `Union{}` is a value with a type of its own
+
+**Built** in [Reader.gl](../../compiler/Reader.gl), [TypeMatch.gl](../../compiler/TypeMatch.gl) and [MadeType.h](../../runtime/MadeType.h) by step 1 of
+[a-program-has-missing-and-the-empty-union.md](../../plan/pending/a-program-has-missing-and-the-empty-union.md). **The owner** decided on 2026-12-27 that the language gets `Union{}`. **The form is a proposal.**
+
+The editor uses `Union{}` as a mark for "no document type", for example as the default value of a keyword with the type `Type`.
+
+- **It is the union without members.** Each rule for a union holds: all its members stand below each type, so `Union{} <: T` is `true`.
+- **As a value, its type is `Core.TypeofBottom`,** the fourth type below `Type`. **Rejected: the type `Union`.** `Union{} isa Union` is then `true`, and a method `pick(::Union)` takes the value. Julia has another answer for both.
+- **No program can write the name of this type.** The editor does not use it, and in Julia it is no name of `Base`.
+- **`Vector{Union{}}` and `Box{Union{}}` are types,** because `T[]` and `Box{T}` are correct in a method that gets `Union{}` for `T`. No place of a value has this type: a field, an argument, a keyword and a result with it are an error.
+- **A tuple type with such a part ends the run,** and no `catch` takes this end. Julia throws an `ErrorException` there. The message names the type, because a program that a converter wrote can make it by mistake.
+- **`Vector{<:T}` gives `T` no type for a `Vector{Union{}}`,** as in Julia: the limit has no lowest type to give. So `f(items::Vector{<:T}, value::T) where {T}` takes `f(Union{}[], 1)` with `Int` for `T`.
+- **Shown by:** [EmptyUnionTest.jl](../../test/EmptyUnionTest.jl), which compares each use with stock Julia.
+
+## 276. An operation that gives `missing` in Julia ends the run
+
+**Built** in [Type.gl](../../compiler/Type.gl), [LanguageMethod.gl](../../compiler/LanguageMethod.gl) and [OpenOperation.h](../../runtime/OpenOperation.h) by step 2 of
+[a-program-has-missing-and-the-empty-union.md](../../plan/pending/a-program-has-missing-and-the-empty-union.md). **The owner** decided on 2026-12-26 that `missing` is a value to store, to print and to compare with `===` and `isequal`, and that an
+operation on it ends the run. **The form is a proposal.**
+
+In Julia, `missing == 1` gives `missing` and no `Bool`. The editor uses `missing` as a mark that no other value can be, and it asks for it only with `===` and `ismissing`.
+
+- **`Missing` is a struct without fields that the compiler defines,** as `WeakRef`. The library has the constant `const missing = Missing()`. The run process knows the type by the kind of its description.
+- **An open `==` has the same code as before.** The code compares numbers itself, and it asks the run process for each other pair of values. The run process finds `missing` there, and it ends the run.
+- **`catch` does not take the end.** The program is correct in Julia, so an exception would give another result in silence.
+- **Rejected: all rules of Julia.** Each open comparison then gives a `Bool` or `missing`, so each `if a == b` with open values needs a second test. This way can still come later, because only an end of the run changes.
+- **Rejected: a struct of the library with own methods of `==`, `<` and `!`.** The language gives no way to end the run that no `catch` takes, and each open `==` of each program gets three more methods.
+- **`Missing` stands first in a union,** and `Nothing` next, as in Julia. So a new array of `Union{Missing,Int}` holds `missing`.
+- **A place such as `Union{Missing,Float64}` changes a number** into a `Float64`, as `Union{Nothing,Float64}` does.
+- **A type parameter beside `Missing` can stand alone** when the program has a method for `Missing` itself. `nonmissingtype(::Type{Union{Missing,T}}) where {T}` gives `T`, and only for `Missing` this `T` has no type. The method `nonmissingtype(::Type{Missing})`
+  takes this call. When an edit takes this method away, the first one has the error again. The rule holds for each function and each union.
+- **The limit:** a program method such as `==(first::Label, second)` takes `Label(1) == missing`. In Julia, this call has no winner.
+- **Shown by:** [MissingTest.jl](../../test/MissingTest.jl), and [OperationComparison.jl](../../test/OperationComparison.jl), which gives `missing` to each operation beside each other kind of value.
