@@ -558,7 +558,8 @@ const SHARED_LISTS = """
         return rate(items...)
     end
     """
-const NO_WINNER = ", and none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one"
+const NO_WINNER_END = "Julia can prefer one of them, and the language does not know which one"
+const NO_WINNER = ", and none of them accepts fewer types; $NO_WINNER_END"
 const SHARED_CALLS = [
     "pass_marks()" => "the call mark() fits mark(Vararg{Int}) and mark(Vararg{String})", "mark(Int[]...)" => "the call mark() fits mark(Vararg{Int}) and mark(Vararg{String})",
     "pass_rates(1, 2, 3)" => "a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any})", "rate(1, [2, 3]...)" => "a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any})"]
@@ -572,4 +573,126 @@ const SHARED_CALLS = [
     @test [result.text for result in results] == [expected * NO_WINNER for (_, expected) in SHARED_CALLS]
     # No `catch` takes such an end.
     @test all(result -> result.outcome == Giulia.stopped, results)
+end
+
+# Two methods with a part that repeats, where one part is a union. Julia compares each member of the union: a type that is a member itself is not more specific, so the places before it decide.
+const UNION_ORDERS = """
+    struct Score <: AbstractVector{Int}
+        size::Int
+    end
+    function name(first, rest::String...)
+        return 1
+    end
+    function name(items::Union{Int,String}...)
+        return 2
+    end
+    function grow(first::Integer, rest::Int...)
+        return 1
+    end
+    function grow(first::Int, rest::Union{Int,String}...)
+        return 2
+    end
+    function meet(first, second::Union{Int,Nothing}, rest::Int...)
+        return 1
+    end
+    function meet(items::Union{Int,Nothing}...)
+        return 2
+    end
+    function pair(first::Union{Int,String}, second, rest::Int...)
+        return 1
+    end
+    function pair(first::Int, rest::Union{Int,Nothing}...)
+        return 2
+    end
+    function wide(first, rest::Union{Int,String}...)
+        return 1
+    end
+    function wide(items::Union{Int,String,Nothing}...)
+        return 2
+    end
+    # `Box` is below a member of the union, and `Score` has the name `AbstractVector` above it. Julia has no winner.
+    function draw(first, rest::Box...)
+        return 1
+    end
+    function draw(items::Union{Shape,Nothing}...)
+        return 2
+    end
+    function list(first, rest::Score...)
+        return 1
+    end
+    function list(first::Int, rest::AbstractVector{String}...)
+        return 2
+    end
+    """
+const UNION_ORDER_NAMES = ["name", "grow", "meet", "pair", "wide"]
+const NO_ORDER_NAMES = ["draw", "list"]
+const UNION_ORDER_VALUES = ["1", "1, 2", "1, 2, 3", "\"a\"", "\"a\", \"b\"", "1, \"b\"", "\"a\", 2", "nothing", "nothing, 1", "1, nothing", "1, nothing, 2", "Box(1)", "Box(1), Box(2)", "Box(1), Ring(2)",
+                            "nothing, Box(1)", "1, Score(1)", "'a', 1", "'a', \"b\""]
+
+"A method `pass_name` with a list, and a method `hidden_name` that knows no type of its values, for each name."
+make_open_callers(names) = join("""
+    function pass_$name(items...)
+        return $name(items...)
+    end
+    function hidden_$name(items...)
+        if length(items) == 1
+            return $name(hide(items[1]))
+        elseif length(items) == 2
+            return $name(hide(items[1]), hide(items[2]))
+        end
+        return $name(hide(items[1]), hide(items[2]), hide(items[3]))
+    end
+    """ for name in names)
+
+@testset "the order of two methods whose part that repeats is a union" begin
+    methods = UNION_ORDERS * make_open_callers([UNION_ORDER_NAMES; NO_ORDER_NAMES])
+    make_calls(names) = ["$call($values)" for name in names for call in ("pass_$name", "hidden_$name") for values in UNION_ORDER_VALUES]
+    @test find_call_differences(methods, make_calls(UNION_ORDER_NAMES)) == []
+    # Where Julia throws a `MethodError` because none of the two wins, the run can end with the reason.
+    differences = find_call_differences(methods, make_calls(NO_ORDER_NAMES))
+    @test filter(((_, expected, result),) -> expected[2] != "MethodError" || !endswith(result.text, NO_WINNER_END), differences) == []
+    # The compiler knows each type, and the call has a winner.
+    exact = ["name(1)", "name(\"a\")", "name(\"a\", \"b\")", "name(\"a\", 2)", "grow(1)", "grow(1, 2)", "meet(1, nothing)", "meet(nothing, 1, 2)", "pair(1, 2)", "pair(1, 2, 3)", "wide(1)", "wide(1, \"b\")"]
+    @test find_call_differences(UNION_ORDERS, exact) == []
+end
+
+# "3" wins against "2", which wins against "4", and "3" and "4" have no order.
+const CIRCLE_ORDERS = """
+    function order(first)
+        return 2
+    end
+    function order(first::Union{Int,Nothing}, rest::T...) where {T}
+        return 3
+    end
+    function order(first, rest::Vector...)
+        return 4
+    end
+    """
+
+@testset "a method wins only against each other method that fits" begin
+    @test find_call_differences(CIRCLE_ORDERS, ["order(\"a\")", "order(hide(\"a\"))", "order(\"a\", [1])", "order(1, 2)"]) == []
+    errors = find_added_errors("function f()\n    return order(nothing)\nend\n", CIRCLE_ORDERS)
+    @test length(errors) == 1 && contains(errors[1], "the call order(Nothing) fits ")
+    result = only(run_calls(compile_program(VALUES_START * CIRCLE_ORDERS * make_runs(["order(hide(nothing))"])), ["run_1" => ""]))
+    @test contains(result.text, "the call order(Any) fits order(Union{Nothing,Int}, Vararg{#1}) and order(Any, Vararg{Vector}) with the types of its values, and none of them accepts fewer types")
+end
+
+# For a list with one element, the first method is possible for the names of the types, and it does not fit: `Box` and `Int` give `T` two types.
+const EMPTY_LISTS = """
+    function drain(first::Union{T,Nothing}, second::T, rest::Tuple{Int,Int}...) where {T}
+        return 1
+    end
+    function drain(first::Vector, second::Union{Int,String})
+        return 2
+    end
+    function drain(first::Shape)
+        return 3
+    end
+    function drain()
+        return 4
+    end
+    """
+
+@testset "a call with a list whose elements fit no method for some counts" begin
+    @test find_call_differences(EMPTY_LISTS, ["drain(Box(1), Int[]...)", "drain(Box(1), [1]...)", "drain(Int[]...)", "drain([1], [2]...)", "drain([1], Int[]...)", "drain(Box(1), Int[]..., ()...)"]) == []
 end
