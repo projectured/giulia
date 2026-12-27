@@ -29,6 +29,9 @@ The server is itself a Giulia program. A clone starts it from the machine code i
    sh runtime/compile.sh giulia
    ```
 
+   After each `git pull`, compile it again before you start a new store. If `giulia` is older than the source in the clone, commands can fail with
+   `could not load symbol`. For a store that you already have, see [A store of another version](#a-store-of-another-version).
+
 2. Start the server with a folder for the store. The folder is created if it does not exist:
 
    ```
@@ -126,11 +129,21 @@ finished its current step.
 
 ## A store of another version
 
-A store that was created from a clone contains its own server, in the folder `server/`, and always uses it, even if you start it with the program `giulia` of a newer clone. To use a newer
-version of Giulia, you therefore need a new store:
+A store that was created from a clone contains its own server, in the folder `server/`, and always uses it. This server needs the `giulia` of its own version. So
+after you have compiled a newer `giulia` in the clone, start the store with its own command:
+
+```
+store/giulia start store &
+```
+
+- If you start the store with the newer `giulia` instead, every command may print only the usage text. The start also replaces `store/giulia`. Your programs are not affected. To repair the store, compile
+  `giulia` from the older commit, and start the store with it once.
+- A store that has never run an instance cannot start one this way, because the tools for instances are in the clone.
+
+To use a newer version of Giulia, you need a new store:
 
 1. With the old store, save every program that you want to keep into a git repository, or let git follow its branch.
-2. Start a new store from the new clone.
+2. Compile `giulia` in the new clone, or again after a `git pull`, and start a new store with it.
 3. Load the programs from git ([git.md](../package/server/git.md)).
 
 Branches that you do not save stay behind in the old store.

@@ -9,7 +9,8 @@ parts of its steps 3 and 4 ([below](#limits-of-today)).
 ## The region and its two forms
 
 A run keeps its structs that can change, its arrays and its texts in a region of memory. The region has the size of the limit of the run: 4 GB, or
-less when the request says so. In an executable, it has the size of the memory of the machine, or the half of the addresses that a limit gives
+less when the request says so. A process of the server has 8 GB, because it checks and compiles whole programs ([below](#the-memory-of-the-server)). In an executable, it has the size of the memory of the
+machine, or the half of the addresses that a limit gives
 ([decision 89](../../design/architecture-decisions.md#89-an-executable-takes-the-half-of-the-addresses-that-a-limit-gives)). The pages also need addresses beside the region:
 a sixty-fourth of its size for the marks, and a half for the list of the work of a search. [Machine.c](../../../runtime/Machine.c) has two forms of it:
 
@@ -55,7 +56,8 @@ give almost nothing back. A program can also start a search with `GC.gc()`, as i
 
 **A request of the server searches late.** Its process ends with its answer, and then all its memory goes back to the system. So the server calls `delay_searches` at the start of the process. A search that is
 due then reads how much memory the process can still take (`read_free_memory`): the free memory of the machine, or less when the control group of the process or a group above it has a limit. With 8 GB or
-more, the search waits for 256 MB more, and then it reads the free memory again. The last limit is a quarter of the region, which is 1 GB. With less than 8 GB, the search starts at once.
+more, the search waits for 256 MB more, and then it reads the free memory again. The last limit is 1 GB, or a quarter of a region with less than 4 GB. With less than 8 GB, the search starts at once.
+The memory of files that the system can take back counts as free, for the machine and for a group.
 
 The pages that such a search frees stay for the run, because a new page from the system costs more than a clear. A process that lives long goes back to the limits of the table with `end_search_delay`: the next
 holder, and the request of a program that runs. An executable, an instance, a test and a program that runs never search late
@@ -64,6 +66,13 @@ holder, and the request of a program that runs. An executable, an instance, a te
 In a traced run and in the compiler in the process of Julia, `GC.gc()` does nothing, because nothing becomes free during these runs
 ([decision 95](../../design/architecture-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system)). With a setting of the tests, a
 search also starts at a check of the code ([the settings of the tests](#the-settings-of-the-tests)).
+
+### The memory of the server
+
+A process of the server can use 8 GB (`SERVER_MEMORY_LIMIT`), and a small machine or a job can have less than this. So the server calls `watch_free_memory` when it starts, and its copies keep the setting. The first 4 GB are as in each other run. Behind
+them, a run that needs new memory from the system first reads how much the process can still take (`has_system_memory`), and again after each 256 MB. When less than 512 MB would be left (`SYSTEM_RESERVE`), the run searches, and then it stops:
+`the run used 4563402752 bytes of memory, and the system has only 498073600 more for it`. Without this, the system would end the process with a signal, and the agent would not know the reason. A page that the run wrote before needs no new memory, so it
+needs no look ([decision 267](../../design/architecture-decisions.md#267-a-process-of-the-server-has-8-gb-of-memory)).
 
 ## The search
 
@@ -99,6 +108,7 @@ old address there would keep a dead value alive.
    kernel, which it maps where the run read memory that it never wrote, does not count
    ([decision 97](../../design/architecture-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
    A page moves only when its values fit into free memory, and a large value never moves.
+   The last search before a run stops chooses its pages in another way ([The last search](#the-last-search)).
 6. It corrects each pointer of each marked value, and the elements of each array, to the new address. It writes only where a pointer changes. Then it
    frees the emptied pages.
 7. It gives the system back each free page that the run wrote, beyond as many as the run can take until the next search. The pages that stay cost
@@ -112,6 +122,19 @@ after:   page 1 free             page 2 free                  page 3 | d . . . |
 The marks are one bit for each 8 bytes of the region, beside it. A walk over the marks of a page reads 64 bits at a time. The list of the pages, the marks and the lists of the search are mapped without memory
 behind them, so a run uses only what it writes ([decision 91](../../design/architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
 [decision 92](../../design/architecture-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
+
+### The last search
+
+A large value needs free pages in a row, and a normal search can leave the free pages apart. So when the run has no row that is long enough, one more search starts before the run stops. This search empties one row for the value
+(`choose_row`). It takes the row that costs the fewest free bytes: a page in use costs the bytes of its live values, because they go into other pages, and a free page costs all its bytes, because it can not take values then.
+
+```
+before:  | a a . . | free | b b b . | L L L L | c c . . | free | d d . . |     a large value needs two pages in a row
+after:   | free           | b b b . | L L L L | c c . . | a a . . | d d . . |     L is a large value, which stays
+```
+
+A row has no large value, and no page that can not move. The run stops only when no row has a cost that the free pages can pay. A run that does not come to this point pays nothing
+([decision 277](../../design/architecture-decisions.md#277-the-last-search-before-a-run-stops-empties-a-row-of-pages)).
 
 ## An array that drops its first elements
 
@@ -218,7 +241,8 @@ A run that takes more memory than its region has ends with the outcome `stopped`
   can then show another result than the test has.
 - `WeakKeyDict` is part 5 of step 4 of the plan.
 - A value stays fixed only until the end of its run, because the memory of the run ends then.
-- A large value never moves, so many large values of different sizes can leave free pages that no new large value fits into.
+- A large value never moves, so many large values of different sizes can leave free pages that no new large value fits into. The last search moves only the small values between them.
+- When no page is free, no value can move, also when many pages have free places. A run can then stop although its live values need less than its region.
 - The search runs in the thread of the program. A run has one thread, which its tasks share.
 - A search with many waiting calls is slow: about 10 µs for each call that holds an address in a new page, so 0.4 s with 40,000 calls (2026-12-22). For each
   address in such a page, the search goes through the values of the page from its start.

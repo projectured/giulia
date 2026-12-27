@@ -297,11 +297,15 @@ struct RunReport
     fault_calls::CallList
     last_calls::CallList
     output::String                           # what the test printed in the new program
+    error_output::String                     # its text for `stderr`
     new_program::TracedProgram
 end
 
-"Add what the test printed to an answer with the names that the agent sees. The output is a text of the program, so no name in it gets another form."
-add_output(answer, report::RunReport) = isempty(report.output) ? answer : (; answer..., report.output)
+"Add what the test wrote to an answer with the names that the agent sees. The output is a text of the program, so no name in it gets another form."
+function add_output(answer, report::RunReport)
+    isempty(report.output) || (answer = (; answer..., report.output))
+    return isempty(report.error_output) ? answer : (; answer..., report.error_output)
+end
 
 "Whether a slot has the same normal code in each program."
 has_same_code(programs, slot::String) = allequal(program -> get(program.checked.keys, slot, nothing), programs)
@@ -427,7 +431,7 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
         fault = read_run_fault(names, kind, first_number, read_text(answer))
         texts = [read_text(answer) for _ in 1:3]
         calls = [read_calls(answer, names) for _ in 1:3]
-        return RunReport(state, fault, texts..., calls..., read_output(answer), new_program)
+        return RunReport(state, fault, texts..., calls..., read_output(answer), read_output(answer), new_program)
     finally
         foreach(use -> release_code!(store, use), uses)
     end

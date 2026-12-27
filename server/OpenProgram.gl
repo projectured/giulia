@@ -287,7 +287,7 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
     if thing.slot != 0
         get_question!(program, ASK_SOURCE, thing.slot)
         if thing.kind == NODE_FUNCTION
-            # A method of a struct belongs to the thing of the struct, which is no function name. So each method brings the list of the methods
+            # A method of a type belongs to the thing of the type, which is no function name. So each method brings the list of the methods
             # of its name, which a call of the name reads.
             name = get_list_name(program.names, find_function_name(program, thing.slot))
             if name != 0
@@ -295,8 +295,7 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
             end
         end
     end
-    # A function and a struct have methods.
-    if thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
+    if can_have_methods(thing)
         get_question!(program, ASK_METHODS, thing.number)
         get_question!(program, ASK_METHODS, get_braces_list_name(program.names, thing.number))
     end

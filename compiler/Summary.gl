@@ -4221,16 +4221,16 @@ function is_open_place(is_open::Vector{Bool}, place::Int)
 end
 
 # A function of the language with an effect. A C function without the pure declaration is an effect outside of the program, and it can give another
-# result each time, and so are the functions of the clock and `errormonitor`. A print and a change of files are effects outside of the program too, but not in a test. A read of files
-# is none, and it gives another result each time (`target` is 1). `GC.gc`,
+# result each time, and so are the functions of the clock, `errormonitor` and a call of the system that reaches the outside. A print and a change of files are
+# effects outside of the program too, but not in a test. A read of files is none, and it gives another result each time. `GC.gc`,
 # `fix_address!`, `free_address!` and `objectid` of a value that can change are writes of the memory of the run, and no effect outside. Only `objectid` gives
 # a value of this memory, a number that the run gave at the first ask. `unsafe_store!` is both: it writes the memory of C, and C can have the address of a
 # value of the program. The functions of the tasks change the memory of the run too, and what they give depends on the other tasks.
 function find_effect_causes!(solution::FactSolution, step::Int, name::Int, target::Int)
-    if is_print_name(name)
+    if is_print_name(name) || name == NAME_CALL_SYSTEM && target == CALL_PRINTS
         keep_print_cause!(solution, step)
         return
-    elseif name == NAME_CALL_SYSTEM && target == 0
+    elseif name == NAME_CALL_SYSTEM && target == CALL_CHANGES_FILES
         keep_file_cause!(solution, step)
         return
     elseif has_effect_outside(name, target)
@@ -4246,10 +4246,10 @@ function find_effect_causes!(solution::FactSolution, step::Int, name::Int, targe
     end
 end
 
-# Whether a function of the language with an effect changes the memory of the run. A C function, a change of files and a print do not. A read of files, a read of the clock and a random
-# number do, because the next one is another one. `errormonitor` changes the tasks, and has an effect outside of the program too.
+# Whether a function of the language with an effect changes the memory of the run. A C function, a change of files and a print do not. A read of files, a read of
+# the clock and a random number do, because the next one is another one, and so does a wait, because other tasks run. `errormonitor` changes the tasks, and has an effect outside of the program too.
 function changes_run_memory(name::Int, target::Int)
-    return name != NAME_CCALL && (name != NAME_CALL_SYSTEM || target == 1) && !is_print_name(name)
+    return name != NAME_CCALL && (name != NAME_CALL_SYSTEM || target == CALL_READS || target == CALL_WAITS) && !is_print_name(name)
 end
 
 # Write down the step that changes an object of an argument or the memory of the run, when it is the first one. A step behind one that makes the objects unknown
@@ -5104,7 +5104,7 @@ end
 # What a step that makes a value does, for a person. `name` is the type of the value, or the function of the language that takes memory or that waits.
 function describe_make(names::TextTable, kind::Int, name::Int)
     requires(is_make_step(kind))
-    if is_waiting_name(name)
+    if is_waiting_name(name) || name == NAME_CALL_SYSTEM
         return combine_texts(["other tasks can make values while `", get_text(names, name), "` waits"])
     elseif is_language_function(name)
         return combine_texts(["`", get_text(names, name), "` takes memory"])

@@ -888,6 +888,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         end
     elseif node.kind == NODE_JOINED_TEXT
         print_joined_text!(printer, node)
+    elseif node.kind == NODE_COMMAND
+        print_command!(printer, node)
     elseif node.kind == NODE_RESTRICTIONS
         print!(printer, "restrictions(")
         print_list!(printer, node.children, 1, rest + 1)
@@ -1273,24 +1275,27 @@ function print_joined_text!(printer::Printer, node::Node)
     append_byte!(printer.bytes, 34)
     print_text_part!(printer, node.children[1])
     for index in 1:div(length(node.children), 2)
-        value = node.children[2 * index]
         part = node.children[2 * index + 1]
-        append_byte!(printer.bytes, 36)
-        if value.kind == NODE_NAME && is_name_text(get_text(printer.names, value.name), 1, ncodeunits(get_text(printer.names, value.name))) &&
-           !continues_name(peek_byte(get_text(printer.names, part.name), 1))
-            print_name!(printer, value.name)
-        else
-            was_flat = printer.is_flat
-            printer.is_flat = true
-            print!(printer, "(")
-            print_parts!(printer, value, false, 0)
-            print!(printer, ")")
-            printer.is_flat = was_flat
-        end
+        print_text_value!(printer, node.children[2 * index], peek_byte(get_text(printer.names, part.name), 1))
         print_text_part!(printer, part)
     end
     append_byte!(printer.bytes, 34)
     printer.first_place = first_place
+end
+
+# Print a value in a text or in a command: a name as `$name`, and each other value in parentheses. `next` is the byte behind it.
+function print_text_value!(printer::Printer, value::Node, next::Int)
+    append_byte!(printer.bytes, 36)
+    if value.kind == NODE_NAME && is_name_text(get_text(printer.names, value.name), 1, ncodeunits(get_text(printer.names, value.name))) && !continues_name(next)
+        print_name!(printer, value.name)
+    else
+        was_flat = printer.is_flat
+        printer.is_flat = true
+        print!(printer, "(")
+        print_parts!(printer, value, false, 0)
+        print!(printer, ")")
+        printer.is_flat = was_flat
+    end
 end
 
 # Print a part of a text with values in it, as it is written when it has a letter by its number.

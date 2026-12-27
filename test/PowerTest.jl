@@ -19,11 +19,9 @@ read_table(name) = match(Regex("const $name = \"([^\"]*)\""), NUMBER_LIBRARY)[1]
 end
 
 # Two random whole numbers of 64 bits become a base and an exponent of a kind.
-const HARD_FLOATS = [0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 2.0, -2.0, 3.0, -3.0, Inf, -Inf, NaN, nextfloat(0.0), -nextfloat(0.0), floatmin(Float64), prevfloat(floatmin(Float64)), floatmax(Float64),
-                     -floatmax(Float64), nextfloat(1.0), prevfloat(1.0), 24576.0, 24577.0, -4096.0, -4097.0, -24577.0, 2.0^53 - 1, 1.0 - 2.0^53, 2.0^62, 1.5 * 2.0^62, 2.0^63, -2.0^63, 1e300, -1e300]
-const HARD_LIST = join(("reinterpret(Float64, $(write_whole_number("UInt64", reinterpret(UInt64, float))))" for float in HARD_FLOATS), ", ")
+const HARD_LIST = write_float_list(HARD_FLOATS)
 const POWER_BODIES = [
-    "two hard values" => "values = [$HARD_LIST]\nreturn values[Int(reinterpret(UInt64, a) % UInt64($(length(HARD_FLOATS)))) + 1] ^ values[Int(reinterpret(UInt64, b) % UInt64($(length(HARD_FLOATS)))) + 1]",
+    "two hard values" => "values = $HARD_LIST\nreturn values[Int(reinterpret(UInt64, a) % UInt64($(length(HARD_FLOATS)))) + 1] ^ values[Int(reinterpret(UInt64, b) % UInt64($(length(HARD_FLOATS)))) + 1]",
     "the values of colours" => "return (Float64(a) / 1.8446744073709552e19 + 0.5) ^ (Float64(b) / 1.8446744073709552e18)",
     "a base near 1" => "return (1.0 + Float64(a >> (b & 31)) / 9.223372036854775808e18) ^ (Float64(b) / 1.0e12)",
     "a small base" => "return reinterpret(Float64, reinterpret(UInt64, a) >>> (12 + (b & 31))) ^ (Float64(b) / 4.0e18)",
@@ -46,7 +44,7 @@ const POWER_BODIES = [
 end
 
 const LOGARITHM_BODIES = [
-    "a hard value" => "values = [$HARD_LIST]\nreturn FUNCTION(values[Int(reinterpret(UInt64, a) % UInt64($(length(HARD_FLOATS)))) + 1])",
+    "a hard value" => "values = $HARD_LIST\nreturn FUNCTION(values[Int(reinterpret(UInt64, a) % UInt64($(length(HARD_FLOATS)))) + 1])",
     "any bits" => "return FUNCTION(reinterpret(Float64, a))",
     "a positive number of any size" => "return FUNCTION(reinterpret(Float64, reinterpret(UInt64, a) >>> 1))",
     "a number near 1" => "return FUNCTION(1.0 + Float64(a) / 9.2e19)",
@@ -122,7 +120,7 @@ end
           [("f(Float64)", 2, "there is no method ^(Float64, Float64); `x ^ y` with a float as the exponent needs a method of the program, such as `function Base.:(^)(x::Float64, y::Float64)`, which the library has")]
     refused = "the method of `Base.:(^)` needs an argument that takes only structs and abstract types of the program, or `Function`, so that a call with only types of the language keeps its meaning; " *
               "a method of `Base.:(^)` can also take two numbers, of which the second one is a `Float64` or a `Float32`"
-    for arguments in ("x::Float64, y::Int", "x, y::Float64", "x::String, y::Float64")
+    for arguments in ("x::Float64, y::Int", "x, y::Real", "x::Bool, y::Union{Float64,Bool}")
         @test_throws refused ask_about("function Base.:(^)($arguments)\n    return x\nend")
     end
     # The run names the call that Julia has.

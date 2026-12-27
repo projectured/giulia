@@ -233,6 +233,7 @@ end
 # its uses of fields go to the checker of the method.
 function check_closure_once!(checker::FunctionChecker, node::Node, values::Vector{Node}, slot::Int, own_type::Int, known_types::Vector{Int})
     inner = make_checker(checker.program, slot, node, false, checker.has_unknown_types, known_types)
+    inner.hides_types = checker.hides_types
     inner.layout_names = checker.layout_names
     inner.layouts = checker.layouts
     inner.error_nodes = checker.error_nodes
@@ -289,7 +290,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
         inner.result_type = NAME_NOTHING
     end
     check_statements!(inner, node.children[3])
-    if checker.has_unknown_types
+    if checker.hides_types
         inner.result_type = hide_missing_type(checker, inner.result_type)
     elseif inner.result_type == 0 && node.children[2].kind == NODE_NONE && length(inner.error_nodes) == error_count && inner.obstacle == 0
         inner.result_type = NAME_NOTHING
@@ -537,7 +538,7 @@ function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int
         end
     end
     if !fits_types(program, types, written)
-        if checker.has_unknown_types
+        if checker.hides_types
             return get_hidden_type(names)
         end
         return NAME_ANY

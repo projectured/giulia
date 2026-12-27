@@ -695,6 +695,34 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a field whose type is a struct with an error and with types in braces names the struct as the reason, as in the server in Julia" begin
+        program = """
+            struct Wrong{T}
+                self::Wrong
+            end
+            struct Holder
+                item::Wrong{Vector{Int}}
+            end
+            function copy_holder(holder::Holder)::Holder
+                return holder
+            end
+            function make_holder()::Holder
+                return copy_holder(make_holder())
+            end
+            function test_holder()
+                return copy_holder(make_holder()) isa Holder
+            end
+            """
+        julia_answer = with_server(server -> ask_server(server, "set", "main"; input = program).text)
+        @test contains(julia_answer, """"blocked": [{"test": "test_holder()", "error_in": "Wrong"}]""")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && chomp(answer) == chomp(julia_answer)
+            end
+        end
+    end
+
     @testset "a valid struct can name a type with an error, and the tests that need its type number run, as in the server in Julia" begin
         # A field that is an address needs only the names of its types. No value of `Holder` can exist, and `x isa Holder` needs its description all the same.
         wrong_types = ("struct Wrong\n self::Wrong\nend\nstruct Holder\n items::Vector{Wrong}\nend\n",
@@ -791,6 +819,30 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                     @test answers[7:10] == julia_answers[7:10]
                 end
             end
+        end
+    end
+
+    @testset "a merge gives an abstract type a method, and an agent decides about a method of a constant, as in the server in Julia" begin
+        program = "struct Shape\n    size::Int\nend\n\nfunction get_shape(shape::Shape)\n    return shape\nend\n\nfunction limit(size::Int)\n    return size\nend\n\nfunction get_limit()\n    return limit(1)\nend\n"
+        requests = [["set", "main"] => program, ["branch", "agent", "main"] => "",
+                    ["delete", "agent", "Shape"] => "", ["set", "agent"] => "abstract type Shape₁ end\n", ["set", "main"] => "function Shape(good::Bool)\n    return 1\nend\n",
+                    ["merge", "agent", "main"] => "", ["show", "main", "Shape"] => "", ["show", "main", "Shape(Bool)"] => "",
+                    ["set", "main"] => "function test_shape()\n    return Shape(true) == 1\nend\n", ["uses", "main", "Shape(Bool)"] => "", ["uses", "main", "Shape"] => "",
+                    ["delete", "agent", "limit"] => "", ["set", "agent"] => "const limit₄ = 3\n", ["set", "main"] => "function limit(good::Bool)\n    return 1\nend\n",
+                    ["merge", "agent", "main"] => "", ["merge", "agent", "main", "limit(Bool)"] => "", ["show", "main", "--numbers"] => ""]
+        julia_answers = with_server(server -> [chomp(ask_server(server, arguments...; input).text) for (arguments, input) in requests])
+        with_new_stores(2) do folder, (one, other)
+            answers = [chomp(last(one(arguments...; input))) for (arguments, input) in requests]
+            # The place of a new thing in its group comes by chance, so the whole programs can have another order.
+            @test answers[1:end-1] == julia_answers[1:end-1]
+            @test contains(answers[6], "\"errors\": []") && contains(answers[7], "abstract type Shape end") && contains(answers[8], "function Shape(good::Bool)")
+            @test contains(answers[9], "\"passed\"") && contains(answers[10], "test_shape()")
+            @test contains(answers[15], """"conflicts": [{"slot": "limit(Bool)", "part": "content", "from": null, "into": "function limit(good::Bool)""")
+            @test contains(answers[16], "limit is no function") && contains(answers[17], "const limit₄ = 3") && !contains(answers[17], "function limit₄")
+            # Another store gets the same program from the files.
+            ask_text(one, "save", "main", folder), commit_folder(folder)
+            @test contains(ask_text(other, "load", folder, "main"), "\"commits\": 1") && has_same_main(one, other)
+            @test contains(ask_text(other, "delete", "main", "Shape(Bool)"), "\"change\": \"removed\"") && contains(ask_text(other, "show", "main", "Shape"), "abstract type Shape end")
         end
     end
 

@@ -153,6 +153,8 @@ function endswith₁₄(text::S, character::Char)::Bool where {S<:AbstractString
     return ncodeunits(text) > 0 && text[thisind(text, ncodeunits(text))] == character
 end
 
+function occursin₁₅ end
+
 function occursin₁₅(pattern::String, text::String)
     if ncodeunits(pattern) == 0
         return true
@@ -402,6 +404,16 @@ function first₇₁₇₅(text::S)::Char where {S<:AbstractString}
     return text[1]
 end
 
+# The one character of a text.
+function only₈₂₉₁(text::S)::Char where {S<:AbstractString}
+    if isempty(text)
+        throw(ArgumentError("Collection is empty, must contain exactly 1 element"))
+    elseif nextind(text, 1) <= ncodeunits(text)
+        throw(ArgumentError("Collection has multiple elements, must contain exactly 1 element"))
+    end
+    return text[1]
+end
+
 function get_string₈₃₂₅ end
 
 # The text itself. For a part of a text it is a copy, which a function of C can read.
@@ -485,13 +497,11 @@ function cmp₈₂₈₂(a::A, b::B)::Int where {A<:AbstractString, B<:AbstractS
     return sign(ncodeunits(a) - ncodeunits(b))
 end
 
-function comes_before₈₂₈₃ end
-
-function comes_before₈₂₈₃(a::A, b::B)::Bool where {A<:AbstractString, B<:AbstractString}
+function Base.isless(a::A, b::B)::Bool where {A<:AbstractString, B<:AbstractString}
     return cmp(a, b) < 0
 end
 
-function comes_before₈₂₈₃(a::Symbol, b::Symbol)::Bool
+function Base.isless(a::Symbol, b::Symbol)::Bool
     return cmp(string(a), string(b)) < 0
 end
 
@@ -520,4 +530,59 @@ function all₇₁₈₂(test::F, text::S)::Bool where {F, S<:AbstractString}
         test(character) || return false
     end
     return true
+end
+
+# Whether the bytes of a text are UTF-8.
+function isvalid₈₈₆₀(text::S)::Bool where {S<:AbstractString}
+    place = 1
+    while place <= ncodeunits(text)
+        byte = Int(codeunit(text, place))
+        if byte < 128
+            place = place + 1
+            continue
+        elseif byte < 194 || byte > 244
+            return false
+        end
+        # The byte after the first one has narrower limits when the code point has a shorter form, is a surrogate or is too large.
+        low = 128
+        high = 191
+        if byte == 224
+            low = 160
+        elseif byte == 237
+            high = 159
+        elseif byte == 240
+            low = 144
+        elseif byte == 244
+            high = 143
+        end
+        count = 1
+        if byte >= 240
+            count = 3
+        elseif byte >= 224
+            count = 2
+        end
+        if place + count > ncodeunits(text)
+            return false
+        end
+        for next in (place + 1):(place + count)
+            value = Int(codeunit(text, next))
+            if value < low || value > high
+                return false
+            end
+            low = 128
+            high = 191
+        end
+        place = place + count + 1
+    end
+    return true
+end
+
+# Whether a character of the text starts at a place.
+function isvalid₈₈₆₀(text::S, place::Int)::Bool where {S<:AbstractString}
+    return place >= 1 && place <= ncodeunits(text) && thisind(text, place) == place
+end
+
+# The bytes of a text.
+function sizeof₈₈₆₁(text::S)::Int where {S<:AbstractString}
+    return ncodeunits(text)
 end

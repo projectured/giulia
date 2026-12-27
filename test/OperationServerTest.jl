@@ -60,6 +60,56 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an edit of a method for values of the language runs only the tests whose calls it takes" begin
+        program = """
+            function compare_open(a::Any, b::Any)::Bool
+                return a < b
+            end
+            function read_open(items::Any, places::Any)
+                return items[places]
+            end
+            function test_tuples()
+                return compare_open((1, "a"), (2, "a"))
+            end
+            function test_texts()
+                return compare_open("a", "b")
+            end
+            function test_numbers()
+                return compare_open(1, 2)
+            end
+            function test_known()
+                return isless((1, "a"), (2, "a"))
+            end
+            function test_places()
+                return length(read_open([1, 2], [1])) == 1
+            end
+            function test_place()
+                return read_open([1, 2], 1) == 1
+            end
+            """
+        # The input of each edit, with the count of the tests that pass, and the counts of `find_edit_counts`. A test that ended because the language lacks an operation runs again in each edit
+        # of a method that its call can select.
+        edits = [("isless(a::Tuple, b::Tuple)\n    return length(a) == 2", 3, (4, 4)), (":<(a::Tuple, b::Tuple)\n    return length(a) == 2", 4, (3, 3)),
+                 (":<(a::Tuple, b::Tuple)\n    return length(a) == 3", 3, (2, 3)), ("isless(a::String, b::String)\n    return ncodeunits(a) == 1", 4, (3, 2)),
+                 ("isless(a::String, b::String)\n    return ncodeunits(a) == 2", 3, (2, 2)), ("getindex(items::Vector{Int}, places::Vector{Int})\n    return [items[places[1]]]", 4, (3, 1)),
+                 ("getindex(items::Vector{Int}, places::Vector{Int})\n    return Int[]", 3, (2, 1))]
+        with_both_servers() do ask
+            is_missing(answer) = contains(answer, "\"slot\": \"test_known()\", \"line\": 2, \"message\": \"`isless` needs two numbers or two characters")
+            answer = ask("set", "--all"; input = program)
+            @test is_missing(answer) && contains(answer, "\"passed\": 2,") && count("Giulia has no", answer) == 3
+            for (method, passed_count, edit_counts) in edits
+                answer = ask("set", "--all"; input = "function Base.$method\nend")
+                @test (method, contains(answer, "\"errors\": []"), contains(answer, "\"passed\": $passed_count,"), find_edit_counts(answer)) == (method, true, true, edit_counts)
+            end
+            # The language computes a call that this method takes too.
+            @test contains(ask("set", "--all"; input = "function Base.isless(a::Union{Tuple,Real}, b::Union{Tuple,Real})\n    return true\nend"), "keeps its meaning")
+            # Without the methods, each call has its first answer again.
+            foreach(method -> ask("delete", method, "--all"), ("getindex(Vector{Int}, Vector{Int})", "isless(String, String)", "<(Tuple, Tuple)"))
+            answer = ask("delete", "isless(Tuple, Tuple)", "--all")
+            @test is_missing(answer) && contains(answer, "\"passed\": 2,") && count("Giulia has no", answer) == 3
+        end
+    end
+
     @testset "an edit of a comparison with one value runs only the tests that call the method" begin
         make_test(body, type) = "function Base.:(==)(value$type)\n    return Waiting($body)\nend\n"
         make_opposite(body) = "function Base.:!(test::Function)\n    return Opposite($body, test)\nend\n"

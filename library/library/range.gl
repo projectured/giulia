@@ -248,6 +248,11 @@ function Base.eachindex(items::A)::OneTo{Int} where {A<:AbstractVector}
     return OneTo{Int}(length(items))
 end
 
+# The places of a tuple.
+function Base.eachindex(parts::T)::OneTo{Int} where {T<:Tuple}
+    return OneTo{Int}(length(parts))
+end
+
 # Whether a list has a place, or each place of another list.
 function checkbounds₈₃₂₈(::Type{Bool}, items::A, place::Int)::Bool where {A<:AbstractVector}
     return place >= 1 && place <= length(items)
@@ -274,7 +279,7 @@ end
 function checkbounds₈₃₂₈(items::A, places::P)::Nothing where {A<:AbstractVector,
         P<:AbstractVector{Int}}
     if !checkbounds(Bool, items, places)
-        throw(BoundsError(items, places))
+        throw(BoundsError(items, (get_named_places(places),)))
     end
     return nothing
 end
@@ -291,7 +296,7 @@ function check_list_places₇₂₁₆(items::A, places::R)::Nothing where {A<:A
 end
 
 # The places in a `BoundsError`. Its text in Julia writes the places of a list as `1:3`.
-function get_named_places₇₂₁₇(places::R)::R where {R<:AbstractRange{Int}}
+function get_named_places₇₂₁₇(places::P)::P where {P<:AbstractVector{Int}}
     return places
 end
 
@@ -311,8 +316,15 @@ function Base.getindex(items::Vector{T}, places::StepRange{Int,Int})::Vector{T} 
     return copy_places(items, places)
 end
 
-function copy_places₇₂₁₈(items::A, places::R)::Vector{T} where {T, A<:AbstractVector{T},
-        R<:AbstractRange{Int}}
+# The items at the places of a list, as `items[[1, 3, 3]]`.
+function Base.getindex(items::A, places::P)::Vector{T} where {T, A<:AbstractVector{T},
+        P<:AbstractVector{Int}}
+    checkbounds(items, places)
+    return copy_places(items, places)
+end
+
+function copy_places₇₂₁₈(items::A, places::P)::Vector{T} where {T, A<:AbstractVector{T},
+        P<:AbstractVector{Int}}
     result = Vector{T}(undef, length(places))
     index = 0
     for place in places
@@ -399,6 +411,51 @@ function deleteat!₈₂₈₅(items::Vector{T}, places::UnitRange{Int})::Vector
         throw(BoundsError(items, last))
     end
     return remove_items!(items, first, last)
+end
+
+# Remove the items at the places of a range, and give them.
+function splice!₈₈₅₈(items::Vector{T}, places::UnitRange{Int})::Vector{T} where {T}
+    taken = items[places]
+    deleteat!(items, places)
+    return taken
+end
+
+# The same, and put the items of a collection in their place. A range without a place, such as `3:2`, removes nothing, so the others then stand before the item 3.
+function splice!₈₈₅₈(items::Vector{T}, places::UnitRange{Int}, others::A)::Vector{T} where {T, A}
+    taken = items[places]
+    first = places.start
+    last = places.stop
+    added = T[]
+    append!(added, others)
+    if length(added) == length(taken)
+        for index in 1:length(added)
+            items[first + index - 1] = added[index]
+        end
+        return taken
+    elseif length(added) == 0
+        deleteat!(items, places)
+        return taken
+    elseif first < 1 || first > length(items) + 1
+        throw(BoundsError(items, first))
+    end
+    behind = items[(last + 1):length(items)]
+    resize!(items, first - 1)
+    append!(items, added)
+    append!(items, behind)
+    return taken
+end
+
+# Remove the item at a place, and give it.
+function splice!₈₈₅₈(items::Vector{T}, place::Int)::T where {T}
+    item = items[place]
+    deleteat!(items, place)
+    return item
+end
+
+function splice!₈₈₅₈(items::Vector{T}, place::Int, others::A)::T where {T, A}
+    item = items[place]
+    splice!(items, place:place, others)
+    return item
 end
 
 # A range is in its order.

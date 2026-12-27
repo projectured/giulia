@@ -1,0 +1,18 @@
+# The bytes of a text as a list.
+
+# The bytes of a text as a list, without a copy. No byte of it can change.
+struct CodeUnits₈₇₈₁{T, S} <: AbstractVector{T}
+    s₈₇₈₃::S
+end
+
+function codeunits₈₇₈₂(text::S)::CodeUnits{UInt8,S} where {S<:AbstractString}
+    return CodeUnits{UInt8,S}(text)
+end
+
+function size₇₁₇₂(units::CodeUnits{T,S})::Tuple{Int} where {T, S}
+    return (ncodeunits(units.s),)
+end
+
+function Base.getindex(units::CodeUnits{T,S}, place::Int)::T where {T, S}
+    return codeunit(units.s, place)
+end

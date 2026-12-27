@@ -315,6 +315,37 @@ const NAMED_TUPLE_PROGRAM = """
     end
     """
 
+# Each form of a command, and the one name of a sign that a field can have.
+const COMMAND_PROGRAM = """
+    # A program that runs, with its input as `in`.
+    mutable struct Runner
+        in::IO
+        commands::Vector{Cmd}
+        out::IO
+    end
+
+    function make_runner(in_file::IO)
+        return Runner(in_file, [`git`, ``], stdout)
+    end
+
+    # Make the command of a log.
+    function make_log(folder::String, names::Vector{String}, limit::Int)
+        command = `git -C \$folder log "--format=%h %s" -n\$(limit + 1) '*.jl' \$names` # each name is a word
+        limit > 5 && (command = `\$command --name='\$folder' "\$folder/a b"c\\ d ''`)
+        run(command; wait = false).exitcode == 0 && return getfield(command, :in)
+        return success(`grep -c "\\"\\\$x\\\\" \$(names[1])/\$(limit)é`)
+    end
+
+    function close_input(runner::Runner)
+        write(runner.in, "end")
+        runner.in = stdout
+        for in_file in [runner.in, runner.out]
+            close(in_file)
+        end
+        return runner.in === runner.out && !(runner.in isa IOBuffer)
+    end
+    """
+
 # Each form of an argument and of a keyword that takes each other value of a call, and of a call, an array and a tuple with names with the elements of a list.
 const LIST_CALL_PROGRAM = """
     struct Row
@@ -484,6 +515,7 @@ const PIECES = [
     "const A = ScopedValue(1)", "const A = ScopedValue(-1)", "const A = ScopedValue(nothing)", "const A = ScopedValue(\"a\")", "const A = ScopedValue(:a)", "const A = ScopedValue{Int}(1)", "const A = ScopedValue{Union{Int, Nothing}}(-1)",
     "const A = ScopedValue{Vector{Int}}(nothing)", "const A = ScopedValue(x)", "const A = ScopedValue()", "const A = ScopedValue(1, 2)", "const A = ScopedValue{Int}", "const A = ScopedValue{}(1)", "const A = ScopedValue{Int, Int}(1)", "const A = ScopedValue",
     "const A = ScopedValue{Int}(1; x = 2)", "const A = ScopedValue([1])", "const A = ScopedValue{Int}(1)(2)", "const A = ScopedValue{Int}(x = 1)", "const A = ScopedValue(1)::Int", "const A = ScopedValue{Int} (1)", "const A = ScopedValue {Int}(1)",
+    "const A = B()", "const A = B(1, -2, 1.5)", "const A = B(\"a\", :b, 'c', true, nothing)", "const A = B(C(1), D())", "const A = B{Int}(1)", "const A = B{C{Int}, D}(C{Int}(1))", "const A = B{}(1)", "const A = B(x)", "const A = B(Int)", "const A = B(1 + 1)", "const A = B(1; c = 2)", "const A = B(c = 1)", "const A = B([1])", "const A = B((1, 2))", "const A = B(1)(2)", "const A = B(1).c", "const A = B(1)::B", "const A = -B(1)", "const A = (B(1))", "const A = B((1))", "const A = B (1)", "const A = B(1) + 1", "const A = B(ScopedValue(1))", "const A = length(1)", "const A = Int(1)", "const A = Vector{Int}()", "const A = B(C(x))", "const A = B(\"\$x\")", "const A = B(1,)", "const A = B(1,\n2)", "const A = B(1...)", "const A = B() do\nend",
     "ScopedValue(1)", "ScopedValue{Int}(1)", "x = ScopedValue(1)", "const A = ScopedValue(1) + 1", "const A = ScopedValue((1))", "const A = (ScopedValue(1))",
     "@async", "@async f(x)", " @async f(x)", "@async f(x), 3", "@async(f(x))", "@async (f(x))", "@async(f(x)).state", "@async (f(x)).state", "@async(f(x))[1]", "@async(f(x))::Task", "@async f(x)::Int", "@async begin f(x) end", "@async begin\n y = x\n return y\nend", "@async begin end",
     "@async begin 1 end.state", "(@async f(x)).state", "(@async f(x),)", "(@async f(x), 3)", "f(@async f(x), 3)", "f(3, @async f(x))", "f(@async(f(x)), 3)", "f((@async f(x)), 3)", "[@async f(x)]", "[@async f(x), 3]", "[@async(f(x)), 3]", "[(@async f(x)), 3]", "[@async(f(x)) 3]", "x[@async f(x)]", "@async\nf(x)", "(@async\nf(x))",
@@ -506,7 +538,7 @@ const PIECES = [
     "::Vector{T} where {T}", "x::Vector{T} where T = 3", "{T}", "{T, S<:Item}", "{T} <: Base{T}", " {T}", " <: Base{T}", " <: Base{<:Item}", " <: Base", "<:Any", " <: Any{Int}", " <: Vector{Int}", " <: T", "{<:Int}", "{<: Int}", "{ <:Int }", "{<:Any}", "{Int,<:Any}", "{<:Any, Int}",
     "{<:Vector{<:Int}}", "{>:Int}", "{:a}", "{1}", "{-1}", "{- 1}", "{true}", "{1.5}", "{\"a\"}", "{'a'}", "{x}", "{(Int)}", "{f(x)}", "{Int; A}", "{Int A}", "{Int}{Int}", "{Int\n, A}", "{Int}(1)", "{Int}()", "{Int}(1, a = 2)", "{Int} (1)", "{<:Int}(1)", "{Int}.x", "{Int}::Int",
     "Box{Int}", "Box{Int}(x)", "Box{Int}(x; a = 1)", "Box{Int}(a = 1)", "Box{<:Int}(x)", "Box{Int}(x) do y f(y) end", "Box{Int}(x).y", "Box{Int}[]", "Box{Int}[1]", "Box{Int, Bool}(x, x)", "Box{Box{Int}}", "Box{Int,<:Any}(x)", "Box{}", "Box{}(x)", "f(Box{Int})", "::Box{Int}", "::Box{<:Item,Int}",
-    "::Box{Item,<:Any}", "::Vector", "::Type", "::Type{Int}", "::Type{<:Item}", "::Type{Int, Int}", "::Val", "::Val{:a}", "::Val{1}", "::Val{-1}", "::Val{true}", "::Val{Int}", "::Val{1.5}", "::Val{:a, :b}", "::Val{x}", "::Val{<:Int}", "::Ptr{<:Int}", "::Ptr", "::Union", "::Union{Int,<:Item}", "::Union{}",
+    "::Box{Item,<:Any}", "::Vector", "::Type", "::Type{Int}", "::Type{<:Item}", "::Type{Int, Int}", "::Val", "::Val{:a}", "::Val{Symbol(\"a+b\")}", "::Val{1}", "::Val{-1}", "::Val{true}", "::Val{Int}", "::Val{1.5}", "::Val{:a, :b}", "::Val{x}", "::Val{<:Int}", "::Ptr{<:Int}", "::Ptr", "::Union", "::Union{Int,<:Item}", "::Union{}",
     "::Union{Box{Int},Box{Bool},Nothing}", "::Int{Int}", "::Any{Int}", "::Nothing{Int}", "::Tuple{Int}", "::length{Int}", "::Cint{Int}", "::Box{Cint}", "::Vector{Cint}", "::Box{Vector}", "::Type{Type{Int}}", "::Box{Val{:a}}", "::Box{:a}", "::Vector{:a}", "::Vector{<:Any}", "::x{Int}",
     "Val(:a)", "Val(1)", "Val(x)", "Val()", "Val(x, x)", "Val{:a}()", "Val{:a}(x)", "Val{:a}(; x)", "Val{1}()", "Val{x}()", "Val{:a}", "Vector{Int}()", "Union{Int,Bool}(x)", "Type{Int}(x)", "Type(x)", "Int{Int}(x)", "Type", "Val", "Vector", "Vector[]", "Type = 1", "Val = 1", "Val -> 1",
     "new{Int}(x)", "new{Int}(x; a = 1)", "new{<:Int}(x)", "new{Int}", "new{}(x)", "new{Int,Bool}(x, x)", "new{typeof(x)}(x)", "new{ typeof( x ) , Int }(x, x)", "new{Int,typeof(x)}(x)", "new{typeof(x)}()", "new{typeof(x)}", "new{typeof(1)}(x)", "new{typeof(f)}(x)", "new{typeof(x, x)}(x)", "new{typeof()}(x)", "new{f(x)}(x)", "new{typeof(x),<:Int}(x, x)", "new{typeof(x),1}(x)", "new{typeof(x)}(x; a = 1)", "new{Vector{typeof(x)}}(x)", "Box{typeof(x)}(x)", "Box{typeof(x)}", "::Box{typeof(x)}", "Vector{typeof(x)}(undef, 1)", "x isa typeof(x)", "x isa Box{Int}", "x isa Box{<:Int}", "x isa Box{T} where T", "x isa Vector", "x isa Type{Int}", "x isa Val{:a}", "x <: Int", "Int <: x", "<:(x, x)", "<:(x)", "<:x", "x <: Int <: Any", "<:Box{Int}",
@@ -546,6 +578,17 @@ function make_random_literal(random)
     make_part() = rand(random) < 0.02 ? rand(random, REFUSED_TEXT_PARTS) : rand(random) < (quotes == "\"" ? 0.1 : 0.01) ? rand(random, TEXT_VALUES) : rand(random, TEXT_PARTS)
     parts = [make_part() for _ in 1:rand(random, 0:12)]
     return quotes * join(parts) * quotes
+end
+
+# The parts of a command: words, spaces, quotes and values, and some that the language or stock Julia refuses.
+const COMMAND_PARTS = ["a", "word", "-n", "--name=1", "/", ".", "é", "😀", " ", " ", " ", "  ", "\n", "\t", "'", "'", "\"", "\"", "'a b'", "\"a b\"", "''", "\"\"", "\\ ", "\\\\", "\\'", "\\\"",
+                       "\\\$", "\\`", "\\a", "\\é", "'*'", "\"~\"", "a~", "\$a", "\$b", "\$(a)", "\$(a + 1)", "\$(b)c", "\"\$a\"", "'\$a'", "\$(\"x \$b\")", "\$(f(\")\"))", "=", ":", ",", "@", "%", "^", "!", "1", "end"]
+const REFUSED_COMMAND_PARTS = ["|", "*", "?", ";", "&", "#", "{", "}", "(", ")", "[", "]", "<", ">", " ~", "\\\n", "\"\n\"", "\$", "\$ a", "\$1", "\u00a0", "\x01", "\\\\`", "\\\\\\`"]
+
+"A command with random parts. The language refuses some of them, and Julia too."
+function make_random_command(random)
+    make_part() = rand(random, rand(random) < 0.02 ? REFUSED_COMMAND_PARTS : COMMAND_PARTS)
+    return "`" * join(make_part() for _ in 1:rand(random, 0:12)) * "`"
 end
 
 "The text of each definition of the compiler."

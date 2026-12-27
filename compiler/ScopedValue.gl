@@ -14,7 +14,7 @@ const FIRST_SLOT_START = "first "
 const SCOPED_READ_NAME = "getindex(ScopedValue)"
 
 function is_scoped_value(tree::Node)
-    return tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_CALL
+    return tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_CALL && tree.children[1].name == NAME_SCOPED_VALUE
 end
 
 function get_first_value(tree::Node)::Node

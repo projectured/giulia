@@ -108,8 +108,7 @@ void run_profile(const char *code_path, const char *agent_folder) {
     int64_t start = read_steady_time(), rest = header.time_limit;
     while (rest > 0 && answer.outcome != CRASHED && (answer.run_count == 0 || samples->sample_count < header.sample_count)) {
         SharedFault first_fault = *fault;
-        pid_t process = fork();
-        if (process < 0) fail("cannot make a copy of the process");
+        pid_t process = make_copy();
         if (process == 0) {
             close(answer_file);
             run_copy(fault, result, rest);

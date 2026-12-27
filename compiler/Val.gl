@@ -71,9 +71,9 @@ function make_value_literal!(names::TextTable, node::Node)
     if node.name == NAME_TRUE || node.name == NAME_FALSE
         node.kind = NODE_BOOL
         node.name = Int(node.name == NAME_TRUE)
-    elseif get_byte(text, 1) == 58
+    elseif is_symbol_part(text)
         node.kind = NODE_SYMBOL
-        node.name = get_number!(names, get_text_part(text, 2, ncodeunits(text)))
+        node.name = get_number!(names, get_symbol_text(text))
     else
         node.kind = NODE_INTEGER
         node.name = read_whole_text(text)
@@ -156,7 +156,7 @@ end
 # Whether the 8 bytes of a `Val` can hold a value in braces.
 function fits_val(names::TextTable, part::Int)
     text = get_text(names, part)
-    if get_byte(text, 1) == 58 || part == NAME_TRUE || part == NAME_FALSE
+    if is_symbol_part(text) || part == NAME_TRUE || part == NAME_FALSE
         return true
     end
     number = read_whole_text(text)
