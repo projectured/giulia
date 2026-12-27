@@ -6325,7 +6325,8 @@ as that editor keeps many values of open types, and the run process found the sa
   | 1,600 calls that select one of 16 methods such as `weigh(value::Held{<:Group0}, other::Group1)` by the types of two open values | 1,348,400 | 1,118,805 |
   | one symbol of 32 names, and one `===` with a symbol | 417 | 150 |
 
-  In the exact measures, a round of `DictionaryCopies` needs 3.1 % fewer instructions, and no program and no request needs more than the spread from run to run.
+  In the exact measures, a round of `DictionaryCopies` needs 3.1 % fewer instructions. An edit of 100 definitions by code in an instance needs 0.04 % more, in five runs of each side, and
+  the cause is not measured. No other program and no other request needs more than the spread from run to run.
 - **Rejected: a table with the place of each part in a tuple.** It makes each such tuple larger, also those that no loop reads.
 - **Rejected: a kept symbol without the look at the content.** A text that a run makes and frees leaves its address to another text.
 - **Cost:** a process of an instance and a process of a small program have 4 kB more memory, because the table of the symbols has 8 kB and a process uses only some of its pages. A file of an executable gets 4 kB more when its code
