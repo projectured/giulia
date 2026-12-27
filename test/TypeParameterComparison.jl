@@ -75,7 +75,7 @@ end
 function make_random_type(random, depth)
     choice = rand(random, 1:16)
     (depth <= 1 || choice <= 3) && return rand(random, PLAIN_TYPES)
-    choice == 4 && return rand(random, ["Cell", "Row", "Bin", "Bin{String}", "Bin{<:Item}", "AbstractArray{Int,1}", "AbstractArray{<:Item,2}", "AbstractArray{Any,3}", "AbstractArray{<:Any,3}"])
+    choice == 4 && return rand(random, ["Cell", "Row", "Bin", "Bin{String}", "Bin{<:Item}", "AbstractArray{Int,1}", "AbstractArray{<:Item,2}", "AbstractArray{Any,3}", "AbstractArray{<:Any,3}", "Vector{Union{}}", "Vector{Union{}}", "AbstractVector{Union{}}"])
     choice == 5 && return string("Union{Nothing,", rand(random, ["Int", "Label", "Box{Int}", "Vector{Int}"]), "}")
     choice == 6 && return make_random_tuple_type(() -> make_random_type(random, depth - 1), random)
     choice == 7 && return string("ItemBox", rand(random, ["", "{Item}", "{Label}", "{<:Label}", "{Image}"]))
@@ -143,7 +143,7 @@ function compare_random_types(random, count)
         shared = typeintersect(julia_type, julia_other)
         can_meet = Compiler.can_meet(program, type, other)
         if !can_meet
-            # The compiler has no type without a value, such as `Box{Union{}}`.
+            # Two types such as `Box{<:Int}` and `Box{<:String}` share only `Box{Union{}}`, which has no value, and the compiler does not say it. `Vector{Union{}}` has one value there.
             shared === Union{} || occursin("Union{}", string(shared)) || push!(differences, "$text and $other_text share $shared")
         else
             narrowed = program.names.texts[Compiler.narrow_type(program, type, other)]

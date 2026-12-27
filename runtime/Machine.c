@@ -1720,7 +1720,7 @@ static char *take_named_part(char **table, const Tuple *tuple, const Text *name)
 // the values in them. The numbers stand from `INT_TYPE` on in the order of `enum LanguageType`.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
                      UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, FIELD_ERROR, CONDITION_ERROR, TYPE_ERROR,
-                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, UNION_ALL_TYPE, UNION_TYPE, TUPLE_TYPE, INT_TYPE,
+                     UNDEF_REF_ERROR, OVERFLOW_ERROR, INTERRUPT_EXCEPTION, TASK_FAILED_EXCEPTION, TEXT_TYPE, NOTHING_TYPE, DATA_TYPE, UNION_ALL_TYPE, UNION_TYPE, BOTTOM_TYPE, TUPLE_TYPE, INT_TYPE,
                      FLOAT64_TYPE = INT_TYPE + 8, FLOAT32_TYPE, BOOL_TYPE,
                      TASK_TYPE, BACKTRACE_TYPE, NUMBERS_TYPE };       // only the functions of the tasks need these three
 
@@ -2134,7 +2134,7 @@ static const int64_t HIDDEN_WINNER_MARK = (int64_t)1 << 36;
 // The bit for the call of a type in braces, such as `Held{Int}(value)`. The last type of the call is then `Vector{Held{Int}}`, which stands for this type and for no value.
 static const int64_t MADE_MARK = (int64_t)1 << 35;
 
-// The bit there when a method has a type such as `Type{Label}` or `Val{:dark}`. The numbers of `DataType`, `UnionAll`, `Union` and `Val` stand before the methods then. The key of a value that is a type is the address
+// The bit there when a method has a type such as `Type{Label}` or `Val{:dark}`. The numbers of `DataType`, `UnionAll`, `Union`, `Core.TypeofBottom` and `Val` stand before the methods then. The key of a value that is a type is the address
 // of this value, a description, with `TYPE_VALUE_MARK`, and the key of a `Val` is its 8 bytes.
 static const int64_t TYPES_MARK = (int64_t)1 << 37;
 // The bit for a call of a function with the name `map`, whose second value can be a tuple with names.
@@ -2325,10 +2325,19 @@ static bool fits_array_braces(char **table, bool is_limit, int64_t element, cons
     return other->count == 1 || fits_part(table, false, PART_VALUE_NUMBER_START + 1, other->parts[1].is_limit, other->parts[1].type, reads);
 }
 
-// Whether a type is a union with members. `Any` and `Type` have the description of a union too. The list of `Any` has a 0, and the one of `Type` has `DataType`,
-// `UnionAll` and `Union`. Each value of `Type` is of one of these types, but `Type` itself is not below their union, so its part for the print has a mark.
-static bool has_members(const TypeDescription *description) {
-    return description->kind == DESCRIPTION_UNION && description->places[description->place_count] > 1 && !find_julia_part(description)->count;
+// Whether a type is a union, also `Union{}`, whose list is empty. `Any` and `Type` have the description of a union too. The list of `Any` has a 0, and the one of `Type` has
+// `DataType`, `UnionAll`, `Union` and `Core.TypeofBottom`. Each value of `Type` is of one of these types, but `Type` itself is not below their union, so its part for the print has a mark.
+static bool is_union_description(const TypeDescription *description) {
+    return description->kind == DESCRIPTION_UNION && description->places[description->place_count] != 1 && !find_julia_part(description)->count;
+}
+
+// Whether a type is `Union{}`, the type below each other one. No value has it.
+static bool is_empty_union(const TypeDescription *description) { return description->kind == DESCRIPTION_UNION && !description->places[description->place_count]; }
+
+// Whether a type is `Any`.
+static bool is_any_description(const TypeDescription *description) {
+    const int64_t *members = description->places + description->place_count;
+    return description->kind == DESCRIPTION_UNION && members[0] == 1 && members[1] == 0;
 }
 
 // Whether each value of the type `type` is also a value of the type `other`, as `is_subtype` of `compiler/Subtype.gl` says. Each type in braces has a
@@ -2339,11 +2348,11 @@ static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *
     check_stack();
     const TypeDescription *other_description = read_type(table, other, reads);
     const int64_t *other_above = other_description->places + other_description->place_count;
-    if (other_description->kind == DESCRIPTION_UNION && other_above[1] == 0) return true;
+    if (is_any_description(other_description)) return true;
     if (is_part_value(type)) return false;
     const TypeDescription *description = read_type(table, type, reads);
     const int64_t *above = description->places + description->place_count;
-    if (has_members(description)) {
+    if (is_union_description(description)) {
         for (int64_t index = 1; index <= above[0]; index++)
             if (!is_type_below(table, above[index], other, reads)) return false;
         return true;
@@ -2695,7 +2704,7 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
     bool fits[method_count > 0 ? method_count : 1];
     int64_t entries[method_count > 0 ? method_count : 1];
     const int64_t *words[method_count > 0 ? method_count : 1];
-    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 7 : 3);
+    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 8 : 3);
     for (int64_t method = 0; method < method_count; method++) {
         entries[method] = *word++;
         words[method] = word;
@@ -2965,7 +2974,7 @@ enum { NO_WINNER = -1 };
 
 // The types of a call for the comparisons and for the texts. A value that is a type has the numbers of its type, such as `DataType`, and of itself there, and not its address. A `Val` keeps its key.
 static void read_type_values(char **table, const int64_t *methods, const int64_t *types, int64_t count, int64_t *found) {
-    if (methods[0] & TYPES_MARK) selected_val_type = methods[6];
+    if (methods[0] & TYPES_MARK) selected_val_type = methods[7];
     for (int64_t index = 0; index < count; index++) {
         found[index] = types[index];
         if (!is_type_value(types[index])) continue;
@@ -3424,8 +3433,10 @@ static int64_t find_property_code(const int64_t *list, int64_t type) {
 static int64_t get_new_type(const int64_t *methods, const char *new_value) {
     int64_t type = get_type(new_value);
     if (!(methods[0] & TYPES_MARK)) return type;
-    if (type == methods[6]) return *(const int64_t *)new_value;
-    return type == methods[3] || type == methods[4] || type == methods[5] ? *(const int64_t *)new_value | TYPE_VALUE_MARK : type;
+    if (type == methods[7]) return *(const int64_t *)new_value;
+    for (int64_t place = 3; place < 7; place++)
+        if (type == methods[place]) return *(const int64_t *)new_value | TYPE_VALUE_MARK;
+    return type;
 }
 
 static RARE char *make_symbol_value(char **table, int64_t symbol_type, const Text *name) {
@@ -3626,7 +3637,7 @@ static int64_t get_called_type(char **table, int64_t type, int64_t entry, const 
         stop_field(table, "the field %s of %s can have another type in Julia, so `fieldtype` does not give it", name->bytes, name_type(table, type));
     const TypeDescription *description = (const TypeDescription *)table[((const int64_t *)entry)[1]];
     const int64_t *members = description->places + description->place_count + 1;
-    if (description->kind == DESCRIPTION_UNION && members[0] != 0 && !has_members(description))
+    if (description->kind == DESCRIPTION_UNION && members[0] != 0 && !is_union_description(description))
         stop_field(table, "the field %s of %s has the type `Type`, which is no value in the language", name->bytes, name_type(table, type));
     return (int64_t)description;
 }

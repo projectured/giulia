@@ -9,7 +9,7 @@
 #
 # The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, with `LANGUAGE_MARK` for a call that the language can compute, with
 # `CALLED_MARK` for a call whose first value is the called struct, with `MADE_MARK` for the call of a type in braces, whose type stands behind the types of the
-# values, and with `MAP_MARK` for a call of `map` that can get a tuple with names; the number of the places of the call; and the place in bytes of the names from the start of the block. With `TYPES_MARK`, the type numbers of `DataType`, `UnionAll`, `Union` and `Val` follow. Then for each method: the slot of its entry, or in
+# values, and with `MAP_MARK` for a call of `map` that can get a tuple with names; the number of the places of the call; and the place in bytes of the names from the start of the block. With `TYPES_MARK`, the type numbers of `DataType`, `UnionAll`, `Union`, `Core.TypeofBottom` and `Val` follow. Then for each method: the slot of its entry, or in
 # the block `has f(T)` the place of the method in the block, counted from 1, and for each place the number of the types that the method accepts there, 0 when it
 # accepts each value that the call can have there, and their type numbers. When a method has type parameters, the first number also has `FORMS_MARK`, and each method
 # has other numbers after its entry: how many type parameters it has, for each one whether it stands in braces and the form of its limit, and the form of the type at

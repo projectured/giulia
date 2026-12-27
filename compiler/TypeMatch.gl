@@ -294,7 +294,7 @@ function remove_lost_parts(names::TextTable, type::Int, parameters::Vector{Node}
     if is_limit(names, type)
         limit = remove_lost_parts(names, get_limit_type(names, type), parameters, types)
         if limit == 0
-            return 0
+            return make_union_type(names, Int[])         # only `Vector{Union{}}` fits `Vector{<:T}` and leaves `T` without a type
         end
         return make_limit(names, limit)
     elseif !has_braces(names, type)
@@ -883,7 +883,10 @@ function fit_type!(match::TypeMatch, type::Int, other::Int)::Bool
     program = match.program
     names = program.names
     index = find_parameter(match, other)
-    if index != 0
+    if is_empty_union(names, type)
+        # `Union{}` in the braces of a type is below each type, and as in Julia it gives a type parameter no type: `Vector{Union{}}` fits `Vector{<:T}`.
+        return true
+    elseif index != 0
         # The `T` of `f(x::T)` is `DataType` for the call `f(Label)`.
         add_lower_type!(match, index, open_filled_type(names, get_stored_type(program, type)))
         match.value_counts[index] = match.value_counts[index] + 1

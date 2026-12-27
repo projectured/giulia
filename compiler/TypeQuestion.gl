@@ -549,7 +549,7 @@ function write_named_type!(writer::LlvmWriter, node::Node)
     return add_value!(writer, ["inttoptr i64 ", write_type_answer!(writer, node, TYPE_QUESTION_DATA_TYPE, address, "null"), " to ptr"])
 end
 
-# The address of a description that only the run knows, as a value of the type `Type`. The run process makes its box, because the type of the value is `DataType`, `UnionAll` or `Union`.
+# The address of a description that only the run knows, as a value of the type `Type`. The run process makes its box, because the type of the value is `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom`.
 function write_open_type_value!(writer::LlvmWriter, node::Node, type::String)::String
     box = write_type_answer!(writer, node, TYPE_QUESTION_VALUE, type, write_type_value!(writer, NAME_TYPE_TYPE))
     return add_value!(writer, ["inttoptr i64 ", box, " to ptr"])

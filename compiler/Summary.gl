@@ -2175,7 +2175,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         elseif node.target == 0 && node.type == NAME_DATA_TYPE && is_run_type(checker, node.name)
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
         elseif node.target == 0 && node.type == NAME_TYPE_TYPE && is_run_type(checker, node.name)
-            # The run process makes the box of the value, because the type of the value is `DataType`, `UnionAll` or `Union`.
+            # The run process makes the box of the value, because the type of the value is `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom`.
             add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
             add_make!(facts, checker, node.type, node)
             return add_new_value!(facts, 0, node)

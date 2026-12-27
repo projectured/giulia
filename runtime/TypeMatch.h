@@ -24,7 +24,7 @@ enum { PARAMETER_LIMIT = 8, MEMBER_LIMIT = 16, CHOICE_LIMIT = 16 };
 enum { TYPE_FAMILY = -1, VAL_FAMILY = -2 };
 
 // The members of a union, or one type. A tuple in the place of an open type has its types in its value, and its type number is that of `Tuple` or of `NamedTuple`. Such a number is
-// negative here, because the same number in braces is the type `Tuple` itself. A value that is a type has the number of `DataType`, `UnionAll` or `Union` and its own number (`is_type_value`).
+// negative here, because the same number in braces is the type `Tuple` itself. A value that is a type has the number of `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom` and its own number (`is_type_value`).
 // A `Val` has its key, which is also the value in its braces (`is_part_value`).
 typedef struct {
     int64_t count;
@@ -60,7 +60,7 @@ _Noreturn static RARE void stop_match(char **table, const char *reason) {
     stop(table, FAULT_NOT_YET, 0, 0);
 }
 
-// The type of a value: `DataType`, `UnionAll` or `Union` for a value that is a type, and `Val` for each `Val`.
+// The type of a value: `DataType`, `UnionAll`, `Union` or `Core.TypeofBottom` for a value that is a type, and `Val` for each `Val`.
 static int64_t get_stored_type(int64_t type) { return is_type_value(type) ? (type & ~TYPE_VALUE_MARK) >> 32 : is_part_value(type) ? selected_val_type : type; }
 
 static const TypeDescription *read_member(TypeMatch *match, int64_t type) { return read_type(match->table, type < 0 ? -type : get_stored_type(type), match->reads); }
@@ -74,7 +74,7 @@ static void add_member(TypeMatch *match, TypeSet *set, int64_t type) {
     set->types[set->count++] = type;
 }
 
-// Adds a type, a value in braces, or each member of a union. `Any` and `Type` are one type here.
+// Adds a type, a value in braces, or each member of a union. `Any`, `Type` and `Union{}` are one type here.
 static void add_type(TypeMatch *match, TypeSet *set, int64_t type) {
     if (is_part_value(type)) {
         add_member(match, set, type);
@@ -82,7 +82,7 @@ static void add_type(TypeMatch *match, TypeSet *set, int64_t type) {
     }
     const TypeDescription *description = read_type(match->table, type, match->reads);
     const int64_t *members = description->places + description->place_count;
-    if (!has_members(description)) {
+    if (!is_union_description(description) || is_empty_union(description)) {
         add_member(match, set, type);
         return;
     }
@@ -304,6 +304,8 @@ static bool fit_whole_family(TypeMatch *match, const int64_t *form) {
 // Whether each value of a type can have the type of a form, and keep what this says about the type parameters.
 static bool fit_type(TypeMatch *match, TypeChoices *choices, const TypeSet *type, const int64_t *form) {
     check_stack();
+    // `Union{}` in the braces of a type is below each type, and as in Julia it gives a type parameter no type: `Vector{Union{}}` fits `Vector{<:T}`.
+    if (type->count == 1 && type->types[0] > 0 && !(type->types[0] & TYPE_VALUE_MARK) && is_empty_union(read_type(match->table, type->types[0], match->reads))) return true;
     if (*form == TYPE_FORM_PARAMETER) {
         TypeSet held = *type;
         if (held.count) held.types[0] = get_stored_type(held.types[0]);
