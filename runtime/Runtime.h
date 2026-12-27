@@ -837,6 +837,10 @@ enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPP
 
 // The memory that one run can use. It is the same on each machine, so that a run does not depend on the machine.
 #define MEMORY_LIMIT ((size_t)4 << 30)
+// The memory that each process of the server can use, which checks and compiles whole programs. A process that has more than `MEMORY_LIMIT` stops when the
+// system has less than `SYSTEM_RESERVE` for it (`watch_free_memory`), so on a small machine, or in a job with a limit, it ends with a reason.
+#define SERVER_MEMORY_LIMIT ((size_t)8 << 30)
+#define SYSTEM_RESERVE ((int64_t)512 << 20)
 
 Program open_program(const char *code_path, int64_t slot_count);
 Program open_program_part(int file, int64_t place, int64_t size, int64_t slot_count);
@@ -1069,6 +1073,7 @@ size_t get_written_memory(void);
 void give_back_free_memory(void);
 void delay_searches(int64_t reserve);
 void end_search_delay(void);
+void watch_free_memory(int64_t size, int64_t reserve);
 const Fault *get_fault(void);
 // The reason of the last fault for a process that has no names of the program: a broken condition names the slot of its method and the place
 // of the condition.
@@ -1168,6 +1173,10 @@ void *allocate_object(int64_t type, size_t size);
 void free_object(void *object);
 void *reallocate(void *memory, size_t size);
 void *map_memory(size_t size, int protection, int flags);
+// Whether the error output of this process is the log of a server. No request may wait for the log, and a fault of the log is no fault of a request.
+extern bool has_log;
+// Writes a text to the error output as far as it takes the text now, and leaves the rest out.
+void write_log(const char *text, int64_t size);
 _Noreturn void fail(const char *message);
 void clear_selections(void);
 void record_selections(int64_t *record, int64_t size);

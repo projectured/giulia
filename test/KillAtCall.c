@@ -1,8 +1,11 @@
 // Runs a server and kills one of its processes before its n-th system call. What a process gives to other processes goes through a system call, so the kills
 // before each call show each state that a kill can leave to them. `HolderKills.jl` uses it: `KillAtCall <file> <command> <arguments>...`.
 //
-// The file has 9 numbers of 8 bytes, which the tests and this program map. The tests write the kind of the target and the number of the call, and then the
+// The file has 10 numbers of 8 bytes, which the tests and this program map. The tests write the kind of the target and the number of the call, and then the
 // number of the order. This program answers with the process that it killed and the call, or says that the target did its work without this call.
+//
+// An order can end a second process at the same time: the partner of the target. This is the process that made the target, and for a holder the copy that it
+// made for the request. The server stops at each of its system calls until this program lets it go on, so it finds both ends in the order of the signals.
 //
 // The calls of a new process count from its start. Those of a holder that was there count from the end of the `recvmsg` that gives it the request to the next
 // `recvmsg`. Before that, the holder can still end the request before the order, or search for free memory, and the number of these calls is not always the same.
@@ -32,6 +35,7 @@ struct Orders {
     volatile int64_t count;                      // the calls of the target until now
     volatile int64_t found;                      // the target of the order, or 0
     volatile int64_t finished;                   // the order whose target did its work and did not get the signal
+    volatile int64_t partner;                    // from the tests: 0 for no second signal, 1 for one after the signal of the target, 2 for one before it
 };
 
 #define PROCESS_ROOM 4194304
@@ -42,7 +46,16 @@ static struct Process {
     enum Origin origin;
     int64_t order;                           // the last order before this process started
     int64_t call;                            // its last system call
+    pid_t maker;
 } processes[PROCESS_ROOM];
+
+// Ends the target of the order, and its partner when the order asks for it and the partner lives.
+static void end_processes(pid_t target, pid_t partner, int64_t place) {
+    bool has_partner = place != 0 && partner > 0 && processes[partner].is_known;
+    if (has_partner && place == 2) kill(partner, SIGKILL);
+    kill(target, SIGKILL);
+    if (has_partner && place == 1) kill(partner, SIGKILL);
+}
 
 static void read_name(pid_t process, char *name, size_t size) {
     char path[64];
@@ -84,6 +97,7 @@ int main(int count, char **arguments) {
     processes[root] = (struct Process){.is_known = true, .origin = OTHER};
     ptrace(PTRACE_SYSCALL, root, 0, 0);
     int64_t order = 0;
+    pid_t last_request = 0;                  // the newest copy that a holder made for a request
     while (true) {
         pid_t process = waitpid(-1, &status, __WALL);
         if (process < 0) {
@@ -108,7 +122,8 @@ int main(int count, char **arguments) {
             enum Origin origin = process == root ? FROM_ROOT : !is_beside ? OTHER : !strcmp(name, "holder") ? FROM_HOLDER :
                                  !strcmp(name, "request") ? FROM_REQUEST : OTHER;
             bool is_waiting = processes[made].is_waiting;
-            processes[made] = (struct Process){is_waiting, false, origin, order, 0};
+            processes[made] = (struct Process){is_waiting, false, origin, order, 0, process};
+            if (origin == FROM_HOLDER) last_request = made;
             if (is_waiting) ptrace(PTRACE_SYSCALL, made, 0, 0);
         } else if (stop_signal == (SIGTRAP | 0x80)) {
             struct ptrace_syscall_info info;
@@ -127,7 +142,10 @@ int main(int count, char **arguments) {
                 } else if (orders->found == process && orders->finished != order && ++orders->count == orders->call) {
                     orders->process = process;
                     orders->killed_call = info.entry.nr;
-                    kill(process, SIGKILL);
+                    pid_t partner = 0;       // a copy of the server has none, because the server made it
+                    if (orders->target == REQUEST || orders->target == NEXT_HOLDER) partner = processes[process].maker;
+                    if (orders->target == HOLDER && processes[last_request].order == order) partner = last_request;
+                    end_processes(process, partner, orders->partner);
                     __sync_synchronize();
                     orders->done = order;
                     continue;
