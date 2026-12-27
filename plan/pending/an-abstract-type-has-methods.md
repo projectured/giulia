@@ -43,7 +43,7 @@ of the load test this part.
 - [x] **Step 1: the owner of a method.** `set`, `set --whole`, `load`, `save`, `delete`, `move`, `show`, `uses`, the merge and the store take a method of an abstract
   type. 18 of the 33 places that ask for a struct want its methods, and the binder has two more.
 - [x] **Step 2: the constant.** The merge has a conflict when a method gets a constant as its owner.
-- [ ] **Step 3: the check in `save`.**
+- [x] **Step 3: the check in `save`.**
 - [ ] **Step 4: the proof.** Tests for each step, with stock Julia for the results, and the random comparisons `forms`, `loads`, `merges` and `binder` with such methods.
   The two seeds of the night run, forms 270209 and forms 2 275036, pass.
 - [ ] **Step 5: the documents.** The decision, `program.md`, `language.md`, and the guide for agents.

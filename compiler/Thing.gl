@@ -78,12 +78,13 @@ mutable struct BoundProgram
     saved_texts::Vector{SavedText}           # the texts of the things in the files of git, by their places in `things`
     shown_texts::Vector{SavedText}           # the same for the texts that an agent sees
     saved_numbers::SavedText                 # the text of the file `numbers`
+    unlisted_thing::Int                      # a definition in the last files that has no line in it, so no load could read these files; or 0
     last_text_version::Int
 end
 
 function make_bound_program(program::Program)
     return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], UInt64(0), "", Int[], String[], SavedText[],
-                        SavedText[], make_saved_text(), 0)
+                        SavedText[], make_saved_text(), 0, 0)
 end
 
 function make_saved_text()
