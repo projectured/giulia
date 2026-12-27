@@ -4,6 +4,8 @@
 > owner said *"You can implement this plan"* (19:48 UTC). The steps go in their order, and the plan still stops where section 4 names a decision of the owner: step 2 needs the new measurement and a word of the owner with its numbers.
 > Nothing of the language is built.
 > The design is in [memory with threads](../../documentation/design/memory-with-threads.md).
+>
+> **The order with the other plans (the owner, 2026-12-27):** one agent does all work on the search, the arenas and the garbage of the compiler, and this plan leads it. Its new measurement decides which change of the memory comes first. [section 7.1 of the roadmap](the-roadmap.md#71-the-plans-that-work-on-the-same-parts) has the rules.
 
 ## 1. The goal
 

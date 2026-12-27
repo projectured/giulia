@@ -2,6 +2,8 @@
 
 > **Status (2026-12-26): a proposal of the assistant.** The owner ordered the plan on 2026-12-26 and decided the three questions of section 11 on the same day. **Step 5, the sorted rows, is done. Step 1, the probe, ran: the copies of design A miss each of its limits**, so the owner dropped them in this form (decision 11). The plan waits for the open arenas. Then the same probe runs again, and the owner chooses between copies and threads. No other step is approved, and nothing else is built. Each number says if it is measured or calculated.
 > [Section 3.8](#38-what-the-probe-measures) has the results of the probe. The numbers of section 1 are calculations from the time before it.
+>
+> **The order with the other plans (the owner, 2026-12-27):** this plan goes on when the first change of the memory is on `main`, and uses the program and the table of times of the plan of the memory. [section 7.1 of the roadmap](the-roadmap.md#71-the-plans-that-work-on-the-same-parts) has the rules.
 
 ## 1. The answer in short
 

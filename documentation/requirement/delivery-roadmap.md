@@ -184,6 +184,9 @@ and 2026-12-20, and took stage 3 out on 2026-12-22: the run process stays in C. 
 
 Each stage has its plans.
 
+Five plans about the memory and the processors want to remove the same time, and other plans change the same files.
+[Section 7.1 of the roadmap](../../plan/pending/the-roadmap.md#71-the-plans-that-work-on-the-same-parts) has the rules that the owner approved for them on 2026-12-27.
+
 Git stays the text form of a program, and a second way between two stores.
 
 ## What no plan covers yet
