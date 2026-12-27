@@ -93,19 +93,21 @@ function get_new_group!(edit::TextEdit)
 end
 
 # A method stands behind its function, so each definition has two places. `written_names` has the name of each thing that the text defines.
-# A method of a struct that the text defines comes after the types, so that it finds the struct.
+# A method of a type that the text defines comes after the types, so that it finds the type.
 function find_named_definitions!(edits::Vector{TextEdit}, has_number::Bool, written_names::Vector{Int}, covered::Vector{Int})
-    struct_names = find_struct_names(edits, has_number)
+    types = find_defined_types(edits, has_number)
     for is_late in [false, true]
         for edit in edits
             for index in 1:length(edit.reading.definitions)
                 definition = edit.reading.definitions[index]
-                if edit.bound.fault == "" && is_name_with_number(edit.bound, definition.tree.name) == has_number &&
-                   is_method_of_struct(edit.reading.names, struct_names, definition.tree) == is_late
-                    edit.place = 2 * index - 1
-                    edit.things[index] = find_defined_thing!(edit, definition, is_late, covered)
-                    if edit.bound.fault == ""
-                        check_one_name!(edit.bound, edit.things[index], written_names)
+                if edit.bound.fault == "" && is_name_with_number(edit.bound, definition.tree.name) == has_number
+                    owner_kinds = find_owner_kinds(edit.reading.names, types, definition.tree)
+                    if (length(owner_kinds) > 0) == is_late
+                        edit.place = 2 * index - 1
+                        edit.things[index] = find_defined_thing!(edit, definition, owner_kinds, covered)
+                        if edit.bound.fault == ""
+                            check_one_name!(edit.bound, edit.things[index], written_names)
+                        end
                     end
                 end
             end
@@ -113,22 +115,29 @@ function find_named_definitions!(edits::Vector{TextEdit}, has_number::Bool, writ
     end
 end
 
-# The names of the structs that a text defines, for the methods with a number or for those without one. Two structs can have one name. So a method with a
+# The structs and the abstract types that a text defines.
+struct DefinedTypes
+    names::Vector{Int}
+    kinds::Vector{Int}
+end
+
+# The types that a text defines, for the methods with a number or for those without one. Two types can have one name. So a method with a
 # number needs the name as the text has it, and a method without a number the name without its number.
-function find_struct_names(edits::Vector{TextEdit}, has_number::Bool)
-    struct_names = Int[]
+function find_defined_types(edits::Vector{TextEdit}, has_number::Bool)
+    types = DefinedTypes(Int[], Int[])
     for edit in edits
         for definition in edit.reading.definitions
-            if is_struct(definition.tree)
+            if is_type_definition(definition.tree)
                 name = definition.tree.name
                 if !has_number
                     name = remove_short_number!(edit.bound.program.names, name)
                 end
-                push!(struct_names, name)
+                push!(types.names, name)
+                push!(types.kinds, definition.tree.kind)
             end
         end
     end
-    return struct_names
+    return types
 end
 
 # The name `wrap` of `wrap₄₁₂` and of `wrap`.
@@ -141,10 +150,19 @@ function remove_short_number!(names::TextTable, name::Int)
     return get_number!(names, get_text_part(text, 1, place - 1))
 end
 
-# Whether a definition is a method of a struct that the text defines. The text can have the struct of a method with a number without its number.
-function is_method_of_struct(names::TextTable, struct_names::Vector{Int}, tree::Node)
-    return tree.kind == NODE_FUNCTION && length(struct_names) > 0 &&
-           (has_number(struct_names, tree.name) || has_number(struct_names, remove_short_number!(names, tree.name)))
+# The kinds of the types of the text that a definition can be a method of. The text can have the type of a method with a number without its number.
+function find_owner_kinds(names::TextTable, types::DefinedTypes, tree::Node)
+    kinds = Int[]
+    if tree.kind != NODE_FUNCTION || length(types.names) == 0
+        return kinds
+    end
+    name = remove_short_number!(names, tree.name)
+    for place in 1:length(types.names)
+        if types.names[place] == tree.name || types.names[place] == name
+            push!(kinds, types.kinds[place])
+        end
+    end
+    return kinds
 end
 
 # Two methods of a text can not give their function two names.
@@ -285,9 +303,9 @@ function describe_kind_in_text(kind::Int)
 end
 
 # Find the type, the constant or the function that a definition is about, or make it. A function of the language is in each program. A name with
-# the number of a thing can be a new name for this thing. In a whole text, a method belongs to a struct that the text defines, or else to a struct that stays because the text does
-# not cover its group. When the struct goes away, its thing is the function of the methods, as after a load.
-function find_defined_thing!(edit::TextEdit, definition::Definition, is_struct_method::Bool, covered::Vector{Int})
+# the number of a thing can be a new name for this thing. In a whole text, a method belongs to a type that the text defines, which has one of `owner_kinds`, or else to a type that
+# stays because the text does not cover its group. When the type goes away, its thing is the function of the methods, as after a load.
+function find_defined_thing!(edit::TextEdit, definition::Definition, owner_kinds::Vector{Int}, covered::Vector{Int})
     bound = edit.bound
     names = bound.program.names
     kind = definition.tree.kind
@@ -300,13 +318,13 @@ function find_defined_thing!(edit::TextEdit, definition::Definition, is_struct_m
     parts = split_name!(bound, definition.tree.name)
     index = parts.thing
     if index == 0 && bound.fault == "" && edit.is_whole
-        if is_struct_method
-            index = find_thing_of_kind!(bound, definition.tree.name, NODE_STRUCT)
+        if length(owner_kinds) > 0
+            index = find_thing_of_kinds!(bound, definition.tree.name, owner_kinds)
         else
-            index = find_thing_of_kind!(bound, definition.tree.name, kind)
+            index = find_thing_of_kinds!(bound, definition.tree.name, [kind])
         end
         if index == 0 && is_method && bound.fault == ""
-            index = find_thing_of_kind!(bound, definition.tree.name, NODE_STRUCT)
+            index = find_thing_of_kinds!(bound, definition.tree.name, [NODE_STRUCT, NODE_ABSTRACT_TYPE])
         end
     elseif index == 0 && bound.fault == ""
         index = find_used_thing!(bound, definition.tree.name)
@@ -318,7 +336,7 @@ function find_defined_thing!(edit::TextEdit, definition::Definition, is_struct_m
         name_new_thing!(bound, index, parts.name)
     end
     thing = load_thing!(bound, index)
-    if is_method && is_struct_thing(thing) && !is_kept_struct(edit, thing, is_struct_method, covered)
+    if is_method && is_type_thing(thing) && !is_kept_type(edit, thing, owner_kinds, covered)
         remove_thing!(bound, index)
     end
     if !is_live(thing)
@@ -337,7 +355,7 @@ function find_defined_thing!(edit::TextEdit, definition::Definition, is_struct_m
             set_kind!(bound, index, kind)
         end
         add_to_group!(edit, index, get_new_group!(edit))
-    elseif describe_kind(thing.kind) != describe_kind(kind) && !(is_method && is_struct_thing(thing)) || is_field(thing)
+    elseif describe_kind(thing.kind) != describe_kind(kind) && !(is_method && is_type_thing(thing)) || is_field(thing)
         refuse!(bound, combine_texts([get_text(names, definition.tree.name), " is ", describe_thing_kind(thing), ", and the text has ", describe_kind_in_text(kind),
                                       " with this name"]))
         return 0
@@ -346,19 +364,21 @@ function find_defined_thing!(edit::TextEdit, definition::Definition, is_struct_m
     return index
 end
 
-# Whether a thing is a struct that stays after the edit, so that a method can belong to it: a whole text keeps a struct when the text defines a
-# struct with its name, or when the text does not cover its group.
-function is_kept_struct(edit::TextEdit, thing::Thing, is_struct_method::Bool, covered::Vector{Int})
-    return is_struct_thing(thing) && (!edit.is_whole || is_struct_method || get_entry(covered, thing.group) != 1)
+# Whether a type stays after the edit, so that a method can belong to it: a whole text keeps a type when the text defines one with its name, or when the text does not
+# cover its group.
+function is_kept_type(edit::TextEdit, thing::Thing, owner_kinds::Vector{Int}, covered::Vector{Int})
+    return !edit.is_whole || length(owner_kinds) > 0 || get_entry(covered, thing.group) != 1
 end
 
-# The thing with a name and a kind. A thing of another kind goes away when a whole text does not have it.
-function find_thing_of_kind!(bound::BoundProgram, name::Int, kind::Int)
+# The thing with a name and one of some kinds. A thing of another kind goes away when a whole text does not have it.
+function find_thing_of_kinds!(bound::BoundProgram, name::Int, kinds::Vector{Int})
     found = Int[]
     entry = get_named_things!(bound, name)
     for index in entry.things
-        if describe_kind(load_thing!(bound, index).kind) == describe_kind(kind)
-            push!(found, index)
+        for kind in kinds
+            if describe_kind(load_thing!(bound, index).kind) == describe_kind(kind) && !has_number(found, index)
+                push!(found, index)
+            end
         end
     end
     if length(found) > 1

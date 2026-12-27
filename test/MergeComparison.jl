@@ -152,9 +152,9 @@ function check_merged_parts(bases, source, target, merged; is_decided = false, i
         allowed = is_line_conflict ? (is_decided ? [from, into] : []) :
                   has_source_edit && has_target_edit ? (get_hash(from) == get_hash(into) ? [from] : is_decided ? [from, into] : part == PART_PLACE || is_owner ? [into] : []) :
                   has_source_edit ? [from] : has_target_edit ? [into] : has_two_things ? (is_decided ? [from, into] : []) : [from, into, old...]
-        # A function, a struct and a group stay while something is in them.
-        is_struct = part == PART_CONTENT && any(content -> content !== nothing && content.definition isa StructDefinition, (from, into))
-        (is_owner || is_struct) && has_members(merged, thing) && (allowed = filter(!isnothing, [from, into]))
+        # A function, a type and a group stay while something is in them.
+        is_type = part == PART_CONTENT && any(content -> content !== nothing && content.definition isa Union{StructDefinition,Giulia.AbstractTypeDefinition}, (from, into))
+        (is_owner || is_type) && has_members(merged, thing) && (allowed = filter(!isnothing, [from, into]))
         # The version of the source comes, and a name in it stays open when its thing does not come.
         takes_source = is_replaced || is_used && !haskey(target.contents, thing)
         any(version -> is_version(merged, new, version), allowed) || takes_source && (is_version(merged, new, from) || is_version(source, from, new)) ||
@@ -309,7 +309,7 @@ function compare_merges(random, step_count)
                     exception isa MergeException && error("the decision $(resolutions.removed)\n$(resolutions.text)\nleaves conflicts of $(conflicts):\n$(exception.conflicts)")
                     # One slot can have two conflicts, when the source has another method under the number of the one of the target.
                     has_two_texts = exception isa ReadException && contains(only(exception.errors).message, "two times")
-                    # A name keeps its kind in an edit, so a decision puts no constant in the place of a struct.
+                    # A name keeps its kind in an edit, so a decision puts no constant in the place of a struct, and it gives a constant no method.
                     # A decision can delete a group and keep a definition that the source has in it.
                     is_full_group = exception isa EditException && any(name -> exception.message == "the group $name is not empty", resolutions.removed)
                     exception isa EditException && contains(exception.message, r"more than one thing|and the command removes it|has another method|, and the text has a") ||

@@ -72,6 +72,16 @@ function share_field(checked, struct_name, own_field, other_field)
     return make_checked_program(Giulia.apply_changes(change -> Giulia.make_content(change.version), program, [change]), checked)
 end
 
+"""
+A checked program in which a function with methods is a constant, such as `make_constant(checked, "f", 3)`. Julia has no method of a constant. No edit and no merge makes
+such a program, but an older version of Giulia could store one.
+"""
+function make_constant(checked, name, value)
+    thing = only(Giulia.find_things(checked, name))
+    change = Giulia.PartChange(thing, Giulia.PART_CONTENT, "const var\"$thing\" = $value")
+    return make_checked_program(Giulia.apply_changes(change -> Giulia.make_content(change.version), checked.program, [change]), checked)
+end
+
 "A text without the numbers of its things, so that two texts can be compared."
 hide_numbers(text) = replace(text, r"[₀-₉]+" => "ₙ")
 
