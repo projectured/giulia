@@ -5477,7 +5477,14 @@ end
 
 function test_checker_gives_no_error_for_a_joined_value_behind_a_blocked_call()
     return find_wrong_blocked_case([
-        " return take_floats([1, scale(n)])", " return take_floats([scale(n), 1])", " x = 2.5\n if n > 1\n x = scale(n)\n end\n return take_float(x)", " return take_float(1 + scale(n))"]) == ""
+        " return take_floats([1, scale(n)])", " return take_floats([scale(n), 1])", " x = 2.5\n if n > 1\n x = scale(n)\n end\n return take_float(x)", " return take_float(1 + scale(n))", " return take_float(scale(n) ^ -1)"]) == ""
+end
+
+# The check of a method with a type parameter ends when a variable gets `nothing`, a known value and then one without a known type.
+function test_checker_ends_for_a_variable_with_an_unknown_value_in_a_loop()
+    text = combine_texts([make_blocking_text(), "function f(items::Vector{Item}, n::Int, other::T) where {T}\n next = nothing\n while n < 3\n if next === nothing\n next = find(items, n)\n else\n",
+                          " next = pick(items)\n end\n n = n + broken()\n end\n return n\nend"])
+    return find_wrong_messages(text, "f(Vector{Item}, Int, Any)", LineMessage[], LineMessage[]) == ""
 end
 
 # The own errors of a method stay behind a blocked call, also in a loop.

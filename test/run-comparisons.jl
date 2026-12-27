@@ -61,6 +61,8 @@
 #              outcomes of a new branch with the same text, each blocked test has an error that says why, and each other test passes when it passes in stock Julia
 #   obstacles  40 edits in the server in the language of functions that call each other, with values of open types and as values: the branch gives the errors, the blocked functions with the
 #              error that stops each one, and the outcomes of a new branch with the same text, also a second branch from the same holder, after a merge and after a new start of the server
+#   own-errors 80 errors, one after the other, in the functions of the library, of a random program of the whole language and of methods whose statements have an error for a value of a wrong type:
+#              no other function gets an error or a warning of its own, and an own error of a function that the first error blocks stays
 #   small-merges 60 steps in the server in the language: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow
 #              search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects
 #              gives the same answers
@@ -133,6 +135,7 @@ const COMPARISONS = Dict(
     "field-renames" => (; helper = "FieldRenameComparison", short = 24, night = 1200, least = "counted" => 8, compare = random -> compare_field_renames(random)),
     "histories" => (; helper = "HistoryComparison", short = 8, night = 600, least = "waiting" => 30, compare = random -> compare_histories(random, 100)),
     "obstacles" => (; helper = "ObstacleComparison", short = 8, night = 600, least = "moved" => 1, compare = random -> compare_obstacles(random, 40)),
+    "own-errors" => (; helper = "ErrorComparison", short = 16, night = 1500, least = "blocked" => 50, compare = random -> compare_errors(random, 12, 40)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
     "program-merges" => (; helper = "ProgramMergeComparison", short = 16, night = 800, compare = random -> compare_program_merges(random, 200)),
     "git-merges" => (; helper = "GitMergeComparison", short = 24, night = 330, compare = random -> compare_git_merges(random, 60)),

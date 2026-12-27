@@ -43,6 +43,27 @@ error gets a second check with hidden types, and only the errors that both check
 hidden type has these cases already. The search found some rules without such a case, and they are repaired for the methods with type parameters too: a choice with `&&`, the elements of an array,
 an index whose type is a parameter, and a variable after a branch with a call that can stay away.
 
+**A second fault, number 208: a check that does not end.** The random comparison of this plan found it, and the old checker has it too. In the own check of a method with a type parameter, a variable of
+a loop got `nothing`, a known value and a value without a known type:
+
+```julia
+function f(items::Vector{Item}, count::Int, other::T) where {T}
+    next = nothing
+    while count < 3
+        if next === nothing
+            next = find_item(items, count)
+        else
+            next = pick(items)
+        end
+        count = count + broken()     # `broken` has an error
+    end
+    return count
+end
+```
+
+The checker repeats its pass while the type of a variable grows. But `nothing` and an unknown value gave `Union{Nothing, unknown}`, and this type with an `Item` gave `unknown` alone. So the type changed
+in each pass, and an edit that puts an error into `broken` never got its answer. Now the unknown type wins against each other type, so a type only grows.
+
 **The limits:**
 
 - Code behind a blocked call that never comes back gets its own errors. Without the blocked call, this code is dead, and the checker reads no dead code.
@@ -53,7 +74,7 @@ an index whose type is a parameter, and a variable after a branch with a call th
 
 - [x] The rule in the checker, and fixed tests of each cause in `test/CheckerTest.gl`.
 - [ ] The search over the compiler, the library, the language program and the whole editor gives no false message.
-- [ ] A random comparison puts an error into one function of a program without errors, and checks that no other function gets a message of its own.
+- [x] A random comparison, `own-errors`, puts an error into one function of a program without errors, and checks that no other function gets a message of its own.
 - [ ] The documents of the compiler have the rule.
 - [ ] The converter session checks the 25 methods on the program with 0 errors.
 - [ ] No measure gets more than 2 % worse.

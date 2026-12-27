@@ -3407,7 +3407,7 @@ function find_operator_type!(checker::FunctionChecker, node::Node)
         return 0
     elseif type == NO_METHOD
         return find_language_operation_type!(checker, node, types)
-    elseif node.name == NAME_POWER && node.children[2].target == 1 && node.children[2].name < 0
+    elseif types[1] != 0 && node.name == NAME_POWER && node.children[2].target == 1 && node.children[2].name < 0
         message = "Julia calls `inv` for a written exponent below 0, and `inv` is not in the language"
         if is_open_type(checker.program, types[1])
             message = combine_texts([message, "; write the type of the value, such as `(x::Float64) ^ -1`"])
