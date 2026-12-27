@@ -4,7 +4,7 @@
 > rule that did not work, because ordinary code of the editor uses fields that only a macro makes. The owner agreed to a new
 > rule and to seven smaller ones on the same day, and [section 15](#15-what-step-1-gave) has the reasons. The plan stands on
 > [the bound database](../done/the-program-is-a-bound-database.md). The two conditions for the other steps hold: the server and the store
-> are programs of Giulia, and the JSON editor runs. **Step 2 is in work since 2026-12-27** on the word of the owner, on the local branch `macro-forms`.
+> are programs of Giulia, and the JSON editor runs. **Step 2 is done on 2026-12-27,** on the word of the owner. It is on the local branch `macro-forms` and not on `main` yet.
 > [Section 16](#16-the-design-of-step-2) has its design and its parts. The order of the plans is in
 > [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
@@ -326,7 +326,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   equal to a new one, and the order of the calls changes nothing. Copies of the model with a deliberate fault must fail. If
   a real macro does not fit the rules, the plan stops for a decision of the owner. *It stopped:* `@document`, `@settings`,
   `@theme` and `@content_view` make fields that ordinary code uses. The owner agreed to decisions 10 and 11.
-- [ ] **Step 2: the language.** The reader, the printer and the binder know the new syntax, with the rule for a name in a
+- [x] **Step 2: the language.** The reader, the printer and the binder know the new syntax, with the rule for a name in a
   `quote`. A program can call the parser of Giulia and gets a `Code`. Section 16 has the design.
   *Done when* text with macros gives the same tree and the same bytes again for 10,000 random programs, and each rule of
   section 5 has a test. The rules for a field that a macro adds need the macro step, so step 4 tests them. A program that
@@ -650,6 +650,8 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 - **A `$` in the line behind its `.`** is an error, because Julia reads `[a.` and `$b]` in two lines as the operator `a.$`.
 - **A comment behind the `end` of a `quote`** goes into the last line of its block when the `quote` is a statement, as behind the `end` of an `if`.
 - **A command in a `quote`** has its text as the name of its node, as a text has. So a `$` in it, such as the one in `` `awk '$1'` ``, is no value of the `quote`.
+- **The random programs agree with Julia.** On the final code, the reader gave the tree of Julia for 40,989 random programs with macros in 41 rounds, and the printer gave the same tree and the same bytes again for 7,893 in 10 rounds.
+  Earlier rounds, with 40 seeds each, found the rare faults that ten rounds did not show. One text ended the reader.
 - **The random programs also found faults of the reader without macros.** `ready && add_item(values...)` was no guard, although `add_item(values...)` alone is a statement. `with(values..., NAME => 1)`, `hasmethod(values...)`,
   `invoke(values...)` and `(+)(values...)` were taken, although the language has no such calls. All of them are corrected on this branch.
 - **A definition in a call inside of a function** is an error, because a function can not define things of the program.
@@ -683,7 +685,7 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 
 **Part 4, `Code` and `parse_code`.** All of it is a proposal of this session, except the type `Code` itself:
 
-- **`parse_code` reads what a `quote` can hold, and a `macro`,** with the checks of the reader. Rejected: only the parser without these checks, which needs about half of the 1,318 definitions. It takes texts that no program can
+- **`parse_code` reads what a `quote` can hold, and a `macro`,** with the checks of the reader. Rejected: only the parser without these checks, which needs about half of the 1,321 definitions. It takes texts that no program can
   have, such as a struct with two equal fields, and then an editor shows no error for them.
 - **`Code` stands beside `parse_code` and not in the library.** So it has one definition with one number, also in a program without the library.
 - **The branch has the name `giulia-parser`.** The design had the name `parser`, but agents name a branch after their work, and `parser` is then a likely name.
@@ -702,9 +704,9 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
   | --- | --- | --- |
   | without the merge | 332,321 | 4 |
   | with the merge, without a call | 332,321 | 4 |
-  | with a call of `parse_code` | 927,329 | 878 |
+  | with a call of `parse_code` | 929,057 | 879 |
 
-  The first two files differ in one byte: the number of the program in the text "made from program 3 of main". The build of the third one compiled 875 functions. An earlier build with 867 functions needed 5.5 s.
+  The first two files differ in one byte: the number of the program in the text "made from program 3 of main". The build of the third one compiled 876 functions in 7.2 s.
 - **The trees agree with the parser of Julia:** in 4,863 random texts with macros, in 1,076 definitions of the compiler, and in 682 texts that a random change made from a program with each form. No tree was different. Julia
   has two trees for one meaning in some cases, and [the document of the parser](../../documentation/package/parser/parser.md#what-a-code-is) has the list.
 - **One limit for the macros of step 4:** the language has no symbol with the name of a keyword or of an operator. A macro that asks for `:if` or `:(=)` must write `Symbol("if")` and `Symbol("=")`.
@@ -713,7 +715,7 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 
 The number of parts is fixed. Each one ends with its near tests green, the documents up to date, and one commit.
 
-- [ ] **Part 1: the parser, the reader and the printer** know the forms. *Done when* 10,000 random programs with macros give the same tree and the same bytes again, the reader with the parser of Julia gives the
+- [x] **Part 1: the parser, the reader and the printer** know the forms. *Done when* 10,000 random programs with macros give the same tree and the same bytes again, the reader with the parser of Julia gives the
   same trees, and the new form of each of the 32 macros of [real-macros.jl](../../probe/real-macros.jl) goes through both.
 - [x] **Part 2: a call is a thing,** with what it defines, its uses, its number in an edit, a rename, a merge, and `save` and `load`. *Done when* each rule of section 5 has a test, except for the fields that a
   macro adds.
