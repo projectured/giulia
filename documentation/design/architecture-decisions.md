@@ -1583,10 +1583,11 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   which is 8 programs of 10,000 functions. And the runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so a
   holder waits inside one call. **Rejected:** each read in a copy of the holder, an edit in the holder itself, a holder for each program, and a holder that reads
   the changes of each edit from the store.
-- **Why an edit searches before the copy for its tests:** the next holder is a copy of the request, and what only the copy for the tests computes is lost. The code that selects
-  a method for a call, and the block of the methods of a name, are answers that only the tests ask for. In a program with 10,000 functions, where one function has 400
-  methods, each edit computed them again and took 414 ms. With the search in the request, it takes 34 ms. Both are the median on a quiet machine. With 10 methods, both ways take 13 ms.
-  The next edit writes these answers into the store, as it does with the answers of a read. The garbage of the search stays in the next holder until it searches for free memory:
+- **Why an edit searches before the copy for its tests:** the next holder is a copy of the request, and what only the copy for the tests computes is lost. The code that calls
+  a C function is an answer that only the tests ask for. The code that selects a method for a call, and the block of the methods of a name, are answers of the edit itself
+  ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)). In a program with 10,000 functions, where one function has 400
+  methods, an edit that computes these two again takes 414 ms, and one that has them in its memory takes 34 ms. Both are the median on a quiet machine. With 10 methods, both ways take 13 ms.
+  The next edit writes the answers of the search into the store, as it does with the answers of a read. The garbage of the search stays in the next holder until it searches for free memory:
   with 1,000 tests, each edit leaves 2.6 MB in place of 0.4 MB. So this search reads only the start of the tree of each test. In a series of edits without a pause, the program with
   400 methods meets the search for free memory at each 31st edit, which then takes about 215 ms. With a pause of 0.6 s, none does. **The owner** decided on 2026-12-24, after a probe,
   that the request searches. The search has a `catch`, because the branch has the edit already, and a fault must not take the answer of the edit. The memory then counts as one
