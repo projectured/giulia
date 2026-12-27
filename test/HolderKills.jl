@@ -224,13 +224,26 @@ function wait_for_holder(server)
     return file_count
 end
 
-"End the holders of a server, so that the next request needs a new one."
+"The numbers of the processes that the server watches. It takes each of them away after its end."
+function list_watched_processes(server)
+    folder = "/proc/$(server.process)/fdinfo"
+    found = [match(r"^Pid:\s+(\d+)"m, try read(joinpath(folder, file), String) catch; "" end) for file in readdir(folder)]
+    return Set(parse(Int, part[1]) for part in found if part !== nothing)
+end
+
+"""
+End the holders of a server, so that the next request needs a new one. A holder whose maker got the signal before it told the server the number of the holder ends by
+itself. The server does not know it, so it stays as a process that ended.
+"""
 function end_holders(server)
     holders = [process.id for process in list_server_processes(server) if process.name == "holder" && process.state != 'Z']
     foreach(holder -> ccall(:kill, Cint, (Cint, Cint), holder, Base.SIGKILL), holders)
-    while any(process -> process.id in holders, list_server_processes(server))
-        sleep(0.001)
+    function list_left()
+        watched = list_watched_processes(server)
+        return filter(process -> process.id in holders && (process.state != 'Z' || process.id in watched), list_server_processes(server))
     end
+    timedwait(() -> isempty(list_left()), KILL_ANSWER_LIMIT; pollint = 0.001) == :ok ||
+        error("the server $(server.process) did not take away these holders, which are its children and got the signal: $(list_left())")
 end
 
 "Kill the process of each case before each `step`-th system call, from a random first one, alone or with its partner."

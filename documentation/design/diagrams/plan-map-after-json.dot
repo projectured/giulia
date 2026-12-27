@@ -10,9 +10,13 @@ digraph plan_map_after_json {
   M1 [label="Macros\nstep 1", group=M];
   X4 [label="Executables\nsteps 1 to 4", group=X];
 
+  // in work on a branch
+  node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  P5 [label="Port 5 · the whole editor\n(its window is drawn, in work)", group=M];
+  B5 [label="B5 · exact codes\nof the tests\n(1 of 4 parts done, in work)"];
+
   // waits for the steps that its arrows come from
-  node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
-  B5 [label="B5 · exact codes\nof the tests"];
+  node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   B6 [label="B6 · proof"];
   C6 [label="C6 · proof"];
   A6 [label="A6 · proof"];
@@ -24,7 +28,6 @@ digraph plan_map_after_json {
   M5 [label="Macros 5 · errors", group=M];
   M6 [label="Macros 6 · proof", group=M];
   X5 [label="Executables 5 · the parts\nof plans B to E", group=X];
-  P5 [label="Port 5 · the rest\nof the editor", group=M];
   P6 [label="Port 6 · the switch", group=M];
 
   // a step that another picture shows
@@ -39,8 +42,9 @@ digraph plan_map_after_json {
   P4 -> D6 [style=dashed];
   P4 -> E7 [style=dashed];
   P4 -> M2 [style=dashed];
-  M1 -> M2 -> M3 -> M4 -> M5 -> M6 -> P5 -> P6;
-  E7 -> P5;
+  M1 -> M2 -> M3 -> M4 -> M5 -> M6 -> P6;
+  P5 -> P6;
+  E7 -> P6;
   P4 -> P5;
   X4 -> X5;
   B6 -> X5;
