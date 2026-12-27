@@ -605,6 +605,32 @@ With B, the name `Code` shows that it is not the `Expr` of Julia. **What a part 
 
 `Code` is an ordinary struct in the file `parser/Code.gl`, beside `parse_code`. Step 4 lets the compiler know it by its name and its form, as `Ref`. So a program without `Code` has nothing of it.
 
+### The reader of Julia code in the editor
+
+The whole editor reads code of Julia when it runs: a file that a person opens, and the text in a hole for Julia code. The question was whether it can use `parse_code`. The count is of 2026-12-27, with
+the fourth trial of the converted editor, where 177 methods stop with a message.
+
+| What the methods need | They stop in the trial | They are not in the trial, because `Expr` or `GlobalRef` is in their first line |
+|---|---|---|
+| only the tree: `head`, `args`, `QuoteNode`, `isexpr` | 13 | 49 |
+| the tokens of a text, with the comments | 3 | |
+| a tree with the place of each node in the text | 4 | |
+| a whole file of Julia as a tree | 2 | |
+| the operators of Julia and their order (`isoperator`, `operator_precedence`) | 2 | |
+| a compiler in the executable, because they run the code | 10 | 5 |
+
+- **No method runs with `parse_code` as it is.** With `Code` in the place of `Expr`, the 62 methods of the first row have what they need, but nobody tried it. They get their tree
+  from `parse_julia`, a method of the fourth row.
+- **`parse_code` reads another language.** It got each of the 24,121 definitions and statements in the source of the editor. It gives the tree of Julia for 31 %, another tree for 24 %, such as that of a long
+  function for `f(x) = x`, and an error for 45 %. With another tree, the editor would show other code than the person wrote, without an error.
+- **A proposal, not decided: the converter takes the parser of Julia itself.** `JuliaSyntax` is Julia code with 11,137 lines in 18 files, and it uses only `Base`. Then the 71 methods of the first four
+  rows keep their text, and the result is that of Julia. `Expr`, `QuoteNode` and `GlobalRef` are then structs of the library of the converter. The parser has a `primitive type` of 16 bits, 6 lines
+  with `ccall` and 30 with `unsafe_…`. Nobody counted yet how many of its functions Giulia accepts.
+- **`parse_code` and `Code` stay for the macros of Giulia** and for a program that reads code of Giulia.
+- **The names of the parser of Giulia meet five names of the editor:** `Parser`, `parse_statement!`, `peek`, `is_before` and `find_shared_type`. The parser has 2,930 names in its 41 files, and the editor has
+  11,995. `Node` meets none. A merge keeps both things with one name, because each has its own number. Only a text that is read later needs the number. The converter already writes `peek_SqlModule` when two
+  modules have one name, so it can count the parser as one more module.
+
 ### The parser as a function for a program
 
 ```julia
@@ -652,8 +678,10 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 - **A command in a `quote`** has its text as the name of its node, as a text has. So a `$` in it, such as the one in `` `awk '$1'` ``, is no value of the `quote`.
 - **The random programs agree with Julia.** On the final code, the reader gave the tree of Julia for 40,989 random programs with macros in 41 rounds, and the printer gave the same tree and the same bytes again for 7,893 in 10 rounds.
   Earlier rounds, with 40 seeds each, found the rare faults that ten rounds did not show. One text ended the reader.
-- **The random programs also found faults of the reader without macros.** `ready && add_item(values...)` was no guard, although `add_item(values...)` alone is a statement. `with(values..., NAME => 1)`, `hasmethod(values...)`,
-  `invoke(values...)` and `(+)(values...)` were taken, although the language has no such calls. All of them are corrected on this branch.
+- **The random programs also found faults of the reader without macros.** They have one number, 238. `ready && add_item(values...)` was no guard, although `add_item(values...)` alone is a statement.
+  `with(values..., NAME => 1)`, `hasmethod(values...)` and `invoke(values...)` were taken, although the language has no such calls. `(+)(values...)` was taken, although `+(values...)` is an error. All of them are corrected on this branch.
+  **None of them gives a wrong result.** 76 calls with the compiler of `main` (046972585) showed it: the checker refuses all 18 with `with`, `hasmethod` and `invoke`. It takes 40 calls of an operator: 39 give the value or the
+  exception of Julia, and one stops at a limit that `a * b` has too. But `giulia show` prints `(+)(values...)` as `+(values...)`, and the reader refuses this text.
 - **A definition in a call inside of a function** is an error, because a function can not define things of the program.
 - **29 of the 32 real macros go through the reader and the printer** in their new form. Two wait for the simple forms of the other branch: `gesture_case` and `reference_case`. The new form of the last one,
   `reference_pattern_str`, is a call of the function `parse_reference_pattern` and no macro.
