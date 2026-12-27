@@ -809,7 +809,8 @@ the exception of a `catch`, and then its type is wider. So the start of the func
 A `try` keeps a handler of 9 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the second word is the
 place where the code continues, and the third one is the stack pointer. The first word has the number of the newest touched value
 ([The condition of a struct](#the-condition-of-a-struct)), and LLVM does not read it. The sixth word holds the handler that waited before, and the entry `handler` of the
-machine then points to the new one. Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
+machine then points to the new one. In the handler of a `finally`, the sixth word has the address plus 1. So the run process of an executable sees at a throw whether a `catch` waits
+([executable.md](../runtime/executable.md#the-calls-that-waited-at-a-fault)). Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
 last handler from the machine and continues at its place with its stack pointer, as `llvm.eh.sjlj.longjmp` does.
 
 A stop by a person waits while `stop_delays` of the machine is not 0. Each copy of a `finally` block writes the number of its `try` plus 1 at its start, and the number of its `try` at its end. A
@@ -941,7 +942,8 @@ has this call. The first call of a function, which looks whether its test must s
 A function with a frame of more than 32 KB touches the pages of its frame one after the other at its start. The distance changes there with each page, so the table says that nobody knows it. No call
 and no fault that has a list lies there, but a full stack does. Then the outcome has no list.
 
-[WaitingCalls.c](../../../runtime/WaitingCalls.c) does the walk ([runtime.md](../runtime/runtime.md#the-calls-that-waited)).
+[WaitingCalls.c](../../../runtime/WaitingCalls.c) does the walk ([runtime.md](../runtime/runtime.md#the-calls-that-waited)). An executable has the first answer of each table in a shorter form, and not the second one
+([executable.md](../runtime/executable.md#the-calls-that-waited-at-a-fault)).
 
 A function must not have a frame of a size that the program computes. Then LLVM needs a frame pointer. The table then does not know the frame, or the server refuses the block. So each `alloca` of the text
 stands at the start of the function, before the first call. LLVM also needs a frame pointer for a frame with an alignment of its own, which it takes when it keeps a register of 32 or 64 bytes

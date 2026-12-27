@@ -12,9 +12,6 @@ typedef struct {
     bool is_common : 1;                 // each call of the block has this size, and the function starts with the instructions that push registers
 } FrameRow;
 
-// A program can throw often, so the rows of the last places stay in a small table, each one at the index that its address gives.
-enum { KNOWN_ROW_COUNT = 256 };
-
 static struct {
     const char *code;
     const int64_t *blocks;              // the slot and the place of each block, in the order of the places
@@ -22,7 +19,6 @@ static struct {
     int64_t code_size, place, size;     // the size of the code, and the place and the size of the sizes in the file
     FrameRow *rows;                     // NULL before the first list
     int64_t row_count;
-    struct { const char *instruction; const FrameRow *row; } known[KNOWN_ROW_COUNT];
 } frames;
 
 // The first list of calls reads the sizes, so a run without a fault does not.
@@ -52,16 +48,13 @@ static inline void read_frame_sizes(void) {
 
 // The last row whose place is not behind an instruction in the code of the program.
 static const FrameRow *find_row(const char *instruction) {
-    size_t index = ((uintptr_t)instruction ^ (uintptr_t)instruction >> 8) % KNOWN_ROW_COUNT;
-    if (frames.known[index].instruction == instruction) return frames.known[index].row;
     int64_t place = instruction - frames.code, first = 0, last = frames.row_count - 1;
     while (first < last) {
         int64_t middle = (first + last + 1) / 2;
         if (frames.rows[middle].place <= place) first = middle;
         else last = middle - 1;
     }
-    frames.known[index].instruction = instruction;
-    return frames.known[index].row = &frames.rows[first];
+    return &frames.rows[first];
 }
 
 // The size of the frame at an instruction that is no call. In the instructions that push registers, the frame is not complete.

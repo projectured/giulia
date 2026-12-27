@@ -41,7 +41,7 @@ typedef struct {
                                         // and for a slot `field X` the name of the field
     struct Text **field_names;          // for the slot of a type the names of its fields, or NULL for a program without a slot `field X`
     // The code that reads the tables of the calls, or NULL without tables. In the code file of a store, the size of its code lies before each block, and the
-    // table of its calls behind it. An executable has only the sizes of the frames, and code of its own that reads them (`FrameSizes.c`).
+    // table of its calls behind it. An executable has only the sizes of the frames, and code of its own that reads them (`FrameSizes.h`).
     AddWaitingCalls *add_waiting_calls;
     bool lists_each_fault;              // the end of a run also has the calls that waited when no exception was the cause
 } Program;
@@ -266,8 +266,11 @@ typedef struct Call {
 // reads and writes come after it.
 typedef struct Handler {
     void *registers[5];
-    struct Handler *before;
+    char *before;                       // the address of this handler, plus 1 when a `finally` has the handler and no `catch`
 } Handler;
+
+static inline bool is_finally(const Handler *handler) { return (uintptr_t)handler->before & 1; }
+static inline Handler *get_handler_before(const Handler *handler) { return (Handler *)(handler->before - is_finally(handler)); }
 
 // The calls that waited at a throw, the innermost one first. A call is the slot of its method and its place among the calls in the text for LLVM of the
 // method, from 1. The compiler has the expression at this place (`ASK_CALL_NODES`). Of a list with more than `WAITING_CALL_LIMIT` calls, only the first ones

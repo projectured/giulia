@@ -50,11 +50,15 @@ function count_processors()
     return count
 end
 
-# The slot with a number of the program table, as a name in the memory. The numbers of the slots never change in a store.
+# The slot with a number of the program table, as a name in the memory, or 0. The numbers of the slots never change in a store.
 function find_slot_of_number(program::Program, number::Int)
     statement = prepare_shared_query!(program.store.store, QUERY_SLOT_OF_NUMBER, "SELECT slot FROM slots WHERE number = ?")
     bind_number!(statement, 1, number)
-    return load_name!(program, take_number!(statement))
+    name = take_number!(statement)
+    if name == 0
+        return 0
+    end
+    return load_name!(program, name)
 end
 
 # The machine code that a run needs: the number of each slot in the program table, the place of its block, and the place of the code that calls a function of

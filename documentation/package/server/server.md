@@ -178,6 +178,7 @@ this program, and reads from the store only what the holder does not have.
 | `load` | runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in a copy of the request, in a transaction of its own. So the memory of the commit goes back at the end of the copy. | [LoadAnswer.gl](../../../server/LoadAnswer.gl) |
 | `collect` | deletes what no branch needs, and writes a new code file when the old one has unused bytes and no instance lives | [Collect.gl](../../../server/Collect.gl), [store.md](store.md#what-collect-deletes) |
 | `write-seed`, `build` | write the code of a server, or of one function with all that it reaches, into files | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) |
+| `explain-fault` | gives the names of the calls that waited when an executable ended with a fault | [FaultPlace.gl](../../../server/FaultPlace.gl) |
 
 ## A branch whose tests must pass
 
@@ -384,6 +385,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [BranchRule.gl](../../../server/BranchRule.gl) | the setting `tests`: the candidate, and what its tests must show |
 | [Collect.gl](../../../server/Collect.gl), [ComputedTables.gl](../../../server/ComputedTables.gl) | `collect`; the computed tables of a store, in a new store and after another version of Giulia |
 | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl), [ExecutableSlots.gl](../../../server/ExecutableSlots.gl) | the seed; an executable; which slots an executable has |
+| [FrameSizes.gl](../../../server/FrameSizes.gl), [FaultPlace.gl](../../../server/FaultPlace.gl) | the sizes of the frames in an executable; the names of the calls that waited at its fault, for `explain-fault` |
 | [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
 | [Keeper.gl](../../../server/Keeper.gl), [Server.gl](../../../server/Server.gl), [Holder.gl](../../../server/Holder.gl), [Instance.gl](../../../server/Instance.gl), [InstanceUpdate.gl](../../../server/InstanceUpdate.gl) | the keeper; the loop of the server; the holders; the instances; an update of an instance |
 | [Tools.gl](../../../server/Tools.gl) | the branch `tools`, the merge of an instance, and the answers to the questions of the code of a request |
@@ -402,7 +404,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
 | [CollectBesideRunTest.jl](../../../test/CollectBesideRunTest.jl) | `build`, `test`, `profile` and `explain` give the right answer when a `collect` ends in the middle of them, and the store keeps no wrong result |
 | [BranchRuleTest.jl](../../../test/BranchRuleTest.jl) | the setting `tests`: each command that moves a branch with an edit that passes and one that is refused, what the program before decides, and other requests, a `collect` and the end of the server during the tests |
-| [BuildTest.jl](../../../test/BuildTest.jl), [ExecutableSlotsTest.jl](../../../test/ExecutableSlotsTest.jl), [ExecutableTaskTest.jl](../../../test/ExecutableTaskTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the functions that an executable has; an executable with tasks and files; the seed; the start of a clone; a clone whose server has an error, or whose first start ends early |
+| [BuildTest.jl](../../../test/BuildTest.jl), [ExecutableSlotsTest.jl](../../../test/ExecutableSlotsTest.jl), [ExecutableTaskTest.jl](../../../test/ExecutableTaskTest.jl), [FaultPlaceTest.jl](../../../test/FaultPlaceTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the functions that an executable has; an executable with tasks and files; the seed; the start of a clone; a clone whose server has an error, or whose first start ends early |
 
 The random comparison `kills` ends the processes of a holder at each place, alone or two at the same time. The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
 ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).

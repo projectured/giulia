@@ -6265,3 +6265,23 @@ starts before the run stops. It chooses a row of as many pages as the run needs,
 - **Proof:** a normal run seldom comes to this search, so a trial version of the run process emptied a row in every second search. With the check of the memory, 584 calls of random programs gave the results of stock Julia, and `LanguageTest`,
   `TaskTest` and `ClosureTest` passed.
 - **What stays:** with no free page at all, no value can move, and a row between two large values can be too short.
+
+## 279. An executable writes the places of the calls, and the store names them
+
+**The owner** approved on 2026-12-27 that the store names the calls of a fault, and that each file has the sizes of its frames for it. **The form: a proposal** in
+[a-fault-in-an-executable-names-its-place.md](../../plan/pending/a-fault-in-an-executable-names-its-place.md).
+
+```text
+editor: the index 5 is outside, the number of elements is 4
+editor: made from program 12 of main; calls 512:1a 77:3f 3:120
+```
+
+- **The file has numbers, and the store has the names.** `giulia explain-fault editor < errors.txt` gives the method and the expression of each call, as `test` does. So a file has no names of its functions, and a person who sends the two lines sends nothing of the source.
+- **The size of each frame is in the file.** Then the run process finds exactly the calls that wait. Nearly each function has one size for all its calls, so a function needs one or two bytes.
+- **Rejected: a scan of the stack without the sizes.** Many words of the stack look like a place in the code and are old. An old one often leads to a true one, so the store can not find the last calls with certainty, and the line would be long.
+- **Rejected: the whole table of the calls in each file.** It has about 96 bytes for each 1,000 bytes of code, and the names come on top.
+- **No name for other code.** The command compares the code in the file with that of the store. So a file of another store or of another version of Giulia gets an error and no wrong name.
+- **A `catch` pays nothing.** A program can throw often. So a throw that a `catch` takes keeps one address and makes no list. When the `catch` throws again and the run ends, the line has the first place, and then the calls from the function with the `catch` on.
+- **A `finally` loses nothing.** The lowest bit of the address of the handler before it marks the handler of a `finally`. A throw makes the complete list when no `catch` waits. The main loop of an editor often lies in a `finally`, and the place alone does not help
+  there: it is often in a general function such as `getindex`.
+- **Shown by:** [FaultPlaceTest.jl](../../test/FaultPlaceTest.jl), and the random comparison `executables` ([ExecutableComparison.jl](../../test/ExecutableComparison.jl)): each fault of a random program has the calls that a test of the same call has.

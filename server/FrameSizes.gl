@@ -1,4 +1,4 @@
-# The sizes of the frames of an executable. At a fault, its run process goes with them from a call to the call that waits for it (`runtime/FrameSizes.c`). They
+# The sizes of the frames of an executable. At a fault, its run process goes with them from a call to the call that waits for it (`runtime/FrameSizes.h`). They
 # come from the tables of the calls, which the store keeps behind each block (`CallTable.gl`). The file has no other part of these tables, so it has no name and
 # no expression.
 #

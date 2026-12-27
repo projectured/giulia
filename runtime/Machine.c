@@ -355,7 +355,7 @@ static void leave_calls(TaskRecord *record, const Handler *handler) {
 // the place of its second word. The code there reads no other register.
 _Noreturn static void jump_to_handler(Machine *machine) {
     Handler *handler = machine->handler;
-    machine->handler = handler->before;
+    machine->handler = get_handler_before(handler);
     leave_measures(machine, handler);
     leave_scopes(machine->scoped_values, handler);
     leave_touched_values(&machine->touched_values->list, handler);
@@ -623,10 +623,14 @@ __attribute__((visibility("hidden"))) const char *const *entry_stack;
 // The end of the calls that a throw leaves: the stack pointer of the function with the handler, or NULL for the start of the run.
 static const char *get_throw_end(const Handler *handler) { return handler ? handler->registers[2] : NULL; }
 
-// Whether a throw in an executable goes to a `try` of the program. A program can throw often, so the list of such a throw is only the place of the throw. Its
-// count is `PLACE_ONLY`, and its first call holds the address.
+// Whether a `catch` of the program takes the exception that a throw in an executable gives to a handler. A program can throw often, so the list of such a throw
+// is only the place of the throw. Its count is `PLACE_ONLY`, and its first call holds the address. Other throws end the run or the task, after each `finally`.
 enum { PLACE_ONLY = -1 };
-static bool keeps_place_only(const Handler *handler) { return lists_each_fault && handler && handler != &main_tasks.current->base; }
+static inline __attribute__((always_inline)) bool keeps_place_only(const Handler *handler) {
+    if (!lists_each_fault) return false;
+    while (handler && is_finally(handler)) handler = get_handler_before(handler);
+    return handler && handler != &main_tasks.current->base;
+}
 
 static void keep_place(const char *instruction) {
     thrown_calls.count = PLACE_ONLY;
@@ -645,7 +649,6 @@ static void list_thrown_calls(const Handler *handler) {
 // between this place and the function, and the call at the place has a negative number.
 static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, const Handler *handler) {
     *list = *kept;
-    if (keeps_place_only(handler)) return;
     if (kept->count == PLACE_ONLY) {
         const char *instruction;
         memcpy(&instruction, kept->calls, sizeof instruction);
@@ -925,7 +928,7 @@ RARE const Handler *throw_full_stack(const Program *program, const char *instruc
     }
     machine.exception = make_empty_exception(&full_stack_exception, program->names, program->slot_count, FULL_STACK_TYPE);
     if (*(const int64_t *)full_stack_exception.header == 0) fail("the program has no type for the exception of a full stack");
-    machine.handler = handler->before;
+    machine.handler = get_handler_before(handler);
     leave_measures(&machine, handler);
     leave_scopes(machine.scoped_values, handler);
     leave_touched_values(&machine.touched_values->list, handler);
@@ -1093,7 +1096,9 @@ _Noreturn static void throw_exception(char **table, char *exception) {
 
 // Throws an exception that a `catch` or a `finally` took. `calls` is the list that it kept.
 _Noreturn static void rethrow(char **table, char *exception, const WaitingCalls *calls) {
-    continue_calls(&thrown_calls, calls, get_machine(table)->handler);
+    const Handler *handler = get_machine(table)->handler;
+    if (keeps_place_only(handler)) thrown_calls = *calls;
+    else continue_calls(&thrown_calls, calls, handler);
     continue_throw(table, exception);
 }
 

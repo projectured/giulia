@@ -1,0 +1,268 @@
+# `giulia explain-fault`: the names of the calls that waited when the run of an executable ended with a fault. The line of the run (`write_calls` of
+# `runtime/Executable.c`) has only numbers: for each call the slot of its function, and the bytes from the start of the function to the place behind the call. The
+# store has the table of the calls behind each block (`CallTable.gl`), and the file has the code. So the answer has names only when the code in the file is
+# that of the store.
+
+const FAULT_PROGRAM_TEXT = ": made from program "
+const FAULT_CALLS_TEXT = "; calls"
+const FAULT_LINE_FORM = "the input is the output of a run that a fault ended, with the line `…: made from program 12 of main; calls 512:1a 77:3f`"
+const EXECUTABLE_END_SIZE = 16               # the place of the list, and the mark
+const EXECUTABLE_HEADER_SIZE = 14 * 8        # the numbers of the list before the blocks
+
+# The calls of a task in the line, the innermost one first. `count` is the count of all calls, of which the line has at most `WAITING_CALL_LIMIT`.
+mutable struct FaultCalls
+    count::Int
+    numbers::Vector{Int}                     # the number of each slot in the program table
+    places::Vector{Int}
+    has_gap::Bool                            # a `catch` threw the exception again, so nobody knows the calls behind the first one
+end
+
+# `calls` has one entry, or one for each task when each task waits for another one.
+struct FaultLine
+    program::Int
+    calls::Vector{FaultCalls}
+end
+
+# The parts of an executable that the names need. `program` is 0 for a file of another kind.
+struct ExecutableFile
+    file::Int
+    program::Int
+    level::Int
+    processor::String
+    code_place::Int
+    code_size::Int
+    numbers::Vector{Int}                     # the slot of each block, and the place of the block in the code
+    places::Vector{Int}
+end
+
+function answer_fault_place(store::Store, path::String, input::String)
+    line = read_fault_line(input)
+    if line.program == 0
+        refuse_request(store, FAULT_LINE_FORM)
+    end
+    file = open_file(path, OPEN_READ)
+    if file < 0
+        refuse_request(store, combine_texts(["can not read ", path, ": ", describe_error()]))
+    end
+    try
+        return explain_fault_place(store, path, read_executable(file), line)
+    finally
+        close_file(file)
+    end
+end
+
+function explain_fault_place(store::Store, path::String, executable::ExecutableFile, line::FaultLine)
+    number = make_number_text(line.program)
+    if executable.program == 0
+        refuse_request(store, combine_texts([path, " is no file of `giulia build`"]))
+    elseif executable.program != line.program
+        refuse_request(store, combine_texts([path, " is made from program ", make_number_text(executable.program), ", and the input from program ", number]))
+    elseif find_check(store, line.program) == 0
+        refuse_request(store, combine_texts(["the store has no program ", number]))
+    end
+    target = get_local_target(store)
+    if executable.processor != target.processor.name
+        target = get_general_target(store)
+    end
+    if executable.processor != target.processor.name
+        refuse_request(store, combine_texts([path, " has code for the processor ", executable.processor, ", which this machine does not have"]))
+    end
+    bound = open_program(store, line.program)
+    use_safety_level!(bound, executable.level)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", line.program)
+    tasks = make_waiting_tasks(length(line.calls))
+    for calls in line.calls
+        named = make_waiting_calls(0)
+        for index in 1:length(calls.numbers)
+            if !add_fault_calls!(named, bound, executable, target, calls.numbers[index], calls.places[index])
+                refuse_request(store, combine_texts(["the code in ", path, " is not the one of this store, so nobody knows the names of the calls; build the program again"]))
+            end
+            if calls.has_gap && index == 1
+                write_number_field!(writer, "unknown_calls_after", length(named.slots))
+            end
+        end
+        push!(tasks.calls, WaitingCalls(calls.count - length(calls.numbers) + length(named.slots), named.slots, named.places))
+    end
+    if length(tasks.calls) > 1
+        write_waiting_tasks!(writer, bound, tasks)
+    else
+        write_waiting_calls!(writer, bound, tasks.calls[1])
+    end
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# Add the call at a place of the function in a slot, and first each call in the copy of a small function that lies there. Return false when the code in the
+# file is not the one of the store. As in `add_waiting_calls` of `runtime/WaitingCalls.c`, a call that belongs to no expression is not in the list.
+function add_fault_calls!(named::WaitingCalls, bound::BoundProgram, executable::ExecutableFile, target::CodeTarget, number::Int, place::Int)
+    program = bound.program
+    store = program.store.store
+    block = find_number_place(executable.numbers, number)
+    slot = find_slot_of_number(program, number)
+    if block == 0 || slot == 0
+        return false
+    end
+    image = make_code_image(program, [slot], String[], target)
+    if image.fault != ""
+        return false
+    end
+    offset = executable.places[block]
+    size = length(image.code)
+    if offset + size > executable.code_size || !has_same_bytes(read_at(executable.file, executable.code_place + offset, size), image.code)
+        return false
+    end
+    chain = find_call_chain(read_call_table(store, find_code_file(store, image.stored_file), image.stored_places[1]), place - 1)
+    for index in 1:div(length(chain), 2)
+        add_fault_call!(named, find_slot_of_number(program, chain[2 * index - 1]), chain[2 * index])
+    end
+    if length(chain) > 0
+        add_fault_call!(named, slot, chain[length(chain)])
+    end
+    return true
+end
+
+function add_fault_call!(named::WaitingCalls, slot::Int, call::Int)
+    if slot != 0 && call != 0
+        push!(named.slots, slot)
+        push!(named.places, call)
+    end
+end
+
+# The numbers of the chain of the call at a place of a block, without the number of the copies, or no number. `table` is the table of the calls of the block.
+function find_call_chain(table::Vector{UInt8}, place::Int)
+    reader = DebugReader(table, 0)
+    take_table_rows!(reader)
+    chain = Int[]
+    row_place = 0
+    for index in 1:take_packed_number!(reader)
+        row_place = row_place + take_packed_number!(reader)
+        numbers = Int[]
+        for number in 1:(2 * take_packed_number!(reader) + 1)
+            push!(numbers, take_packed_number!(reader))
+        end
+        if row_place <= place
+            chain = numbers
+        end
+    end
+    return chain
+end
+
+function has_same_bytes(bytes::Vector{UInt8}, others::Vector{UInt8})
+    if length(bytes) != length(others)
+        return false
+    end
+    for index in 1:length(bytes)
+        if bytes[index] != others[index]
+            return false
+        end
+    end
+    return true
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the line
+
+# Read the last line of an output that names the calls. Without such a line, the program is 0.
+function read_fault_line(output::String)
+    lines = split_lines(output)
+    index = length(lines)
+    while index > 0
+        first = find_part(lines[index], FAULT_PROGRAM_TEXT, 1)
+        if first > 0
+            last = find_part(lines[index], FAULT_CALLS_TEXT, first)
+            if last > 0
+                words = split_words(get_text_part(lines[index], first + ncodeunits(FAULT_PROGRAM_TEXT), last - 1))
+                calls = split_words(get_text_part(lines[index], last + ncodeunits(FAULT_CALLS_TEXT), ncodeunits(lines[index])))
+                return FaultLine(read_integer(words[1], 1, ncodeunits(words[1])), read_fault_calls(calls))
+            end
+        end
+        index = index - 1
+    end
+    return FaultLine(0, FaultCalls[])
+end
+
+# Read the words behind `calls`. A word such as `512:1a` is a call. The word `|` stands between the calls of two tasks, two points behind a call say that the
+# next calls are not known, and `(of 130)` gives the count of all calls.
+function read_fault_calls(words::Vector{String})
+    lists = [FaultCalls(0, Int[], Int[], false)]
+    for index in 1:length(words)
+        word = words[index]
+        calls = lists[length(lists)]
+        colon = find_byte(word, 58)
+        if word == "|"
+            push!(lists, FaultCalls(0, Int[], Int[], false))
+        elseif colon > 1
+            push!(calls.numbers, read_integer(word, 1, colon - 1))
+            last = ncodeunits(word)
+            while get_byte(word, last) == 46
+                last = last - 1
+                calls.has_gap = true
+            end
+            place = 0
+            for digit in colon + 1:last
+                place = place << 4 | read_hex_digit(get_byte(word, digit))
+            end
+            push!(calls.places, place)
+            calls.count = calls.count + 1
+        elseif index > 1 && words[index - 1] == "(of"
+            calls.count = read_integer(word, 1, ncodeunits(word))
+        end
+    end
+    return lists
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the file
+
+# Read the list and the source of an executable. `Build.gl` describes the parts of the file.
+function read_executable(file::Int)
+    none = ExecutableFile(file, 0, 0, "", 0, 0, Int[], Int[])
+    size = get_file_size(file)
+    if size < EXECUTABLE_END_SIZE
+        return none
+    end
+    last = read_at(file, size - EXECUTABLE_END_SIZE, EXECUTABLE_END_SIZE)
+    if read_bytes_text(last, 8, 8) != EXECUTABLE_MARK
+        return none
+    end
+    place = read_number(last, 0, 8)
+    header = read_at(file, place, EXECUTABLE_HEADER_SIZE)
+    block_count = read_number(header, 8, 8)
+    place = place + EXECUTABLE_HEADER_SIZE
+    blocks = read_at(file, place, 16 * block_count)
+    numbers = Int[]
+    places = Int[]
+    for index in 1:block_count
+        push!(numbers, read_number(blocks, 16 * index - 16, 8))
+        push!(places, read_number(blocks, 16 * index - 8, 8))
+    end
+    place = place + 16 * (block_count + read_number(header, 11 * 8, 8))
+    # The names lie before the source, and each one starts with its number and its size.
+    name_count = read_number(read_at(file, place, 8), 0, 8)
+    place = place + 8
+    for index in 1:name_count
+        place = place + 16 + read_number(read_at(file, place + 8, 8), 0, 8)
+    end
+    source_size = read_number(header, 7 * 8, 8)
+    lines = split_lines(read_bytes_text(read_at(file, place, source_size), 0, source_size))
+    program = read_source_word(lines, "program ")
+    level = read_source_word(lines, "safety ")
+    return ExecutableFile(file, read_integer(program, 1, ncodeunits(program)), read_integer(level, 1, ncodeunits(level)), read_source_word(lines, "processor "),
+                          read_number(header, 5 * 8, 8), read_number(header, 6 * 8, 8), numbers, places)
+end
+
+# The text of the line of the source that starts with a word.
+function read_source_word(lines::Vector{String}, start::String)
+    for line in lines
+        if starts_with(line, start)
+            return remove_head_word(line)
+        end
+    end
+    error("the source of an executable has another form than this server reads")
+end
+
+function read_bytes_text(bytes::Vector{UInt8}, offset::Int, size::Int)
+    part = UInt8[]
+    append_part!(part, bytes, offset, size)
+    return make_text(part)
+end

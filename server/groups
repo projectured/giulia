@@ -127,6 +127,7 @@ server/Seed.gl
 server/FrameSizes.gl
 server/ExecutableSlots.gl
 server/Build.gl
+server/FaultPlace.gl
 server/BranchAnswer.gl
 server/BranchSetting.gl
 server/Keeper.gl

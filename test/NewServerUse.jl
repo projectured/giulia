@@ -183,3 +183,6 @@ function with_both_servers(action)
         end
     end
 end
+
+"The error output of an executable without the numbers of the calls at its end. They are places in the machine code, so they change with it."
+remove_fault_calls(errors) = replace(errors, r"(: made from program \d+ of \S+); calls.*" => s"\1")

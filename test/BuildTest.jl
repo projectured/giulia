@@ -233,7 +233,7 @@ function run_file(command)
     output = IOBuffer()
     errors = IOBuffer()
     process = run(pipeline(ignorestatus(command); stdout = output, stderr = errors))
-    return (process.termsignal != 0 ? -process.termsignal : process.exitcode, String(take!(output)), String(take!(errors)))
+    return (process.termsignal != 0 ? -process.termsignal : process.exitcode, String(take!(output)), remove_fault_calls(String(take!(errors))))
 end
 
 "The same, with a limit of the addresses of the process in kB, and without a core file."

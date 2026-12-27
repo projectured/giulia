@@ -403,6 +403,7 @@ Some kinds of tests are special:
   each process that it starts.
   [ExecutableTaskTest.jl](../../test/ExecutableTaskTest.jl) runs files with tasks: the clock and the random numbers of the system, a task that fails,
   the end of `main` before its tasks, and tasks that wait for each other. It also runs a small round of the comparison `executable-tasks`.
+  [FaultPlaceTest.jl](../../test/FaultPlaceTest.jl) ends a file with each kind of fault, and `explain-fault` must give the calls of a test with the same call. The comparison `executables` does this for each random program too.
 - **A window:** a program opens a window of SDL2, draws, reads its pixels and takes an event out of the queue. A test of the program in the server, an
   executable and stock Julia give the same pixels ([WindowTest.jl](../../test/WindowTest.jl)). It uses the driver `dummy` of SDL, so it needs no
   screen.
