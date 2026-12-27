@@ -1246,6 +1246,11 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
             value = finish_part!(parser, start, value)
         end
         push!(values, value)
+        if value.kind == NODE_OTHER && is_sign(start, NAME_AT) && !parser.has_fault
+            # The rest of the list can be a part of the wrong macro call. The place goes to the end of the list.
+            skip_bracket!(parser)
+            parser.place = parser.place - 1
+        end
         skip_new_lines!(parser)
         if is_sign(get_token(parser), NAME_COMMA)
             parser.is_in_brackets = false
@@ -1444,6 +1449,10 @@ function parse_field!(parser::Parser, start::Token, object::Node)::Node
             return finish_other(parser, start, NOT_IN_LANGUAGE)
         end
         return call
+    elseif is_sign(token, NAME_DOLLAR)
+        # A `$` with a right value is a name here. The value of this one says what is wrong.
+        value = parse_value!(parser)
+        return Node(value.kind, value.name, value.children, start.first, value.last, start.line, 0, 0, 0)
     end
     return fail!(parser, "the name of a field is missing after `.`")
 end
@@ -1662,7 +1671,10 @@ function parse_sign_value!(parser::Parser)::Node
         # `take_values!` took each value of a `quote` with a right form out of the tokens. It does not see the code in a text.
         is_in_text = parser.is_in_quote && has_value_at(parser.tokens, parser.place)
         take_token!(parser)
-        if is_adjacent(parser) && get_token(parser).kind != TOKEN_KEYWORD
+        next = get_token(parser)
+        if parser.is_in_quote && !is_in_text && (!is_adjacent(parser) || next.kind == TOKEN_KEYWORD || next.kind == TOKEN_SIGN && get_bracket_step(next) != 1)
+            return fail!(parser, VALUE_OF_QUOTE_FORM)
+        elseif is_adjacent(parser) && get_token(parser).kind != TOKEN_KEYWORD
             parse_value!(parser)
             if is_in_text
                 return finish_other(parser, start, VALUE_IN_TEXT_FORM)

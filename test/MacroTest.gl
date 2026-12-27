@@ -98,6 +98,7 @@ end
 
 function test_macro_call_refuses_a_text_that_is_easy_to_misread()
     return are_rejected(["@m a -b", "@m a -1 b", "@m a [1] -b"], 1, MACRO_SIGN_FORM) && are_rejected(["@m a, b", "@m a 1, b"], 1, MACRO_COMMA_FORM) &&
+           are_rejected(["function f(a)\n return f(a, @m a 1, 2,\n 3)\nend", "function f(a)\n return f(@m @n a, 2,\n 3)\nend", "function f(a)\n return [@m a 1, 2,\n 3]\nend"], 2, MACRO_COMMA_FORM) &&
            are_rejected(["@m[1]", "@m{a}", "@m.a", "@m - 1"], 1, MACRO_CALL_FORM) &&
            are_rejected(["@m const A = 1 b", "@m return a b", "@m continue a", "@m(break, a)", "@m a && continue b"], 1, MACRO_LAST_FORM)
 end
@@ -176,7 +177,7 @@ function test_quote_takes_a_value_at_each_place_of_a_name()
 end
 
 function test_quote_refuses_another_value()
-    return are_rejected(make_quote_texts([":(\$1 + 2)", ":(\$\"t\")", ":(\$(a, b))", ":(\$())", ":(\$[1])"]), 2, VALUE_OF_QUOTE_FORM)
+    return are_rejected(make_quote_texts([":(\$1 + 2)", ":(\$\"t\")", ":(\$(a, b))", ":(\$())", ":(\$[1])", ":(\$+)", ":(a.\$!=)", ":(\$ a)"]), 2, VALUE_OF_QUOTE_FORM)
 end
 
 # In a `quote`, the text `"$a"` has the variable `a` of the made code.

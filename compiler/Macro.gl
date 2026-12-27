@@ -159,8 +159,10 @@ function parse_program_call!(parser::Parser)::Node
     parser.is_in_code = true
     parts = Node[]
     message = ""
+    has_wrong_part = false
     if next.first != word.last + 1 || get_bracket_step(next) != 1 && !is_sign(next, NAME_DOT)
         message = parse_line_parts!(parser, parts)
+        has_wrong_part = length(parts) > 0 && parts[length(parts)].kind == NODE_OTHER
     elseif is_sign(next, NAME_LEFT_PARENTHESIS)
         parse_enclosed_parts!(parser, parts)
     else
@@ -172,11 +174,22 @@ function parse_program_call!(parser::Parser)::Node
             message = MACRO_LAST_FORM
         end
     end
+    if message != "" || has_wrong_part
+        skip_call!(parser)
+    end
     if message != ""
-        skip_statement!(parser)
         return finish_other(parser, start, message)
     end
     return finish_node(parser, start, NODE_MACRO_CALL, name, parts)
+end
+
+# Go over the rest of a call with an error: up to the end of its line, or up to the `)` around it.
+function skip_call!(parser::Parser)
+    skip_statement!(parser)
+    while parser.parentheses > 0 && parser.tokens[parser.place].kind == TOKEN_NEW_LINE && !parser.has_fault
+        parser.place = parser.place + 1
+        skip_statement!(parser)
+    end
 end
 
 function parse_enclosed_parts!(parser::Parser, parts::Vector{Node})
