@@ -935,3 +935,7 @@ function is_opened₆₈₅₀(path::String, result::Int)::Bool
     end
     return result >= 0
 end
+
+function Base.showerror(io::IO, exception::IOError)
+    print(io, "IOError: ", exception.msg)
+end
