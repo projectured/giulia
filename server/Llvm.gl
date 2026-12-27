@@ -21,6 +21,7 @@ const ONLY_LINES = 3                         # the object file gets the lines of
 const NEEDED_FLAG = 1
 const DEBUG_VERSION = 3
 const FRAMES_AT_EACH_PLACE = 2               # the value of `uwtable`
+const NO_TABLES_WORD = "no-jump-tables"      # the attribute of LLVM for a function that gets no table of places in its code and no table of constants
 
 # Open the library of LLVM that the variable `GIULIA_LLVM` names, or the newest one of the system. Return its version, such as "22.1.3".
 function open_llvm()
@@ -112,17 +113,33 @@ function make_code_machine(processor::Processor)
     return CodeMachine(machine, ccall((:LLVMCreateTargetDataLayout, LLVM), Int, (Int,), machine))
 end
 
-# Compile a text for LLVM. Return the block of its function as the code file has it, with the table of its calls.
+# Compile a text for LLVM. Return the block of its function as the code file has it, with the table of its calls. A function whose tables would hold addresses
+# is compiled a second time, without tables. Only the text decides this, so the same text always gives the same block.
 function compile_block(text::String, code_machine::CodeMachine)
+    chains = Int[]
+    object = compile_object!(chains, text, code_machine, true)
+    if has_changed_section(object)
+        chains = Int[]
+        object = compile_object!(chains, text, code_machine, false)
+    end
+    return make_stored_block(object, chains)
+end
+
+# Compile a text for LLVM. Return the bytes of the object file. `chains` gets the chains of the calls, as `CallTable.gl` describes them. LLVM makes a table from a
+# chain of comparisons whose branches give constants. A table of texts has distances when each entry is a text, and addresses otherwise.
+function compile_object!(chains::Vector{Int}, text::String, code_machine::CodeMachine, can_have_tables::Bool)
     context = ccall((:LLVMContextCreate, LLVM), Int, ())
     options = ccall((:LLVMCreatePassBuilderOptions, LLVM), Int, ())
     llvm_module = parse_llvm_text(context, text, code_machine)
     main_function = number_calls!(context, llvm_module)
+    if !can_have_tables
+        forbid_tables!(context, llvm_module)
+    end
     failure = ccall((:LLVMRunPasses, LLVM), Int, (Int, Ptr{UInt8}, Int, Int), llvm_module, "verify,default<O2>", code_machine.machine, options)
     if failure != 0
         error(combine_texts(["LLVM: ", take_llvm_message!(ccall((:LLVMGetErrorMessage, LLVM), Int, (Int,), failure))]))
     end
-    chains = number_chains!(context, main_function)
+    number_chains!(chains, context, main_function)
     buffer = [0]
     message = [0]
     if ccall((:LLVMTargetMachineEmitToMemoryBuffer, LLVM), Int32, (Int, Int, Int32, Ptr{UInt8}, Ptr{UInt8}), code_machine.machine, llvm_module, Int32(OBJECT_FILE), message,
@@ -136,7 +153,7 @@ function compile_block(text::String, code_machine::CodeMachine)
     ccall((:LLVMDisposePassBuilderOptions, LLVM), Cvoid, (Int,), options)
     # This also frees the module.
     ccall((:LLVMContextDispose, LLVM), Cvoid, (Int,), context)
-    return make_stored_block(object, chains)
+    return object
 end
 
 function parse_llvm_text(context::Int, text::String, code_machine::CodeMachine)
@@ -152,6 +169,19 @@ function parse_llvm_text(context::Int, text::String, code_machine::CodeMachine)
     ccall((:LLVMSetTarget, LLVM), Cvoid, (Int, Ptr{UInt8}), llvm_module[1], TARGET_TRIPLE)
     ccall((:LLVMSetModuleDataLayout, LLVM), Cvoid, (Int, Int), llvm_module[1], code_machine.data_layout)
     return llvm_module[1]
+end
+
+# Give each function of a module the attribute that forbids tables, also the small functions that LLVM copies into the first one.
+function forbid_tables!(context::Int, llvm_module::Int)
+    attribute = ccall((:LLVMCreateStringAttribute, LLVM), Int, (Int, Ptr{UInt8}, UInt32, Ptr{UInt8}, UInt32), context, NO_TABLES_WORD, UInt32(ncodeunits(NO_TABLES_WORD)), "true",
+                      UInt32(4))
+    current = ccall((:LLVMGetFirstFunction, LLVM), Int, (Int,), llvm_module)
+    while current != 0
+        if ccall((:LLVMGetFirstBasicBlock, LLVM), Int, (Int,), current) != 0
+            ccall((:LLVMAddAttributeAtIndex, LLVM), Cvoid, (Int, UInt32, Int), current, UInt32(WHOLE_FUNCTION), attribute)
+        end
+        current = ccall((:LLVMGetNextFunction, LLVM), Int, (Int,), current)
+    end
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the calls of a function
@@ -244,9 +274,7 @@ function set_line!(context::Int, instruction::Int, line::Int, scope::Int)
 end
 
 # Give each call of the optimized functions a chain, as `CallTable.gl` describes it. The place of its first number in the list becomes the line of the call.
-# Return the list.
-function number_chains!(context::Int, main_function::Int)
-    chains = Int[]
+function number_chains!(chains::Vector{Int}, context::Int, main_function::Int)
     current = main_function
     while current != 0
         if ccall((:LLVMGetFirstBasicBlock, LLVM), Int, (Int,), current) != 0
@@ -254,7 +282,6 @@ function number_chains!(context::Int, main_function::Int)
         end
         current = ccall((:LLVMGetNextFunction, LLVM), Int, (Int,), current)
     end
-    return chains
 end
 
 function number_function_chains!(chains::Vector{Int}, context::Int, llvm_function::Int, is_main::Bool)
