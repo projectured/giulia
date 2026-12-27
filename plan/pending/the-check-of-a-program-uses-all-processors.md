@@ -66,7 +66,7 @@ The rows with 2,300 and 9,200 functions are the mean of 3 and 2 runs, and the ot
 | 36,800, with the reader of the memory | not measured | 76.0 s | 2.1 ms | 859 ms |
 
 **The memory of the server and all its processes** during this `set` is at most 1.5 GB for 9,200 functions with the late search, and 0.9 GB with the usual one. For 36,800 functions it is 3.7 GB. This is near the region of a process, which
-has 4 GB (`MEMORY_LIMIT`).
+had 4 GB at that time. Since way 1 of [section 5.11](#511-the-memory-of-the-check), it has 8 GB.
 
 **What fills the time,** from the first profile of the program with 18,400 functions, with the usual search. This run needed 47.1 s with the profiler and more other work:
 
@@ -472,7 +472,7 @@ The owner approved the build of these four repairs on 2026-12-26. They are on `m
   program without errors.
 - **The first point of the list above does not help a program without errors.** The server asks the questions about possible slots only to say which functions an error stops.
 
-**Three ways to more room.** *Proposals of the assistant from a reading of the code, not approved, not built and not measured:*
+**Three ways to more room.** *The owner approved the build of ways 1 and 2 on 2026-12-27, each on a branch, and each land gets its own question. Nobody approved way 3.*
 
 | | Way | What it gives | What it costs |
 |---|---|---|---|
@@ -480,12 +480,15 @@ The owner approved the build of these four repairs on 2026-12-26. They are on `m
 | 2 | Before a run stops, one more search moves all small values, and not only those of the pages that are less than half full. | the free pages of the stop: 1.55 GB in the one stop that was measured | Nothing for a run that does not come to the limit. Near the limit, each large array can start such a search. |
 | 3 | A holder starts again from the store ([its plan](a-holder-starts-again-from-the-store.md)). | room for many requests in a row, and none for one request that needs more than the limit alone | The next large `set` took 151 s in place of 81 s. |
 
-- **The recommendation is way 1 now, and then way 2.** The limit is only a number: the tables of the pages take their size from it, and an executable already has a region as large as the memory of the machine.
-- **Way 1 changes decision 257,** which rejects a larger limit because the next larger program stops again. This stays true, so way 1 only gives time for a smaller memory of the check.
-- **The late search keeps its 1 GB.** Today it is a quarter of the region, so without a change it would become 2 GB.
-- **A job or a container with less memory than the limit** ends a request without a message. A repair can use what exists: a late search already reads how much memory the process can still take, also from the limit of its group. Above 4 GB, a request reads this
-  number each time it took 256 MB more, and it stops with a message when less than 512 MB are left. On a machine with enough memory, nothing changes.
-- **The proof of way 1:** the platform of the editor with the values of all constants ends; a request that runs away in a job with 6 GB stops with a message; and a small request needs the same instructions as before.
+**Way 1 is built** on the branch `server-memory`. [Decision 267](../../documentation/design/architecture-decisions.md#267-a-process-of-the-server-has-8-gb-of-memory) has the design and the numbers. What the build and its proof showed:
+
+- **The values of all constants fit into 4 GB** in a new server, so they are no proof. The stop needs many requests to one server. The proof uses rounds that change 19,189 functions of the platform, as the converter does. With 4 GB, the first round
+  loses its tests at the limit and the second one stops. With 8 GB, both end, with 5,123 and 5,737 MB in the largest process.
+- **The free memory of a job was too small.** The number counted the memory of files as used. A store writes files, so a request in a job would stop while the job has enough memory. The number now counts files that the system can take back as free.
+- **A new version of the run process compiles all codes of a store again,** because the version is a part of their key. A measure of two versions on a copy of one store must therefore give both a version that the store does not have. Without this, the new
+  server needed 401 s of processor time and the old one 153 s, and nearly all of the difference came from the codes that the old one found.
+
+**Way 2 is next,** on a branch of its own.
 
 ### 5.12 The facts of a large cycle of calls
 
@@ -534,6 +537,8 @@ Each step lands alone, after its own word of the owner.
   around it ([decision 256](../../documentation/design/architecture-decisions.md#256-the-check-of-a-body-finds-a-missing-answer-inside-itself)). Each program that was slower has errors, so only the error messages came later. The
   `set` of section 5.8 needs 583.7 G instructions with it, and 581.0 G without it.
 - [x] **The four repairs of the memory, section 5.11.** *On `main` since 2026-12-26 (101245b2a), with the word of the owner.*
+- [x] **The limit of 8 GB for the server, way 1 of section 5.11.** *Built and proven on 2026-12-27 on the branch `server-memory`, with the word of the owner.*
+- [ ] **The last search before a stop moves all small values, way 2 of section 5.11.** *The owner approved the build on a branch on 2026-12-27.*
 - [ ] **Step 3: the divided check.** Section 5 in the compiler and in the server, with the best way of step 2, for each request that checks many functions. *Done when* measures 4 to 6 hold, and the comparison of section 7 passes 1,000 rounds.
   **This step waits for the plan of the threads.** Its probe reached 2.7 times with copies, and its goal was 4 times. If the owner approves the plan of the threads, that plan replaces this step.
 - [ ] **Step 4: one list for the compile processes.** *On `main` since 2026-12-26 (101245b2a), [section 5.10](#510-step-4-one-shared-list-the-largest-text-first). That section has the measure with 16 processors, and one with 32 is open.* P7 in [Code.gl](../../server/Code.gl). The language has no atomic values, so the list is a file in memory whose place all processes share: each process moves the place by one
