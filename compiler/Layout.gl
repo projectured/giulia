@@ -403,26 +403,32 @@ function get_type_slot(names::TextTable, type::Int)
     return get_number!(names, combine_texts([TYPE_SLOT_START, get_text(names, type)]))
 end
 
-# Add the structs that a type names, alone, as the element of an array, behind an address, or as a part of a tuple. Of a type that leaves a part open, no value
-# has to exist first.
-function add_named_structs!(found::Vector{Int}, names::TextTable, type::Int)
+# Add the names of the structs that a type names: alone, as the element of an array, behind an address, as a part of a tuple, or in the braces of another struct. Of a type that leaves a
+# part open, no value has to exist first.
+function add_named_structs!(found::Vector{Int}, program::Program, type::Int)
+    names = program.names
     if is_vector_type(names, type)
-        add_named_structs!(found, names, get_element_type(names, type))
+        add_named_structs!(found, program, get_element_type(names, type))
     elseif is_address_type(names, type)
-        add_named_structs!(found, names, get_address_target(names, type))
+        add_named_structs!(found, program, get_address_target(names, type))
     elseif holds_tuples(names, type)
         for part in list_tuple_types(names, type)
-            add_named_structs!(found, names, part)
+            add_named_structs!(found, program, part)
         end
-    elseif !is_plain_type(type) && !is_function_type(names, type) && !is_union_type(names, type)
-        push!(found, type)
+    elseif !is_plain_type(type) && !is_function_type(names, type) && !is_union_type(names, type) && !is_unknown_type(names, type)
+        name = get_type_name(names, type)
+        if !is_struct(ask_tree(program, name))
+            return
+        end
+        add_number!(found, name)
+        if has_braces(names, type)
+            for part in get_type_arguments(names, type)
+                if !is_type_value(names, part)
+                    add_named_structs!(found, program, get_part_type(names, part))
+                end
+            end
+        end
     end
-end
-
-function list_named_structs(names::TextTable, type::Int)
-    found = Int[]
-    add_named_structs!(found, names, type)
-    return found
 end
 
 function add_layout_error!(layout::Layout, node::Node, message::String)
@@ -460,16 +466,39 @@ function get_whole_llvm_type(bits::Int)
     return "i64"
 end
 
-# Whether no value of a struct can exist in Julia. A struct can hold an array of itself, because this array can be empty. It can not
-# do so through another struct, because Julia needs each of the two before the other one. A struct with type parameters is one definition, so `Box{Int}` in `Box` is `Box`.
+# Whether a struct can not be a type of the program, because each value of it needs another one first, or because its definition needs another one that needs it too. A struct can hold an
+# array of itself, or a dictionary with itself as the type of the values, because both can be empty. A struct with type parameters is one definition, so `Box{Int}` in `Box` is `Box`.
 function holds_itself(program::Program, tree::Node, name::Int)
     visited = Int[]
     for field in get_fields(tree)
-        if is_in_type(program.names, field.children[1].name, name)
+        if needs_struct(program, field.children[1].name, name, visited)
             return true
         end
-        for struct_name in list_named_structs(program.names, field.children[1].name)
-            if get_type_name(program.names, struct_name) != name && reaches_struct(program, struct_name, name, visited)
+    end
+    return is_in_definition_circle(program, name)
+end
+
+# Whether each value of a type needs a value of the struct with a name: the type itself, a tuple with it, or a struct with such a field. `visited` has the structs that are done.
+function needs_struct(program::Program, type::Int, name::Int, visited::Vector{Int})::Bool
+    names = program.names
+    if is_tuple_type(names, type)
+        for part in get_part_types(names, type)
+            if needs_struct(program, part, name, visited)
+                return true
+            end
+        end
+        return false
+    elseif get_type_name(names, type) == name
+        return true
+    elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_unknown_type(names, type) ||
+           holds_tuples(names, type) || has_number(visited, type) || has_braces(names, type) && count_nested_types(names, type) > NESTED_TYPE_LIMIT
+        return false
+    end
+    push!(visited, type)
+    tree = ask_tree(program, type)
+    if is_struct(tree)
+        for field in get_fields(tree)
+            if needs_struct(program, field.children[1].name, name, visited)
                 return true
             end
         end
@@ -477,33 +506,23 @@ function holds_itself(program::Program, tree::Node, name::Int)
     return false
 end
 
-# Whether each value of a type holds a value of the type `name`: the type itself, or a tuple with it.
-function is_in_type(names::TextTable, type::Int, name::Int)::Bool
-    if !is_tuple_type(names, type)
-        return get_type_name(names, type) == name
-    end
-    for part in get_part_types(names, type)
-        if is_in_type(names, part, name)
-            return true
+# Whether the definition of a struct names another struct whose definition names it too, also through others. Julia needs each of them before the other one. What stands in the braces of a
+# type belongs to the definition that names the type: with a field `children::Dict{Any,Entry}`, `Entry` names `Entry`, and `Dict` does not.
+function is_in_definition_circle(program::Program, name::Int)
+    reached = [name]
+    index = 1
+    while index <= length(reached)
+        found = Int[]
+        for field in get_fields(ask_tree(program, reached[index]))
+            add_named_structs!(found, program, field.children[1].name)
         end
-    end
-    return false
-end
-
-function reaches_struct(program::Program, from::Int, name::Int, visited::Vector{Int})::Bool
-    if has_number(visited, from) || get_type_name(program.names, from) != from && count_nested_types(program.names, from) > NESTED_TYPE_LIMIT
-        return false
-    end
-    push!(visited, from)
-    tree = ask_tree(program, from)
-    if is_struct(tree)
-        for field in get_fields(tree)
-            for struct_name in list_named_structs(program.names, field.children[1].name)
-                if get_type_name(program.names, struct_name) == name || reaches_struct(program, struct_name, name, visited)
-                    return true
-                end
+        for other in found
+            if other == name && index > 1
+                return true
             end
+            add_number!(reached, other)
         end
+        index = index + 1
     end
     return false
 end

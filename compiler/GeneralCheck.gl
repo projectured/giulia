@@ -3,7 +3,8 @@
 #
 # The rule of this check: a value whose type names an unknown type has the type 0 for the code around it, as after an error. So nothing says that the value is wrong
 # there. `node.type` keeps the type, for the few places that can use it: a field, an element, a variable, and the values of a closure. An error whose text names an
-# unknown type depends on this type, so it is dropped. The checks that hold for each type call `add_sure_error!`.
+# unknown type depends on this type, so it is dropped. What the code gets from a value of the type 0 has the type 0 too, except where it has one type for each value,
+# such as the `Bool` of `a === b`. The checks that hold for each type call `add_sure_error!`.
 
 # The type of a value about which the check knows nothing.
 function get_hidden_type(names::TextTable)
@@ -330,12 +331,70 @@ function find_name_use(names::TextTable, node::Node, name::Int)::Node
     return make_node(NODE_NONE, 0, Node[])
 end
 
+# ---------------------------------------------------------------------------------------------------------- the messages behind a blocked call
+
+# A function asks for no result type behind its first obstacle, so it does not know the types of the later calls. An error there can come from such a type. For example, `items[2:end]` is a list, but
+# without the type of `2:end` it can also be one item, and then `count(items[2:end])` seems to have no method. So each function with an obstacle and an error gets a second check, which only
+# decides which errors stay.
+#
+# The rule of the second check is that of the own check of a method with type parameters: a value without a known type has the hidden type, and what depends on it has no known type too. So an
+# error of the second check holds for each type that these values can have. A function without an obstacle or without an error gets no second check, and no code comes from one.
+
+# Take each error out of a check that its second check does not find. While a function waits for an answer, the compiler checks it again later.
+function drop_unsure_errors!(checker::FunctionChecker)
+    program = checker.program
+    if checker.hides_types || checker.obstacle == 0 || length(checker.error_nodes) == 0 || program.needed != 0 && length(program.circle) == 0
+        return
+    end
+    second = make_checker(program, checker.slot, copy_tree(checker.tree), checker.is_request, checker.has_unknown_types, Int[])
+    second.hides_types = true
+    use_closures!(second, checker)
+    second.closures = CheckedClosure[]
+    second = check_passes!(second)
+    nodes = Int[]
+    messages = String[]
+    for index in 1:length(checker.error_nodes)
+        if has_error(second, checker.error_nodes[index], checker.error_messages[index])
+            push!(nodes, checker.error_nodes[index])
+            push!(messages, checker.error_messages[index])
+        end
+    end
+    checker.error_nodes = nodes
+    checker.error_messages = messages
+end
+
+# Whether a check found an error of a node with a message.
+function has_error(checker::FunctionChecker, node::Int, message::String)
+    for index in 1:length(checker.error_nodes)
+        if checker.error_nodes[index] == node && checker.error_messages[index] == message
+            return true
+        end
+    end
+    return false
+end
+
+# A tree with new nodes, so that its check does not change the types in the old one.
+function copy_tree(node::Node)::Node
+    children = Node[]
+    for child in node.children
+        push!(children, copy_tree(child))
+    end
+    return Node(node.kind, node.name, children, node.first, node.last, node.line, node.number, node.type, node.target)
+end
+
+# Count a call without a known type. It can be a call that never comes back.
+function count_hidden_call!(checker::FunctionChecker, node::Node)
+    if node.type == 0 && node.kind != NODE_NAME
+        checker.hidden_calls = checker.hidden_calls + 1
+    end
+end
+
 # ------------------------------------------------------------------------------------------------------------------- the types of the values
 
 # The type of a value when the check knows the kind of the value, also when an unknown type stands in its braces: `Vector{#T {Any}}`. Else 0. `type` is what
 # `find_value_type!` gave for the node.
 function get_checked_type(checker::FunctionChecker, node::Node, type::Int)
-    if type == 0 && checker.has_unknown_types && node.type != 0 && !is_open_type(checker.program, node.type)
+    if type == 0 && checker.hides_types && node.type != 0 && !is_open_type(checker.program, node.type)
         return node.type
     end
     return type
@@ -343,14 +402,14 @@ end
 
 # The type of a value for a place that takes each type, such as a variable: the hidden type when the check knows nothing about the value.
 function get_kept_type(checker::FunctionChecker, node::Node, type::Int)
-    if type == 0 && checker.has_unknown_types && node.type != 0
+    if type == 0 && checker.hides_types && node.type != 0
         return node.type
     end
     return hide_missing_type(checker, type)
 end
 
 function hide_missing_type(checker::FunctionChecker, type::Int)
-    if type == 0 && checker.has_unknown_types
+    if type == 0 && checker.hides_types
         return get_hidden_type(checker.program.names)
     end
     return type
@@ -359,7 +418,7 @@ end
 # Whether a value of a call can have a type of the program that the check does not know, such as `T`, `Box{T}` or the type of a closure. A method of the program can
 # then take the call.
 function has_hidden_value(checker::FunctionChecker, node::Node)
-    if !checker.has_unknown_types
+    if !checker.hides_types
         return false
     end
     names = checker.program.names
@@ -387,13 +446,13 @@ end
 # can have one type too. The hidden type wins against each other type, so the type of a variable only grows and the passes of a check end.
 function join_value_types(checker::FunctionChecker, type::Int, other::Int)
     names = checker.program.names
-    if checker.has_unknown_types && (type == get_hidden_type(names) || other == get_hidden_type(names))
+    if checker.hides_types && (type == get_hidden_type(names) || other == get_hidden_type(names))
         return get_hidden_type(names)
     end
     joined = join_types(checker.program, type, other)
     is_wider = joined != 0 && joined != type && joined != other &&
                (holds_only(checker.program, joined, NAME_NAMED_TUPLE) || holds_only(checker.program, joined, NAME_TUPLE))
-    if (joined == 0 || is_wider) && checker.has_unknown_types && (names_unknown_type(names, type) || names_unknown_type(names, other))
+    if (joined == 0 || is_wider) && checker.hides_types && (names_unknown_type(names, type) || names_unknown_type(names, other))
         return get_hidden_type(names)
     end
     return joined
@@ -402,7 +461,7 @@ end
 # The type of one part of a tuple that the run chooses.
 function find_chosen_type(checker::FunctionChecker, parts::Vector{Int})
     type = find_common_type(parts)
-    if type == NAME_ANY && checker.has_unknown_types
+    if type == NAME_ANY && checker.hides_types
         for part in parts
             if names_unknown_type(checker.program.names, part)
                 return get_hidden_type(checker.program.names)
@@ -415,7 +474,7 @@ end
 # Say that no method of the program can take a call, for a call with values of unknown types. The default constructor of a type in braces can convert a value, so only
 # an exact code knows whether it takes the values.
 function check_unknown_call!(checker::FunctionChecker, node::Node)
-    if !checker.has_unknown_types
+    if !checker.hides_types
         return
     end
     names = checker.program.names
@@ -439,7 +498,7 @@ end
 
 # The same for the call of a value that is no function, such as `box(1)` with `box::Box{T}`.
 function check_unknown_value_call!(checker::FunctionChecker, node::Node)
-    if !checker.has_unknown_types
+    if !checker.hides_types
         return
     end
     types = Int[]
@@ -455,7 +514,7 @@ end
 # Whether a `hasmethod` or an `invoke` names an unknown type, so that only an exact code knows its answer.
 function asks_unknown_type(checker::FunctionChecker, node::Node)
     for type in list_question_types(node)
-        if checker.has_unknown_types && (type == 0 || names_unknown_type(checker.program.names, type))
+        if checker.hides_types && (type == 0 || names_unknown_type(checker.program.names, type))
             return true
         end
     end

@@ -822,6 +822,30 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a merge gives an abstract type a method, and an agent decides about a method of a constant, as in the server in Julia" begin
+        program = "struct Shape\n    size::Int\nend\n\nfunction get_shape(shape::Shape)\n    return shape\nend\n\nfunction limit(size::Int)\n    return size\nend\n\nfunction get_limit()\n    return limit(1)\nend\n"
+        requests = [["set", "main"] => program, ["branch", "agent", "main"] => "",
+                    ["delete", "agent", "Shape"] => "", ["set", "agent"] => "abstract type Shape₁ end\n", ["set", "main"] => "function Shape(good::Bool)\n    return 1\nend\n",
+                    ["merge", "agent", "main"] => "", ["show", "main", "Shape"] => "", ["show", "main", "Shape(Bool)"] => "",
+                    ["set", "main"] => "function test_shape()\n    return Shape(true) == 1\nend\n", ["uses", "main", "Shape(Bool)"] => "", ["uses", "main", "Shape"] => "",
+                    ["delete", "agent", "limit"] => "", ["set", "agent"] => "const limit₄ = 3\n", ["set", "main"] => "function limit(good::Bool)\n    return 1\nend\n",
+                    ["merge", "agent", "main"] => "", ["merge", "agent", "main", "limit(Bool)"] => "", ["show", "main", "--numbers"] => ""]
+        julia_answers = with_server(server -> [chomp(ask_server(server, arguments...; input).text) for (arguments, input) in requests])
+        with_new_stores(2) do folder, (one, other)
+            answers = [chomp(last(one(arguments...; input))) for (arguments, input) in requests]
+            # The place of a new thing in its group comes by chance, so the whole programs can have another order.
+            @test answers[1:end-1] == julia_answers[1:end-1]
+            @test contains(answers[6], "\"errors\": []") && contains(answers[7], "abstract type Shape end") && contains(answers[8], "function Shape(good::Bool)")
+            @test contains(answers[9], "\"passed\"") && contains(answers[10], "test_shape()")
+            @test contains(answers[15], """"conflicts": [{"slot": "limit(Bool)", "part": "content", "from": null, "into": "function limit(good::Bool)""")
+            @test contains(answers[16], "limit is no function") && contains(answers[17], "const limit₄ = 3") && !contains(answers[17], "function limit₄")
+            # Another store gets the same program from the files.
+            ask_text(one, "save", "main", folder), commit_folder(folder)
+            @test contains(ask_text(other, "load", folder, "main"), "\"commits\": 1") && has_same_main(one, other)
+            @test contains(ask_text(other, "delete", "main", "Shape(Bool)"), "\"change\": \"removed\"") && contains(ask_text(other, "show", "main", "Shape"), "abstract type Shape end")
+        end
+    end
+
     # Without the method for a `Symbol`, `make_box` changes the value in its own code, so the first method of the program changes that code.
     @testset "a method of a struct runs again only the tests whose selection it changes" begin
         program = """

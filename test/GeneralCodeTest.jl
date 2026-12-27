@@ -104,6 +104,40 @@ const GENERAL_CALLS = [["$name(hide($value)$more)" for value in GENERAL_VALUES f
     @test !isempty(differences) && all(endswith("none of them accepts fewer types; Julia can prefer one of them, and the language does not know which one"), last.(differences))
 end
 
+# An abstract type has methods as a function does, and no value of its own.
+const HOLDER_PROGRAM = """
+    abstract type Holder{T} end
+    struct Held{T} <: Holder{T}
+        value::T
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function Holder(value::T) where {T}
+        return Held{T}(value)
+    end
+    function Holder{T}(first, second) where {T}
+        return Held{T}(first + second)
+    end
+    function Holder{Int}(text::String)
+        return Held{Int}(ncodeunits(text))
+    end
+    function make_like(value::T, other) where {T}
+        return Holder{T}(value, other)
+    end
+    function get_held(holder::Holder{Int})
+        return holder.value
+    end
+    """
+const HOLDER_CALLS = ["Holder(3).value", "Holder(2.5) isa Held{Float64}", "Holder{Float64}(1, 2).value", "Holder{Float64}(1, 2) isa Held{Float64}", "Holder{Int}(\"abc\").value",
+                      "hide(Holder(hide(2.5))) isa Held{Float64}", "hide(Holder{Float64}(hide(3), 1)) isa Held{Float64}", "make_like(2, 3) isa Held{Int}", "get_held(Holder(4))",
+                      "hasmethod(Holder, Tuple{Int})", "hasmethod(Holder, Tuple{Int,Int,Int})"]
+
+@testset "the methods of an abstract type are those of stock Julia" begin
+    @test find_call_differences(HOLDER_PROGRAM, ["string($call)" for call in HOLDER_CALLS]) == []
+    @test only(find_errors(ask_about(HOLDER_PROGRAM * "function use()\n return Holder(1, 2, 3)\nend")))[3] == "there is no Holder(Int, Int, Int); Holder exists as Holder(Any)"
+end
+
 # Methods with type parameters for the operations of the language, for the call of a struct value, and beside methods for one value.
 const GENERAL_OPERATIONS = GENERAL_PROGRAM * """
     struct Shape{T}
