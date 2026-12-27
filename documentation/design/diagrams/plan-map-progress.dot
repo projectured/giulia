@@ -34,7 +34,7 @@ digraph plan_map_progress {
   S [label="Same answers in\neach store\n0 of 3 done", group=S];
   G [label="Measures\n4 of 7 done", group=G];
   PF [label="Profile of\na program\n2 of 6 done", group=PF];
-  CP [label="Check on all\nprocessors\n1 of 5 done", group=CP];
+  CP [label="Check on all\nprocessors\n2 of 5 done", group=CP];
   JT [label="Tests of Julia\nmeasure the language\n2 of 4 done", group=JT];
   GA [label="Compiler makes\nless garbage\n1 of 3 done", group=GA];
   HO [label="A holder starts\nagain from the store\n0 of 2 done", group=HO];
@@ -49,6 +49,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  CP4 [label="4 · one list for\nthe compile", group=CP];
   P4 [label="4 · JSON editor\nin a real window", group=P];
   MO1 [label="1 · probe of\nthe rules, times", group=MO];
   SA5 [label="5 · sorted rows", group=SA];
@@ -155,7 +156,6 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  CP4 [label="4 · one list for\nthe compile\n(one measure open)", group=CP];
   P5 [label="5 · whole editor,\nstarts on a real\nscreen (in work)", group=P];
   B5 [label="5 · exact codes\n1 of 4 parts done\n(in work)", group=B];
   MJ3 [label="3 · small functions\n(3 groups done)", group=MJ];
@@ -186,6 +186,7 @@ digraph plan_map_progress {
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  MO2 [label="2 · open arena,\none thread\n(waits for the owner)", group=MO];
   CP3 [label="3 · divided\ncheck\n(waits for the owner)", group=CP];
   GA2 [label="2 · probe of\nfive changes\n(waits for the owner)", group=GA];
   HO1 [label="1 · probe\n(waits for the owner)", group=HO];
@@ -197,7 +198,6 @@ digraph plan_map_progress {
   MO5 [label="5 · loan to\nother tasks", group=MO];
   MO4 [label="4 · closed\narenas", group=MO];
   MO3 [label="3 · beside\nthreads", group=MO];
-  MO2 [label="2 · open arena,\none thread", group=MO];
   SA4 [label="4 · write while\nLLVM works", group=SA];
   SA3 [label="3 · helpers for\nthe check", group=SA];
   SA2 [label="2 · each order,\none store", group=SA];
