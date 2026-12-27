@@ -45,6 +45,19 @@ const USES = [
     "set changes a number" => """
         return string(1.5 in Set{Float64}([1, 1.5]), length(Set{Int}([1.0, 1])))
         """,
+    "a struct with a dictionary of itself" => """
+        entry = make_entry(4)
+        open = hide(entry.children)
+        return string(count_entries(entry), entry.children[4].name, haskey(entry.children, "4"), haskey(entry.children, "5"), open isa Dict{Any,TreeEntry}, open[4].name, length(open))
+        """,
+    "a struct with an identity dictionary and a set of itself" => """
+        key = Any[1]
+        root = TreeFolder(IdDict{Any,TreeFolder}(), nothing, Set{TreeFolder}())
+        inner = TreeFolder(IdDict{Any,TreeFolder}(), root, Set([root]))
+        root.folders[key] = inner
+        root.folders[:self] = root
+        return string(root.folders[key] === inner, haskey(root.folders, Any[1]), root.folders[:self].folders[key].above === root, root in inner.shown, inner in inner.shown, length(root.folders))
+        """,
     "set of another type of items" => """
         return string(length(Set{Any}("abca")), length(Set{Char}("abca")))
         """,
@@ -531,6 +544,30 @@ const USE_TYPES = """
     end
     function Base.hash(value::Bad, seed::UInt64)::UInt64
         error("no hash")
+    end
+    struct TreeEntry
+        name::String
+        children::Dict{Any,TreeEntry}
+    end
+    mutable struct TreeFolder
+        folders::IdDict{Any,TreeFolder}
+        above::Union{Nothing,TreeFolder}
+        shown::Set{TreeFolder}
+    end
+    function make_entry(depth::Int)::TreeEntry
+        entry = TreeEntry(string("e", depth), Dict{Any,TreeEntry}())
+        if depth > 0
+            entry.children[depth] = make_entry(depth - 1)
+            entry.children[string(depth)] = make_entry(depth - 1)
+        end
+        return entry
+    end
+    function count_entries(entry::TreeEntry)::Int
+        count = 1
+        for (key, child) in entry.children
+            count = count + count_entries(child)
+        end
+        return count
     end
     function add_entries(key::Any, table::D)::Int where {D<:AbstractDict}
         total = 0

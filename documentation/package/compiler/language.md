@@ -248,6 +248,20 @@ A struct that can not change lies inside the value that holds it. A struct that 
 place of an open type is an address also, and a number there gets a box
 ([machine-code.md](machine-code.md#what-belongs-to-the-code), [decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)).
 
+**A struct can name itself in its fields** when a value of it can exist without another one, as in Julia:
+
+```julia
+struct Entry
+    name::String
+    others::Vector{Entry}            # an array can be empty
+    children::Dict{Any,Entry}        # a dictionary too
+    above::Union{Nothing,Entry}
+end
+```
+
+`entry::Entry`, `pair::Tuple{Int,Entry}` and `box::Box{Entry}` with `struct Box{T} value::T end` are the error "Entry holds itself", because each value needs another one first. Two structs whose definitions name each other are the same error,
+because Julia needs each of them before the other one: `struct A items::Vector{B} end` and `struct B items::Vector{A} end`. `Union{Nothing,B}` does not count there.
+
 ### The abstract types of the arrays
 
 `AbstractArray{T,N}` stands above each array with elements of the type `T` and `N` dimensions. `AbstractVector{T}` is a name for `AbstractArray{T,1}`, and `AbstractMatrix{T}` for `AbstractArray{T,2}`
