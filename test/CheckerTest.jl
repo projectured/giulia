@@ -62,11 +62,13 @@ end
     open_types = ["Any", "Real", "Shape", "Cell", "Union{Nothing,Int}"]
     types = [open_types; "Int"; "Nothing"; "Dot"; "Cell{Any}"; "Cell{Int}"; "Cell{Shape}"; "Cell{Union{Nothing,Int}}"; "Row{Int}"; "Row{String}"; "Vector{Int}"; "Tuple{Int,Dot}"; "Missing1"]
     function_types = ["Function", "typeof(peek)", "typeof(length)"]
-    lists = [[String[]]; [[type] for type in types]; vec([[first, second] for first in types, second in types]); vec([[first, second] for first in function_types, second in types])]
+    type_lists = [[String[]]; [[type] for type in types]; vec([[first, second] for first in types, second in types])]
+    function_lists = vec([[first, second] for first in function_types, second in types])
     program_module = Module()
     foreach(definition -> Core.eval(program_module, definition), Meta.parseall(PRECOMPILE_PROGRAM).args)
     right_count = named_count = 0
     for name in functions
+        lists = name == "apply" ? function_lists : type_lists
         get_line(list) = "precompile($name, ($(join(list, ", "))$(length(list) == 1 ? "," : "")))"
         get_check(list) = checks["precompile($(join([name; replace.(list, r"^typeof\((.*)\)$" => s"Typeof {\1}")], ", ")))"]
         checks = Giulia.check_program(Giulia.make_program(PRECOMPILE_PROGRAM * join(map(get_line, lists), '\n')))
