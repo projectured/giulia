@@ -51,7 +51,7 @@ A program with many methods behind open calls shows the growth. These are the in
   - [x] The question `ASK_POSSIBLE_METHODS`, the search for the callers through it, the documents and the tests.
   - [x] A guard: the row "the check of 200 functions with 10 open calls each, 2000 methods" of the exact measures, in the group `open-builds`.
   - [x] The near tests: 15 files with 25,320 checks.
-  - [ ] The random comparisons.
+  - [x] The random comparisons: 42 rounds of 12 kinds, no difference.
   - [x] The proof for the whole editor: each of the 570,744 answers that both checks have is equal, for the older text. The check with the list has 22,243 more questions, the lists.
     Each check also has 9 questions `ASK_SIGNATURE` that the other one does not have. No kept answer reads them: the first try of a function that waits for another one asks them, so the order of the work decides which ones a store has.
   - [ ] The numbers of the first check, of the small edits and of a build ([section 5](#5-the-stored-list-of-the-methods)).
