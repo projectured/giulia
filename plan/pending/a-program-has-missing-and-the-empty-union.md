@@ -128,6 +128,12 @@ proposal is to leave it out until a program needs it.
   - `coalesce` of a value of a union has an open result, because the run selects its method, as for `something`. `collect(skipmissing(sizes))` has the type `Vector`, because the run finds the type of the items.
   - Left out, because the editor does not need them: `skipmissing` of a tuple, a set or a dictionary, `sum`, `minimum` and `maximum` of a `skipmissing`, and `coalesce` with more than four values.
 - [ ] **Step 4: the documents, the random programs and the measures.** *Done when* the random programs have both forms, and no row of the exact measures is more than 2 % worse.
+  - [x] The documents: the language, the library, decisions 275 and 276.
+  - [x] The random programs have both forms, and show no difference from stock Julia: `type-parameters` (5 rounds), `executables` (3), `orders` (3), `memory` (8), `operations` (10) and `prints` (10).
+    They found the case of a type parameter with a limit in section 7. They also found two methods for which `typeintersect` of stock Julia fills the stack, so the comparison leaves out such a pair.
+  - [x] The machine code of an open `==`, `!=`, `<`, `+`, `===` and `isequal` is the same as on `computed-constants`, byte for byte, in nine functions.
+  - [ ] The comparison `questions`. It needs 6.5 GB for a process.
+  - [ ] The seed and the exact measures, after the land of `computed-constants`.
 
 ## 7. What the question for the land names
 
