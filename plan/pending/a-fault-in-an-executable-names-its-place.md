@@ -71,10 +71,11 @@ $ giulia build main 'run_work()' work
 
 ## The steps
 
-- [ ] **Step 1:** the run process writes the calls. *Done when* the size of the smallest file is measured, and each fault of [the table of the ends](../../documentation/package/runtime/executable.md#the-start-and-the-end-of-a-run) has the line.
-- [ ] **Step 2:** `giulia explain-fault <file>` names them. *Done when* the list is equal to the list of a test with the same fault, for random programs with small functions that lie in others, and for a call with a value of an open type.
-- [ ] **Step 3:** the measures for the question of the land: the smallest file, `giulia`, the sizes of the frames for the whole editor, and the time of a throw that a `catch` takes. *Stop* when the whole editor needs more than 0.3 MB, when such a throw is more than 2 % slower, or when the
+- [x] **Step 1:** the run process writes the calls. *Done when* the size of the smallest file is measured, and each fault of [the table of the ends](../../documentation/package/runtime/executable.md#the-start-and-the-end-of-a-run) has the line.
+- [x] **Step 2:** `giulia explain-fault <file>` names them. *Done when* the list is equal to the list of a test with the same fault, for random programs with small functions that lie in others, and for a call with a value of an open type.
+- [x] **Step 3:** the measures for the question of the land: the smallest file, `giulia`, the sizes of the frames for the whole editor, and the time of a throw that a `catch` takes. *Stop* when the whole editor needs more than 0.3 MB, when such a throw is more than 2 % slower, or when the
   smallest file grows by more than one page.
+- [ ] **Step 4:** the merge with `main`, the new seed, and `CloneTest` under its limit. Then the land, with a word of the owner.
 
 ## The measures
 
@@ -112,4 +113,7 @@ Each word more costs 2 instructions. Five words gave +2.1 % and +2.2 % in the fi
 
 **The tests** (run 4, one process): `FaultPlaceTest` 94 checks, `ExecutableSlotsTest` 368, `WaitingCallsTest` 6,031, `ExecutableTaskTest` 9, `PrintTest` 124, `DocumentationTest` 311 and `NamesTest` 23. All pass.
 
-`BuildTest` and `CloneTest` (run 5) and the random comparison `executables` (run 6) did not run yet.
+**The random comparison** `executables` (run 6, seeds 1001 to 1003): 3 rounds with 360 calls and no difference. 160 faults had the names of a test with the same call, and each size of a frame in the 60 files was that of the tables.
+
+**The slow files** (run 5): `BuildTest` passes with 903 checks and 64 % of its limit. All 12 checks of `CloneTest` pass, but it needs 538 G instructions, and its limit is 490 G. It was so in two runs. The seed in git holds the compiler from before this work, so the first start of a clone compiles
+the server again: it needs 416 G instructions, and 354 G on `main`. **So the land needs a new seed,** also because GitHub runs this file.
