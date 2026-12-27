@@ -2357,14 +2357,23 @@ A search in a `SubString` reads the bytes in their place, and the match gives pa
 **6. What is equal to stock Julia.**
 
 - **Equal:** the match, the groups, the places, the text of a wrong pattern with its offset, the type `ErrorException`, the print, and the flags `i`, `m`, `s` and `x`. Two places of the editor show the text of the error to a person.
-- **The classes of characters come from the answers of `r"\w"` and `r"\d"` in stock Julia.** A script writes the two tables with 10 kB. *Found:* `isletter` of Julia knows 12,500 letters more than `\w`, because PCRE2 10.49 has an older
+- **The classes of characters come from the answers of the regular expressions of stock Julia.** A script writes a table of the classes with 12 kB, and one of the cases with 2 kB. The second one has the 27 groups of three or four letters that are equal
+  without the case, such as `Σ`, `σ` and `ς`. *Found:* `isletter` of Julia knows 12,500 letters more than `\w`, because PCRE2 10.49 has an older
   Unicode. So the engine can not use the table of `isletter`.
 - **An error, and never a wrong result,** for a form that the engine does not have: a recursion `(?R)`, `(?(1)…)`, `(*SKIP)`, `\K`, `\X`, `\G`, `\p{…}`, `(?|…)`, a reference inside of its own group, such as `(a\1|b)+`,
   and `(?<=a+)` with a length that is not fixed. The text says ``Giulia has no `\K` in a pattern``.
 - **The limit of the steps.** PCRE2 stops a search after 10,000,000 steps with `PCRE.exec error: match limit exceeded`. The engine has the same limit and text, but it counts other steps. So a pattern with very many ways can stop in one of the two only.
-- **A fault of PCRE2:** `match(r".+\R", "ab\r")` gives `nothing` in Julia, and `"ab\r"` when its option `NO_AUTO_POSSESS` is set. PCRE2 takes `.` and `\R` as two sets without a common character. So a repeat of one of them directly before the other one gives no
-  character back. The engine copies this rule, so its result is that of Julia. No pattern of the editor has this form.
-- **Texts with bytes that are no character** gave the result of Julia for the patterns of the editor. For random patterns some places of an empty match differ. The library must repair them, or name the forms.
+- **Where the engine gives another result than Julia.** *Changed in part 4.5.1:* the first design copied the fault with `\R`. The library gives the match in each of these cases, because a lost match helps nobody:
+
+  | Case | Julia | Giulia |
+  | --- | --- | --- |
+  | `.+\R` in `"ab\r"` | `nothing`. PCRE2 takes `.` and `\R` as two sets without a common character, so a repeat of one directly before the other gives no character back. Its option `NO_AUTO_POSSESS` stops this. | the match |
+  | `(ab\|b)\w{2}` in `xbcd`, also with `\S{2}`, `\D{2}` and `\W{2}` | `nothing`. This is a fault in the machine code that PCRE2 10.49 makes. PCRE2 without its machine code gives `bcd`. | `bcd` |
+  | `(a\|b)+c` in a very long text | the error `JIT stack limit reached` | the match |
+  | `eachmatch` in a text with wrong bytes, after an empty match | goes on behind the next wrong byte and loses the matches before it | gives these matches |
+  | a pattern with two faults, such as `[\w-\y]` | names one of them | can name the other one |
+
+- **Texts with bytes that are no character:** `match`, also in a part of a text and from a place, gives the result of Julia. A match starts at no byte from the middle of a character at the start of the text, and after a wrong byte at no place before the next character.
 
 **7. A test needs nothing new.** The engine reads only its arguments and its tables, and it has no clock, no address and no file. So the store keeps the result of a test, and it holds on each machine. The step limit counts steps and no time,
 so a test that reaches it always ends in the same way.
@@ -2389,14 +2398,49 @@ so a test that reaches it always ends in the same way.
 
 The number of the parts is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
 
-- [ ] **Part 4.5.1: the engine and `Regex(text)`.** `library/pattern.gl`, `library/match.gl` and the tables. *Done when* both comparisons of the library give no difference for the 105 patterns with 1,000 texts each, and for 100,000 random patterns only the
-  differences that this design names. *Needs* nothing that is open.
+- [x] **Part 4.5.1: the engine and `Regex(text)`.** `library/pattern.gl`, `library/match.gl` and the tables. *Done when* both comparisons of the library give no difference for the 105 patterns with 1,000 texts each, and for 100,000 random patterns only the
+  differences that this design names. *Needs* nothing that is open. **Built on 2026-12-27 on the branch `regular-expressions-design`** ([what it gave](#what-part-451-gave)).
 - [ ] **Part 4.5.2: the literals.** `r"…"` and `s"…"` in both readers and the printer, the constant, and the report of the edit. *Done when* the comparison `reader` has random literals, and an edit with each wrong pattern of the test gives the text of Julia. *Needs* `computed-constants` on `main`.
 - [ ] **Part 4.5.3: the functions for texts, and the measures.** `replace`, `split`, `findall` and the others with a pattern. *Done when* the converter writes the 119 methods that have only this cause, and this plan has the times and the size in Giulia. **If a case of the table above needs more than 10 times the
   time of PCRE2, or the engine more than 150 kB in an executable, the plan stops for a decision of the owner.**
 
 - [ ] **Part 4.5.4: the machine code of the literals.** `library/search.gl`, the written method of a literal, and its limits. *Done when* the comparisons of part 4.5.1 run each pattern a second time with its written method and give the same
   results, an edit of a method without a new literal writes nothing, and this plan has the times of the table and the bytes for each literal in Giulia. *Needs* part 4.5.3, because the editor needs the results before the speed.
+
+##### What part 4.5.1 gave
+
+| The comparison in Giulia, on 2026-12-27 | Patterns | Compared answers | Other results |
+| --- | --- | --- | --- |
+| random patterns, 36 rounds from the seed 1000 | 108,000, of which 5,828 are wrong in both and 1,495 have a form that Giulia does not have | 1,711,509, of which 1,175,627 have a match | 0 |
+| patterns of the editor, against `Regex` of Julia as it is | 100 | 1,002 texts for each pattern | 0 |
+
+9 answers stopped at the limit of the steps, and one wrong pattern named the other one of its two faults. The comparison `library` had no difference in 232,500 calls.
+
+- **The library in Giulia needs 1.0 to 1.6 times the time of the same code in stock Julia,** and 0.2 to 11 times that of PCRE2. The heading passes the limit of 10 of part 4.5.3. The machine code of the literals gave 0.20 µs for it in the probe. Each number is the
+  least one of many runs, because another job on the same core makes all times 1.6 times as large.
+
+  | Case | PCRE2 with its machine code in Julia, µs | the library in stock Julia, µs | the library in Giulia, µs | Giulia / PCRE2 |
+  | --- | --- | --- | --- | --- |
+  | `occursin(r"^[A-Za-z_][A-Za-z0-9_]*$", "customer_name")` | 0.026 | 0.042 | 0.067 | 2.6 |
+  | `match` of a heading of Markdown | 0.13 | 1.19 | 1.45 | 11 |
+  | `match` of a date and a time with 8 groups | 0.13 | 0.45 | 0.48 | 3.6 |
+  | `match` of an address with 5 groups | 0.12 | 0.36 | 0.37 | 3.1 |
+  | the words of a line of Julia code | 0.90 | 2.6 | 2.7 | 3.0 |
+  | the escape sequences in 100 kB, 5,400 matches | 204 | 420 | 588 | 2.9 |
+  | `sleeps` in any case in 100 kB, 1,500 matches | 97 | 169 | 232 | 2.4 |
+  | `\s+` in 100 kB, 21,000 matches | 1,020 | 1,370 | 1,960 | 1.9 |
+  | `zebra`, which is not there, in 100 kB | 1.6 | 7.0 | 6.8 | 4.3 |
+  | `the.*zebra`, which is not there, in 100 kB | 33 | 7.0 | 6.8 | 0.2 |
+  | make `\s+` | | 0.44 | 0.53 | |
+
+- **The engine adds 162 kB to an executable.** A program that prints `occursin(Regex(arguments[2]), arguments[1])` has 486 kB and 281 functions, and a program that prints its argument has 324 kB and 4 functions. The difference is the same with `--small` and at the safety
+  level 0. The two tables are 14 kB of it. This is 12 kB more than the limit of part 4.5.3.
+
+- **The comparison is the kind `patterns`** of `run-comparisons.jl`, and [PatternTest.jl](../../test/PatternTest.jl) is its short form. A random pattern draws the texts that it can find, so two of three searches have a match.
+- **The oracle is PCRE2 without three of its parts:** its machine code, `NO_AUTO_POSSESS` and `NO_DOTSTAR_ANCHOR`. Each of them changes a result. The patterns of the editor and the wrong patterns run against `Regex` of Julia as it is.
+- *Found:* **the compiler refuses seven usual forms, because a group can be `nothing`:** `parse(Int, found[2])`, `tryparse(Int, found[2])`, `found[1] * "x"`, `"a $(found[1])"`, `string(found[1])`, `String[found[1]]`, and `join(found.captures, ",")`. Julia takes them, and throws only when the
+  group is `nothing`. A program writes `found[2]::SubString{String}`. Part 4.5.3 needs an answer for the converter: it writes this type, or the compiler takes the form and throws in the run.
+- *Found:* **an early end inside of a part that keeps its ways** gave a match without its last letter for `(\S{0,2}){1,3}(\.|.)*+b`. Such an end now stops the whole search, and the test has this pattern.
 
 **The patterns that come first** are the 17 that the start of the whole editor, YAML, JSON, RST and Mermaid need. The session that builds the whole editor named them on 2026-12-27, and the comparison above has each of them. Until the engine exists, the converter puts a small function in the
 place of each one (`tool/converter/rule/LinePatterns.jl` and `FormatReplacements.gl` on the branch `whole-executable` of projectured-julia). Part 4.5.3 takes away these functions.

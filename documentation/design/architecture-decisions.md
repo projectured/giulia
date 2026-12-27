@@ -6044,7 +6044,7 @@ precompile(peek, (Cell{Any},))
 
 ## 270. Regular expressions have an own engine, and a literal has machine code of its own
 
-**Not built** ([the design](../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-the-regular-expressions-part-45)). **The own engine and the machine code for the literals: the owner,
+**The engine is built, the literals and their machine code are not** ([the design](../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-the-regular-expressions-part-45)). **The own engine and the machine code for the literals: the owner,
 2026-12-27.** This took the place of the decision of 2026-12-17 to use PCRE2, the C library that Julia uses.
 
 - **The engine is code of the library.** It reads a pattern into a tree, writes steps from it, and goes through the steps. `Regex(text)` for a text that only the run knows uses it.
