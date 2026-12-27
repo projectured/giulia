@@ -582,12 +582,9 @@ function check_precompile_types!(reading::Reading, node::Node)
     end
 end
 
-# A method of a function of the language accepts only structs and abstract types of the program, or functions, at one place or more. So no edit changes what a
-# call means whose values are all of types of the language, such as `1 + 2` or `values[1]`. Each function that is a value comes from a program, and the language has an operation
-# for none. An `AbstractVector{T}` counts too for the functions of `keeps_method_of_arrays`. A comparison with one value, such as `==(x)`, has no meaning in the
-# language, and `f ∘ g`, `x |> f`, `item in items`, `a => b`, `lastindex(items)`, `first:last` and `write(path, text)` have none either, so a method of them can accept each type.
-# `x ^ y` with a float as the exponent has none, so a method of `^` can take two numbers, of which the second one is a float.
-# A `for` gives `eachindex(items)` a meaning for each array.
+# A method of a function of the language takes no call that the language computes, so no edit changes what `1 + 2` or `values[1]` means. A method that accepts only structs and abstract
+# types of the program, or functions, at one place or more takes none: each function that is a value comes from a program, and the language has an operation for none. An `AbstractVector{T}` counts
+# too for the functions of `keeps_method_of_arrays`. Each other method takes only types for which the language computes nothing, such as `isless(a::String, b::String)` and `f ∘ g`.
 function check_language_method!(reading::Reading, node::Node)
     if node.name == NAME_DECLARE
         check_value_method!(reading, node)
@@ -608,7 +605,7 @@ function check_language_method!(reading::Reading, node::Node)
         end
     end
     name = get_method_name(names, node.name)
-    if !has_own_place && (!needs_program_method(node.name, count) || node.name == NAME_EACHINDEX) && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && !writes_to_path(node) && !makes_text(node) && !takes_float_exponent(node)
+    if !has_own_place && !is_shown_name(node.name) && !is_property_name(node.name) && !lists_properties(node.name) && !writes_to_path(node) && takes_language_call(names, node, parameters)
         advice = ""
         if node.name == NAME_STRING
             advice = "; a method of `String` can also take a symbol, a number, a character, or an array of them that is no array of bytes"
@@ -794,55 +791,122 @@ function writes_to_path(node::Node)
            arguments[1].children[1].name == NAME_STRING
 end
 
-# Whether a method is one of `String` that makes a text from a value of the language, such as `Base.String(name::Symbol)`. The language makes a text only from bytes, and
-# the `String` of a text is the text itself, so a call with another value has no meaning in the language. The library has the methods.
-function makes_text(node::Node)
-    arguments = node.children[1].children
-    if node.name != NAME_STRING || length(arguments) != 1 || arguments[1].kind != NODE_TYPED_NAME
-        return false
-    end
-    type = arguments[1].children[1]
-    if type.kind == NODE_PARAMETERS && type.name == NAME_VECTOR && length(type.children) == 1
-        return is_part_of_text(type.children[1]) && type.children[1].name != NAME_UINT8
-    end
-    return is_part_of_text(type)
-end
-
-function is_part_of_text(type::Node)
-    return type.kind == NODE_NAME && (type.name == NAME_SYMBOL || type.name == NAME_CHAR || is_number_type(type.name))
-end
-
-# Whether a method is one of `^` for two numbers, of which the exponent is a float, such as `Base.:(^)(x::Float64, y::Float64)`. The language computes a power only with
-# a whole number as the exponent, so such a call has no meaning in the language. The library has the methods.
-function takes_float_exponent(node::Node)
-    arguments = node.children[1].children
-    if node.name != NAME_POWER || length(arguments) != 2
-        return false
-    end
-    for argument in arguments
-        if argument.kind != NODE_TYPED_NAME || argument.children[1].kind != NODE_NAME || !is_number_type(argument.children[1].name)
-            return false
+# Whether a method of a function of the language takes a call that the language computes. With default values, it takes calls with fewer values too.
+function takes_language_call(names::TextTable, node::Node, parameters::Vector{Node})
+    accepted = Vector{Int}[]
+    needed_count = 0
+    for child in node.children[1].children
+        argument = read_argument(child)
+        if argument.kind == NODE_KEYWORD
+            continue
+        elseif argument.kind != NODE_NAME && argument.kind != NODE_TYPED_NAME
+            # An argument for the rest of the values takes calls with each count of values.
+            return !needs_program_method(node.name, 2) || node.name == NAME_EACHINDEX
+        end
+        types = Int[]
+        if argument.kind == NODE_NAME
+            add_exact_types!(types, names, NAME_ANY)
+        else
+            add_written_types!(types, names, argument.children[1], parameters)
+        end
+        push!(accepted, types)
+        if !has_default_value(argument)
+            needed_count = length(accepted)
         end
     end
-    return is_float_type(arguments[2].children[1].name)
-end
-
-# Whether a type is a float, or a union that has one.
-function has_float_member(names::TextTable, type::Int)
-    for member in get_member_types(names, type)
-        if is_float_type(member)
+    for count in needed_count:length(accepted)
+        if can_have_meaning(names, node.name, accepted, count)
             return true
         end
     end
     return false
 end
 
-# Whether only a method of the program can take a call of a function of the language with values of the types `types`: a call of `needs_program_method`,
-# `String(value)` of a value that is no text and no array of bytes, or `x ^ y` with a float as the exponent. A value of an open type can be such a value.
-function needs_method_for(names::TextTable, name::Int, types::Vector{Int})
-    return needs_program_method(name, length(types)) ||
-           name == NAME_STRING && length(types) == 1 && types[1] != 0 && types[1] != NAME_STRING && types[1] != get_vector_type(names, NAME_UINT8) ||
-           name == NAME_POWER && length(types) == 2 && types[2] != 0 && has_float_member(names, types[2])
+# Whether the language computes a call of a function with `count` values, of which each one has one of the types at its place.
+function can_have_meaning(names::TextTable, name::Int, accepted::Vector{Vector{Int}}, count::Int)
+    operation = find_open_operation(name, count)
+    if count == 0 || operation == 0
+        return true
+    elseif name == NAME_EACHINDEX
+        # A `for` gives `eachindex(items)` a meaning for each array.
+        for type in accepted[1]
+            if is_array_type(names, type)
+                return true
+            end
+        end
+        return false
+    elseif operation == OPERATION_OTHER_COUNT
+        return false
+    end
+    lists = make_type_lists()
+    for index in 1:count
+        lists = extend_type_lists(lists, accepted[index])
+    end
+    for list in lists
+        if has_language_meaning(names, name, list)
+            return true
+        end
+    end
+    return false
+end
+
+# Add the exact types of the language that a written type accepts, but for a type of the program and for `Function`, whose calls the language does not compute.
+function add_written_types!(types::Vector{Int}, names::TextTable, type::Node, parameters::Vector{Node})
+    if type.kind == NODE_NAME
+        for parameter in parameters
+            if parameter.name == type.name
+                add_written_types!(types, names, parameter.children[1], parameters)
+                return
+            end
+        end
+    elseif type.kind == NODE_PARAMETERS && type.name == NAME_UNION
+        for member in type.children
+            add_written_types!(types, names, member, parameters)
+        end
+        return
+    end
+    if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS
+        add_exact_types!(types, names, NAME_ANY)
+    elseif type.kind == NODE_PARAMETERS && type.name == NAME_VECTOR && length(type.children) == 1 && type.children[1].kind == NODE_NAME && is_basic_type(type.children[1].name)
+        push!(types, get_vector_type(names, type.children[1].name))
+    elseif !is_own_type(names, type.name) && get_type_name(names, type.name) != NAME_FUNCTION_TYPE
+        add_exact_types!(types, names, type.name)
+    end
+end
+
+# Add the exact types of the language below a type to a list. One type of a kind stands for all: an array of bytes and another array, a tuple with one part, and an address.
+function add_exact_types!(types::Vector{Int}, names::TextTable, type::Int)
+    family = get_type_name(names, get_c_meaning(type))
+    count = length(types)
+    for language_type in FIRST_TYPE:NAME_UNION
+        if is_below_language_type(language_type, family)
+            push!(types, language_type)
+        end
+    end
+    if type == NAME_ANY || family == NAME_VECTOR || family == NAME_ABSTRACT_ARRAY || is_array_type(names, type)
+        push!(types, get_vector_type(names, NAME_UINT8))
+        push!(types, get_vector_type(names, NAME_ANY))
+    end
+    if type == NAME_ANY || family == NAME_TUPLE || family == NAME_NTUPLE
+        push!(types, make_tuple_type(names, [NAME_INT]))
+    end
+    if type == NAME_ANY || family == NAME_NAMED_TUPLE
+        push!(types, make_named_tuple_type(names, [NAME_LENGTH], make_tuple_type(names, [NAME_INT])))
+    end
+    if family == NAME_PTR
+        push!(types, NAME_POINTER)
+    elseif length(types) == count
+        push!(types, family)
+    end
+end
+
+# Whether a type of the language is an abstract type of it or below this type.
+function is_below_language_type(type::Int, supertype::Int)
+    above = type
+    while above != supertype && above != NAME_ANY
+        above = get_language_supertype(above)
+    end
+    return above == supertype
 end
 
 # Whether a name is one of the comparisons that a program can write methods of: `==`, `!=`, `<`, `<=`, `>` and `>=`.

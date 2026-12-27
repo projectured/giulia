@@ -489,8 +489,7 @@ end
 # exact type that the method names there. There is no list when the method names an abstract type at another place, whose exact types the code does not
 # know, and when the lists are more than the code tests.
 function list_tested_types(program::Program, types::Vector{Int}, method_types::Vector{Int})
-    lists = Vector{Int}[]
-    push!(lists, Int[])
+    lists = make_type_lists()
     for index in 1:length(types)
         tested = Int[]
         if is_subtype(program, types[index], method_types[index])
@@ -502,17 +501,10 @@ function list_tested_types(program::Program, types::Vector{Int}, method_types::V
                 end
             end
         end
-        grown = Vector{Int}[]
-        if length(lists) * length(tested) <= DIRECT_CALL_LIMIT
-            for list in lists
-                for type in tested
-                    longer = copy(list)
-                    push!(longer, type)
-                    push!(grown, longer)
-                end
-            end
+        if length(lists) * length(tested) > DIRECT_CALL_LIMIT
+            return Vector{Int}[]
         end
-        lists = grown
+        lists = extend_type_lists(lists, tested)
     end
     return lists
 end
