@@ -118,6 +118,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   `error`, and `1.5 + 1`.
 - `draw(text; options...)` takes the keyword arguments from a named tuple. In a method, `options...` as the last keyword collects all other keyword arguments, and the body can only pass them on, as in the same call.
 - `Val(:dark)` selects a method with the argument `::Val{:dark}`. The value can be a symbol, an integer or a `Bool`.
+- The function `double` as a value selects a method with the argument `::typeof(double)`. A command names this method as `change(typeof(double), Int)`.
 - Types are values, including `Box` without its braces and `Union{Nothing,Int}`. A field or argument that can hold any of them has the type `Type`.
 - A struct can be callable, as in Julia: after `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. In a command, its name is `"(::AtLeast)(Int)"`.
 - Structs and methods can have type parameters, as in Julia: `struct Box{T}` with a field `value::T`, and `function get_first(values::Vector{T}) where {T}` … `end`. If a value has the type `Any`,

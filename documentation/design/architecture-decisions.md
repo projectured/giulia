@@ -3557,7 +3557,8 @@ needed a new folder.
   only when each use is a bound from above, and at most one use is the type of an argument itself.
 - **A definition that the checker does not know yet blocks what could use it.** A call with as many values as a refused method has this method as its obstacle, unless another method has exactly the
   types of the call. So a call never runs another method than stock Julia does because one is refused.
-- **A type that only the compiler makes has a space before its brace,** as `Shared {Int}`, `Closure {1, f(Int)}` and `Typeof {width}`. The text of a type of a program never has this space. So a
+- **A type that no text names as it is has a space before its brace,** as `Shared {Int}`, `Closure {1, f(Int)}` and `Typeof {width}`. Only the last one has a written form, which is `typeof(width)`
+  ([decision 269](#269-typeoff-is-the-type-of-a-function-at-each-place-of-a-type)). The name of a type of a program never has this space. So a
   struct `Shared{T}` of a program is another type than the box of a shared variable, and the program can have each name that it has in Julia.
 - **The rule for an own method of an operation** ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)) reads the name before the braces, and the
   limit of a type parameter. So `Base.length(x::Box{T}) where {T}` is right, and `Base.length(x::T) where {T}` is an error, because it takes each value.
@@ -6024,7 +6025,7 @@ precompile(peek, (Cell{Any},))
   write when only one fits, here `Int`.
 - **A line for a method without type parameters is right,** although it changes nothing: such a method has its code before the run. An edit that takes the type parameter of a method away then gives no error in another place.
 - **`typeof(name)` in a list is the type of a function,** as in Julia. **The owner** agreed to this form on 2026-12-27. Its name is that of a function that is a value, so `typeof(string)` is an error here and right in Julia.
-  The form stands only in the list of a `precompile`, and not in the braces of a type. A command names the line as a person reads it: `precompile(apply, typeof(increase), Cell{Int})`. **Rejected: `Function` in the list.**
+  It is the form of [decision 269](#269-typeoff-is-the-type-of-a-function-at-each-place-of-a-type). A command names the line as a person reads it: `precompile(apply, typeof(increase), Cell{Int})`. **Rejected: `Function` in the list.**
   Julia compiles a method for it only when the method does not call the function, and says nothing in the other case. The error for `Function` names the form with `typeof`. The type of a closure has no text.
 - **Shown by:** the tests with `precompile` in [ReaderTest.gl](../../test/ReaderTest.gl), [PrinterTest.gl](../../test/PrinterTest.gl) and [CheckerTest.gl](../../test/CheckerTest.gl), "the types for which a method has a code of its own" in
   [BinderTest.jl](../../test/BinderTest.jl), [MergeTest.jl](../../test/MergeTest.jl) and [LoadTest.jl](../../test/LoadTest.jl), "each right line `precompile` compiles a method in stock Julia" in [CheckerTest.jl](../../test/CheckerTest.jl), which
@@ -6092,3 +6093,32 @@ language, so they call a method of the library. A method for values of the langu
 - **Shown by:** "a call takes the exact code of a line precompile", "the exact codes that the lines give", "a type parameter as a value in the exact code of a line", "a line that names a function", "a line for a tuple", "a line and the errors of its method" and "at most 256 lines give a method an exact code" in
   [GeneralCodeTest.jl](../../test/GeneralCodeTest.jl), and the random programs of [LanguageComparison.jl](../../test/LanguageComparison.jl), [ExecutableComparison.jl](../../test/ExecutableComparison.jl) and
   [InstanceComparison.jl](../../test/InstanceComparison.jl), which have such lines.
+
+## 269. `typeof(f)` is the type of a function at each place of a type
+
+**Built** ([Reader.gl](../../compiler/Reader.gl), [Type.gl](../../compiler/Type.gl), [ClosureCheck.gl](../../compiler/ClosureCheck.gl)). **The owner** decided on 2026-12-27, in
+[the plan of the forms of Julia](../../plan/pending/the-language-takes-more-code-of-julia-as-it-is.md#14-a-method-that-selects-by-a-function), that Giulia takes `::typeof(f)`, and that a delete of the function leaves the method with an error. The other points
+came with this way as proposals of the assistant.
+
+```julia
+function change(::typeof(insert), items::Vector{Int}, value::Int)
+    return insert(items, value)
+end
+change(insert, [1, 2], 3)
+```
+
+- **No rule for the selection is new.** A function as a value had the type `Typeof {insert}` before, below `Function`, and the selection, the layout and the run process know it. Only the text of a program could not name it.
+- **The type is one name at each place,** as each type with braces is. So a slot is `change(Typeof {n}, Vector{Int}, Int)` with the number `n` of the function, and a rename changes no text in the store. A person and a command write
+  `change(typeof(insert), Vector{Int}, Int)`. **Rejected: `change(insert, …)`,** which reads as a type with this name.
+- **It stands where each type stands.** A type parameter puts the type of a function at each of these places already. **Rejected: only in the head of a method,** as `Type{Label}`. This saves no code, and needs a message for each other place.
+- **The name is a use of the function,** as `Point` in `f(point::Point)` is one of the struct. After a delete, the method has the error "`insert` was deleted", and `bind` repairs it. **Rejected: the delete takes the methods away too.** Then
+  an edit deletes code that nobody named.
+- **The check of the type asks whether the function exists, and not for its methods.** So a new method of `insert` checks no method with `typeof(insert)` again. A function without a method has a type too, as in Julia.
+- **The name is that of a function that is a value.** `typeof(Point)` of a struct is `DataType` in Julia, and `typeof(LIMIT)` of a constant is the type of its value. The error names the type to write. **Rejected: the type of Julia.** The text of a type then
+  hides which type it is, and an edit that makes a struct from a function changes the meaning of the method without an error.
+- **`typeof(x)` of a variable keeps its three places,** the braces of `new` and the `Tuple{…}` of `hasmethod` and `invoke`. There, a name without a variable is a function.
+- **In an own method of an operation, the type counts as `Function` does,** because no call with a function has a meaning in the language. The second argument of `Base.show` stays without it.
+- **Rejected: another text for the same thing.** `Val{:insert}` works without this form, but a symbol is no use of the function, so a rename and a delete do not reach it. A function of its own for each selected function, as `change_insert(…)`, needs a call that
+  names it, so a function that only the run knows has no way. One method with a test for each function puts methods of many files into one text.
+- **Shown by:** [FunctionTypeTest.jl](../../test/FunctionTypeTest.jl), which compares each place, the order of the selection and random methods (`compare_function_selections`) with stock Julia, [FunctionTypeServerTest.jl](../../test/FunctionTypeServerTest.jl), "the type of a function names the function" in
+  [BinderTest.jl](../../test/BinderTest.jl), "a method that selects by a function" in [MergeTest.jl](../../test/MergeTest.jl), and the comparison of the readers.

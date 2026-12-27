@@ -133,6 +133,7 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 | `const Cell = Box{Any}` | a name for a type. `Bin{String}` is `Slot{Int,String}` for `const Bin = Slot{Int}`. A call such as `Numbers(undef, 3)` needs the type itself, and not a name for `Vector{Int}` |
 | `f(::Type{Label})`, `f(::Type{<:Item})`, `f(::Type{T}) where {T}` | an argument that takes a type as its value ([below](#a-type-that-selects-a-method)) |
 | `f(::Val{:dark})`, `f(::Val{3})`, `f(::Val{true})`, `f(::Val{K}) where {K}` | an argument that takes a `Val` with this value in its braces ([below](#a-value-that-selects-a-method)) |
+| `f(::typeof(double))` | an argument that takes only the function `double` ([below](#a-function-that-selects-a-method)) |
 
 - **One type has one text.** `Vector{<:Any}` is `Vector`, `Pair{Int,<:Any}` is `Pair{Int}`, `T<:Any` is `T`, and `where {S<:T} where {T}` is `where {T, S<:T}`.
 - **A type with other types in its braces is another type,** as in Julia: `Box{Int}` is below `Box` and `Box{<:Real}`, and it is not below `Box{Real}` or `Box{Any}`.
@@ -172,6 +173,37 @@ A struct, an abstract type and a method can have type parameters. A call gives t
   `false`. Only `NamedTuple` can not be such a `T` yet: its first use in the method ends the run, and no `catch` takes this end.
 - **`Type{…}` stands only as the type of an argument,** and as a member of a union there, as in `f(theme::Union{Theme,Type{<:Theme}})`. The checker refuses it as the type of a field, of an element, of a variable, of a keyword and of a
   result, behind `isa`, in the limit of a type parameter, behind the `=` of a `const`, and in a method of a function of the language, such as `Base.show`.
+
+### A function that selects a method
+
+`typeof(double)` is the type of the function `double`. This function is the only value of it, so a method can select by a function
+([decision 269](../../design/architecture-decisions.md#269-typeoff-is-the-type-of-a-function-at-each-place-of-a-type)):
+
+```julia
+function change(::typeof(double), value::Int)
+    return 2 * value
+end
+
+function change(::typeof(half), value::Int)
+    return div(value, 2)
+end
+
+change(double, 4)      # the first method
+change(verb, 4)        # the method for the function in `verb`, which the run finds
+```
+
+- **The type is below `Function`.** So `change(::typeof(double), …)` wins against `change(::Function, …)` for `double`, as in Julia. A union can have it, as in `Union{typeof(double),typeof(half)}`.
+- **It stands at each place of a type:** for an argument, a keyword, a result and a field, in braces, in a tuple, in the limit of a type parameter, behind `isa` and `::`, in the `Tuple{…}` of `hasmethod` and `invoke`, and
+  in the list of a [`precompile`](#the-line-precompile). An array of such values without an element is `Vector{typeof(double)}(undef, 0)`, because `typeof(double)[]` reads as an index.
+- **The name is that of a function that is a value:** a function of the program or of the library, also one without a method, or one of the language, such as `+` and `length`. For a struct, write `DataType` or `Type{Label}`, and for a constant the type of
+  its value.
+- **The types of the arguments see no argument.** So in `named(double, ::typeof(double))`, the second `double` is the function, as in Julia, and `giulia show` writes its number there, as in
+  `typeof(double₁₂)`. In a body, a variable with the name of the function hides it, and `typeof(x)` of a variable is a type only in the
+  braces of `new` and in the `Tuple{…}` of `hasmethod` and `invoke`.
+- **The name is a use of the function.** A new name for the function changes the text and compiles nothing. When the function is deleted, the method stays with the error "`double` was deleted", and `giulia bind` gives it another function. A command names
+  the method as `change(typeof(double), Int)`.
+- **In [an own method of an operation](#the-own-methods-of-an-operation),** the type counts as `Function` does. So `Base.:(∘)(::typeof(double), other::Int)` is right.
+- **The type of a closure and of a local function has no text.** A method of the call of a function, `function (::typeof(double))(x)`, is an error. Write `function double(x)`.
 
 ### A value that selects a method
 
@@ -354,7 +386,7 @@ end
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
 | a question about the type of a value | `ismutable(value)`, `isbits(value)` ([below](#the-two-questions-about-the-type-of-a-value)) |
 | a question about a type | `nameof(T)`, `nameof(f)`, `supertype(T)`, `get_type_without_braces(T)`, `S <: T`, `isabstracttype(T)`, `isconcretetype(T)`, `isstructtype(T)`, `ismutabletype(T)`, `isbitstype(T)`, `subtypes(T)`, `list_argument_types(f, place)` ([below](#the-questions-about-a-type)) |
-| the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
+| the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types, of which `typeof(f)` of a function is one, or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
 | a call of the method of some types | `invoke(f, Tuple{T...}, values...)` with the function and the types of a `hasmethod`, and with keywords after a `;` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)) |
 | a field | `value.field` |
 | a field by its name | `getfield(value, name)` and `getfield(value, 1)`, `setfield!(value, name, other)`, `isdefined(value, name)`, `hasfield(T, name)`, `fieldtype(T, name)`, `fieldnames(T)`, `fieldcount(T)` ([below](#the-functions-that-find-a-field-by-its-name)) |
@@ -1103,7 +1135,7 @@ end
 
 **The types.** Each closure and each function has a type of its own below `Function`, and `Function` is below `Any`. A field, an argument or an
 array takes any function with `Function`, `Vector{Function}` or `Union{Nothing, Function}`. A message names the type of a closure as
-`closure 1 of make_adder(Int)`, and that of a function as `typeof(width)`. A program can not write these two types. Two closures are the same for `===`
+`closure 1 of make_adder(Int)`, and that of a function as `typeof(width)`. A program can write only [the second one](#a-function-that-selects-a-method). Two closures are the same for `===`
 when they are one closure of the text with the same values of its variables. A struct with a type parameter, such as `struct Held{F}` with the field `test::F`, takes the exact
 type of a closure: `Held(value -> value < limit)` holds the variables of the closure in itself.
 
@@ -2025,7 +2057,7 @@ precompile(peek, (Cell{Any},))           # one type in the list has a `,` after 
   ```
 
   So each line says the exact types of the call.
-- **For an argument that is a function,** write `typeof(name)` with the name of a function that is a value, as in Julia. The code is the same for each function, also for a closure:
+- **For an argument that is a function,** write `typeof(name)` with the name of a function that is a value, as in Julia. A method that declares `::Function` has one code for all functions, also for a closure:
 
   ```julia
   function increase(value::Int)
@@ -2039,7 +2071,8 @@ precompile(peek, (Cell{Any},))           # one type in the list has a `,` after 
   precompile(apply, (typeof(increase), Cell{Int}))     # also for `apply(value -> value + 2, cell)` with a `Cell{Int}`
   ```
 
-  When the function stands in the place of a type parameter, as in `show(compute::F) where {F}`, the code is only for this function.
+  When the function stands in the place of a type parameter, as in `show(compute::F) where {F}`, the code is only for this function. The line belongs to the method that wins for its types, so with a method
+  `apply(::typeof(increase), …)` beside this one, the line is for that method.
 - A list can not name the type of a closure, the type of a `Val`, such as `Val{1}`, or a keyword. So a method that needs a keyword can not have a line yet, and its error names the keyword.
 
 ## The check of the condition of a struct
@@ -2236,6 +2269,10 @@ reach the method.
 | `` `new{T}` takes no keyword`` and `` `new` takes no keyword`` | `new{T}(value; size = 1)` and `new{typeof(value)}(value; size = 1)` |
 | ``write each type in the braces of `new` as a type or as `typeof` of a variable, as in `new{T, typeof(value)}(value)` `` | `new{typeof(1)}(1)`, `new{string(value)}(value)` |
 | ``only `new` takes `typeof` of a variable in its braces, as in `new{typeof(value)}(value)` `` | `Box{typeof(value)}(value)` |
+| `` `typeof` of a variable is a type only in the braces of `new` and in the `Tuple{...}` of a `hasmethod` or an `invoke`; …`` | `other::typeof(value)` in a body, with a variable `value` |
+| ``T is a type parameter, and `typeof(T)` as a type names a function`` | `f(a::T, ::typeof(T)) where {T}` |
+| `` `typeof` at the place of a type takes the name of a function, and Point is a type; …``, ``… LIMIT is another value; …``, ``… string is a function of the language that is no value`` | `::typeof(Point)`, `::typeof(LIMIT)`, `::typeof(string)` |
+| ``there is no function first; no type sees an argument, and `first::T, second::T` with `where {T}` takes two values of one type`` | `f(first, second::typeof(first))` |
 | ``an `if` is a statement and gives no value`` | an `if` in the place of a value |
 | ``a `try` is a statement and gives no value`` | a `try` in the place of a value |
 | ``a `try` needs a `catch` or a `finally` `` | a `try` with neither, which Julia does not read either |
@@ -2291,7 +2328,6 @@ reach the method.
 | `` `maintains` needs Bool, the value gives Int`` | a condition that gives no `Bool` |
 | ``write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: …`` | another form of `precompile`, such as one with `Tuple{Cell{Int}}`, or without the `,` after a single type |
 | `no value has the type Any itself, so no call has this list; …` | a list with `Any`, an abstract type, a union, or a struct without its types in braces. The message names the type to write when only one fits the method there, and `typeof(name)` for `Function` |
-| ``there is no function gone``, ``a `typeof` in a `precompile` names a function, and Dot is a type``, ``… names a function that is a value, and string is none`` | a list with `typeof(name)`, where `name` is no function that a program can use as a value |
 | ``no value has the type Val itself, so no call has this list; a `precompile` can not name the value in the braces of a `Val` yet`` | a list with `Val`, or with a tuple that has a `Val` |
 | ``there is no peek(Cell{Int}, Int); peek exists as peek(Cell)`` | a `precompile` whose types no method of the function takes. A call has the same message. |
 | ``no method of the program fits getindex(Vector{Int}, Int), so this `precompile` does nothing`` | a `precompile` for a call that the language computes itself |
