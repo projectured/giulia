@@ -61,6 +61,9 @@
 #              outcomes of a new branch with the same text, each blocked test has an error that says why, and each other test passes when it passes in stock Julia
 #   obstacles  40 edits in the server in the language of functions that call each other, with values of open types and as values: the branch gives the errors, the blocked functions with the
 #              error that stops each one, and the outcomes of a new branch with the same text, also a second branch from the same holder, after a merge and after a new start of the server
+#   orders     4 programs, each one in four branches of the server in the language: all definitions in one step in two orders, one step for each definition, and groups with wrong texts
+#              and deleted definitions. The branches have the same errors, facts, answers of the compiler and outcomes of tests, stock Julia gives these outcomes, and one more edit
+#              compiles and runs only what depends on it
 #   small-merges 60 steps in the server in the language: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow
 #              search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects
 #              gives the same answers
@@ -132,6 +135,7 @@ const COMPARISONS = Dict(
     "forms" => (; helper = "ServerComparison", short = 8, night = 300, night_jobs = 2, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
     "field-renames" => (; helper = "FieldRenameComparison", short = 24, night = 1200, least = "counted" => 8, compare = random -> compare_field_renames(random)),
     "histories" => (; helper = "HistoryComparison", short = 8, night = 600, least = "waiting" => 30, compare = random -> compare_histories(random, 100)),
+    "orders" => (; helper = "OrderComparison", short = 8, night = 600, least = "ran" => 1, compare = random -> compare_orders(random, 4)),
     "obstacles" => (; helper = "ObstacleComparison", short = 8, night = 600, least = "moved" => 1, compare = random -> compare_obstacles(random, 40)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
     "program-merges" => (; helper = "ProgramMergeComparison", short = 16, night = 800, compare = random -> compare_program_merges(random, 200)),
