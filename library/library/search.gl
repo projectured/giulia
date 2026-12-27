@@ -393,3 +393,20 @@ function split_between₈₉₁₆(text::S, separator::T, limit::Int,
     end
     return parts
 end
+
+function contains₈₉₃₆(text::S, part::T)::Bool where {S<:AbstractString, T}
+    return occursin(part, text)
+end
+
+# `contains(part)`, `startswith(start)` and `endswith(stop)` give a function that waits for its text, as in `filter(contains("a"), names)`.
+function contains₈₉₃₆(part::T) where {T}
+    return Fix2(contains, part)
+end
+
+function startswith₁₃(start::T) where {T}
+    return Fix2(startswith, start)
+end
+
+function endswith₁₄(stop::T) where {T}
+    return Fix2(endswith, stop)
+end

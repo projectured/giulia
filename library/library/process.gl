@@ -203,6 +203,12 @@ function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, stream::PipeEndpoint, cou
     return nothing
 end
 
+function put_back!₈₉₃₂(stream::PipeEndpoint, bytes::Vector{UInt8})::Nothing
+    stream.part = bytes
+    stream.next = 1
+    return nothing
+end
+
 function read_up_to!₇₀₅₀(stream::PipeEndpoint, last::UInt8)::Vector{UInt8}
     bytes = UInt8[]
     while has_byte!(stream)
@@ -303,6 +309,10 @@ end
 function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, pipe::T, count::Int)::Nothing where {T<:AbstractPipe}
     move_bytes!(bytes, get_input(pipe), count)
     return nothing
+end
+
+function put_back!₈₉₃₂(pipe::T, bytes::Vector{UInt8})::Nothing where {T<:AbstractPipe}
+    return put_back!(get_input(pipe), bytes)
 end
 
 function read_up_to!₇₀₅₀(pipe::T, last::UInt8)::Vector{UInt8} where {T<:AbstractPipe}
@@ -1386,10 +1396,7 @@ function read₆₈₃₈(command::AbstractCmd)::Vector{UInt8}
     return bytes
 end
 
-function read₆₈₃₈(command::AbstractCmd, type::DataType)::String
-    if type !== String
-        throw(ArgumentError("the library reads a command only as a `String` or as its bytes"))
-    end
+function read₆₈₃₈(command::AbstractCmd, ::Type{String})::String
     return String(copy(read(command)))
 end
 
