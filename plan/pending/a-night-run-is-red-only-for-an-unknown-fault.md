@@ -76,6 +76,8 @@ The rules:
   The first entry of this branch at GitHub (run 52105199945) had 19 green comparisons and one red test, which `main` has too: `ExecutableSlotsTest` ran a program and wrote other bytes into its file, and
   the system refused this with "Text file busy". The watch of the memory in `Workers.jl` reads `smaps_rollup` of each process, and such a read holds the memory of the program with its file, also after its
   end. Beside two readers, 12 of 1,000 writes into the file of an executable failed, and 0 of 1,000 with `replace_program`, which makes a new file. `TestRunTest` had the same step.
+  The line `text-of-a-type-in-a-message` asks for the two forms `NamedTuple{:…` and `@NamedTuple{…`. Without them, it also fitted a file that names another method. The order of the types in a union, which
+  fault 157 is about, needs no line: the comparison sorts them. After the lands of 2026-12-27 the list has 5 lines, with the faults 174, 106, 156 and 216, and `executables` 202612270017 has only its known cause.
 - [ ] 5. A run by hand on GitHub on a temporary branch, when the coordinator gives the time. It must show the known causes as known.
 
 The land comes after the word of the owner.
