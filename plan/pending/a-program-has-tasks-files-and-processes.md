@@ -1570,7 +1570,8 @@ The number is fixed. Each part ends with green tests, the documents up to date a
       | `main` 80c05cd08 | 322,880 | 79 | 113 |
       | the branch after the merge of this `main` | 327,448 | 80 | 113 |
 
-      The last two rows differ by one page of 4 kB. The code has 2.7 kB more than on `main`: the wait for open files, the write into a pipe and the standard input. Before the merge, these bytes had room in the last page.
+      The last two rows differ by 4,568 bytes. 2,736 of them are code: the wait for open files, the standard input, the write into a pipe and the text for `stderr`. 954 bytes are constants, tables and names for a debugger, and the
+      rest is the round up of the code to a page. An executable has one page more, and `Hanoi` two, because its list of names and its source do not fit into the rest of the page behind the run process any more. The start needs as many instructions as on `main`.
 
       What the build found:
       - The library starts a program with `posix_spawn`, looks for it in the `PATH` of the new environment itself, and starts a script without `#!` with the shell. The order and the errors are those of `execvp`, which stock Julia uses.
