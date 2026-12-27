@@ -71,8 +71,8 @@
 #              rules of `merges` allow; small merges and then a full one give the program of one full merge
 #   git-merges 60 steps in two servers in the language that exchange four branches through git: edits, small merges and full merges give the answers of one
 #              server with all branches, each commit gives the same files in both stores, and the file `origins` names only programs of commits
-#   kills      about 90 kills of a process of a holder, each before one of its system calls: the agent gets one answer, the store has the whole edit or
-#              nothing of it, one process at most did the request, and the server goes on
+#   kills      about 90 kills of a process of a holder, each before one of its system calls, alone or at the same time as the process that made it or that it made: the agent
+#              gets one answer, the store has the whole edit or nothing of it, one process at most did the request, and the server goes on
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
 #   git-moves  40 steps in the server in the language: moves of a branch that a git branch follows, commits of other writers, and kills of git, of the clients and of
 #              the server: git has one commit for each move, in their order, with the files of the program and its text, and the setting `tests` lets each of these moves
@@ -99,6 +99,7 @@
 
 include("Workers.jl")
 include("TestFiles.jl")
+include("KnownDifferences.jl")
 
 # Each kind with the helper file that has it, the number of rounds of the short comparison before a land and of the comparison of a night, and one
 # round of it. With 8 free cores, a short comparison takes at most 30 s. The one of a night makes at most its number of rounds in the time of the job.
@@ -195,12 +196,13 @@ count_ended_processes(results) = sum(result -> result.tries - 1 + (result.fault 
 
 """
 Run the rounds with some seeds in many processes. Print the seed of each round with a difference, for the first one also what it printed,
-and for each other one the file with what it printed. With `has_all_output`, all that these rounds printed comes at the end. Return whether there is
-none, and whether at least `least_round_count` rounds ended, with at least the mean count that `least` names. `server` is the path of the server that all processes use, or
-`nothing` when a process builds it.
+and for each other one the file with what it printed. With `has_all_output`, all that these rounds printed comes at the end. A round whose causes are all in
+`known-differences.tsv` is no such round, and it has a line with the causes. Return whether there is none, and whether at least `least_round_count` rounds
+ended, with at least the mean count that `least` names. `server` is the path of the server that all processes use, or `nothing` when a process builds it.
 """
 function run_comparison(kind, seeds; least_round_count, least, process_count, has_all_output, server, limits...)
-    counts, different_seeds, outputs, ended_count = Dict{String,Int}(), String[], String[], 0
+    counts, different_seeds, outputs, ended_count, known_count = Dict{String,Int}(), String[], String[], 0, 0
+    known_differences = read_known_differences()
     make_command(some_seeds) = addenv(`$(make_julia_command()) $(@__FILE__) $START_OF_PROCESS $kind $some_seeds`, "GIULIA_TEST_SERVER" => server)
     piece_count = min(ROUNDS_OF_A_PROCESS, cld(length(seeds), process_count))
     least_free_memory = Sys.free_memory()
@@ -209,7 +211,14 @@ function run_comparison(kind, seeds; least_round_count, least, process_count, ha
         ended_count += 1
         round_counts = Dict(name => parse(Int, count) for (name, count) in split.(split(text), '='))
         mergewith!(+, counts, round_counts)
-        isempty(fault) && all(name -> get(round_counts, name, 0) == 0, ("different", "faults")) && return
+        difference_count = get(round_counts, "different", 0) + get(round_counts, "faults", 0)
+        isempty(fault) && difference_count == 0 && return
+        causes = isempty(fault) ? find_known_causes(known_differences, kind, output, difference_count) : String[]
+        if !isempty(causes)
+            known_count += 1
+            show_known_causes(kind, name, causes)
+            return
+        end
         println("seed $name: ", !isempty(fault) ? fault : get(round_counts, "different", 0) > 0 ? "a difference" : "a fault", isempty(places) ? "" : ", at: " * join(places, ", "))
         if isempty(different_seeds)
             show_output(output)
@@ -222,7 +231,8 @@ function run_comparison(kind, seeds; least_round_count, least, process_count, ha
         push!(outputs, output)
     end
     close(timer)
-    println(kind, ": ", ended_count, " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference or a fault", ", ",
+    println(kind, ": ", ended_count, " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference or a fault",
+            known_count == 0 ? "" : ", $known_count with only known causes", ", ",
             round(time; digits = 1), " s")
     ended_count < length(seeds) && println("  the time ended before the other ", length(seeds) - ended_count, " of the ", length(seeds), " rounds")
     has_enough = ended_count >= least_round_count

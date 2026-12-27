@@ -2634,6 +2634,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = get_literal_type(checker.program.names, node)
     elseif node.kind == NODE_JOINED_TEXT
         type = find_joined_text_type!(checker, node)
+    elseif node.kind == NODE_COMMAND
+        type = find_command_type!(checker, node)
     elseif node.kind == NODE_NAME
         type = find_name_type!(checker, node)
     elseif node.kind == NODE_CONSTANT_READ
@@ -3132,13 +3134,12 @@ function find_argument_types!(checker::FunctionChecker, node::Node)
 end
 
 # Find the method for a call of the function `name` of the language with values of the types `types`: one of the program, or one that the language has as a
-# tree. The node then calls it, and the result is the type of the call. When only the types of the language are in the call, no method of the
-# program can win, so the compiler asks no question about them. `==(x)`, `f ∘ g`, `x |> f`, `item in items`, `a => b`, `String(name)` of a symbol and `x ^ y`
-# with a float as the exponent are always calls of a method of the program.
+# tree. The node then calls it, and the result is the type of the call. When the language computes the call for these types, no method of the
+# program can win, so the compiler asks no question about them. For each other call, such as `isless("a", "b")` and `item in items`, only a method of the program can take the values.
 function find_method_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    is_own = has_own_type(names, types) || needs_method_for(names, name, types)
+    is_own = has_own_type(names, types) || needs_program_method(name, length(types))
     if has_number(types, 0) && (is_own || has_open_value(checker, types))
         return 0
     elseif has_number(types, 0)
@@ -3146,7 +3147,7 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
     elseif name == NAME_HASH && length(types) == 1
         # No program has a method for one value, so this is a call of the language for each type.
         return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, types)))
-    elseif name == NAME_ITERATE && !is_own && (!is_open_type(program, types[1]) || find_language_method(names, name, types) == LANGUAGE_TREE)
+    elseif name == NAME_ITERATE && !is_own && (!is_open_type(program, types[1]) && has_language_meaning(names, name, types) || find_language_method(names, name, types) == LANGUAGE_TREE)
         # The state for an array, a text or a tuple can have an open type, and no method of the program takes the call then.
         if find_language_method(names, name, types) != LANGUAGE_TREE
             return NO_METHOD
@@ -3154,7 +3155,9 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
         return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, types)))
     elseif has_open_type(program, types)
         return find_open_method_type!(checker, node, name, types)
-    elseif !is_own && find_language_method(names, name, types) != LANGUAGE_TREE
+    end
+    is_own = is_own || !has_language_meaning(names, name, types)
+    if !is_own && find_language_method(names, name, types) != LANGUAGE_TREE
         return NO_METHOD
     end
     slot = get_slot!(names, name, types)
@@ -3166,7 +3169,9 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
     selected = ask(program, ASK_SELECTION, slot)
     if selected == ""
         language = find_language_method(names, name, types)
-        if language == LANGUAGE_TREE
+        if language == LANGUAGE_NONE && has_language_order(program, name, types)
+            return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, slot))
+        elseif language == LANGUAGE_TREE
             supertype = find_stopping_supertype(program, name, types)
             if supertype != 0
                 values = "two values below "
@@ -3197,6 +3202,18 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
         return 0
     end
     return find_method_result_type!(checker, node, method)
+end
+
+# Whether an order of two values of the language, such as `a < b` of two texts, is the one of a method of the program that its tree calls. `<` of Julia calls no `isless` for two tuples
+# without names and for two addresses.
+function has_language_order(program::Program, name::Int, types::Vector{Int})
+    if !has_order_method(program, name, types)
+        return false
+    end
+    names = program.names
+    are_tuples = is_tuple_type(names, types[1]) && !is_named_tuple_type(names, types[1]) && is_tuple_type(names, types[2]) && !is_named_tuple_type(names, types[2])
+    are_addresses = is_address_type(names, types[1]) && is_address_type(names, types[2])
+    return name != NAME_LESS || !are_tuples && !are_addresses
 end
 
 # Say that no method takes the values of a call, and name the methods of the program that take one of the values with a type of the program at its place.
@@ -3264,10 +3281,13 @@ function reads_open_tuple(program::Program, name::Int, types::Vector{Int})
     return length(types) == 1 || length(types) == 2 && is_whole_type(types[2])
 end
 
-# The language waits only for a task or a condition that the compiler knows. So a call that a method of the program can take needs exact types.
+# The language waits only for a task or a condition that the compiler knows. So a call that a method of the program can take needs exact types, but not when the
+# first value can only have types of the program, such as `Union{Process,ProcessChain}`. Then the call selects its method as each other one.
 function find_open_wait_type!(checker::FunctionChecker, node::Node, slot::Int, types::Vector{Int})
     if length(find_possible_methods(checker.program, slot)) == 0
         return NO_METHOD
+    elseif !can_have_language_values(checker.program, [types[1]])
+        return find_select_type!(checker, node, slot)
     end
     for index in 1:length(types)
         if is_open_type(checker.program, types[index])
@@ -4260,6 +4280,9 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
                 get_text(program.names, types[1]), " and ", get_text(program.names, types[2])]))
         end
         return NAME_BOOL
+    elseif node.name == NAME_CMD_GEN
+        add_check_error!(checker, node, "a command needs the method `Base.cmd_gen(words::Tuple)`, which the library has in the group `library/command.gl`")
+        return 0
     elseif node.name == NAME_HASH
         if length(types) > 2
             add_check_error!(checker, node, "`hash` needs 1 or 2 values, as in `hash(x)` and `hash(x, seed)`")

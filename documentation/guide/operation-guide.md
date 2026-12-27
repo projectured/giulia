@@ -225,11 +225,15 @@ The server starts a process for each task and for each branch in use:
 | the server and its helper | about 20 MB together | until you stop the server |
 | a branch in use | about 50 MB each | 10 minutes after the last request; at most 8 at a time |
 | an instance | about 30 MB, plus its variables; at most 4 GB | one hour after the last request, or until `giulia stop` |
-| a test, an edit or a build | depends on the work; at most 4 GB for the code of a test | until the request ends |
+| a test, an edit or a build | depends on the work; at most 4 GB for the code of a test and 8 GB for each other process | until the request ends |
 | `collect` | about 300 MB | until the request ends |
 
 These figures were measured on 2026-12-26 with a program of 5,300 lines and grow with the program. In a program of 1.65 MB, a branch in use takes 0.4 to
 1 GB, so eight agents that each use a branch can need 8 GB.
+
+A process that checks or compiles a large program can take more than 4 GB. From there on, it stops when the machine, or the job or container in which the
+server runs, has less than 512 MB left for it. The answer is then `the run used … bytes of memory, and the system has only … more for it`. Give the server
+more memory and send the request again.
 
 To reduce memory use:
 

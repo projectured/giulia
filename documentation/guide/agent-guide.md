@@ -138,6 +138,8 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   `findfirst` work as in Julia, but without regular expressions.
 - Files work as in Julia, with the library: `read(path, String)`, `readlines(path)`, `write(path, text)`, `readdir(path)`, `isfile(path)`, `isdir(path)`, `mkpath(path)`, `cp`, `mv` and `rm`, and
   `joinpath`, `dirname`, `basename` and `splitext` for paths. `open(path, "w") do file` … `end` keeps a file open for `println(file, text)`, and `open(path)` for `readline(file)` and `eof(file)`. There is no `cd`.
+- Programs and the environment work as in Julia, with the library: ``run(`make $target`)``, ``read(`git log`, String)``, `open`, `pipeline`, `success` and `ENV["HOME"]`. No shell reads a command, so a value in it needs no quotes. A test that uses them needs
+  `declares(outside_effect)`.
 - Every test has an empty folder of its own, and `mktempdir()` creates a new folder in it. A test that changes a file anywhere else is stopped. A test can read any file on the machine, and runs again when
   that file changes ([the files of a test](../package/library/library.md#the-files-of-a-test)).
 - Tasks work as in Julia, but on a single thread: `task = @async load(path)`, `wait(task)`, `fetch(task)::Shop`, `yield()` and `sleep(0.5)`. A test has a clock of its own, so `sleep` takes no time in it. The library has `ReentrantLock`, `Event`, `Timer` and

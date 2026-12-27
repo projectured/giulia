@@ -212,16 +212,34 @@ and four digits, such as `202612230000`, so each night does new work.
   machine is off: when the day has a run, the second one ends after its first job.
 - **A comparison ends itself after 45 minutes,** and says how many of its rounds it made. The rounds that ran then do not count. It passes when no round found a difference
   and it made at least the rounds of its short comparison. So a kind that needs more time for all its rounds opens no issue, and a kind that nearly stopped does.
-  The report of the faults ends itself in the same way, and says for each part of the compiler how many faults have no result.
+  The report of the faults ends itself in the same way, and says for each part of the compiler how many faults have no result. Another part comes first in each night, so
+  the last one, which has the least time, is another one too. The job passes when at least one fault has a result.
 - **A job that finds a difference opens an issue** with the label `night`. The issue has the seeds, the command that repeats the first one, and the commits after
   the last night in which all jobs of the kind passed. While the issue is open, the next night adds a comment to it.
   [report-night-fault.sh](../../.github/report-night-fault.sh) writes the issue.
 - **An open issue of the night is a fault of `main`.** The owner gives it to a session. The session repeats the round on its machine, corrects the fault,
   adds a test that shows it, and closes the issue.
 - **A fault in the compiler that no test found is no issue.** It is in the summary of the job `faults`, because some faults change nothing that a program can see.
+- **A round whose cause a plan names already is not red** ([below](#a-difference-with-a-known-cause)). So a red job shows something new.
 
 `gh workflow run night.yml -f kind=proof -f count=20 -f seed=1000` starts one job by hand. Each of the three values can be left out, and `--ref <branch>` runs the
 code of a branch that is on GitHub.
+
+### A difference with a known cause
+
+A fault of Giulia that waits for its repair can show in many rounds each night. The file [known-differences.tsv](../../test/known-differences.tsv) has a line for each such cause: its name, the
+number of the fault in the plans, the kinds of comparison that show it, the day of the line, a regular expression, and two short outputs: one of this cause, and a similar one of another cause.
+
+- **What the runner does:** the expressions of a kind must find as many places in the output of a round as the round has differences. Then the round is not red, and the output has the line
+  `known cause <name>: <kind>, seed <seed>`. When one difference more has no place, the round is red. So a known difference does not hide a new one in the same round. This is so for the
+  random comparisons and for the comparison with stock Julia, at night, before a land and on your machine. The code is in [KnownDifferences.jl](../../test/KnownDifferences.jl).
+- **When to add a line:** the cause is proved, a plan has its number, and its message can not come from another fault. A message such as "the program is another one after the load" can have
+  many causes. It gets no line, and its rounds stay red. Let the expression say as much as possible: `^the answer has (.*) \d+\nand not \1 \d+$` fits only when nothing but the number differs.
+- **What shows that a line hides nothing else:** its last two columns. `LandTest` checks that the expression finds the first output one time, and that the second one stays red. So take a second
+  output that is as near as possible: the same message with one more difference, or for a definition of another kind.
+- **When to take a line away:** in the commit that repairs the fault. Then the comparisons of the land show that the repair works, and the fault is red when it comes back.
+- **What the night says:** its last job, `the known causes`, has a table with the rounds of each line. When no round of 30 days needed a line, the table says that the line must go away.
+  [report-known-causes.sh](../../.github/report-known-causes.sh) reads the numbers from the logs of the jobs.
 
 ## The helper files
 
@@ -241,7 +259,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, tests that use the memory of C, and edits of values of open types and of addresses for a report |
 | `OutputProgram.jl` | a program whose tests write to the standard output and read the standard input |
 | `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
-| `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
+| `StoreUse.jl` | a store for a test, the run process, a new file in the place of a program that ran, and the check of the code file |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
 | `TestPrograms.jl` | the programs of the tests in Giulia: the files of each one, and the run of its tests in a server |
 | `OwnMethodForms.jl` | the forms of a program that reach an own method through a method of the language, and the comparison of each one with stock Julia after each edit of the own method |
@@ -276,6 +294,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `AgentNumbers.jl` | the comparison of the two ways of work: the ratio of a number with its interval, and Fisher's exact test |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Depot.jl` | not a helper of a test: each process of the tests keeps the compiled code of the packages in `build/depot`, so a build in another worktree does not delete it, and the machine code of single functions in `build/machine-code`, with at most 512 MB on the disk |
+| `KnownDifferences.jl` | not a helper of a comparison: the runners of the comparisons read with it which causes of differences a plan names already ([above](#a-difference-with-a-known-cause)) |
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
 | `make-character-tables.jl` | writes the tables of characters of `library/character.gl` from the functions of Julia ([library.md](../package/library/library.md#the-tables-of-characters)) |
@@ -440,7 +459,7 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `exchange` | 60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange | `save`, `load`, the merge |
 | `git-moves` | 40 steps with a git branch that follows: edits, merges, 5 agents at the same time, another writer, `collect`, and faults: a kill of git, of a client or of the server, a lock file, a text for git that ends too early, and a commit of another writer between two tries. The setting `tests` changes too, and the edits break tests and definitions. At the end, git has one commit for each move, in their order, with the text and the files of its program. Each move is one that the setting of its time lets pass, and a refused edit moved nothing | the moves of a branch, the setting `tests`, the commits of a git branch, the start of a server |
 | `instances` | 15 requests to an instance, with edits by code, edits by the agent with `update`, a `collect` before a third of them, crashes and kills: the variables and the branch are both from before or both from after each request, the outcome, the value and the output are those of the REPL of Julia, where the types of a shown union can have another order and a call that stops because only Julia finds a winner counts as a `no_winner`, and an edit by code gives the program and the test results of `set` | the instances, the tools of an agent, the request of the compiler |
-| `kills` | about 90 kills of a process of a holder, each before one of its system calls: the agent gets one answer, the store has the whole edit or nothing of it, one process at most did the request, and the server goes on. 8 rounds reach nearly each call | the messages between the server and a holder, the end of a request |
+| `kills` | about 90 kills of a process of a holder, each before one of its system calls, alone or at the same time as the process that made it or that it made: the agent gets one answer, the store has the whole edit or nothing of it, one process at most did the request, and the server goes on. 8 rounds reach nearly each call | the messages between the server and a holder, the end of a request |
 | `type-parameters` | 1,500 pairs of random types, 600 functions with random methods with type parameters, half of them with five methods of close types, and 150 structs with constructors of a type in braces: which type is below which one, which method a call selects and with which types, and which methods accept the same calls are as in stock Julia. In 30 functions with random methods, the run process selects the method of stock Julia for values of the type `Any`. General codes make 40 arrays and fields without a value of random structs that hold each other and themselves, and the same ones are `nothing` as in stock Julia. For pairs of random methods, one that surely does not win against the other one does not win in stock Julia. A call for which only Julia finds a winner counts as a `no_winner`, not as a difference | `compiler/TypeMatch.gl`, `compiler/Selection.gl`, `compiler/BracesType.gl`, `compiler/SelectionCode.gl`, `runtime/TypeMatch.h`, `runtime/MadeType.h` |
 | `keyword-lists` | about 600 calls of 60 functions with random keywords and with `options...`, with keywords from lists whose names the compiler knows and from lists whose names only the run knows: each call has the result or the exception of stock Julia | keywords from a value |
 | `list-arguments` | about 600 calls of 60 functions whose methods can take each number of values, with values, with lists whose count the compiler knows and with lists whose count only the run knows: each call selects the method of stock Julia, or the language says that it does not know the winner, or that it does not have the call yet | the order of the methods, a call with a list |
@@ -571,7 +590,7 @@ fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
 - **`report 30`** takes 30 random faults in each part of the compiler, such as the reader or the merge, and runs the test files of this part.
   `COMPILER_PARTS` in [run-faults.jl](../../test/run-faults.jl) has the parts, and each file of the compiler needs its place there. The answer has the form
   of Markdown. A missed fault does not change the exit code of a report. With `--time 2700`, the report ends after 2,700 s: each part gets the same share of the time that is
-  left, and says how many of its faults have no result. The exit code is 1 when a part has no result at all.
+  left, and says how many of its faults have no result. The seed says which part comes first. The exit code is 1 when no fault has a result.
 
 A random fault needs no build. The command compiles the changed functions once, and the process of a test gets their machine code in place of the real one. This
 process does one test file with one fault and ends, so a fault can not change the result of the next one. A server that a test starts as

@@ -49,6 +49,7 @@ static void write_answer(enum Outcome outcome, int64_t signal, const Fault *faul
 _Noreturn static void run_copy(int64_t slot, const Text *argument) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
+    empty_file(STDIN_FILENO);           // the rest of the request is no input of the function
     take_interrupts();                  // the functions of the tests send the signal
     use_test_clock(header.has_test_clock);
     const Text *result = NULL;
@@ -75,8 +76,7 @@ void run_functions(const char *code_path) {
         argument->count = size;
         read_request(argument->bytes, size);
         if (slot < 1 || slot > program.slot_count || !program.table[slot]) fail("a function has no code");
-        pid_t process = fork();
-        if (process < 0) fail("cannot make a copy of the process");
+        pid_t process = make_copy();
         if (process == 0) run_copy(slot, argument);
         int status;
         if (waitpid(process, &status, 0) < 0) fail("cannot wait for a call");

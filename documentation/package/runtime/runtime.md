@@ -332,7 +332,7 @@ it gives the time limit: `TEST_TIME_LIMIT` in [TestRun.gl](../../../server/TestR
 
 ### The files of a test
 
-A run with the clock of a test makes each call of `call_system` with [TestFolder.c](../../../runtime/TestFolder.c) and not with [File.c](../../../runtime/File.c). [library.md](../library/library.md#the-files-of-a-test) says what the
+A run with the clock of a test makes each call of `call_system` for files with [TestFolder.c](../../../runtime/TestFolder.c) and not with [File.c](../../../runtime/File.c). [library.md](../library/library.md#the-files-of-a-test) says what the
 test sees.
 
 - **The real folder** has the name `giulia-` with 16 hexadecimal digits, in the folder of `TMPDIR` or in `/tmp`. The run process makes it at the first use, so a test without files pays nothing. It is the root of all paths of the
@@ -435,6 +435,7 @@ of JSON for each of these events:
 {"step": 0, "state": {"position": 0, "speed": 2}}
 {"step": 1, "state": {"position": 2, "speed": 2}}
 {"step": 2, "output": "wrap 4\n"}                            the program printed this text in the step 2
+{"step": 2, "error_output": "no file\n"}                     the same for the standard error output
 {"program": 3, "changed": ["wrap(Int)"]}                     it took an edit; an empty list is an edit that it does not use
 {"program": 4, "refused": "State, or a struct in it, changed; the program runs with the old one"}
 {"step": 2, "fault": "stack_full"}                           it waits for an edit, and then it does step 2 again
@@ -471,6 +472,18 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 
 The variables of the server in the language are in [server.md](../server/server.md#the-variables-of-the-environment).
 
+## The programs that a program starts
+
+[The library](../library/library.md#commands-and-programs) starts a program with functions of the C library ([decision 247](../../design/architecture-decisions.md#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)). The run process has only what a run of the
+server adds, in [Command.c](../../../runtime/Command.c). An executable has no code of this file, because it comes only through `server_programs`, which `Main.c` sets.
+
+- **The files 1 and 2 in a run of the server** are no output of the program. So `call_system(:outputfile, 1)` gives a pipe in the place of the file 1, and a program that writes there gets this pipe. The run process reads it in each wait for files, and gives the text to
+  the output of the run. The library waits for the end of a program in this way, so the text of the program stands before the next print of the run. In a test, `/dev/null` stands there.
+- **At the end of a test,** no program that it started goes on. A test that declares an outside effect runs in a copy of its process. The process itself is the subreaper of the copy (`PR_SET_CHILD_SUBREAPER`): the system gives it each program whose
+  parent ended, also one with a session of its own, and one that another program started. After the end of the copy, it ends all of them with `SIGKILL`, and then it ends as the copy did. This also holds for a test that crashes, and for one whose run process ends by a signal.
+  The process that deletes [the folder of a test](#the-files-of-a-test) has the name `giulia-cleaner` and stays until its work is done.
+- **`SIGPIPE`** is off from the first `call_system(:write, …)` on. When nobody reads the output of an executable any more, `end_at_closed_pipe` turns it on again and ends the process with it.
+
 ## The build
 
 `sh runtime/compile.sh <path of giulia>` compiles the program with the C compiler of the machine. It writes the new file beside the old one and then
@@ -500,6 +513,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [MadeType.h](../../../runtime/MadeType.h) | the types that only the run makes, with their descriptions and names, and the arrays and the structs of these types |
 | [Random.c](../../../runtime/Random.c) | the random numbers: the generator, the ranges, the seeds and the state of a new task, with the rules of Julia ([tasks.md](tasks.md#the-line)) |
 | [File.c](../../../runtime/File.c) | `call_system`: the functions of Linux for files and folders, with one place for each path and each answer ([language.md](../compiler/language.md#a-call-of-the-system)) |
+| [Command.c](../../../runtime/Command.c) | what a run of the server adds for the programs that a program starts: where their output goes, and the end of those that a test leaves behind ([below](#the-programs-that-a-program-starts)) |
 | [Task.c](../../../runtime/Task.c) | the tasks of a run: the line, the switch, the stacks, and the functions of the language for them ([tasks.md](tasks.md)) |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers, a text and the calls that waited, and the rows that each test added to the table of selections |
 | [Output.c](../../../runtime/Output.c) | keeps the first 5,050 and the last 4,950 bytes of what a program prints, for the answers of `evaluate` and `explain` |
