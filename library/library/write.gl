@@ -1,0 +1,15 @@
+# The writes of a character and of several values into a stream of the library. Each one gives the count of its bytes. The language has the writes into an `IOBuffer`, and it takes
+# there one text, one byte or one array of bytes.
+
+function Base.write(stream::T, character::Char)::Int where {T<:Union{InputStream,StandardOutput}}
+    return write(stream, string(character))
+end
+
+function Base.write(stream::T, first, second,
+                    others...)::Int where {T<:Union{InputStream,StandardOutput}}
+    count = write(stream, first) + write(stream, second)
+    for other in others
+        count = count + write(stream, other)
+    end
+    return count
+end

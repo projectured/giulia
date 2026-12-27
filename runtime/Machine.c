@@ -5023,7 +5023,6 @@ static __attribute__((noinline)) bool search_pages(char **table, int64_t most_li
         memory.pages[page].has_weak_reference = false;
     }
     memory.live_values = memory.work_count = 0;
-    memset(&waiting, 0, sizeof waiting);        // a time limit can stop a run in the middle of a search
     for (int64_t index = 0; index < memory.root_count; index++) add_work(memory.held[index]);
     find_shared_pages();
     add_fixed_values(table);
@@ -5060,8 +5059,10 @@ static __attribute__((noinline)) void clear_stack(void) {
 }
 
 // The frames of the search lie where a function that returned had its frames. The stack below is clear first, so that an old address there does not
-// keep a dead value alive.
+// keep a dead value alive. The time limit waits for the end of the search: one that stops in the middle leaves marks and pointers that the next run of an
+// instance cannot use.
 static __attribute__((noinline)) void search_memory(char **table, int64_t most_live) {
+    sigset_t before = hold_time_limit();
     int64_t start = memory.report_path ? read_steady_time() : 0;
     clear_stack();
     bool is_done = search_pages(table, most_live);
@@ -5070,6 +5071,7 @@ static __attribute__((noinline)) void search_memory(char **table, int64_t most_l
         memory.search_count += is_done;
         if (time > memory.longest_search) memory.longest_search = time;
     }
+    release_time_limit(before);
 }
 
 // With the setting `GIULIA_SEARCH_REPORT`, adds a line about the searches of this process to the file that the setting names:

@@ -72,6 +72,19 @@ static void stop_at_time_limit(int number) {
     end_run(TIME_OVER);
 }
 
+// The time limit ends a run at any instruction, also in the middle of a function of the machine. From here until `release_time_limit`, its signal waits. It is
+// for work that must not stay half done, because the process continues after the run. The result is what `release_time_limit` takes.
+sigset_t hold_time_limit(void) {
+    sigset_t limit, before;
+    sigemptyset(&limit);
+    sigaddset(&limit, SIGPROF);
+    sigprocmask(SIG_BLOCK, &limit, &before);
+    return before;
+}
+
+// A signal that waited ends the run here, so this function does not return then.
+void release_time_limit(sigset_t before) { sigprocmask(SIG_SETMASK, &before, NULL); }
+
 // Handles a place without access. When it is the end of the stack, the run goes on at the last `try` that waits, as `jump_to_handler` of `Machine.c`
 // does: the return of this function gives the processor the registers of the handler. A C function that needs more than the reserve can be in the
 // middle of its work, so it ends the run.

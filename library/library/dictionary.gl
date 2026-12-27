@@ -181,6 +181,15 @@ function get₅₇₉₃(dictionary::D, key::S, default::Function) where {S, D<:
 end
 
 # `make` gives the value for a key that the dictionary does not have.
+# The key that the dictionary has for `key`, which can be another object that is equal to it.
+function getkey₈₉₄₃(dictionary::Dict{K,V}, key::S, default::W) where {S, W, K, V}
+    number = find_key(dictionary, key)
+    if number == 0
+        return default
+    end
+    return dictionary.keys[number]
+end
+
 function get₅₇₉₃(make::Function, dictionary::D, key::S) where {S, D<:StoredDict}
     number = find_key(dictionary, key)
     if number == 0

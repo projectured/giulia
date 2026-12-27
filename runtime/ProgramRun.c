@@ -168,15 +168,12 @@ static void print_json_bytes(const char *bytes, int64_t size) {
 
 // The line of one text of the program. The signal of the time limit waits until the line is complete.
 static void print_text(const char *field, const char *bytes, int64_t size) {
-    sigset_t limit, old;
-    sigemptyset(&limit);
-    sigaddset(&limit, SIGPROF);
-    sigprocmask(SIG_BLOCK, &limit, &old);
+    sigset_t before = hold_time_limit();
     printf("{\"step\": %" PRId64 ", \"%s\": \"", called_step, field);
     print_json_bytes(bytes, size);
     fputs("\"}", stdout);
     end_line();
-    sigprocmask(SIG_SETMASK, &old, NULL);
+    release_time_limit(before);
 }
 
 static void print_output(const char *bytes, int64_t size) { print_text("output", bytes, size); }
