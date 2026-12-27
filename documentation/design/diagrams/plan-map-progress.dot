@@ -186,13 +186,13 @@ digraph plan_map_progress {
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  MO2 [label="2 · open arena,\none thread\n(waits for the owner)", group=MO];
-  CP3 [label="3 · divided\ncheck\n(waits for the owner)", group=CP];
   GA2 [label="2 · probe of\nfive changes\n(waits for the owner)", group=GA];
   HO1 [label="1 · probe\n(waits for the owner)", group=HO];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  CP3 [label="3 · divided\ncheck, with\nthreads", group=CP];
+  MO2 [label="2 · open arena,\none thread", group=MO];
   MO7 [label="7 · each task\nby itself", group=MO];
   MO6 [label="6 · proof", group=MO];
   MO5 [label="5 · loan to\nother tasks", group=MO];
