@@ -836,7 +836,7 @@ end
   `AbstractString`, below `AbstractChar` or below `AbstractArray`, and `<` and `<=` of two values below `Real`, always need an own method. In a method of an operator, of `isequal` or of `isless` for a type below `AbstractArray`, the other argument
   has an exact type, an abstract type of the program or an abstract type of the arrays.
 - **An own method that takes such a struct** has an exact type or an abstract type of the program for each argument. For `Base.:(+)(a::Money, b)` and `Money(1) + 1`, Julia finds no
-  winner between this method and its own `+(::Number, ::Number)`.
+  winner between this method and its own `+(::Number, ::Number)`. This rule is only for the methods of a program. A print and `hash(value)` take a `Money` beside each other type: `string(value)` works for a `Union{Nothing,Money}`.
 - **The other rules are those of each method:** default values, keywords, conditions, `declares`, the selection of the method with the fewest types, and an error for two methods
   without a winner.
 - `===`, `!==`, `isa`, `&&` and `||` are no functions, as in Julia. The functions of the language that are not in the table take no method of a program.
