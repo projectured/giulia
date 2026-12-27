@@ -623,40 +623,48 @@ __attribute__((visibility("hidden"))) const char *const *entry_stack;
 // The end of the calls that a throw leaves: the stack pointer of the function with the handler, or NULL for the start of the run.
 static const char *get_throw_end(const Handler *handler) { return handler ? handler->registers[2] : NULL; }
 
-// Whether a `catch` of the program takes the exception that a throw in an executable gives to a handler. A program can throw often, so the list of such a throw
-// is only the place of the throw. Its count is `PLACE_ONLY`, and its first call holds the address. Other throws end the run or the task, after each `finally`.
-enum { PLACE_ONLY = -1 };
-static inline __attribute__((always_inline)) bool keeps_place_only(const Handler *handler) {
+// Whether a `catch` takes the exception that a throw in an executable gives to a handler. A program can throw often, so such a throw makes no list and keeps only the
+// first words of the stack (`keep_first_words`). Each other throw ends the run or the task, after each `finally`.
+static inline __attribute__((always_inline)) bool keeps_first_words(const Handler *handler) {
     if (!lists_each_fault) return false;
-    while (handler && is_finally(handler)) handler = get_handler_before(handler);
-    return handler && handler != &main_tasks.current->base;
+    while (handler && !has_catch(handler)) handler = get_handler_before(handler);
+    return handler;
 }
 
-static void keep_place(const char *instruction) {
-    thrown_calls.count = PLACE_ONLY;
-    memcpy(thrown_calls.calls, &instruction, sizeof instruction);
+// The count of a list that has only the first words of the stack, from the return address of the call that threw on. The words lie between the places of two words, so a
+// search for free memory in a frame with a copy of the list finds no address in it.
+enum { ONLY_FIRST_WORDS = -1, FIRST_WORD_COUNT = 6, FIRST_WORDS_PLACE = 4 };
+
+static inline __attribute__((always_inline)) void keep_first_words(WaitingCalls *list, const void *words) {
+    list->count = ONLY_FIRST_WORDS;
+    memcpy((char *)list->calls + FIRST_WORDS_PLACE, words, FIRST_WORD_COUNT * sizeof(char *));
 }
 
 // Lists the calls of a throw. The code that throws called the machine last.
 static void list_thrown_calls(const Handler *handler) {
-    thrown_calls.count = 0;
-    if (keeps_place_only(handler)) keep_place(*entry_stack - 1);
-    else add_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
+    if (keeps_first_words(handler)) {
+        keep_first_words(&thrown_calls, entry_stack);
+    } else {
+        thrown_calls.count = 0;
+        add_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
+    }
 }
 
 // The calls of a list that a `catch` or a `finally` kept, and then the calls that wait for its function, up to the function with the handler. The kept list ends
-// with the call in this function, so the function itself is not in the list a second time. When the list has only the place of the throw, nobody knows the calls
-// between this place and the function, and the call at the place has a negative number.
+// with the call in this function, so the function itself is not in the list a second time. When the list has only the first words of the stack, it gives the calls
+// whose frames lie in these words. Nobody knows the calls between them and the function, so the call in the function has a negative number.
 static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, const Handler *handler) {
+    bool has_gap = kept->count == ONLY_FIRST_WORDS;
     *list = *kept;
-    if (kept->count == PLACE_ONLY) {
-        const char *instruction;
-        memcpy(&instruction, kept->calls, sizeof instruction);
+    if (has_gap) {
+        const char *words[FIRST_WORD_COUNT];
+        memcpy(words, (const char *)kept->calls + FIRST_WORDS_PLACE, sizeof words);
         list->count = 0;
-        add_calls(list, instruction, true, entry_stack, (const char *)entry_stack);
-        list->calls[0].call = -list->calls[0].call;
+        add_calls(list, words[0] - 1, true, words + 1, (const char *)(words + FIRST_WORD_COUNT));
     }
-    add_calls(list, *entry_stack - 1, kept->count == PLACE_ONLY, entry_stack + 1, get_throw_end(handler));
+    int64_t index = list->count;
+    add_calls(list, *entry_stack - 1, has_gap, entry_stack + 1, get_throw_end(handler));
+    if (has_gap) list->calls[index].call *= -1;
 }
 
 // Lists the calls of each task that waits. The task that runs called the machine last, and each other one called it before the switch to the next task.
@@ -919,7 +927,8 @@ RARE const Handler *throw_full_stack(const Program *program, const char *instruc
         list_thrown_calls(handler);
     } else {
         thrown_calls.count = 0;
-        if (keeps_place_only(handler)) keep_place(NULL);                    // the instruction is no call
+        // The stack pointer can be in the page without access, so nobody can read the first words, and they are 0.
+        if (keeps_first_words(handler)) thrown_calls = (WaitingCalls){.count = ONLY_FIRST_WORDS};
         else if (is_code) add_calls(&thrown_calls, instruction, false, stack, get_throw_end(handler));
     }
     if (!handler) {
@@ -1097,7 +1106,8 @@ _Noreturn static void throw_exception(char **table, char *exception) {
 // Throws an exception that a `catch` or a `finally` took. `calls` is the list that it kept.
 _Noreturn static void rethrow(char **table, char *exception, const WaitingCalls *calls) {
     const Handler *handler = get_machine(table)->handler;
-    if (keeps_place_only(handler)) thrown_calls = *calls;
+    // When a `catch` takes the exception now, it also waited at the first throw. So the list has only the first words.
+    if (keeps_first_words(handler)) keep_first_words(&thrown_calls, (const char *)calls->calls + FIRST_WORDS_PLACE);
     else continue_calls(&thrown_calls, calls, handler);
     continue_throw(table, exception);
 }
@@ -1913,7 +1923,7 @@ static char *make_call_list(char **table, const WaitingCalls *calls, int64_t typ
 static char *make_backtrace(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
     WaitingCalls all;
     continue_calls(&all, calls, NULL);
-    if (calls->count == PLACE_ONLY) all.count = 0;
+    if (calls->count == ONLY_FIRST_WORDS) all.count = 0;
     return make_call_list(table, &all, type, array_type);
 }
 

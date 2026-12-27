@@ -266,11 +266,11 @@ typedef struct Call {
 // reads and writes come after it.
 typedef struct Handler {
     void *registers[5];
-    char *before;                       // the address of this handler, plus 1 when a `finally` has the handler and no `catch`
+    uintptr_t before;                   // the address of this handler, plus 1 for the handler of a `finally` and of a task, which have no `catch`
 } Handler;
 
-static inline bool is_finally(const Handler *handler) { return (uintptr_t)handler->before & 1; }
-static inline Handler *get_handler_before(const Handler *handler) { return (Handler *)(handler->before - is_finally(handler)); }
+static inline bool has_catch(const Handler *handler) { return !(handler->before & 1); }
+static inline Handler *get_handler_before(const Handler *handler) { return (Handler *)(handler->before & ~(uintptr_t)1); }
 
 // The calls that waited at a throw, the innermost one first. A call is the slot of its method and its place among the calls in the text for LLVM of the
 // method, from 1. The compiler has the expression at this place (`ASK_CALL_NODES`). Of a list with more than `WAITING_CALL_LIMIT` calls, only the first ones

@@ -809,7 +809,7 @@ the exception of a `catch`, and then its type is wider. So the start of the func
 A `try` keeps a handler of 9 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the second word is the
 place where the code continues, and the third one is the stack pointer. The first word has the number of the newest touched value
 ([The condition of a struct](#the-condition-of-a-struct)), and LLVM does not read it. The sixth word holds the handler that waited before, and the entry `handler` of the
-machine then points to the new one. In the handler of a `finally`, the sixth word has the address plus 1. So the run process of an executable sees at a throw whether a `catch` waits
+machine then points to the new one. In the handler of a `finally` and in that of a task, the sixth word has the address plus 1. So the run process of an executable sees at a throw whether a `catch` waits
 ([executable.md](../runtime/executable.md#the-calls-that-waited-at-a-fault)). Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
 last handler from the machine and continues at its place with its stack pointer, as `llvm.eh.sjlj.longjmp` does.
 

@@ -41,7 +41,7 @@ The design is in [executable.md](../../documentation/package/runtime/executable.
 
 ## What the work found
 
-- **A list at each throw is too slow.** The first form made the list at each throw. A throw that a `catch` takes went from 172 to 225 cycles, which is 30 % more. So such a throw keeps only its own place.
+- **A list at each throw is too slow.** The first form made the list at each throw. A throw that a `catch` takes went from 172 to 225 cycles, which is 30 % more. So such a throw keeps only the first six words of the stack.
 - **The first place alone does not help enough.** With only this place, a `finally` lost the calls between the throw and its function, and the main loop of the editor can lie in a `finally`. So the handler of a `finally` has a mark, and a throw makes the complete list when no `catch` waits.
   Only the machine code of a function with a `finally` changes.
 - **The small run process has little room.** The code of the walk is a part of `Executable.c`, because each separate C function costs 50 to 70 bytes in the read-only pages, and a new page costs 4,096 bytes in each file.

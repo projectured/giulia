@@ -14,7 +14,7 @@ mutable struct FaultCalls
     count::Int
     numbers::Vector{Int}                     # the number of each slot in the program table
     places::Vector{Int}
-    has_gap::Bool                            # a `catch` threw the exception again, so nobody knows the calls behind the first one
+    gap::Int                                 # nobody knows the calls before the one with this index, because a `catch` there threw the exception again; or 0
 end
 
 # `calls` has one entry, or one for each task when each task waits for another one.
@@ -76,11 +76,11 @@ function explain_fault_place(store::Store, path::String, executable::ExecutableF
     for calls in line.calls
         named = make_waiting_calls(0)
         for index in 1:length(calls.numbers)
+            if index == calls.gap
+                write_number_field!(writer, "unknown_calls_after", length(named.slots))
+            end
             if !add_fault_calls!(named, bound, executable, target, calls.numbers[index], calls.places[index])
                 refuse_request(store, combine_texts(["the code in ", path, " is not the one of this store, so nobody knows the names of the calls; build the program again"]))
-            end
-            if calls.has_gap && index == 1
-                write_number_field!(writer, "unknown_calls_after", length(named.slots))
             end
         end
         push!(tasks.calls, WaitingCalls(calls.count - length(calls.numbers) + length(named.slots), named.slots, named.places))
@@ -182,29 +182,27 @@ function read_fault_line(output::String)
     return FaultLine(0, FaultCalls[])
 end
 
-# Read the words behind `calls`. A word such as `512:1a` is a call. The word `|` stands between the calls of two tasks, two points behind a call say that the
-# next calls are not known, and `(of 130)` gives the count of all calls.
+# Read the words behind `calls`. A word such as `512:1a` is a call. The word `|` stands between the calls of two tasks, two points before a call say that the
+# calls before it are not known, and `(of 130)` gives the count of all calls.
 function read_fault_calls(words::Vector{String})
-    lists = [FaultCalls(0, Int[], Int[], false)]
+    lists = [FaultCalls(0, Int[], Int[], 0)]
     for index in 1:length(words)
         word = words[index]
         calls = lists[length(lists)]
         colon = find_byte(word, 58)
         if word == "|"
-            push!(lists, FaultCalls(0, Int[], Int[], false))
+            push!(lists, FaultCalls(0, Int[], Int[], 0))
         elseif colon > 1
-            push!(calls.numbers, read_integer(word, 1, colon - 1))
-            last = ncodeunits(word)
-            while get_byte(word, last) == 46
-                last = last - 1
-                calls.has_gap = true
+            calls.count = calls.count + 1
+            if get_byte(word, 1) == 46
+                calls.gap = calls.count
             end
+            push!(calls.numbers, read_integer(word, 1, colon - 1))
             place = 0
-            for digit in colon + 1:last
+            for digit in colon + 1:ncodeunits(word)
                 place = place << 4 | read_hex_digit(get_byte(word, digit))
             end
             push!(calls.places, place)
-            calls.count = calls.count + 1
         elseif index > 1 && words[index - 1] == "(of"
             calls.count = read_integer(word, 1, ncodeunits(word))
         end
