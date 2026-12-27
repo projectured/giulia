@@ -168,6 +168,8 @@ The number of steps is fixed. Each step lands alone, and each start and each lan
 
 1. **Is way A right,** a matrix as a struct of the library? The recommendation is yes.
 2. **Can the function that paints the pixels of the mouse cursor change in the editor,** from `CartesianIndices` to two loops? The recommendation is yes. The other answer is a step 4 with `CartesianIndex`, `CartesianIndices`, and `.=` for a part of a matrix.
+   Today the converter has a replacement by hand for this picture, in its file `WindowReplacements.gl`: `make_glyph_cursor_pixels` returns `nothing`. So the pointer stays the arrow of the system where the editor in Julia shows a hand, for example on a tab that the user can drag and on a chart that the user moves.
+   The quick test of the whole editor draws no pointer, so it does not show this loss. With step 1, step 2 and the two loops, the replacement goes away. The three functions of the picture then use no other matrix form than those of this plan: `fill(false, m, n)` stands in place of `falses`.
 3. **Can `CellMatrix` go out of the editor?** It has no user, but its name is exported. The recommendation is yes. If it stays, step 2 makes it run.
 4. **What does `falses(m, n)` give before the own `convert` is there?** The recommendation is a clear refusal, because `falses` gives a `BitMatrix` in Julia, and a program can see the difference. The other answer is a `Matrix{Bool}`: it lets the charts of the pivot table run earlier, with a wrong
    type in `typeof`.
