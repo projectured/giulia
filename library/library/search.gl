@@ -205,10 +205,10 @@ function find_pattern₈₂₅₇(characters::C, text::String,
     return find_pattern(character -> character in characters, text, place)
 end
 
-function make_finder₈₇₅₄ end
+function make_finder₈₇₇₄ end
 
 # What finds a pattern of `replace` in a text. Most patterns find themselves.
-function make_finder₈₇₅₄(pattern::P, text::String)::P where {P}
+function make_finder₈₇₇₄(pattern::P, text::String)::P where {P}
     return pattern
 end
 
@@ -368,7 +368,7 @@ function split₇₁₉₇(text::S, separator::T; limit::Int = 0,
 end
 
 # The parts of a text between the places that `findnext` gives for a separator.
-function split_between₈₇₅₅(text::S, separator::T, limit::Int,
+function split_between₈₇₇₃(text::S, separator::T, limit::Int,
                            keepempty::Bool)::Vector{SubString{String}} where {S<:AbstractString, T}
     parts = SubString{String}[]
     first = 1

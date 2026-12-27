@@ -2436,12 +2436,15 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 - **The engine adds 162 kB to an executable.** A program that prints `occursin(Regex(arguments[2]), arguments[1])` has 486 kB and 281 functions, and a program that prints its argument has 324 kB and 4 functions. The difference is the same with `--small` and at the safety
   level 0. The two tables are 14 kB of it. This is 12 kB more than the limit of part 4.5.3, and the owner accepted it.
+  With `names-in-evaluate`, the same program has 503 kB, and the engine is 160 kB of it. The other 11 kB come from the new methods of `show` and `write` for commands, pipes and processes.
 
 - **The comparison is the kind `patterns`** of `run-comparisons.jl`, and [PatternTest.jl](../../test/PatternTest.jl) is its short form. A random pattern draws the texts that it can find, so two of three searches have a match.
 - **The oracle is PCRE2 without three of its parts:** its machine code, `NO_AUTO_POSSESS` and `NO_DOTSTAR_ANCHOR`. Each of them changes a result. The patterns of the editor and the wrong patterns run against `Regex` of Julia as it is.
 - *Found:* **the compiler refuses seven usual forms, because a group can be `nothing`:** `parse(Int, found[2])`, `tryparse(Int, found[2])`, `found[1] * "x"`, `"a $(found[1])"`, `string(found[1])`, `String[found[1]]`, and `join(found.captures, ",")`. Julia takes them, and throws only when the
   group is `nothing`. A program writes `found[2]::SubString{String}`. Part 4.5.3 needs an answer for the converter: it writes this type, or the compiler takes the form and throws in the run.
 - *Found:* **an early end inside of a part that keeps its ways** gave a match without its last letter for `(\S{0,2}){1,3}(\.|.)*+b`. Such an end now stops the whole search, and the test has this pattern.
+- *Found:* **a tuple as the state of `iterate` made each loop over a value of an open type an error,** because the selection of a method by the types in a tuple is not in the language yet. The session of the branch `editor-functions` found it. The state is the struct `MatchState`,
+  and `LibraryFunctionTest` has a loop over such a value with the whole library.
 
 ##### What part 4.5.3 gave
 

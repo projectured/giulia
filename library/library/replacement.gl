@@ -148,7 +148,7 @@ function write_change₈₂₅₈(output::IOBuffer, search::PatternSearch{S}, ch
 end
 
 # One search finds all matches, and its slots have the groups of the last one.
-function make_finder₈₇₅₄(pattern::Regex, text::String)::PatternSearch{String}
+function make_finder₈₇₇₄(pattern::Regex, text::String)::PatternSearch{String}
     return make_search(pattern, text)
 end
 
