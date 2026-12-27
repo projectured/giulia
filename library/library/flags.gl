@@ -1,0 +1,51 @@
+# A list of `true` and `false`.
+
+# A list of `true` and `false`, as `falses` and `trues` make it.
+mutable struct BitVector₈₃₈₉ <: AbstractVector{Bool}
+    items₈₃₉₂::Vector{Bool}
+end
+
+function falses₈₃₉₀(count::Int)::BitVector
+    return BitVector(fill(false, count))
+end
+
+function trues₈₃₉₁(count::Int)::BitVector
+    return BitVector(fill(true, count))
+end
+
+function size₇₁₇₂(flags::BitVector)::Tuple{Int}
+    return (length(flags.items),)
+end
+
+function Base.length(flags::BitVector)::Int
+    return length(flags.items)
+end
+
+function Base.getindex(flags::BitVector, place::Int)::Bool
+    if place < 1 || place > length(flags.items)
+        throw(BoundsError(flags, place))
+    end
+    return flags.items[place]
+end
+
+function Base.setindex!(flags::BitVector, flag::S, place::Int)::BitVector where {S}
+    if place < 1 || place > length(flags.items)
+        throw(BoundsError(flags, place))
+    end
+    flags.items[place] = flag
+    return flags
+end
+
+function Base.copy(flags::BitVector)::BitVector
+    return BitVector(copy(flags.items))
+end
+
+function Base.push!(flags::BitVector, flag::S)::BitVector where {S}
+    push!(flags.items, flag)
+    return flags
+end
+
+function fill!₈₂₈₉(flags::BitVector, flag::S)::BitVector where {S}
+    fill!(flags.items, flag)
+    return flags
+end

@@ -1,0 +1,58 @@
+# The time of the machine as a text.
+
+# A time as the C library splits it, in the time zone of the machine. Only the C library reads the last five fields.
+mutable struct TmStruct₈₃₄₈
+    sec₈₃₅₀::Int32
+    min₈₃₅₁::Int32
+    hour₈₃₅₂::Int32
+    mday₈₃₅₃::Int32
+    month₈₃₅₄::Int32
+    year₈₃₅₅::Int32
+    wday₈₃₅₆::Int32
+    yday₈₃₅₇::Int32
+    isdst₈₃₅₈::Int32
+    _10₈₃₅₉::Int32
+    _11₈₃₆₀::Int32
+    _12₈₃₆₁::Int32
+    _13₈₃₆₂::Int32
+    _14₈₃₆₃::Int32
+end
+
+# The time of a count of seconds since the start of the year 1970 in UTC. A result depends on the time zone, so no call here is pure.
+function TmStruct₈₃₄₈(seconds::N)::TmStruct where {N<:Union{Float64,Int}}
+    start = [Int(floor(Float64(seconds)))]
+    parts = fill(Int32(0), 14)
+    ccall((:localtime_r, LIBC), Ptr{Int32}, (Ptr{Int}, Ptr{Int32}), start, parts)
+    return TmStruct(parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], parts[7], parts[8],
+                    parts[9], parts[10], parts[11], parts[12], parts[13], parts[14])
+end
+
+# A time as a text, such as `strftime("%H:%M:%S", time())`. The names of the days and of the months are those of the language of the machine. The text is empty when it has more than 127 characters.
+function strftime₈₃₄₉(format::S, time::TmStruct)::String where {S<:AbstractString}
+    # The process starts with the language of C. The number 2 is `LC_TIME`, and an empty name asks for the language of the machine.
+    ccall((:setlocale, LIBC), Ptr{UInt8}, (Int32, Ptr{UInt8}), Int32(2), "")
+    characters = Int32[]
+    for character in format
+        push!(characters, Int32(Int(codepoint(character))))
+    end
+    push!(characters, Int32(0))
+    parts = [time.sec, time.min, time.hour, time.mday, time.month, time.year, time.wday, time.yday,
+             time.isdst, time._10, time._11, time._12, time._13, time._14]
+    written = fill(Int32(0), 128)
+    count = Int(ccall((:wcsftime, LIBC), UInt64, (Ptr{Int32}, UInt64, Ptr{Int32}, Ptr{Int32}),
+                      written, UInt64(128), characters, parts))
+    text = IOBuffer()
+    for index in 1:count
+        print(text, Char(Int(written[index])))
+    end
+    return String(take!(text))
+end
+
+function strftime₈₃₄₉(format::S, seconds::N)::String where {S<:AbstractString,
+        N<:Union{Float64,Int}}
+    return strftime(format, TmStruct(seconds))
+end
+
+function strftime₈₃₄₉(seconds::N)::String where {N<:Union{Float64,Int}}
+    return strftime("%c", TmStruct(seconds))
+end

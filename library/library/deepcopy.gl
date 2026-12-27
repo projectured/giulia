@@ -1,0 +1,68 @@
+# A copy of a value with all that it holds.
+
+# A copy of a value and of each value in it that can change. A value that stands at two places of the old value is also one value in the copy.
+function deepcopy₈₃₆₉(value::T) where {T}
+    return deepcopy_internal(value, IdDict())
+end
+
+# The method for each type of a value. `copies` has the copy of each value that has one. A program writes such a method for its own struct.
+function deepcopy_internal₈₃₇₀(value::T,
+                               copies::IdDict{Any,Any})::T where {T<:Union{Nothing,Bool,Char,Float32,Float64,Int,Int16,Int32,Int8,String,Symbol,UInt16,UInt32,UInt64,UInt8}}
+    return value
+end
+
+function deepcopy_internal₈₃₇₀(text::SubString{String}, copies::IdDict{Any,Any})::SubString{String}
+    return text
+end
+
+function deepcopy_internal₈₃₇₀(places::UnitRange{Int}, copies::IdDict{Any,Any})::UnitRange{Int}
+    return places
+end
+
+function deepcopy_internal₈₃₇₀(items::Vector{T}, copies::IdDict{Any,Any})::Vector{T} where {T}
+    if haskey(copies, items)
+        return copies[items]
+    end
+    result = T[]
+    copies[items] = result
+    for item in items
+        push!(result, deepcopy_internal(item, copies))
+    end
+    return result
+end
+
+function deepcopy_internal₈₃₇₀(entries::Dict{K,V}, copies::IdDict{Any,Any})::Dict{K,V} where {K, V}
+    if haskey(copies, entries)
+        return copies[entries]
+    end
+    result = Dict{K,V}()
+    copies[entries] = result
+    for (key, value) in entries
+        result[deepcopy_internal(key, copies)] = deepcopy_internal(value, copies)
+    end
+    return result
+end
+
+function deepcopy_internal₈₃₇₀(items::Set{T}, copies::IdDict{Any,Any})::Set{T} where {T}
+    if haskey(copies, items)
+        return copies[items]
+    end
+    result = Set{T}()
+    copies[items] = result
+    for item in items
+        push!(result, deepcopy_internal(item, copies))
+    end
+    return result
+end
+
+function deepcopy_internal₈₃₇₀(pair::Pair{A,B}, copies::IdDict{Any,Any})::Pair{A,B} where {A, B}
+    return Pair{A,B}(deepcopy_internal(pair.first, copies), deepcopy_internal(pair.second, copies))
+end
+
+function deepcopy_internal₈₃₇₀(parts::Tuple, copies::IdDict{Any,Any})::Tuple
+    copied = Any[]
+    for part in parts
+        push!(copied, deepcopy_internal(part, copies))
+    end
+    return (copied...,)
+end

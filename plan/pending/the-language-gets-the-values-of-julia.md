@@ -2474,3 +2474,45 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
 - **Two uses of the key press need more than the library:** `map` of a tuple with names, and `eltype(colors) <: ThemeColor` with a type that a call gives.
 - **`all` asks with `test(item) || return false`.** With `!test(item)`, a test that gives no `Bool` threw the `MethodError` of `!`, and Julia throws a `TypeError`.
 - **`findfirst` counts with `1:length(items)`,** because `eachindex(items)` needs an array of an exact type, also in the code that runs for each type.
+
+### The functions for the whole ProjecturEd
+
+The converter counted the 29,061 methods of the whole editor that can run. A large part of the others waits only for functions of the library. The owner approved this work on 2026-12-27, on the branch `editor-functions`, and `strftime`
+on the same day. Its land needs a question of its own. [The document of the library](../../documentation/package/library/library.md) says what each function takes.
+
+- [x] **Group 1, what the start and the first formats need:** `codeunits`, `chomp`, `isvalid`, `eachsplit`, `pairs(text)`, `clamp`, `eps`, `foreach` with each collection, `append!` with more collections, `empty`, `copyto!`, `splice!`, `view`,
+  `deepcopy`, `sin`, `cos`, `hypot`, `CapturedException` and `number[]`.
+- [x] **Group 2, what the other methods need:** `atan`, `sind`, `cosd`, `rad2deg`, `deg2rad`, `cbrt`, `log`, `signbit`, `copysign`, `take`, `drop`, `flatten`, `countfrom`, `partition`, `falses`, `trues`, `invperm`, `sizeof(text)`,
+  `first(items, count)`, `last(items, count)` and `get!(Type, dictionary, key)`.
+- [x] **`strftime` and `TmStruct`** with the C library.
+- [ ] **The rest,** which needs no land with the first part: `bytes2hex`, `base64encode`, `escape_raw_string`, `shell_split`, `rsplit`, `symdiff`, `tand`, `abs2` and `mul_with_overflow`. `max` and `min` for more types belong to the session "Giulia text and number".
+
+**Decisions of the assistant,** each one with its reason:
+
+- **`deepcopy` of a struct of the program calls a method that the program writes.** The language can not make a value of a type from its fields when only the run knows the type. An error is better than the same value: a struct that can not
+  change can hold a list, and two values would then share it.
+- **`pi` is not in the library.** Its own type needs two changes of the compiler: a constant with the value of a struct, and a symbol in the braces of an own type. The editor uses `pi` in 11 lines, on 2026-12-27, each time in an operation with an
+  `Int` or a `Float64`. There, `3.141592653589793` gives the same bits, so the converter can write this number.
+- **`view` keeps the list and the places,** with the parameters `T`, `P` and `I`. The two other parameters of Julia are for matrices and for a fast index.
+- **`BitVector` holds one byte for each item.** The language has no list of bits, and the editor has short lists.
+- **`take`, `strftime` and the others of a module stand without its name,** because the language has no modules. The converter drops `Iterators.` and `Libc.`.
+- **`log` and `log10` are one function with two factors,** as in Julia. So `library/power.gl` has one table and one code for both.
+
+**The uses of `deepcopy` in the editor,** counted on 2026-12-27: `AcpConnection.jl:444` copies a `Dict{String,Any}` of values from JSON, `LayeredLayout.jl:546` and `567` copy lists of whole numbers, and the macro of `Theme.jl:403` copies a value
+of the text. `ObjectConversion.jl:124` can copy a struct, but no source file of the editor calls this conversion: only `ObjectFieldDocumentExample.jl` and `ObjectConversionTest.jl` do. So the converter has no method of `deepcopy_internal` to write for the
+executable.
+
+**The differences from Julia,** which the user must see before the land:
+
+| Call | Julia | The library |
+| --- | --- | --- |
+| `deepcopy` of a struct without a method `deepcopy_internal` | copies each field | throws a `MethodError` |
+| `typeof(view([1, 2], 1:1))` | `SubArray{Int64, 1, Vector{Int64}, Tuple{UnitRange{Int64}}, true}` | `SubArray{Int64, Vector{Int64}, UnitRange{Int64}}` |
+| `view([1, 2, 3], 2:3)[5]` | the `BoundsError` names `2-element view(::Vector{Int64}, 2:3) with eltype Int64` | it names `2-element SubArray{Int64, Vector{Int64}, UnitRange{Int64}}` |
+| `typeof(codeunits("a"))` | prints `Base.CodeUnits{UInt8, String}` | prints `CodeUnits{UInt8, String}` |
+| `maximum(codeunits("a"))` | a `UInt8` | a missing method of `max` |
+| `cosd` and the others of its kind | two results for about 30 of a million angles, because the compiler of Julia can round a `muladd` one time or two times | always the result with one rounding |
+| the state of a loop over `eachsplit(text, ",")` | a tuple | an own struct, because an open call can not choose a method by the types in a tuple |
+| a read of a view whose list became shorter | reads the old memory | throws a `BoundsError` |
+| `copyto!(items, others)` with too many others | the `BoundsError` names a range | it names the first place that is not there |
+| `collect(take(items, 2))` and `length` of it | a list, and a number | a missing method |

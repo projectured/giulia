@@ -1,0 +1,116 @@
+# The parts of a text, one after the other in a loop.
+
+# The parts of a text between the places of a text, of a character, or of the characters for which a test is `true`. The loop finds each part when it needs it.
+struct SplitIterator₈₃₇₂{S, F}
+    str₈₃₇₇::S
+    splitter₈₃₇₈::F
+    limit₈₃₇₉::Int
+    keepempty₈₃₈₀::Bool
+end
+
+function eachsplit₈₃₇₃(text::S, separator::P; limit::Int = 0,
+                       keepempty::Bool = true)::SplitIterator{S,P} where {S<:AbstractString,
+        P<:Union{AbstractString,Char,Function}}
+    return SplitIterator{S,P}(text, separator, limit, keepempty)
+end
+
+# Without a separator, the parts are the words of the text.
+function eachsplit₈₃₇₃(text::S; limit::Int = 0, keepempty::Bool = false) where {S<:AbstractString}
+    return eachsplit(text, isspace; limit, keepempty)
+end
+
+function get_first_place₈₃₇₄(found::Int)::Int
+    return found
+end
+
+function get_first_place₈₃₇₄(found::UnitRange{Int})::Int
+    return found.start
+end
+
+function get_last_place₈₃₇₅(found::Int)::Int
+    return found
+end
+
+function get_last_place₈₃₇₅(found::UnitRange{Int})::Int
+    return found.stop
+end
+
+# Where a loop over the parts stands: the place where the next part starts, the place where the search goes on, and the count of the parts.
+struct SplitState₈₃₇₆
+    first₈₃₈₁::Int
+    place₈₃₈₂::Int
+    count₈₃₈₃::Int
+end
+
+function Base.iterate(parts::SplitIterator{S,F})::Union{Nothing,Tuple{SubString{String},SplitState}} where {S,
+        F}
+    return iterate(parts, SplitState(1, 1, 0))
+end
+
+function Base.iterate(parts::SplitIterator{S,F},
+                      state::SplitState)::Union{Nothing,Tuple{SubString{String},SplitState}} where {S,
+        F}
+    text = parts.str
+    first = state.first
+    place = state.place
+    count = state.count
+    if first - 1 > ncodeunits(text)
+        return nothing
+    end
+    while count != parts.limit - 1
+        found = findnext(parts.splitter, text, place)
+        if found === nothing || get_first_place(found) > ncodeunits(text)
+            break
+        end
+        start = get_first_place(found)
+        next = nextind(text, get_last_place(found))
+        # A separator without a character stands between each two characters.
+        place = max(next, nextind(text, start))
+        if first < next
+            if parts.keepempty || first < start
+                return (SubString(text, first, prevind(text, start)),
+                        SplitState(next, place, count + 1))
+            end
+            first = next
+        end
+    end
+    if !parts.keepempty && first > ncodeunits(text)
+        return nothing
+    end
+    return (SubString(text, first, thisind(text, ncodeunits(text))),
+            SplitState(ncodeunits(text) + 2, place, count + 1))
+end
+
+function first₇₁₇₅(parts::SplitIterator{S,F})::SubString{String} where {S, F}
+    found = iterate(parts)
+    if found === nothing
+        throw(ArgumentError("collection must be non-empty"))
+    end
+    return found[1]
+end
+
+function collect₇₁₂₅(parts::SplitIterator{S,F})::Vector{SubString{String}} where {S, F}
+    result = SubString{String}[]
+    for part in parts
+        push!(result, part)
+    end
+    return result
+end
+
+function any₆₈₇₃(test::T, parts::SplitIterator{S,F})::Bool where {T, S, F}
+    for part in parts
+        if test(part)
+            return true
+        end
+    end
+    return false
+end
+
+function all₇₁₈₂(test::T, parts::SplitIterator{S,F})::Bool where {T, S, F}
+    for part in parts
+        if !test(part)
+            return false
+        end
+    end
+    return true
+end

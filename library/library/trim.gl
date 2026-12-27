@@ -138,3 +138,15 @@ function chopsuffix₈₂₄₉(text::S,
     end
     return make_part(part.string, part.offset + 1, last)
 end
+
+# Without one line end, `\n` or `\r\n`, at the end.
+function chomp₈₄₆₂(text::S)::SubString{String} where {S<:Union{String,SubString{String}}}
+    count = ncodeunits(text)
+    if count > 0 && codeunit(text, count) == UInt8(10)
+        count = count - 1
+        if count > 0 && codeunit(text, count) == UInt8(13)
+            count = count - 1
+        end
+    end
+    return SubString(text, 1, thisind(text, count))
+end

@@ -1,0 +1,498 @@
+# The functions of angles and of triangles.
+
+# The bits of `1 / 2π` behind the point, 64 in each entry.
+const TURN_TABLE₈₄₃₃ = "2A?C0K>9I21::7N2>ENANDJ=K@3=F55<I7A1I0@7O52HM;KJML:H6KB8KAJ896M5H034B;G:178I473O1KJHLF4DJ>?;D84=?E5JMD913DIHL16FA?GL@4LI3EAI@=9CCM2>88GL;GGLB@><?OA5OOKH2I@3?GBN4<;;856J7=FC<OF?4O5@C==7D<?K6CI?ND;5JB?>F7M?BO2N<N@>>?GA9995J9EOFGMA3N6EJ21;06<26OAMFG:"
+
+# The sine of an angle in radians.
+function sin₈₄₃₄(angle::Float64)::Float64
+    size = abs(angle)
+    if size < 0.7853981633974483
+        if size < 1.4901161193847656e-8
+            return angle
+        end
+        return compute_small_sine(angle)
+    elseif angle != angle
+        return angle
+    elseif size == Inf
+        throw(DomainError(angle, "`sin(x)` is only defined for finite `x`."))
+    end
+    quarters, rest, small_rest = divide_by_quarter_turn(angle)
+    quarter = quarters & 3
+    if quarter == 0
+        return compute_sine(rest, small_rest)
+    elseif quarter == 1
+        return compute_cosine(rest, small_rest)
+    elseif quarter == 2
+        return -compute_sine(rest, small_rest)
+    end
+    return -compute_cosine(rest, small_rest)
+end
+
+function sin₈₄₃₄(angle::Int)::Float64
+    return sin(Float64(angle))
+end
+
+# The cosine of an angle in radians.
+function cos₈₄₃₅(angle::Float64)::Float64
+    size = abs(angle)
+    if size < 0.7853981633974483
+        if size < 1.0536712127723509e-8
+            return 1.0
+        end
+        return compute_cosine(angle, 0.0)
+    elseif angle != angle
+        return angle
+    elseif size == Inf
+        throw(DomainError(angle, "`cos(x)` is only defined for finite `x`."))
+    end
+    quarters, rest, small_rest = divide_by_quarter_turn(angle)
+    quarter = quarters & 3
+    if quarter == 0
+        return compute_cosine(rest, small_rest)
+    elseif quarter == 1
+        return -compute_sine(rest, small_rest)
+    elseif quarter == 2
+        return -compute_cosine(rest, small_rest)
+    end
+    return compute_sine(rest, small_rest)
+end
+
+function cos₈₄₃₅(angle::Int)::Float64
+    return cos(Float64(angle))
+end
+
+# The polynomial of the sine behind its first two terms, for the square of an angle up to an eighth of a turn.
+function compute_sine_tail₈₄₃₆(square::Float64)::Float64
+    start = fma(square, fma(square, 2.7557313707070068e-6, -0.0001984126982985795),
+                0.00833333333332249)
+    return start +
+           square * (square * square) * fma(square, 1.58969099521155e-10, -2.5050760253406863e-8)
+end
+
+# The sine of an angle up to an eighth of a turn.
+function compute_small_sine₈₄₃₇(angle::Float64)::Float64
+    square = angle * angle
+    return angle + square * angle * (-0.16666666666666632 + square * compute_sine_tail(square))
+end
+
+# The sine of `angle + rest`, for an angle up to an eighth of a turn and a rest that is much smaller.
+function compute_sine₈₄₃₈(angle::Float64, rest::Float64)::Float64
+    square = angle * angle
+    cube = square * angle
+    return angle -
+           (square * (0.5 * rest - cube * compute_sine_tail(square)) - rest -
+            cube * -0.16666666666666632)
+end
+
+# The cosine of `angle + rest`, for an angle up to an eighth of a turn and a rest that is much smaller.
+function compute_cosine₈₄₃₉(angle::Float64, rest::Float64)::Float64
+    square = angle * angle
+    fourth = square * square
+    start = square *
+            fma(square, fma(square, 2.480158728947673e-5, -0.001388888888887411),
+                0.0416666666666666)
+    tail = start +
+           fourth * fourth *
+           fma(square, fma(square, -1.1359647557788195e-11, 2.087572321298175e-9),
+               -2.7557314351390663e-7)
+    half = 0.5 * square
+    near = 1.0 - half
+    return near + (1.0 - near - half + (square * tail - angle * rest))
+end
+
+# The nearest whole number of quarter turns in an angle of at least an eighth of a turn, and what is left of the angle as the sum of two floats.
+function divide_by_quarter_turn₈₄₄₀(angle::Float64)::Tuple{Int,Float64,Float64}
+    # The first 32 bits of a float, without the sign, give its size up to a small part.
+    head = (reinterpret(Int, angle) >>> 32) & 2147483647
+    if head >= 1094263291
+        return divide_large_angle(angle)
+    elseif head > 1075594811 || (head & 1048575) == 598523 || head == 1074977148
+        # The angle is large, or it is near a number of quarter turns, so what is left of it can be very small.
+        return subtract_quarter_turns(angle, head)
+    end
+    count = 4
+    if head <= 1073928572
+        count = 1
+    elseif head <= 1074752122
+        count = 2
+    elseif head <= 1075183036
+        count = 3
+    end
+    if angle < 0.0
+        count = -count
+    end
+    steps = -Float64(count)
+    near = fma(steps, 1.5707963267341256, angle)
+    rest = fma(steps, 6.077100506506192e-11, near)
+    return (count, rest, fma(steps, 6.077100506506192e-11, near - rest))
+end
+
+# The same for an angle below a million quarter turns, with a quarter turn as the sum of up to four floats. Each further float counts only when what is left is much smaller than the angle.
+function subtract_quarter_turns₈₄₄₁(angle::Float64, head::Int)::Tuple{Int,Float64,Float64}
+    count = round(angle * 0.6366197723675814)
+    exponent = head >> 20
+    near = fma(-count, 1.5707963267341256, angle)
+    part = count * 6.077100506506192e-11
+    rest = near - part
+    if exponent - ((reinterpret(Int, rest) >>> 52) & 2047) > 16
+        before = near
+        part = count * 6.077100506303966e-11
+        near = before - part
+        part = fma(count, 2.0222662487959506e-21, -(before - near - part))
+        rest = near - part
+        if exponent - ((reinterpret(Int, rest) >>> 52) & 2047) > 49
+            before = near
+            part = count * 2.0222662487111665e-21
+            near = before - part
+            part = fma(count, 8.4784276603689e-32, -(before - near - part))
+            rest = near - part
+        end
+    end
+    return (Int(count), rest, near - rest - part)
+end
+
+# The same for a large angle, by the method of Payne and Hanek. The angle is `digits * 2^exponent`. The whole turns come from the first `exponent` bits of `1 / 2π`, so only the 192 bits behind
+# them count. Numbers of 128 bits stand in two integers without a sign.
+function divide_large_angle₈₄₄₂(angle::Float64)::Tuple{Int,Float64,Float64}
+    bits = reinterpret(Int, angle)
+    digits = (bits & 4503599627370495) | 4503599627370496
+    exponent = ((bits >>> 52) & 2047) - 1075
+    high = digits * read_turn_bits(exponent) + multiply_high(digits, read_turn_bits(exponent + 64))
+    low = digits * read_turn_bits(exponent + 64)
+    last = multiply_high(digits, read_turn_bits(exponent + 128))
+    sum = low + last
+    if reinterpret(UInt64, sum) < reinterpret(UInt64, low)
+        high = high + 1
+    end
+    low = sum
+    if angle < 0.0
+        low = -low
+        high = xor(high, -1)
+        if low == 0
+            high = high + 1
+        end
+    end
+    quarters = ((high >>> 61) + 1) >> 1
+    first, rest = make_fraction((high << 2) | (low >>> 62), low << 2)
+    turned = (first + rest) * 1.5707963267948966
+    return (quarters, turned,
+            first * 1.5707963407039642 - turned + first * -1.3909067614167116e-8 +
+            rest * 1.5707963407039642 + rest * -1.3909067614167116e-8)
+end
+
+# The 64 bits of `1 / 2π` behind the first `skipped` bits, which can be a number from -63.
+function read_turn_bits₈₄₄₃(skipped::Int)::Int
+    entry = skipped >> 6
+    shift = skipped & 63
+    bits = 0
+    if entry >= 0
+        bits = read_table_bits(TURN_TABLE, entry) << shift
+    end
+    if shift > 0
+        bits = bits | (read_table_bits(TURN_TABLE, entry + 1) >>> (64 - shift))
+    end
+    return bits
+end
+
+# The first 64 bits of the product of two integers without a sign, which has 128 bits.
+function multiply_high₈₄₄₄(first::Int, second::Int)::Int
+    mask = 4294967295
+    low = first & mask
+    high = first >>> 32
+    other_low = second & mask
+    other_high = second >>> 32
+    middle = high * other_low + ((low * other_low) >>> 32)
+    return high * other_high + (middle >>> 32) + ((low * other_high + (middle & mask)) >>> 32)
+end
+
+# A number of 128 bits with a sign, divided by `2^128`, as the sum of two floats. The first one has 26 digits.
+function make_fraction₈₄₄₅(high::Int, low::Int)::Tuple{Float64,Float64}
+    is_negative = high < 0
+    first = high
+    second = low
+    if is_negative
+        second = -low
+        first = xor(high, -1)
+        if second == 0
+            first = first + 1
+        end
+    end
+    if first == 0 && second == 0
+        return (0.0, 0.0)
+    end
+    zeros = count_first_zeros(first, second)
+    first, second = shift_left(first, second, zeros)
+    large = make_scaled_float((first >>> 38) << 27, zeros)
+    # The other digits.
+    first = first & 274877906943
+    small = 0.0
+    if first != 0 || second != 0
+        more = count_first_zeros(first, second)
+        first, second = shift_left(first, second, more)
+        small = make_scaled_float(first >>> 11, zeros + more)
+    end
+    if is_negative
+        return (-large, -small)
+    end
+    return (large, small)
+end
+
+# How many bits before the first bit of a number of 128 bits are 0.
+function count_first_zeros₈₄₄₆(first::Int, second::Int)::Int
+    if first == 0
+        return 64 + leading_zeros(second)
+    end
+    return leading_zeros(first)
+end
+
+function shift_left₈₄₄₇(first::Int, second::Int, count::Int)::Tuple{Int,Int}
+    if count >= 64
+        return (second << (count - 64), 0)
+    elseif count == 0
+        return (first, second)
+    end
+    return ((first << count) | (second >>> (64 - count)), second << count)
+end
+
+# The float `0.digits * 2^-zeros`, for 53 digits of which the first one is 1.
+function make_scaled_float₈₄₄₈(digits::Int, zeros::Int)::Float64
+    return reinterpret(Float64, ((1021 - zeros) << 52) + digits)
+end
+
+# How many bits before the first bit of an integer are 0.
+function leading_zeros₈₄₄₉(number::Int)::Int
+    if number == 0
+        return 64
+    end
+    rest = number
+    count = 0
+    width = 32
+    while width > 0
+        if (rest >>> (64 - width)) == 0
+            count = count + width
+            rest = rest << width
+        end
+        width = width >> 1
+    end
+    return count
+end
+
+# The length of the longest side of a triangle with a right angle, `sqrt(x^2 + y^2)`, without a square that is too large or too small.
+function hypot₈₄₅₀(x::A, y::B)::Float64 where {A<:Union{Float64,Int}, B<:Union{Float64,Int}}
+    return compute_longest_side(abs(Float64(x)), abs(Float64(y)))
+end
+
+function compute_longest_side₈₄₅₁(x::Float64, y::Float64)::Float64
+    if x == Inf || y == Inf
+        return Inf
+    end
+    large = x
+    small = y
+    if y > x
+        large = y
+        small = x
+    end
+    if small <= large * 1.0536712127723509e-8
+        return large
+    end
+    scale = 1.0
+    if large > 9.480751908109176e153
+        large = large * 3.312168642111238e-170
+        small = small * 3.312168642111238e-170
+        scale = 3.019169939857233e169
+    elseif small < 1.4916681462400413e-154
+        large = large / 3.312168642111238e-170
+        small = small / 3.312168642111238e-170
+        scale = 3.312168642111238e-170
+    end
+    result = sqrt(fma(large, large, small * small))
+    # One step of Newton takes away the error of the square root.
+    square = result * result
+    large_square = large * large
+    error = fma(-small, small, square - large_square) + fma(result, result, -square) -
+            fma(large, large, -large_square)
+    return (result - error / (2.0 * result)) * scale
+end
+
+# The angle whose tangent is a number, in radians.
+function atan₈₄₅₂(number::Float64)::Float64
+    size = abs(number)
+    if size >= 7.378697629483821e19
+        return copysign(1.5707963267948966, number)
+    elseif size < 0.4375
+        if size < 7.450580596923828e-9
+            return number
+        end
+        return number - number * compute_arctangent_tail(number)
+    elseif number != number
+        return number
+    end
+    # The angle is a known one plus that of a smaller number.
+    known = 1.5707963267948966
+    known_rest = 6.123233995736766e-17
+    rest = -1.0 / size
+    if size < 0.6875
+        known = 0.4636476090008061
+        known_rest = 2.2698777452961687e-17
+        rest = (2.0 * size - 1.0) / (2.0 + size)
+    elseif size < 1.1875
+        known = 0.7853981633974483
+        known_rest = 3.061616997868383e-17
+        rest = (size - 1.0) / (size + 1.0)
+    elseif size < 2.4375
+        known = 0.982793723247329
+        known_rest = 1.3903311031230998e-17
+        rest = (size - 1.5) / (1.0 + 1.5 * size)
+    end
+    return copysign(known - (rest * compute_arctangent_tail(rest) - known_rest - rest), number)
+end
+
+function atan₈₄₅₂(number::Int)::Float64
+    return atan(Float64(number))
+end
+
+# The polynomial of the arctangent behind its first term.
+function compute_arctangent_tail₈₄₅₃(number::Float64)::Float64
+    square = number * number
+    fourth = square * square
+    p = fma(fourth, 0.016285820115365782, 0.049768779946159324)
+    p = fma(fourth, p, 0.06661073137387531)
+    p = fma(fourth, p, 0.09090887133436507)
+    p = fma(fourth, p, 0.14285714272503466)
+    p = fma(fourth, p, 0.3333333333333293)
+    q = fma(fourth, -0.036531572744216916, -0.058335701337905735)
+    q = fma(fourth, q, -0.0769187620504483)
+    q = fma(fourth, q, -0.11111110405462356)
+    q = fma(fourth, q, -0.19999999999876483)
+    return square * p + fourth * q
+end
+
+# The angle of the point `(x, y)`, from `-pi` to `pi`.
+function atan₈₄₅₂(y::A, x::B)::Float64 where {A<:Union{Float64,Int}, B<:Union{Float64,Int}}
+    return compute_point_angle(Float64(y), Float64(x))
+end
+
+function compute_point_angle₈₄₅₄(y::Float64, x::Float64)::Float64
+    if x != x
+        return x
+    elseif y != y
+        return y
+    elseif x == 1.0
+        return atan(y)
+    end
+    is_left = signbit(x)
+    if y == 0.0
+        if is_left
+            return copysign(3.141592653589793, y)
+        end
+        return y
+    elseif x == 0.0
+        return copysign(1.5707963267948966, y)
+    elseif abs(x) == Inf
+        angle = 0.0
+        if abs(y) == Inf
+            angle = 0.7853981633974483
+            if is_left
+                angle = 2.356194490192345
+            end
+        elseif is_left
+            angle = 3.141592653589793
+        end
+        return copysign(angle, y)
+    elseif abs(y) == Inf
+        return copysign(1.5707963267948966, y)
+    end
+    # How many bits the exponent of `y` is larger. Behind 60 bits, the smaller number does not count.
+    distance = ((reinterpret(Int, abs(y)) >> 32) - (reinterpret(Int, abs(x)) >> 32)) >> 20
+    angle = 0.0
+    if distance > 60
+        angle = 1.5707963267948966 + 0.5 * 1.2246467991473532e-16
+        is_left = false
+    elseif !(x < 0.0 && distance < -60)
+        angle = atan(abs(y / x))
+    end
+    if is_left
+        angle = 3.141592653589793 - (angle - 1.2246467991473532e-16)
+    end
+    if signbit(y)
+        return -angle
+    end
+    return angle
+end
+
+function rad2deg₈₄₅₅(angle::N)::Float64 where {N<:Union{Float64,Int}}
+    return Float64(angle) * 57.29577951308232
+end
+
+function deg2rad₈₄₅₆(angle::N)::Float64 where {N<:Union{Float64,Int}}
+    return Float64(angle) * 0.017453292519943295
+end
+
+# An angle in degrees as radians, in two parts.
+function split_radians₈₄₅₇(degrees::Float64)::Tuple{Float64,Float64}
+    scaled = 134217729.0 * degrees
+    high = scaled - (scaled - degrees)
+    low = degrees - high
+    radians = 0.017453292519943295 * degrees
+    return (radians,
+            high * 1.3519960527851425e-10 +
+            (low * 0.01745329238474369 +
+             (high * 0.01745329238474369 - radians + low * 1.3519960527851425e-10)))
+end
+
+function compute_degree_sine₈₄₅₈(degrees::Float64)::Float64
+    radians, rest = split_radians(degrees)
+    return compute_sine(radians, rest)
+end
+
+function compute_degree_cosine₈₄₅₉(degrees::Float64)::Float64
+    radians, rest = split_radians(degrees)
+    return compute_cosine(radians, rest)
+end
+
+# The sine of an angle in degrees. The angles 0, 30, 90 and so on give the exact result.
+function sind₈₄₆₀(degrees::N)::Float64 where {N<:Union{Float64,Int}}
+    angle = Float64(degrees)
+    if angle != angle
+        return angle
+    elseif abs(angle) == Inf
+        throw(DomainError(degrees, "`sind(x)` is only defined for finite `x`."))
+    end
+    rest = copysign(Float64(degrees % 360), angle)
+    size = abs(rest)
+    if size == 0.0
+        return rest
+    elseif size < 45.0
+        return compute_degree_sine(rest)
+    elseif size <= 135.0
+        return copysign(compute_degree_cosine(90.0 - size), rest)
+    elseif size == 180.0
+        return copysign(0.0, rest)
+    elseif size < 225.0
+        return compute_degree_sine((180.0 - size) * sign(rest))
+    elseif size <= 315.0
+        return -copysign(compute_degree_cosine(270.0 - size), rest)
+    end
+    return compute_degree_sine(rest - copysign(360.0, rest))
+end
+
+# The cosine of an angle in degrees.
+function cosd₈₄₆₁(degrees::N)::Float64 where {N<:Union{Float64,Int}}
+    angle = Float64(degrees)
+    if angle != angle
+        return angle
+    elseif abs(angle) == Inf
+        throw(DomainError(degrees, "`cosd(x)` is only defined for finite `x`."))
+    end
+    size = abs(Float64(degrees % 360))
+    if size <= 45.0
+        return compute_degree_cosine(size)
+    elseif size < 135.0
+        return compute_degree_sine(90.0 - size)
+    elseif size <= 225.0
+        return -compute_degree_cosine(180.0 - size)
+    elseif size < 315.0
+        return compute_degree_sine(size - 270.0)
+    end
+    return compute_degree_cosine(360.0 - size)
+end

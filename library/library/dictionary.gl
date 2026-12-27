@@ -656,3 +656,17 @@ function summary₈₃₃₈(io::IO, values::ValueIterator{D})::Nothing where {D
     summary(io, values.dict)
     return nothing
 end
+
+# A new dictionary of the same type without an entry.
+function empty₈₃₄₄(entries::Dict{K,V})::Dict{K,V} where {K, V}
+    return Dict{K,V}()
+end
+
+# The value of a key. A new value of the type comes into the dictionary when it has none.
+function get!₇₁₄₇(::Type{T}, entries::D, key::S)::V where {T, S, K, V, D<:AbstractDict{K,V}}
+    return get!(() -> T(), entries, key)
+end
+
+function get!₇₁₄₇(::Type{Vector{T}}, entries::D, key::S)::V where {T, S, K, V, D<:AbstractDict{K,V}}
+    return get!(() -> T[], entries, key)
+end
