@@ -1270,7 +1270,7 @@ function print_written_text!(printer::Printer, written::String)
             append_byte!(printer.bytes, byte)
         else
             end_line!(printer)
-            if is_filled || get_byte(written, index + 1) != 10
+            if is_filled || peek_byte(written, index + 1) != 10
                 print_spaces!(printer, size)
             end
         end
