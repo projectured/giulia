@@ -86,7 +86,7 @@ const MAKE_EXACT_EXPRESSION = """
     end
     """
 
-# The functions for texts that take a pattern. A call has a pattern, its flags, a second pattern, a text that names groups, a limit and the texts, with a `\1` between them.
+# The functions for texts that take a pattern. A call has a pattern, its flags, a second pattern, a text that names groups, a limit and the texts, with a `\1` between them. An answer has more than one result, with a `\3` between them.
 const PATTERN_TEXT_PROGRAM = """
     function describe_call(call::F)::String where {F}
         try
@@ -121,14 +121,14 @@ const PATTERN_TEXT_PROGRAM = """
             describe_call(() -> replace(text, pattern => "<->")),
             describe_call(() -> replace(text, pattern => '#'; count = limit)),
             describe_call(() -> replace(text, pattern => part -> string("[", length(part), "]")))]
-        return join_texts(results, " | ")
+        return join_texts(results, "\\x03")
     end
     function run_replacements(pattern::Regex, other::Regex, change::SubstitutionString{String}, text::S, limit::Int)::String where {S}
         results = String[
             describe_call(() -> replace(text, pattern => change)),
             describe_call(() -> replace(text, "a" => change)),
             describe_call(() -> replace(text, pattern => change, 'a' => "_", other => SubstitutionString("<\\\\0>"); count = 2 * limit + 1))]
-        return join_texts(results, " | ")
+        return join_texts(results, "\\x03")
     end
     function run_pattern(text::String)::String
         parts = split(text, '\\x01')
@@ -143,7 +143,7 @@ const PATTERN_TEXT_PROGRAM = """
             last = thisind(content, ncodeunits(content) - div(ncodeunits(content), 5))
             push!(results, run_text_functions(pattern, content, limit))
             push!(results, run_replacements(pattern, other, change, content, limit))
-            push!(results, string(run_text_functions(pattern, SubString(content, first, last), limit), " | ", run_replacements(pattern, other, change, SubString(content, first, last), limit)))
+            push!(results, string(run_text_functions(pattern, SubString(content, first, last), limit), "\\x03", run_replacements(pattern, other, change, SubString(content, first, last), limit)))
         end
         return join_texts(results, "\\x02")
     end
@@ -244,15 +244,24 @@ function draw_pattern_text_call(random, text_count)
 end
 
 """
+Whether an answer of the library has the results of stock Julia. A result can be the limit of the steps in only one of the two, because each engine counts its own steps: PCRE2
+stops where the library finds in fewer steps that there is no match, and the other way round. All other results of such an answer are still equal.
+"""
+function has_equal_results(stock, own)
+    stock_results, own_results = split(stock, '\3'), split(own, '\3')
+    return length(stock_results) == length(own_results) && all(((first, second),) -> first == second || LIMIT_TEXT in (first, second), zip(stock_results, own_results))
+end
+
+"""
 Compare the calls with stock Julia. `first_text` is the place of the first text in a call, and each text has `answers_of_text` answers. Return the number of the patterns and of the answers, where a text has one for `match` and one for `eachmatch`, of the answers with a match, of the patterns that both refuse, of those that both refuse with different texts, of those with
-a form that the library does not have, of the searches that stop at the limit of the steps in Giulia, and of the differences. The first differences are in the output. A pattern with two faults is refused with
+a form that the library does not have, of the answers with a stop at the limit of the steps in only one of the two, and of the differences. The first differences are in the output. A pattern with two faults is refused with
 different texts, because the library can name the other one.
 """
 function compare_pattern_calls(program, program_module, calls; first_text = 3, answers_of_text = 2)
     patterns, answers, found, wrong, other_texts, missing, limited, different = 0, 0, 0, 0, 0, 0, 0, 0
     function report(call, stock, own)
         different += 1
-        different <= 10 && println(repr(split(call, '\1')[1:2]), "\n  stock Julia: ", stock, "\n  Giulia:      ", own)
+        different <= 10 && println(repr(split(call, '\1')[1:2]), "\n  stock Julia: ", replace(stock, '\3' => " | "), "\n  Giulia:      ", replace(own, '\3' => " | "))
     end
     for (call, result) in zip(calls, run_calls(program, ["run_pattern" => call for call in calls]; time_limit = 60.0))
         outcome, stock_text, exception = run_in_julia(program_module, "run_pattern", call)
@@ -267,7 +276,7 @@ function compare_pattern_calls(program, program_module, calls; first_text = 3, a
             for (place, (stock, own)) in enumerate(zip(split(stock_text, '\2'), split(result.text, '\2')))
                 answers += 1
                 found += contains(stock, '<')
-                contains(own, LIMIT_TEXT) && stock != own && (limited += 1; continue)
+                stock != own && has_equal_results(stock, own) && (limited += 1; continue)
                 stock == own || report(call, string(repr(place == 1 ? parts[3:(first_text - 1)] : parts[first_text + (place - 2) ÷ answers_of_text]), " ", stock), own)
             end
         end

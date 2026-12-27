@@ -2504,6 +2504,9 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   of the last match.
 - **`library/search.gl` does not know the type `Regex`.** `replace` asks `make_finder` what finds a pattern, and `library/replacement.gl` has the method for a `Regex`. So a program with `replace("a", "b" => "c")` has nothing of the engine.
 - **The comparison `patterns` has a second part** for these functions: 1,500 random patterns gave 26,415 answers in Giulia, each one of up to nine results, and 0 differences. The same code in stock Julia gave 0 differences in 421,588 results of 3,963 patterns.
+- *Found:* **PCRE2 can reach the limit of the steps where the library gives the right answer.** The first try to land was red for this reason: seed 1005 of the comparison had `(?:(?:\w)+)*\R\s\Qa.b\E` and a text of 75 letters. The text has no line end, so `nothing` is right,
+  and PCRE2 stops with `match limit exceeded` from 24 letters on. The comparison took such a stop only from the library. It now looks at each result of an answer alone: a result can differ only when it is this error in one of the two.
+  With this rule, the seeds 1000 to 1031 gave 0 differences in 2,083,756 answers, and 44 answers have the error in only one of the two.
 - **The times,** the least one of three runs by turns on one core:
 
   | Case | stock Julia with PCRE2, µs | Giulia, µs | Giulia / Julia |
