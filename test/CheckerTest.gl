@@ -5487,6 +5487,23 @@ function test_checker_ends_for_a_variable_with_an_unknown_value_in_a_loop()
     return find_wrong_messages(text, "f(Vector{Item}, Int, Any)", LineMessage[], LineMessage[]) == ""
 end
 
+# The check of a method with a type parameter does not know what `find_size` gives for a value of this type. So an array, a tuple and a variable that get this value have no known type.
+function test_checker_gives_no_error_for_a_joined_value_of_an_unknown_type()
+    head = combine_texts(["function find_size(value::T, size::Int) where {T}\n return size\nend\nfunction take_size(size::Int)\n return size\nend\nfunction take_all(sizes::Vector{Int})\n return length(sizes)\nend\n",
+                          "function take_bytes(bytes::Vector{UInt8})\n return length(bytes)\nend\nfunction take_pair(pair::Tuple{Int,Int})\n return length(pair)\nend\n",
+                          "function get_part(value, name::Symbol)\n return getfield(value, name)\nend\nfunction f(value::T, n::Int)::T where {T}\n"])
+    for body in [" take_all([1, find_size(value, 1)])", " take_all([find_size(value, 1), 1])", " take_bytes([Int8(1), UInt8(7) ^ (get_part(value, :size)::Int & 7)])", " take_pair((1, find_size(value, 1)))",
+                 " size = nothing\n if n > 1\n size = find_size(value, 1)\n else\n size = 3\n end\n take_size(size)",
+                 " size = nothing\n if n > 1\n size = find_size(value, 1)\n end\n if size !== nothing\n take_size(size)\n end",
+                 " size = nothing\n for place in 1:n\n if size === nothing\n size = 1\n else\n size = find_size(value, size)\n end\n end\n size === nothing || take_size(size)"]
+        wrong = find_wrong_check_errors(combine_texts([head, body, "\n return value\nend"]), SlotError[])
+        if wrong != ""
+            return false
+        end
+    end
+    return true
+end
+
 # The own errors of a method stay behind a blocked call, also in a loop.
 function test_checker_keeps_an_own_error_behind_a_blocked_call()
     head = combine_texts([make_blocking_text(), "function f(items::Vector{Item}, n::Int)\n broken()\n"])
