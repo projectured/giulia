@@ -1396,6 +1396,53 @@ The steps of part 5:
   Julia compiles a code for the types of each list, and Giulia has one code for all lists. The first form walked over the list four times and needed 170 ns for the tuple, and two walks are enough. A code for the types that a call often gets can be a later
   step, when the editor shows that these calls cost much time.
 
+#### The faults of part 5 that the night runs found
+
+The night runs of the random comparison `list-arguments` on 2026-12-26 (92c03b2a8) and 2026-12-27 (99f4183c4) made 22 differences from stock Julia. The programs stand in
+[issue 38](https://github.com/projectured/giulia/issues/38). **Each cause below comes from reading the code. No run tested it,** and no repair is built. The lines are those of 99f4183c4. One round comes again with
+`julia --project test/run-comparisons.jl list-arguments 1 --seed <seed>`. The text of fault 205 leaves out `f47()`, which does not fit the call.
+
+- [ ] **Fault 204: the order of two methods when the part that repeats has a union.** 20 of the 22 differences. It is a wrong result: the call throws a `MethodError`, which a `catch` can take, and Julia has a winner.
+
+  ```julia
+  function f56(a1::Any, a2::String...) return "1" end
+  function f56(a1::Union{Int,String}...) return "2" end
+  f56(pass_all(1)...)             # seed 202612270115: Julia gives 2, and Giulia throws a MethodError
+  ```
+
+  - *The rule of Julia* (`tuple_morespecific` and `type_morespecific_` in `src/subtype.c`): the first place decides for the second method, because `Union{Int,String}` is below `Any`. When both methods have a part that repeats, the
+    last place changes this only when the type of the other method is more specific there. `String` is not more specific than `Union{Int,String}`, because it is a member of the union itself. A type below a member is more specific,
+    such as `Box` beside `Union{Shape,Nothing}`.
+  - *The place:* `loses_surely` in [TypeMatch.gl](../../compiler/TypeMatch.gl), line 1349. It says that the second method surely loses, because `String` is below the union at the last place. So the block of the methods has no mark for a
+    winner that the language does not know, and the run throws in place of the end with "Julia can prefer one of them". `is_preferred`, line 1312, gives no answer for a union.
+  - *Proposal of the assistant:* `is_preferred` gets this rule of Julia, so Giulia selects the same method. For each union where the rule is not sure, `loses_surely` gives no answer, and the run ends with the message.
+  - *The seeds:* 202612260066, 202612260101, 202612260114, 202612260149, 202612260160, 202612260224, 202612260259, 202612260469 (two calls), 202612260524, 202612260552, 202612270099, 202612270115, 202612270178, 202612270416,
+    202612270452, 202612270567, 202612270568, 202612270570 and 202612270571.
+- [ ] **Fault 205: an order of three methods that is not transitive.** Seed 202612260330. Giulia selects the third method, and Julia throws a `MethodError`.
+
+  ```julia
+  function f47(a1::Any) return "2" end
+  function f47(a1::Union{Int,Nothing}, a2::T...) where {T} return "3" end
+  function f47(a1::Any, a2::Vector...) return "4" end
+  f47(nothing, ()...)             # Julia throws a MethodError, and Giulia gives 3
+  ```
+
+  - *The cause:* "3" wins against "2", and "2" wins against "4". "3" and "4" have no order, because `Vector` is more specific than `T` at the last place. So no method wins against each other one.
+  - *The place:* `list_best_methods` in [Selection.gl](../../compiler/Selection.gl), line 91. It keeps each method that no other one beats, so "3" stays alone. `find_winner` in [Machine.c](../../runtime/Machine.c) asks that the winner
+    beats each other method that fits.
+  - *Proposal of the assistant:* `list_best_methods` asks the same as `find_winner`.
+- [ ] **Fault 206: a call with an empty list that Giulia refuses.** Seed 202612260455. The edit has the error "there is no f46(Box, Int)", and Julia gives 3, because the list is empty in the run.
+
+  ```julia
+  function f46(a1::Union{T,Nothing}, a2::T, a3::Tuple{Int,Int}...) where {T} return "1" end
+  function f46(a1::Vector, a2::Union{Int,String}) return "2" end
+  function f46(a1::Shape) return "3" end
+  function f46() return "4" end
+  f46(Box(1), Int[]..., ()...)    # `Box <: Shape`
+  ```
+
+  - *The place:* the calls for each count of values in [ListCall.gl](../../compiler/ListCall.gl). *The cause is not known.*
+
 #### How part 6 is built
 
 Written on 2026-12-25, before the code. These points are proposals of the assistant, inside the approved design above.
