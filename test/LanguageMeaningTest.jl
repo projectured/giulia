@@ -198,6 +198,37 @@ const ORDERED_VALUES = [["(1, 2)", "(1, 3)", "(1,)", "()", "(1.0,)", "(NaN,)", "
     end
 end
 
+const COMPARISON_NAMES = ["==", "!=", "<", "<=", ">", ">="]
+
+"A type of a program with an order of its own."
+const ORDERED_TYPE = """
+    struct Size
+        width::Int
+    end
+    function Base.isless(a::Size, b::Size)::Bool
+        return a.width < b.width
+    end
+    """
+
+"Whether an error says that a comparison takes no call with one value or with three values."
+is_count_error(name, message) = startswith(message, "there is no method $name(") || message == "the operator `$name` as a value takes no 3 values in the language yet" ||
+    name == "isless" && (message == "`isless` needs 2 values" || startswith(message, "there is no isless("))
+
+@testset "without the library, a comparison with one value or with three values is an error of the program" begin
+    bodies = ["one = NAME(a)\n    return 1", "compare = NAME\n    return compare(a)", "compare = NAME\n    return compare(a, b, c)"]
+    rows = vec(collect(Iterators.product([COMPARISON_NAMES; "isless"], ["Int", "String", "Size", "Any"], bodies)))
+    checks = ["function check_$index(a::$type, b::$type, c::$type)\n    $(replace(body, "NAME" => name))\nend\n" for (index, (name, type, body)) in enumerate(rows)]
+    errors = find_check_errors(ask_about(ORDERED_TYPE * join(checks)))
+    @test [(row, get(errors, index, "")) for (index, row) in enumerate(rows) if !is_count_error(row[1], get(errors, index, ""))] == []
+end
+
+@testset "with the library, a comparison with one value is a function as in stock Julia" begin
+    values = ["3" => "[1, 3, 5]", "\"b\"" => "[\"a\", \"b\", \"c\"]", "(1, 2)" => "[(1, 1), (1, 2), (2, 0)]", "2.5" => "[1.0, 2.5, 0.0 / 0.0]", "Size(2)" => "[Size(1), Size(2), Size(3)]"]
+    calls = vec(["string(filter($name($value), $items))" for name in COMPARISON_NAMES, (value, items) in values])
+    text = ORDERED_TYPE * join("function run_$index(text::String)\n    return $call\nend\n" for (index, call) in enumerate(calls))
+    @test find_differences(compile_program(MEANING_LIBRARY * text), text, ["run_$index" => "" for index in eachindex(calls)]) == []
+end
+
 # Methods for values for which Julia computes nothing either: the head, the body, the calls that select it, and the values `a`, `b` and `c` of the calls.
 const OTHER_METHODS = [
     ("Base.length(x::Symbol)::Int", "return ncodeunits(string(x))", ["length(a)"], [":abc"]),

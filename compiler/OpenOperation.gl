@@ -646,10 +646,10 @@ function can_compute_open_call(program::Program, call::Int)
     return has_order_method(program, find_function_name(program, call), get_selecting_types(program.names, call))
 end
 
-# Whether the tree of an order, such as `isless(a, b)` for `a < b`, can call a method of the program for values of the types `types`.
+# Whether the tree of an order, such as `isless(a, b)` for `a < b`, can call a method of the program for values of the types `types`. Only an order of two values has a tree.
 function has_order_method(program::Program, name::Int, types::Vector{Int})
     names = program.names
-    if name < NAME_LESS || name > NAME_GREATER_EQUAL
+    if name < NAME_LESS || name > NAME_GREATER_EQUAL || length(types) != 2
         return false
     elseif name == NAME_GREATER || name == NAME_GREATER_EQUAL
         types = [types[2], types[1]]
