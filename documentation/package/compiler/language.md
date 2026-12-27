@@ -459,7 +459,8 @@ from one form to the other compiles nothing and runs no test ([decision 241](../
 
 ### A value that runs one time
 
-In `items[find(x)] += 1` and in `low <= read(file) < high`, the call runs one time, as in Julia, although the long form names its value two times. So each step runs in the order of Julia:
+In `items[find(x)] += 1` and in `low <= read(file) < high`, the call runs one time, as in Julia, although the long form names its value two times. So these forms have no long text with the same tree, unless this value is a name or
+a literal. Each step runs in the order of Julia:
 
 - In a chain, the values run from left to right, and a value runs only when the comparison before it is right.
 - In `items[find(x)] += next(x)`, first `items` and `find(x)` run, then the read of the element, then `next(x)`, and then the write.

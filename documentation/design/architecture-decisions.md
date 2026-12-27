@@ -6192,5 +6192,5 @@ language, so they call a method of the library. A method for values of the langu
   again when it gets its parts back.
 - **Some forms stay refused,** each with a message of its own: `- 2x` and `!2x`, which Julia reads as `(-2) * x` and `(!2) * x`; `≤` as a function; `0x1p3`; two marks in one place; `@inbounds begin` … `end`, whose block can give a value; and a
   text with a value above a definition.
-- **Shown by:** [SimpleFormTest.jl](../../test/SimpleFormTest.jl), which runs each form in Giulia and in stock Julia, the tests of the forms in [ReaderTest.gl](../../test/ReaderTest.gl) and [PrinterTest.gl](../../test/PrinterTest.gl), and the random
+- **Shown by:** [SimpleFormTest.jl](../../test/SimpleFormTest.jl), which runs each form in Giulia and in stock Julia, [ShortFormServerTest.jl](../../test/ShortFormServerTest.jl), where an edit of the form alone compiles nothing, the tests of the forms in [ReaderTest.gl](../../test/ReaderTest.gl) and [PrinterTest.gl](../../test/PrinterTest.gl), and the random
   comparisons `reader`, `printer` and `language`.
