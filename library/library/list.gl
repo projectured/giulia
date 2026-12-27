@@ -1,5 +1,7 @@
 # Functions for each list: an array, and a value of a type below `AbstractVector` that has the methods `size` and `getindex`. The names and the results are those of Julia.
 
+function size₇₁₇₂ end
+
 function size₇₁₇₂(items::Vector{T})::Tuple{Int} where {T}
     return (length(items),)
 end
@@ -112,4 +114,12 @@ end
 # Two lists that `isequal` calls equal have one hash, also when one of them is an array.
 function Base.hash(items::A, seed::UInt64)::UInt64 where {A<:AbstractVector}
     return hash(collect(items), seed)
+end
+
+# A list with one item gives it without a place.
+function Base.getindex(items::A)::T where {T, A<:AbstractVector{T}}
+    if length(items) != 1
+        throw(BoundsError(items, ()))
+    end
+    return items[1]
 end

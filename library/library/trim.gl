@@ -110,6 +110,8 @@ end
 
 function has_bytes₈₂₄₇ end
 
+function chopprefix₈₂₄₈ end
+
 # Without a text at the start, or the whole text when it starts with something else.
 function chopprefix₈₂₄₈(text::S,
                         prefix::P)::SubString{String} where {S<:Union{String,SubString{String}},
@@ -125,6 +127,8 @@ function chopprefix₈₂₄₈(text::S,
     return make_part(part.string, first, part.offset + part.ncodeunits)
 end
 
+function chopsuffix₈₂₄₉ end
+
 # Without a text at the end, or the whole text when it ends with something else.
 function chopsuffix₈₂₄₉(text::S,
                         suffix::P)::SubString{String} where {S<:Union{String,SubString{String}},
@@ -137,4 +141,16 @@ function chopsuffix₈₂₄₉(text::S,
         return part
     end
     return make_part(part.string, part.offset + 1, last)
+end
+
+# Without one line end, `\n` or `\r\n`, at the end.
+function chomp₈₃₅₂(text::S)::SubString{String} where {S<:Union{String,SubString{String}}}
+    count = ncodeunits(text)
+    if count > 0 && codeunit(text, count) == UInt8(10)
+        count = count - 1
+        if count > 0 && codeunit(text, count) == UInt8(13)
+            count = count - 1
+        end
+    end
+    return SubString(text, 1, thisind(text, count))
 end

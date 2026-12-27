@@ -7,6 +7,7 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  P4 [label="Port 4 · the JSON editor\n(in a real window)", group=P];
   A3 [label="A3 · arguments\nparts 1 to 6 are done", group=A];
   C4D [label="C4 · dictionaries", group=C];
   SX2 [label="Smaller executables 2 ·\nthe build leaves out\nmethods"];
@@ -45,7 +46,6 @@ digraph plan_map_language {
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   A4R [label="A4 · lists from a rule\n(ranges and own\nlists are done)", group=A];
-  P4 [label="Port 4 · the JSON editor\n(each key and click works,\nthe file for a person is open)", group=P];
   D4 [label="D4 · own getproperty\nparts 1 to 4 of 5 are done,\nthe proof comes later", group=D];
   B4 [label="B4 · type parameters\nparts 1 to 3 of 6 are done,\nmost of part 4 is done", group=B];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];

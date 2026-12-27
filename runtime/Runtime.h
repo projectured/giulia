@@ -334,6 +334,32 @@ typedef struct {
     int64_t change_count, change_room;
     ScopedChange *first_changes;        // the memory for the changes of the first task, or NULL before the first `with`
 } ScopedValues;
+
+// The computation of a constant that did not end yet, in the frame of its method. `compiler/ComputedConstant.gl` has the same type.
+typedef struct ConstantRecord {
+    int64_t slot;                       // of the method, such as `value WHITE()`
+    const struct ConstantRecord *outer; // the computation that needs this one, or NULL
+    char *next;                         // the free part of the region of the run at the start
+} ConstantRecord;
+
+// The words before the copies of a constant. The next entry starts at the end of this one.
+typedef struct {
+    int64_t slot;
+    char *end;
+} ConstantEntry;
+
+// The computed constants of a run. The code reads the list `values`, with an address for each slot: that of the value of a constant in the form of a value of an open type, and
+// NULL before the first use. `ConstantValue.h` describes the memory.
+typedef struct {
+    char **values;
+    int64_t slot_room;                  // of the list
+    char *memory, *end, *next;          // NULL before the first value; the entries lie before `end`, and the copies that the run makes now before `next`
+    size_t size, place_size;            // of the memory, and of the places in bytes
+    uint32_t *places;                   // of the copies in units of 8 bytes, one for each 8 bytes of the regions; empty but for the time of a copy
+    char *open_start, *open_end;        // the pages that are not read-only now, or NULL
+    const struct Machine *regions[2];   // the machines whose regions have the values of the run: both of a side of a traced run, or the one of a run with pages
+} ConstantValues;
+
 // A value in a text that the process joins from values: its kind and its 8 bytes. `compiler/LlvmOperation.gl` has the same numbers.
 enum PartKind {
     PART_TEXT, PART_SIGNED, PART_UNSIGNED,
@@ -417,7 +443,7 @@ typedef struct {
 
 // Where a task waits: nowhere when it runs or was never scheduled, in the line of the tasks that can run, for a `Base.Condition`, for the end of
 // another task, or for a time.
-enum TaskWait { WAIT_NONE, WAIT_LINE, WAIT_CONDITION, WAIT_TASK, WAIT_TIME };
+enum TaskWait { WAIT_NONE, WAIT_LINE, WAIT_CONDITION, WAIT_TASK, WAIT_TIME, WAIT_FILE };
 
 // A value of the type `Task`. `make_defined_type_tree` of `compiler/Type.gl` has the same fields. Each address is that of a value, or NULL for none.
 typedef struct Task {
@@ -443,6 +469,7 @@ typedef struct {
     int64_t active_declaration, active_writes_declaration;
     const ThrowsRecord *active_throws;
     const MeasureRecord *active_measures[MEASURE_GROUP_COUNT];
+    const ConstantRecord *active_constants;
     int64_t stop_delays;
 } TaskWords;
 
@@ -461,6 +488,8 @@ typedef struct TaskRecord {
     bool is_checked;                    // the check of the touched values started, which follows an exception that left the function of the task
     const char *const *entry_stack;
     int64_t wake_time;                  // of a task that sleeps, on the clock of `read_clock`
+    int file;                           // the open file that a task waits for
+    int64_t events;                     // the events of `poll` that end this wait, and after it those that came, or an error below 0
     Call *call;                         // in a traced run: the innermost open call of the task
     struct TaskRecord *before, *next;
     int64_t first_held, held_count;     // in a search: the values that the words of the stack point into, in the list of the held values
@@ -470,6 +499,8 @@ typedef struct TaskRecord {
 typedef struct TaskLine {
     Task *first, *last;
     TaskList sleeping;                  // the tasks that wait for a time, in the order of their times
+    TaskList polling;                   // the tasks that wait for an open file, in the order of their calls
+    int64_t look_time;                  // when the run looked at the files of these tasks for the last time, on the clock of `read_steady_time`
     int64_t test_time;                  // what the clock of a test shows, in nanoseconds since 1970, or 0 for a run with the clocks of the system
     struct TestFolder *folder;          // the files of a test, from its first use of one on
     RandomState random;                 // of the first task of the run
@@ -483,7 +514,7 @@ typedef struct TaskLine {
 } TaskLine;
 
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
-typedef struct {
+typedef struct Machine {
     char *next, *end;                   // the free part of the region
     void (*stop)(char **table, int64_t fault, int64_t first, int64_t second);      // it does not return
     char *(*allocate)(char **table, int64_t size);
@@ -636,8 +667,10 @@ typedef struct {
     int64_t (*is_given)(char **table, const TouchedValue *entry, const int64_t *values, int64_t count, int64_t uncounted);
     // The test of a value of an open type for a type such as `Box{<:Item}` uses this one. It says whether the first type is below the second one.
     bool (*is_subtype)(char **table, int64_t type, int64_t other);
-    // The entry 142 is empty.
-    void *first_empty_entry;
+    // A place needs a value of another type than the one that the code gives, and a method of `convert` can change it. The function that writes the place then changes nothing and gives NULL, and
+    // `needed_type` is the type of the place. The code calls the method of the language `%placed` with this type and the value, and then the function again. `needed_value` is the index of
+    // the value in the list of values of `make_struct` and `collect_values`.
+    const TypeDescription *needed_type;
     // The random numbers use the next three. `draw_number` gives a number from `first` to `last`. `fill_array` writes random elements into a new array: those
     // of `values`, or without it floats into an array of floats, and else numbers from `first` to `last`. `types` is that of the tasks.
     int64_t (*draw_number)(char **table, int64_t first, int64_t last, const int64_t *types);
@@ -645,8 +678,9 @@ typedef struct {
     void (*seed_numbers)(char **table, int64_t seed);
     // `call_system` uses the next one. `call` is the number of a function of Linux for files. The result is its number, or that of its error below 0.
     int64_t (*call_system)(char **table, int64_t call, char *first, char *second, int64_t number, int64_t other);
-    // The entries 147 to 152 are empty.
-    void *other_empty_entries[6];
+    int64_t needed_value;
+    // The entries 148 to 152 are empty.
+    void *other_empty_entries[5];
     // The methods of `write` for an `IOBuffer` use the next one. It adds the bytes of a text to the end of an array of bytes.
     void (*append_text)(char **table, Array *array, const Text *text);
     // The entry 154 is empty.
@@ -718,8 +752,15 @@ typedef struct {
     int64_t (*ask_type)(char **table, int64_t question, const char *asked, const char *other);
     // The next one makes the array of `subtypes(T)` or of `list_argument_types(f, place)`.
     char *(*list_types)(char **table, int64_t slot, const char *asked, int64_t array_type, int64_t element_type);
+    // The use of a computed constant reads the first word, a list with an address for each slot, and calls the method of the constant when the address is NULL. The method
+    // uses the two others. `start_constant` puts its record in the frame into the list of the computations, and ends the run when the same one waits already. `keep_constant`
+    // gives the constant its value, and says where the value lies from now on.
+    char **constants;
+    void (*start_constant)(char **table, int64_t slot, ConstantRecord *record);
+    char *(*keep_constant)(char **table, int64_t slot, char *value);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
+    TakeOutput *take_error_output;      // the same for the text that a program writes to `stderr`
     Text **names;                       // those of the program that runs, which the print reads
     int64_t name_count;
     Text **field_names;
@@ -727,6 +768,8 @@ typedef struct {
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
     void (*switch_task)(char **table, TaskRecord *next);
+    ConstantValues *constant_values;
+    const ConstantRecord *active_constants;     // the innermost computation of the task that runs, or NULL
 } Machine;
 
 // Gets a type whose name decides something in a run, because the result of a test then depends on this name. It is NULL for a print, whose text is no part of a result.
@@ -780,6 +823,8 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //   FAULT_NOT_YET                                      the address of the text of the reason
 //   FAULT_FIELD_BOUNDS                                 the number of a field that the value does not have, and the address of the value
 //   FAULT_FILE                                         0 and 0: a test that did with a file what no test can do, and the machine has the text
+//   FAULT_CONSTANT                                     the slot of the method of a computed constant, and a number of `enum ConstantFault`. The fault has the sum: the number
+//                                                      times `CONDITION_PLACE_UNIT`, and the slot
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
@@ -794,7 +839,9 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
              FAULT_STACK, FAULT_TYPE = 26, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
              FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_NOT_YET, FAULT_MAINTAINS, FAULT_NO_NUMBER, FAULT_OVERFLOW,
-             FAULT_FIELD_BOUNDS, FAULT_FILE };
+             FAULT_FIELD_BOUNDS, FAULT_FILE, FAULT_CONSTANT };
+// What a run did with a computed constant that it can not do: its computation needed its own value, the run wrote into the value, or the value has a task that did not end.
+enum ConstantFault { CONSTANT_NEEDS_ITSELF = 1, CONSTANT_IS_WRITTEN, CONSTANT_HAS_TASK };
 // What a program read before its first write, when the code does not give a field: an element of an array, a field whose text the machine has, or an element or a field
 // whose `UndefRefError` the program threw itself.
 enum UndefinedRead { UNDEFINED_ELEMENT, UNDEFINED_FIELD = -1, UNDEFINED_THROWN = -2 };
@@ -837,6 +884,10 @@ enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPP
 
 // The memory that one run can use. It is the same on each machine, so that a run does not depend on the machine.
 #define MEMORY_LIMIT ((size_t)4 << 30)
+// The memory that each process of the server can use, which checks and compiles whole programs. A process that has more than `MEMORY_LIMIT` stops when the
+// system has less than `SYSTEM_RESERVE` for it (`watch_free_memory`), so on a small machine, or in a job with a limit, it ends with a reason.
+#define SERVER_MEMORY_LIMIT ((size_t)8 << 30)
+#define SYSTEM_RESERVE ((int64_t)512 << 20)
 
 Program open_program(const char *code_path, int64_t slot_count);
 Program open_program_part(int file, int64_t place, int64_t size, int64_t slot_count);
@@ -866,12 +917,20 @@ bool was_stack_full(void);
 void follow_runs(void (*follow)(const Program *program, bool is_start));
 int64_t read_processor_time(void);
 int64_t read_steady_time(void);
-void sleep_in_run(int64_t end);
+struct pollfd;
+void sleep_in_run(int64_t end, struct pollfd *files, int64_t count);
 
 Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
 void leave_scopes(ScopedValues *scoped, const Handler *handler);
 void clear_touched_values(TouchedValues *touched);
+void map_constants(Machine *machine, int64_t slot_count);
+void clear_constants(ConstantValues *constants);
+void close_constants(ConstantValues *constants);
+int64_t find_constant_slot(const ConstantValues *constants, const char *address);
+bool has_constant_value(int64_t slot);
+void forget_constant_value(int64_t slot);
+bool write_constant_fault(const Program *program, const char *address, const char *instruction, const char *const *stack);
 TouchedList make_touched_list(TouchedList old);
 void free_touched_list(TouchedList *list);
 void hold_touched_values(char **table, const TouchedList *list);
@@ -879,8 +938,23 @@ const char *find_broken_value(char **table, int64_t *fault);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void set_value_print(PrintValue *print_value);
-void set_output(TakeOutput *take_output, void (*finish)(bool is_signal));
+void set_output(TakeOutput *take_output, TakeOutput *take_error_output, void (*finish)(bool is_signal));
 void finish_output(bool is_signal);
+
+// The programs that a program starts, in `Command.c`. In a run of the server, the process takes their text as that of a print. `Main.c`
+// writes these functions into `server_programs`. An executable has none of them: its programs write to its own files 1 and 2.
+typedef struct {
+    int (*find_output)(const Machine *machine, int file);   // the pipe in the place of the file 1 or 2, or an error below 0
+    int (*list_outputs)(int files[2]);                      // the pipes with the text; gives the count of them
+    void (*take_outputs)(const Machine *machine);
+} ServerPrograms;
+extern const ServerPrograms *server_programs, SERVER_PROGRAMS;
+void open_outputs(void);
+void forget_outputs(void);
+extern const char CLEANER_NAME[];               // of the process that deletes the folder of a test, below 16 bytes
+void continue_in_copy(void);                    // this process then only waits for the copy
+void end_programs_with_process(void);           // the same, and no program lives longer than the copy, as in a test
+void end_at_closed_pipe(void);                  // ends the process at an output that nobody reads any more, when a write of the program changed the signal for it
 int64_t read_instruction_sets(void);
 int write_instruction_sets(int64_t sets, char *text, size_t room);
 void move_array(char **table, Array *array, int64_t size);
@@ -917,6 +991,8 @@ void wait_for_task(char **table, Task *task, const int64_t *types);
 char *wait_for_notice(char **table, TaskList *condition);
 int64_t notify_tasks(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception);
 void sleep_task(char **table, Task *waiter, double seconds, char *value, const int64_t *types);
+int64_t wait_for_file(char **table, int64_t file, int64_t events, const int64_t *types);
+void wake_file_tasks(TaskLine *tasks, int64_t file, int64_t result);
 double read_time(char **table);
 int64_t read_clock(char **table);
 void add_waiter(char **table, Task *task, Task *waiter, const int64_t *types);
@@ -1069,6 +1145,7 @@ size_t get_written_memory(void);
 void give_back_free_memory(void);
 void delay_searches(int64_t reserve);
 void end_search_delay(void);
+void watch_free_memory(int64_t size, int64_t reserve);
 const Fault *get_fault(void);
 // The reason of the last fault for a process that has no names of the program: a broken condition names the slot of its method and the place
 // of the condition.
@@ -1168,6 +1245,12 @@ void *allocate_object(int64_t type, size_t size);
 void free_object(void *object);
 void *reallocate(void *memory, size_t size);
 void *map_memory(size_t size, int protection, int flags);
+// Gives 0 in a copy of this process, and the number of the copy in this process. Without a copy, the process ends.
+int make_copy(void);
+// Whether the error output of this process is the log of a server. No request may wait for the log, and a fault of the log is no fault of a request.
+extern bool has_log;
+// Writes a text to the error output as far as it takes the text now, and leaves the rest out.
+void write_log(const char *text, int64_t size);
 _Noreturn void fail(const char *message);
 void clear_selections(void);
 void record_selections(int64_t *record, int64_t size);

@@ -174,3 +174,109 @@ const TYPE_RUN_PROGRAM = """
         end
     end
 end
+
+const UNION_PRINT_PROGRAM = """
+    $(join(("struct $name\n    size::Int\nend\n" for name in ("Fern", "Beta", "Dune", "Alpha", "Echo", "Crow"))))
+    struct Box{T}
+        item::T
+    end
+    function show_plants()
+        return string(Union{Fern,Beta,Nothing,Dune,Alpha,Echo,Crow})
+    end
+    function show_type(value)
+        return string(typeof(value))
+    end
+    function list_plants()
+        return string(show_type(Union{Fern,Beta,Nothing,Dune,Alpha,Echo,Crow}[]), " ", show_type(Box{Union{Beta,String,Alpha}}(Beta(1))))
+    end
+    function print_plants(arguments::Vector{String})
+        println(show_plants(), " ", list_plants())
+        return 0
+    end
+    function test_plants()
+        return show_plants() == "Union{Nothing, Alpha, Beta, Crow, Dune, Echo, Fern}"
+    end
+    function test_list()
+        return list_plants() == "Vector{Union{Nothing, Alpha, Beta, Crow, Dune, Echo, Fern}} Box{Union{Alpha, Beta, String}}"
+    end
+    """
+
+# A struct has a random number in the store, and a new number in each new store. The order of six numbers is that of the six names in one of 720 stores.
+@testset "the print of a union has the order of the names of now" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            @test contains(last(send("set", "main"; input = UNION_PRINT_PROGRAM)), "\"tests\": {\"passed\": 2,")
+            ask_json(send, "start", "main", "a")
+            evaluate(codes...) = [get(answer, "value", answer) for answer in (ask_json(send, "evaluate", "a", code) for code in codes)]
+            @test evaluate("show_plants()", "list_plants()") ==
+                  ["\"Union{Nothing, Alpha, Beta, Crow, Dune, Echo, Fern}\"", "\"Vector{Union{Nothing, Alpha, Beta, Crow, Dune, Echo, Fern}} Box{Union{Alpha, Beta, String}}\""]
+            # A new name that keeps the order compiles nothing, and one that changes the order gives the new order.
+            send("rename", "main", "Crow", "Cress")
+            @test find_repeated_tests(last(send("test", "main"))) == ["test_list", "test_plants"]
+            send("rename", "main", "Alpha", "Zinnia")
+            send("test", "main")
+            @test ask_json(send, "update", "a")["code"] == 0
+            shown = "Vector{Union{Nothing, Beta, Cress, Dune, Echo, Fern, Zinnia}} Box{Union{Beta, String, Zinnia}}"
+            @test evaluate("show_plants()", "list_plants()") == ["\"Union{Nothing, Beta, Cress, Dune, Echo, Fern, Zinnia}\"", "\"$shown\""]
+            path = joinpath(folder, "print-plants")
+            @test first(send("build", "main", "print_plants(Vector{String})", path)) == 0
+            @test read(`$path`, String) == "Union{Nothing, Beta, Cress, Dune, Echo, Fern, Zinnia} $shown\n"
+            send("stop", "a")
+        end
+    end
+end
+
+# The text of `@NamedTuple{a::Int64}` in the compiler is `NamedTuple{:a,Tuple{Int}}`, and this text gives the type its place in a union. The first types stand in the program. The
+# others are only there in the run, which makes them from the types of the values.
+@testset "a union has one order for a type of the program and for a type that the run makes" begin
+    text = """
+        struct Zebra
+            size::Int
+        end
+        struct Alpha
+            size::Int
+        end
+        struct Moth
+            size::Int
+        end
+        struct Box{T}
+            item::T
+        end
+        function hide(value)::Any
+            return value
+        end
+        function list_names()
+            return [string(Vector{Union{@NamedTuple{a::Float64},Float64}}), string(Vector{Union{@NamedTuple{b::Bool,a::Float64},Nothing,Box{Int}}}),
+                string(Union{@NamedTuple{b::Int},@NamedTuple{a::Int,c::Int}}), string(Union{Zebra,Tuple{Int,Int,Int,Int,Int},Alpha,String}),
+                string(Union{@NamedTuple{a::Zebra},Zebra,Alpha}), string(Union{Box{Union{Zebra,Alpha}},Box{Union{Moth,Alpha}},Box{Int}})]
+        end
+        function name_type(value)
+            return string(typeof(value))
+        end
+        function list_made_names(first::T, second::S, third::R) where {T,S,R}
+            return [name_type(Union{@NamedTuple{a::T},T}[]), name_type(Union{@NamedTuple{b::Bool,a::T},Nothing,Box{T}}[]),
+                name_type(Union{@NamedTuple{b::T},@NamedTuple{a::T,c::T}}[]), name_type(Union{S,Tuple{T,T,T,T,T},R,String}[]),
+                name_type(Union{@NamedTuple{a::T},S,R}[]), name_type(Union{Box{Union{S,R,T}},Box{Union{Moth,R,T}},Box{T}}[])]
+        end
+        function test_names()
+            return list_names() == ["Vector{Union{Float64, @NamedTuple{a::Float64}}}", "Vector{Union{Nothing, Box{Int64}, @NamedTuple{b::Bool, a::Float64}}}",
+                "Union{@NamedTuple{a::Int64, c::Int64}, @NamedTuple{b::Int64}}", "Union{Alpha, String, NTuple{5, Int64}, Zebra}",
+                "Union{Alpha, @NamedTuple{a::Zebra}, Zebra}", "Union{Box{Int64}, Box{Union{Alpha, Moth}}, Box{Union{Alpha, Zebra}}}"]
+        end
+        function test_made_names()
+            return list_made_names(hide(Float32(1)), hide(Zebra(1)), hide(Alpha(1))) == ["Vector{Union{Float32, @NamedTuple{a::Float32}}}",
+                "Vector{Union{Nothing, Box{Float32}, @NamedTuple{b::Bool, a::Float32}}}", "Vector{Union{@NamedTuple{a::Float32, c::Float32}, @NamedTuple{b::Float32}}}",
+                "Vector{Union{Alpha, String, NTuple{5, Float32}, Zebra}}", "Vector{Union{Alpha, @NamedTuple{a::Float32}, Zebra}}",
+                "Vector{Union{Box{Float32}, Box{Union{Alpha, Float32, Moth}}, Box{Union{Alpha, Float32, Zebra}}}}"]
+        end
+        """
+    with_new_server(mktempdir()) do send
+        # Each new branch gives the structs other long numbers.
+        for index in 1:6
+            branch = index == 1 ? "main" : "copy$index"
+            index == 1 ? send("branch", "empty", "main") : send("branch", branch, "empty")
+            answer = last(send("set", branch, "--all"; input = text))
+            @test contains(answer, "\"tests\": {\"passed\": 2,")
+        end
+    end
+end

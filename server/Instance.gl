@@ -354,6 +354,9 @@ function evaluate_in_instance(store::Store, holder::Holder, instance::TakenInsta
     output_size = take_instance_number!(reader)
     output_start = take_instance_text!(reader)
     output = ProgramOutput(output_size, output_start, take_instance_text!(reader))
+    error_size = take_instance_number!(reader)
+    error_start = take_instance_text!(reader)
+    error_output = ProgramOutput(error_size, error_start, take_instance_text!(reader))
     if outcome == INSTANCE_REFUSED
         refuse_request(store, combine_texts(["the request does not fit the instance: ", text]))
     end
@@ -381,7 +384,8 @@ function evaluate_in_instance(store::Store, holder::Holder, instance::TakenInsta
         close_file(connection)
     end
     write_text_field!(writer, "outcome", get_outcome_name(outcome))
-    write_output_field!(writer, output)
+    write_output_field!(writer, "output", output)
+    write_output_field!(writer, "error_output", error_output)
     if outcome != OUTCOME_PASSED
         fault = RunFault(kind, 0, 0, text)
         if has_fault_slot(kind)
@@ -1099,6 +1103,44 @@ end
 
 # --------------------------------------------------------------------------------------------------------------------------------- the code
 
+# Write the number of a thing at the places where a use names it. `numbers` has a number for each name in `tokens`, or 0. A type such as `Pair{Item,Item}` names
+# a thing at more than one place, and `Item::` in `@NamedTuple{Item::Int}` is the name of a part.
+function add_used_number!(numbers::Vector{Int}, tokens::Vector{Token}, code::String, use::Use, name::Int, number::Int)
+    last = use.node.last
+    if use.role == USE_TYPE && is_named_call(use.node) && length(use.node.children) > 0
+        # The type of the call `Box{Item}(item)` ends before the values.
+        last = use.node.children[1].first - 1
+    end
+    for index in 1:length(tokens)
+        token = tokens[index]
+        if token.name == name && token.first >= use.node.first && token.last <= last && !(use.role == USE_TYPE && is_part_name(code, token))
+            numbers[index] = number
+            if use.role != USE_TYPE
+                return
+            end
+        end
+    end
+end
+
+# Whether a `::` stands behind a name, with or without a space before it.
+function is_part_name(code::String, token::Token)
+    place = token.last + 1
+    while place <= ncodeunits(code) && get_byte(code, place) == 32
+        place = place + 1
+    end
+    return place < ncodeunits(code) && get_byte(code, place) == 58 && get_byte(code, place + 1) == 58
+end
+
+# Add the first byte of each name that is the name and the value of a keyword or of a part, as in `draw(; size)` and `(; size)`.
+function add_short_names!(places::Vector{Int}, node::Node)
+    if node.kind == NODE_KEYWORD && node.name != 0 && node.children[1].kind == NODE_NAME && node.children[1].first == node.first
+        push!(places, node.first)
+    end
+    for child in node.children
+        add_short_names!(places, child)
+    end
+end
+
 # The code of a request with the long number of its thing in the place of each name that means a thing, as the binder does for the text of a definition. The
 # code keeps its lines, so each error of the compiler has the line of the agent. When a name means more than one thing, `bound.fault` says it. A use of a
 # field keeps its name, and the compiler gets the structs that have a field with this name.
@@ -1115,8 +1157,12 @@ function bind_request_code!(bound::BoundProgram, state::InstanceState, code::Str
         # The compiler gives the same errors.
         return code
     end
-    written = Int[]
+    tokens = Token[]
+    list_name_tokens!(tokens, read_tokens(code, names))
     numbers = Int[]
+    for token in tokens
+        push!(numbers, 0)
+    end
     for use in collect_uses(names, request.tree)
         if use.role != USE_OWNER && use.role != USE_MEMBER && use.role != USE_FIELD
             name = get_used_name(names, use)
@@ -1124,28 +1170,32 @@ function bind_request_code!(bound::BoundProgram, state::InstanceState, code::Str
             if bound.fault != ""
                 return code
             end
-            if index != 0 && find_number_place(written, name) == 0
-                push!(written, name)
-                push!(numbers, load_thing!(bound, index).number)
+            if index != 0
+                add_used_number!(numbers, tokens, code, use, name, load_thing!(bound, index).number)
             end
         elseif use.role == USE_FIELD
             give_field_structs!(bound, get_used_name(names, use))
         end
     end
+    short_names = Int[]
+    add_short_names!(short_names, request.tree)
     bytes = UInt8[]
     place = 1
-    tokens = Token[]
-    list_name_tokens!(tokens, read_tokens(code, names))
-    for token in tokens
-        if find_number_place(written, token.name) != 0
+    for index in 1:length(tokens)
+        token = tokens[index]
+        if numbers[index] != 0
             append_text!(bytes, get_text_part(code, place, token.first - 1))
+            if has_number(short_names, token.first)
+                append_text!(bytes, get_text_part(code, token.first, token.last))
+                append_text!(bytes, " = ")
+            end
             # The `$name` of a text has its number in parentheses.
             is_after_dollar = token.first > 1 && get_byte(code, token.first - 1) == 36
             if is_after_dollar
                 append_text!(bytes, "(")
             end
             append_text!(bytes, "var\"")
-            append_text!(bytes, get_text(names, numbers[find_number_place(written, token.name)]))
+            append_text!(bytes, get_text(names, numbers[index]))
             append_text!(bytes, "\"")
             if is_after_dollar
                 append_text!(bytes, ")")
@@ -1189,10 +1239,23 @@ function find_request_obstacle(bound::BoundProgram, reached::Vector{Int})
     for slot in slots
         error_slot = find_value(obstacles.error_slots, slot)
         if error_slot != 0
-            return combine_texts(["the request can not run, because ", get_text(program.names, error_slot), " has an error"])
+            return describe_request_obstacle(program, error_slot)
+        end
+    end
+    # The list of the errors has only the codes that the program needs. The values of a request can need another exact code of a method.
+    for slot in slots
+        if has_made_tree(program.names, slot)
+            text = find_question_text!(program, ASK_FUNCTION, slot)
+            if text != "" && !is_function_valid(read_function_answer(program, text))
+                return describe_request_obstacle(program, find_error_slot(bound, slot))
+            end
         end
     end
     return ""
+end
+
+function describe_request_obstacle(program::Program, error_slot::Int)
+    return combine_texts(["the request can not run, because ", get_text(program.names, error_slot), " has an error"])
 end
 
 # The request `evaluate` for the instance: the table entries of each slot that the code reaches, the names of the types among them, and the code. The code of
@@ -1218,7 +1281,7 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     end
     use = use_code!(program, reached, String[])
     if use.fault != ""
-        error(use.fault)
+        error(show_names(bound, use.fault))
     end
     numbers = [0]
     for slot in used

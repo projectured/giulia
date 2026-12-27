@@ -2213,6 +2213,36 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    # The program needs the code of `weigh` for `Box{Int}` only. The values of a request can need another code, or the general one.
+    @testset "a request that reaches the code of a method with a type parameter names the error of the method, method $head" for head in ("weigh(box::Box)::Int", "weigh(box::Box{T})::Int where {T}")
+        text = """
+            struct Box{T}
+                item::T
+            end
+            function open_box(item)::Any
+                return Box(item)
+            end
+            function $head
+                return missing_call(1)
+            end
+            function carry(box::Box{Int})::Int
+                return weigh(box)
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            describe(answer) = get(answer, "value", get(answer, "error", answer))
+            evaluate(code) = describe(ask_json(send, "evaluate", "a", code))
+            for code in ("weigh(Box(2))", "weigh(open_box(2))", "weigh(Box(\"a\"))", "weigh(open_box(\"a\"))", "carry(Box(2))", "Any[weigh(Box(\"a\"))]", "weigh(Box(Box(2)))")
+                @test (code, startswith(string(evaluate(code)), "the request can not run, because weigh(")) == (code, true)
+            end
+            @test evaluate("Box(2)") == "Box{Int64}(2)"
+            set_program!(send, replace(text, "missing_call(1)" => "1"))
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test evaluate.(["weigh(open_box(2))", "weigh(Box(\"a\"))", "carry(Box(2))"]) == ["1", "1", "1"]
+        end
+    end
+
     @testset "the print of an instance names each type as the program names it now" begin
         with_instance_server(; program = OPEN_PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")
@@ -2227,6 +2257,47 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_json(send, "update", "a")["code"] == 0
             answers = [ask_json(send, "evaluate", "a", code) for code in ("repr(forms)", "forms", "string(typeof(shape))")]
             @test [get(answer, "value", answer) for answer in answers] == [repr("Form[Disk(1)]"), "Form[Disk(1)]", repr("Disk")]
+        end
+    end
+
+    @testset "a name of a keyword, a field or a symbol in a request is no use of a constant or a function with this name" begin
+        program = """
+            const width = 3
+            struct Size
+                width::Int
+                compute::Function
+            end
+            mutable struct Cell
+                width::Int
+            end
+            function compute(number::Int)::Int
+                return number * 2
+            end
+            function apply(action::Function, number::Int)
+                return action(number)
+            end
+            function keep(number::Int)::Int
+                return number
+            end
+            function get_width(; width::Int = 1, compute::Function = keep)::Int
+                return compute(width)
+            end
+            """
+        codes = ["get_width(; width = width)", "get_width(; width)", "get_width(; compute = compute, width = 4)", "get_width(; compute, width)", "get_width(; width = width) + width",
+                 "get_width(width = width)", "get_width(width = 4) + width", "get_width(width = width, compute = compute) + compute(1)",
+                 "(; width = width)", "(; width, height = width)", "(width = 4, height = width)", "(; width).width + width", "(; Cell(5).width).width + width", "Size(width, compute).width + width",
+                 "Size(1, compute).compute(width) + compute(1)", "(width, :width, compute(1), :compute)", "getfield(Cell(5), :width) + width", "\"\$(get_width(; width)) \$width \$(Cell(6).width)\"",
+                 "apply(width -> width + 1, width)", "apply(number -> get_width(; width = number) + width, 5)", "(width = width,) isa @NamedTuple{width::Int}", "(Size = Size(1, compute),) isa @NamedTuple{Size::Size}", "Tuple{Size,Vector{Size}} == Tuple{Size,Vector{Size}}", "Any[width, (width = width,), :width][3]"]
+        with_instance_server() do send, server, folder
+            functions = join("function use_$index()\n return $code\nend\n" for (index, code) in enumerate(codes))
+            @test ask_json(send, "set", "main"; input = program * functions)["errors"] == []
+            send("start", "main", "a")
+            for (index, code) in enumerate(codes)
+                in_program, in_request = ask_json(send, "evaluate", "a", "use_$index()"), ask_json(send, "evaluate", "a", code)
+                @test (code, get(in_request, "value", in_request)) == (code, get(in_program, "value", "no value"))
+            end
+            @test ask_json(send, "evaluate", "a", "cell = Cell(1)\ncell.width = width\ncell.width")["value"] == "3"
+            @test ask_json(send, "evaluate", "a", "get_width(;\n  width = width,\n  height = width)")["errors"] == [Dict("line" => 1, "message" => "get_width() has no keyword height")]
         end
     end
 

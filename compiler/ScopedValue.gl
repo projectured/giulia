@@ -14,7 +14,7 @@ const FIRST_SLOT_START = "first "
 const SCOPED_READ_NAME = "getindex(ScopedValue)"
 
 function is_scoped_value(tree::Node)
-    return tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_CALL
+    return tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_CALL && tree.children[1].name == NAME_SCOPED_VALUE
 end
 
 function get_first_value(tree::Node)::Node
@@ -145,6 +145,7 @@ function find_with_type!(checker::FunctionChecker, node::Node)::Int
         pair.target = 0
         if is_scoped_name(program, name)
             if keep_call_type!(pair, find_method_result_type!(checker, pair, get_first_slot(names, name))) != NEVER
+                found = place_scoped_child!(checker, pair, 2, found, pair.type)
                 check_placed_value!(checker, value, found, pair.type, combine_texts(["the scoped value ", get_text(names, name)]))
             end
         else
@@ -207,11 +208,11 @@ function write_with!(writer::LlvmWriter, node::Node)
     called = write_value!(writer, call.children[1])
     values = String[]
     for index in 2:length(node.children)
-        push!(values, write_value!(writer, node.children[index].children[2]))
+        push!(values, write_value!(writer, get_unplaced_value(node.children[index].children[2])))
     end
     for index in 1:length(values)
         pair = node.children[index + 1]
-        placed = write_placed!(writer, node, values[index], pair.children[2].type, pair.type)
+        placed = write_changed!(writer, node, pair.children[2], values[index], pair.type)
         values[index] = write_converted!(writer, placed, pair.type, NAME_ANY)
     end
     note_node!(writer, node)

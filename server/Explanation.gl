@@ -78,7 +78,8 @@ end
 function end_explanation(writer::JsonWriter, shown::String, report::RunReport)
     writer.bytes = UInt8[]
     append_text!(writer.bytes, shown)
-    write_output_field!(writer, report.output)
+    write_output_field!(writer, "output", report.output)
+    write_output_field!(writer, "error_output", report.error_output)
     close_object!(writer)
     return make_shown_answer(make_text(writer.bytes))
 end
@@ -328,6 +329,7 @@ struct RunReport
     fault_calls::CallList
     last_calls::CallList
     output::ProgramOutput                    # what the test printed in the new program
+    error_output::ProgramOutput              # its text for `stderr`
 end
 
 # Run a test in the program where it fails, which is the last one, and side by side in the one where it passed, when there is one.
@@ -390,11 +392,11 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
             end
             normal_use = use_code!(program.bound.program, list_slot_names(program, normal_slots), [TEST_SIGNATURE])
             if normal_use.fault != ""
-                error(normal_use.fault)
+                error(show_names(program.bound, normal_use.fault))
             end
             traced_use = use_code_of_kind!(program.bound.program, ASK_TRACED_CODE, list_slot_names(program, traced), String[])
             if traced_use.fault != ""
-                error(traced_use.fault)
+                error(show_names(program.bound, traced_use.fault))
             end
             if index == 1
                 first_caller = normal_use.callers[1]
@@ -450,10 +452,14 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     difference_calls = read_calls!(reader, new_program.bound.program)
     fault_calls = read_calls!(reader, new_program.bound.program)
     last_calls = read_calls!(reader, new_program.bound.program)
-    output_size = read_answer_word!(reader)
-    output_start = read_answer_text!(reader)
-    output = ProgramOutput(output_size, output_start, read_answer_text!(reader))
-    return RunReport(state, fault, place, old_value, new_value, difference_calls, fault_calls, last_calls, output)
+    output = read_program_output!(reader)
+    return RunReport(state, fault, place, old_value, new_value, difference_calls, fault_calls, last_calls, output, read_program_output!(reader))
+end
+
+function read_program_output!(reader::AnswerReader)
+    size = read_answer_word!(reader)
+    start = read_answer_text!(reader)
+    return ProgramOutput(size, start, read_answer_text!(reader))
 end
 
 function has_one_value(values::Vector{Int})

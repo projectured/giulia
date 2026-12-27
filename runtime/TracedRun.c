@@ -97,7 +97,7 @@ static CallList difference_calls, fault_calls;
 static CallList last_calls;
 static Call no_call;                    // a run that awaits this call stops only at its own end
 static bool is_alone;
-static KeptOutput output;               // what the run of the new program printed
+static KeptOutput output, error_output; // what the run of the new program printed, and its text for `stderr`
 
 // ------------------------------------------------------------------------------------------------------------------------ the runs
 
@@ -199,10 +199,10 @@ static void leave_run(void) {
     leave_side(side, EVENT_FAULT, NULL);
 }
 
-// Whether the fault of a side names a method: a broken condition or a broken declaration. The server writes the reason of such a fault.
+// Whether the fault of a side names a method: a broken condition, a broken declaration, or that of a computed constant. The server writes the reason of such a fault.
 static bool has_fault_method(const Side *side) {
     int64_t kind = side->fault_numbers[0];
-    return kind == FAULT_REQUIRES || kind == FAULT_PROVIDES || kind == FAULT_MAINTAINS || kind == FAULT_DECLARES;
+    return kind == FAULT_REQUIRES || kind == FAULT_PROVIDES || kind == FAULT_MAINTAINS || kind == FAULT_DECLARES || kind == FAULT_CONSTANT;
 }
 
 static bool is_in_time(const Side *side) {
@@ -227,6 +227,12 @@ static void stop_side(int number, siginfo_t *information, void *context) {
     bool is_stack = number == SIGSEGV && address >= page && address < page + STACK_LIMIT_SIZE;
     const char *text = number == SIGPROF ? "the run did not end in its time" : is_stack ? "the stack is full" : strsignal(number);
     if (is_stack) side->fault_numbers[0] = FAULT_STACK;
+    int64_t constant = number == SIGSEGV && !is_stack ? find_constant_slot(&side->constant_values, address) : 0;
+    if (constant) {
+        side->fault_numbers[0] = FAULT_CONSTANT;
+        side->fault_numbers[1] = constant + CONSTANT_IS_WRITTEN * CONDITION_PLACE_UNIT;
+        text = "";
+    }
     set_fault_text(side, text, strlen(text));
     leave_side(side, EVENT_FAULT, NULL);
 }
@@ -238,6 +244,7 @@ static void enter_test(void) {
 }
 
 static void keep_run_output(const char *bytes, int64_t size) { keep_output(&output, bytes, size); }
+static void keep_run_error_output(const char *bytes, int64_t size) { keep_output(&error_output, bytes, size); }
 
 static size_t get_used_size(const Machine *machine) { return machine->next - machine->region; }
 
@@ -294,7 +301,8 @@ static int64_t count_side_memory(char **table) {
 }
 
 static void make_side_machine(SideMachine *side_machine, Side *side, Program *table, void (*note)(char **, char *, int64_t, int64_t)) {
-    Machine machine = make_machine(MEMORY_SIZE, leave_run);
+    Machine machine = make_machine(REGION_SIZE, leave_run);
+    machine.end = machine.region + MEMORY_SIZE;
     machine.note_c_address = note_side_c_address;
     machine.count_memory = count_side_memory;
     machine.grow = move_array;          // an array in two regions must ask for the same memory in both runs
@@ -306,7 +314,12 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.field_names = table->field_names;
     machine.scoped_values = &side->scoped_values;
     machine.touched_values = &side->touched_values;
-    if (side == &sides[1]) machine.take_output = keep_run_output;
+    machine.constant_values = &side->constant_values;
+    map_constants(&machine, table->slot_count);
+    if (side == &sides[1]) {
+        machine.take_output = keep_run_output;
+        machine.take_error_output = keep_run_error_output;
+    }
     machine.tasks = &side->tasks;
     machine.switch_task = switch_side_task;
     *side_machine = (SideMachine){machine, side};
@@ -331,23 +344,34 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
         side->inner = copy_program(&input->program);
         side->stack = map_memory(STACK_LIMIT_SIZE + STACK_SIZE, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE);
         if (mprotect(side->stack + STACK_LIMIT_SIZE, STACK_SIZE, PROT_READ | PROT_WRITE) < 0) fail("cannot make a stack");
-        side->partners = map_memory(MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+        side->partners = map_memory(REGION_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
         side->writes = map_memory(WRITES_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+        side->constant_values.places = map_memory(MEMORY_LIMIT, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     }
     leave_scopes(&side->scoped_values, NULL);
+    clear_constants(&side->constant_values);
     start_side_tasks(side);             // it writes into the tasks of the run before
     if (!is_first) {
-        madvise(side->partners, MEMORY_SIZE, MADV_DONTNEED);
-        munmap(side->outer_machine.machine.region, MEMORY_SIZE);
-        munmap(side->inner_machine.machine.region, MEMORY_SIZE);
+        madvise(side->partners, REGION_SIZE, MADV_DONTNEED);
+        munmap(side->outer_machine.machine.region, REGION_SIZE);
+        munmap(side->inner_machine.machine.region, REGION_SIZE);
     }
-    if (side == &sides[1]) output.size = 0;
+    if (side == &sides[1]) {
+        SERVER_PROGRAMS.take_outputs(&side->outer_machine.machine);        // the end of the run before
+        output.size = error_output.size = 0;
+    }
     side->input = input;
     fill_table(&side->inner, input->traced_offsets, input->normal_offsets);
     if (is_all_traced) fill_table(&side->outer, input->traced_offsets, input->normal_offsets);
     else fill_table(&side->outer, input->normal_offsets, input->traced_offsets);
     make_side_machine(&side->outer_machine, side, &side->outer, ignore_write);
     make_side_machine(&side->inner_machine, side, &side->inner, note_write);
+    // An object of a constant has a partner, as one of a changed call has, because one run can compute the constant before the other one.
+    side->constant_values.memory = side->constant_values.end = side->constant_values.next = side->inner_machine.machine.region + MEMORY_SIZE;
+    side->constant_values.size = CONSTANT_SIZE;
+    side->constant_values.place_size = MEMORY_LIMIT;    // two regions, and 4 bytes for each 8
+    side->constant_values.regions[0] = &side->outer_machine.machine;
+    side->constant_values.regions[1] = &side->inner_machine.machine;
     side->young = side->inner_machine.machine.region;
     side->write_count = side->call_count = side->tick_count = side->tick_limit = 0;
     side->call = side->awaited = NULL;
@@ -597,6 +621,13 @@ static void write_text(const char *text, int64_t size) {
     write_bytes(answer_file, text, size);
 }
 
+static void write_kept_output(const KeptOutput *kept) {
+    char end[OUTPUT_END];
+    write_number(kept->size);
+    write_text(kept->start, kept->size < OUTPUT_START ? kept->size : OUTPUT_START);
+    write_text(end, copy_output_end(kept, end));
+}
+
 static void write_description(const Description *description) { write_text(description->bytes, description->count); }
 
 // Writes a list from the call with the place `first` on.
@@ -616,6 +647,10 @@ void compare_test_runs(const char *code_path, const char *agent_folder) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
     read_request(&header, sizeof header);
+    if (header.has_outside_effect[0] || header.has_outside_effect[1]) {
+        continue_in_copy();             // the server can end this process at each time, and the next one must see it
+        end_programs_with_process();
+    }
     program = open_program(code_path, header.slot_count);
     enter_agent_folder(agent_folder);
     for (int64_t index = 2 - header.program_count; index < 2; index++) read_input(&inputs[index]);
@@ -658,8 +693,7 @@ void compare_test_runs(const char *code_path, const char *agent_folder) {
     write_calls(&last_calls, last_calls.count < CALL_LIMIT ? 0 : last_calls.total_count);
     // The report is complete. The run still has the rest of its text.
     if (header.can_print) continue_run(new_side, &no_call);
-    char end[OUTPUT_END];
-    write_number(output.size);
-    write_text(output.start, output.size < OUTPUT_START ? output.size : OUTPUT_START);
-    write_text(end, copy_output_end(&output, end));
+    SERVER_PROGRAMS.take_outputs(&sides[1].outer_machine.machine);     // a program can end while nothing waits for it
+    write_kept_output(&output);
+    write_kept_output(&error_output);
 }

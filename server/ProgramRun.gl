@@ -51,7 +51,7 @@ function answer_run(store::Store, branch::String, pause_text::String, level::Int
     reached = find_reached_slots(program, ASK_CODE, [entries.first_slot, entries.advance_slot])
     use = use_code!(program, reached, [combine_texts([state_type, "\n", state_type]), state_type])
     if use.fault != ""
-        error(use.fault)
+        error(show_names(bound, use.fault))
     end
     places = Int[]
     text = UInt8[]
@@ -444,7 +444,7 @@ function try_to_find_run_update(store::Store, run::ProgramRun, number::Int)
         if reason == ""
             reason = combine_texts(["the process of the update ended with ", describe_process_end(code)])
         end
-        return make_run_message(Int[], Int[], SlotNames(Int[], String[]), make_refused_line(number, combine_texts(["a fault in the server: ", reason])), "", 0)
+        return make_run_message(Int[], Int[], SlotNames(Int[], String[]), make_refused_line(number, describe_fault(reason)), "", 0)
     end
     close_file(fault)
     # The words of a copy: the count of the slots of the code after the update, or -1 for a refusal; the code file; the number and the key of each slot; and
@@ -496,7 +496,7 @@ function make_run_update(bound::BoundProgram, run::ProgramRun)
     reached = find_reached_slots(program, ASK_CODE, [entries.advance_slot])
     use = use_code!(program, reached, [combine_texts([run.state_type, "\n", run.state_type])])
     if use.fault != ""
-        error(use.fault)
+        error(show_names(bound, use.fault))
     end
     append_word!(words, length(reached))
     append_word!(words, use.file)

@@ -29,6 +29,7 @@ The outcome of some tests in stock Julia, each with the slots of the functions t
 too often has the outcome "no end". A test has the outcome "stopped" when no method or constructor fits a call, or two without a winner, when a value does not have the
 field that a use finds by its name, when this field has no value, when a write finds a field of a struct that can not change, when a value does not fit into the type of a
 field, when a condition gets a value that is no `Bool`, when a value does not have the type behind it, as in `f(x)::Int`, or when an index is outside of a text or an array.
+A program for Julia has no definition with an error, so a test with a call of such a function has the outcome "missing function". The language blocks this test.
 """
 function run_tests_in_julia(program, tests; get_shown_name = identity)
     used_slots, call_count, stack_address = Set{String}(), Ref(0), get_stack_address()
@@ -50,7 +51,8 @@ function run_tests_in_julia(program, tests; get_shown_name = identity)
                         is_stop = exception isa Union{MethodError,FieldError,InexactError,BoundsError,UndefRefError} ||
                                   exception isa ErrorException && startswith(exception.msg, "setfield!: immutable struct") ||
                                   exception isa TypeError && exception.func in (:setfield!, :if, :typeassert)
-                        is_stop ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
+                        is_missing = exception isa UndefVarError && exception.scope === julia_module
+                        is_stop ? "stopped" : is_missing ? "missing function" : exception isa NoEndException ? "no end" : rethrow()
                     end
                     (outcome, copy(used_slots))
                 end for test in tests)

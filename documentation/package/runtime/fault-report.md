@@ -26,6 +26,7 @@ A test that fails says only that it fails. The report says which call gives anot
 | `ended` | where the run ended, when it gave no result, with the reason, and with the type of the exception in the field `exception`. A fault in a condition names this condition. |
 | `last_calls` | the calls of the test itself with their results, when no call in the test differs or the test never passed |
 | `output` | what the test printed in the program of now, when it printed something. A text of more than 10,000 bytes shows its start and its end ([instance.md](instance.md#what-a-request-prints)). |
+| `error_output` | the same for its text for the standard error output |
 | `note` | why there is no difference, such as a C function that can give something else each time |
 
 ## How the report is made
@@ -105,6 +106,8 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 - **The read of a first value** is a call of its own, `first DEPTH()`, so an edit of a first value is named as such. Two calls in a `with` belong together only when the scoped values
   that a `with` of one of the two runs gave a value are equal too. So after an edit of a value in a `with`, the report names the method with this `with`, and the calls below it have
   no partner.
+- **The first use of a computed constant** is a call of its own with the name of the constant, such as `WHITE`.
+  So the report names an edit of a function that computes the constant.
 - **An expression with a closure of many lines**, such as a call with a `do` block, ends after the first line of the closure: `each(numbers) do number::Int …`.
 - **A function that calls a value can call each value whose code ran.** The text of `cell.compute(2)` names no slot. So the server takes the functions with such a call from
   their local facts, and gives traced code to them and to the code of each value that the run called. The callers, the writes and the last calls are then complete.

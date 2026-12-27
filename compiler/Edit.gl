@@ -64,14 +64,15 @@ function find_things(bound::BoundProgram, reference::String)::Vector{Int}
     return found
 end
 
-# The methods of the functions and of the structs that a name can mean.
+# The methods of the functions and of the types that a name can mean. A constant has methods in a merge before an agent decides, and in a program that an older version
+# of Giulia merged.
 function find_methods(bound::BoundProgram, name::String)
     methods = Int[]
     for index in find_things(bound, name)
-        kind = load_thing!(bound, index).kind
-        if kind == NODE_FUNCTION
+        thing = load_thing!(bound, index)
+        if thing.kind == NODE_FUNCTION
             push!(methods, index)
-        elseif kind == NODE_FUNCTION_NAME || is_struct_thing(load_thing!(bound, index))
+        elseif thing.kind != KIND_GROUP
             for method in list_thing_methods(bound, index)
                 push!(methods, method)
             end
@@ -435,7 +436,7 @@ function check_new_name!(bound::BoundProgram, thing::Thing, name::String)
     end
 end
 
-# Delete a struct, a constant, a method, a function with its methods, or an empty group.
+# Delete a constant, a method, a function or a type with its methods, or an empty group.
 function delete_thing!(bound::BoundProgram, reference::String)
     index = find_meant_thing!(bound, reference)
     if index != 0
@@ -452,7 +453,7 @@ function delete_found_thing!(bound::BoundProgram, index::Int, reference::String)
     elseif thing.kind == KIND_GROUP && length(load_members!(bound, index)) > 0
         refuse!(bound, combine_texts(["the group ", reference, " is not empty"]))
     else
-        if thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
+        if thing.kind != KIND_GROUP
             for method in copy(list_thing_methods(bound, index))
                 remove_thing!(bound, method)
             end
@@ -514,7 +515,7 @@ function is_used_as_field(bound::BoundProgram, index::Int)
     return false
 end
 
-# Put a thing at the end of a group, or behind another thing of it when `behind` is not "". The methods of a function go with it.
+# Put a thing at the end of a group, or behind another thing of it when `behind` is not "". The methods of a function or of a type go with it.
 function move_thing!(bound::BoundProgram, reference::String, group_name::String, behind::String)
     index = find_meant_thing!(bound, reference)
     if index == 0
@@ -526,7 +527,7 @@ function move_thing!(bound::BoundProgram, reference::String, group_name::String,
         return
     end
     moved = [index]
-    if thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
+    if can_have_methods(thing)
         for method in sort_things(bound, list_thing_methods(bound, index))
             push!(moved, method)
         end

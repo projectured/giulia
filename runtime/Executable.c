@@ -158,20 +158,20 @@ static void fill_empty_places(Program *program) {
 // process gives the memory of the buffer and also empties it: the C library loses text when a pipe does not wait, and it gives no reason at a full disk.
 static char output_buffer[64 << 10];
 static bool is_output_buffered;
-static volatile bool is_writing;                             // a write of the output is in work, so nobody knows how much of its text is out
+static volatile bool is_writing;                             // a write of the file 1 is in work, so nobody knows how much of its text is out
 enum { SAFE_PIECE_SIZE = 4096, SIGNAL_PATIENCE = 100 };      // a pipe with room takes this many bytes without a wait; milliseconds
 
-// Writes all bytes, and gives false at an error. The signal `SIGPIPE` ends the process when nobody reads a pipe any more.
-static bool write_all(const char *bytes, int64_t size) {
-    is_writing = true;
+// Writes all bytes into the file 1 or 2, and gives false at an error. The signal `SIGPIPE` ends the process when nobody reads a pipe any more.
+static bool write_all(int file, const char *bytes, int64_t size) {
+    is_writing = file == STDOUT_FILENO;
     while (size > 0) {
-        ssize_t count = write(STDOUT_FILENO, bytes, size);
+        ssize_t count = write(file, bytes, size);
         if (count >= 0) {
             bytes += count;
             size -= count;
         } else if (errno == EAGAIN) {
             // The process that started this one made the output a file without a wait.
-            poll(&(struct pollfd){.fd = STDOUT_FILENO, .events = POLLOUT}, 1, -1);
+            poll(&(struct pollfd){.fd = file, .events = POLLOUT}, 1, -1);
         } else if (errno != EINTR) {
             break;
         }
@@ -185,7 +185,7 @@ static bool empty_output_buffer(void) {
     if (__fbufsize(stdout) != sizeof output_buffer) return fflush(stdout) == 0;
     size_t size = __fpending(stdout);
     if (size == 0) return true;
-    bool is_written = write_all(output_buffer, size);
+    bool is_written = write_all(STDOUT_FILENO, output_buffer, size);
     int error = errno;
     __fpurge(stdout);
     errno = error;
@@ -196,6 +196,7 @@ static bool empty_output_buffer(void) {
 _Noreturn static void stop_at_output_error(void) {
     char reason[120];
     int size = snprintf(reason, sizeof reason, "cannot write the output: %.80s", strerror(errno));
+    if (errno == EPIPE) end_at_closed_pipe();
     __fpurge(stdout);
     stop_run(reason, size);
 }
@@ -225,7 +226,12 @@ static void write_output(const char *bytes, int64_t size) {
     size_t room = __fbufsize(stdout);
     if (!is_output_buffered || size > (int64_t)(room - __fpending(stdout))) finish_program_output(false);
     if (is_output_buffered && size < (int64_t)room) fwrite_unlocked(bytes, 1, size, stdout);
-    else if (!write_all(bytes, size)) stop_at_output_error();
+    else if (!write_all(STDOUT_FILENO, bytes, size)) stop_at_output_error();
+}
+
+// Takes a text for `stderr`, which goes out at once. Nobody can read a text that the system does not take.
+static void write_error_output(const char *bytes, int64_t size) {
+    if (!write_all(STDERR_FILENO, bytes, size) && errno == EPIPE) end_at_closed_pipe();
 }
 
 static void end_at_signal(int number) {
@@ -237,7 +243,7 @@ static void end_at_signal(int number) {
 static void prepare_output(void) {
     is_output_buffered = !isatty(STDOUT_FILENO);
     if (is_output_buffered) setvbuf(stdout, output_buffer, _IOFBF, sizeof output_buffer);
-    set_output(write_output, finish_program_output);
+    set_output(write_output, write_error_output, finish_program_output);
     static const int signals[] = {SIGTERM, SIGHUP, SIGABRT, SIGBUS, SIGFPE, SIGILL};
     for (size_t index = 0; is_output_buffered && index < sizeof signals / sizeof *signals; index++) {
         struct sigaction before, end = {.sa_handler = end_at_signal, .sa_flags = SA_ONSTACK};
@@ -263,12 +269,13 @@ static void write_end_text(char **table, const char *value, char **text, size_t 
     *size = *text ? strlen(*text) : 0;
 }
 
-// The reason of a broken condition or of a broken declaration with the names of the program of the build, from the conditions of the file: as
+// The reason of a broken condition, of a broken declaration or of the fault of a computed constant with the names of the program of the build, from the conditions of the file: as
 // the server writes it, for a `provides` or the condition of a struct with a value, with the name of this value, and for a declaration that a call of a
 // function broke, with the name of this function. NULL when the fault is none of these that the file has.
 static char *describe_method_fault(int file, int64_t place, int64_t size, int64_t *reason_size) {
     const Fault *fault = get_fault();
-    if (fault->kind != FAULT_REQUIRES && fault->kind != FAULT_PROVIDES && fault->kind != FAULT_MAINTAINS && fault->kind != FAULT_DECLARES) return NULL;
+    if (fault->kind != FAULT_REQUIRES && fault->kind != FAULT_PROVIDES && fault->kind != FAULT_MAINTAINS && fault->kind != FAULT_DECLARES &&
+        fault->kind != FAULT_CONSTANT) return NULL;
     char *conditions = allocate(size + 1, 1);
     read_at(file, conditions, size, place);
     for (int64_t offset = 0; offset + (int64_t)sizeof(ConditionEntry) <= size;) {

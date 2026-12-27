@@ -487,6 +487,9 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("\"\\u00E9\"", "\"\\u00E9\""),
         PrintedText("\"\\x41\$a\\u00E9\$(a)\"", "\"\\x41\$(a)\\u00E9\$a\""),
         PrintedText("\"\$a\\x41\"", "\"\$(a)\\x41\""),
+        # A part with a letter by its number keeps its line ends, also when the new line is its last byte.
+        PrintedText("\"\\x41\n\$a\"", "\"\\x41\n\$a\""),
+        PrintedText("\"\$a\\x41\n\"", "\"\$(a)\\x41\n\""),
         PrintedText("'\\u00e9'", "'\\u00e9'"),
         PrintedText("\"\"\"a \"b\" c\"\"\"", "\"\"\"a \"b\" c\"\"\""),
         # The new line after the last quotes is no part of the text.
@@ -740,6 +743,10 @@ function test_printer_keeps_each_form_of_a_tuple_with_names()
     return print_text(make_named_tuple_program()) == make_named_tuple_program()
 end
 
+function test_printer_keeps_each_form_of_a_command()
+    return print_text(make_command_program()) == make_command_program()
+end
+
 function test_printer_keeps_each_form_of_a_call_with_a_list()
     return print_text(make_list_call_program()) == make_list_call_program()
 end
@@ -910,6 +917,10 @@ end
 
 function test_printer_gives_the_same_definitions_for_the_named_tuple_program()
     return find_printer_fault(make_named_tuple_program()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_command_program()
+    return find_printer_fault(make_command_program()) == ""
 end
 
 function test_printer_gives_the_same_definitions_for_the_list_call_program()

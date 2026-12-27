@@ -93,18 +93,6 @@ function Base.isequal(text::String, part::SubString{String})::Bool
     return part == text
 end
 
-function Base.isless(part::SubString{String}, other::SubString{String})::Bool
-    return cmp(part, other) < 0
-end
-
-function Base.isless(part::SubString{String}, text::String)::Bool
-    return cmp(part, text) < 0
-end
-
-function Base.isless(text::String, part::SubString{String})::Bool
-    return cmp(text, part) < 0
-end
-
 # A part and a text with the same characters are one key.
 function Base.hash(part::SubString{String}, seed::UInt64)::UInt64
     return hash(String(part), seed)
@@ -207,4 +195,12 @@ end
 
 function get_string₈₃₂₅(part::SubString{String})::String
     return String(part)
+end
+
+function Base.convert(::Type{String}, part::SubString{String})::String
+    return String(part)
+end
+
+function Base.convert(::Type{SubString{String}}, text::String)::SubString{String}
+    return SubString(text)
 end

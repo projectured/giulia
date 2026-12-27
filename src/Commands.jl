@@ -403,23 +403,24 @@ function describe_part_change(before::CheckedProgram, after::CheckedProgram, (; 
     return (; old_number, number)
 end
 
-"What an edit changed in each thing. The callers matter when the result type changed, because their types can change too."
+"What an edit changed in each thing. A method and a computed constant have a result type. The callers matter when the result type changed, because their types can change too."
 function describe_changes(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram)
     kinds = find_change_kinds(before, after, edited)
-    get_result(checked, slot) = get_result_type(get(checked.checks, slot, nothing))
-    results = Dict(slot => (; old = get_result(before, slot), new = get_result(after, slot)) for (; slot) in kinds)
+    get_check((; checks), slot) = get(checks, get_code_slot(checks, slot), nothing)
+    results = Dict(slot => (; old = get_result_type(get_check(before, slot)), new = get_result_type(get_check(after, slot))) for (; slot) in kinds)
     new_result_slots = String[slot for (slot, result) in results if result.old != result.new]
-    old_callers, new_callers = find_callers(before.checks, new_result_slots), find_callers(after.checks, new_result_slots)
+    list_callers((; checks)) = find_callers(checks, [get_code_slot(checks, slot) for slot in new_result_slots])
+    old_callers, new_callers = list_callers(before), list_callers(after)
     return map(kinds) do kind
         (; slot, change) = kind
         change in ("renamed", "moved", "renumbered") && return (; slot, change, describe_part_change(before, after, kind)...)
-        get(after.checks, slot, get(before.checks, slot, nothing)) isa FunctionCheck || return (; slot, change)
+        any(checked -> get_check(checked, slot) isa FunctionCheck, (before, after)) || return (; slot, change)
         result = results[slot]
         result.old == result.new && return (; slot, change, result)
         # A function that selects the method when it runs calls it only through slots that the compiler makes, so it is no direct caller.
         # The code of a closure is a part of its method, which is the caller.
         is_shown(caller) = haskey(after.checks, caller) && !is_selection_slot(caller) && !is_closure_slot(caller)
-        callers = filter(is_shown, union(old_callers[slot], new_callers[slot]))
+        callers = filter(is_shown, union(old_callers[get_code_slot(before.checks, slot)], new_callers[get_code_slot(after.checks, slot)]))
         return (; slot, change, result, callers = sort_by_names!(after, collect(String, callers)))
     end
 end
@@ -507,9 +508,12 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
     made_slots = filter(other -> is_made_slot(other) && checks[other].definition == definition_slot, keys(checks))
     made_errors = sort!([error for other in made_slots for error in describe_errors(checked, other)]; by = Tuple)
     errors = [(; error.line, error.message) for error in [describe_errors(checked, definition_slot); made_errors]]
-    check isa StructCheck && return show_names(checked, (; line..., errors, blocked_by = get_shown_slot(check.blocked_by)))
-    callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
-    return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, blocked_by = get_shown_slot(check.blocked_by)))
+    code_slot = is_function_line ? slot : get_code_slot(checks, slot)
+    code_check = get(checks, code_slot, nothing)
+    blocked_by = get_shown_slot(check.blocked_by)
+    code_check isa FunctionCheck || return show_names(checked, (; line..., errors, blocked_by))
+    callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [code_slot])))))
+    return show_names(checked, (; slot, group, text, result = code_check.result_type, callers, errors, blocked_by))
 end
 
 "The result of each test of a branch. The entries of the answer have at most `limit` characters together."
@@ -548,7 +552,7 @@ function list_test_faults(report::TestReport)
 end
 
 function describe_problem(checked::CheckedProgram, result::TestResult)
-    outcome, used = string(result.outcome), sort_by_names!(checked, collect(result.used_slots))
+    outcome, used = string(result.outcome), sort_by_names!(checked, get_shown_slot.(collect(result.used_slots)))
     calls, tasks = describe_waiting_calls(checked, result.calls), describe_waiting_tasks(checked, result.tasks)
     result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., calls..., tasks..., used)
     return (; result.test, outcome, result.signal, calls..., used)

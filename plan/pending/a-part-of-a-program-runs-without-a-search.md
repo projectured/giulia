@@ -7,6 +7,8 @@
 > step 7 before the JSON editor, and it is done ([section 9.9](#99-the-probe-of-the-open-arenas)): 63 % of the bytes become free at the end of a question. Nothing else of step 7 is built. **The owner,
 > 2026-12-25: the build of step 7 waits** until the JSON editor and the check on all processors are done, and a new measurement comes before the decision. **The owner changed this order on 2026-12-26:** the JSON editor,
 > the new measurement, the open arenas on one thread, and then the check on all processors. The build is step 2 of [the plan of the memory with threads](a-task-has-a-memory-of-its-own.md#4-the-steps).
+>
+> **The order with the other plans (the owner, 2026-12-27):** nobody builds step 7 from this plan. The open arenas are only in step 2 of the plan of the memory with threads. [section 7.1 of the roadmap](the-roadmap.md#71-the-plans-that-work-on-the-same-parts) has the rules.
 
 ## 1. The goal
 

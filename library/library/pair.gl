@@ -92,10 +92,11 @@ function show_side₇₀₈₆(io::IO, pair::Pair{A,B})::Nothing where {A, B}
     return nothing
 end
 
-# The first values that differ decide the order of two pairs.
-function comes_before₈₂₈₃(a::Pair{A,B}, b::Pair{C,D})::Bool where {A, B, C, D}
-    if isequal(a.first, b.first)
-        return comes_before(a.second, b.second)
-    end
-    return comes_before(a.first, b.first)
+# Each value changes into the type of its place, as in Julia.
+function Base.convert(::Type{Pair{A,B}}, pair::Pair)::Pair{A,B} where {A, B}
+    return Pair{A,B}(pair.first, pair.second)
+end
+
+function Base.convert(::Type{Pair{A,B}}, pair::Pair{A,B})::Pair{A,B} where {A, B}
+    return pair
 end

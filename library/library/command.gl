@@ -1,0 +1,339 @@
+# The commands with the functions of Julia: a program with its words, its folder and its environment. No shell reads them.
+
+abstract type AbstractCmd₈₃₅₃ end
+
+# The bit of the flags for a session of its own, as in the library of Julia for processes.
+const DETACHED₈₃₅₄ = 8
+
+# A program and its arguments. `env` is the whole environment, as texts such as `A=1`, or `nothing` for that of this process, and `dir` is its folder, or `""` for that of this process.
+struct Cmd₈₃₅₅ <: AbstractCmd
+    exec₈₅₀₆::Vector{String}
+    ignorestatus₈₅₀₇::Bool
+    flags₈₅₀₈::UInt32
+    env₈₅₀₉::Union{Nothing,Vector{String}}
+    dir₈₅₁₀::String
+
+    function Cmd₈₃₅₅(exec::Vector{String})
+        return new(exec, false, UInt32(0), nothing, "")
+    end
+
+    function Cmd₈₃₅₅(command::Cmd, ignorestatus::Bool, flags::UInt32,
+                     env::Union{Nothing,Vector{String}}, dir::String)
+        return new(command.exec, ignorestatus, flags, env, check_command_text(dir))
+    end
+
+    function Cmd₈₃₅₅(command::Cmd; ignorestatus::Bool = command.ignorestatus, env = command.env,
+                     dir::String = command.dir, detach::Bool = command.flags != UInt32(0))
+        flags = UInt32(0)
+        if detach
+            flags = UInt32(DETACHED)
+        end
+        return new(command.exec, ignorestatus, flags, list_variable_texts(env),
+                   check_command_text(dir))
+    end
+end
+
+# A text for a program can not have a byte 0, because each one ends there.
+function check_command_text₈₃₅₆(text::String)::String
+    for index in 1:ncodeunits(text)
+        if codeunit(text, index) == UInt8(0)
+            throw(ArgumentError("strings containing NUL cannot be passed to spawned processes"))
+        end
+    end
+    return text
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------------- the words
+#
+# A command such as `git log $x/$y` in the text of a program calls this function with `(("git",), ("log",), (x, "/", y))`: a tuple for each word. A list gives a word for each
+# element, so a word with two lists gives each pair. A command as the first word gives its folder, its environment and its flags too.
+function Base.cmd_gen(words::Tuple)::Cmd
+    exec = String[]
+    command = Cmd(exec)
+    for place in 1:length(words)
+        word = words[place]
+        if place == 1 && word isa Tuple{Cmd}
+            first = word[1]
+            command = Cmd(command, first.ignorestatus, first.flags, first.env, first.dir)
+            add_texts!(exec, first.exec)
+        else
+            add_texts!(exec, list_word_texts(word::Tuple))
+        end
+    end
+    return command
+end
+
+function add_texts!₈₃₅₇(texts::Vector{String}, others::Vector{String})
+    for text in others
+        push!(texts, text)
+    end
+end
+
+function list_word_texts₈₃₅₈(parts::Tuple)::Vector{String}
+    texts = [""]
+    for part in parts
+        joined = String[]
+        others = list_part_texts(part)
+        for text in texts
+            for other in others
+                push!(joined, string(text, other))
+            end
+        end
+        texts = joined
+    end
+    return texts
+end
+
+function list_part_texts₈₃₅₉(part)::Vector{String}
+    return [make_part_text(part)]
+end
+
+function list_part_texts₈₃₅₉(parts::Vector{T})::Vector{String} where {T}
+    texts = String[]
+    for part in parts
+        push!(texts, make_part_text(part))
+    end
+    return texts
+end
+
+function list_part_texts₈₃₅₉(parts::Tuple)::Vector{String}
+    texts = String[]
+    for part in parts
+        push!(texts, make_part_text(part))
+    end
+    return texts
+end
+
+function list_part_texts₈₃₅₉(command::Cmd)::Vector{String}
+    if command.ignorestatus || command.flags != UInt32(0) || command.env !== nothing ||
+       command.dir != ""
+        throw(ArgumentError("Non-default environment behavior is only permitted for the first interpolant."))
+    end
+    return command.exec
+end
+
+function make_part_text₈₃₆₀(part)::String
+    if part === nothing
+        throw(ArgumentError("`nothing` can not be interpolated into commands (`Cmd`)"))
+    end
+    return check_command_text(string(part))
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------------- the changes
+function ignorestatus₈₃₆₁(command::Cmd)::Cmd
+    return Cmd(command; ignorestatus = true)
+end
+
+function detach₈₃₆₂(command::Cmd)::Cmd
+    return Cmd(command; detach = true)
+end
+
+function setenv₈₃₆₃(command::Cmd, env; dir::String = command.dir)::Cmd
+    return Cmd(command; env, dir)
+end
+
+function setenv₈₃₆₃(command::Cmd; dir::String = command.dir)::Cmd
+    return Cmd(command; dir)
+end
+
+function setenv₈₃₆₃(command::Cmd, pair::Pair{<:AbstractString}, others::Pair{<:AbstractString}...;
+                    dir::String = command.dir)::Cmd
+    return Cmd(command; env = (pair, others...), dir)
+end
+
+# The texts such as `A=1` of an environment.
+function list_variable_texts₈₃₆₄(env::Nothing)
+    return nothing
+end
+
+function list_variable_texts₈₃₆₄(env::Vector{S})::Vector{String} where {S<:AbstractString}
+    texts = String[]
+    for text in env
+        push!(texts, check_command_text(get_string(text)))
+    end
+    return texts
+end
+
+function list_variable_texts₈₃₆₄(env::EnvDict)::Vector{String}
+    texts = String[]
+    for name in keys(env)
+        push!(texts, string(name, "=", env[name]))
+    end
+    return texts
+end
+
+# The pairs of a dictionary, an array or a tuple. Each value gives its text, as in Julia, so `nothing` gives the text `nothing`.
+function list_variable_texts₈₃₆₄(env::Dict{K,V})::Vector{String} where {K, V}
+    texts = String[]
+    for (name, value) in env
+        push!(texts, make_variable_text(name, value))
+    end
+    return texts
+end
+
+function list_variable_texts₈₃₆₄(env::Vector{P})::Vector{String} where {P<:Pair{<:AbstractString}}
+    texts = String[]
+    for (name, value) in env
+        push!(texts, make_variable_text(name, value))
+    end
+    return texts
+end
+
+function list_variable_texts₈₃₆₄(env::Tuple)::Vector{String}
+    texts = String[]
+    for pair in env
+        push!(texts, make_variable_text((pair::Pair).first, (pair::Pair).second))
+    end
+    return texts
+end
+
+function make_variable_text₈₉₀₀(name, value)::String
+    return check_command_text(string(name, "=", value))
+end
+
+# A command with more variables than before. Without an environment of its own, it starts from that of this process, or from an empty one.
+function addenv₈₃₆₆(command::Cmd, env::Vector{String}; inherit::Bool = true)::Cmd
+    variables = find_command_variables(command, inherit)
+    for text in env
+        add_variable_text!(variables, text)
+    end
+    return setenv(command, variables)
+end
+
+# A value `nothing` takes the variable away.
+function addenv₈₃₆₆(command::Cmd, env::Dict{K,V}; inherit::Bool = true)::Cmd where {K, V}
+    variables = find_command_variables(command, inherit)
+    for (name, value) in env
+        change_variable!(variables, string(name), value)
+    end
+    return setenv(command, variables)
+end
+
+function addenv₈₃₆₆(command::Cmd, pairs::Pair{<:AbstractString}...; inherit::Bool = true)::Cmd
+    variables = find_command_variables(command, inherit)
+    for pair in pairs
+        change_variable!(variables, string(pair.first), pair.second)
+    end
+    return setenv(command, variables)
+end
+
+# The variables that a program of the command gets.
+function find_command_variables₈₉₀₁(command::Cmd, inherit::Bool)::Dict{String,String}
+    variables = Dict{String,String}()
+    own = command.env
+    if own !== nothing
+        for text in own
+            add_variable_text!(variables, text)
+        end
+    elseif inherit
+        for name in keys(ENV)
+            variables[name] = ENV[name]
+        end
+    end
+    return variables
+end
+
+function add_variable_text!₈₉₀₂(variables::Dict{String,String}, text::String)
+    place = find_name_end(text)
+    if place == 0
+        throw(ArgumentError("malformed environment entry"))
+    end
+    variables[copy_bytes(text, 1, place - 1)] = copy_bytes(text, place + 1, ncodeunits(text))
+    return nothing
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------------- the print
+#
+# A command prints as a program writes it. A word with a sign has quotes, and so has a word that starts with `~`.
+function Base.show(io::IO, command::Cmd)
+    env = command.env
+    has_settings = env !== nothing || command.dir != ""
+    if has_settings
+        print(io, "setenv(")
+    end
+    print(io, '`')
+    for index in 1:length(command.exec)
+        if index > 1
+            print(io, ' ')
+        end
+        print(io, quote_word(command.exec[index]))
+    end
+    print(io, '`')
+    if env !== nothing
+        print(io, ",")
+        show_variables(io, env)
+    end
+    if command.dir != ""
+        print(io, "; dir=")
+        show(io, command.dir)
+    end
+    if has_settings
+        print(io, ")")
+    end
+    return nothing
+end
+
+const SHELL_SIGNS₈₃₆₈ = "#{}()[]<>|&*?;\\'\"\$"
+
+function quote_word₈₃₆₉(word::String)::String
+    has_single = false
+    has_sign = word == "" || codeunit(word, 1) == UInt8(126)
+    for letter in word
+        has_single = has_single || letter == '\''
+        has_sign = has_sign || isspace(letter) || occursin(letter, SHELL_SIGNS)
+    end
+    if !has_sign
+        return escape_letters(word, "`")
+    elseif !has_single
+        return string("'", escape_letters(word, "`"), "'")
+    end
+    return string("\"", escape_letters(word, "`\"\$\\"), "\"")
+end
+
+# The text with a `\` before each letter that is in `signs`.
+function escape_letters₈₃₇₀(text::String, signs::String)::String
+    result = ""
+    for letter in text
+        if occursin(letter, signs)
+            result = string(result, "\\")
+        end
+        result = string(result, letter)
+    end
+    return result
+end
+
+# The value of a variable whose name says that it is a secret does not stand in the print, as in Julia.
+function show_variables₈₃₇₁(io::IO, env::Vector{String})
+    print(io, "[")
+    for index in 1:length(env)
+        if index > 1
+            print(io, ", ")
+        end
+        text = env[index]
+        place = find_name_end(text)
+        if place != 0 && is_secret_name(copy_bytes(text, 1, place - 1))
+            text = copy_bytes(text, 1, place - 1)
+        end
+        show(io, text)
+    end
+    print(io, "]")
+    return nothing
+end
+
+const SECRET_WORDS₈₃₇₂ = " KEY TOKEN SECRET JWT PAT PASSWORD PASSWD PASS PWD PW CREDENTIAL CRED AUTH PRIVATE PRIV "
+
+# Whether a part of a name between two signs is one of these words, in small or in large letters.
+function is_secret_name₈₃₇₃(name::String)::Bool
+    word = ""
+    for letter in string(uppercase(name), "_")
+        if letter >= 'A' && letter <= 'Z' || letter >= '0' && letter <= '9'
+            word = string(word, letter)
+        else
+            if word != "" && occursin(string(" ", word, " "), SECRET_WORDS)
+                return true
+            end
+            word = ""
+        end
+    end
+    return false
+end

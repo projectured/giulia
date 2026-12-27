@@ -421,6 +421,6 @@ end
     for (with_set, line) in ("keeps(walk, ends)" => "function walk end", "# A note.\nkeeps(walk₅, Algorithm, ends)" => "# A note.\nfunction walk₅ end")
         @test find_head(with_set) == find_head(line) && match(DEFINED_NAME, with_set).captures == match(DEFINED_NAME, line).captures
     end
-    counts = compare_whole_texts(MersenneTwister(68), 120)
+    counts = compare_whole_texts(MersenneTwister(65), 120)
     @test counts[:same] > 150 && counts[:changed] > 50 && counts[:from_empty] > 5 && counts[:groups] > 25 && counts[:refused] > 10
 end

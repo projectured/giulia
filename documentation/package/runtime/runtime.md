@@ -138,6 +138,9 @@ names the call and the methods. So a call that finds its method pays nothing for
 the compiler names them for exact types. The code of an executable asks for a selection only when its own tests of the types find no method
 ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). A run process that prints for the person itself keeps these names beside its table, as the program shows them
 ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
+For a tuple, a method with type parameters can need the types of the parts, which only the value has. The run goes on when the method that wins accepts fewer types than this one, or when both have the same code. Else it ends with the text
+"not in the language yet" (`check_tuple_selection`).
+
 A row has 24 bytes: the address of the block, the value, and the place and the length of its key. The keys lie in a second array. The table doubles its room when it is three quarters full.
 
 ### A test with a type that leaves a part open
@@ -151,6 +154,8 @@ The `1` of `AbstractArray{Int,1}` stands in the list of the types in braces as o
 
 Such an answer can change while the types at the places of the call stay the same: `Vector{Box}` is below `Vector{<:Shape}` until `Box` gets another supertype. So a row of the table also keeps each type that its
 selection read, with the address of its description. The row counts only while each of these addresses is still in the table of the program. A selection without such a type reads no other type, so its row has no list.
+In a run whose program never changes, such as an executable, a test, a call or a profile, no type gets another description, so no row has a list there. A type that the run makes and takes away again needs no list either, because
+the run ends then and no `catch` takes this end.
 
 ### A method with type parameters
 
@@ -208,6 +213,8 @@ A run process that is compiled with `-DCHECK_MADE_TYPES` also builds each type o
 
 `===` with two values of open types asks the process too, and so does `===` of two structs for each field of an open type: `is_same_value` compares the two values by the description of their type. All tuples have one type number in such a place, so
 the process reads the types of the parts in the tuple itself (`Tuple` and `find_next_part` in [Runtime.h](../../../runtime/Runtime.h)). `===`, `objectid`, the print and the search use this one walk over the parts.
+A loop asks for one part after the other. So `walk_to_part` keeps the end of its last walk, when the walk had more than 4 parts, and the next walk over the same tuple continues there. A search for free memory and the start of a
+run forget this walk, because another tuple can then have the address.
 All tuples with names have another number, and the first part of each one is a symbol with its names, so this walk compares the names too.
 
 `hasmethod` with `typeof` of a value of an open type asks `has_method`, which reads the block `has f(T)` and the same table. When no method fits, it
@@ -228,6 +235,9 @@ then asks the table of selections. When also no method takes them, the code call
 `convert_value` changes a value of an open type for a field, an element, a variable or a result with a type, as `convert` in Julia. The code asks it only when the value has another type than the
 place. A result can have a type that the code of the caller does not name, so the code gives these functions a list with the numbers of the types of numbers and characters
 ([decision 172](../../design/architecture-decisions.md#172-the-run-process-computes-an-operation-with-open-types)).
+
+A value that `convert_value` can not change can still have a method of `convert` in the program or in the library. An entry that writes a field, an element or a new struct then writes nothing. It puts the type of the place into `needed_type` of the machine and the index of the value into `needed_value`, and returns. The code calls the method
+and asks the entry again with the result ([machine-code.md](../compiler/machine-code.md)). When no method of `convert` can run at a place, the code does not ask, and the entry throws the `MethodError`.
 
 ## The fields that a run finds
 
@@ -286,7 +296,8 @@ When no own `setproperty!` takes the new value, the process changes the field. T
 A symbol is the address of its record in the table of symbols of the process: `find_symbol` in [Machine.c](../../../runtime/Machine.c). The
 record holds the text of the symbol, with 8 zero bytes before and after it, in the memory of C. It is never freed, and a new code file keeps
 it. So a copy of the process keeps each symbol, and the number of a symbol never leaves the process. The table finds a record by the hash of
-its text, and it doubles its room when it is half full.
+its text, and it doubles its room when it is half full. Most symbols are constants of the code. So the process also keeps the last symbol for each of 1,024 places, and the address of a text gives its place there. When the symbol
+at this place has the content of the text, the process computes no hash.
 
 [Print.c](../../../runtime/Print.c) prints a symbol as `repr` of Julia does: `:size` for a name, `:(==)` and `:+` for an operator, and
 `Symbol("a b")` for each other text. The rules of a name and the list of the operators are the tables of
@@ -332,7 +343,7 @@ it gives the time limit: `TEST_TIME_LIMIT` in [TestRun.gl](../../../server/TestR
 
 ### The files of a test
 
-A run with the clock of a test makes each call of `call_system` with [TestFolder.c](../../../runtime/TestFolder.c) and not with [File.c](../../../runtime/File.c). [library.md](../library/library.md#the-files-of-a-test) says what the
+A run with the clock of a test makes each call of `call_system` for files with [TestFolder.c](../../../runtime/TestFolder.c) and not with [File.c](../../../runtime/File.c). [library.md](../library/library.md#the-files-of-a-test) says what the
 test sees.
 
 - **The real folder** has the name `giulia-` with 16 hexadecimal digits, in the folder of `TMPDIR` or in `/tmp`. The run process makes it at the first use, so a test without files pays nothing. It is the root of all paths of the
@@ -435,6 +446,7 @@ of JSON for each of these events:
 {"step": 0, "state": {"position": 0, "speed": 2}}
 {"step": 1, "state": {"position": 2, "speed": 2}}
 {"step": 2, "output": "wrap 4\n"}                            the program printed this text in the step 2
+{"step": 2, "error_output": "no file\n"}                     the same for the standard error output
 {"program": 3, "changed": ["wrap(Int)"]}                     it took an edit; an empty list is an edit that it does not use
 {"program": 4, "refused": "State, or a struct in it, changed; the program runs with the old one"}
 {"step": 2, "fault": "stack_full"}                           it waits for an edit, and then it does step 2 again
@@ -471,6 +483,18 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 
 The variables of the server in the language are in [server.md](../server/server.md#the-variables-of-the-environment).
 
+## The programs that a program starts
+
+[The library](../library/library.md#commands-and-programs) starts a program with functions of the C library ([decision 247](../../design/architecture-decisions.md#247-a-program-that-runs-has-a-task-of-the-library-which-waits-for-its-end)). The run process has only what a run of the
+server adds, in [Command.c](../../../runtime/Command.c). An executable has no code of this file, because it comes only through `server_programs`, which `Main.c` sets.
+
+- **The files 1 and 2 in a run of the server** are no output of the program. So `call_system(:outputfile, 1)` gives a pipe in the place of the file 1, and a program that writes there gets this pipe. The run process reads it in each wait for files, and gives the text to
+  the output of the run. The library waits for the end of a program in this way, so the text of the program stands before the next print of the run. In a test, `/dev/null` stands there.
+- **At the end of a test,** no program that it started goes on. A test that declares an outside effect runs in a copy of its process. The process itself is the subreaper of the copy (`PR_SET_CHILD_SUBREAPER`): the system gives it each program whose
+  parent ended, also one with a session of its own, and one that another program started. After the end of the copy, it ends all of them with `SIGKILL`, and then it ends as the copy did. This also holds for a test that crashes, and for one whose run process ends by a signal.
+  The process that deletes [the folder of a test](#the-files-of-a-test) has the name `giulia-cleaner` and stays until its work is done.
+- **`SIGPIPE`** is off from the first `call_system(:write, …)` on. When nobody reads the output of an executable any more, `end_at_closed_pipe` turns it on again and ends the process with it.
+
 ## The build
 
 `sh runtime/compile.sh <path of giulia>` compiles the program with the C compiler of the machine. It writes the new file beside the old one and then
@@ -496,9 +520,11 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
 | [TypeMatch.h](../../../runtime/TypeMatch.h) | the match of a call with a method with type parameters: a part of `Machine.c` in a file of its own |
 | [OpenOperation.h](../../../runtime/OpenOperation.h) | the operations of the language for values of open types, and `convert` for a place with a type |
+| [ConstantValue.h](../../../runtime/ConstantValue.h) | the values of the computed constants: the copy into read-only memory, and the report of a write into it ([memory.md](memory.md#the-values-of-the-constants)) |
 | [MadeType.h](../../../runtime/MadeType.h) | the types that only the run makes, with their descriptions and names, and the arrays and the structs of these types |
 | [Random.c](../../../runtime/Random.c) | the random numbers: the generator, the ranges, the seeds and the state of a new task, with the rules of Julia ([tasks.md](tasks.md#the-line)) |
 | [File.c](../../../runtime/File.c) | `call_system`: the functions of Linux for files and folders, with one place for each path and each answer ([language.md](../compiler/language.md#a-call-of-the-system)) |
+| [Command.c](../../../runtime/Command.c) | what a run of the server adds for the programs that a program starts: where their output goes, and the end of those that a test leaves behind ([below](#the-programs-that-a-program-starts)) |
 | [Task.c](../../../runtime/Task.c) | the tasks of a run: the line, the switch, the stacks, and the functions of the language for them ([tasks.md](tasks.md)) |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers, a text and the calls that waited, and the rows that each test added to the table of selections |
 | [Output.c](../../../runtime/Output.c) | keeps the first 5,050 and the last 4,950 bytes of what a program prints, for the answers of `evaluate` and `explain` |

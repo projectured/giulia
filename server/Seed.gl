@@ -7,8 +7,10 @@ const SEED_SOURCE_FILE = "source"            # the last file that a seed gets, s
 const SERVER_BRANCH = "server"
 const SERVER_FOLDER = "server"               # in the folder of the store
 const SERVER_GROUPS_FILE = "server/groups"   # in the folder of the program `giulia`: the files of the server, in their order
+const RUNTIME_VERSION_FILE = "runtime-version"    # in the folder `server` of the store: the version of the program `giulia` that its server needs
 const COMPILER_GROUP_START = "compiler/"
 const START_ROUND_VARIABLE = "GIULIA_START_ROUND"
+const CLONE_VARIABLE = "GIULIA_CLONE"
 const LAST_START_ROUND = 3                   # a start makes the result 1 from the seed, and the result `n` in the round `n`
 const START_AGAIN = 3                        # the exit code of the copy that wrote new code for the server
 
@@ -370,6 +372,9 @@ function make_server_of_clone(compiler::Int, answer::Int)
     if find_branch(store, SERVER_BRANCH) == 0
         return 0
     end
+    if get_environment(START_ROUND_VARIABLE) != ""
+        write_runtime_version()
+    end
     bound = open_program(store, get_branch_program(store, SERVER_BRANCH))
     own = read_seed(folder)
     if own.source.maker == compute_maker_hash()
@@ -394,6 +399,54 @@ function write_server_seed(seed::Seed, folder::String)
         error(seed.fault)
     end
     write_seed(seed, folder)
+end
+
+# The folder of the `giulia` that the person started, with a `/` at its end. When the start goes on in the program of the store, the variable has the number of
+# this process, a space and the folder.
+function get_started_folder()
+    variable = get_environment(CLONE_VARIABLE)
+    if variable == ""
+        return get_program_folder()
+    end
+    place = 1
+    while get_byte(variable, place) != 32
+        place = place + 1
+    end
+    return get_text_part(variable, place + 1, ncodeunits(variable))
+end
+
+# The variables of the start are not for the programs of the persons, which get the environment of the server.
+function remove_start_variables()
+    for name in [START_ROUND_VARIABLE, CLONE_VARIABLE]
+        ccall((:unsetenv, LIBC), Int32, (Ptr{UInt8},), name)
+    end
+end
+
+# Write the version of the program `giulia` that the source of the clone makes, as `runtime/compile.sh` computes it.
+function write_runtime_version()
+    folder = combine_texts([get_started_folder(), "runtime/"])
+    names = String[]
+    for entry in list_folder(folder)
+        # The shell gives no name that begins with a dot.
+        if !entry.is_folder && get_byte(entry.name, 1) != 46
+            push!(names, entry.name)
+        end
+    end
+    if length(names) == 0
+        return
+    end
+    sort_texts!(names)
+    texts = String[]
+    for name in names
+        push!(texts, read_file(combine_texts([folder, name])))
+    end
+    write_seed_file(SERVER_FOLDER, RUNTIME_VERSION_FILE, compute_text_sha256(combine_texts(texts)))
+end
+
+# Whether this program has the version that the server of the store needs. A store without the file does not know it.
+function has_needed_version()
+    version = read_file(combine_texts([SERVER_FOLDER, "/", RUNTIME_VERSION_FILE]))
+    return version == "" || version == read_c_text(ccall((:get_runtime_version, RUNTIME), Int, ()))
 end
 
 # The folder of the program `giulia`, with a `/` at its end.

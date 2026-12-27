@@ -82,15 +82,26 @@ function test_reader_takes_two_methods_with_other_types()
     return is_read("function f(x::Int)\n return 1\nend\nfunction f(y::Bool)\n return 2\nend")
 end
 
-# A constant has a literal value
+# A constant has a literal value, or the program computes its value
 
-function test_reader_refuses_a_constant_without_a_literal_value()
-    for value in ["1 + 1", "[1]", "f()", "-B", "Inf", "nothing", "length", "Box{Int}(1)"]
-        if !is_rejected(combine_texts(["const A = ", value]), 1, "write a constant as")
+# Whether the reader takes `const A = value` without an error, and the program computes the value or not. It computes no literal, and a name is only another name for the same value.
+function has_constant_form(value::String, is_computed::Bool)
+    reading = read_definitions(combine_texts(["const A = ", value]), make_names())
+    return length(reading.error_lines) == 0 && length(reading.definitions) == 1 && is_computed_constant(reading.definitions[1].tree) == is_computed
+end
+
+function test_reader_takes_a_constant_with_a_computed_value()
+    for value in ["1 + 1", "[1]", "-B", "Int(1)", "Box(B)", "Box(value = 1)", "Box(Box(1 + 1))", "Box([1])", "\"\$B\""]
+        if !has_constant_form(value, true)
             return false
         end
     end
-    return is_rejected("const A = 1\nconst B = \"\$A\"", 2, "write a constant as")
+    for value in ["1", "-1", "2.5", "true", "'a'", "\"text\"", ":name", "Inf", "nothing", "B", "Vector{Int}"]
+        if !has_constant_form(value, false)
+            return false
+        end
+    end
+    return are_refused([RefusedText("const A = length", 1, "write a constant as"), RefusedText("const A, B = 1, 2", 1, "write a constant as"), RefusedText("const (A = 1)", 1, "write a constant as")])
 end
 
 function test_reader_refuses_a_constant_with_a_taken_name()
@@ -253,11 +264,33 @@ function test_reader_refuses_a_method_of_the_language_without_an_argument_of_onl
         make_refused_signature("Base.length(x::Vector{Row})", "the method of `Base.length` needs an argument that takes only structs"),
         make_refused_signature("Base.length()", part), make_refused_signature("Base.length(x)", part),
         make_refused_signature("Base.:+(x::Int, y::Any)", "the method of `Base.:(+)` needs an argument that takes only structs"),
-        make_refused_signature("Base.length(x::Union{Row,Nothing})", part), make_refused_signature("Base.length(x::Int; y::Row)", part),
         make_refused_signature("Base.:(==)()", part), make_refused_signature("Base.:(==)(x, y)", part),
         make_refused_signature("Base.:(==)(x, y = 1)", part), make_refused_signature("Base.:-(x)", part),
         make_refused_signature("Base.:!(x)", part), make_refused_signature("Base.isless(x)", part),
-        make_refused_signature("Base.:(+)(x::Union{Function,Nothing}, y)", "takes only structs and abstract types of the program, or `Function`, so that")])
+        make_refused_signature("Base.:(+)(x::Union{Function,Int}, y)", "takes only structs and abstract types of the program, or `Function`, so that")])
+end
+
+# The language computes nothing for these calls, so no edit of the program changes what a call of the language means.
+function test_reader_takes_a_method_of_the_language_for_calls_without_a_meaning()
+    texts = String[]
+    for signature in ["Base.isless(a::String, b::String)", "Base.isless(a::Tuple, b::Tuple)", "Base.isless(a::Vector, b::Vector)", "Base.:<(a::Tuple, b::Tuple)", "Base.:<(a::String, b)",
+                      "Base.eachindex(items::Tuple)", "Base.getindex(items::Vector{T}, places::AbstractVector{Int}) where {T}", "Base.getindex(items::Vector{Int}, a::Int, b::Int)",
+                      "Base.length(x::Int; y::Row)", "Base.length(x::Union{Row,Nothing})", "Base.length(x::Val{:a})", "Base.length(::Type{Row})", "Base.:+(x::Union{Function,Nothing}, y)",
+                      "Base.:+(a::T, b::T) where {T<:AbstractString}", "Base.:^(x, y::Float64)", "Base.String(x::Union{Symbol,Vector{Char}})", "Base.:&(a::Float64, b::Real)"]
+        push!(texts, make_signature_text(signature))
+    end
+    return are_read(texts)
+end
+
+function test_reader_refuses_a_method_of_the_language_for_a_call_with_a_meaning()
+    cases = RefusedText[]
+    for signature in ["Base.isless(a::Real, b::Real)", "Base.isless(a, b)", "Base.isless(a::Char, b::Union{Char,String})", "Base.:<(a::T, b::T) where {T}", "Base.eachindex(items::Vector)",
+                      "Base.eachindex(items)", "Base.iterate(items::Vector{Int})", "Base.iterate(item::Int)", "Base.getindex(items::Vector{T}, place) where {T}", "Base.getindex(items::Tuple, place::Int)",
+                      "Base.String(x::Vector)", "Base.String(x::Vector{UInt8})", "Base.:^(x::Int, y::Real)", "Base.:&(a::Integer, b::Real)", "Base.:+(a::Ptr{UInt8}, b::Int)", "Base.:-(a::AbstractChar, b::AbstractChar)",
+                      "Base.length(items::Tuple{Int,Int})", "Base.length(items::NamedTuple)", "Base.isless(a::String, b::String = \"\")"]
+        push!(cases, make_refused_signature(signature, "needs an argument that takes only structs"))
+    end
+    return are_refused(cases)
 end
 
 # The language writes only into an `IO`, so a `write` with a path first has no meaning in the language.
@@ -301,8 +334,7 @@ end
 function test_reader_refuses_a_method_of_the_language_with_a_type_of_the_language_in_braces()
     cases = RefusedText[]
     for signature in ["Base.length(x::T) where {T}", "Base.length(x::T) where {T<:Vector{Row}}", "Base.length(x::S) where {T, S<:T}",
-                      "Base.length(x::Union{T,Row}) where {T}", "Base.length(x::Vector{Box{Int}})", "Base.length(x::Val{:a})",
-                      "Base.length(::Type{Row})", "Base.length(x::Vector{T}) where {T<:Row}"]
+                      "Base.length(x::Union{T,Row}) where {T}", "Base.length(x::Vector{Box{Int}})", "Base.length(x::Vector{T}) where {T<:Row}"]
         push!(cases, make_refused_signature(signature, "needs an argument that takes only structs"))
     end
     return are_refused(cases)
@@ -874,6 +906,7 @@ function test_reader_takes_type_parameters_and_types_in_braces()
         "function f(::Type{T}, ::Val{K}) where {T, K}\n return Box{T}(K)\nend", "function f(x::T, y)\n return T\nend",
         "function f(x::T) where {T}\n return map(x, y::T -> T[y])\nend",
         "function f()\n return Val{:dark}() === Val(:dark) || Val{-1}() === Val{true}()\nend",
+        "function f(::Val{Symbol(\"git+file\")}, x::Val{Symbol(\"a b (c)\")})\n return Val{Symbol(\"end\")}()\nend",
         "function f(x::Box)\n return x isa Box{<:Item} && x isa Vector || x isa Type{Int}\nend",
         "function Box{T}(x::T; k::T = 1)::Box{T} where {T}\n return new(x)\nend",
         "function Box{Vector{T},Val{:a},Int}() where {T<:Item}\n return 1\nend", "function Channel{Int}(x)\n return x\nend"])
@@ -884,7 +917,8 @@ function test_reader_prints_each_type_in_one_form()
     return find_wrong_form([
         ExpectedText("Vector{<:Any}", "Vector"), ExpectedText("Box{Int,<:Any,<:Any}", "Box{Int}"), ExpectedText("Box{<:Any,Int}", "Box{<:Any,Int}"),
         ExpectedText("Type{Union{Int,Nothing}}", "Type{Union{Nothing,Int}}"), ExpectedText("Box{Cint, Val{ :a }}", "Box{Int32,Val{:a}}"),
-        ExpectedText("Vector{Val{0_1}}", "Vector{Val{1}}"), ExpectedText("Union{Box{Int},Box{Int, <:Any}}", "Box{Int}")],
+        ExpectedText("Vector{Val{0_1}}", "Vector{Val{1}}"), ExpectedText("Val{Symbol(\"dark\")}", "Val{:dark}"), ExpectedText("Val{ Symbol( \"a+b\" ) }", "Val{Symbol(\"a+b\")}"),
+        ExpectedText("Val{Symbol(\"end\")}", "Val{Symbol(\"end\")}"), ExpectedText("Union{Box{Int},Box{Int, <:Any}}", "Box{Int}")],
         "function f(x::", ")\n return x\nend", "function f(x::", ")\n    return x\nend\n") == ""
 end
 
@@ -950,6 +984,10 @@ function test_reader_refuses_a_bad_type_in_braces()
     takes = "`Val` takes a symbol"
     return are_refused([
         RefusedText("function f(x::Vector{:a})\n return x\nend", 1, takes), RefusedText("function f(x::Val{Int})\n return x\nend", 1, takes),
+        RefusedText("function f(x::Box{Symbol(\"a\")})\n return x\nend", 1, "a type is"), RefusedText("function f(x::Val{Symbol(y)})\n return x\nend", 1, takes),
+        RefusedText("function f(x::Val{Symbol(\"a,b\")})\n return x\nend", 1, "a symbol in the braces of `Val` has no comma"),
+        RefusedText("function f(x::Val{Symbol(\"a}\")})\n return x\nend", 1, "a symbol in the braces of `Val` has no comma"),
+        RefusedText("function f(x::Val{Symbol(\"a\\nb\")})\n return x\nend", 1, "a symbol in the braces of `Val` has no comma"),
         RefusedText("function f(x::Val{K})\n return x\nend", 1, takes), RefusedText("function f(x::Type{Int,Int})\n return x\nend", 1, "a type is"),
         RefusedText("function f(x::Ptr{<:Int})\n return x\nend", 1, "a type is"),
         RefusedText("function f(x::Union{Int,<:Item})\n return x\nend", 1, "a type is"),

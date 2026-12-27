@@ -3,7 +3,7 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-26, 23:10. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-27, 18:54. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
 The 37 open plans in the pictures have 203 steps: 91 are done and on `main`, and 112 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 16 plans in [plan/done/](../../plan/done/) are not in the pictures, except for the window: the port of the editor needs it.
@@ -17,14 +17,14 @@ picture does not show which other plan.
 
 ## What can start now
 
-The JSON editor runs since 2026-12-26: each of 4,052 keys and clicks gives the same document, caret and picture as in Julia. A build of it also runs in a real window. The way to the whole editor is in work. These steps wait for no other step, and nobody works on them:
+The JSON editor is done since 2026-12-27: each of 4,052 keys and clicks gives the same document, caret and picture as in Julia, and a person tested it in a real window. The owner decided that it gets no new
+feature. The goal is now the whole ProjecturEd as one executable of Giulia. These steps wait for no other step, and nobody works on them:
 
 | Step | Plan |
 | --- | --- |
 | the profile also names the functions that take the memory, with `--memory` | [a profile names the functions](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md), step 3 |
-| the compile processes take their work from one list in place of fixed shares | [the check of a program uses all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md), step 4 |
 | the size of three executables becomes a measure, and the answer of `giulia build` says how many methods it left out | [an executable has only the methods that its values can reach](../../plan/pending/an-executable-has-only-the-methods-that-its-values-can-reach.md), step 3 |
-| a comparison of the orders of the edits, and the numbers before the change | [the language takes more code of Julia as it is](../../plan/pending/the-language-takes-more-code-of-julia-as-it-is.md), step 1 |
+| each night, a run counts the checks of Julia that pass with the text of Julia, and compares the number with that of the night before | [the tests of Julia measure the language](../../plan/pending/the-tests-of-julia-measure-the-language.md), step 3 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
@@ -52,7 +52,7 @@ The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-st
 
 ## The language, up to the JSON editor
 
-The box "Port 3 · the cells" is done since 2026-12-25. The box "Port 4 · the JSON editor" runs in the tests: each key and click works. A folder that a person can start on another computer is built and in test.
+The box "Port 3 · the cells" is done since 2026-12-25. The box "Port 4 · the JSON editor" is done since 2026-12-27. One command makes a folder with the editor and its libraries, which a person can start on another computer.
 
 ![The steps of the language plans up to the JSON editor](../design/diagrams/plan-map-language.svg)
 
@@ -161,22 +161,40 @@ those of `main`.
 | on `main` | B4, part 4 of 6 | Done: `isbitstype(T)`, the text of a type without its parameters, types and symbols that select a method, a type without its parameters as a value, a union as a value, `Val`, and a type parameter that stands for a struct. Types can stand inside each other up to 8 levels, in place of 5. A dictionary takes a tuple as a key, also when only the run knows its type. A type that a variable holds and that is called as a function is open. |
 | on `main` | C5 | Done: an update of a running program searches for the values of each struct whose fields changed. When there is one, the update is refused, and the answer says how many there are and where the first ones are. |
 | on `main` | Collect 1 | Done: a table names the lines of the programs, so a branch stays fast to read when many agents work and no `collect` ran. The copy of a whole program makes the store larger until the next `collect`. |
-| on `main`, `line-codes` | B5 | The first part of four is done: a line such as `precompile(peek, (Cell{Any},))` in the text names the types for which a method gets a code of its own, and the compiler checks the line. The second part, the codes, is in work on a branch: a key press of the JSON editor needs 18 % fewer instructions, and a draw 9 % fewer. |
 | on `main` | Loop over an array 1 | Done: ten loops, compared with stock Julia. The notes about the kinds of memory are on `main` too. |
+| on `main`, `line-codes` | B5 | The first part of four is done, and the second one is built: a line such as `precompile(peek, (Cell{Any},))` in the text names the types for which a method gets a code of its own, and the compiler checks the line. With the second part, the codes, a key press of the JSON editor needs 18 % fewer instructions, and a draw 11 % fewer. |
+| on `main` | More code of Julia 3 | Three groups of small functions for texts, lists and numbers are done. The functions that remain free no test and few methods. |
+| on `main` | More code of Julia 6 | The probe is done: after an edit in a circle of functions, the compiler can compare its old solution round by round. The old solution stays for 94 % of the edits of the compiler, and an edit then needs 2.5 checks in place of 117. |
+| on `main` | A2 | Done: a tuple whose names only the run knows, and `merge` of two tuples with names. |
+| on `main` | outside of the pictures | Done: a call that means nothing in the language, such as `values[[1, 3, 3]]` or `isless` of two tuples, asks the library for a method, as in Julia. |
+| on `main` | outside of the pictures | Done: a process of the server can use 8 GB in place of 4 GB, because the largest question about the whole editor needs 3.7 GB. Above 4 GB it stops with a reason when the computer has less than 512 MB left. |
+| on `main` | outside of the pictures | Done: a comparison with random programs tells a difference with a known cause from a new one, so a red night means a new fault. A list names each known cause with its fault. |
+| on `main` | E4 | Done: a program starts another process, reads what it prints, and has the commands of Julia such as `` run(`ls`) ``, `ENV`, `homedir()` and `getpid()`. Sockets come next. |
+| on `main` | A5 | Done: `match`, `eachmatch` and `occursin` with a regular expression, by an engine that is written in the language. 108,000 random patterns give the result of Julia. |
+| on `main` | A5 | Done: about 70 functions of the library that the whole editor needs first, such as `eachsplit`, `view`, `deepcopy`, `sin`, `strftime` and `base64encode`. 2,340,000 random calls give the result of Julia. |
+| on `main` | outside of the pictures | Done: before a run stops because its memory is full, a last search makes room, so a run with large arrays needs about 10 % less memory. |
+| on `main` | outside of the pictures | Done: eight repairs of faults with one new seed. One of them lets an abstract type have methods, as in Julia. |
+| on `main` | A5, E4 | Done: `replace`, `split` and `findall` with a regular expression, and `withenv`, `addenv`, `setenv` and `which`. |
+| on `main` | outside of the pictures | Done: ten more repairs of faults with one new seed, such as a wrong `x ^ 2` near zero, a print of a union, and a store that a new `giulia` makes ready again. |
+| `computed-constants`, `own-convert`, `hidden-errors` | More code of Julia 1, 2, 5 | Built on the branches. A constant can have a value that the program computes at its first use, such as `const NAMES = make_names()`, and nothing can change this value. A type can have its own `convert`, as in Julia. The third branch repairs an error that stayed hidden after an edit. They are the first pair of the roadmap, so they get one new seed together. The owner decides about their land. |
+| `fault-place` | outside of the pictures | Built on the branch: an executable that stops with an error writes the calls that waited, as numbers, and `giulia explain-fault <file>` names them. The smallest file gets 4 kB larger. It comes after the first pair, with a seed of its own. The owner decides about its land. |
+| `function-types`, with `line-codes` | B5 | Built on the branch: `typeof(f)` is the type of a function at each place of a type, so a method can select by a function that it gets. It holds the exact codes of B5 too. It is the second pair. |
+| `faster-open-values` | outside of the pictures | Built on the branch: a call with values that only the run knows needs less time, so an executable starts faster. It needs no new seed. The owner decides about its land. |
+| `missing-and-empty-union` | More code of Julia 4 | Built on the branch: `missing`, `Union{}` as a type and as a value, and `MethodError(f, args)`. |
+| `macro-forms` | Macros 2 | Built on the branch: the parser, the reader and the printer know a macro, its call and a quote. A program gets the same parser as a function, `parse_code("limit + 1")`, and its result is a value of the type `Code`. No macro runs yet. The reader agrees with the parser of Julia for 40,989 random programs. |
+| `matrix-design` | outside of the pictures | A new plan on a branch: a matrix is a type of the library, and it works as in Julia. The owner decided the design. No step is started. |
+| `library-gaps` | A5 | A list on a branch: the functions of the library that the whole editor calls and that `main` does not have. They stop 25 of its 26,772 methods. The owner decides about the build. |
 | on `main` | Shared answers 5 and 1 | Done: the sorted rows of the table that names the readers, and the probe. Copies of the process check the whole editor at most 3.6 times faster with 8 processors, and the limit was 4. The owner dropped them in this form. The same probe runs again when the open arenas work. |
 | on `main` | Own memory 1 | Done: a model of the rules, which 1.5 million random programs did not break, and a small C program for the times. There, 8 threads with own memories are 4.7 times as fast as 8 threads with one memory and one search. A search on many threads would take most of this gain away, so the owner decides after the new measurement. |
-| on `main`, `more-functions` | More code of Julia 3 | Two groups of small functions for texts, lists and numbers are done, and a third is in work. |
-| `computed-names` | A2 | Built on the branch: a tuple whose names only the run knows, and `merge` of two tuples with names. It lands next. |
-| `call-without-a-meaning` | outside of the pictures | In work: a call that means nothing in the language, such as `values[[1, 3, 3]]` or `isless` of two tuples, asks the library for a method. The owner approved the design and the first two steps. |
 | on `main` | D5 | Done: `rename`, `set`, `merge` and `uses` find each use of a field, also on a value of an open type. |
 | on `main` | D7 | Done: a `new` can leave a field without a value, as in Julia, and `isdefined(cell, :value)` asks for it. |
 | on `main` | D4, part 5 of 5 | Parts 1 to 4 are done: a struct can have an own `getproperty`, `setproperty!`, `hasproperty` and `propertynames`, also when only the run knows the struct. `uses` and `rename` follow a name through such a method. Part 5, the proof, comes after the JSON editor. |
 | on `main` | Port 4 | Five forms for the JSON editor are done: a closure with a default value, the length of a text, a field name or a type that only the run knows, a list with an open value, and `value isa T` with a type of the run. |
 | in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-31 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 8,925 of the 15,813 methods of the editor, which is 56.4 %. |
 | on `main` there | Port 3 | Done: 87 of the 88 tests of the cells run in Giulia with the converted editor, and 444 of their 453 checks give the result of Julia. 10,000 random graphs of cells give equal values and equal counts in both languages. The last test waits for an own `getproperty` and for a type without its parameters as a value. |
-| on `main` there | Port 4 | In Julia, 556 methods run from a key press in a JSON document to the new picture, and Giulia accepts 550 of them. All 131 tests pass. The window with SDL works too, with a driver that draws into memory: 4,052 keys and clicks and 1,000 random inputs give the document, the caret and the picture of Julia. `giulia build` makes one executable of the editor. A folder with its libraries, which a person can start on another computer, is built. It runs in a real window of X11 and is in test. |
+| on `main` there | Port 4 | In Julia, 556 methods run from a key press in a JSON document to the new picture, and Giulia accepts 550 of them. All 131 tests pass. The window with SDL works too, with a driver that draws into memory: 4,052 keys and clicks and 1,000 random inputs give the document, the caret and the picture of Julia. `giulia build` makes one executable of the editor, and one command makes a folder with its libraries. A person tested it in a real window. |
 | on `main` there | the same JSON editor in both languages | [The numbers of Giulia and Julia](https://github.com/projectured/projectured-julia/blob/main/documentation/evidence/json-editor-in-giulia-and-julia.md) are rough: Giulia is much better in the size of the executable, the memory and the time of an edit, and slower in the draw of the window. The owner decided that the exact run waits until the two are close. |
-| on branches there | Port 5 | The errors of the whole editor have a list by cause. 28,349 of its 32,599 methods can run when one method is enough for a call that selects at run time; the first count had 27,765. In the kernel, 456 of the 656 tests of the goal pass in Giulia. |
+| on branches there | Port 5 | The whole ProjecturEd starts as an executable of Giulia from a folder, and the owner tested its window on a real screen on 2026-12-27. Files with JSON, YAML, XML and plain text open, and an edit, the undo and the save work. A click into most tool tabs still ends that executable, and so does a file with Markdown, RST, SQL, Math or Mermaid. The next one has the repair of the click and all methods of the 15 formats. Of the 26,772 methods that its start or a test can reach, Giulia can run 26,510, which is 99 %. 21 of the 28 gestures of the test give the document, the caret and the picture of Julia. For all 31,803 methods of the program, the last count was 93 %. 479 of the 656 tests of the kernel pass in Giulia, and at least 387 of the 1,474 test sets of the platform. |
 | on `main` | C3, parts 5 and 6 of 6 | Parts 1 to 4 are done: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, a `StackOverflowError` for a full stack, and the list of the calls that waited. Parts 5 and 6, the report of a fault with exceptions and the proof, come after the JSON editor. |
 | on `main` | a small edit and the first `set` of a large program | Done, outside of a step: with the program of a key press, 3 MB, an edit of one method needs 0.24 s in place of 10.3 s, also when the program has functions that can not run. The first `set` of the program needs about 23 s in place of 48 s with 8 processors. A power of two floats, `x ^ y`, has the bits of Julia. |
 | on `main` | the speed of a running program | Done, outside of a step: a field has a fixed place also behind an own `getproperty`, a struct finds its own property methods by the name of its type, and the copy of a dictionary compares no key. With a repair in the editor, the draw of the window needs about 5.8 ms in place of 8.3 ms this morning. |
@@ -190,9 +208,8 @@ those of `main`.
 | on `main` | Smaller executables 3 | Steps 1 and 2 are done: the build leaves out each method that no value of the program can reach. Step 3, the guard, comes after the JSON editor. |
 | on `main` | Limits of the tests 1 | Done: one test file has a limit, and one job at GitHub has a limit of 10 minutes. The limit for the sum of all test files is gone, because each new part of the language broke it. |
 | on `main` | E3 | Done: a test with tasks has a clock of its own, `rand` gives the numbers of Julia from a seed that the test knows, each test has a temporary folder, and a test runs again only when a file that it read changed. A file can stay open, with `open`, `read`, `peek`, `write` and `seek` of Julia. Step 4, the processes, comes next. |
-| `commands` | E4 | Built on the branch: the start of another process, and the commands of Julia such as `` run(`ls`) ``. It makes each small executable 8 kB larger, so its cause comes before the land. |
 | `old-value-list` | Update of a live program 3 | Built on the branch: the list of the old values. An instance with 5 million values stops for 7 ms in place of 255 ms. It waits for its place in the queue. |
-| `instance-tasks` | E6 | The design is approved: an instance keeps its tasks between two requests, all on one thread. It comes before the threads of E5, and its first part waits for `commands` on `main`. |
+| `instance-tasks` | E6 | The design is approved: an instance keeps its tasks between two requests, all on one thread. It comes before the threads of E5, and the commands that its first part needs are on `main` now. |
 | `store-identifier` | Copy 2 | In work: a store has an identifier, and the small number of a thing counts in its store. |
 | `compare-forms` | outside of the pictures | Built on the branch: a new plan, "a comparison of two branches is always complete", steps 1 to 3. Its near tests pass, and one exact run is open. |
 | `divided-check` | All processors 2 | The probe is done on the branch: copies of the process make the check of a large program at most 2.7 times faster, and the goal was 4 times. One processor must do 37.5 % of the work. The probe also found that a `set` checks a new text two times. The owner decides about steps 3 and 5. |

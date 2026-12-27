@@ -1,7 +1,7 @@
 # Makes random programs that use each part of the language. The programs are correct, and most of their runs end without an error.
 # Each function calls only functions before it, and each loop counts its passes, so each run ends.
 
-load_helpers("RandomOperation", "RandomProgram", "RandomTypeParameter", "RandomOpenTuple", "RandomListCall")
+load_helpers("RandomOperation", "RandomProgram", "RandomTypeParameter", "RandomOpenTuple", "RandomListCall", "RandomConstant")
 
 const NUMBER_TYPES = ["Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16"]
 const FLOAT_TYPES = ["Float64", "Float32"]
@@ -139,8 +139,9 @@ const FIELD_NAME_FUNCTIONS = """
 """
 A random program as a text, without the functions of `Text.gl`, the names of its functions that get a text and give a text, and the generator, which
 knows the structs, the constants and the functions of the program. The program can also call each one of `functions`, which are in another text.
+With `can_write_constants`, a run can write into the value of a constant, which ends the run in the language and not in Julia.
 """
-function make_language_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:8), functions = LanguageFunction[])
+function make_language_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:8), functions = LanguageFunction[], can_write_constants = false)
     types = [NUMBER_TYPES; FLOAT_TYPES; ADDRESS_TYPES; "Vector{Ptr{Int32}}"; "Int"; "Int"; "Bool"; "Bool"; "String"; "Char"; "Symbol"; "Vector{Int}";
              "Vector{UInt8}"; "Vector{String}"; "Vector{Vector{Int32}}"; "Vector{Float64}"; "Vector{Char}"; "Vector{Symbol}"; "Any"]
     generator = LanguageGenerator(random, [], Dict(), copy(functions), types, 0, 0)
@@ -250,6 +251,16 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     if rand(list_random) < 0.35
         push!(runs, "run_list_calls")
         push!(parts, make_list_calls(list_random, last(runs)))
+    end
+    # The constants with a computed value have random numbers of their own too.
+    constant_random = MersenneTwister(hash(rand(copy(own_random), UInt32), UInt(3)) % UInt32)
+    if rand(constant_random) < 0.35
+        push!(runs, "run_constant_calls")
+        push!(parts, make_constant_calls(constant_random, last(runs)))
+        if can_write_constants
+            push!(runs, "run_constant_write")
+            push!(parts, CONSTANT_WRITE)
+        end
     end
     # The call of a method with type parameters can bring new types.
     append!(parts, (make_open_helper(type) for type in setdiff(filter(!is_exact, types), helped_types)))

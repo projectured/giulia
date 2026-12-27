@@ -53,8 +53,9 @@ const OPERATION_PAIR = 44                     # so does `a => b`
 const OPERATION_ITERATE = 45                  # `iterate(items)` and `iterate(items, state)`
 const OPERATION_RANGE = 46                    # `first:last` and `eachindex(items)` as values need a method of the program, as `f ∘ g`
 const OPERATION_PLACES = 47
-# The code adds this to the number of an operation when no method of the program takes the values.
+# The code adds the first number to the number of an operation when no method of the program takes the values, and the second one to that of a comparison which has no tree either.
 const OPERATION_WITHOUT_METHOD = 256
+const OPERATION_WITHOUT_TREE = 512
 
 # The operation of a function of the language with `count` values, or 0 when Julia has no method for this count of values either.
 function find_open_operation(name::Int, count::Int)
@@ -177,10 +178,35 @@ function can_have_methods(program::Program, types::Vector{Int})
 end
 
 # Whether a method of the program can take the values of a call of a function of the language. The language gives the calls of `needs_program_method` no meaning, so there a
-# method can take a value of each type.
+# method can take a value of each type. For other values of the language, the code looks for a method only when there is one that can take them.
 function can_select_method(program::Program, call::Int)
-    types = get_selecting_types(program.names, call)
-    return can_have_methods(program, types) || needs_method_for(program.names, find_function_name(program, call), types)
+    names = program.names
+    name = find_function_name(program, call)
+    types = get_selecting_types(names, call)
+    return can_have_methods(program, types) || needs_program_method(name, length(types)) || can_lack_meaning(program, name, types) && length(find_possible_methods(program, call)) > 0
+end
+
+# Whether the language computes nothing for some of the values of the types `types`. The value that a call puts into an array, the second one, says nothing about it.
+function can_lack_meaning(program::Program, name::Int, types::Vector{Int})
+    lists = make_type_lists()
+    for index in 1:length(types)
+        members = [NAME_INT]
+        if index != 2 || name != NAME_PUSH && name != NAME_SETINDEX
+            members = list_language_types(program, types[index])
+            for member in get_member_types(program.names, types[index])
+                if is_open_tuple_type(program.names, member) || member == NAME_NAMED_TUPLE
+                    push!(members, member)
+                end
+            end
+        end
+        lists = extend_type_lists(lists, members)
+    end
+    for list in lists
+        if !has_language_meaning(program.names, name, list)
+            return true
+        end
+    end
+    return false
 end
 
 # The type of the result of an operation of the language on one value of an exact type, or 0 when it has none. `name` is the function.
@@ -221,10 +247,10 @@ function find_pair_result(names::TextTable, operation::Int, type::Int, other::In
         return 0
     elseif operation == OPERATION_READ
         return find_read_result(names, type, other)
-    elseif operation == OPERATION_BYTE && type == NAME_STRING && is_real_type(other)
-        return NAME_UINT8
-    elseif operation == OPERATION_ROUND_TO && type == NAME_DATA_TYPE && is_real_type(other)
-        return NAME_ANY
+    elseif operation == OPERATION_BYTE
+        return choose_type(type == NAME_STRING && is_integer_type(other), NAME_UINT8)
+    elseif operation == OPERATION_ROUND_TO
+        return choose_type(type == NAME_DATA_TYPE && is_real_type(other), NAME_ANY)
     elseif operation == OPERATION_ADD || operation == OPERATION_SUBTRACT
         return find_sum_result(names, operation == OPERATION_ADD, type, other)
     elseif !is_real_type(type) || !is_real_type(other)
@@ -252,10 +278,12 @@ function find_pair_result(names::TextTable, operation::Int, type::Int, other::In
     return type
 end
 
-# The type of `x[i]` for values of two exact types. Only the run knows which part of a tuple the index gives.
+# The type of `x[i]` for values of two exact types. Only the run knows which part of a tuple the index gives. Julia changes each number into an `Int` for a tuple without names.
 function find_read_result(names::TextTable, type::Int, index::Int)
-    if is_tuple_type(names, type) && (is_real_type(index) || index == NAME_SYMBOL)
-        return NAME_ANY
+    if is_named_tuple_type(names, type)
+        return choose_type(index == NAME_INT || index == NAME_SYMBOL, NAME_ANY)
+    elseif is_tuple_type(names, type)
+        return choose_type(is_real_type(index), NAME_ANY)
     elseif !is_whole_type(index)
         return 0
     elseif is_array_type(names, type)
@@ -279,6 +307,34 @@ function find_sum_result(names::TextTable, is_sum::Bool, type::Int, other::Int)
         return NAME_INT
     end
     return find_common_number_type(type, other)
+end
+
+# Whether the language computes a call of its function `name` for values of the exact types `types`. When it computes nothing, only a method of the program can take the call.
+# The functions without an operation, such as `write` and `wait`, have rules of their own, so the answer about them is always yes.
+function has_language_meaning(names::TextTable, name::Int, types::Vector{Int})
+    count = length(types)
+    if count == 2 && types[2] == NAME_INT && (types[1] == NAME_INT && is_operator(name) || name == NAME_GETINDEX && is_vector_type(names, types[1]))
+        # Most calls of a program are these two, so they need no look into the lists of the operations.
+        return !needs_program_method(name, count)
+    end
+    operation = find_open_operation(name, count)
+    if operation == OPERATION_OTHER_COUNT
+        return false
+    elseif operation == 0 || operation == OPERATION_EQUAL || operation == OPERATION_NOT_EQUAL || operation == OPERATION_IS_EQUAL
+        return true
+    elseif operation == OPERATION_HASH
+        return types[2] == NAME_UINT64
+    elseif operation == OPERATION_LENGTH
+        return gives_elements(names, types[1])
+    elseif operation == OPERATION_ITERATE
+        # A number and a character are lists of one element, which the run process walks over.
+        return is_real_type(types[1]) || types[1] == NAME_CHAR || gives_elements(names, types[1]) && (count == 1 || can_be_place(names, types[2]))
+    elseif operation == OPERATION_PUSH || operation == OPERATION_WRITE
+        return is_array_type(names, types[1]) && (count == 2 || is_whole_type(types[3]))
+    elseif count == 1
+        return find_single_result(names, name, operation, types[1]) != 0 || name == NAME_STRING && types[1] == get_vector_type(names, NAME_UINT8)
+    end
+    return find_pair_result(names, operation, types[1], types[2]) != 0
 end
 
 # The type of what the language gives for a call with values of open types: the join of the results for each list of exact types that the values can have. It is
@@ -471,7 +527,17 @@ function is_ambiguous_for_array(program::Program, call::Int, method::Int)
     end
     place = length(types)
     can_be_whole = is_whole_type(given[place]) || is_open_type(program, given[place])
-    return can_be_whole && !is_own_type(names, types[place]) && !has_only_whole_types(names, types[place])
+    return can_be_whole && can_be_index(program, types[place]) && !has_only_whole_types(names, types[place])
+end
+
+# Whether a value of a type can be a whole number, which is the index of an element.
+function can_be_index(program::Program, type::Int)
+    for member in list_language_types(program, type)
+        if is_whole_type(member)
+            return true
+        end
+    end
+    return false
 end
 
 function has_array_member(names::TextTable, type::Int)
@@ -517,7 +583,7 @@ function find_open_tree(program::Program, call::Int)
         end
         return make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, NAME_HASH, [NAME_ANY, NAME_UINT64]))
     end
-    needs_tree = operation != OPERATION_EQUAL && operation != OPERATION_IS_EQUAL && can_have_methods(program, types)
+    needs_tree = operation != OPERATION_EQUAL && operation != OPERATION_IS_EQUAL && can_have_methods(program, types) || has_order_method(program, find_function_name(program, call), types)
     if operation == OPERATION_EQUAL || operation == OPERATION_NOT_EQUAL || operation == OPERATION_IS_EQUAL
         # The run process compares each two values with `==` itself, but not two arrays and not two tuples.
         needs_tree = needs_tree || can_be_collection(names, types[1]) && can_be_collection(names, types[2])
@@ -577,10 +643,15 @@ function can_compute_open_call(program::Program, call::Int)
     elseif find_open_tree(program, call) == 0
         return false
     end
+    return has_order_method(program, find_function_name(program, call), get_selecting_types(program.names, call))
+end
+
+# Whether the tree of an order, such as `isless(a, b)` for `a < b`, can call a method of the program for values of the types `types`. Only an order of two values has a tree.
+function has_order_method(program::Program, name::Int, types::Vector{Int})
     names = program.names
-    name = find_function_name(program, call)
-    types = get_selecting_types(names, call)
-    if name == NAME_GREATER || name == NAME_GREATER_EQUAL
+    if name < NAME_LESS || name > NAME_GREATER_EQUAL || length(types) != 2
+        return false
+    elseif name == NAME_GREATER || name == NAME_GREATER_EQUAL
         types = [types[2], types[1]]
     end
     called_names = [NAME_ISLESS]
@@ -658,25 +729,39 @@ end
 function write_language_types!(writer::LlvmWriter)
     if !writer.has_language_types
         writer.has_language_types = true
-        types = Int[]
-        for type in FIRST_TYPE:NAME_BOOL
-            push!(types, type)
-        end
-        for type in [NAME_NUMBER, NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_STRING, NAME_INTEGER, NAME_ABSTRACT_FLOAT]
-            push!(types, type)
-        end
-        if makes_steps(writer.checker)
-            push!(types, NAME_NOTHING_TYPE)
-            push!(types, NAME_TUPLE)
-        end
-        numbers = String[]
-        for type in types
-            push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
-        end
-        append_text!(writer.constants, combine_texts(["@o\$0 = private unnamed_addr constant [", make_number_text(length(numbers)), " x i64] [", join_texts(numbers, ", "),
-            "], align 8\n"]))
+        write_type_list!(writer, "@o\$0", "i64 0")
     end
     return "@o\$0"
+end
+
+# The same constant for a call of the run process whose code changes a value by a method of `convert` (`write_change_end!`).
+function write_change_types!(writer::LlvmWriter)
+    if !writer.has_change_types
+        writer.has_change_types = true
+        write_type_list!(writer, "@o\$0_change", "i64 1")
+    end
+    return "@o\$0_change"
+end
+
+function write_type_list!(writer::LlvmWriter, name::String, takes_needed::String)
+    types = Int[]
+    for type in FIRST_TYPE:NAME_BOOL
+        push!(types, type)
+    end
+    for type in [NAME_NUMBER, NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_STRING, NAME_INTEGER, NAME_ABSTRACT_FLOAT]
+        push!(types, type)
+    end
+    numbers = String[]
+    for type in types
+        push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
+    end
+    push!(numbers, takes_needed)
+    if makes_steps(writer.checker)
+        for type in [NAME_NOTHING_TYPE, NAME_TUPLE]
+            push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
+        end
+    end
+    append_text!(writer.constants, combine_texts([name, " = private unnamed_addr constant [", make_number_text(length(numbers)), " x i64] [", join_texts(numbers, ", "), "], align 8\n"]))
 end
 
 # Whether the code of a function is that of a call of `iterate` with a value of an open type.
@@ -691,6 +776,17 @@ function get_language_type_place(name::Int)
         return NAME_BOOL - FIRST_TYPE + 5
     end
     return name - FIRST_TYPE
+end
+
+# The number of an operation in a code that looks for no method, or for no other one. The run process then computes the operation, or it ends the run. Only the test of `hash` keeps its
+# number: the other one says that the program has an own `==` for the value.
+function get_last_operation(operation::Int, tree::Int)
+    if operation == OPERATION_HASH
+        return operation
+    elseif is_comparison(operation) && tree == 0
+        return operation + OPERATION_WITHOUT_TREE
+    end
+    return operation + OPERATION_WITHOUT_METHOD
 end
 
 # The value of `select +(Any, Int)`, which has the type `result`. The code computes the operation itself for two values of the type `Int`, and else the run
@@ -721,7 +817,11 @@ function write_open_operation!(writer::LlvmWriter, call::Int, is_direct::Bool, k
     end
     has_language_way = operation != OPERATION_OTHER_COUNT && can_have_language_values(program, types)
     if has_language_way
-        write_language_way!(writer, call, operation, tree, result, number, "language", has_method, ways)
+        first_operation = operation
+        if !has_method
+            first_operation = get_last_operation(operation, tree)
+        end
+        write_language_way!(writer, call, first_operation, tree, result, number, "language", has_method, ways)
     end
     if has_method
         if has_language_way
@@ -745,7 +845,7 @@ function write_open_operation!(writer::LlvmWriter, call::Int, is_direct::Bool, k
             write_equality_question!(writer, call, is_direct, keys)
             add_way!(writer, ways, write_converted!(writer, write_open_hash!(writer), NAME_UINT64, result), "missing", number)
         else
-            write_language_way!(writer, call, operation + OPERATION_WITHOUT_METHOD, tree, result, number, "missing", false, ways)
+            write_language_way!(writer, call, get_last_operation(operation, tree), tree, result, number, "missing", false, ways)
         end
     end
     if tree != 0
@@ -927,8 +1027,21 @@ function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree
         if ended != 0
             add_slot!(writer.checker, ended)
         end
+        change = find_open_change(writer.checker.program, call)
+        round = ""
+        list = ""
+        if change != 0
+            round = write_change_start!(writer, "%a2")
+            second = combine_texts(["%given", round])
+            list = write_change_types!(writer)
+        else
+            list = write_language_types!(writer)
+        end
         value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(operation), ", ptr %a1, ptr ", second,
-            ", ptr ", third, ", ptr ", write_language_types!(writer), ")"])
+            ", ptr ", third, ", ptr ", list, ")"])
+        if change != 0
+            write_change_end!(writer, change, round, value)
+        end
         if rem(operation, OPERATION_WITHOUT_METHOD) == OPERATION_OTHER_COUNT
             # The run process gives a function that takes the values and throws the `MethodError`.
             value = add_value!(writer, ["call ptr ", value, write_pointer_arguments(count)])

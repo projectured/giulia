@@ -10,6 +10,16 @@ get_files(questions::Questions, program::Program) = @lock COMPILER_LOCK begin
     Dict{String,String}(file.name => file.saved.text for file in Compiler.print_files!(use_program!(questions, program).bound))
 end
 
+"The files of a program for a save. A program whose files no load could read is refused."
+function get_saved_files(checked::CheckedProgram)
+    return @lock COMPILER_LOCK begin
+        files = get_files(checked)
+        reason = Compiler.describe_unlisted_thing(use_program!(checked.questions, checked.program).bound)
+        isempty(reason) || throw(EditException(reason))
+        files
+    end
+end
+
 """
 The hash of the files of a program, from the SHA-256 of each one by its name. It is the SHA-256 of the list that `sha256sum` gives for them, in the order of their
 names. So a program with another text has another hash, and git stops at each merge where both sides changed the program.
@@ -27,7 +37,7 @@ the number of the program, and the names of both kinds of files.
 """
 function save_branch!(server::Server, branch::String, folder::String)
     state = get_branch_state!(server, branch)
-    files = get_files(state.checked)
+    files = get_saved_files(state.checked)
     hash = compute_files_hash(files)
     @lock server.folder_lock begin
         found = read_folder(folder)

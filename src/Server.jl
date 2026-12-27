@@ -206,7 +206,11 @@ function report_fault!(server::Server, message::String, exception)
     @error message exception = (exception, catch_backtrace())
 end
 
-describe_fault(exception) = string("a fault in the server: ", sprint(showerror, exception))
+"The text of an answer about an exception. A function that can have no block is no fault in the server."
+function describe_fault(exception)
+    reason = sprint(showerror, exception)
+    return startswith(reason, NO_BLOCK_START) ? reason : "a fault in the server: $reason"
+end
 
 """
 Open the store in a folder and answer requests until the process ends.

@@ -29,6 +29,9 @@ The server is itself a Giulia program. A clone starts it from the machine code i
    sh runtime/compile.sh giulia
    ```
 
+   After each `git pull`, compile it again. If `giulia` is older than the source in the clone, the server of a new store prints a warning, and commands can
+   fail with `could not load symbol`. A store that you already have [keeps its own version](#a-store-of-another-version).
+
 2. Start the server with a folder for the store. The folder is created if it does not exist:
 
    ```
@@ -100,6 +103,23 @@ Move disk 1 from A to C
 - The executable needs neither a server nor Giulia. `~/hanoi/hanoi 10` still works after the script has stopped its server.
 - If the program throws an exception, the executable prints the message and exits with status 1. For example, `~/hanoi/hanoi 3x` prints `hanoi: invalid base 10 digit 'x' in "3x"`.
 
+## Read the program in git
+
+With one command, a git branch follows a branch of the store. In this example, the branch `program` of the repository in the current folder follows `main`, and the store is the folder `store`:
+
+```sh
+git init                                           # if the folder is not a repository yet
+echo /store/ >> .gitignore                         # keep the store out of the repository
+store/giulia branch-settings main git=.:program:
+git log -p program
+```
+
+From then on, every change of `main` becomes a commit, with the text of the option `--message`. In git, every definition has a small number after its name, such as `get_total₅₄₃₅`,
+so that the program can be loaded from git with the same definitions.
+
+Giulia never pushes; run `git push origin program` when you want to. Do not check out this branch: while it is checked out, Giulia cannot commit to it, and the commits wait. For
+the other forms of the setting, see [the command reference](command-reference.md#a-git-branch-that-follows).
+
 ## Stop a server
 
 There is no stop command. Send a signal such as `SIGTERM` to the server process. Its other processes and its instances end with it, and so does a program started with `giulia run`, after it has
@@ -109,11 +129,20 @@ finished its current step.
 
 ## A store of another version
 
-A store that was created from a clone contains its own server, in the folder `server/`, and always uses it, even if you start it with the program `giulia` of a newer clone. To use a newer
-version of Giulia, you therefore need a new store:
+A store that was created from a clone contains its own server, in the folder `server/`, and always uses it. It also contains the `giulia` that belongs to this server. So
+the store keeps working after you update the clone. Start it as before: a newer `giulia` from the clone runs the one in the store, and prints a line that says so.
+
+Two problems can occur in an older store, which has no file `server/runtime-version`. In both cases, your programs are not affected:
+
+- **Commands fail with `could not load symbol`.** The `giulia` in the store is older than its server. Stop the server, copy the `giulia` of the clone into the store, and start the server
+  again. The start prints the exact command.
+- **Every command prints only the usage text.** A newer `giulia` has replaced the one that belongs to the server. Check out the commit that you created the store with, compile `giulia`, and copy
+  it into the store.
+
+To use a newer version of Giulia, you need a new store:
 
 1. With the old store, save every program that you want to keep into a git repository, or let git follow its branch.
-2. Start a new store from the new clone.
+2. Compile `giulia` in the new clone, or again after a `git pull`, and start a new store with it.
 3. Load the programs from git ([git.md](../package/server/git.md)).
 
 Branches that you do not save stay behind in the old store.

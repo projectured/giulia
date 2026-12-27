@@ -104,6 +104,45 @@ end
     @test result.thrown > 300
 end
 
+@testset "the text of a `SystemError` is that of Julia for each number" begin
+    text = """
+        function describe_exception(exception::Exception)::String
+            io = IOBuffer()
+            showerror(io, exception)
+            return String(Base.take!(io))
+        end
+
+        function describe_numbers(prefix::String)::String
+            lines = String[]
+            numbers = [99999, 2147483647, -2147483648]
+            for number in -3:140
+                push!(numbers, number)
+            end
+            for number in numbers
+                push!(lines, describe_exception(SystemError(prefix, Int32(number), nothing)))
+            end
+            return join(lines, "\\n")
+        end
+
+        function describe_values(prefix::String)::String
+            lines = String[]
+            for value in Any["more", 5, 1.5, :name, 'c', "", (1, "a"), nothing]
+                push!(lines, describe_exception(SystemError(prefix, Int32(2), value)))
+                push!(lines, describe_exception(SystemError(prefix, Int32(41), value)))
+            end
+            return join(lines, "\\n")
+        end
+        """
+    program = compile_program(FILE_LIBRARY * "\n" * text)
+    julia_module = define_in_julia(text)
+    for (name, count) in ("describe_numbers" => 147, "describe_values" => 16), prefix in ("opening file \"a\"", "")
+        given = split(only(run_calls(program, [name => prefix])).text, '\n')
+        expected = split(Base.invokelatest(() -> getglobal(julia_module, Symbol(name))(prefix)), '\n')
+        @test length(given) == length(expected) == count
+        @test filter(pair -> pair[1] != pair[2], collect(zip(given, expected))) == []
+    end
+end
+
 # The random calls reach these cases only at times.
 @testset "a name in a folder without the right to write, and a move whose start goes away with the old target" begin
     make_tree = [("mkdir", "a", ""), ("write", "a/c", "x"), ("write", "b", "x")]
@@ -150,12 +189,14 @@ end
     values = [("open", "path, 0, 0"), ("openread", "path"), ("close", "99"), ("pread", "99, bytes, 0"), ("pwrite", "99, bytes, 0"), ("pwrite", "99, path, 0"), ("ftruncate", "99, 0"),
               ("futimens", "99"), ("stat", "path, numbers"), ("lstat", "path, numbers"), ("fstat", "99, numbers"), ("getmode", "path"), ("getlinkmode", "path"), ("getsize", "path"),
               ("scandir", "path, bytes"), ("readlink", "path, bytes"), ("realpath", "path, bytes"), ("getcwd", "bytes"), ("mkdir", "path, 448"), ("rmdir", "path"),
-              ("unlink", "path"), ("rename", "path, path"), ("symlink", "path, path"), ("chmod", "path, 448"), ("mkdtemp", "path, bytes"), ("getrandom", "bytes"), ("tempdir", "bytes")]
+              ("unlink", "path"), ("rename", "path, path"), ("symlink", "path, path"), ("chmod", "path, 448"), ("mkdtemp", "path, bytes"), ("getrandom", "bytes"), ("tempdir", "bytes"),
+              ("poll", "99, 1"), ("write", "99, path, 0"), ("write", "99, bytes, 0"), ("print_error", "path"), ("peekinput", "bytes"), ("skipinput", "0"),
+              ("fflush", ""), ("outputfile", "1"), ("lseek", "99, 0")]
     text = join("""
         function call_$place(path::String)::String
             bytes = Vector{UInt8}(undef, 100)
             numbers = Vector{Int}(undef, 14)
-            return string(call_system(:$name, $arguments) != 1000000)
+            return string(call_system($(join([":$name"; filter(!isempty, [arguments])], ", "))) != 1000000)
         end
         function quiet_$place(path::String)::String
             return run_quietly(call_$place, path)
@@ -181,11 +222,16 @@ end
         end
         """
     program = compile_program(text; safety_level = 2)
-    # Here the compiler knows the function. The calls that change files have an effect outside, and the others change the memory of the run.
+    # Here the compiler knows the function. The calls that change files or reach the outside have an effect outside, and the others change the memory of the run. A wait does both.
     find_refused(word) = [slot in Set(first.(find_errors(ask_about(text * join("function keep_$place(path::String)::String\n declares($word)\n return call_$place(path)\nend\n"
                                                                              for place in eachindex(values)))))) for slot in ["keep_$place(String)" for place in eachindex(values)]]
     has_effect, changes_run = find_refused("no_outside_effect"), find_refused("reads_only")
-    @test count(has_effect) == 12 && changes_run == .!has_effect
+    names = first.(values)
+    @test unique(names[has_effect]) == ["open", "pwrite", "ftruncate", "futimens", "mkdir", "rmdir", "unlink", "rename", "symlink", "chmod", "mkdtemp", "poll", "write", "print_error", "peekinput",
+                                        "skipinput", "fflush", "outputfile"]
+    @test names[changes_run] == filter(!in(names[has_effect]), names)
+    # What other tasks change during a wait is not known, as for a `sleep`. So the compiler takes the declaration, and the run ends at the call.
+    changes_run[names .== "poll"] .= true
     for has_test_clock in (false, true)
         # No path of the calls exists.
         run_all(kind) = [result.text for result in run_calls(program, ["$(kind)_$place" => "/tmp/giulia-test/none/XXXXXX" for place in eachindex(values)]; has_test_clock)]

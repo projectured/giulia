@@ -1,0 +1,215 @@
+# The variables of the environment of the process with the functions of Julia for `ENV`, the home folder, the name of the user, and the number of the process.
+# Each one calls the C library. A test that uses one of them needs `declares(outside_effect)`, because all of them are the outside.
+
+struct EnvDict₈₃₇₄
+end
+
+const ENV₈₃₇₅ = EnvDict()
+
+# The place where C writes the number of an error. A function asks for it before its call of C, because the search for the next C function can write there too.
+function find_error_place₈₃₇₆()::Ptr{Int32}
+    return ccall((:__errno_location, LIBC), Ptr{Int32}, ())
+end
+
+# The result of a C function in the form of `call_system`: the number of the error below 0 when C gives -1.
+function get_c_result₈₃₇₇(result::Int32, error::Int32)::Int
+    if result < Int32(0)
+        return -Int(error)
+    end
+    return Int(result)
+end
+
+# A text of C ends at its first byte 0, so a text with such a byte can not go there.
+function check_c_text₈₃₇₈(call::String, text::String, other::String = "")
+    if occursin(Char(0), text) || occursin(Char(0), other)
+        throw_file_error(call, NAME_WITH_ZERO, text, other)
+    end
+    return nothing
+end
+
+# The value of a variable, or `nothing`.
+function find_variable₈₃₇₉(name::String)::Union{Nothing,String}
+    check_c_text("getenv", name)
+    address = ccall((:getenv, LIBC), Ptr{UInt8}, (Ptr{UInt8},), name)
+    if address == C_NULL
+        return nothing
+    end
+    return unsafe_string(address)
+end
+
+# The variables as C has them: the address of a text such as `A=1` for each one, and the address 0 after the last one.
+function list_variable_addresses₈₃₈₀()::Vector{Ptr{UInt8}}
+    place = ccall((:dlsym, LIBC), Ptr{Ptr{Ptr{UInt8}}}, (Ptr{Nothing}, Ptr{UInt8}), C_NULL,
+                  "environ")
+    list = unsafe_load(place)
+    addresses = Ptr{UInt8}[]
+    while list != C_NULL && unsafe_load(list, length(addresses) + 1) != C_NULL
+        push!(addresses, unsafe_load(list, length(addresses) + 1))
+    end
+    push!(addresses, Ptr{UInt8}(C_NULL))
+    return addresses
+end
+
+function Base.getindex(environment::EnvDict, name::String)::String
+    value = find_variable(name)
+    if value isa String
+        return value
+    end
+    throw(KeyError(name))
+end
+
+function haskey₇₁₄₃(environment::EnvDict, name::String)::Bool
+    return find_variable(name) isa String
+end
+
+function get₅₇₉₃(environment::EnvDict, name::String, default)
+    value = find_variable(name)
+    if value isa String
+        return value
+    end
+    return default
+end
+
+function get₅₇₉₃(make_default::Function, environment::EnvDict, name::String)
+    value = find_variable(name)
+    if value isa String
+        return value
+    end
+    return make_default()
+end
+
+# Each value gives its text, as in Julia, so `nothing` gives the text `nothing`.
+function Base.setindex!(environment::EnvDict, value, name::String)
+    text = string(value)
+    check_c_text("setenv", name, text)
+    place = find_error_place()
+    result = ccall((:setenv, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, Int32), name, text, Int32(1))
+    check_variable("setenv", get_c_result(result, unsafe_load(place)))
+    return environment
+end
+
+function check_variable₈₃₈₁(call::String, result::Int)
+    if result < 0
+        throw(SystemError(call, Int32(-result), nothing))
+    end
+    return nothing
+end
+
+function delete!₇₁₁₄(environment::EnvDict, name::String)::EnvDict
+    check_c_text("unsetenv", name)
+    place = find_error_place()
+    result = ccall((:unsetenv, LIBC), Int32, (Ptr{UInt8},), name)
+    check_variable("unsetenv", get_c_result(result, unsafe_load(place)))
+    return environment
+end
+
+# The place of the `=` after the name of a variable. A name has at least one letter, which can be a `=`.
+function find_name_end₈₃₈₂(text::String)::Int
+    for index in 2:ncodeunits(text)
+        if codeunit(text, index) == UInt8(61)
+            return index
+        end
+    end
+    return 0
+end
+
+# The names of all variables. A text without a `=` is none.
+function keys₇₁₅₃(environment::EnvDict)::Vector{String}
+    names = String[]
+    for address in list_variable_addresses()
+        if address != C_NULL
+            text = unsafe_string(address)
+            place = find_name_end(text)
+            if place != 0
+                push!(names, copy_bytes(text, 1, place - 1))
+            end
+        end
+    end
+    return names
+end
+
+# Give a variable of a dictionary or of the environment a value. The value `nothing` takes the variable away.
+function change_variable!₈₉₀₃(variables, name::String, value)
+    if value === nothing
+        delete!(variables, name)
+    else
+        variables[name] = string(value)
+    end
+    return nothing
+end
+
+# Call a function while some variables have other values. The value `nothing` takes a variable away for this time. All tasks see the change.
+function withenv₈₉₀₄(action::Function, pairs::Pair{<:AbstractString}...)
+    before = Dict{String,Union{Nothing,String}}()
+    for pair in pairs
+        name = string(pair.first)
+        if !haskey(before, name)
+            before[name] = find_variable(name)
+        end
+        change_variable!(ENV, name, pair.second)
+    end
+    try
+        return action()
+    finally
+        for (name, value) in before
+            change_variable!(ENV, name, value)
+        end
+    end
+end
+
+function homedir₈₃₈₃()::String
+    path = find_variable("HOME")
+    if path isa String && ncodeunits(path) > 0
+        return path
+    end
+    throw(IOError("homedir(): no such file or directory (ENOENT)", Int32(-NO_ENTRY)))
+end
+
+function getpid₈₃₈₄()::Int32
+    return ccall((:getpid, LIBC), Int32, ())
+end
+
+# How many bytes the texts of a user of the system get at first, and the numbers of two errors: C has no memory, and the texts need more bytes.
+const USER_SIZE₈₉₂₇ = 2000
+const NO_MEMORY₈₉₂₈ = 12
+const RESULT_TOO_LARGE₈₉₂₉ = 34
+
+# The name of a user in the list of the users of the system, or the number of the error below 0. C writes the `size` bytes of texts into `memory`, and into
+# `entry` the address of each text, first that of the name. `memory` belongs to C, because nothing keeps an array alive while the program reads the name.
+function find_user_name₈₉₃₀(user::UInt32, size::Int)::Union{Int,String}
+    memory = ccall((:malloc, LIBC), Ptr{UInt8}, (Int,), size)
+    if memory == C_NULL
+        return -NO_MEMORY
+    end
+    entry = Vector{Ptr{UInt8}}(undef, 6)
+    found = Vector{Ptr{UInt8}}(undef, 1)
+    error = Int(ccall((:getpwuid_r, LIBC), Int32,
+                      (UInt32, Ptr{Ptr{UInt8}}, Ptr{UInt8}, Int, Ptr{Ptr{UInt8}}), user, entry,
+                      memory, size, found))
+    name = ""
+    if error == 0 && found[1] != C_NULL
+        name = unsafe_string(entry[1])
+    end
+    ccall((:free, LIBC), Cvoid, (Ptr{UInt8},), memory)
+    if error == RESULT_TOO_LARGE
+        return find_user_name(user, 2 * size)
+    elseif error == INTERRUPTED
+        return find_user_name(user, size)
+    elseif error != 0
+        return -error
+    elseif found[1] == C_NULL
+        return -NO_ENTRY
+    end
+    return name
+end
+
+# The name of the user as whom the process runs. Julia has it as `Sys.username`.
+function username₈₉₃₁()::String
+    name = find_user_name(ccall((:geteuid, LIBC), UInt32, ()), USER_SIZE)
+    if name isa Int
+        throw_file_error("getpw", name, "")
+    elseif name == ""
+        throw_file_error("username", -NO_ENTRY, "")
+    end
+    return name
+end
