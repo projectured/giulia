@@ -48,6 +48,27 @@ end
 
 close_file_number(file) = @ccall close(file::Cint)::Cint
 
+"""
+Let a server have `count` open files, with connections of agents that send no request: each one takes a number. Return the connections. The server closes the files of the
+request before after its answer, and it takes a connection after the agent has it. So only two equal looks count, and each such look corrects the connections.
+"""
+function fill_file_numbers(folder, server, count)
+    idle = Sockets.PipeEndpoint[]
+    before = 0
+    @test wait_until() do
+        found = length(list_file_numbers(server))
+        is_quiet, before = found == before, found
+        is_quiet && found == count && return true
+        if is_quiet
+            append!(idle, [Sockets.connect(joinpath(folder, "socket")) for _ in 1:count-found])
+            foreach(_ -> close(pop!(idle)), 1:min(found - count, length(idle)))
+            before = 0
+        end
+        return false
+    end
+    return idle
+end
+
 @testset "the end of a request" begin
     @testset "an agent gets the fault of its request when the error output of the server is $state" for state in ("closed", "full")
         reader, writer = make_small_pipe()
@@ -103,9 +124,7 @@ close_file_number(file) = @ccall close(file::Cint)::Cint
                 messages = Set{String}()
                 for free in 0:6, command in (("branches",), ("show", "main"), ("set", "main"), ("branch", "side-$free", "main"))
                     send("show", "main")
-                    # An agent that sends no request takes one number.
-                    idle = [Sockets.connect(joinpath(folder, "socket")) for _ in 1:64-free-length(list_file_numbers(server))]
-                    @test wait_until(() -> length(list_file_numbers(server)) == 64 - free)
+                    idle = fill_file_numbers(folder, server, 64 - free)
                     code, answer = send(command...; input = first(command) == "set" ? "const B = $free" : "")
                     @test code == 0 || contains(answer, r"\"a fault in the server: .*[Tt]oo many open files\"")
                     code == 0 || push!(messages, answer)
