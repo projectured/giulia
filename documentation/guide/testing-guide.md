@@ -685,6 +685,17 @@ The group `instances` measures the limits of [the plan of the tools](../../plan/
 a request in an instance with 100 MB and with 1,000 MB, the memory of a new instance, and an edit of 100 definitions by code against `set`. The group
 `queries` measures its queries.
 
+### A time on a busy computer
+
+Other work on the computer can double the time of a run, and it changes from minute to minute. So two runs one after the other do not show a small gain. Compare the two sides in this way:
+
+1. Start the program of both sides at the same time, each one on a processor of its own (`taskset -c <processor>`).
+2. Do it again with the processors exchanged, because one of them can share its core with other work.
+3. Compare only the two runs of one pair, and give the gain in percent. The seconds say nothing about a quiet computer.
+4. Check that both sides give the same result, such as the same states of the store.
+
+On 2026-12-27, a check of the whole ProjecturEd took 102 s, 173 s, 176 s and 191 s with the same code. Two such pairs gave 13 % and 17 % for [decision 282](../design/architecture-decisions.md#282-a-search-fetches-the-next-values-before-it-follows-them).
+
 ## The tasks for agents
 
 [test/agent-tasks/](../../test/agent-tasks/) has ten tasks that compare two ways of work of an agent: with the tools of Giulia, and with text files and Julia. All tasks
