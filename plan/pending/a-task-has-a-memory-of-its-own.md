@@ -585,7 +585,8 @@ The new address of a moved value lies in its old place. The moves are complete b
 
 - **Only a long search.** Below a limit of live bytes at the last search, one thread is as fast. Step 1 measures the limit; it is probably between 8 and 64 MB. The first search of a run, which can give up, always uses one thread.
 - **A stopped thread of the program can be a helper.** A shared step is one function that a thread enters with its number and the count of all threads. Today the search starts the threads for it. When programs have threads, those that stopped for the search enter it, so 8 workers never need 16 threads. Threads that run code are not part of this design. They are step 5 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md).
-- **At most 8 threads,** at most the processors that the process can use, and at most the processors that are free at the start of the search. The process reads the count of the threads that run from `/proc/loadavg`.
+- **At most 8 threads,** and at most the processors that the process can use.
+- **The free processors limit only the threads that the search starts itself.** The process reads the count of the threads that run from `/proc/loadavg`. That count is for the whole computer, and it can contain threads of the program that are still on their way to the stop. So the stopped threads of the program enter the step without this check: the program used their processors before the search.
 - **A setting** names the largest number: `GIULIA_SEARCH_THREADS`. With 1, the search is that of today.
 - **A helper that finds no thread** (the system refuses it) is no error. The search goes on with fewer.
 
@@ -593,7 +594,7 @@ The new address of a moved value lies in its old place. The moves are complete b
 
 | Part | Today | Change |
 | --- | --- | --- |
-| the time limit of a run | counts the processor time of the process (`ITIMER_PROF`) | counts the time of the thread of the program. Else 8 helpers use the limit 8 times as fast |
+| the time limit of a run | counts the processor time of the process (`ITIMER_PROF`) | counts the time of the thread of the program. Else 8 helpers use the limit 8 times as fast. When a program has threads, step 5 of the plan of the tasks decides whose time counts |
 | a stop at the time limit | leaves the search at once, also in the middle (fault 251) | waits until the search ends. Else helpers would write into the memory while the program goes on. **The repair of fault 251 comes first** |
 | the clock of the print | the processor time of the process | that of the thread |
 | the samples of a profile | the clock of the thread | no change. The time of a search is then shorter in a profile |
@@ -630,7 +631,7 @@ For the first check of the whole editor, on a quiet computer with 8 free process
 
 [The check on all processors](the-processors-share-the-answers-of-a-check.md) uses the processors for the check itself. The two fit together in this way:
 
-- **With threads,** all threads of the program stop for a search, so their processors are free, and the helpers use them. The search is then the part that limits the gain, so the helpers matter most there: with 8 threads the check needs 33 s with only the fetch ahead of the trial, and 15 s with the helpers (calculated).
+- **With threads,** all threads of the program stop for a search, so their processors are free, and the helpers use them. The search is then the part that limits the gain, so the helpers matter most there: with 8 threads the check needs about 29 s with only the fetch ahead, and about 15 s with the helpers. Both are calculated from 75 s for one thread, of which 20 s are searches.
 - **With processes,** each process has its own memory and its own search. When all processors work, no processor is free, and each search uses one thread. The rule of section 11.5 must see this, and step 3 tests it.
 
 ### 11.11 The question for the owner
