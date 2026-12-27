@@ -308,7 +308,7 @@ function compare_merges(random, step_count)
                 catch exception
                     exception isa MergeException && error("the decision $(resolutions.removed)\n$(resolutions.text)\nleaves conflicts of $(conflicts):\n$(exception.conflicts)")
                     # One slot can have two conflicts, when the source has another method under the number of the one of the target.
-                    has_two_texts = exception isa ReadException && contains(only(exception.errors).message, "two times")
+                    has_two_texts = exception isa ReadException && all(error -> contains(error.message, "two times"), exception.errors)
                     # A name keeps its kind in an edit, so a decision puts no constant in the place of a struct.
                     # A decision can delete a group and keep a definition that the source has in it.
                     is_full_group = exception isa EditException && any(name -> exception.message == "the group $name is not empty", resolutions.removed)
