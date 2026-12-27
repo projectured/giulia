@@ -625,7 +625,7 @@ end
 - [x] **5.4: the methods of the library,** with random values of 12 types beside stock Julia, at places and in written calls.
 - [ ] **5.5: the documents, a decision, and the word to the two sessions of the converter,** so that `convert_value` of the converter goes.
 
-**The land:** the branch lands as a pair with `computed-constants`, with one seed. **The owner** approved this rule for the waiting branches of the compiler on 2026-12-27. The pair needs its own word for the land.
+**The land:** the branch lands as a pair with `computed-constants`, with one seed. **The owner** approved this rule for the waiting branches of the compiler on 2026-12-27. The coordinator put the corrections of the faults 177 and 237 (`hidden-errors`) into the same seed. The pair needs its own word for the land.
 
 **What the code of 5.1 and 5.2 decided.** These points are decisions of the assistant, on 2026-12-27:
 
@@ -654,6 +654,16 @@ end
 - **The method for a tuple takes `Tuple` and tests the count of the parts itself.** The run selects no method by the parts of a tuple that only the run knows. So one method of the library with the argument `Tuple{A,B}` refused each call
   `convert(T, value)` with an open value, in each program with the library.
 - **`convert(Vector, 1:3)`,** with a type that has a free part, has no method. No code of the editor writes it.
+- **A tuple with open parts goes to the call of its place as a value of an open type.** Five methods of the graph of the editor give a `Tuple{Any,Any}` to a `Tuple{Float64,Float64}[…]`. The selection refused such a value, because the
+  method that stands for `convert(::Type{T}, ::T)` needs the types of the parts. Small versions of the five methods give the results of stock Julia. The complete methods wait for the next trial of the whole editor.
+- **An abstract type of numbers changes nothing yet,** such as `convert(Integer, 2.0)`. In a comparison of 17 types and 10 values, these were the only calls with a hidden type or value that differ from stock Julia.
+
+**What the merge of the pair decided,** on 2026-12-27:
+
+- **A constant with a type needed no code here.** `const FIRST_RADIUS::Radius = 2` is a method with a written result type, so it calls a method of `convert` as each `return` does. `ConvertPlaceTest` has the test.
+- **An error of a constant that nothing reads stays in the list of the errors.** The repair of fault 177 lists the error of a slot without a definition only when the program needs this slot. The method that gives the value of a constant is such a
+  slot, so the program now needs the method of each constant that it has.
+- **`ListPartTest` is two files.** It needed 98 % of its limit before this step and 100 % after it. `FlagListTest` has the last three of its tests, and no check went away.
 
 **What can go wrong:**
 
