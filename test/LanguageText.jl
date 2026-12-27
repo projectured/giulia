@@ -570,7 +570,7 @@ const PIECES = [
     "Tuple{Int,Int}[(1, 2)]", "Tuple{Int,Int}[(1, 2), x]", "(1, 2)[end]", "Vector{Tuple{Int,Int}}(undef, 3)", "for (y, z) in 1:2:3 end",
     "with(x, A => 1)", " with(x, A => 1, B => x + 1)", "with(A => 1) do\n f(A[])\nend", " with(A => x) do f(x) end", "with(f, A => 1) do\nend", "with(A => 1) do y\n f(y)\nend", "with()", "with(x)", "with(x, 1)", "with", " = with",
     "with(x; A => 1)", "disable_sigint(x)", "disable_sigint() do\n f(x)\nend", " disable_sigint() do f(x) end", "disable_sigint(() -> x)", "disable_sigint()", "disable_sigint(x, 1)", "disable_sigint(x; a = 1)", "disable_sigint(a = 1)", "disable_sigint", ":disable_sigint", "disable_sigint(x)[1]", "x.disable_sigint",
-    "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
+    "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x..., A => 1)", "with(x, y...)", "(+)(x...)", "hasmethod(x...)", "x && f(y...)", "x || (f(1, y...))", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
     "if x => 2\n end", "if x\nelseif x => 2\nend", "while x => 2\nend", "if (x => 2)\nend", "for y in x => 2\nend", "for y in (x => 2)\nend", " x => 2 => 3", " (x => 2) => 3",
     " x =>\n2", " x\n=> 2", " x=>2", " :x=>:y", " x == 1 => y == 2", " x && y => 2", " x => y || 2", " !x => -y", " x in y => 2", " x |> f => 2", " x => y |> f", " x => (1, 2)",
     " (x => 2,)", " x, y => 2", " [x => 2, y => 3]", " x -> x => 2", " (x -> x) => 2", " x => y -> y", "f(a = x => 2)", "f(; a = x => 2)", " =>", " (=>)", " =>(x, 2)",

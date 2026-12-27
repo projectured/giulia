@@ -2317,7 +2317,7 @@ end
 | `` `end` is the last index of the array or of the text right before the `[`, and …`` | an `end` in a closure in an index, or in `T[…]` |
 | ``this array needs Int, "a" gives String`` | a value in `T[…]` that Julia does not convert to `T` |
 | ``Int is a type, so this is an array with its elements, and no place for a value`` | `T[index] = value` with a type `T` |
-| ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(=)`, `:(a)` or `:1` |
+| ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(=)` or `:1` |
 | ``Inf is a value of the language`` | a definition with the name of a value of the language, such as `const NaN = 1.0`, and a variable with such a name |
 | ``` `round` needs 1 or 2 values, …``` | `round` with no value or with more than 2 values |
 | ``` `round` takes only the keyword `digits` with one number, …``` | `round(x; sigdigits = 3)`, `round(Int, x; digits = 1)` |
@@ -2336,6 +2336,8 @@ end
 | ``a space before this sign and none behind it start another value of the macro; write `value - other` for one value, or `(-other)` for another one`` | `@name value -other`, which gives the macro two values |
 | ``a `quote` in a `quote` is not in the language; make the inner one in a function of its own`` | `:(f(:(a + 1)))` |
 | ``write a value in a `quote` as `$name`, as `$(value)`, or as `$(list...)` for the elements of a list`` | `$1`, `$"text"` or `$(a, b)` in a `quote` |
+| ``write the `$` in the line of the `.` before it, because Julia reads `[value.` and `$name]` in two lines as an operator`` | `:([value.` in one line and `$name])` in the next one |
+| ``` `:( … )` holds one value; write more than one statement as `quote … end` ``` | `:(a; b = 1)`. As in Julia, `:(; a = 1)` is a tuple with names. |
 | ``the code in a text of a `quote` holds no value of the macro; write `string("a ", $name)`, or make the whole text outside of the `quote` `` | `:("$($name)")`. The text `"$name"` in a `quote` has the variable `name` of the made code. |
 | ``Julia reads a text above a statement as a call of its macro `@doc`, which is not in the language; give the macro the text as a part of its call, or write a comment`` | a text above a statement in a `begin … end` of a call or in a `quote` |
 | ``write the whole name as one value of the `quote`, as `function $name(value)`, where `name` has the value `:(Base.length)` `` | `function Base.$name(value) … end` in a `quote` |
@@ -2532,6 +2534,8 @@ end
 | ``write the value before `...` in parentheses, …`` | `f(a == b...)`, where Julia reads `a == (b...)` |
 | ``an index with the elements of a list, such as `items[places...]`, …`` | `items[places...]` |
 | … ``with a list whose count only the run knows is not in the language yet`` | `string(items...)`, and `f(items...)` where a method of `f` has a type parameter |
+| ``the call of an operator with a list, such as `+(numbers...)`, is not in the language; write `reduce(+, numbers)` `` | `+(numbers...)`, `(+)(numbers...)` and `!(values...)` |
+| ``the call of `new` with a list is not in the language yet; give it each value`` | `new(values...)`, `hasmethod(values...)`, `invoke(values...)`, `enumerate(values...)` and `zip(values...)` |
 | ``a list fits rate(Any, Vararg{Int}) and rate(Int, Vararg{Any}), …`` | the end of a run of `rate(items...)` for `[1, 2]` |
 | ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` and `f(a::Int = 1, ::Int)` |
 | ``write a keyword of a call as `name = value` `` | a typed name or another form after the `;` of a call, as in `f(a; b::Int = 1)` |
@@ -2639,8 +2643,8 @@ Each of them has a plan:
   element in each dimension after the first, as in Julia. In `items[end, own]`, it is the count of the elements.
 - `end` in an index in a closure in the same index is not in the language.
 - A character is no value of a call of C and of `reinterpret`, and it has no `length`, which is 1 in Julia.
-- A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator, a number and a
-  value in brackets after `:`, such as `:end`, `:+`, `:1` and `:(a)`.
+- A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator and a number
+  after `:`, such as `:end`, `:+` and `:1`. A value in parentheses after `:` is [code for a macro](#macros).
 - Two symbols have no `<`, and a symbol has no `hash`. Julia orders two symbols by their texts.
 - `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"`, a comment in `$(…)` and a
   value in `"""…"""` are refused, and Julia reads them. A program writes `"$(a)é"`.

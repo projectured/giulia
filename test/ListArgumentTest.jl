@@ -321,6 +321,8 @@ const SPREAD_METHODS = """
         log = Int[]
         values = (log, 5)
         add_item(values...)
+        length(log) == 1 && add_item(values...)
+        length(log) == 1 || add_item(log, (6,)...)
         return log
     end
     function fail(x::Int)

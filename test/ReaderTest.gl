@@ -43,7 +43,8 @@ end
 function test_reader_takes_abstract_types_unions_and_guards()
     return are_read([
         "abstract type Item end\nabstract type Shape <: Item end\nstruct Label <: Shape\n size::Int\n note\nend",
-        "function f(x, ::Int, y::Union{Nothing,Label})\n x isa Label || return 0\n y === nothing && return 1\n return 2\nend"])
+        "function f(x, ::Int, y::Union{Nothing,Label})\n x isa Label || return 0\n y === nothing && return 1\n return 2\nend",
+        "function f(x, items)\n x && g(items...)\n x || (g(1, items...; k = 2))\n return 2\nend"])
 end
 
 function test_reader_gives_the_slot_of_each_constant()
@@ -557,6 +558,14 @@ function test_reader_refuses_a_call_of_the_language_with_a_wrong_count_of_values
         make_refused_return("objectid()", "`objectid` needs 1 value"), make_refused_return("objectid(a, b)", "`objectid` needs 1 value"),
         make_refused_return("eachindex()", "`eachindex` needs a value"), make_refused_return("ismutable()", "`ismutable` needs 1 value"), make_refused_return("isbits(a, b)", "`isbits` needs 1 value"),
         make_refused_body("GC.gc(true, true)\nreturn 1", 2, "`GC.gc` needs 0 or 1 values")])
+end
+
+# The program must say which method these calls mean, so their values can not come from a list.
+function test_reader_refuses_a_call_of_the_language_with_a_list()
+    return are_refused([
+        make_refused_return("with(a..., DEPTH => 1)", "write `with(NAME => value) do"), make_refused_return("with(f, a...)", "write `with(NAME => value) do"),
+        make_refused_return("(+)(a...)", "write `reduce(+, numbers)`"), make_refused_return("(!)(a...)", "write `reduce(+, numbers)`"),
+        make_refused_return("hasmethod(a...)", "the call of `hasmethod` with a list"), make_refused_return("invoke(a...)", "the call of `invoke` with a list")])
 end
 
 function test_reader_refuses_a_bad_read_and_write_of_the_memory_of_c()

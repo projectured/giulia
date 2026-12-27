@@ -646,7 +646,10 @@ Rejected: to refuse the edit. Step 3 needs programs with macros in a store, and 
 - **A text above a statement** in a `begin` block or in a `quote` is `@doc` in Julia. It is an error there.
 - **A `$` behind the head of a construct** in the same line, as in `while $x`, is an operator for Julia. It is an error, and `while ($x)` is the clear form.
 - **A `$` in a text of a `quote`** is an error. In Julia it is a value of the code and not of the macro.
-- **`:(name)`** is a symbol and `:(1)` a number, as in Julia. They are no `quote`.
+- **`:(name)`** is a symbol and `:(1)` a number, as in Julia. They are no `quote`. `:(a; b)` is an error that names `quote … end`, and `:(; a = 1)` is a tuple with names.
+- **A `$` in the line behind its `.`** is an error, because Julia reads `[a.` and `$b]` in two lines as the operator `a.$`.
+- **The random programs also found faults of the reader without macros.** `ready && add_item(values...)` was no guard, although `add_item(values...)` alone is a statement. `with(values..., NAME => 1)`, `hasmethod(values...)`,
+  `invoke(values...)` and `(+)(values...)` were taken, although the language has no such calls. All of them are corrected on this branch.
 - **A definition in a call inside of a function** is an error, because a function can not define things of the program.
 - **29 of the 32 real macros go through the reader and the printer** in their new form. Two wait for the simple forms of the other branch: `gesture_case` and `reference_case`. The new form of the last one,
   `reference_pattern_str`, is a call of the function `parse_reference_pattern` and no macro.

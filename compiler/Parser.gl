@@ -406,6 +406,7 @@ function make_guard(node::Node)::Node
     statement = make_guard(node.children[2])
     is_value = statement.kind != NODE_RETURN && statement.kind != NODE_BREAK && statement.kind != NODE_CONTINUE &&
                statement.kind != NODE_ASSIGNMENT && statement.kind != NODE_C_CALL && statement.kind != NODE_VALUE_CALL && statement.kind != NODE_MACRO_CALL && !is_guard(statement) &&
+               statement.kind != NODE_LIST_CALL &&
                (statement.kind != NODE_CALL || is_value_operator(get_sign_function(statement.name)))
     if is_value
         return node
@@ -1429,9 +1430,13 @@ end
 
 function parse_field!(parser::Parser, start::Token, object::Node)::Node
     take_token!(parser)
+    place = parser.place
     skip_new_lines!(parser)
     token = get_token(parser)
-    if token.kind == TOKEN_NAME && is_condition_name(parser.names, object, token)
+    if parser.place != place && token.kind == TOKEN_NAME && is_value_mark(get_text(parser.names, token.name))
+        take_token!(parser)
+        return finish_other(parser, start, VALUE_LINE_FORM)
+    elseif token.kind == TOKEN_NAME && is_condition_name(parser.names, object, token)
         take_token!(parser)
         return finish_node(parser, start, NODE_NAME, NAME_CONDITION, Node[])
     elseif token.kind == TOKEN_NAME || is_sign(token, NAME_IN) || token.kind == TOKEN_KEYWORD && token.name != NAME_TRUE && token.name != NAME_FALSE
@@ -2775,9 +2780,10 @@ function parse_struct!(parser::Parser, start::Token, kind::Int)::Node
     name = take_token!(parser)
     children = Node[]
     parameters = parse_head_parameters!(parser)
-    # A name directly after the brace of `struct Box{T}` is a factor in Julia, and no field. In `struct Box in::IO`, the `in` is an operator, so a field with this
+    # A name directly after the brace of `struct Box{T}` is a factor in Julia, and no field. A text there is an error. In `struct Box in::IO`, the `in` is an operator, so a field with this
     # name needs a new line or a `;` before it.
-    if name.kind != TOKEN_NAME || !parse_supertype!(parser, children) || is_adjacent(parser) && get_token(parser).kind == TOKEN_NAME || is_sign(get_token(parser), NAME_IN)
+    if name.kind != TOKEN_NAME || !parse_supertype!(parser, children) || is_adjacent(parser) && (get_token(parser).kind == TOKEN_NAME || get_token(parser).kind == TOKEN_TEXT) ||
+       is_sign(get_token(parser), NAME_IN)
         if !parser.has_fault
             parser.place = place - 1
             skip_block!(parser)

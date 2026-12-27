@@ -9,6 +9,8 @@ const MACRO_COMMA_FORM = "Julia gives a macro the values around this `,` as one 
 const MACRO_LAST_FORM = "a constant, a `return`, a `break` and a `continue` without parentheses are the last part of the call of a macro, because Julia reads no other part behind them"
 const MACRO_SIGN_FORM = "a space before this sign and none behind it start another value of the macro; write `value - other` for one value, or `(-other)` for another one"
 const QUOTE_IN_QUOTE = "a `quote` in a `quote` is not in the language; make the inner one in a function of its own"
+const VALUE_LINE_FORM = "write the `\$` in the line of the `.` before it, because Julia reads `[value.` and `\$name]` in two lines as an operator"
+const CODE_VALUE_FORM = "`:( … )` holds one value; write more than one statement as `quote … end`"
 const VALUE_OF_QUOTE_FORM = "write a value in a `quote` as `\$name`, as `\$(value)`, or as `\$(list...)` for the elements of a list"
 const VALUE_IN_TEXT_FORM = "the code in a text of a `quote` holds no value of the macro; write `string(\"a \", \$name)`, or make the whole text outside of the `quote`"
 const TEXT_ABOVE_FORM = "Julia reads a text above a statement as a call of its macro `@doc`, which is not in the language; give the macro the text as a part of its call, or write a comment"
@@ -337,6 +339,13 @@ function parse_quoted_value!(parser::Parser, start::Token)::Node
     place = parser.place
     stop = find_place_after_bracket(parser)
     if stop == 0
+        # A fault of the text, such as a letter that no name can have, has its own message and its own place.
+        while parser.tokens[parser.place].kind != TOKEN_FAULT && parser.tokens[parser.place].kind != TOKEN_END_OF_TEXT
+            parser.place = parser.place + 1
+        end
+        if parser.tokens[parser.place].kind == TOKEN_END_OF_TEXT
+            parser.place = place
+        end
         return fail!(parser, "a bracket has no end")
     elseif parser.is_in_quote
         parser.place = stop
@@ -376,15 +385,21 @@ end
 # The code in the parentheses of `:( … )`. More than one value is a tuple.
 function parse_quoted_code!(parser::Parser)::Node
     place = parser.place
-    if is_sign(peek_token(parser), NAME_RIGHT_PARENTHESIS)
+    start = take_token!(parser)
+    parser.parentheses = 1
+    if is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS) || is_sign(get_token(parser), NAME_SEMICOLON)
+        parser.parentheses = 0
+        parser.place = place
         return parse_parentheses!(parser)
     end
-    take_token!(parser)
-    parser.parentheses = 1
     code = parse_code_part!(parser)
     is_alone = is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
     if is_alone
         take_token!(parser)
+    elseif !parser.has_fault && is_sign(get_token(parser), NAME_SEMICOLON)
+        skip_bracket!(parser)
+        parser.parentheses = 0
+        return finish_other(parser, start, CODE_VALUE_FORM)
     end
     parser.parentheses = 0
     if is_alone || parser.has_fault

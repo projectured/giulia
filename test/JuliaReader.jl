@@ -475,12 +475,10 @@ function describe_statement(statement)
     elseif head in (:&&, :||)
         # A guard is an `if`. Its last part is a statement, and not a value that nothing uses.
         condition, guarded = args
-        is_guard = Meta.isexpr(guarded, (:(=), :return, :break, :continue, :&&, :||, :call, :do)) || is_async(guarded) || is_macro_call(guarded)
+        is_guard = ends_with_action(guarded)
         # In code for a macro, `a && b` can be a value.
-        is_value = !is_guard || Meta.isexpr(guarded, :call) && guarded.args[1] in OPERATORS && guarded.args[1] !== :|>
-        IS_IN_CODE[] && is_value && return describe_value(statement)
+        IS_IN_CODE[] && !is_guard && return describe_value(statement)
         check(is_guard)
-        check(!Meta.isexpr(guarded, :call) || !(guarded.args[1] in OPERATORS) || guarded.args[1] === :|>)
         block = join_parts("block", describe_statement(guarded))
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
@@ -586,6 +584,13 @@ function describe_code_part(part)
     Meta.isexpr(part, :..., 1) && return describe_call_value(part)
     Meta.isexpr(part, (:&&, :||)) && !ends_with_statement(part) && return describe_value(part)
     return describe_code_statement(part)
+end
+
+"Whether the last part of a guard such as `a && b || c` does something, so that the guard is a statement."
+function ends_with_action(value)
+    Meta.isexpr(value, (:&&, :||)) && return ends_with_action(value.args[2])
+    Meta.isexpr(value, :call) && return !(value.args[1] in OPERATORS) || value.args[1] === :|>
+    return Meta.isexpr(value, (:(=), :return, :break, :continue, :do)) || is_async(value) || is_macro_call(value)
 end
 
 "Whether an operation such as `a && return b` is a guard in each place, and no value."

@@ -131,6 +131,11 @@ function test_macro_call_refuses_a_macro_of_julia_and_of_a_module()
            are_rejected(["function f(a)\n return A.@m a\nend", "function f(a)\n return @show a\nend"], 2, NOT_IN_LANGUAGE)
 end
 
+# Behind the braces of a type, Julia takes no text in the same place. With a space, the text is that of the first field.
+function test_struct_of_a_macro_call_has_a_space_before_the_text_of_a_field()
+    return are_unread(["@m struct A{T}\"text\"\n x::Int\nend", "@m struct A <: B{Int}\"text\"\n x::Int\nend"]) && are_read(["@m struct A{T} \"text\"\n x::Int\nend"])
+end
+
 function test_macro_call_refuses_a_text_above_a_statement()
     return are_refused([
         RefusedText("@m begin\n \"text\"\n f(1)\nend", 2, TEXT_ABOVE_FORM), RefusedText(make_quote_text("quote\n \"text \$a\"\n f(1)\n end"), 3, TEXT_ABOVE_FORM)]) &&
@@ -178,6 +183,20 @@ end
 
 function test_quote_refuses_another_value()
     return are_rejected(make_quote_texts([":(\$1 + 2)", ":(\$\"t\")", ":(\$(a, b))", ":(\$())", ":(\$[1])", ":(\$+)", ":(a.\$!=)", ":(\$ a)"]), 2, VALUE_OF_QUOTE_FORM)
+end
+
+# Julia reads `[a.` and `$b]` in two lines as the operator `a.$`.
+function test_quote_has_the_value_of_a_field_in_the_line_of_its_dot()
+    return are_rejected(make_quote_texts([":([a.\n\$b, 1])", ":(a.\n\$b)"]), 2, VALUE_LINE_FORM) && are_read(make_quote_texts([":([a.\$b, 1])", ":([a.\nb, 1])"]))
+end
+
+# As in Julia, `:(; b = 1)` is a tuple with names.
+function test_quote_in_parentheses_holds_one_value()
+    return are_rejected(make_quote_texts([":(a; b = 1)", ":(a;)", ":(\$a;\n \$b = [1])"]), 2, CODE_VALUE_FORM) && are_read(make_quote_texts([":(; b = 1)", ":(\n; \$a...)"]))
+end
+
+function test_quote_says_what_is_wrong_in_its_text()
+    return are_rejected(make_quote_texts([":(aé + 1)", ":(a = [é])"]), 2, "a name holds only the letters") && are_rejected(make_quote_texts([":(a + 1"]), 2, "a bracket has no end")
 end
 
 # In a `quote`, the text `"$a"` has the variable `a` of the made code.
