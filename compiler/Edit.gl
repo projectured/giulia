@@ -219,9 +219,9 @@ function split_types(text::String, start::Int)
             first = index + 1
         elseif byte == 32 && index == first
             first = index + 1
-        elseif byte == 123
+        elseif byte == 123 || byte == 40
             depth = depth + 1
-        elseif byte == 125
+        elseif byte == 125 || byte == 41
             depth = depth - 1
         end
     end
@@ -239,6 +239,10 @@ function is_type_meant(bound::BoundProgram, type::String, reference::String)::Bo
                is_type_meant(bound, get_text_part(type, limit + 2, ncodeunits(type)), get_text_part(reference, limit + 2, ncodeunits(reference)))
     elseif starts_with(type, "Union{") && starts_with(reference, "Union{")
         return are_members_meant(bound, split_types(type, 7), split_types(reference, 7))
+    elseif starts_with(type, NAMED_FUNCTION_TYPE_START) && starts_with(reference, "typeof(")
+        # A request has the type of a named function as a person reads it.
+        name = get_text_part(type, ncodeunits(NAMED_FUNCTION_TYPE_START) + 1, ncodeunits(type) - 1)
+        return is_type_meant(bound, name, get_text_part(reference, 8, ncodeunits(reference) - 1))
     end
     brace = find_byte(type, 123)
     other_brace = find_byte(reference, 123)

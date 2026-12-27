@@ -1,7 +1,7 @@
 # Writes definitions as a text. Only the tree and its notes decide how the text looks, so the same definition always has the same
 # text. The reader makes the same tree and the same notes of it again.
 
-const LINE_LIMIT = 100                       # only a comment, or a text or a name without a place for a new line, is longer
+const LINE_LIMIT = 100                       # only a comment, a line `precompile`, or a text or a name without a place for a new line, is longer
 const COMMENT_COLUMN = 46                    # a comment behind a shorter line starts here
 const LAST_ALIGNED_COLUMN = 50               # what starts after more letters goes on at the left, and not below its start
 
@@ -478,7 +478,14 @@ function print_precompile_line!(printer::Printer, node::Node)
         if index > 2
             print!(printer, ", ")
         end
-        print_name!(printer, arguments[index].children[1].name)
+        type = arguments[index].children[1]
+        if is_listed_function(type)
+            print!(printer, "typeof(")
+            print_name!(printer, type.children[1].name)
+            print!(printer, ")")
+        else
+            print_name!(printer, type.name)
+        end
     end
     if length(arguments) == 2
         print!(printer, ",")

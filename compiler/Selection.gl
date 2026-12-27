@@ -319,14 +319,15 @@ function count_new_values(names::TextTable, node::Node, count::Int)::Int
 end
 
 # The tree of the default constructor in a slot `new Row(String, Int)`, or of the second one in `new Row(Any, Any)`. The arguments have the names of the fields. A
-# kept program can still ask about the slot after an edit took the struct away, and the slot then has no tree.
+# kept program can still ask about the slot after an edit took the struct away, or gave a type parameter a limit that the type in the braces does not fit. The slot
+# then has no tree.
 function make_constructor_tree(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
     name = find_function_name(program, call)
     if is_general_code(names, slot)
         return make_general_constructor_tree(program, name)
-    elseif !has_layout(program, name)
+    elseif !has_layout(program, name) || describe_parts_fault(program, name) != ""
         return make_node(NODE_NONE, 0, Node[])
     end
     layout = ask_stored_layout(program, name)
@@ -977,6 +978,7 @@ function add_possible_slots!(slots::Vector{Int}, program::Program, call::Int)
     end
     for method in find_possible_methods(program, call)
         add_number!(slots, find_call_code(program, method, call))
+        add_numbers!(slots, list_line_codes(program, method, call))
         if !is_method_code(names, method)
             add_number!(slots, method)
         end

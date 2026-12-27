@@ -342,7 +342,7 @@ function find_slot(names::TextTable, tree::Node)
     types = Int[]
     for argument in tree.children[1].children
         if argument.kind != NODE_KEYWORD
-            push!(types, argument.children[1].name)
+            push!(types, get_listed_type(names, argument.children[1]))
         end
     end
     made = find_made_type(names, tree)
@@ -572,7 +572,13 @@ function check_precompile_types!(reading::Reading, node::Node)
         check_condition_name!(reading, called.name, called.line)
     end
     for index in 2:length(arguments)
-        check_type!(reading, arguments[index].children[1])
+        type = arguments[index].children[1]
+        if is_listed_function(type)
+            check_used_name!(reading, type.children[1].name, type.line)
+            check_condition_name!(reading, type.children[1].name, type.line)
+        else
+            check_type!(reading, type)
+        end
     end
 end
 

@@ -107,6 +107,14 @@ function make_named_function_type(names::TextTable, name::Int)
     return get_number!(names, combine_texts([NAMED_FUNCTION_TYPE_START, get_text(names, name), "}"]))
 end
 
+# The type that a node in the list of a `precompile` names: a written type, or that of a function for `typeof(increase)`.
+function get_listed_type(names::TextTable, node::Node)
+    if node.kind == NODE_CALL
+        return make_named_function_type(names, node.children[1].name)
+    end
+    return node.name
+end
+
 # The number of a closure in the text of its method.
 function get_closure_number(names::TextTable, type::Int)
     text = get_text(names, type)

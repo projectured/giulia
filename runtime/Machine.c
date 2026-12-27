@@ -2110,6 +2110,9 @@ static const int64_t MADE_MARK = (int64_t)1 << 35;
 static const int64_t TYPES_MARK = (int64_t)1 << 37;
 // The bit for a call of a function with the name `map`, whose second value can be a tuple with names.
 static const int64_t MAP_MARK = (int64_t)1 << 38;
+// The bit there when the block has exact codes of its methods. The last word of the block is the count of the words before it that they need: for each code the place of its
+// method, its entry, and the type of each type parameter of the method.
+static const int64_t EXACT_CODES_MARK = (int64_t)1 << 39;
 
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
@@ -2947,6 +2950,24 @@ static void read_type_values(char **table, const int64_t *methods, const int64_t
     }
 }
 
+// The number of the type parameters of the method at a place of a block with forms.
+static int64_t count_method_parameters(const int64_t *methods, int64_t place) {
+    const int64_t *word = methods + (methods[0] & TYPES_MARK ? 7 : 3);
+    for (; place > 0; place--) word = skip_method(word + 1, methods[1]);
+    return word[1];
+}
+
+// The entry of the exact code that a block has for the method at `place` with the types `selected` of its type parameters, or `entry`, the general code.
+static int64_t find_exact_entry(const int64_t *methods, int64_t place, const int64_t *selected, int64_t entry) {
+    const int64_t *end = methods + methods[2] / 8 - 1, *code = end - *end;
+    while (code < end) {
+        int64_t count = count_method_parameters(methods, code[0]);
+        if (code[0] == place && memcmp(code + 2, selected, count * sizeof *selected) == 0) return code[1];
+        code += 2 + count;
+    }
+    return entry;
+}
+
 // The row of a call, whose entry is that of the method that wins for the types, 0 when no method fits, or `NO_WINNER`. A new row goes into the table and into the record of
 // a test, also without a winner: a `catch` can take the exception, and the result of the test then depends on the methods. `select` is the slot of `select f(T)`, of
 // `has f(T)` or of `properties f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a method is its place in the block, and nobody asks for its types.
@@ -2962,10 +2983,12 @@ static const Selection *select_row(char **table, int64_t select_slot, int64_t me
     int64_t found[count + 1];
     read_type_values(table, methods, types, count, found);
     selection_reads.count = 0;
-    if (find_winner(table, methods_slot, found, count, &entry, &winner) == -2) entry = NO_WINNER;       // each such call needs the text of its reason
+    int64_t place = find_winner(table, methods_slot, found, count, &entry, &winner);
+    if (place == -2) entry = NO_WINNER;       // each such call needs the text of its reason
     if (known) return known;
     if (selection_record) add_to_record(table, select_slot, found, count);
     if (keeps_types && winner && methods[0] & FORMS_MARK && winner[0] > 0) selected = keep_selected_types(table, winner, found, count);
+    if (selected && methods[0] & EXACT_CODES_MARK) entry = find_exact_entry(methods, place, selected, entry);
     return add_selection_row(methods, count, entry, selected, &selection_reads);
 }
 

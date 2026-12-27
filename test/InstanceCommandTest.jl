@@ -1848,6 +1848,44 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "an update brings an instance the exact codes of a new line `precompile`, and takes them away with the line" begin
+        text = """
+            struct Cell{T}
+                value::T
+            end
+            function hide(value::Any)::Any
+                return value
+            end
+            function write_value(cell::Cell{T}) where {T}
+                return string("<", cell.value, ">")
+            end
+            function write_all(cells::Vector{Any})
+                text = ""
+                for cell in cells
+                    text = string(text, write_value(cell))
+                end
+                return text
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            update_and_ask() = (@test ask_json(send, "update", "a")["code"] == 0; ask_json(send, "evaluate", "a", "write_all(cells)")["value"])
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "cells = Any[Cell{Int}(1), Cell{Any}(2), Cell{String}(\"three\")]\nwrite_all(cells)")["value"] == "\"<1><2><three>\""
+            line = "precompile(write_value, (Cell{Int},))\n"
+            set_program!(send, line * "precompile(write_value, (Cell{Any},))\n")
+            @test update_and_ask() == "\"<1><2><three>\""
+            # An edit of the method changes the general code and the exact codes.
+            set_program!(send, "function write_value(cell::Cell{T}) where {T}\n    return string(\"[\", cell.value, \"]\")\nend\n")
+            @test update_and_ask() == "\"[1][2][three]\""
+            # A method that wins for some of the types takes the calls away from the exact code.
+            set_program!(send, "function write_value(cell::Cell{Int})\n    return \"one number\"\nend\n")
+            @test update_and_ask() == "\"one number[2][three]\""
+            @test ask_json(send, "delete", "main", "write_value(Cell{Int})")["code"] == 0
+            @test ask_json(send, "delete", "main", "precompile(write_value, Cell{Int})")["code"] == 0
+            @test update_and_ask() == "\"[1][2][three]\""
+        end
+    end
+
     @testset "an address that C keeps refuses an update only when its value can not stay" begin
         text = """
             mutable struct Row

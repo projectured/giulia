@@ -1995,10 +1995,21 @@ end
 precompile(peek, (Cell{Any},))           # one type in the list has a `,` after it
 ```
 
-- **The line changes no result.** The compiler checks it, and makes no code from it yet: a call whose types only the run knows still runs the general code of the method.
+- **The line makes the program faster and changes no result.** A call whose types only the run knows selects `peek`. For a `Cell{Any}`, it then runs the code for this type, which does not ask for the type again. For
+  each other type, it runs the general code of the method ([machine-code.md](machine-code.md#the-exact-codes-and-the-general-code-of-a-method)).
+- **The type parameters choose the code.** For `put(cell::Cell{T}, value) where {T}`, the line `precompile(put, (Cell{Int}, String))` gives the code to each call with a `Cell{Int}`, whatever the type of `value` is.
+- **At most 256 lines give one method a code.** The lines behind them, in the order of their names, get a warning and give none.
+- **A line for a tuple in the place of a type parameter** gives one code for all tuples, as `precompile(wrap, (Tuple{Int,Int},))` for `wrap(value::T) where {T}`. When the program runs, the selection of a method knows a tuple
+  only as `Tuple` or `NamedTuple`. So a method that uses `T` for more than the type of an argument, as in `T[value]`, runs its general code for the tuple, and the line has a warning. `precompile(peek, (Cell{Tuple{Int,Int}},))`
+  gives the code for its type, because the types in the braces of a struct are known.
+- **An error of the method** blocks the line, as it blocks each caller of the method.
+- **A line for types with which a step of the method can not work** has a warning, as `precompile(measure, (Cell{Int},))` when `measure` calls `ncodeunits(cell.value)`. A call that selects its method in the run then keeps
+  the general code, which throws the exception of Julia.
+- **A line for a method without type parameters** is right and changes nothing, because such a method has only one code.
 - **Each type is one that a value has itself,** such as `Int`, `Dot` or `Cell{Any}`, and no type above it, such as `Any`, an abstract type, a union or `Cell`. An argument that the method declares as `Any` needs
   such a type too: `precompile(put, (Cell{Int}, String))`.
 - **The first value is a function of the program, a struct, or a function of the language whose methods a program can write,** such as `getindex`. A line without a method that fits is an error.
+- **The printer keeps the line in one line,** also when it has more than 100 letters, so a changed list of types is one changed line.
 - **In stock Julia** the same line compiles the method before its first call. For most lines that are an error here, Julia gives `false` and says nothing, or it stops because a name is missing.
 - **Julia is less strict in one case.** It takes an open type such as `Any` when only one exact type fits the method there. Here, write this exact type. The error names it, and the line with it is right in both
   languages:
@@ -2013,7 +2024,22 @@ precompile(peek, (Cell{Any},))           # one type in the list has a `,` after 
   ```
 
   So each line says the exact types of the call.
-- A list can not name the type of a function, `typeof(f)`.
+- **For an argument that is a function,** write `typeof(name)` with the name of a function that is a value, as in Julia. The code is the same for each function, also for a closure:
+
+  ```julia
+  function increase(value::Int)
+      return value + 1
+  end
+
+  function apply(compute::Function, cell::Cell{T}) where {T}
+      return compute(cell.value)
+  end
+
+  precompile(apply, (typeof(increase), Cell{Int}))     # also for `apply(value -> value + 2, cell)` with a `Cell{Int}`
+  ```
+
+  When the function stands in the place of a type parameter, as in `show(compute::F) where {F}`, the code is only for this function.
+- A list can not name the type of a closure, the type of a `Val`, such as `Val{1}`, or a keyword. So a method that needs a keyword can not have a line yet, and its error names the keyword.
 
 ## The check of the condition of a struct
 
@@ -2263,7 +2289,9 @@ reach the method.
 | ``the text defines maintains(List) two times; write one `maintains` for a struct, with `&&` between its conditions`` | two conditions of one struct in one text |
 | `` `maintains` needs Bool, the value gives Int`` | a condition that gives no `Bool` |
 | ``write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: …`` | another form of `precompile`, such as one with `Tuple{Cell{Int}}`, or without the `,` after a single type |
-| `no value has the type Any itself, so no call has this list; …` | a list with `Any`, an abstract type, a union, or a struct without its types in braces. The message names the type to write when only one fits the method there |
+| `no value has the type Any itself, so no call has this list; …` | a list with `Any`, an abstract type, a union, or a struct without its types in braces. The message names the type to write when only one fits the method there, and `typeof(name)` for `Function` |
+| ``there is no function gone``, ``a `typeof` in a `precompile` names a function, and Dot is a type``, ``… names a function that is a value, and string is none`` | a list with `typeof(name)`, where `name` is no function that a program can use as a value |
+| ``no value has the type Val itself, so no call has this list; a `precompile` can not name the value in the braces of a `Val` yet`` | a list with `Val`, or with a tuple that has a `Val` |
 | ``there is no peek(Cell{Int}, Int); peek exists as peek(Cell)`` | a `precompile` whose types no method of the function takes. A call has the same message. |
 | ``no method of the program fits getindex(Vector{Int}, Int), so this `precompile` does nothing`` | a `precompile` for a call that the language computes itself |
 | ``more than one method fits join(Dot, Dot), and none wins, so this `precompile` does nothing`` | a `precompile` for a call that is an error too |

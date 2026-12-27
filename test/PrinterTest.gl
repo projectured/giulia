@@ -725,8 +725,8 @@ function test_printer_breaks_a_long_condition_of_a_struct()
 end
 
 function test_printer_writes_a_precompile_in_its_form()
-    return print_text("precompile( peek,( Cell{ Any } , ) );precompile(put,(Cell{Any},Vector{Int}));precompile(start,())\n# a type\nprecompile(Cell{Any},(Int,)) # one") ==
-           "precompile(peek, (Cell{Any},))\n\nprecompile(put, (Cell{Any}, Vector{Int}))\n\nprecompile(start, ())\n\n# a type\nprecompile(Cell{Any}, (Int,))                # one\n"
+    return print_text("precompile( peek,( Cell{ Any } , ) );precompile(put,(Cell{Any},Vector{Int}, typeof( peek )));precompile(start,())\n# a type\nprecompile(Cell{Any},(Int,)) # one") ==
+           "precompile(peek, (Cell{Any},))\n\nprecompile(put, (Cell{Any}, Vector{Int}, typeof(peek)))\n\nprecompile(start, ())\n\n# a type\nprecompile(Cell{Any}, (Int,))                # one\n"
 end
 
 # A list of long types stays in one line, as the text of a type does.

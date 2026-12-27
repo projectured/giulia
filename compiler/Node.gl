@@ -239,6 +239,11 @@ function is_precompile_line(node::Node)
     return node.kind == NODE_FUNCTION && node.name == NAME_PRECOMPILE
 end
 
+# Whether a node in the list of a `precompile` names the type of a function, as `typeof(increase)`.
+function is_listed_function(node::Node)
+    return node.kind == NODE_CALL && node.name == NAME_TYPEOF && length(node.children) == 1 && node.children[1].kind == NODE_NAME
+end
+
 # The start of the slot of such a method, as `maintains(List)`.
 const MAINTAINS_SLOT_START = "maintains("
 

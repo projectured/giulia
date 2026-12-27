@@ -3329,6 +3329,16 @@ step 3.6 waits until after the JSON editor. Each point here is a decision of the
   - **The server in Julia took a struct type without its type parameters,** such as `Cell`, as an exact struct, and each `explain` with such an argument ended with a crash of the run process. This fault does not come from this
     step. `src/Explanation.jl` now has the rule of the server in the language, because the new test runs with it.
   - **The second change of this approval,** the type `_Dependency` in two closures of `_remove_repeated_dependencies!`, is a change of projectured-julia. It takes away 32,461 look ups and 0.42 to 0.50 ms of a draw, and only these two lines of the converted text differ. The owner approved its land on 2026-12-26.
+  - **What the tests of the kernel of projectured-julia wait for,** measured by the session of the converter on 2026-12-26 with `main` 19dfe50c1. 456 of the 656 test sets of its goal pass, and 30 of the others name first a
+    call that selects its method in the run. A second cause can stand behind the first message.
+
+    | Tests | The form | An example |
+    |---|---|---|
+    | 9 | a struct that leaves a type parameter open, as the type of an argument | `_declared_value_types(Type{<:…})`, `copy_fields_by_kind` |
+    | 7 | `T(value)` with the type parameter `T` in a call that selects its method in the run | `_make_limit(::Type{T}, limit::Real) where {T} = T(limit)` |
+    | 7 | a tuple in the place of an open type, when the type parameter is a type in the method | `append!(Vector{NamedTuple}, Vector)` |
+    | 5 | a constructor of a struct with type parameters, selected in the run | `ImmutableCell{V}` from `make_typed_cell` |
+    | 2 | one message each | |
 - [ ] **Step 4.6: the proof, after all other steps.** The forms of steps 4.1 to 4.5 and 4.7 in the random programs of `type-parameters`, `library` and `queries`, the documents, and the measures against `main`.
 
 **What part 4 does not do.** `convert(::Type{T}, value)` as a method of the program is step 6 of [the operations](an-operation-is-a-call-of-a-function.md). `Type{T}` as the type of a field or of an element, and `where` in the
@@ -3950,6 +3960,55 @@ Each step is a branch of its own, and it starts and lands only with a word of th
 
 - An argument that a method declares as `Any` needs an exact type in the line too. For `put(cell::Cell{T}, value)`, Julia refuses `(Cell{Int}, Any)` and takes `(Cell{Int}, Int)`. The exact code depends only on `T`, so the lines with `Int` and with `Float64` for `value` mean one code. Both lines are correct.
 - The 122 lists of the trial name only functions. Julia also takes a struct as the first value, as `precompile(Cell{Any}, (Int,))`. Step 1 can leave it out. Step 4 shows whether the other lists need it.
+
+### Step 2, built on the branch `line-codes`: a call takes the exact code of a line
+
+**The owner** agreed to the start of this step on 2026-12-26 ("yes, refuse the inexact line and start step 2"). The branch starts from `precompile-lines`. The points below are choices of the assistant
+([decision 268](../../documentation/design/architecture-decisions.md#268-a-call-that-selects-its-method-in-the-run-takes-the-exact-code-of-a-line)).
+
+| Part | The places | What changes |
+|---|---|---|
+| the codes of the lines | [PrecompileLine.gl](../../compiler/PrecompileLine.gl), `ASK_LINE_CALLS` in [Question.gl](../../compiler/Question.gl) | The question gives the calls that the lines name for one method. `list_line_codes` finds the exact codes that one call can run, and `write_line_function` writes the warning above the limit. |
+| the block of a call | `compute_methods_block` and `has_boxed_results` in [SelectionCode.gl](../../compiler/SelectionCode.gl), `add_possible_slots!` in [Selection.gl](../../compiler/Selection.gl) | The exact codes stand behind the rows of the methods, with a bit in the first word. |
+| the run | `find_exact_entry` in [Machine.c](../../runtime/Machine.c) | At the first call with some types, it compares the types of the type parameters with each list, and keeps the entry in the table. |
+| an executable | `add_block_methods!` in [ExecutableSlots.gl](../../server/ExecutableSlots.gl) | The file has an exact code only when the program makes a value of the type. |
+
+**What the step found.**
+
+- **The run knows a tuple only as `Tuple` or `NamedTuple`** when it selects a method. The first form of this step gave the code with `T` as `Tuple` to such a call. Then `string(T)` was `Tuple`, and in Julia it is
+  `Tuple{Int64, Int64}`. So a line for a tuple in the place of `T` gives such a call the code for `Tuple` only when the method does not use `T` itself, and else the line has a warning. The place of the method decides
+  it: `T` in `Cell{T}` keeps the whole type, and a tuple in the place of `key` of `get(dictionary::Dict{K,V}, key, default)` is no type parameter.
+- **The first measure of the JSON editor, at 1af99cf06 on 2026-12-26: 77,942 look ups for a draw,** and the aim is at most 72,413. Documents and pictures are equal to Julia. A draw takes 86.4 M instructions in place of
+  95.1 M, a key 13.1 M in place of 15.9 M, and the executable has 8,422,552 bytes in place of 8,346,072. The other 5,529 look ups had three causes:
+  - *A call compared each type of the list,* also at a place that names no type parameter. So the line for `_check_constructed_value` with `DataType` served no call with a `Union`: 1,780 look ups. Only the places with a
+    type parameter count now.
+  - *A line for a tuple gave no code:* 24 lists, most of them for the dictionaries. The rule for the code for `Tuple` above comes from this.
+  - *A line can not name a function:* 6 lists, see below.
+- **The second measure, with the repairs of the first two causes: 73,573 look ups.** The executable has an exact code for 116 of the 122 lists. A draw takes 85.5 M instructions in place of
+  95.4 M, a key 13.0 M in place of 15.9 M, and the executable has 8,458,584 bytes in place of 8,346,072. Documents and pictures are equal to Julia. The 1,160 look ups above the aim are the
+  third cause: a trial copy that takes a line with `Function` has all 122 lines and **72,413 look ups**, the number of the trial of [section 21](#21-the-design-of-step-5-exact-codes-from-the-tests).
+- **The third measure, with `typeof(name)` in the last 6 lines, at 8791eb647 on 2026-12-27: 72,413 look ups,** the aim. All 122 lines are in the program and in the executable. Against `main` 80c05cd08, a draw takes 85.1 M
+  instructions in place of 95.7 M, a draw with its walk 93.2 M in place of 106.2 M, a key 13.0 M in place of 15.9 M, and the executable has 8,471,576 bytes in place of 8,350,296. Documents and pictures are equal to Julia.
+- **The comparisons with stock Julia know the lines, at 15d0c1f41 on 2026-12-27.** `printer`, `language`, `names`, `library`, `types`, `code` and `compiler` found no difference, and `reader` found none before. The random
+  programs of `printer` and `language` have lines `precompile` since this step. Two checks did not know them and are corrected: the printer keeps a long line in one line, and a line has no code whose memory a check can count.
+- **The code for `Tuple` has the results of Julia.** 76 kinds of steps with 9 types of values, 7 of them tuples, ran with a line and without it: in 684 pairs, 11 are better with the line and none is worse. In 300 random programs
+  whose lines have tuples, none is worse and 5 are better. The random programs of [RandomTypeParameter.jl](../../test/RandomTypeParameter.jl) now have such lines.
+- **Step 1 accepted a line with `Val`,** as `precompile(choose, (Val,))`. No value has this type itself, so the line did nothing. It is an error now, as each other list with an open type.
+- **An exact code can stop where the general code goes on.** 76 kinds of steps with 17 types of values ran with a line and without it. In 185 of the 1,292 pairs, the call without a line gave the result of Julia, most
+  often a `MethodError` that a `catch` takes, and the call with the line ended the run. Calls with known types have this gap on `main` too. So a call takes no exact code with a step that stops the run, and the line has a
+  warning. After this, no pair is worse with a line, and 12 are better.
+- **Open: the same gap in a method that the exact code calls.** The general code of `outer` selects `inner` in the run, and the exact code of `outer` calls the exact code of `inner`, which can have such a step. The
+  repair at the root is a step that behaves the same in both codes: the exact code gives the values of the step to the run as values of open types. It changes calls with known types too, so it is no part of this step.
+- **An open type beside a struct with an error stopped the compiler,** as `precompile(put, (Cell, Wrong))` when the definition of `Wrong` names a missing type. The first form of this step had this fault, and `main` never had it.
+  The random comparisons `loads`, `merges` and `binder` found it, and the near tests did not. The line gets its errors now, and [CheckerTest.gl](../../test/CheckerTest.gl) has the case.
+- **Fault 192, a fault that `main` had too, is repaired with this step.** The random comparison `loads` found it in its round 1017, because the random programs are others now. A program has `Cell{Vector{Int}}(value)` and an own method
+  of `Cell`, and an edit gives the type parameter of `Cell` the limit `Real`. The kept program answers the question about the default constructor of `Cell{Vector{Int}}` again, and the compiler stopped with "the index 0 is
+  outside" in place of the errors about the limit. Now this constructor has no tree, as one of a struct that is gone (`make_constructor_tree` in [Selection.gl](../../compiler/Selection.gl)). The test is in
+  [BinderTest.jl](../../test/BinderTest.jl).
+- [x] **A list names a function with `typeof(name)`,** as in Julia. **The owner** agreed to this form on 2026-12-27. 6 of the 122 lists of the trial have a value of the type `Function`: five of
+  `get!(default::Function, dictionary, key)` and one of `set_cell_computation!(cell, compute::Function)`. For an argument `::Function`, the code is the same for each function, so the line can name any function that is a
+  value. With the type `Function` itself, Julia compiles the method only when its text does not call the function. So such a line stays an error, and the error names the form with `typeof`. Each of the 104 lines of the test in
+  [CheckerTest.jl](../../test/CheckerTest.jl) that Giulia takes compiles a method in Julia, and 8 of them name a function.
 
 ### What stays open
 
