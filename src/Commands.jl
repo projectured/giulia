@@ -548,7 +548,7 @@ function list_test_faults(report::TestReport)
 end
 
 function describe_problem(checked::CheckedProgram, result::TestResult)
-    outcome, used = string(result.outcome), sort_by_names!(checked, collect(result.used_slots))
+    outcome, used = string(result.outcome), sort_by_names!(checked, get_shown_slot.(collect(result.used_slots)))
     calls, tasks = describe_waiting_calls(checked, result.calls), describe_waiting_tasks(checked, result.tasks)
     result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., calls..., tasks..., used)
     return (; result.test, outcome, result.signal, calls..., used)

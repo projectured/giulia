@@ -5070,7 +5070,7 @@ function add_cause_error!(checker::FunctionChecker, fact::Int, step::Int, ending
     if step >= 1 && step <= length(facts.kinds)
         node = find_node(tree, facts.nodes[step])
         if has_method_step(facts.kinds[step])
-            cause = combine_texts([get_text(names, facts.slots[step]), describe_no(fact, true)])
+            cause = combine_texts([get_text(names, get_shown_slot(names, facts.slots[step])), describe_no(fact, true)])
         elseif is_make_step(facts.kinds[step])
             name = get_number!(names, facts.fields[step])
             cause = describe_make(names, facts.kinds[step], name)

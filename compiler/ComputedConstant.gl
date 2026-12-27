@@ -97,23 +97,6 @@ function make_value_tree(program::Program, slot::Int)
     return make_node(NODE_FUNCTION, tree.name, tree.children)
 end
 
-# The layout of a computed constant holds only the errors of its definition, which are those of its method.
-function make_constant_layout(program::Program, tree::Node)
-    layout = make_layout(false)
-    layout.is_abstract = true
-    text = ask(program, ASK_FUNCTION, get_value_slot(program.names, tree.name))
-    if program.needed != 0 || text == ""
-        return layout
-    end
-    answer = read_function_answer(program, text)
-    for index in 1:length(answer.error_nodes)
-        push!(layout.error_nodes, answer.error_nodes[index])
-        push!(layout.error_messages, answer.error_messages[index])
-    end
-    layout.obstacle = answer.obstacle
-    return layout
-end
-
 # ------------------------------------------------------------------------------------------------------------------------------ the check
 
 # The use of a computed constant becomes a node of its own, whose target is the slot of the value.
@@ -154,11 +137,26 @@ function check_constant!(checker::FunctionChecker)
     outside = summary.values[FACT_NO_OUTSIDE_EFFECT]
     result = summary.values[FACT_SAME_RESULT]
     if outside == FACT_NO || is_no_outside_test(outside)
-        add_cause_error!(checker, FACT_NO_OUTSIDE_EFFECT, summary.causes[FACT_NO_OUTSIDE_EFFECT], ", and nothing says when a constant computes its value")
-    elseif result == FACT_NO || result == FACT_ONLY_FILES
+        if !comes_from_constant(program, checker.slot, FACT_NO_OUTSIDE_EFFECT)
+            add_cause_error!(checker, FACT_NO_OUTSIDE_EFFECT, summary.causes[FACT_NO_OUTSIDE_EFFECT], ", and nothing says when a constant computes its value")
+        end
+    elseif (result == FACT_NO || result == FACT_ONLY_FILES) && !comes_from_constant(program, checker.slot, FACT_SAME_RESULT)
         add_cause_error!(checker, FACT_SAME_RESULT, summary.causes[FACT_SAME_RESULT], ", and the value of a constant never changes")
     end
-    check_loop_measures!(checker)
+    if program.needed == 0
+        check_loop_measures!(checker)
+    end
+end
+
+# Whether the cause of the value of a fact lies in the computation of another constant, which has the error itself.
+function comes_from_constant(program::Program, slot::Int, fact::Int)
+    parts = list_cause_parts(program, slot, fact)
+    for index in 2:length(parts)
+        if has_slot_start(program.names, parts[index].method, CONSTANT_SLOT_START)
+            return true
+        end
+    end
+    return false
 end
 
 # The methods of a cycle that the method in a slot calls, also through others of them. A call that selects its method in the run is none, because it can select one that needs

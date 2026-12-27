@@ -112,21 +112,35 @@ function find_answered_slots!(questions::Questions, previous::Program)
         kinds = (Compiler.ASK_SOURCE, Compiler.ASK_LAYOUT, Compiler.ASK_FUNCTION, Compiler.ASK_CODE)
         names = Set(question.name for question in program.questions[program.answered] if question.kind in kinds)
         slots = [program.names.texts[name] for name in names]
+        # A computed constant has the errors of its method.
+        is_constant(name) = Compiler.has_slot_start(program.names, name, Compiler.CONSTANT_SLOT_START)
+        append!(slots, (program.names.texts[Compiler.get_constant_name(program, name)] for name in names if is_constant(name)))
     end
     empty!(program.answered)
     questions.listed = questions.known
     return slots
 end
 
-get_answer_kind(slot::String) = endswith(slot, ')') || is_exact_slot(slot) ? Compiler.ASK_FUNCTION : Compiler.ASK_LAYOUT
-get_answer_question(questions::Questions, slot::String) = get_question(questions, get_answer_kind(slot), slot)
+is_function_slot(slot::String) = endswith(slot, ')') || is_exact_slot(slot)
+
+"The kind and the slot of the question about the definition in a slot. The answer about a computed constant is that about its method."
+function find_answer_kind(questions::Questions, slot::String)
+    is_function_slot(slot) && return Compiler.ASK_FUNCTION, slot
+    (; program) = questions
+    number = Compiler.get_number!(program.names, slot)
+    Compiler.find_answer!(program, Compiler.get_question!(program, Compiler.ASK_TREE, number))
+    code_slot = Compiler.find_code_slot(program, number)
+    return code_slot == number ? (Compiler.ASK_LAYOUT, slot) : (Compiler.ASK_FUNCTION, program.names.texts[code_slot])
+end
+
+get_answer_question(questions::Questions, slot::String) = get_question(questions, find_answer_kind(questions, slot)...)
 get_answer_text(questions::Questions, slot::String) = questions.program.answers.texts[get_answer_question(questions, slot).answer]
 
 find_name(questions::Questions, name::Int) = name == 0 ? nothing : questions.program.names.texts[name]
 
 """
 The answer about the definition in a slot, as a check. An abstract type has the check of a struct, and so has a constant, which has an answer only
-when it is a set of restrictions, a name for a type or a scoped value.
+when it is computed, a set of restrictions, a name for a type or a scoped value.
 """
 function make_check(questions::Questions, slot::String)
     (; program) = questions
@@ -145,7 +159,7 @@ end
 
 function read_answer(questions::Questions, slot::String)
     (; program) = questions
-    return get_answer_kind(slot) == Compiler.ASK_FUNCTION ? Compiler.read_function_answer(program, get_answer_text(questions, slot)) :
+    return first(find_answer_kind(questions, slot)) == Compiler.ASK_FUNCTION ? Compiler.read_function_answer(program, get_answer_text(questions, slot)) :
            Compiler.ask_layout(program, Compiler.get_number!(program.names, slot))
 end
 
@@ -380,7 +394,7 @@ check_slot!(checks::Dict{String,Check}, program::Program, slot::String) = @lock 
         LAST_CHECKS[] = (checks, set_program!(Questions(), program))
     end
     questions = last(LAST_CHECKS[])
-    name = Compiler.get_number!(questions.program.names, slot)
-    Compiler.find_answer!(questions.program, Compiler.get_question!(questions.program, get_answer_kind(slot), name))
+    kind, answer_slot = find_answer_kind(questions, slot)
+    Compiler.find_answer!(questions.program, Compiler.get_question!(questions.program, kind, Compiler.get_number!(questions.program.names, answer_slot)))
     return checks[slot] = make_check(questions, slot)
 end

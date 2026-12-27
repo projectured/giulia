@@ -123,8 +123,9 @@ function check_server(source::String, starts::Vector{Pair{Int,String}})
     program = answer_program!(program)
     errors = String[]
     for (slot, first_byte) in checked
-        is_function = Compiler.find_function_name(program, slot) != 0
-        answer = is_function ? Compiler.read_function_answer(program, ask_compiler(Compiler, program, Compiler.ASK_FUNCTION, slot)) : Compiler.ask_layout(program, slot)
+        code_slot = Compiler.find_code_slot(program, slot)
+        is_function = Compiler.find_function_name(program, code_slot) != 0
+        answer = is_function ? Compiler.read_function_answer(program, ask_compiler(Compiler, program, Compiler.ASK_FUNCTION, code_slot)) : Compiler.ask_layout(program, slot)
         for (line, message) in zip(Compiler.find_lines(program, slot, answer.error_nodes), answer.error_messages)
             path, first_line = split(find_source_line(source, starts, Int(first_byte)), ':')
             push!(errors, string(path, ':', parse(Int, first_line) + line - 1, ": ", message))

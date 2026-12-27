@@ -34,8 +34,9 @@ make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM)
     for slot in something(slots, keys(program.definitions))
         haskey(program.definitions, slot) || continue
         definition = program.definitions[slot]
-        kind = definition isa FunctionDefinition ? Compiler.ASK_CODE : Compiler.ASK_LAYOUT
-        record = checked.records[slot] = CompilerMemory.get_identity(get_question(questions, kind, slot).reads)
+        kind, answer_slot = find_answer_kind(questions, slot)
+        kind == Compiler.ASK_FUNCTION && (kind = Compiler.ASK_CODE)
+        record = checked.records[slot] = CompilerMemory.get_identity(get_question(questions, kind, answer_slot).reads)
         if get(previous.records, slot, nothing) == record && haskey(previous.keys, slot) &&
            previous.program.definitions[slot].text == definition.text
             checked.checks[slot] = previous.checks[slot]
