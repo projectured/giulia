@@ -10,7 +10,7 @@ this takes about 0.1 seconds. Many agents can work on the same program at once, 
 > **Status: experimental.** Agents can write, test and run small programs with Giulia today. The language is incomplete, commands may change, and only Linux on x86-64 is
 > supported. Try it on a new program, not on work that you cannot afford to lose. If something fails, please [open an issue](https://github.com/projectured/giulia/issues).
 
-[Why](#why-giulia) · [Example](#an-example) · [What works today](#what-works-today) · [Quick start](#quick-start) · [Set up your agents](#set-up-your-agents) ·
+[Why](#why-giulia) · [Example](#an-example) · [How it works](#how-it-works) · [What works today](#what-works-today) · [Quick start](#quick-start) · [Set up your agents](#set-up-your-agents) ·
 [Measurements](#measurements) · [What is missing](#what-is-missing-and-what-comes-later) · [Documentation](#documentation)
 
 ## Why Giulia
@@ -26,7 +26,7 @@ Giulia stores a program as a database of definitions instead of a set of files. 
 change affects, and reuses all other results. A reused result is always the same as a fresh one: this is the most important rule of the project, and random comparisons with
 stock Julia test it every night.
 
-For the full reasoning, see [the vision](documentation/requirement/product-vision.md). For a ten-minute introduction to the design, see [the concepts](documentation/design/concepts.md).
+[The vision](documentation/requirement/product-vision.md) gives the full reasoning.
 
 ## An example
 
@@ -80,6 +80,45 @@ $ store/giulia set agent-a --from 5 < example/cart.gl
 {"program": 6, …, "errors": [], "tests": {"passed": 2, "problems": [], …, "compiled_count": 0, "ran_count": 0}}
 ```
 
+## How it works
+
+A few ideas carry the whole system.
+
+**A program is a set of definitions.** Every struct, function and constant is an entry in a database, with an identity that never changes. The order of the definitions has no
+meaning, there is nothing to include or import, and no code runs at the top level. A call refers to the entry of the function and not to its name. A rename therefore changes one
+entry, and a new definition with the same name can never take over a call. The text that agents and people read is written from the database.
+
+**Nothing is ever overwritten.** An edit creates a new version of a definition and a new program; the old ones stay as they were until the command `collect` deletes what nobody
+uses. A new program takes only the space of its edit. That is why agents cannot disturb each other, why a branch is only a name for a program, and why `explain` can compare a
+failing test with the last program that passed.
+
+**Every result is kept, and reused only while it is valid.** The compiler records what each of its answers depends on. Machine code is stored under a hash of the text it was made
+from. Every test records which functions it ran, so nobody has to choose the tests to run after a change. The results belong to all agents: what one of them compiled or tested is
+not repeated for another one with the same definitions.
+
+**A test always gives the same result.** There are no global variables. Every test runs in a process of its own, with its own clock, random numbers and empty folder, and a crash
+ends only that test. A test that needs the outside world must declare it, and then runs every time.
+
+**Processes share memory.** Machine code contains no addresses, because every call goes through a table. All programs and all their versions therefore share one copy of each
+compiled function, and a running process takes a new version of a function by changing its table. Tests, requests and copies of a live process are made with `fork`, and share all
+memory that they do not change.
+
+**Work runs in parallel.** The edits of different agents, the generation of machine code and the tests use all processors. Checking the types of a single program still uses one.
+
+**A build starts with finished parts.** `giulia build` collects machine code that already exists. After an edit of one function, it compiles one function. The file contains only the functions that
+the program can reach.
+
+[The concepts](documentation/design/concepts.md) explain these ideas in ten minutes, and [the design decisions](documentation/design/architecture-decisions.md) give the reasons,
+the alternatives and the tests for each one.
+
+### Compared with other systems
+
+- **Julia with [Revise](https://timholy.github.io/Revise.jl/stable/)** also takes changed functions into a running session. But it serves a single session: every agent needs one of
+  its own, nobody else can use the code that it compiles, and Revise does not tell you which tests to run again.
+- **[Unison](https://www.unison-lang.org/docs/the-big-idea/)** is the closest relative. It also keeps immutable definitions in a database, and the results of pure tests. It
+  identifies a definition by a hash of its content, so a changed function is a new definition, and `update` then updates everything that uses it. In Giulia, a definition keeps its
+  identity when its content changes, and the definitions that use it stay as they are. Giulia has the syntax of Julia, and compiles to machine code with LLVM.
+
 ## What works today
 
 | | |
@@ -87,7 +126,8 @@ $ store/giulia set agent-a --from 5 < example/cart.gl
 | **One command for the whole loop** | An agent sends new code. Giulia stores it, compiles what changed, runs the affected tests, and answers with structured data. |
 | **Many agents at once** | Every agent has its own branch. Merging works on definitions rather than lines, and a name keeps the meaning that it had when the agent read it. |
 | **Questions about the code** | Find who uses a definition, search for a text, or compare two branches. Renaming a function changes a single entry and recompiles nothing. |
-| **The cause of a failing test** | `explain` finds the first call that returns something different than before. Functions can also state what they require and what they guarantee, and Giulia checks this as they run. |
+| **The cause of a failing test** | `explain` finds the first call that returns something different than before. |
+| **Contracts** | A function can state what it requires and what it guarantees, and a struct what must always be true for its values. Giulia checks this as the program runs. A function can also promise that it always ends, or that it changes nothing, and an edit that breaks the promise is an error. |
 | **Code on live values** | An agent can keep a process open like a REPL, try code in it, copy it with all its values, and give it a new version of the program. |
 | **Results that people can read and run** | A git branch can follow the program, with one commit per change. `giulia build` writes a single executable file that runs on Linux without Giulia. |
 
@@ -177,18 +217,8 @@ If your agent runs commands in a sandbox, the sandbox must allow connections to 
 **3. Start as many agents as you like in the same folder.** Give each one a name for its branch, such as `agent-a`. Agents share no files, so they do not need separate copies of the
 project.
 
-**4. Read the program in git.** With one command, a git branch follows `main`. Here it is the branch `program` of the repository in the current folder:
-
-```sh
-git init                                           # if the folder is not a repository yet
-echo /store/ >> .gitignore                         # keep the store out of the repository
-store/giulia branch-settings main git=.:program:
-git log -p program
-```
-
-From then on, every change of `main` becomes a commit, with the reason that the agent gave. In git, every definition has a small number after its name, such as `get_total₅₄₃₅`, so that the
-program can be loaded from git with the same definitions. Giulia never pushes; run `git push origin program` when you want to. Do not check out this branch: while it is checked out,
-Giulia cannot commit to it, and the commits wait.
+**4. Read the program in git.** With one command, a git branch follows `main`, and every change becomes a commit with the reason that the agent gave.
+[The setup guide](documentation/guide/setup-guide.md#read-the-program-in-git) shows how.
 
 > **Warning: Giulia has no sandbox.** The code of your agents runs with the rights of the user who started the server, even in tests, and it can call any C library. If you do not
 > trust the code, run the server and the agents together in a container or a virtual machine.
@@ -201,6 +231,9 @@ have. [The setup guide](documentation/guide/setup-guide.md#a-store-of-another-ve
 | What | Result |
 | --- | --- |
 | **Editing one function** in a program of 10,000 functions, from the command to the test results | 77 to 91 ms, or 305 ms if the edit affects every function (median of 100 edits on 6 processors) |
+| **Renaming a function** with 1,000 callers in the same program | 9 to 12 ms, and nothing is compiled |
+| **Building an executable** from the compiler of Giulia after an edit of one function | 1 function is compiled; the first build compiles 3,250 |
+| **Memory of a running program** with 10,000 functions, when 16 of them run at the same time | 0.25 MB each, and one shared copy of the machine code |
 | **A task for an agent** in a program of 1.65 MB: 50 runs with Giulia, and 50 with text files, git and Julia | 23 s on average with Giulia, 54 s with text files. Every run solved its task. |
 | **Text read by the agent** in these runs | 21 % more with Giulia, because the agent has to read about Giulia first |
 | **Speed of the machine code** compared with stock Julia (processor time, 2026-12-21) | The compiler of Giulia takes 0.57 times as long. Of ten other programs, four take at most 1.01 times as long, and the slowest takes 3.1 times as long. |
@@ -213,8 +246,11 @@ The agents with text files did not have a Julia session that stays open, which w
 You cannot move an ordinary Julia project to Giulia today, because the compiler supports only part of the language. The following is planned:
 
 - **The language:** macros, processes, threads, and more of the type parameters. The library is still small.
+- **Memory:** today, a single garbage collector stops the whole program while it works. Designed, but not built: tasks with a private memory that is collected while all other
+  threads run, arenas that are freed at once, and values with one owner that can be borrowed, without lifetimes in the source. All of them work together with ordinary
+  garbage-collected values in one program, so only the parts that must never pause need the extra care ([the design](documentation/design/memory-with-threads.md)).
 - **Live programs:** a running program keeps its data when a struct changes.
-- **Teams:** stores exchange programs and test results.
+- **Teams:** stores on different computers exchange programs and test results. A program never changes, so a copy only adds versions.
 - **Updates:** a store can move to a new version of Giulia.
 - **The long-term goal:** [the ProjecturEd editor](https://github.com/projectured/projectured-julia) runs in Giulia, and agents develop it while it is running.
 
