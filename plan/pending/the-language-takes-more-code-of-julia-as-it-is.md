@@ -317,11 +317,18 @@ I checked each form at 3e5588f5c. *List* is the count of the 209 definitions of 
 
 - *The other way:* all rules of Julia. Then `a == b` with open values can give a `Bool` or `missing`, so each open comparison of each program gets an open result. It can still come later, because only an end of the run changes.
 
-**P12. An own method of `convert` works at each place where a number changes its type today:** a field, an element, a written result type.
+**P12. An own method of `convert` works at each place where a number changes its type today:** a field, an element, a written result type. *Decided on 2026-12-27:* it follows both rules of Julia, so a written `convert(T, x)` uses it too.
 
-- *The other way:* only the written call `convert(T, x)`. It is smaller, but it gives two rules for one thing.
-- A method whose value fits the type already, such as `convert(::Type{Shape}, ::Circle)`, is refused. Else each place with a `Shape` must ask for it.
-- *Edits:* today each place that needs a conversion without a method has an error. So a new method changes only places with an error, and the record of their question finds them.
+- **At a place,** Julia does `x isa T ? x : convert(T, x)`. So a value that fits asks for no method, and a value that does not fit asks for one. A list then also changes its type there: with the field `values::Vector{Float64}`, `Row([1])` makes
+  `[1.0]`. Giulia refuses this today.
+- **A written `convert(T, x)`** selects its method as each other call does. A value that fits comes back as it is, a number changes, a list becomes a new list of the type, and for the others an own method decides. `T` can be a written type, a type
+  parameter or a type that only the run knows. `with(SCOPED => x)` always asks for the method, as in Julia.
+- **No method is refused because its value fits the type already,** such as `convert(::Type{Shape}, ::Circle)`. A place with a `Shape` does not ask for it, and the written call selects it. *Rejected on 2026-12-27:* the refusal, whose reason was that each such
+  place must ask.
+- *The other way:* only the written call `convert(T, x)`. It is smaller, but it gives two rules for one thing. *Rejected on 2026-12-27.*
+- **No own method between two types of the language,** such as `convert(::Type{Int}, ::String)`, with the answer of `has_language_meaning` in `compiler/OpenOperation.gl` (branch `call-without-a-meaning`).
+- *Edits:* a place whose types the compiler knows has an error today when it needs a conversion without a method. So a new method changes only places with an error, and the record of their question finds them. A value of an open type is different: its place compiles, and
+  throws a `MethodError` in the run. So the run must find the new method, and the record of a test must have this question. A new method that wins a written call compiles the callers of this call again, as each method does.
 
 **What a new method in the library compiles again:** nothing, when no call selects it (section 3). When it wins a call, each caller with these types compiles again. When it changes the type of an open call, all its callers do. So a function of the library for an open
 value, such as `==(::Missing, ::Any)`, has a written result type.
@@ -445,7 +452,8 @@ The number of the steps is fixed. The order is that of gain against cost. Each s
   - [ ] *The next functions,* which free no test and few methods: `sizeof` (6 methods, 2 of them only because of it), `eachsplit` (4, 3), `foreach` of a tuple, a set or a dictionary, `pairs` of a text, `hypot`, `contains`, `reverse` and
     `titlecase` of a text, `isvalid`, `findprev`, `argmax(list)`, `isnothing`, `split` with a list of characters, and `sin`.
 - [ ] **Step 4: `missing`, `Union{}` and `MethodError(f, args)`** (P11). *Done when* no method of the program stops because of one of these forms, and an open `==` has the same machine code as before. *Needs* step 2 for `const missing = Missing()`.
-- [ ] **Step 5: own methods of `convert`** (P12). *Done when* each place where a number converts today also calls an own method, and a new method of `convert` compiles no function that had no error. *Needs* nothing.
+- [ ] **Step 5: own methods of `convert`** (P12). *Done when* each place where a number converts today also calls an own method, a written `convert(T, x)` follows the rules of Julia, a list changes its type at a place, and a new method of `convert` compiles no
+  function whose places had no error, except the callers of a written call that it wins. *Needs* nothing.
 - [ ] **Step 6: methods that call themselves, and calls that never come back** (P6, P7). *Done when* the converter writes no result type for a method that calls itself or always throws, 1,000 random programs with circles give the same types in each order, and the limit for a circle of 100 methods holds. *Needs* step 2 of
   [the compiler names all](the-compiler-names-all-and-never-picks-one.md).
 - [ ] **Step 7: places with two types** (P8, P9). *Done when* each row of the first table of section 5 is accepted or has its message with the form to write. *Needs* nothing.
