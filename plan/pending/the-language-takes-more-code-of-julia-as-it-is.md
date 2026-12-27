@@ -767,7 +767,19 @@ and no delete, so its name is no use. The rules for edits exist already:
     - When an argument has the name of the function, the text of the head shows the function with its number, as `typeof(double₁₂)`. This is the rule for each name that a variable also has.
     - Two limits stay: `typeof(double)[]` reads as an index, so an array of such values is `Vector{typeof(double)}(undef, 0)`, and an argument `::Tuple{typeof(double),Int}` takes no tuple that only the run knows, as each type of a tuple.
     - `compare_function_selections` is the random comparison with stock Julia, a part of the comparison `type-parameters`. With four seeds, 1,584 calls had no difference.
-  - Part 2: the converter takes its mark away, and counts the methods that are free.
+  - Part 2: the converter takes its mark away, when the fixed commit of Giulia has this step.
+    - [x] The count of the methods that are free. *Done on 2026-12-27:* the converter put the whole program of its last count and its support functions into a store of this branch (a07767e79), and then gave 77 methods their own text: the
+      57 with the form in the head, and 20 that call them. The binary has 75 of them.
+
+      | Text of the 77 methods | No error and not blocked | Own error | Blocked by another method |
+      |---|---:|---:|---:|
+      | as it is | 65 | 9 | 3 |
+      | with two forms that the converter writes after an answer of Giulia | 77 | 0 | 0 |
+
+      `typeof(f)` caused none of the 9 errors. Seven methods of `make_change` call `make_change` with a value of the type `Any`, so they need a written result type: those of `close_pane!`, `duplicate_pane!`, `focus_pane!`, `move_pane!`,
+      `open_pane!`, `replace_referenced_value!` and `show_pane!`. Those of `insert_elements!` and `delete_elements!` have a keyword of the type `Editor`, whose default value has the type `Any`, so it needs a test of the type. The count shows
+      that Giulia accepts the methods. It ran none of them. The program was the editor without its reader for predicates.
+    - The converter takes its mark `:function_type` away.
   - *Done when* the tests below pass, no method of the editor stops because of `typeof(f)` in a head, and the measures of section 11 are in their limits.
 
 **The tests:**
