@@ -130,7 +130,8 @@ const FAULT_PLACES = """
         return 0
     end
     function main(arguments::Vector{String})::Int
-        return run_kind(arguments[1])
+        value = run_kind(arguments[1])
+        return value + length(arguments) - 1    # a call at the end would be a jump, so `main` would not wait
     end
     """
 const EXACT_KINDS = ["deep", "copy", "closure", "throw", "error", "division", "finally", "after", "task", "open", "frame", "condition"]
