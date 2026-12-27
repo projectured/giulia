@@ -535,7 +535,7 @@ So the first three stay below the limit of 2 %, and a loop that only moves refer
 
 ## 11. The search on many threads
 
-> **The design is approved, and nothing of it is built.** The owner ordered it on 2026-12-27 and agreed to build it on 2026-12-28 ([the answer](#1111-the-answer-of-the-owner)).
+> **The design is approved, and steps 1 and 2 are built, but not measured on the whole editor.** The owner ordered it on 2026-12-27 and agreed to build it on 2026-12-28 ([the answer](#1111-the-answer-of-the-owner)). [Section 11.13](#1113-what-the-build-found) has the facts that the build found.
 
 A search stops the program. Today one thread does all its work. With this change, helper threads share the two long steps, and the program waits a shorter time. The program itself keeps its one thread and sees no difference.
 
@@ -584,7 +584,7 @@ The new address of a moved value lies in its old place. The moves are complete b
 
 ### 11.5 When a search uses helpers, and how many
 
-- **Only a long search.** Below a limit of live bytes at the last search, one thread is as fast. Step 1 measures the limit; it is probably between 8 and 64 MB. The first search of a run, which can give up, always uses one thread.
+- **Only a long search.** One thread marks the first 4 MB alone. Only when more values live, the helpers start and share the rest. So a short search never starts a thread, and no search must guess its length from the last one. The first search of a run, which can give up, gives up below this limit in most cases.
 - **A stopped thread of the program can be a helper.** A shared step is one function that a thread enters with its number and the count of all threads. Today the search starts the threads for it. When programs have threads, those that stopped for the search enter it, so 8 workers never need 16 threads. Threads that run code are not part of this design. They are step 5 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md).
 - **At most 8 threads** when no person sets another number, and at most the processors that the process can use.
 - **The free processors limit only the threads that the search starts itself.** The process reads the count of the threads that run from `/proc/loadavg`. That count is for the whole computer, and it can contain threads of the program that are still on their way to the stop. So the stopped threads of the program enter the step without this check: the program used their processors before the search.
@@ -653,3 +653,18 @@ The names and the places are a proposal of the assistant. The number is the larg
 | an executable | `giulia build <branch> <function> <file> --search-threads <number>` writes the number into the file. The variable is stronger, so a user of the executable can change it. The executable has no option of its own, because its function gets each argument of the command line |
 
 Without any of them, the rules of section 11.5 choose. A value that is no number from 1 to 64 is an error at the start, and not a silent 1.
+
+### 11.13 What the build found
+
+- **The start of the helpers** costs about as much as the marks of 4 MB on one thread. So one thread marks 4 MB first (`ALONE_SIZE`). This replaces the limit of live bytes at the last search.
+- **The mark of a value needs its own fetch.** The word of a mark is often in the cache of another processor. So a thread with helpers keeps 32 values that wait for their mark, and the processor fetches the word of each one for a write meanwhile.
+- **A long array is divided into halves,** and not into pieces of 1,024 elements that one thread gives away one after the other. Each half goes to another thread, so all threads get work after a few steps.
+- **A later page of a large array has the number of its first page** in the field `used`. So a thread that corrects one of these pages finds the array without a walk back.
+- **The check for data races found one fault:** a thread read the count of its shared place without an order to the reads of the thread that emptied it. An acquire read repairs it.
+- **The time limit is a timer of the thread of the program** (`timer_create` with `SIGEV_THREAD_ID`). A copy of the process has no timer, so each process makes its own.
+- **A search on one thread has no atomic operation.** The functions of the marks have two forms in the machine code.
+- **The instructions of all threads count** for the limit of a test file. With 8 threads in each search and a search after each 100 values, `TaskTest` needed 216 % of its limit. So a run process with a search setting of the tests uses helpers only when `GIULIA_SEARCH_THREADS` is set, and then
+  from the first value on. `SearchThreadsTest.jl` and one setting of the comparison `memory` set it.
+- **Proof 1 has another form.** The process does not make two copies of itself. `SearchThreads.c` makes the same random values with 1, 2, 3 and 8 threads and prints a sum over the place of each value after each search. The sums are equal. With `GIULIA_CHECK_MEMORY`, each search with
+  helpers also marks again on one thread and compares the marks and the pages.
+- **The marks alone, on a computer with other work** (the median of 9 turns, 8 threads against 1): a random graph 3.9 to 4.6 times as fast, a tree 4.1 times, one array in a random order 1.1 times, and one long chain needs about two times the time. The last two are the worst cases. The whole editor decides.
