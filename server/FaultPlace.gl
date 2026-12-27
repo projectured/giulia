@@ -232,7 +232,7 @@ function read_executable(file::Int)
     places = Int[]
     for index in 1:block_count
         push!(numbers, read_number(blocks, 16 * index - 16, 8))
-        push!(places, read_number(blocks, 16 * index - 8, 8))
+        push!(places, read_number(blocks, 16 * index - 8, 4))
     end
     place = place + 16 * (block_count + read_number(header, 11 * 8, 8))
     # The names lie before the source, and each one starts with its number and its size.

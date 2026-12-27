@@ -24,7 +24,8 @@ enum Form { TAKES_ARGUMENTS = 1, GIVES_NUMBER = 2 };
 
 typedef struct {
     int64_t slot_count, entry_count;
-    int64_t start_slot, start_caller;   // the start function, and the place in the code of the code that calls it from C
+    int64_t start_slot;
+    int32_t start_caller, start_frame;  // the place in the code of the code that calls the start function from C, and the number of its frame
     int64_t form;
     int64_t code_place, code_size;      // in the file
     int64_t source_size;
@@ -34,6 +35,12 @@ typedef struct {
     int64_t instruction_sets;           // those of the processor that the code is for, or 0 for the code of each x86-64 processor
     int64_t frame_size;                 // the bytes of the sizes of the frames, behind the conditions
 } ExecutableHeader;
+
+// The block of a function: its slot, its place in the code, and the number of its first frame (`FrameSizes.h`).
+typedef struct {
+    int64_t slot;
+    int32_t place, frame;
+} BlockEntry;
 
 // The function of the program that gives the text of a value in the reason of the end of a run: the number of the type, or 0 for each type, and the slot.
 typedef struct {
@@ -357,15 +364,15 @@ void run_executable(int argument_count, char **arguments) {
     ExecutableHeader header;
     read_at(file, &header, sizeof header, list);
     Program program = open_program_part(file, header.code_place, header.code_size, header.slot_count);
-    int64_t *entries = allocate(header.entry_count, 2 * sizeof *entries);
-    read_at(file, entries, header.entry_count * 2 * sizeof *entries, list + sizeof header);
+    BlockEntry *entries = allocate(header.entry_count + 1, sizeof *entries);
+    read_at(file, entries, header.entry_count * sizeof *entries, list + sizeof header);
     for (int64_t index = 0; index < header.entry_count; index++) {
-        int64_t slot = entries[2 * index], place = entries[2 * index + 1];
+        int64_t slot = entries[index].slot, place = entries[index].place;
         if (slot < 1 || slot > program.slot_count || place < 0 || place >= header.code_size) fail("the list of this executable is not complete");
         program.table[slot] = (char *)program.code + place;
     }
     fill_empty_places(&program);
-    int64_t texts_place = list + (int64_t)sizeof header + header.entry_count * 2 * (int64_t)sizeof(int64_t);
+    int64_t texts_place = list + (int64_t)sizeof header + header.entry_count * (int64_t)sizeof *entries;
     executable.end_text_count = header.end_text_count;
     executable.end_texts = allocate(header.end_text_count + 1, sizeof(EndText));
     read_at(file, executable.end_texts, header.end_text_count * sizeof(EndText), texts_place);
@@ -376,9 +383,9 @@ void run_executable(int argument_count, char **arguments) {
     executable.source_place = lseek(file, 0, SEEK_CUR);
     executable.source_size = header.source_size;
     frames.code = program.code;
+    entries[header.entry_count] = (BlockEntry){.place = header.start_caller, .frame = header.start_frame};
     frames.blocks = entries;
-    frames.block_count = header.entry_count;
-    frames.start_caller = header.start_caller;
+    frames.block_count = header.entry_count + 1;
     frames.code_size = header.code_size;
     frames.place = executable.source_place + header.source_size + header.condition_size;
     frames.size = header.frame_size;
