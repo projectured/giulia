@@ -1586,7 +1586,7 @@ The number is fixed. Each part ends with green tests, the documents up to date a
       - A test can give an open `IOStream` to a program only with `declares(outside_effect)`. Without it, `call_system(:lseek, …)` ended the whole run process, because the files of a test did not know this call. Now they do, and the test fails with the error of the declaration.
     - **An idea, not built:** with the option `-z lazy` of the linker, the system looks up each C function at its first call. The start of the small run process then needs 140,684 in place of 210,891 instructions. Two risks: the table of the addresses stays writable during the run, and the first
       call of a function needs some stack, which nobody measured on the stack of a task.
-    - **Fault 208, not repaired,** found by reading and with the server of this branch. The function is that of `main`, and no server of `main` was asked. `evaluate` refuses a keyword when the same code uses a constant with the name of the keyword:
+    - **Fault 208, repaired on the branch `names-in-evaluate`.** `evaluate` refused a keyword when the same code used a constant with the name of the keyword:
 
       ```julia
       const width = 3
@@ -1596,8 +1596,12 @@ The number is fixed. Each part ends with green tests, the documents up to date a
       get_width(; width = width)       # in `evaluate`: get_width() has no keyword width
       ```
 
-      The same call in a function of the program works. `bind_request_code!` finds that `width` means the constant and writes the number of the constant at each token with this text, also at the name of the keyword. The usual form
-      `pipeline(command; stdout = stdout)` meets it. The repair must follow the rule of a function of the program: the name before `=` of a keyword, the name of a field in `(; width = width)` and a name after a dot are no use of a constant.
+      `bind_request_code!` found that `width` means the constant, and wrote the number of the constant at each token with this text, also at the name of the keyword. Now it writes the number only at the places where `collect_uses` finds a use, as the binder does
+      for a definition. A list of the places that are no use was the first repair. It was not complete: it missed the argument of a closure, `width -> width + 1`, and the parts of `@NamedTuple{width::Int}`. The usual form `pipeline(command; stdout = stdout)` meets the
+      fault.
+    - **Fault 221, repaired on the same branch.** A function could not give a constant to a keyword without a `;`: `get_width(width = width)` was refused with "a path reads width before it has a value". The keyword is an assignment in the tree until the check of the
+      call, so it made `width` a variable of the function. Each other use of the name in the function had the same error, as in `get_width(width = 4) + width`, `Item(width = 4).width + width` for a struct, and `get_width(length = 4) + length(items)`. A tuple
+      `(width = width,)` was free of it, because the parser makes its parts keywords at once. The collection of the variables now leaves out the keywords of a call.
     - An executable that only prints one text has 295 kB, one that reads a file has 400 kB, and one with ``run(`true`)`` has 455 kB.
 
 **Parts 3 to 5 wait.** On 2026-12-25 the owner decided that the JSON editor goes first, and work that it does not need stops after its land. The JSON editor uses parts 1 and 2: it asks the environment and starts `xrdb` and `xrandr`.

@@ -1553,9 +1553,20 @@ function collect_variables!(variables::Vector{Int}, names::TextTable, node::Node
     if node.kind == NODE_CLOSURE
         return
     end
+    is_call = node.kind == NODE_CALL || node.kind == NODE_LIST_CALL || node.kind == NODE_VALUE_CALL
     for child in node.children
-        collect_variables!(variables, names, child)
+        if is_call && is_assigned_keyword(child)
+            collect_variables!(variables, names, child.children[2])
+        else
+            collect_variables!(variables, names, child)
+        end
     end
+end
+
+# Whether an argument of a call is a keyword without a `;` before it, as in `draw(text, size = 14)`. It is an assignment until `read_call_keywords!`, but it gives
+# no variable of the function a value.
+function is_assigned_keyword(argument::Node)
+    return argument.kind == NODE_ASSIGNMENT && argument.children[1].kind == NODE_NAME && argument.children[1].name != NAME_CONDITION
 end
 
 # Check the statements of a block. `assigned` says which variables have a value on each path to the block, and after it, on each
@@ -2079,7 +2090,7 @@ function read_call_keywords!(reading::Reading, node::Node)
     node.children = open_keywords(node.children)
     for index in 1:length(node.children)
         child = node.children[index]
-        if child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_NAME && child.children[1].name != NAME_CONDITION
+        if is_assigned_keyword(child)
             child = Node(NODE_KEYWORD, child.children[1].name, [child.children[2]], child.first, child.last, child.line, 0, 0, 0)
         elseif is_list_of_names(child)
             has_list = true
