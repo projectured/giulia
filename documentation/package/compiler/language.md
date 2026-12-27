@@ -1245,6 +1245,8 @@ end
 - **`==` of two such tuples** needs one exact type for all parts, as in `Tuple{Vararg{Int}}`. It is an operation with values of open types, so an own `==` that calls it needs a written result type. `===` takes each tuple.
 - **Not in the language yet:** a call that selects its method by the types in such a tuple, `typeof(steps)`, and a type parameter whose value is the type of such a tuple. `(name..., 1)` with another value `name`, such as a struct with its own
   `iterate`, is refused, or ends the run when only the run knows the value.
+- **A type parameter can be the written type `Tuple` or `NamedTuple`,** as in `Cell{NamedTuple}(options)`. In a method of `Cell{T}`, `new{T}(value)`, `value isa T` and `value::T` then hold for each such tuple, also when only the run knows
+  the names of its parts. `convert` of Julia makes a tuple with names from `()` or from `((:left, 1),)`. Such a value in a place of the type `NamedTuple` ends the run here.
 
 ### Pairs
 

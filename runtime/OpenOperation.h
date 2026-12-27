@@ -764,6 +764,8 @@ static RARE bool converts_value(char **table, int64_t needed, const JuliaPart *p
     if (place->kind == VALUE_POINTER) return value->kind == VALUE_POINTER || value->kind == VALUE_INT;
     if (is_whole_kind(place->kind)) return value->kind == VALUE_POINTER || (place->kind == VALUE_BOOL && is_struct_below(table, value, types[TYPE_REAL]));
     if (place->kind == VALUE_ARRAY) return is_julia_array(table, value);
+    // `convert(NamedTuple, value)` of Julia calls `NamedTuple(value)`. It takes a tuple of names with their values, such as `()`, and throws no `MethodError` for another tuple.
+    if (description->kind == DESCRIPTION_TUPLE) return has_part_names(place) && is_open_tuple_kind(value->kind);
     if (place->kind == VALUE_TUPLE || place->kind == VALUE_NAMED_TUPLE) {
         // Julia gives the parts of a tuple the names of the place, and it takes no names away.
         bool has_names = place->kind == VALUE_NAMED_TUPLE;
