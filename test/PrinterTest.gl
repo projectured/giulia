@@ -1421,8 +1421,13 @@ end
 
 # A side part has a mark in the place of each argument and of each type parameter, and the form around a name can depend on its letters: `2x`, but `2(e1)`.
 function test_printer_joins_the_side_parts_of_a_definition()
-    conditions = ["2x > 1", "2(e1) > 2x", "0(x1) + 0(x) + 1e3x > 1", "2x[1] < 2(e1[1])", "1 <= g(x) <= 0x1f", "@inline g(x)", "x ≤ e1", "x == '\"' || x == '#'", "\"\$x a\$(x)b \$(e1 + 1)\" == \"#\"",
-                  "`git \$x \$(e1[1])` == x", "f((; x), x = x, y = x)", "T == Vector{T} && 2T(x) > 1", "x == \"\"\"\n        a\"b\n        \"\"\" # c\n"]
+    conditions = ["2x > 1", "2(e1) > 2x", "0(x1) + 0(x) + 1e3x > 1", "2x[1] < 2(e1[1])", "1 <= g(x) <= 0x1f", "@inline g(x)", "x ≤ e1",
+                  "f((; x), x = x, y = x)", "T == Vector{T} && 2T(x) > 1", "x == \"\"\"\n        a\"b\n        \"\"\" # c\n"]
+    return join_conditions(conditions) && find_printer_fault("\"a\" # b\nkeeps(f, ends)") == ""
+end
+
+# Whether a method with one of the conditions in a side part has the same text after its parts were divided and joined again.
+function join_conditions(conditions::Vector{String})::Bool
     for condition in conditions
         for part in ["requires(C)", "provides(r -> C)", "declares(ends)\n    declares(terminates, decreases = C)"]
             text = combine_texts(["\"a\"\nfunction f(x::T, e1, x1) where {T}\n    ", replace_text(part, "C", condition), "\n    return 2x\nend\n"])
@@ -1431,5 +1436,15 @@ function test_printer_joins_the_side_parts_of_a_definition()
             end
         end
     end
-    return find_printer_fault("\"a\" # b\nkeeps(f, ends)") == ""
+    return true
+end
+
+# A quote in a character starts no text, so the name behind it is an argument (fault 225).
+function test_printer_joins_a_condition_with_a_quote_in_a_character()
+    return join_conditions(["x == '\"' || x == '#'", "x == '\"'", "'\"' == x || '\"' == e1", "x == '\\'' || x == \"\\\"\""])
+end
+
+# A value in a text or in a command can name an argument (fault 226).
+function test_printer_joins_a_condition_with_a_value_in_a_text()
+    return join_conditions(["\"\$x a\$(x)b \$(e1 + 1)\" == \"#\"", "\"\$x\" == x", "x == \"\\\$x \$(\"\$x1\")\"", "`git \$x \$(e1[1])` == x"])
 end
