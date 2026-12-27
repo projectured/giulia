@@ -25,8 +25,8 @@ mutable struct Thing
     declares::String
     keeps::String
     kind::Int
-    owner::Int                               # the function or the struct of a method, a struct of a field, the call that defines a thing, or 0
-    members::Vector{Int}                     # the methods of a function, the fields and the methods of a struct, the things of a group, or what a call defines, with the fields
+    owner::Int                               # the function or the type of a method, a struct of a field, the call that defines a thing, or 0
+    members::Vector{Int}                     # the methods of a function or of a type, the fields of a struct, the things of a group, or what a call defines, with the fields
     slot::Int                                # where the compiler has the content, or 0
     uses::Vector{Int}                        # the things that the content names, each one time
     users::Vector{Int}                       # the things whose content names this one
@@ -82,13 +82,14 @@ mutable struct BoundProgram
     saved_texts::Vector{SavedText}           # the texts of the things in the files of git, by their places in `things`
     shown_texts::Vector{SavedText}           # the same for the texts that an agent sees
     saved_numbers::SavedText                 # the text of the file `numbers`
+    unlisted_thing::Int                      # a definition in the last files that has no line in it, so no load could read these files; or 0
     last_text_version::Int
     quoted_programs::Vector{BoundProgram}    # for a program of macros, the one that the code of a `quote` goes into; else none
 end
 
 function make_bound_program(program::Program)
     return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], UInt64(0), "", "", Int[], String[], SavedText[],
-                        SavedText[], make_saved_text(), 0, BoundProgram[])
+                        SavedText[], make_saved_text(), 0, 0, BoundProgram[])
 end
 
 function make_saved_text()
@@ -210,6 +211,15 @@ function list_inner_things(bound::BoundProgram, index::Int)
     return Int[]
 end
 
+# Whether a thing is a struct or an abstract type. Both can have methods, such as `Shape(text::String)`.
+function is_type_thing(thing::Thing)
+    return is_struct_thing(thing) || thing.kind == NODE_ABSTRACT_TYPE
+end
+
+function can_have_methods(thing::Thing)
+    return thing.kind == NODE_FUNCTION_NAME || is_type_thing(thing)
+end
+
 # The fields of a struct, in the order of its content.
 function list_struct_fields(bound::BoundProgram, index::Int)
     fields = Int[]
@@ -221,7 +231,7 @@ function list_struct_fields(bound::BoundProgram, index::Int)
     return fields
 end
 
-# The methods of a function, or of a struct, which has its fields as members too.
+# The methods of a function or of a type. A struct has its fields as members too. The list can be the one of the program, so a caller that changes it takes a copy.
 function list_thing_methods(bound::BoundProgram, index::Int)
     if is_macro_call_thing(load_thing!(bound, index))
         return Int[]
@@ -565,6 +575,10 @@ function set_definition_parts!(bound::BoundProgram, index::Int, parts::Definitio
         end
         return
     end
+    # The store gives the methods only of a thing that can have them. So they come before the thing can be of another kind.
+    if can_have_methods(thing)
+        load_members!(bound, index)
+    end
     old_members = list_inner_things(bound, index)
     call = get_defining_thing(bound, index)
     if call != index && thing.content == ""
@@ -685,6 +699,9 @@ function remove_defined_thing!(bound::BoundProgram, index::Int, call::Int)
     thing.owner = 0
     mark_changed!(bound, index)
     if thing.content == ""
+        if can_have_methods(thing)
+            load_members!(bound, index)
+        end
         if is_struct_thing(thing)
             remove_fields!(bound, index)
         end

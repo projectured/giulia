@@ -130,7 +130,7 @@ With a text, `list` searches the definitions, their comments, and the comments o
 - **Functions and methods.** The name of a function stands for all its methods. `wrap(Int)` stands for one method, and then only calls to this method count. A call with an error counts for every
   method, because the checker cannot tell which one is meant. A call in code that never runs calls no method, so only the name of the function finds it. If a function has only one method, both names
   mean the same.
-- **Structs.** A method of a struct, such as `Row(String)`, counts only the calls that select it. The name `Row` as a type, and calls to the default constructor, are uses of the struct.
+- **Structs and abstract types.** A method of a type, such as `Row(String)`, counts only the calls that select it. The name `Row` as a type, and calls to the default constructor, are uses of the type.
 - **Special forms.** The name of a function in `hasmethod` is a use of the function, not of one of its methods. `invoke` is a use of the method that its types select, just like a call.
 - **Several things with one name.** The answer has an entry for each of them. The definitions where the name does not refer to anything yet are listed under `unbound`.
 - **Fields.** The answer also has the list `open_uses`: the definitions where [the field is only found while the program runs](../package/compiler/language.md#a-field-of-a-value-of-an-open-type) and the
@@ -457,5 +457,7 @@ Both files run the same code and print the same error messages. The option can b
 - A merge is refused if a new name in one branch gives two methods of the other branch the same types. Change one of the branches first.
 - If both branches add a field with the same name to a struct, these are two different fields, so the content of the struct is a conflict.
 - When you decide a conflict, you cannot replace a struct with a constant of the same name, because a name keeps its kind in an edit. Delete the struct in the target branch first, and merge again.
+- If one branch replaces a function with a constant and the other branch adds a method to the function, the method is a conflict, because a constant has no methods. Delete the method with the merge, as in
+  `giulia merge agent-a main 'limit(Bool)'`. To keep the function instead, delete the constant in the other branch first, and merge again.
 - A declaration about a library, such as `LIBC_strlen_is_pure`, is tied to the name of its constant, so renaming the library ends it.
   [Decision 9](../design/architecture-decisions.md#9-a-library-is-a-definition) plans to store the declaration as data of the program, tied to the number of the library.

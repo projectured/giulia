@@ -33,6 +33,7 @@ end
 """
 
 const METHOD_OF_WRAP = "function wrap(x::Int)\n    return x\nend"
+const METHOD_OF_SHAPE = "function Shape(x::Int)\n    return Point(x, 1)\nend"
 
 "Send a command that must take effect, and return its answer."
 function accept(send, arguments...; options...)
@@ -112,7 +113,7 @@ find_program_number(send, branch) = match(r"^# program (\d+)", accept(send, "sho
                 call = find_defining_call(show_branch(send, "main", "--numbers"))
                 accept(send, "branch", "old", "main")
                 point = match(r"struct (Point[₀-₉]+)\n +(size[₀-₉]+)", show_branch(send, "main", "--numbers"))
-                change(send, "set", "main"; input = "$call 100 begin\n    function wrap end\n    abstract type Shape end\nend\n\nstruct Point\n    size::Int\nend")
+                change(send, "set", "main"; input = "$call 100 begin\n    function wrap end\n    abstract type Shape end\nend\n\nstruct Point\n    size::Int\nend\n\n$METHOD_OF_SHAPE")
                 text = show_branch(send, "main", "--numbers")
                 @test contains(text, "\nstruct $(point[1])\n    $(point[2])::Int\nend\n") && !contains(text, "LIMIT")
                 accept(send, "collect")
@@ -125,6 +126,10 @@ find_program_number(send, branch) = match(r"^# program (\d+)", accept(send, "sho
                 @test isempty(differences)
                 @test show_branch(send, "main", "--numbers") == text && has_first_call(send, "old")
                 @test contains(accept(send, "show", "main", "Shape"), "\"slot\": \"$call\"")
+                # The type goes away, and its method comes from the store and stays with its number.
+                change(send, "set", "main"; input = "$call 100 function wrap end")
+                shape = match(r"abstract type (Shape[₀-₉]+)", text)[1]
+                @test contains(show_branch(send, "main", "--numbers"), "\nfunction $shape(x::Int)\n")
             finally
                 kill(process, Base.SIGKILL), wait(process)
             end
@@ -134,7 +139,7 @@ find_program_number(send, branch) = match(r"^# program (\d+)", accept(send, "sho
     @testset "the files of git keep the numbers of the calls" begin
         with_new_stores(2) do repository, (send, send_other)
             program = joinpath(repository, "program")
-            accept(send, "set", "main", "--from", "1"; input = MACRO_PROGRAM), accept(send, "save", "main", program), commit_folder(repository)
+            accept(send, "set", "main", "--from", "1"; input = "$MACRO_PROGRAM\n$METHOD_OF_SHAPE"), accept(send, "save", "main", program), commit_folder(repository)
             accept(send_other, "load", program, "copy")
             text = show_branch(send, "main", "--numbers")
             @test show_branch(send_other, "copy", "--numbers") == text

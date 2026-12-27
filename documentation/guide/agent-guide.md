@@ -139,6 +139,8 @@ The language is a subset of Julia, so some Julia code does not work. The error m
   `findfirst` work as in Julia, but without regular expressions.
 - `parse_code(text)` returns the code in a text as a value of the type `Code`, with the fields `head` and `args` of an `Expr`. Add it to a branch with `store/giulia merge giulia-parser agent-a --only parse_code --with-used`
   ([the parser for a program](../package/parser/parser.md)).
+- For a regular expression, write `Regex("[a-z]+", "i")`, because there is no `r"…"` yet. `match(pattern, text)`, `eachmatch(pattern, text)` and `occursin(pattern, text)` work as in Julia. A group such as `found[1]` can be `nothing`, so write `found[1]::SubString{String}` before you
+  use it as a text ([regular expressions](../package/library/library.md#regular-expressions)).
 - Files work as in Julia, with the library: `read(path, String)`, `readlines(path)`, `write(path, text)`, `readdir(path)`, `isfile(path)`, `isdir(path)`, `mkpath(path)`, `cp`, `mv` and `rm`, and
   `joinpath`, `dirname`, `basename` and `splitext` for paths. `open(path, "w") do file` … `end` keeps a file open for `println(file, text)`, and `open(path)` for `readline(file)` and `eof(file)`. There is no `cd`.
 - Programs and the environment work as in Julia, with the library: ``run(`make $target`)``, ``read(`git log`, String)``, `open`, `pipeline`, `success` and `ENV["HOME"]`. No shell reads a command, so a value in it needs no quotes. A test that uses them needs

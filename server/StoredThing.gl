@@ -253,8 +253,8 @@ end
 function load_members!(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     stored = get_stored_thing!(bound, index)
-    # The fields of a struct come with its content, and its methods from the store.
-    if !stored.has_members && (thing.kind == NODE_FUNCTION_NAME || thing.kind == KIND_GROUP || is_struct_thing(thing))
+    # The fields of a struct come with its content, and its methods from the store. Only a program that an older version of Giulia merged has a method of a constant.
+    if !stored.has_members && (can_have_methods(thing) || thing.kind == KIND_GROUP || thing.kind == NODE_CONSTANT)
         stored.has_members = true
         known = copy(thing.members)
         candidates = Int[]

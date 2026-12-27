@@ -1,0 +1,135 @@
+# The regular expressions of the library: the patterns of the editor and random patterns give the results of stock Julia, also for texts with bytes that belong to no character, and each character has
+# the classes and the other cases that it has in stock Julia. The comparison `patterns` of `run-comparisons.jl` takes more random patterns.
+
+load_helpers("PatternComparison")
+
+# Each pattern of the editor with a text that it finds. The first ones are those that the start of the editor needs.
+const EDITOR_PATTERNS = [
+    raw"^[A-Za-z_][A-Za-z0-9_]*$" => "item_1", raw"&(lt|gt|quot|apos|amp|#[0-9]+|#x[0-9A-Fa-f]+);" => "a &lt; b &#x4F; &#12;", raw"^[ \t]*[-*+][ \t]+(.*)$" => "  - an item", raw"^[ \t]*\d+[.)][ \t]+(.*)$" => " 12. an item",
+    raw"^!!![ \t]+(\w+)(?:[ \t]+\"(.*)\")?[ \t]*$" => "!!! note \"A title\" ", raw"^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$" => "## A heading ##", raw"^[ \t]*(`{3,})[ \t]*([^`]*)$" => "```` julia", raw"^([-*+])(?:(\s+)(.*))?$" => "-  item",
+    raw"^(\d+|#)([.)])(?:(\s+)(.*))?$" => "#. item", raw"^:([^:\s][^:]*):(?:\s+(.*))?$" => ":field name: a value", raw"^(\w+)(?:\s+(.*))?$" => "word and more", raw"^participant\s+(\w+)(?:\s+as\s+(.+))?$" => "participant A as Alice",
+    raw"^(\w+)\s*(-->>|->>|--x|-x|--\)|-\)|-->|->)\s*(\w+)\s*:\s*(.*)$" => "Alice-->>Bob: hello", raw"^[Nn]ote\s+(over|left of|right of)\s+(\w+)(?:\s*,\s*(\w+))?\s*:\s*(.*)$" => "Note over A, B: text",
+    raw"^flowchart\s+(TD|TB|BT|LR|RL)$" => "flowchart LR", raw"^pie(\s+showData)?(?:\s+title\s+(.*))?$" => "pie showData title Pets", raw"<br\s*/?>" => "a<br />b<br>",
+    raw"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$" => "2026-12-27T10:15:30.25+01:00", raw"^\s*\d+:\s+\+(\*?)\S+\s+(\d+)/\d+x(\d+)/\d+\+(-?\d+)\+(-?\d+)" => " 0: +*eDP-1 2880/344x1800/215+0+-20  eDP-1",
+    raw"(?:^|\n)Xft\.dpi:\s*(\d+(?:\.\d+)?)" => "a: 1\nXft.dpi:\t192.5\n", raw"'color-scheme': <uint32 (\d+)>" => "{'color-scheme': <uint32 1>}", raw"'accent-color': <\(([-+\d.eE]+), ([-+\d.eE]+), ([-+\d.eE]+)\)>" => "'accent-color': <(0.2, 1e-3, 0.9)>",
+    raw"\(\s*([^()]+?)\s*\)\s*$" => "Mean ( of all ) ", raw"^([A-Z]+)([1-9][0-9]*)$" => "AB12", raw"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: (.*))?$" => "@@ -1,7 +2 @@ function f()", raw"queue capacity" => "the queue capacity", raw"33\.5" => "33.5",
+    raw"(?<comment>#.*)|(?<string>\"(?:[^\"\\]|\\.)*\"?)|(?<char>'(?:[^'\\]|\\.)')|(?<operator>::|[&|<>=!+\-*/^%÷∈≤≥≠]+)|(?<symbol>:[A-Za-z_][A-Za-z0-9_!]*)|(?<number>\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|(?<word>[A-Za-z_][A-Za-z0-9_!]*)" =>
+        "f(x::Int) = x ≤ 1.5e3 ? \"a\\\"b\" : :name # end", raw"^#{1,6}[ \t]+" => "### A", raw"^[ \t]*```" => "  ```julia", raw"^:?-+:?$" => ":---:", raw"^[ \t]*(`{3,})[ \t]*$" => " ``` ", raw"\s" => "a b\tc", raw"^>[ ]?" => "> quote",
+    raw"^subgraph\s+(\w+)(.*)$" => "subgraph one [title]", raw"[\"\[\](){}|]" => "a[\"b\"]{c}", raw"^\w+" => "word more", raw"^state\s+\"([^\"]*)\"\s+as\s+(\w+)$" => "state \"a b\" as s1", raw"^note\s+(left|right)\s+of\s+(\w+)\s*:\s*(.*)$" => "note left of S : text",
+    raw"^title(?:\s+(.*))?$" => "title  A title", raw"^\"([^\"]*)\"\s*:\s*(\S+)$" => "\"Dogs\" : 38.5", raw"^expects " => "expects a", raw"^\.\. _(.+):\s*$" => ".. _a target: ", raw"^\.\. \|([^|]+)\|\s+(.*)$" => ".. |name| image:: a.png",
+    raw"^\.\. \[([^\]]+)\]\s*(.*)$" => ".. [CIT2002] A text", raw"^\.\. ([a-zA-Z0-9_+:.-]+)::\s*(.*)$" => ".. code-block:: julia", raw"^\s*:([^:\s][^:]*):(?:\s+(.*))?$" => "   :width: 200", raw"^(?:\.\.\s+)?([a-zA-Z0-9_+:.-]+)::\s*(.*)$" => ".. py:func:: f",
+    raw"^([^(\s]+)(?:\(([^)]*)\))?$" => "name(a, b)", raw"^[a-zA-Z0-9_+.-]+$" => "a+b.c-d", raw"^(.*?)\s*<([^>]*)>$" => "A text <https://a.b>", raw"(?<=[a-z0-9])(?=[A-Z])" => "camelCaseName", raw"[^a-z0-9]+" => "A name: b", raw"^\d+\. " => "12. text",
+    raw"\s+" => "a  b\n\tc", raw"^.*?(?<=[\w`)\]]{2})[.!?](?=\s+[A-Z`*_(\[])" => "It is so. The next one.", raw"\(.*" => "f(x) = 1", raw"\*\*Kind:\*\*\s*([a-z]+)" => "**Kind:** guide", raw"\*\*For:\*\*\s*([a-z, ]+?)\s*(?:·|$)" => "**For:** users, agents · x",
+    raw"^\s*#+\s*" => " ## a", raw"^(.*?[.!?])(?=\s|$)" => "One v1.2 line. Two.", raw"([a-z0-9])([A-Z])" => "aBcD", raw"([A-Z]+)([A-Z][a-z])" => "HTTPServer", raw"[^A-Za-z0-9]+" => "a - b", raw"[/:\\]" => "C:\\a/b", raw"\n\s*\n" => "a\n \n\nb",
+    raw"^(\S+?)\s*\.\.\s*(\S+)$" => "1 .. 10", raw"\s*\R\s*" => "a \r\n  b\nc", raw"\R" => "a\r\nb\rc\u2028", raw"\s*\n\s*" => "a \n\n b", raw"(?:\b[A-Za-z_][A-Za-z0-9_]*\.)+(?=[A-Za-z_])" => "Base.Threads.Atomic{Core.Int}", raw"Theme$" => "DarkTheme",
+    raw"^(?:([A-Za-z][A-Za-z0-9+.\-]*):)?(?://([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$" => "https://a.b:80/c/d?e=f&g#h\n", raw"^(.*)\.([^.\[\]]*)$" => "a.b[1].name", raw"^\.([^.\[\]]+)" => ".name[2]", raw"^\[([1-9][0-9]*)\]" => "[12].a",
+    raw"^[A-Za-z][A-Za-z0-9+.\-]*:" => "file:/a", raw" \(\d+\)$" => "copy (12)", raw"[A-Za-z_][A-Za-z0-9_!]*\." => "Main.a!.b", raw"^#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$" => "#12aBcF80", raw"[A-Z][a-z0-9]*|[a-z0-9]+" => "makeHTMLText2",
+    raw"(.+): (.+)" => "a: b: c", raw"\e\[[0-?]*[ -/]*[@-~]|\e\][^\a\e]*(?:\a|\e\\)|\e[()*+][0-9A-Za-z@]|\e[@-Z\\-_]" => "\e[1;31mred\e[0m \e]0;title\a \e(B \eM", raw"(?<=\.)\s" => "a. b.\nc", raw"\.so(\.|$)" => "libz.so.1 a.so",
+    raw"built \d{4}-\d{2}-\d{2} \d{2}:\d{2} by ProjecturedBuilder" => "built 2026-12-27 10:15 by ProjecturedBuilder", raw"\(NEEDED\)\s+Shared library: \[([^\]]+)\]" => " (NEEDED)  Shared library: [libc.so.6]", raw"^(licen[cs]e|copying|notice)" => "LICENSE.md",
+    raw"include\(\"\.\./\.\./\.\./(source/[^\"]+)\"\)" => "include(\"../../../source/a/B.jl\")", raw"\"fonts\"\s*:\s*\[\s*\"([^\"]+)\"" => "{\"fonts\": [ \"a.ttf\"]}", raw"(?im)^mcp-session-id:\s*(\S+)" => "a: b\r\nMcp-Session-Id: 12-ab\r\n", raw"[ (]" => "f (x)",
+    raw"@init_(?:library|executable|file)_product\(\s*\w+\s*,\s*\"([^\"]+)\"" => "@init_library_product( libz, \"lib/libz.so\")", raw"(?m)^\s*([\d.]+) s\s+✓ (\S+)" => "  12.5 s  ✓ Package\n 3 s ✓ B", raw"(?m)^MEASUREMENT (.+): (\S+)$" => "a\nMEASUREMENT the time: 12\nb",
+    raw"(?m)^\s*@compile_ahead\b" => "a\n  @compile_ahead begin", raw"(?m)^\s*@compile_ahead\s*$" => "@compile_ahead\n\nb", raw"^#=.*?=#\s*" => "#= note =#  a =#", raw"\)\s*#[^)]*$" => "f(x) # a note", raw"([(,]\s*)[A-Za-z_]\w*\s*=(?!=)" => "f(a = 1, b == 2, c=3)"]
+const FLAGS_OF_PATTERNS = Dict(raw"<br\s*/?>" => "i", raw"(?:^|\n)Xft\.dpi:\s*(\d+(?:\.\d+)?)" => "i", raw"^(licen[cs]e|copying|notice)" => "i", raw"^(?:([A-Za-z][A-Za-z0-9+.\-]*):)?(?://([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$" => "s")
+
+"The text with a few changes: a character that goes away, that comes two times, that becomes another one, or a random byte."
+function change_text(random, text)
+    bytes = Vector{UInt8}(text)
+    for _ in 1:rand(random, 0:3)
+        isempty(bytes) && break
+        place, change = rand(random, eachindex(bytes)), rand(random, 1:9)
+        change <= 3 ? deleteat!(bytes, place) : change <= 5 ? insert!(bytes, place, bytes[place]) : change <= 8 ? splice!(bytes, place, codeunits(rand(random, LETTERS))) : (bytes[place] = rand(random, 0x02:0xff))
+    end
+    return String(bytes)
+end
+
+@testset "the patterns of the editor" begin
+    random = MersenneTwister(1)
+    calls = [make_pattern_call(pattern, get(FLAGS_OF_PATTERNS, pattern, ""), [text; "a line\n$text\nanother"; [change_text(random, text) for _ in 1:100]]) for (pattern, text) in EDITOR_PATTERNS]
+    @test all(((pattern, text),) -> occursin(Regex(pattern, get(FLAGS_OF_PATTERNS, pattern, "")), text), EDITOR_PATTERNS)
+    (; found, wrong, limited, different) = compare_pattern_calls(COMPILED_PATTERNS, STOCK_PATTERNS, calls)
+    @test (; wrong, limited, different) == (; wrong = 0, limited = 0, different = 0)
+    @test found > 10_000
+end
+
+@testset "random patterns" begin
+    (; found, wrong, other_texts, missing, different) = compare_patterns(MersenneTwister(1), 4000)
+    @test (; other_texts, different) == (; other_texts = 0, different = 0)
+    @test found > 30_000 && wrong > 100 && missing > 20
+end
+
+# Places where the engine or PCRE2 had a fault, and the ends of what a pattern can have.
+@testset "chosen patterns" begin
+    calls = [("a*?", "", ["aaa", ""]), ("(?:a|)*?", "", ["aab"]), (raw"(ab|b)\w{2}", "", ["xbcd", "abcd"]), (raw".+\R", "", ["ab\r", "ab\r\n"]), (raw"(\S{0,2}){1,3}(\.|.)*+b", "", ["a"^200 * "b" * "a"^100]), ("(a|b)+c", "", ["ab"^20_000 * "c"]),
+             ("(?:a?){3}?b", "", ["aab"]), (raw"^a$", "m", ["a\na\n", "\na", "a\r\na"]), (raw"a$", "", ["a\n", "a\n\n"]), (raw"a\Z|b\z", "", ["a\n", "b\n", "b"]), (raw"(?<=a|bc)(?<!xa)\w", "", ["xab bcd"]), (raw"(a)?(b)?\2", "", ["abb", "b"]),
+             ("k", "i", ["K\u212a"]), ("[^k]", "i", ["K\u212aa"]), ("ß", "i", ["ẞ"]), (raw"\bé\B", "", ["é éa"]), (raw"a b # note", "x", ["ab"]), (raw"[ab]\"\\", "", ["b\"\\"]), ("", "", ["", "aé"]), (raw"(?i)a(?-i)b", "", ["Ab AB"]), (raw"\x{1F600}|\u00e9|\101|\e", "", ["😀éA\e"]),
+             ("(a{1,2}){2,3}", "", ["aaaaaaa"]), ("(?>a+)b|a", "", ["aaab", "aaa"]), ("(?<x>a)(b)(?<y>c)?", "", ["ab"])]
+    (; found, different) = compare_pattern_calls(COMPILED_PATTERNS, EXACT_PATTERNS, [make_pattern_call(call...) for call in calls])
+    @test different == 0
+    @test found > length(calls)
+end
+
+@testset "a wrong pattern has the text and the offset of stock Julia" begin
+    patterns = ["(a", "a)", "[a", "[z-a]", raw"[a-\d]", raw"[\w-a]", "[[:foo:]]", "[:alpha:]", "[[.a.]]", "*a", "a**", "a{3,1}", "a{65536}", "(?", "(?z)", "(?<", "(?<>a)", "(?<1>a)", "(?<a", "(?<a>b)(?<a>c)", "(?<=a+)", "(?<=a|b*)c", "\\", "a\\", raw"\y", raw"(a)\2", raw"\x{110000}",
+                "[a\\", "(?i", "(?#a", "((?:a)", "a|*"]
+    (; wrong, other_texts, different) = compare_pattern_calls(COMPILED_PATTERNS, STOCK_PATTERNS, [make_pattern_call(pattern, "", [""]) for pattern in patterns])
+    @test (; wrong, other_texts, different) == (; wrong = length(patterns), other_texts = 0, different = 0)
+end
+
+@testset "a form that the library does not have is an error" begin
+    forms = [raw"\K" => raw"\K", raw"a\p{L}" => raw"\p", raw"\X" => raw"\X", raw"\h" => raw"\h", raw"\N" => raw"\N", raw"\G" => raw"\G", "(?R)" => "(?R", "(?1)" => "(?1", "(?|a|b)" => "(?|", "(*UTF)a" => "(*", "(?*a)" => "(?*", "(?<*a)" => "(?<*", "(a)(?(1)b)" => "(?(", "[[:punct:]]" => "[:punct:]"]
+    results = run_calls(COMPILED_PATTERNS, ["run_pattern" => make_pattern_call(pattern, "", ["a"]) for (pattern, form) in forms])
+    @test [result.text for result in results] == ["Giulia has no `$form` in a pattern" for (pattern, form) in forms]
+    @test all(result -> result.exception == "ErrorException", results)
+end
+
+# PCRE2 counts other steps, so it can end such a search with a result.
+@testset "a search with very many ways ends with the text of PCRE2" begin
+    (result,) = run_calls(COMPILED_PATTERNS, ["run_pattern" => make_pattern_call(raw"(\w*?)*-b", "", ["a"^40 * " -b"])]; time_limit = 60.0)
+    @test split(result.text, '\2')[2:end] == [LIMIT_TEXT, LIMIT_TEXT]
+end
+
+const CHARACTER_PROGRAM = """
+    # The places where the answer of each class changes, for the characters from a code on.
+    function run_classes(text::String)::String
+        first = parse(Int, text)
+        classes = Regex[]
+        for class in ["\\\\w", "\\\\d", "\\\\s", "[[:alpha:]]", "[[:upper:]]", "[[:lower:]]", "[[:alnum:]]", "\\\\R"]
+            push!(classes, make_expression(class, ""))
+        end
+        answers = fill(false, length(classes))
+        results = String[]
+        for code in first:(first + 32767)
+            if code <= 1114111 && !(code >= 55296 && code <= 57343)
+                character = string(Char(code))
+                for (index, class) in enumerate(classes)
+                    if occursin(class, character) != answers[index]
+                        answers[index] = !answers[index]
+                        push!(results, string(code, " ", index))
+                    end
+                end
+            end
+        end
+        return join_texts(results, ",")
+    end
+    # For each character of the first part, the characters of the second part that are the same without the case.
+    function run_cases(text::String)::String
+        parts = split(text, '\\x01')
+        others = String(parts[2])
+        results = String[]
+        for character in parts[1]
+            texts = String[]
+            for found in eachmatch(make_expression(string(character), "i"), others)
+                push!(texts, String(found.match))
+            end
+            push!(results, join_texts(texts, ""))
+        end
+        return join_texts(results, " ")
+    end
+    """
+
+@testset "each character has the classes and the cases of stock Julia" begin
+    program = compile_program(string(PATTERN_LIBRARY, TEXT_FUNCTIONS, MAKE_EXPRESSION, CHARACTER_PROGRAM))
+    cased = filter(character -> isvalid(character) && (lowercase(character) != character || uppercase(character) != character), Char(0):Char(0x10ffff))
+    calls = [["run_classes" => string(first) for first in 0:32768:1114111]; ["run_cases" => join(part) * "\1" * join(cased) for part in Iterators.partition(cased, 200)]]
+    @test find_differences(program, string(TEXT_FUNCTIONS, MAKE_EXPRESSION, CHARACTER_PROGRAM), calls; time_limit = 60.0) == []
+end

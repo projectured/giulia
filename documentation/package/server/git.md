@@ -50,6 +50,8 @@ end
 - **A save writes only files with another text,** and deletes the files of groups that went away. After an edit of one definition these are the file of its group and `hash`.
 - **A save does not destroy the work of a person.** It is refused when the folder has files that no save wrote, or that changed after the save. When `hash` has the marks of a conflict, git
   has both versions, so the save writes over the files.
+- **A save writes only files that a load can read.** When a definition would get no line in `numbers`, the save is refused with the name of the definition, and no file changes. Only a program that an older version of Giulia
+  merged can have such a definition ([decision 274](../../design/architecture-decisions.md#274-an-abstract-type-has-methods-and-a-constant-has-none)). A git branch that follows gets the commit, and a load skips it.
 - **The compiler keeps the text of each thing** with the names that are in it. So a save after one edit prints one definition. In a program of 10,000 functions, it needs 27 ms.
 
 ## From git into the store

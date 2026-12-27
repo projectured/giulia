@@ -270,6 +270,25 @@ function test_macro_call_leaves_a_function_with_a_method_its_own_line()
     return is_there && fault == "" && has_exact_name(bound, "wrap", "wrap₄") && length(load_thing!(bound, find_things(bound, "wrap")[1]).content) > 0 && shows(bound, "\nfunction wrap(text::String)\n")
 end
 
+# The method can also belong to a type that the call defines. When the call defines it no more, the methods have a function with the number of the type.
+function test_macro_call_leaves_a_type_with_a_method_as_a_function()
+    for name in ["Shape", "Point"]
+        bound = change_wrap_program(combine_texts(["function ", name, "(text::String)\n    return 1\nend"]))
+        number = get_number_name(bound, name)
+        before = list_contents(bound)
+        fault = edit_text!(bound, show_program(bound, false), true)
+        if fault != "" || count_changed_contents(bound, before) != 0 || get_number_name(bound, name) != number
+            return false
+        end
+        fault = edit_text!(bound, "@wrap_at₁₀ 5 const SIZE = 5", false)
+        if fault != "" || get_number_name(bound, name) != number || load_thing!(bound, find_things(bound, name)[1]).kind != NODE_FUNCTION_NAME ||
+           !shows(bound, combine_texts(["\nfunction ", name, "(text::String)\n"]))
+            return false
+        end
+    end
+    return true
+end
+
 # The edits without a text
 
 function test_macro_call_goes_away_with_what_it_defines()
