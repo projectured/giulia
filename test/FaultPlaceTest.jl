@@ -134,7 +134,7 @@ const FAULT_PLACES = """
     end
     """
 const EXACT_KINDS = ["deep", "copy", "closure", "throw", "error", "division", "finally", "after", "task", "open", "frame", "condition"]
-const FAULT_KINDS = [EXACT_KINDS; "rethrow"; "wait"; "long"; "stack"]
+const FAULT_KINDS = [EXACT_KINDS; "rethrow"; "wait"; "long"; "stack"; "wide"]
 
 "The calls of an entry as texts, the innermost one first, without the function that called `run_kind`."
 list_fault_calls(entry) = ["$(call["method"]): $(get(call, "expression", ""))" for call in entry["calls"] if !startswith(call["method"], "test_") && !startswith(call["method"], "main(")]
@@ -176,12 +176,12 @@ list_fault_calls(entry) = ["$(call["method"]): $(get(call, "expression", ""))" f
                 @test list_fault_calls.(answer["tasks"]) == list_fault_calls.(problems["test_wait()"]["tasks"])
             end
             @testset "a long list has its first and its last calls" begin
-                for kind in ("long", "stack")
+                for kind in ("long", "stack", "wide")
                     answer = explain(path, kind)
                     expected = list_fault_calls(problems["test_$kind()"])
                     found = list_fault_calls(answer)
                     @test found[1:14] == expected[1:14] && found[end-3:end] == expected[end-3:end] && last(answer["calls"])["method"] == "main(Vector{String})"
-                    @test kind == "stack" ? answer["more_calls"] > 10_000 : 40 <= answer["more_calls"] <= 45
+                    @test kind != "long" ? answer["more_calls"] > 10_000 : 40 <= answer["more_calls"] <= 45
                 end
             end
             @testset "the names come from a small file, and from one for each processor and each safety level" for options in (["--small"], ["--processor", "x86-64"], ["--safety", "1"], ["--safety", "0"])
