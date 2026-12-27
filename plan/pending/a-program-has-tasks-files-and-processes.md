@@ -7,6 +7,8 @@
 > ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, is built: the owner approved its design on 2026-12-23,
 > and its parts came to `main` from 2026-12-24 on ([section 21](#21-the-deterministic-tests-step-3)). The last one is the second half of part 2, the files that stay open. The owner approved its land on 2026-12-24.
 > The owner approved the design of step 6 for one thread on 2026-12-25, and this step now comes before step 5 ([section 23](#23-tasks-between-the-requests-step-6-on-one-thread)). It is the last of five language plans for the port of the projectured editor.
+>
+> **The order with the other plans (the owner, 2026-12-27):** step 5 takes what a thread owns from the design of [the memory with threads](../../documentation/design/memory-with-threads.md) and makes no other. [section 7.1 of the roadmap](the-roadmap.md#71-the-plans-that-work-on-the-same-parts) has the rules.
 
 ## 1. The goal
 

@@ -5,6 +5,8 @@
 > has the result. The owner then approved part R1 of section 5.7 on 2026-12-25, which makes one check of two smaller. It is built, and the owner approved its land on 2026-12-25. **The measure on the program of the editor for one key press, on 2026-12-26, shows no gain,** so the land stopped before the seed and waits for the owner. Section 5.8 has the parts
 > of this `set`, and two repairs of the largest ones. The four repairs of the memory (section 5.11) and the shared list of step 4 (section 5.10) are on `main` since 2026-12-26 (101245b2a), with the word of the owner. Section 2 says which decisions are the owner's, and
 > which are proposals of the assistant that the owner approved with the plan.
+>
+> **The order with the other plans (the owner, 2026-12-27):** step 3 waits until the first change of the memory is on `main`. The open measure of step 4 with 32 processors can run before. [section 7.1 of the roadmap](the-roadmap.md#71-the-plans-that-work-on-the-same-parts) has the rules.
 
 ## 1. The goal
 
