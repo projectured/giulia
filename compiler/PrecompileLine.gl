@@ -70,7 +70,8 @@ function check_open_types!(checker::FunctionChecker, called::Int, arguments::Vec
         end
     end
     fitting = Int[]
-    if length(open_places) > 0 && length(checker.error_nodes) == 0
+    # A type with an error in its own definition, such as `Wrong`, has the number 0 here, and it is no error of the line.
+    if length(open_places) > 0 && length(checker.error_nodes) == 0 && !has_number(types, 0)
         fitting = find_only_types(program, called, types)
     end
     for index in open_places

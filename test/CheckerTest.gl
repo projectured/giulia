@@ -4399,7 +4399,9 @@ function test_checker_refuses_a_precompile_that_does_nothing()
         make_precompile_case("precompile(put, (Cell{Int}, Union{Int,Nothing}))", "precompile(put, Cell{Int}, Union{Nothing,Int})", make_open_list_message("Union{Nothing,Int}")),
         make_precompile_case("precompile(find_sides, (Shape,))", "precompile(find_sides, Shape)", make_open_list_message("Shape")),
         make_precompile_case("precompile(put, (Cell{Int}, Val))", "precompile(put, Cell{Int}, Val)", make_val_list_message("Val")),
-        make_precompile_case("precompile(put, (Cell, Tuple{Int,Val}))", "precompile(put, Cell, Tuple{Int,Val})", make_val_list_message("Tuple{Int,Val}")),
+        make_precompile_case("precompile(put, (Cell{Int}, Tuple{Int,Val}))", "precompile(put, Cell{Int}, Tuple{Int,Val})", make_val_list_message("Tuple{Int,Val}")),
+        CheckCase(make_peek_text("precompile(put, (Val, Cell))"), [SlotError("Wrong", 2, "there is no type Gone"), SlotError("precompile(put, Val, Cell)", 1, make_val_list_message("Val")),
+                                                                    SlotError("precompile(put, Val, Cell)", 1, make_open_list_message("Cell"))]),
         make_precompile_case("precompile(peek, (Cell{Int}, Int))", "precompile(peek, Cell{Int}, Int)", "there is no peek(Cell{Int}, Int); peek exists as peek(Cell)"),
         make_precompile_case("precompile(find_sides, (Int,))", "precompile(find_sides, Int)", "there is no find_sides(Int); find_sides exists as find_sides(Shape)"),
         make_precompile_case("precompile(getindex, (Vector{Int}, Int))", "precompile(getindex, Vector{Int}, Int)",
@@ -4414,7 +4416,9 @@ function test_checker_refuses_a_precompile_with_a_missing_name()
         make_precompile_case("precompile(peek, (Missing,))", "precompile(peek, Missing)", "there is no type Missing"),
         make_precompile_case("precompile(peek, (Cell{Missing},))", "precompile(peek, Cell{Missing})", "there is no type Missing"),
         make_precompile_case("precompile(peek, (Cell{Int,Int},))", "precompile(peek, Cell{Int,Int})", "Cell takes 1 type in its braces, and not 2"),
-        CheckCase(make_peek_text("precompile(peek, (Wrong,))"), [SlotError("Wrong", 2, "there is no type Gone"), make_blocked_slot("precompile(peek, Wrong)", "Wrong")])]) == ""
+        CheckCase(make_peek_text("precompile(peek, (Wrong,))"), [SlotError("Wrong", 2, "there is no type Gone"), make_blocked_slot("precompile(peek, Wrong)", "Wrong")]),
+        CheckCase(make_peek_text("precompile(put, (Cell, Wrong))"), [SlotError("Wrong", 2, "there is no type Gone"), SlotError("precompile(put, Cell, Wrong)", 1, make_open_list_message("Cell"))]),
+        CheckCase(make_peek_text("precompile(put, (Cell{Wrong}, Any))"), [SlotError("Wrong", 2, "there is no type Gone"), SlotError("precompile(put, Cell{Wrong}, Any)", 1, make_open_list_message("Any"))])]) == ""
 end
 
 function make_box_condition_case(conditions::String, slot::String, message::String)::CheckCase
