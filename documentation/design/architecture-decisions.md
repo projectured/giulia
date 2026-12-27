@@ -6055,5 +6055,6 @@ precompile(peek, (Cell{Any},))
 - **Rejected: the file `libpcre2-8.so` of the system,** because its version depends on the machine. This is the reason of [decision 56](#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies) against utf8proc.
 - **Rejected: only the engine, without machine code.** For the patterns with groups, the engine needs 2.4 to 5.6 times the time of PCRE2, and machine code 1.3 to 1.6 times.
   The probe is [regular-expressions-as-machine-code.jl](../../probe/regular-expressions-as-machine-code.jl).
-- **Cost:** a form that the engine does not have, such as a recursion, is an error with a clear text. The machine code of a literal
+- **Cost, accepted by the owner on 2026-12-27:** a form that the engine does not have, such as a recursion, is an error with a clear text. The engine adds 162 kB to an executable, and the slowest
+  case, a heading of Markdown, needs 11 times the time of PCRE2 without the machine code of its literal. The machine code of a literal
   has 1.7 kB for the middle pattern of the editor, and 268 kB for all 115. The search for a text that is not there needs 4.4 times the time of PCRE2.

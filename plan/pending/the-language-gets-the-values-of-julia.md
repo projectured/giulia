@@ -11,7 +11,7 @@
 > Part 5.1, the library with the functions for texts and numbers, is done, with [what it found](#what-part-51-found).
 > The first half of part 5.2 is done too: 40 functions for arrays, for functions that take a function, and for the order, compared in stock Julia ([what it found](#what-the-first-half-of-part-52-found)).
 > Parts 4.2 and 4.3 have a design since 2026-12-25, with four answers of the owner, and they are in work on the branch `ranges-and-lists` ([the design](#the-design-of-parts-42-and-43)).
-> The regular expressions of part 4.5 have a design since 2026-12-27. The owner decided on this day: an own engine, with machine code for the literals. [Two questions](#the-questions-for-the-owner) are open.
+> The regular expressions of part 4.5 have a design since 2026-12-27. The owner decided on this day: an own engine, with machine code for the literals. The owner also answered [the three questions](#the-answers-of-the-owner) of the design on this day, so nothing is open.
 
 ## 1. The goal
 
@@ -2401,8 +2401,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [x] **Part 4.5.1: the engine and `Regex(text)`.** `library/pattern.gl`, `library/match.gl` and the tables. *Done when* both comparisons of the library give no difference for the 105 patterns with 1,000 texts each, and for 100,000 random patterns only the
   differences that this design names. *Needs* nothing that is open. **Built on 2026-12-27 on the branch `regular-expressions-design`** ([what it gave](#what-part-451-gave)).
 - [ ] **Part 4.5.2: the literals.** `r"…"` and `s"…"` in both readers and the printer, the constant, and the report of the edit. *Done when* the comparison `reader` has random literals, and an edit with each wrong pattern of the test gives the text of Julia. *Needs* `computed-constants` on `main`.
-- [ ] **Part 4.5.3: the functions for texts, and the measures.** `replace`, `split`, `findall` and the others with a pattern. *Done when* the converter writes the 119 methods that have only this cause, and this plan has the times and the size in Giulia. **If a case of the table above needs more than 10 times the
-  time of PCRE2, or the engine more than 150 kB in an executable, the plan stops for a decision of the owner.**
+- [ ] **Part 4.5.3: the functions for texts, and the measures.** `replace`, `split`, `findall` and the others with a pattern. *Done when* the converter writes the 119 methods that have only this cause, and this plan has the times and the size in Giulia. The limits are 10 times the
+  time of PCRE2 for each case of the table above, and 150 kB for the engine in an executable. Part 4.5.1 passed both, and [the owner accepted its two values](#the-answers-of-the-owner). **If a value gets larger than these two, the plan stops for a decision of the owner.**
 
 - [ ] **Part 4.5.4: the machine code of the literals.** `library/search.gl`, the written method of a literal, and its limits. *Done when* the comparisons of part 4.5.1 run each pattern a second time with its written method and give the same
   results, an edit of a method without a new literal writes nothing, and this plan has the times of the table and the bytes for each literal in Giulia. *Needs* part 4.5.3, because the editor needs the results before the speed.
@@ -2416,7 +2416,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 9 answers stopped at the limit of the steps, and one wrong pattern named the other one of its two faults. The comparison `library` had no difference in 232,500 calls.
 
-- **The library in Giulia needs 1.0 to 1.6 times the time of the same code in stock Julia,** and 0.2 to 11 times that of PCRE2. The heading passes the limit of 10 of part 4.5.3. The machine code of the literals gave 0.20 µs for it in the probe. Each number is the
+- **The library in Giulia needs 1.0 to 1.6 times the time of the same code in stock Julia,** and 0.2 to 11 times that of PCRE2. The heading passes the limit of 10 of part 4.5.3, and the owner accepted it. The machine code of the literals gave 0.20 µs for it in the probe. Each number is the
   least one of many runs, because another job on the same core makes all times 1.6 times as large.
 
   | Case | PCRE2 with its machine code in Julia, µs | the library in stock Julia, µs | the library in Giulia, µs | Giulia / PCRE2 |
@@ -2434,7 +2434,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   | make `\s+` | | 0.44 | 0.53 | |
 
 - **The engine adds 162 kB to an executable.** A program that prints `occursin(Regex(arguments[2]), arguments[1])` has 486 kB and 281 functions, and a program that prints its argument has 324 kB and 4 functions. The difference is the same with `--small` and at the safety
-  level 0. The two tables are 14 kB of it. This is 12 kB more than the limit of part 4.5.3.
+  level 0. The two tables are 14 kB of it. This is 12 kB more than the limit of part 4.5.3, and the owner accepted it.
 
 - **The comparison is the kind `patterns`** of `run-comparisons.jl`, and [PatternTest.jl](../../test/PatternTest.jl) is its short form. A random pattern draws the texts that it can find, so two of three searches have a match.
 - **The oracle is PCRE2 without three of its parts:** its machine code, `NO_AUTO_POSSESS` and `NO_DOTSTAR_ANCHOR`. Each of them changes a result. The patterns of the editor and the wrong patterns run against `Regex` of Julia as it is.
@@ -2449,10 +2449,15 @@ place of each one (`tool/converter/rule/LinePatterns.jl` and `FormatReplacements
 
 `f.(items)` and the matrices stay in part 4.5, and they get designs of their own.
 
-#### The questions for the owner
+#### The answers of the owner
 
-1. **Is an error with a clear text enough for the rare forms that a person can type,** such as a recursion or `\p{Greek}`? *Proposed:* yes. A form comes in when a program needs it.
-2. **Does the edit compute each new literal one time?** *Proposed:* yes. It reports a wrong pattern, and it writes the method for the machine code.
+**The owner, 2026-12-27:** "yes to all three, land and push it when all tests pass". The three questions were:
+
+1. **Is an executable with 162 kB for the engine good enough, and 11 times the time of PCRE2 for the slowest case?** The limits of this plan were 150 kB and 10 times. *Yes.*
+2. **Is an error with a clear text enough for the rare forms that a person can type,** such as a recursion or `\p{Greek}`? *Yes.* A form comes in when a program needs it.
+3. **Does the edit compute each new literal one time?** *Yes.* It reports a wrong pattern, and it writes the method for the machine code.
+
+The land and the push are those of part 4.5.1, on the branch `regular-expressions-design`.
 
 ### How part 4.1 is built
 
