@@ -279,9 +279,33 @@ typedef struct WaitingCalls {
     struct { int32_t slot, call; } calls[WAITING_CALL_LIMIT];
 } WaitingCalls;
 
+// The index of the call at a place of a list, in the order of the calls.
+static inline int64_t find_call_index(int64_t count, int64_t place) {
+    int64_t first_last = WAITING_CALL_LIMIT - LAST_CALL_COUNT;
+    return count <= WAITING_CALL_LIMIT || place < first_last ? place : first_last + (count + place - first_last) % LAST_CALL_COUNT;
+}
+
+// Adds a call to a list. Behind a full list, it takes the place of the first of the last calls. A call of a made slot has the number 0, because it belongs to no expression.
+static inline void add_waiting_call(WaitingCalls *list, int64_t slot, int64_t call) {
+    if (slot == 0 || call == 0) return;
+    int64_t index = list->count < WAITING_CALL_LIMIT ? list->count : WAITING_CALL_LIMIT - LAST_CALL_COUNT + list->count % LAST_CALL_COUNT;
+    list->calls[index].slot = (int32_t)slot;
+    list->calls[index].call = (int32_t)call;
+    list->count++;
+}
+
+// Reads a number with 7 bits in each byte, the lowest bits first. The highest bit of a byte says that the number goes on.
+static inline int64_t read_packed_number(const unsigned char **bytes) {
+    int64_t number = 0;
+    for (int shift = 0;; shift += 7) {
+        unsigned char byte = *(*bytes)++;
+        number |= (int64_t)(byte & 127) << shift;
+        if (byte < 128) return number;
+    }
+}
+
 // The numbers of a list in an answer: the count of all calls, and the slot and the place of each call that is here, in their order.
 enum { WAITING_CALL_NUMBERS = 1 + 2 * WAITING_CALL_LIMIT };
-int64_t find_call_index(int64_t count, int64_t place);
 int64_t get_call_numbers(const WaitingCalls *list, int64_t *numbers);
 void read_call_numbers(WaitingCalls *list, const int64_t *numbers);
 
@@ -1078,10 +1102,6 @@ typedef struct {
 void start_run(Program *program, const CallStack *stack);
 void prepare_walk(const Program *program, const char *start_code);
 AddWaitingCalls add_waiting_calls;
-AddWaitingCalls add_executable_calls;
-int64_t read_packed_number(const unsigned char **table);
-void add_waiting_call(WaitingCalls *list, int64_t slot, int64_t call);
-void prepare_frame_sizes(Program *program, const int64_t *blocks, int64_t block_count, int64_t start_caller, int file, int64_t place, int64_t size);
 // The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
 // the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.
 enum { SAMPLED_CALL_LIMIT = 1000, LAST_SAMPLED_CALLS = 100 };

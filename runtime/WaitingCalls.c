@@ -42,16 +42,6 @@ void forget_frames(void) {
     memset(sampled_frames, 0, sizeof sampled_frames);
 }
 
-// Reads a number with 7 bits in each byte, the lowest bits first. The highest bit of a byte says that the number goes on.
-int64_t read_packed_number(const unsigned char **table) {
-    int64_t number = 0;
-    for (int shift = 0;; shift += 7) {
-        unsigned char byte = *(*table)++;
-        number |= (int64_t)(byte & 127) << shift;
-        if (byte < 128) return number;
-    }
-}
-
 // The start of the block with a place, and its slot, or NULL.
 static const char *find_block(const char *place, int64_t *slot) {
     const Program *program = run.program;
@@ -100,18 +90,6 @@ static const Frame *find_frame(Frame *known, const char *instruction) {
     return frame;
 }
 
-// The place of the first of the last calls. A later call takes this place, and then the next one is the first.
-static int64_t get_last_place(const WaitingCalls *list) { return WAITING_CALL_LIMIT - LAST_CALL_COUNT + list->count % LAST_CALL_COUNT; }
-
-// Adds a call to a list. A call of a made slot has the number 0, because it belongs to no expression.
-void add_waiting_call(WaitingCalls *list, int64_t slot, int64_t call) {
-    if (slot == 0 || call == 0) return;
-    int64_t index = list->count < WAITING_CALL_LIMIT ? list->count : get_last_place(list);
-    list->calls[index].slot = (int32_t)slot;
-    list->calls[index].call = (int32_t)call;
-    list->count++;
-}
-
 // Adds the calls that wait for an instruction, from the function with the instruction to the function whose frame has the address `end`, or to the start of
 // the task that runs when `end` is NULL. `instruction` is an address in the instruction, and `stack` is the stack pointer there. `is_waiting` says that the instruction is
 // itself a call of the list.
@@ -133,12 +111,6 @@ void add_waiting_calls(WaitingCalls *list, const char *instruction, bool is_wait
         instruction = *stack++ - 1;     // the last byte of the call, because the place after it can lie behind the end of a function that never returns
         is_waiting = true;
     }
-}
-
-// The index of the call at a place of a list, in the order of the calls.
-int64_t find_call_index(int64_t count, int64_t place) {
-    int64_t first_last = WAITING_CALL_LIMIT - LAST_CALL_COUNT;
-    return count <= WAITING_CALL_LIMIT || place < first_last ? place : first_last + (count + place - first_last) % LAST_CALL_COUNT;
 }
 
 // Writes the numbers of a list, and gives how many they are.

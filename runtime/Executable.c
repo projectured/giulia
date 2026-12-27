@@ -109,6 +109,8 @@ static size_t find_region_size(void) {
     fail("the system gives no memory for the program");
 }
 
+#include "FrameSizes.h"
+
 // The text of a line of the source, such as `main` of `branch main`.
 static const char *find_source_line(const char *source, const char *head, int *size) {
     for (const char *line = source; *line; line = strchr(line, '\n') + 1) {
@@ -126,24 +128,19 @@ static const char *find_source_line(const char *source, const char *head, int *s
 // Ends a run that broke, with a line for the reason and a line for the program that the file holds, so that an agent can find its source.
 static bool empty_output_buffer(void);
 
-// Writes the calls that waited, the innermost one first: the slot of each function, and the place behind the call in its code. `giulia explain-fault` gives their names.
-static void write_calls(const WaitingCalls *calls) {
-    for (int64_t place = 0; place < calls->count && place < WAITING_CALL_LIMIT; place++) {
-        if (calls->count > WAITING_CALL_LIMIT && place == WAITING_CALL_LIMIT - LAST_CALL_COUNT) fprintf(stderr, " ...");
-        int64_t index = find_call_index(calls->count, place);
-        fprintf(stderr, " %d:%x", calls->calls[index].slot, (unsigned)calls->calls[index].call);
-    }
-    if (calls->count > WAITING_CALL_LIMIT) fprintf(stderr, " (%lld calls)", (long long)calls->count);
-}
-
-// Writes the calls of the fault, or those of each task when each one waits for another one.
-static void write_fault_calls(const Fault *fault) {
-    if (fault->calls.count == 0 && fault->tasks.count == 0) return;
-    fprintf(stderr, "; its calls are");
-    write_calls(&fault->calls);
-    for (int64_t index = 0; index < fault->tasks.count && index < WAITING_TASK_LIMIT; index++) {
-        if (index > 0) fprintf(stderr, " |");
-        write_calls(&fault->tasks.calls[index]);
+// Writes the calls that waited at a fault, the innermost one first: the slot of each function, and the place behind the call in its code. When each task waits for
+// another one, these are the calls of each task. `giulia explain-fault` gives their names.
+static void write_calls(const Fault *fault) {
+    const WaitingCalls *list = fault->tasks.count ? fault->tasks.calls : &fault->calls;
+    const char *start = "; its calls are";
+    for (int64_t rest = fault->tasks.count ? fault->tasks.count : fault->calls.count > 0; rest > 0 && list < fault->tasks.calls + WAITING_TASK_LIMIT; rest--, list++) {
+        fprintf(stderr, "%s", start);
+        start = " |";
+        for (int64_t place = 0; place < list->count && place < WAITING_CALL_LIMIT; place++) {
+            int64_t index = find_call_index(list->count, place);
+            fprintf(stderr, " %d:%x", list->calls[index].slot, (unsigned)list->calls[index].call);
+        }
+        if (list->count > WAITING_CALL_LIMIT) fprintf(stderr, " (%d calls)", (int)list->count);
     }
 }
 
@@ -159,8 +156,8 @@ _Noreturn static void stop_run(const char *reason, int reason_size, const Fault 
     fprintf(stderr, "%s: ", executable.name);
     fwrite(reason, 1, reason_size, stderr);
     fprintf(stderr, "\n%s: made from program %.*s of %.*s", executable.name, program_size, program, branch_size, branch);
-    if (fault) write_fault_calls(fault);
-    fputc('\n', stderr);
+    if (fault) write_calls(fault);
+    fprintf(stderr, "\n");
     exit(1);
 }
 
@@ -376,7 +373,15 @@ void run_executable(int argument_count, char **arguments) {
     executable.file = file;
     executable.source_place = lseek(file, 0, SEEK_CUR);
     executable.source_size = header.source_size;
-    prepare_frame_sizes(&program, entries, header.entry_count, header.start_caller, file, executable.source_place + header.source_size + header.condition_size, header.frame_size);
+    frames.code = program.code;
+    frames.blocks = entries;
+    frames.block_count = header.entry_count;
+    frames.start_caller = header.start_caller;
+    frames.code_size = header.code_size;
+    frames.place = executable.source_place + header.source_size + header.condition_size;
+    frames.size = header.frame_size;
+    program.add_waiting_calls = add_executable_calls;
+    program.lists_each_fault = true;
     check_processor(header.instruction_sets);
     allow_made_types();                 // the program of an executable never changes
     prepare_calls(find_region_size());
