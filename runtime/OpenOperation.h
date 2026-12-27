@@ -752,6 +752,16 @@ static int64_t test_operation(char **table, int64_t operation, char *first_value
 
 // ------------------------------------------------------------------------------------------------------------------ a place with a type
 
+// Whether each part of a tuple can be a name with its value. `convert(NamedTuple, value)` of Julia takes only such a tuple: `()`, `((:a, 1),)` or `(:a => 1,)`.
+static bool holds_pairs(char **table, const Tuple *tuple) {
+    for (TuplePart part = {.tuple = tuple}; find_next_part(table, &part);) {
+        const TypeDescription *description = (const TypeDescription *)table[part.type];
+        int64_t kind = find_julia_part(description)->kind;
+        if (!holds_parts(description) && !is_struct_kind(kind) && kind != VALUE_ARRAY) return false;
+    }
+    return true;
+}
+
 // Whether `convert` of Julia takes a value for a type that the language does not change it into. Each struct below `Number` or `AbstractChar` takes a number.
 static RARE bool converts_value(char **table, int64_t needed, const JuliaPart *place, const Operand *value, const int64_t *types) {
     bool is_number = is_number_kind(value->kind);
@@ -764,8 +774,7 @@ static RARE bool converts_value(char **table, int64_t needed, const JuliaPart *p
     if (place->kind == VALUE_POINTER) return value->kind == VALUE_POINTER || value->kind == VALUE_INT;
     if (is_whole_kind(place->kind)) return value->kind == VALUE_POINTER || (place->kind == VALUE_BOOL && is_struct_below(table, value, types[TYPE_REAL]));
     if (place->kind == VALUE_ARRAY) return is_julia_array(table, value);
-    // `convert(NamedTuple, value)` of Julia calls `NamedTuple(value)`. It takes a tuple of names with their values, such as `()`, and throws no `MethodError` for another tuple.
-    if (description->kind == DESCRIPTION_TUPLE) return has_part_names(place) && is_open_tuple_kind(value->kind);
+    if (description->kind == DESCRIPTION_TUPLE) return has_part_names(place) && is_open_tuple_kind(value->kind) && holds_pairs(table, (const Tuple *)value->value);
     if (place->kind == VALUE_TUPLE || place->kind == VALUE_NAMED_TUPLE) {
         // Julia gives the parts of a tuple the names of the place, and it takes no names away.
         bool has_names = place->kind == VALUE_NAMED_TUPLE;

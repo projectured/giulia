@@ -103,7 +103,7 @@ const WRITTEN_TUPLE_TYPES = """
         return value
     end
     """
-const WRITTEN_TUPLE_VALUES = ["make_values((:left, :right))", "make_values(())", "(left = 1, right = \"x\")", "(1, \"x\")", "()", "1", "nothing", "[1]", "NamedTuple[(left = 1,)]", "Tuple[(1,)]"]
+const WRITTEN_TUPLE_VALUES = ["make_values((:left, :right))", "make_values(())", "(left = 1, right = \"x\")", "(1, \"x\")", "()", "((:left, 1),)", "(Any[:left, 1],)", "1", "nothing", "[1]", "NamedTuple[(left = 1,)]", "Tuple[(1,)]"]
 
 @testset "a type parameter stands for the written type `$type`" for type in ("NamedTuple", "Tuple", "Any")
     get_calls(value) = ["show_value(Shelf{$type}($value))", "test_kept(hide(Shelf{$type}(1)), $value)", "show_value(read_kept(hide(Shelf{$type}($value))))",
@@ -111,10 +111,11 @@ const WRITTEN_TUPLE_VALUES = ["make_values((:left, :right))", "make_values(())",
                         "make_boxes(hide($type), $value)", "change_cell(hide($type), $value)", "make_arrays(hide($type), $value)", "count_items(hide($type[]), $value)",
                         "show_value(give_back(hide($type), $value))"]
     differences = find_call_differences(WRITTEN_TUPLE_TYPES, [call for value in WRITTEN_TUPLE_VALUES for call in get_calls("hide($value)")])
-    # Julia takes the parts of a tuple as names with their values, and Giulia ends the run.
-    converts((call, text)) = text == "Giulia does not change a value of `$(contains(call, "()))") ? "Tuple{}" : "Tuple{Int64, String}")` into `NamedTuple` yet, and Julia does"
-    @test filter(!converts, differences) == []
-    @test length(differences) == (type == "NamedTuple" ? 8 : 0)
+    # `convert(NamedTuple, value)` of Julia takes a tuple of names with their values, and Giulia ends the run. For another tuple, both throw, and Giulia throws a `MethodError`.
+    pairs = ["()" => "Tuple{}", "((:left, 1),)" => "Tuple{Tuple{Symbol, Int64}}", "(Any[:left, 1],)" => "Tuple{Vector{Any}}"]
+    changes = [call => "Giulia does not change a value of `$name` into `NamedTuple` yet, and Julia does" for (value, name) in pairs for call in get_calls("hide($value)")[[7, 8, 9, 11]]]
+    append!(changes, [call => "no method" for call in get_calls("hide((1, \"x\"))")[[7, 8, 9, 11]]])
+    @test issetequal(differences, type == "NamedTuple" ? changes : [])
 end
 
 @testset "a type parameter whose value is a tuple in the place of an open type stays without a type" begin
