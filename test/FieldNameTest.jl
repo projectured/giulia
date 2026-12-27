@@ -594,12 +594,14 @@ const FIELD_LIMIT_PROGRAM = FIELD_NAME_PROGRAM * """
     task_text = "the language does not find the fields of Task by their names, because Julia has other fields there"
     ends = ["read" => "the language does not have the field size of Vector{Int64}", "write" => "Label is no `mutable struct`, so `setfield!` can not change its fields",
             "number" => "Int64 is no `mutable struct`, so `setfield!` can not change its fields",
-            "nothing" => "Nothing is no `mutable struct`, so `setfield!` can not change its fields", "tuple" => "a value of Tuple{Int64, Int64} has no field size",
+            "nothing" => "Nothing is no `mutable struct`, so `setfield!` can not change its fields",
             "defined" => "`isdefined` takes no tuple in the place of an open type; test it with `isa` first", "names" => "the language does not have all fields of Vector{Int64}",
             "exception" => "the field msg of ArgumentError can have another type in Julia, so `fieldtype` does not give it",
             "type" => "the field type of Kind has the type `Type`, which is no value in the language", "task" => task_text, "result" => task_text]
-    results = run_calls(compile_program(FIELD_LIMIT_PROGRAM), ["run_field" => first(pair) for pair in ends])
+    program = compile_program(FIELD_LIMIT_PROGRAM)
+    results = run_calls(program, ["run_field" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
+    @test find_differences(program, FIELD_LIMIT_PROGRAM, ["run_field" => "tuple"]) == []
     @test all(result -> result.outcome == Giulia.stopped, results)
 end
 

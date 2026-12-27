@@ -497,6 +497,11 @@ function has_run_tuple(program::Program, types::Vector{Int})
     return false
 end
 
+# Whether a type is that of a tuple with a part of an open type, so that only the run knows the type of the value.
+function is_run_tuple(program::Program, type::Int)
+    return is_tuple_type(program.names, type) && !is_exact_type(program, type)
+end
+
 # Whether a value of a type can be a tuple, with names or without them.
 function can_hold_tuple(names::TextTable, type::Int)
     if !is_union_type(names, type)
@@ -566,6 +571,27 @@ function needs_tuple_type(program::Program, method::Int, place::Int)
         end
     end
     return false
+end
+
+# The types of the values of a call. A tuple with a part of an open type becomes a value of the type `Any` when a method uses the type of the tuple, as in `make_box((x, 1))` for
+# `make_box(value::T) where {T} = Box{T}(value)`. The run then selects the method, and its general code asks the run process for the type.
+function open_run_tuples!(program::Program, node::Node, types::Vector{Int})
+    names = program.names
+    if !has_run_tuple(program, types)
+        return types
+    end
+    opened = copy(types)
+    for method in find_possible_methods(program, get_slot!(names, node.name, types))
+        for place in 1:length(types)
+            if opened[place] != NAME_ANY && is_run_tuple(program, types[place]) && !is_open_type(program, types[place]) && needs_tuple_type(program, get_positional_slot(names, method), place)
+                value = node.children[place]
+                node.children[place] = make_inner_node(value, NODE_TYPED_VALUE, PLACED_VALUE, [value, make_inner_node(value, NODE_NAME, NAME_ANY, Node[])])
+                node.children[place].type = NAME_ANY
+                opened[place] = NAME_ANY
+            end
+        end
+    end
+    return opened
 end
 
 # Refuse the slot of a call that selects its method by the types of the parts of a tuple, which only the run knows, or whose method needs these types for its type

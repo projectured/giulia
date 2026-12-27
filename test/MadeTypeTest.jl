@@ -244,12 +244,10 @@ const COLLECTED_CALLS = [["collect_own(hide($value), hide($value))" for value in
     differences = find_call_differences(MADE_TYPES, [MADE_CALLS; COLLECTED_CALLS])
     @test filter(((_, text),) -> !contains(text, "Giulia does not change a value of"), differences) == []
     @test length(differences) < 150
-    text, runs = make_call_program(MADE_TYPES, ["collect_own(hide(1), hide(\"x\"))", "collect_own(hide((1, 2)), hide((1, \"x\")))", "make_empty(hide((1, 2)), 1)"])
-    different, tuples, type = run_calls(compile_program(text), runs)
+    text, runs = make_call_program(MADE_TYPES, ["collect_own(hide(1), hide(\"x\"))", "collect_own(hide((1, 2)), hide((1, \"x\")))"])
+    different, tuples = run_calls(compile_program(text), runs)
     @test (different.outcome, different.text) == (Giulia.stopped, "an array of values with different types, whose types only the run knows, is not in the language yet")
     @test (tuples.outcome, tuples.text) == (different.outcome, different.text)
-    # The selection finds no type for the parts of a tuple.
-    @test (type.outcome, type.text) == (Giulia.stopped, "a type parameter as a type, when its value is a tuple in the place of an open type, is not in the language yet")
 end
 
 # The other ways to a method with type parameters: keywords, default values, constructors, closures, the call of a struct value, a function as a value and `hasmethod`. Some of the

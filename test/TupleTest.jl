@@ -1234,6 +1234,7 @@ end
 const GOOD_BODIES = [
     "return (x, 1.5, \"a\")" => "Tuple{Int,Float64,String}",
     "return x, get_open(x)" => "Tuple{Int,Any}",
+    "return typeof((1, get_open(1)))" => "DataType",
     "return (x,)" => "Tuple{Int}",
     "return ()" => "Tuple{}",
     "return (1, 2, 3, 4)" => "Tuple{Int,Int,Int,Int}",
@@ -1297,8 +1298,6 @@ const WRONG_BODIES = [
     "g = use\nreturn g((1, 2))" =>
         ["use has methods that differ only in the types of tuples, so the call of it as a value is not in the language yet; write a closure that " *
          "calls it, such as `value::Type -> use(value)`"],
-    "return typeof((1, get_open(1)))" =>
-        ["typeof needs a tuple whose parts have exact types, the value gives Tuple{Int,Any}; the type of such a tuple is not in the language yet"],
     "f = ((a, b, c)::Tuple{Int,Int}, d::Int) -> a\nreturn 1" => ["argument 1 gives Tuple{Int,Int}, which has fewer than 3 parts"],
     "return (1, 2).x" => ["Tuple{Int,Int} has no field x"],
     "t = (1, 2)\nt[1] = 5\nreturn t" => ["the parts of a tuple can not change; make a new tuple"],

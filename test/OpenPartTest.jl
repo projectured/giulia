@@ -163,15 +163,25 @@ end
     @test find_part_differences(PART_STRUCTS * OWN_STRUCT * PART_FUNCTIONS * OWN_FUNCTIONS, [READ_CALLS; NAME_CALLS; OWN_CALLS]; copy_limit) == []
 end
 
-@testset "a name that the tuple does not have ends the run, and no catch takes this end" begin
-    missing_text = "no part of the tuple has the name size, its names are a,b"
-    empty_text = "no part of the tuple has the name size, because it is `NamedTuple()`"
+@testset "a name that the tuple does not have throws, and a question about the names of a tuple without names ends the run" begin
+    wrong_calls = ["get_size(hide((a = 1, b = 2)))", "get_any((a = 1, b = 2), :size)", "read_any((a = 1, b = 2), :size)", "getfield(hide((a = 1, b = 2)), :size)", "get_size(hide((;)))", "get_any((;), :size)",
+                   "get_size(hide((1, 2)))", "get_any((1, \"a\"), :size)"]
     no_names = "takes no tuple in the place of an open type; test it with `isa` first"
-    cases = ["get_size(hide((a = 1, b = 2)))" => missing_text, "get_any((a = 1, b = 2), :size)" => missing_text, "read_any((a = 1, b = 2), :size)" => missing_text, "getfield(hide((a = 1, b = 2)), :size)" => missing_text,
-             "get_size(hide((;)))" => empty_text, "get_any((;), :size)" => empty_text, "get_size(hide((1, 2)))" => "a value of Tuple{Int64, Int64} has no field size",
-             "hasproperty(hide((1, 2)), :size)" => "`hasproperty` $no_names", "propertynames(hide((1, 2)))" => "`propertynames` $no_names"]
+    cases = ["hasproperty(hide((1, 2)), :size)" => "`hasproperty` $no_names", "propertynames(hide((1, 2)))" => "`propertynames` $no_names"]
+    catches = """
+        function take(compute)
+            try
+                return string(compute())
+            catch exception
+                if exception isa FieldError
+                    return string(exception.type, " has no ", exception.field)
+                end
+                return "a catch"
+            end
+        end
+        """
     for structs in (PART_STRUCTS, PART_STRUCTS * OWN_STRUCT)
-        catches = "function take(compute)\n try\n  return string(compute())\n catch exception\n  return \"a catch\"\n end\nend\n"
+        @test find_part_differences(structs * PART_FUNCTIONS * catches, ["take(() -> $call)" for call in wrong_calls]) == []
         text, runs = make_call_program(structs * PART_FUNCTIONS * catches, ["take(() -> $call)" for (call, _) in cases])
         results = run_calls(compile_program(PART_LIBRARY * text), runs)
         @test [first(pair) => result.text for (pair, result) in zip(cases, results)] == cases
