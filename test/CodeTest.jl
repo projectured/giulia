@@ -74,7 +74,7 @@ load_helpers("Example", "MachineCode", "NamedProgram", "StoreUse")
             @test_throws ErrorException compile(text)
         end
         # The second compile can not help here, because no text of the function itself needs the section.
-        @test_throws "the machine code needs the section .data.rel.ro" compile("@value = external global i64\n@table = internal constant [2 x ptr] [ptr @value, ptr null]\n" * head *
+        @test_throws "LLVM needs the section .data.rel.ro for it" compile("@value = external global i64\n@table = internal constant [2 x ptr] [ptr @value, ptr null]\n" * head *
             " %e = getelementptr ptr, ptr @table, i64 %x\n %a = load ptr, ptr %e\n %y = ptrtoint ptr %a to i64\n ret i64 %y\n}")
         @test_throws Giulia.LlvmException compile("no LLVM text")
         @test_throws Giulia.LlvmException compile(head * " ret i64 %y\n}")

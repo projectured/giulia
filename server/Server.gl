@@ -398,7 +398,7 @@ function finish_request(connection::Int, fault::Int, process::Int)
         end
         # The server sends the signal 9 when the agent left, and then nobody reads the answer. The system sends it to a request with too much memory.
         if status != FIRST_SIGNAL_CODE + 9
-            write_text(2, combine_texts(["a fault in the server: ", text, "\n"]))
+            write_text(2, combine_texts([describe_fault(text), "\n"]))
         end
         send_fault(connection, text)
     end
@@ -414,7 +414,7 @@ end
 function send_fault(connection::Int, text::String)
     bytes = UInt8[]
     append_byte!(bytes, 0)
-    append_bytes!(bytes, make_answer_bytes(make_error_answer(combine_texts(["a fault in the server: ", text]))))
+    append_bytes!(bytes, make_answer_bytes(make_error_answer(describe_fault(text))))
     ccall((:send, LIBC), Int, (Int32, Ptr{UInt8}, Int, Int32), Int32(connection), bytes, length(bytes), Int32(SEND_NO_WAIT))
 end
 

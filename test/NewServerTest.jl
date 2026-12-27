@@ -3913,6 +3913,43 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    # A constant that the code can change needs memory that is no part of the code. No program gives such a text for LLVM, so the test writes it into the store.
+    @testset "the answer about a function that can have no machine code names no fault in the server" begin
+        mktempdir() do folder
+            settings = "copy limit=0"
+            input = """
+                function get_word()
+                    return "planted"
+                end
+                function count_letters()
+                    return ncodeunits(get_word())
+                end
+                function test_letters()
+                    return count_letters() == 7
+                end
+                function test_good()
+                    return 1 + 1 == 2
+                end
+                """
+            with_new_server(folder; settings) do send
+                @test contains(last(send("set", "main"; input)), "\"passed\": 2, \"problems\": []")
+            end
+            constant = "private unnamed_addr constant"
+            run_store_query(folder, "UPDATE texts SET text = replace(text, ?, ?) WHERE text LIKE '%planted%' AND number IN (SELECT answer FROM states WHERE question % 64 = ?)", constant,
+                            rpad("dso_local global", length(constant)), Giulia.CompilerInJulia.ASK_CODE)
+            run_store_query(folder, "DELETE FROM code")
+            with_new_server(folder; settings) do send
+                reason = "Giulia can not make the machine code of get_word(): LLVM needs the section .data for it, which Giulia does not take"
+                code, text = send("test", "main", "--again")
+                answer = read_json_answer((code, text))
+                @test (code, answer["error"], answer["passed"]) == (1, reason, 1)
+                @test [(entry["test"], entry["error_in"]) for entry in answer["blocked"]] == [("test_letters()", "get_word()")]
+                code, text = send("build", "main", "count_letters()", joinpath(folder, "count-letters"))
+                @test code == 1 && contains(text, reason) && !contains(text, "a fault in the server")
+            end
+        end
+    end
+
     # The compile processes take the functions from one list, so with more than one process nobody knows which one makes a function.
     @testset "the machine code and the fault of a request do not depend on the count of the compile processes" begin
         count, bad = 40, [7, 8, 23, 40]

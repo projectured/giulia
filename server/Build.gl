@@ -142,7 +142,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     end
     image = make_code_image(program, reached, [signature], target)
     if image.fault != ""
-        return refuse_executable(image.fault)
+        return refuse_executable(show_names(bound, image.fault))
     end
     level = make_number_text(get_safety_level(program))
     source = combine_texts(["branch ", branch, "\nprogram ", make_number_text(number), "\nfunction ", shown, "\nllvm ", check_llvm_version(0), "\nsafety ", level,

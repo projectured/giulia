@@ -444,7 +444,7 @@ function try_to_find_run_update(store::Store, run::ProgramRun, number::Int)
         if reason == ""
             reason = combine_texts(["the process of the update ended with ", describe_process_end(code)])
         end
-        return make_run_message(Int[], Int[], SlotNames(Int[], String[]), make_refused_line(number, combine_texts(["a fault in the server: ", reason])), "", 0)
+        return make_run_message(Int[], Int[], SlotNames(Int[], String[]), make_refused_line(number, describe_fault(reason)), "", 0)
     end
     close_file(fault)
     # The words of a copy: the count of the slots of the code after the update, or -1 for a refusal; the code file; the number and the key of each slot; and
