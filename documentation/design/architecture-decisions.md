@@ -6196,7 +6196,7 @@ A definition that calls one with an error is blocked, and the checker does not k
 ## 274. An abstract type has methods, and a constant has none
 
 **The owner** decided on 2026-12-27 that a program can have methods of an abstract type, as in Julia. The other points are proposals of the assistant in
-[an-abstract-type-has-methods.md](../../plan/pending/an-abstract-type-has-methods.md).
+[an-abstract-type-has-methods.md](../../plan/done/an-abstract-type-has-methods.md).
 
 ```julia
 abstract type Shape end

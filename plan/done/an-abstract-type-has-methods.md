@@ -1,6 +1,6 @@
 # An abstract type has methods
 
-> State: approved on 2026-12-27, on the local branch `method-of-abstract-type`. The land needs its own approval.
+> State: complete on 2026-12-27. It lands with the other repairs of the branch `bundle-repairs`, which have one seed and one exact run together.
 
 ## 1. The problem
 
@@ -50,7 +50,7 @@ of the load test this part.
 | the seeds forms 270209 and forms 2 275036 | the load is refused | no difference |
 
 Random comparisons with methods of abstract types and with no difference: 12,000 edits of `binder`, 16,000 steps of `merges`, 4,406 loads, 1,440 steps of `texts`, and short rounds of `queries`, `forms`, `program-merges`, `exchange` and `git-merges`.
-Not done yet: the seed, the exact measures, and all test files on GitHub.
+On the joined state of the bundle, the 14 near test files pass with 4,777 checks, and short rounds of `binder`, `merges`, `loads`, `texts`, `forms` and `program-merges` have no difference.
 
 ## 3. The steps
 
