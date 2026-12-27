@@ -1,4 +1,5 @@
-# A first start of a clone that fails: the error of its server names the function, and the store starts again after the repair.
+# A first start of a clone that fails: the error of its server names the function, and the store starts again after the repair. The script of the example compiles
+# an older program `giulia` before its start.
 
 load_helpers("CloneUse")
 
@@ -16,6 +17,9 @@ const SMALL_SERVER = """
         return state
     end
     """
+
+# The start of this server ends with an error that names the function.
+const SERVER_WITH_ERROR = "$SMALL_SERVER\nfunction count_usage_lines()\n    return undefined_count + 1\nend\n"
 
 # With so many functions, a test can stop the start while it makes the program of the branch `server`.
 const MANY_FUNCTIONS = join("\nfunction add_$index(x::Int)\n    return x + $index\nend\n" for index in 1:2000)
@@ -61,7 +65,7 @@ end
 
 @testset "a clone whose server has an error does not start" begin
     mktempdir() do folder
-        clone = make_small_clone(joinpath(folder, "clone"), "$SMALL_SERVER\nfunction count_usage_lines()\n    return undefined_count + 1\nend\n")
+        clone = make_small_clone(joinpath(folder, "clone"), SERVER_WITH_ERROR)
         # Each other clone of the tests has a copy of the program.
         compile_as_documented!(clone)
         @test readchomp(`$(joinpath(clone, "giulia")) runtime-version`) == Giulia.compute_runtime_version()
@@ -69,6 +73,22 @@ end
         @test contains(fault, "the program has errors")
         @test contains(fault, "count_usage_lines()")
         @test !isfile(joinpath(clone, "store", "server", "table"))
+    end
+end
+
+@testset "the script of the example compiles a program `giulia` that is older than its source, and keeps a current one" begin
+    mktempdir() do folder
+        # The server does not start, so the script ends there. `CloneTest` runs the whole script.
+        clone = make_small_clone(joinpath(folder, "clone"), SERVER_WITH_ERROR)
+        program, errors = joinpath(clone, "giulia"), joinpath(folder, "errors")
+        run_script(name) = run(pipeline(ignorestatus(`sh $(joinpath(clone, "example", "hanoi.sh")) $(joinpath(folder, name))`); stdout = devnull, stderr = errors)).exitcode
+        write(program, "#!/bin/sh\necho the version of an older source\n")
+        @test run_script("first") == 1
+        @test contains(read(errors, String), "the program has errors")
+        @test readchomp(`$program runtime-version`) == Giulia.compute_runtime_version()
+        file = stat(program).inode
+        @test run_script("second") == 1
+        @test stat(program).inode == file
     end
 end
 

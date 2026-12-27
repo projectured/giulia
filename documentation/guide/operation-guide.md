@@ -258,8 +258,9 @@ safe, and so is every edit that is already a commit in git. Run `store/giulia sh
 
 ## Moving to a new version of Giulia
 
-A store keeps the server that it was created with, even after you update the clone. To move to a new version, create a new store and load your
-branches from git: see [setup-guide.md](setup-guide.md#a-store-of-another-version).
+A store keeps the server that it was created with, even after you update the clone. Once you have compiled a newer `giulia` in the clone, start the
+store with its own command, `store/giulia start store`, and use this command in the service file too. To move to a new version, create a new store and
+load your branches from git. [setup-guide.md](setup-guide.md#a-store-of-another-version) explains both.
 
 ## See also
 
