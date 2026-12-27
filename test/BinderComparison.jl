@@ -1,6 +1,6 @@
 # The random comparison of the binder: after random edits with each command, each name has the thing that it had.
 
-using Giulia: EditException, edit_program, get_files, show_names
+using Giulia: EditException, edit_program, get_saved_files, show_names
 
 load_helpers("NamedProgram", "RandomOperation")
 
@@ -204,6 +204,10 @@ function make_random_text(random, checked)
         # A method of a type in braces, whose name is that of the type.
         head = "$(make_name("struct", 0.1)){$(make_braces_part())}($(typed(argument)))$parameters"
     end
+    if rand(random) < 0.08
+        # A method of an abstract type or of a struct.
+        head = "$(make_name(rand(random, ("abstract", "abstract", "struct")), 0.1))($(typed(argument)))$parameters"
+    end
     test = rand(random) < 0.2 ? " if $argument isa $(rand(random) < 0.1 ? make_braces_type() : make_name("struct"))\n  return $(make_value(1))\n end\n" : ""
     return "function $head\n" * make_condition("requires") * make_condition("provides") * make_declaration() * make_kept() *
            " $variable = $(make_value(1))\n$(make_loop())$test return $(make_value(2))\nend"
@@ -298,7 +302,8 @@ function check_edited_program(checked)
     other = make_checked_program(checked.program)
     is_same(checked, other) || error("the checks are not those of a new compiler")
     # The compiler keeps the text of each thing, and uses it again when nothing of it changed.
-    get_files(checked) == get_files(other) || error("the files for git are not those of a new compiler")
+    # A save is refused when a load could not read its files.
+    get_saved_files(checked) == get_saved_files(other) || error("the files for git are not those of a new compiler")
 end
 
 """

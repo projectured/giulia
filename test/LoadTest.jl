@@ -76,6 +76,32 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "a method of an abstract type" begin
+        with_stores(2) do folder, ask, (one, other)
+            save(message = "edit") = (ask(one, "save", "main", folder); commit_folder(folder, message))
+            # One method stands before the type, one stands in another file, and one is of a type in braces.
+            ask(one, "set", "main", "shape.gl"; input = "function Shape(size::Int)\n    return Round{Int}(size)\nend\n\nabstract type Shape{T} end\n\nstruct Round{T} <: Shape{T}\n    size::T\nend")
+            ask(one, "set", "main", "more.gl"; input = "function Shape(good::Bool)\n    return Shape(1)\nend\n\nfunction Shape{T}(size::T, more::T) where {T}\n    return Round{T}(size + more)\nend"), save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+            ask(one, "set", "main"; input = "function Shape(size::Int)\n    return Round{Int}(size + 1)\nend"), save()
+            ask(one, "rename", "main", "Shape", "Form"), save("rename")
+            ask(one, "move", "main", "Form(Bool)", "shape.gl"), save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 3") && is_same_program(one, other) && contains(ask(other, "show", "main"), "function Form(good::Bool)")
+            # Files can make a function the type of its methods, and then a function again: the type goes away, and its method stays.
+            ask(one, "set", "main", "probe.gl"; input = "function Probe(x::Int)\n    return x\nend"), save()
+            file = joinpath(folder, "probe.gl")
+            function_text = read(file, String)
+            for type_text in ("abstract type \\2 end", "struct \\2\nend")
+                write(file, replace(function_text, r"\A(function (Probe[₀-₉]*))" => SubstitutionString("$type_text\n\n\\1"))), write_hash(folder), commit_folder(folder, "type")
+                @test !contains(ask(other, "load", folder, "main"), "\"error\"") && contains(ask(other, "show", "main"), replace(type_text, "\\2" => "Probe"))
+            end
+            write(file, function_text), write_hash(folder), commit_folder(folder, "function")
+            @test !contains(ask(other, "load", folder, "main"), "\"error\"") && is_same_program(one, other)
+            ask(one, "delete", "main", "Form"), save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other) && !contains(ask(other, "show", "main"), "function Form")
+        end
+    end
+
     # The methods inside the struct stand before its type parameters in the tree, and each one keeps its comments.
     @testset "a struct with type parameters has its methods inside" begin
         with_stores(2) do folder, ask, (one, other)
