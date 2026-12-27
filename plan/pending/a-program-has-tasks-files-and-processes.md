@@ -1539,6 +1539,12 @@ The number is fixed. Each part ends with green tests, the documents up to date a
     - **`showerror` of a `SystemError` gives the text of Julia.** Before, it printed the fields. The user said yes to this part on 2026-12-27. The words are a table of 134 texts in the library, beside that for an `IOError`. A call of `strerror` would be an effect of C:
       a test that shows an exception of an open type could then need `declares(outside_effect)`. `test/FileTest.jl` compares each number from -3 to 140, three other numbers and a value in the third field with stock Julia.
     - Tests: three new functions in `test/ProcessTest.jl` compare 32 commands with a changed environment, 38 results with `withenv`, and 74 searches for a program with stock Julia. The short comparisons `library` (235,000 calls) and `files` (48,000 actions) show no difference.
+  - [x] **`username()`** (branch `user-name`, 2026-12-27), which Julia has as `Sys.username`. The editor calls it at one place, when a person saves a version of a document. The user said yes to this part on 2026-12-27. The facts of the build:
+    - It calls `getpwuid_r` of C with the number of the effective user, as the library libuv does for Julia. The memory for the texts starts with 2,000 bytes and doubles when they need more.
+    - The texts are in memory that C gives, and not in an array. Nothing keeps an array alive while the program copies the name.
+    - A user that is not in the list of the system gives the `IOError` of Julia, `getpw: no such file or directory (ENOENT)`.
+    - `test/LibraryOutsideTest.jl` compares this user, each user of `/etc/passwd` and a number without a user with stock Julia. There the memory starts with 1 byte. A test that fails shows no name of a user.
+    - `homedir()` without `HOME` still throws. Julia reads the folder from the same list, so `find_user_name` is the place for it when a program needs this case.
   - [ ] **The loop over `ENV`.** The type `Pair` is on `main` since the branch `dictionaries` landed, so nothing blocks it now. The whole editor does not use it.
   - **What the whole editor uses,** counted on 2026-12-27 by the names in its source, and not compiled: this part has each form of `ENV`, `homedir` and `getpid` that it needs. It also writes into `ENV` at two places, before its window opens.
     Four small things lacked: `addenv` and `setenv` with pairs or a dictionary, `Base.Filesystem.path_separator`, `Sys.which` and `withenv`. The branch `environment-functions` has them.
