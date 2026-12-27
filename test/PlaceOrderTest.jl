@@ -3,6 +3,10 @@
 
 load_helpers("CallComparison", "LanguageComparison", "LanguageRun", "LanguageText")
 
+"The functions of the library that the programs call, such as `map`. Stock Julia has its own ones."
+const PLACE_LIBRARY = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl", "range.gl",
+                                                    "power.gl"]), "\n")
+
 const PLACE_DEFINITIONS = """
     mutable struct Inner
         count::Int
@@ -57,7 +61,7 @@ make_place_program(cases) =
 function find_wrong_places(cases)
     calls = ["run_$place" => "abc" for place in eachindex(cases)]
     text = make_place_program(cases)
-    return [(cases[place][3], is_direct, found) for is_direct in (false, true) for found in find_differences(compile_program(text; is_direct), text, calls)
+    return [(cases[place][3], is_direct, found) for is_direct in (false, true) for found in find_differences(compile_program("$PLACE_LIBRARY\n$text"; is_direct), text, calls)
             for place in parse(Int, match(r"run_(\d+)", string(found)).captures[1])]
 end
 
@@ -111,6 +115,12 @@ const END_CASES = [
     ("items = c", "items = d", "items[end - 0] += change()", TWO_LISTS),
     ("items = c", "items = d", "items[end] = change() + items[end]", TWO_LISTS),
     ("items = c", "items = d", "items[end], x = (change(), 1)", TWO_LISTS),
+    ("items = c", "items = d", "items[items[end] - 2] = change()", TWO_LISTS),
+    ("items = c", "items = d", "items[c[end] - 1] += change()", TWO_LISTS),
+    ("items = c", "items = d", "items[a.count + length(c[1:end]) - 2] = change()", TWO_LISTS),
+    ("items = c", "items = d", "items[map(x -> c[end] - 1, (1, 2))[1]] = change()", TWO_LISTS),
+    ("items = c", "items = d", "items[(1, 2)[end]] = change()", TWO_LISTS),
+    ("outer = Outer(a, c)", "outer.items = d", "outer.items[c[end]] = change()", TWO_LISTS),
     ("items = c", "items = [7]", "items[change() - 9 + end] = 8", "c[1], \" \", c[2], \" \", items[1]"),
     ("items = c", "items = [7]", "items[change() - 9 + end] += 8", "c[1], \" \", c[2], \" \", items[1]"),
     ("outer = Outer(a, c)", "outer.items = d", "outer.items[end] = change()", TWO_LISTS),
@@ -119,6 +129,20 @@ const END_CASES = [
     ("shelf = Shelf(c)", "shelf = Shelf(d)", "shelf[end] += change()", TWO_LISTS),
     ("board = Board(c)", "board = Board(d)", "board[1, end] = change()", TWO_LISTS),
     ("board = Board(c)", "board = Board(d)", "board[1, end] += change()", TWO_LISTS)]
+
+const READ_CASES = [
+    # The index itself changes the variable. The `end` belongs to the list that the element comes from.
+    ("items = c", "items = [7]", "n = items[change() - 9 + end]", "n"),
+    ("items = c", "items = [7]", "n = items[end + change() - 9]", "n"),
+    ("items = c", "items = [7]", "n = d[items[change() - 9 + end]]", "n"),
+    ("items = Any[1, 2]", "items = Any[7]", "n = items[change() - 9 + end]", "n"),
+    ("s = \"ab\"", "s = \"c\"", "n = s[change() - 9 + end]", "n"),
+    ("pair = (1, 2)", "pair = (3, 4)", "n = pair[change() - 9 + end]", "n"),
+    ("shelf = Shelf(c)", "shelf = Shelf([7])", "n = shelf[change() - 9 + end]", "n"),
+    ("board = Board(c)", "board = Board([7])", "n = board[change(), end]", "n"),
+    ("outer = Outer(a, c)", "outer.items = [7]", "n = outer.items[change() - 9 + end]", "n"),
+    ("item = Any[c][1]", "item = [7]", "n = item[change() - 9 + end]", "n"),
+    ("item = Any[Shelf(c)][1]", "item = Shelf([7])", "n = item[change() - 9 + end]", "n")]
 
 @testset "an assignment reads the object of a field as stock Julia does" begin
     @test find_wrong_places(FIELD_CASES) == []
@@ -130,4 +154,39 @@ end
 
 @testset "an index with an `end`" begin
     @test find_wrong_places(END_CASES) == []
+end
+
+@testset "a read with an `end`" begin
+    @test find_wrong_places(READ_CASES) == []
+end
+
+@testset "a place that can not change computes its list before the value" begin
+    text = """
+        mutable struct Log
+            text::String
+        end
+        function note!(log::Log, name::String, value::T) where {T}
+            log.text = string(log.text, name)
+            return value
+        end
+        function change_last(item::T, log::Log) where {T}
+            note!(log, "list ", item)[end] = note!(log, "value ", 3)
+            return nothing
+        end
+        function run_array(argument::String)
+            log = Log("")
+            change_last([1, 2], log)
+            return log.text
+        end
+        function run_tuple(argument::String)
+            log = Log("")
+            try
+                change_last((1, 2), log)
+            catch problem
+                return string(log.text, typeof(problem))
+            end
+            return log.text
+        end
+        """
+    @test find_differences(compile_program("$PLACE_LIBRARY\n$text"), text, ["run_array" => "", "run_tuple" => ""]) == []
 end

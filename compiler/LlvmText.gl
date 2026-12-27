@@ -96,7 +96,7 @@ mutable struct LlvmWriter
     touched_types::Vector{Int}               # the structs whose condition has a constant in the text
     given_types::Vector{String}              # the type of each memory for the arguments of a call that `write_given_check!` can use again
     given_memories::Vector{String}           # and its name
-    indexed_names::Vector{Int}               # the name of each index with an `end` whose object is no variable
+    indexed_names::Vector{Int}               # the name of each index with an `end`
     indexed_values::Vector{String}           # and the value of this object
     kept_names::Vector{Int}                  # the name of each `NODE_KEPT` with a value
     kept_values::Vector{String}              # and this value
@@ -2591,7 +2591,7 @@ function write_element_address!(writer::LlvmWriter, node::Node, array::String, i
     return add_value!(writer, ["getelementptr ", get_value_type(writer, node), ", ptr ", elements, ", i64 ", place])
 end
 
-# The object of an index. When the index has an `end` and this object is no variable, the writer keeps the value for the `end`. In an update such as `items[f(x)] += 1`, Julia
+# The object of an index. When the index has an `end`, the writer keeps the value for it. In an update such as `items[f(x)] += 1`, Julia
 # computes `f(x)` before it reads the variable `items`, because `f` can be a closure that changes the variable.
 function write_indexed!(writer::LlvmWriter, node::Node)::String
     if node.children[1].kind == NODE_NAME
@@ -2629,11 +2629,8 @@ function keep_computed_value!(writer::LlvmWriter, node::Node)::String
     return value
 end
 
-# The object of the index that an `end` belongs to: a variable, or the value that `write_indexed!` kept last for this index.
+# The object of the index that an `end` belongs to, which is the value that `write_indexed!` kept last for this index.
 function write_object_of_end!(writer::LlvmWriter, object::Node)::String
-    if object.kind != NODE_NONE
-        return write_value!(writer, object)
-    end
     place = length(writer.indexed_names)
     while writer.indexed_names[place] != object.name
         place = place - 1

@@ -1752,7 +1752,10 @@ The reasons are in [decision 169](../../design/architecture-decisions.md#169-the
 - An element of `Vector{T}(undef, count)` has no value before the first write. A number, a `Bool`, a character and an address are 0 then, where Julia gives any bits. Each other
   element throws an `UndefRefError` at a read, as in Julia, and so does a `for` over the array. It prints as `#undef`. In an array of a union with `Nothing` whose other
   members hold only numbers, each element is `nothing`, as in Julia. A struct that holds only numbers has 0 in each field. A tuple follows the same rules with its parts.
-- `values[index] = value` computes the value first, then the array and the index, as Julia does. When the index has an `end`, the array comes first, as in Julia.
+- `values[index] = value` computes the value first, then the array and the index, as Julia does. When the index has an `end`, the array comes first, as in Julia, also when
+  the `end` belongs to an index inside of it, such as that of `values[places[end]] = value`.
+- `values[find(x)] += 1` computes `find(x)` first, then it reads the array `values` and the old element, as Julia does.
+- An `end` belongs to the array that the element comes from, as in Julia. So `values[change() + end]` asks the old array for its last index, when `change` is a closure that gives the variable `values` another array.
 - `object.name = value` computes the value before it reads the variable `object`, as Julia does. An object that is no variable, such as the `outer.inner` of `outer.inner.name = value`, comes
   before the value. The order shows only when the value calls a closure that gives the variable or the field another object.
 - A loop `for name in first:step:last` with the step 0 throws an `ArgumentError`, also when it has no pass, as in Julia.

@@ -469,6 +469,17 @@ function is_value_method(node::Node)
     return node.kind == NODE_FUNCTION && node.name == NAME_DECLARE
 end
 
+# Whether an `end` that is an index is in the children of a node from the place `first` on, at any depth.
+function has_end_inside(node::Node, first::Int)::Bool
+    for index in first:length(node.children)
+        child = node.children[index]
+        if child.kind == NODE_LAST_INDEX || has_end_inside(child, 1)
+            return true
+        end
+    end
+    return false
+end
+
 # Whether a closure is in a node.
 function has_closure(node::Node)::Bool
     if node.kind == NODE_CLOSURE

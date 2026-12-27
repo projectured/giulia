@@ -295,21 +295,32 @@ text that Julia can read, because a `begin` is the first index there.
 | `outer.inner.count = change()` | computes `outer.inner` before the value | the same |
 | `items[1] = change()`, `items[i + 0] = change()` | reads the list and the index after the value | the same |
 | `items[end] = change()` | reads the list one time, before the value, and computes the index after it | read the variable `items` after the value, so the new list got it |
+| `items[items[end] - 2] = change()` | reads the outer list before the value too: an `end` at any depth has this effect | read the variable `items` after the value |
+| `n = items[change() - 9 + end]` (fault 229 of `main`) | takes the `end` from the list that gives the element | read the variable `items` again for the `end`, so it took the last index of the new list |
 | `items[change() - 8] += 8` | computes the index, and then reads the variable `items` | read the old list, and wrote the sum into the new one |
 
-The words of the user for the first and the fourth row are of 2026-12-27: "Yes, repair". The last row was a fault of this step, because `+=` is new here. The repairs:
+The user approved the repairs on this branch on 2026-12-27: "Yes, repair" for the first row and the one with `items[end]`, and "yes to both, the joined land and the fault 229 repair" for the deeper `end` and the read. The last row was a fault of this step,
+because `+=` is new here. The repairs:
 
 - The code of a field computes the value first when the object is a variable (`computes_object_first`). The stops of an exact code have the same order.
-- The place of an assignment with an `end` keeps its list for the `end`, as an index of a value that is no variable did before. In an update, the list is a `NODE_KEPT`, also when it is a variable.
+- An index with an `end` at any depth keeps its list, and each of its own `end`s asks this list. Before, only an index of a value that is no variable did this, so the special case for a variable is gone. In an update, the list is a `NODE_KEPT`,
+  also when it is a variable.
 - The code of an old value such as `items[f(x)]` computes `f(x)` before it reads the variable `items` (`write_indexed!`).
+- The place `f(x)[end] = g(y)` for a tuple `f(x)` runs `f(x)` first, and then it throws the `MethodError` of Julia. Before, `g(y)` ran first, because the `end` of a tuple is a number for the checker.
 
-[PlaceOrderTest.jl](../../test/PlaceOrderTest.jl) runs 45 of these forms in Giulia and in stock Julia. Before the repair, 18 of them gave another result.
+[PlaceOrderTest.jl](../../test/PlaceOrderTest.jl) runs 62 of these forms in Giulia and in stock Julia.
 
-**Two forms wait for a word of the user.** An `end` of an index in the index, such as `items[items[end] - 2] = change()`, has the same effect in Julia, and Giulia still reads the outer list after the value. A read such as `items[change() - 9 + end]` takes the `end`
-from the new list on `main` too (fault 229).
+**What the repairs change in the code of a program that exists.** The count is over 41 functions of a library program and the 3,761 functions of the compiler. No function has another machine code.
 
-**The repair of the first form also holds a small fault.** In a method with type parameters, `f(x)[end] = g(y)` for a tuple `f(x)` runs `g(y)` before `f(x)`, and then throws the `MethodError` of Julia. Julia runs `f(x)` first. The reason is that the
-`end` of a tuple is a number for the checker, so the index has no name, and the code does not take its list first. Only what `f` and `g` print shows it.
+| The repair | Library: another LLVM text | Compiler: another LLVM text | Another machine code |
+|---|---|---|---|
+| The order of the place and the value, and the index of an update | 1 of 41 | 491 of 3,761, with the same number of lines | 0 |
+| The `end` at any depth, and the `end` of a read | 6 of 41 | 0 of 3,761 | 0 |
+
+A function with another LLVM text compiles one time again after the land.
+
+**How often a program has these forms.** The 1,064 files of the editor have 529 indexes with an `end`. An `end` only in an inner index stands in 1 place of an assignment, and its value has no call. 70 indexes have a call before an `end`, such as
+`steps[length(lead) + 1:end]`, and none of these calls changes the list. The files of `Base` have 203 indexes with an `end`, and none has the first form.
 
 **The constants change with another branch.** On `computed-constants`, a constant can have a call as its value, so `const MASK = 0xff` is right after the merge with it. The document of the language and the row of the messages change there.
 

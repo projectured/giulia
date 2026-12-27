@@ -2413,7 +2413,7 @@ function check_index_value!(checker::FunctionChecker, node::Node, place::Node, t
         # In `items[find(x)] += 1`, the value has the first use of `find(x)`.
         value_type = find_given_type!(checker, node, type, part)
     end
-    index_types = find_index_types!(checker, place, true)
+    index_types = find_index_types!(checker, place)
     owner = index_types[1]
     if !is_value_first
         value_type = find_given_type!(checker, node, type, part)
@@ -2828,14 +2828,16 @@ function change_to_typed_array!(checker::FunctionChecker, node::Node)
     return true
 end
 
-# The types of the object and of the parts of an index, with 0 for each value with an error. The code of an `end` in a part reads the object again. In an index that gives
-# a value, a variable gives it a second time. For each other object and for the place of an assignment, the index gets its own number as its name, and the `end` gets a
-# `NODE_NONE` with this name and the type of the object. The code then takes the value that the index has (`write_indexed!`).
-function find_index_types!(checker::FunctionChecker, node::Node, is_place::Bool)
+# The types of the object and of the parts of an index, with 0 for each value with an error. The code of an `end` in a part needs the object again. So the index gets its own number
+# as its name, and the `end` gets a `NODE_NONE` with this name and the type of the object. The code then takes the value that the index has (`write_indexed!`). As in Julia, an
+# index with an `end` at any depth computes its object before a new value, so it has a name too. A second check of the tree finds the `end` of a tuple as a number, so a name stays.
+function find_index_types!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     object = node.children[1]
     types = [find_value_type!(checker, object)]
-    node.name = 0
+    if node.name != 0 || has_end_inside(node, 2)
+        node.name = node.number
+    end
     if has_kind(node.children, NODE_SPLAT)
         add_check_error!(checker, node, "an index with the elements of a list, such as `items[places...]`, is not in the language yet")
         for index in 2:length(node.children)
@@ -2843,7 +2845,10 @@ function find_index_types!(checker::FunctionChecker, node::Node, is_place::Bool)
         end
         return types
     end
-    has_end = has_end_in_index(node)
+    has_end = false
+    for index in 2:length(node.children)
+        has_end = has_end || has_last_index(node.children[index])
+    end
     if has_end && types[1] != 0 && is_vector_type(names, types[1])
         # Only an own method takes two or more indexes. As in Julia, a vector has one element in each dimension after the first.
         for index in 3:length(node.children)
@@ -2855,12 +2860,8 @@ function find_index_types!(checker::FunctionChecker, node::Node, is_place::Bool)
             set_last_index!(node.children[index], make_node(NODE_INTEGER, length(get_part_types(names, types[1])), Node[]), 0)
         end
     elseif has_end
-        value = object
-        if is_place || object.kind != NODE_NAME || object.target == 0
-            node.name = node.number
-            value = make_node(NODE_NONE, node.number, Node[])
-            value.type = types[1]
-        end
+        value = make_node(NODE_NONE, node.name, Node[])
+        value.type = types[1]
         for index in 2:length(node.children)
             place = 0
             if length(node.children) > 2
@@ -2938,16 +2939,6 @@ end
 
 function is_typed_array(node::Node)
     return node.kind == NODE_TYPED_ARRAY || node.kind == NODE_LIST_ARRAY && node.name != 0
-end
-
-# Whether an `end` in an index asks for the last index of its object.
-function has_end_in_index(node::Node)
-    for index in 2:length(node.children)
-        if has_last_index(node.children[index])
-            return true
-        end
-    end
-    return false
 end
 
 # Whether an `end` in an expression belongs to the index that the expression is, and not to an index or to an array with a type in it.
@@ -3369,7 +3360,7 @@ function find_index_type!(checker::FunctionChecker, node::Node)
     if change_to_typed_array!(checker, node)
         return find_typed_array_type!(checker, node)
     end
-    types = find_index_types!(checker, node, false)
+    types = find_index_types!(checker, node)
     type = find_method_type!(checker, node, NAME_GETINDEX, types)
     if type != NO_METHOD
         return type

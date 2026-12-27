@@ -19,10 +19,11 @@ const SIGN_BODIES = [
     "x = [a @b]" => "x = [a @ b]", "x = [a, b @c]" => "x = [a, b @ c]", "x = y -> y @ 2", "x = @(a)" => "x = NAME(a)", "x = @(a, b, a)" => "x = NAME(a, b, a)", "x = @(a, b = 1)" => "x = NAME(a; b = 1)", "x = NAME(a; b)",
     "x = @" => "x = NAME", "x = f(@, a)" => "x = f(NAME, a)", "x = [@, +]" => "x = [NAME, +]", "x = (@) === f" => "x = NAME === f", "x = a @@" => "x = a @ NAME", "x = f(; b = @)" => "x = f(; b = NAME)",
     "a @ b", "NAME(a, b)" => "a @ b", "a == b && a @ b", "a == b || NAME(a, b)" => "a == b || a @ b", "x = a @ b isa Int", "for i in 1:(a @ b)\n end" => "for i in 1:(a @ b)\n    end", "NAME = a @ b\n x = NAME @ 2" => "NAME = a @ b\n    x = NAME @ 2",
-    "x = map(NAME -> NAME @ 2, a)", "g(y) = y @ 2", "x = \"@\"", "x = '@'"]
+    "x = map(NAME -> NAME @ 2, a)", "g(y) = y @ 2", "x = \"@\"", "x = '@'",
+    "a @= b", "a @=b" => "a @= b", "a[1] @= b @ 2"]
 
 "The bodies in which both readers refuse the sign."
-const WRONG_BODIES = ["x = a\n @ b", "a @= b", "x = a .@ b", "x = @.a", "x = a @ * b", "x = a @+ b * ", "@(a, b) = a", "a @ b = a", "@(y) = y", "(@, x) = a", "for @ in a\n end", "x = f(; @)", "x = (; @)", "x = (@, y) -> y", "x = a.@", "x = a.@b", "x = a @ + b", "x = a -@ b", "x = @::Function"]
+const WRONG_BODIES = ["x = a\n @ b", "x = a .@ b", "x = @.a", "x = a @ * b", "x = a @+ b * ", "@(a, b) = a", "a @ b = a", "@(y) = y", "(@, x) = a", "for @ in a\n end", "x = f(; @)", "x = (; @)", "x = (@, y) -> y", "x = a.@", "x = a.@b", "x = a @ + b", "x = a -@ b", "x = @::Function"]
 
 "The definitions with an own method of the sign, and those in which it is a name."
 const SIGN_METHODS = ["function Base.:@(a::Row, b::Int)\n return 1\nend", "function Base.:(@)(a::Row, b::Int)\n return 1\nend", "function Base. :( @ )(a::Row, b::Int)\n return 1\nend"]

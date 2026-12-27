@@ -228,7 +228,7 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
             push!(parts, target.children[1])
             push!(parts, node.children[2])
         elseif target.kind == NODE_INDEX && target.name != 0
-            # An `end` in the index asks for the object, so the object comes before the new element.
+            # With an `end` in the index, the object comes before the new element.
             push!(parts, target.children[1])
             push!(parts, node.children[2])
             add_arguments!(parts, target, 2)

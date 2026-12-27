@@ -108,7 +108,7 @@ mutable struct LocalFacts
     has_make::Bool                           # there is a `STEP_MAKE` or a `STEP_MAKE_BOX`
     is_leaving::Bool                         # the steps run only before an exception that leaves the method, so a call that comes back does none of them
     is_repeated::Bool                        # the steps are in a loop
-    indexed_names::Vector{Int}               # the name of each index with an `end` whose object is no variable
+    indexed_names::Vector{Int}               # the name of each index with an `end`
     indexed_values::Vector{Int}              # and the value of this object, or 0
     kept_names::Vector{Int}                  # the name of each `NODE_KEPT` with a value
     kept_values::Vector{Int}                 # and this value, or 0
@@ -2121,7 +2121,7 @@ function add_first_value_step!(facts::LocalFacts, checker::FunctionChecker, node
     end
 end
 
-# Add the steps of the object of an index, and return its value. When the index has an `end` and this object is no variable, the facts keep the value for the `end`.
+# Add the steps of the object of an index, and return its value. When the index has an `end`, the facts keep the value for it.
 function add_indexed_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, name::Int)
     value = add_value_steps!(facts, checker, node)
     if name != 0
@@ -2283,10 +2283,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         end
         return value
     elseif kind == NODE_LAST_INDEX
-        # A `NODE_NONE` stands for the object of the index, whose steps come before those of the index.
-        if node.children[1].kind != NODE_NONE
-            add_value_steps!(facts, checker, node.children[1])
-        end
+        # The steps of the object of the index come before those of the index.
         type = node.children[1].type
         if type != 0 && type != NAME_STRING && !is_vector_type(program.names, type)
             # The run process finds the last index of a value of an open type, and gives it in a box.

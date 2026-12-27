@@ -1124,8 +1124,8 @@ function finish_update!(parser::Parser, start::Token, sign::Int, place::Node, va
         value.name = get_number!(parser.names, ASSIGNMENT_GIVES_NO_VALUE)
         value.children = Node[]
     end
-    # As in Julia, an index with an `end` reads its list one time, also when the list is a variable.
-    is_list_kept = place.kind == NODE_INDEX && place.children[1].kind == NODE_NAME && has_end_in_index(place)
+    # As in Julia, an index with an `end` at any depth reads its list one time, also when the list is a variable.
+    is_list_kept = place.kind == NODE_INDEX && place.children[1].kind == NODE_NAME && has_end_inside(place, 2)
     first_parts = Node[]
     second_parts = Node[]
     for part in place.children

@@ -116,13 +116,15 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     parts = ["Vararg", "Vararg{Int}", "Vararg{Int,2}", "Vararg{Int,x}", "Vararg{}", "Vararg{false}", "false", "x.f(1)", "\"a\$b\"", "Vector{Int}[]", "continue", " x -> Int", "return Int", "x.y = Int", "(a, b)", ":a"]
     texts = ["struct Line\n first::$(replace(place, "|" => part))\nend" for part in parts for place in ("Tuple{|}", "Tuple{|,Int}", "Tuple{Int,|}", "Vector{Tuple{String,|}}", "NTuple{|,Int}", "NTuple{1,|}")]
     @test compare_readers(texts) == (; accepted = 9, rejected = 87, stricter = 0, different = 0)
-    # Julia calls a symbol with the name of a keyword or of an operator, which the language does not have.
+    # A symbol can have the name of a keyword or of an operator, and Julia also has `:...`, which the language does not have.
     texts = ["function f(x)\n return g(x, $symbol($value))\nend" for symbol in (":for", ":struct", ":+", ":÷", ":&&", ":...") for value in ("", "x, 1")]
-    @test compare_readers(texts) == (; accepted = 0, rejected = 0, stricter = 12, different = 0)
-    # Julia reads a sign in parentheses behind a `:` as a symbol. The rest of the text must be right.
-    signs = ["=", "+=", "//=", ".=", "&&", "||", "::", ":", "->", "=>", "...", "<:", "===", "~", "+", "<", "!"]
-    texts = [replace(place, "@" => sign) for sign in signs for place in ("x = :(@)", "return f(x, :( @ ), 1)", "x = [:(@)]")]
-    @test compare_statements(texts) == (; accepted = 0, rejected = 0, stricter = length(texts), different = 0)
+    @test compare_readers(texts) == (; accepted = 10, rejected = 0, stricter = 2, different = 0)
+    # Julia reads a sign in parentheses behind a `:` as a symbol. The language takes the operators, with no space in the parentheses. The rest of the text must be right.
+    write_symbols(signs, places...) = [replace(place, "@" => sign) for sign in signs for place in places]
+    operators = write_symbols(["&&", "||", ":", "=>", "<:", "===", "+", "<", "!"], "x = :(@)", "x = [:(@)]")
+    @test compare_statements(operators) == (; accepted = length(operators), rejected = 0, stricter = 0, different = 0)
+    others = [write_symbols(["=", "+=", "//=", ".=", "::", "->", "...", "~"], "x = :(@)", "x = [:(@)]"); write_symbols(["=", "&&", ":", "+", "<"], "return f(x, :( @ ), 1)")]
+    @test compare_statements(others) == (; accepted = 0, rejected = 0, stricter = length(others), different = 0)
     @test compare_statements(["x = (=)", "x = :(=) +", "x = :(=", "x = f(:(=), = a)"]) == (; accepted = 0, rejected = 4, stricter = 0, different = 0)
     # An inner method can have the type of its result.
     inner = ["struct Box{T}\n value::T\n function Box(value::T)::Box{T} where {T}\n  return new{T}(value)\n end\nend", "struct Box\n value::Int\n function Box()::Box\n  return new(1)\n end\nend"]
