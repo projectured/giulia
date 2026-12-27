@@ -1,0 +1,271 @@
+# A text of `replace` that names the groups of a match: `\1` is a group with its number, `\g<name>` one with its name or its number, and `\0` is the whole match.
+
+struct SubstitutionString₈₉₁₂{T} <: AbstractString
+    string₈₉₁₃::T
+end
+
+function Base.ncodeunits(text::SubstitutionString{T})::Int where {T}
+    return ncodeunits(text.string)
+end
+
+function Base.codeunit(text::SubstitutionString{T}, place::Int)::UInt8 where {T}
+    return codeunit(text.string, place)
+end
+
+function Base.getindex(text::SubstitutionString{T}, place::Int)::Char where {T}
+    return text.string[place]
+end
+
+function Base.String(text::SubstitutionString{T})::String where {T}
+    return String(text.string)
+end
+
+function Base.length(text::SubstitutionString{T})::Int where {T}
+    return length(text.string)
+end
+
+function Base.iterate(text::SubstitutionString{T},
+                      place::Int = 1)::Union{Nothing,Tuple{Char,Int}} where {T}
+    return iterate(text.string, place)
+end
+
+function Base.print(io::IO, text::SubstitutionString{T}) where {T}
+    print(io, text.string)
+end
+
+# The text of the literal.
+function Base.show(io::IO, text::SubstitutionString{T}) where {T}
+    print(io, "s\"")
+    write_raw_text(io, String(text.string))
+    print(io, '"')
+end
+
+function write_change₈₂₅₈(output::IOBuffer, pattern::P, change::SubstitutionString{T}, text::String,
+                          first::Int, last::Int)::Nothing where {P, T}
+    template = unescape_string(change.string,
+                               ('\\', 'g', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'))
+    size = ncodeunits(template)
+    place = 1
+    while place <= size
+        character = template[place]
+        place = nextind(template, place)
+        if character != '\\'
+            print(output, character)
+            continue
+        elseif place > size
+            throw_replacement_error(template)
+        end
+        kind = template[place]
+        place = nextind(template, place)
+        if kind == '\\'
+            print(output, kind)
+        elseif isdigit(kind)
+            start = place - 1
+            while place <= size && isdigit(template[place])
+                place = place + 1
+            end
+            write_group(output, pattern, parse(Int, copy_bytes(template, start, place - 1)), text,
+                        first, last)
+        elseif kind == 'g'
+            stop = find_name_end(template, place)
+            write_named_group(output, pattern, copy_bytes(template, place + 1, stop - 1), text,
+                              first, last)
+            place = stop + 1
+        else
+            throw_replacement_error(template)
+        end
+    end
+    return nothing
+end
+
+# The place of the `>` after the name of a group whose `<` stands at a place.
+function find_name_end₈₃₈₂(template::String, place::Int)::Int
+    stop = nothing
+    if place <= ncodeunits(template) && template[place] == '<'
+        stop = findnext(==('>'), template, place)
+    end
+    if stop === nothing || stop == place + 1
+        throw_replacement_error(template)
+    end
+    return stop::Int
+end
+
+function throw_replacement_error₈₉₂₀(text::String)
+    error("Bad replacement string: $text")
+end
+
+function write_named_group₈₉₁₅(output::IOBuffer, pattern::P, name::String, text::String, first::Int,
+                               last::Int)::Nothing where {P}
+    if all(isdigit, name)
+        write_group(output, pattern, parse(Int, name), text, first, last)
+    else
+        write_group(output, pattern, find_named_group(pattern, name), text, first, last)
+    end
+    return nothing
+end
+
+# The number of a group, or -1 for a pattern that has no groups.
+function find_named_group₈₉₁₈(search::PatternSearch{S}, name::String)::Int where {S}
+    group = find_group(search.pattern, name)
+    if group == 0
+        throw_replacement_error("Group $name not found in regex $(search.pattern)")
+    end
+    return group
+end
+
+function find_named_group₈₉₁₈(pattern::P, name::String)::Int where {P}
+    return -1
+end
+
+# Write the text of a group, or nothing for a group without a place.
+function write_group₈₉₂₅(output::IOBuffer, search::PatternSearch{S}, group::Int, text::String,
+                         first::Int, last::Int)::Nothing where {S}
+    if group > length(search.pattern.names)
+        error("PCRE error: unknown substring")
+    end
+    start = search.slots[2 * group + 1]
+    next = search.slots[2 * group + 2]
+    if next > start
+        print(output, copy_bytes(text, start, next - 1))
+    end
+    return nothing
+end
+
+function write_group₈₉₂₅(output::IOBuffer, pattern::P, group::Int, text::String, first::Int,
+                         last::Int)::Nothing where {P}
+    if group != 0
+        throw_replacement_error("pattern is not a Regex")
+    end
+    print(output, SubString(text, first, last))
+    return nothing
+end
+
+# What a function gets for a match is its text, as for a pattern that is a text.
+function write_change₈₂₅₈(output::IOBuffer, search::PatternSearch{S}, change::F, text::String,
+                          first::Int, last::Int)::Nothing where {S, F<:Function}
+    print(output, change(SubString(text, first, last)))
+    return nothing
+end
+
+# One search finds all matches, and its slots have the groups of the last one.
+function make_finder₈₉₁₇(pattern::Regex, text::String)::PatternSearch{String}
+    return make_search(pattern, text)
+end
+
+function find_pattern₈₂₅₇(search::PatternSearch{S}, text::String,
+                          place::Int)::Tuple{Int,Int} where {S}
+    if !find_places!(search, place)
+        return (ncodeunits(text) + 2, 0)
+    end
+    range = get_match_range(search)
+    return (range.start, range.stop)
+end
+
+# A text with the characters that its escape sequences name. A backslash before one of the characters `kept` stays, with this character.
+function unescape_string₈₉₂₂(text::S, kept::K = ())::String where {S<:AbstractString, K}
+    output = IOBuffer()
+    source = String(text)
+    size = ncodeunits(source)
+    place = 1
+    while place <= size
+        character = source[place]
+        place = nextind(source, place)
+        if character != '\\' || place > size
+            print(output, character)
+            continue
+        end
+        kind = source[place]
+        place = nextind(source, place)
+        if kind in kept
+            print(output, '\\')
+            print(output, kind)
+        elseif kind == 'x' || kind == 'u' || kind == 'U' || '0' <= kind && kind <= '7'
+            place = write_numbered_character(output, source, kind, place)
+        else
+            print(output, find_escaped_character(kind))
+        end
+    end
+    return String(take!(output))
+end
+
+# Write the character of `\x41`, `\u00e9`, `\U1f600` or `\101`, whose digits start at a place. A number with `\x` or with octal digits is a byte. The result is the
+# place after the digits.
+function write_numbered_character₈₉₂₆(output::IOBuffer, text::String, kind::Char, start::Int)::Int
+    base = 16
+    most = 8
+    place = start
+    if kind == 'x'
+        most = 2
+    elseif kind == 'u'
+        most = 4
+    elseif kind != 'U'
+        base = 8
+        most = 3
+        place = start - 1
+    end
+    first = place
+    number = 0
+    while place <= ncodeunits(text) && place < first + most
+        digit = find_digit(text[place], base)
+        if digit < 0
+            break
+        end
+        number = number * base + digit
+        place = place + 1
+    end
+    if place == first && kind == 'x'
+        throw(ArgumentError("invalid hex (\\x) escape sequence"))
+    elseif place == first || number > 1114111
+        name = 'U'
+        if kind == 'u'
+            name = 'u'
+        end
+        throw(ArgumentError("invalid unicode (\\$name) escape sequence"))
+    elseif base == 8 && number > 255
+        throw(ArgumentError("octal escape sequence out of range"))
+    elseif base == 8 || kind == 'x'
+        write(output, UInt8(number))
+    else
+        print(output, Char(number))
+    end
+    return place
+end
+
+# The value of a digit, or -1.
+function find_digit₈₉₁₉(character::Char, base::Int)::Int
+    value = -1
+    if '0' <= character && character <= '9'
+        value = character - '0'
+    elseif 'a' <= character && character <= 'f'
+        value = character - 'a' + 10
+    elseif 'A' <= character && character <= 'F'
+        value = character - 'A' + 10
+    end
+    if value >= base
+        return -1
+    end
+    return value
+end
+
+function find_escaped_character₈₉₁₁(kind::Char)::Char
+    if kind == 'a'
+        return '\x07'
+    elseif kind == 'b'
+        return '\x08'
+    elseif kind == 't'
+        return '\t'
+    elseif kind == 'n'
+        return '\n'
+    elseif kind == 'v'
+        return '\x0b'
+    elseif kind == 'f'
+        return '\x0c'
+    elseif kind == 'r'
+        return '\r'
+    elseif kind == 'e'
+        return '\x1b'
+    elseif kind == '\\' || kind == '"'
+        return kind
+    end
+    throw(ArgumentError("invalid escape sequence \\$kind"))
+end

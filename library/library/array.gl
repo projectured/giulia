@@ -430,3 +430,26 @@ function invperm₈₇₆₂(places::A)::Vector{Int} where {A<:AbstractVector{In
     end
     return result
 end
+
+# The items of another list as an array of a type. `push!` changes each item, as `convert` of Julia does.
+function Base.convert(::Type{Vector{T}}, items::A)::Vector{T} where {T, A<:AbstractVector}
+    converted = T[]
+    for item in items
+        push!(converted, item)
+    end
+    return converted
+end
+
+# A written call with an array of the same type gives this array.
+function Base.convert(::Type{Vector{T}}, items::Vector{T})::Vector{T} where {T}
+    return items
+end
+
+# A place for each list of a type gets a `Vector`, also from a range.
+function Base.convert(::Type{AbstractVector{T}}, items::A)::Vector{T} where {T, A<:AbstractVector}
+    return convert(Vector{T}, items)
+end
+
+function Base.convert(::Type{AbstractVector{T}}, items::A)::A where {T, A<:AbstractVector{T}}
+    return items
+end

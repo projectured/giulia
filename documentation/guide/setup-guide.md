@@ -29,8 +29,8 @@ The server is itself a Giulia program. A clone starts it from the machine code i
    sh runtime/compile.sh giulia
    ```
 
-   After each `git pull`, compile it again before you start a new store. If `giulia` is older than the source in the clone, commands can fail with
-   `could not load symbol`. For a store that you already have, see [A store of another version](#a-store-of-another-version).
+   After each `git pull`, compile it again. If `giulia` is older than the source in the clone, the server of a new store prints a warning, and commands can
+   fail with `could not load symbol`. A store that you already have [keeps its own version](#a-store-of-another-version).
 
 2. Start the server with a folder for the store. The folder is created if it does not exist:
 
@@ -129,16 +129,15 @@ finished its current step.
 
 ## A store of another version
 
-A store that was created from a clone contains its own server, in the folder `server/`, and always uses it. This server needs the `giulia` of its own version. So
-after you have compiled a newer `giulia` in the clone, start the store with its own command:
+A store that was created from a clone contains its own server, in the folder `server/`, and always uses it. It also contains the `giulia` that belongs to this server. So
+the store keeps working after you update the clone. Start it as before: a newer `giulia` from the clone runs the one in the store, and prints a line that says so.
 
-```
-store/giulia start store &
-```
+Two problems can occur in an older store, which has no file `server/runtime-version`. In both cases, your programs are not affected:
 
-- If you start the store with the newer `giulia` instead, every command may print only the usage text. The start also replaces `store/giulia`. Your programs are not affected. To repair the store, compile
-  `giulia` from the older commit, and start the store with it once.
-- A store that has never run an instance cannot start one this way, because the tools for instances are in the clone.
+- **Commands fail with `could not load symbol`.** The `giulia` in the store is older than its server. Stop the server, copy the `giulia` of the clone into the store, and start the server
+  again. The start prints the exact command.
+- **Every command prints only the usage text.** A newer `giulia` has replaced the one that belongs to the server. Check out the commit that you created the store with, compile `giulia`, and copy
+  it into the store.
 
 To use a newer version of Giulia, you need a new store:
 

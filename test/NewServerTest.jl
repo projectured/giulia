@@ -3965,6 +3965,123 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    # A constant that the code can change needs memory that is no part of the code. No program gives such a text for LLVM, so the test writes it into the store.
+    @testset "the answer about a function that can have no machine code names no fault in the server" begin
+        mktempdir() do folder
+            settings = "copy limit=0"
+            input = """
+                function get_word()
+                    return "planted"
+                end
+                function count_letters()
+                    return ncodeunits(get_word())
+                end
+                function test_letters()
+                    return count_letters() == 7
+                end
+                function test_good()
+                    return 1 + 1 == 2
+                end
+                """
+            with_new_server(folder; settings) do send
+                @test contains(last(send("set", "main"; input)), "\"passed\": 2, \"problems\": []")
+            end
+            constant = "private unnamed_addr constant"
+            run_store_query(folder, "UPDATE texts SET text = replace(text, ?, ?) WHERE text LIKE '%planted%' AND number IN (SELECT answer FROM states WHERE question % 64 = ?)", constant,
+                            rpad("dso_local global", length(constant)), Giulia.CompilerInJulia.ASK_CODE)
+            run_store_query(folder, "DELETE FROM code")
+            with_new_server(folder; settings) do send
+                reason = "Giulia can not make the machine code of get_word(): LLVM needs the section .data for it, which Giulia does not take"
+                code, text = send("test", "main", "--again")
+                answer = read_json_answer((code, text))
+                @test (code, answer["error"], answer["passed"]) == (1, reason, 1)
+                @test [(entry["test"], entry["error_in"]) for entry in answer["blocked"]] == [("test_letters()", "get_word()")]
+                code, text = send("build", "main", "count_letters()", joinpath(folder, "count-letters"))
+                @test code == 1 && contains(text, reason) && !contains(text, "a fault in the server")
+            end
+        end
+    end
+
+    # No known program gives a text that LLVM refuses, so the test writes one into the store.
+    @testset "each command that needs the machine code of a function names the function as the program writes it" begin
+        mktempdir() do folder
+            settings = "copy limit=0"
+            make_changed(supertype, number, last) = """
+                struct State$supertype
+                    position::Int
+                end
+                function (state::State)(value::Int)
+                    return value + $number
+                end
+                function get_last()
+                    return $last
+                end
+                """
+            input = """
+                abstract type Shape end
+                $(make_changed(" <: Shape", 77001, 5))
+                function make_state()
+                    return State(0)
+                end
+                function advance(state::State)
+                    return State(state.position + 77002)
+                end
+                function test_advance()
+                    return advance(make_state()).position + get_last() == 77007
+                end
+                """
+            # Break the texts for LLVM with a number, and forget all machine code.
+            function break_texts(number)
+                run_store_query(folder, "UPDATE texts SET text = replace(text, ?, ?) WHERE number IN (SELECT answer FROM states WHERE question % 64 = ?)", "$number", "$(number ÷ 10)x",
+                                Giulia.CompilerInJulia.ASK_CODE)
+                run_store_query(folder, "DELETE FROM code")
+            end
+            # The answer of a command that fails, up to the message of LLVM.
+            function find_reason(send, command...)
+                code, text = send(command...)
+                return (code, first(split(get(read_json_answer((code, text)), "error", text), " LLVM: ")))
+            end
+            make_expected(name) = (1, "a fault in the server: the machine code of $name:")
+            with_new_server(folder; settings) do send
+                @test first(send("set", "main"; input)) == 0
+                @test first(send("start", "main", "a")) == 0
+                @test first(send("evaluate", "a", "state = State(4)")) == 0
+                @test first(send("set", "main"; input = make_changed("", 77003, 6))) == 0
+                # A program that runs asks for its code again after each edit of its branch.
+                @testset "an update of `run`" begin
+                    process = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run main 10`); stderr = devnull))
+                    try
+                        with_time_limit(process, 30) do
+                            @test startswith(readline(process), "{\"program\"") && is_state(readline(process))
+                            break_texts(77002)
+                            send("set", "main"; input = "const OTHER = 1")
+                            line = readline(process)
+                            while is_state(line)
+                                line = readline(process)
+                            end
+                            @test contains(line, "\"refused\": \"$(last(make_expected("advance(State)")))")
+                        end
+                    finally
+                        kill(process, Base.SIGKILL)
+                        wait(process)
+                    end
+                end
+                # An update of an instance needs the code of the program of the instance and that of the newest one: the description of a type names the methods of its call.
+                @testset "`update`, and the fault is in the program with $number" for number in (77001, 77003)
+                    break_texts(number)
+                    @test find_reason(send, "update", "a") == make_expected("(::State)(Int)")
+                end
+            end
+            with_new_server(folder; settings) do send
+                @test first(send("start", "main", "b")) == 0
+                commands = (("run", "main", "200"), ("profile", "main", "test_advance()"), ("explain", "main", "test_advance()"), ("evaluate", "b", "advance(State(1))"))
+                @testset "`$(first(command))`" for command in commands
+                    @test find_reason(send, command...) == make_expected("advance(State)")
+                end
+            end
+        end
+    end
+
     # The compile processes take the functions from one list, so with more than one process nobody knows which one makes a function.
     @testset "the machine code and the fault of a request do not depend on the count of the compile processes" begin
         count, bad = 40, [7, 8, 23, 40]

@@ -162,14 +162,15 @@ is_test(program::Program, slot::String) =
 
 abstract type Check end
 
-"What the compiler knows about a struct or a constant."
+"What the compiler knows about a struct or a constant. `value_slot` is the slot of the method of a computed constant, such as `value WHITE()`, or `nothing`."
 struct StructCheck <: Check
     errors::Vector{CodeError}
     blocked_by::Union{String,Nothing}
+    value_slot::Union{String,Nothing}
 end
 
 """
-What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked. A warning names a call that can
+What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked, and for a slot without a tree. A warning names a call that can
 stop the run, and it blocks nothing. `value_slots` holds the slots that the closures of the function call, the slot `type Typeof {f}` of each function
 `f` that it has as a value, and the tree of a comparison `f`, such as `language >=(Any, Any)`, which calls the methods of `<`. `definition` is the slot
 of the function itself, or the one of the definition that the compiler makes the slot from, and `nothing` for a slot of no definition. `has_body` says
@@ -194,7 +195,8 @@ is_valid(check::Check) = isempty(check.errors) && check.blocked_by === nothing
 """
 The functions that can not run, each with the definition whose error stops it. A function can not run
 when a run of it can reach a function that is not valid. When it can reach more than one, the first one in the
-order of `sort_slots!` counts, so the answer does not depend on the edits before. A function that has `f` as a value can reach each method of `f`.
+order of `sort_slots!` counts, so the answer does not depend on the edits before. A function that has `f` as a value can reach each method of `f`, and of a method
+with type parameters only the general code.
 """
 function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
     obstacles = Dict{String,String}()
@@ -205,7 +207,8 @@ function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
         is_valid(check) || (obstacles[slot] = find_error_slot(checks, slot))
         foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), [check.called_slots; check.value_slots])
     end
-    get_callers(slot) = [get(callers, slot, String[]); get(callers, make_function_type_slot(slot), String[])]
+    get_callers(slot) = is_exact_slot(slot) && !is_general_slot(slot) ? get(callers, slot, String[]) :
+                        [get(callers, slot, String[]); get(callers, make_function_type_slot(slot), String[])]
     for invalid_slot in sort_slots!(collect(keys(obstacles)))
         waiting = [invalid_slot]
         while !isempty(waiting)
@@ -283,6 +286,12 @@ function find_calling_definitions(checks::Dict{String,Check}, direct_callers::Di
         end
     end
     return found
+end
+
+"The slot with the code of a definition among the checks of a program: that of the value for a computed constant, or the slot itself."
+function get_code_slot(checks::Dict{String,Check}, slot::String)
+    check = get(checks, slot, nothing)
+    return check isa StructCheck ? something(check.value_slot, slot) : slot
 end
 
 """

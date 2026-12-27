@@ -104,6 +104,45 @@ end
     @test result.thrown > 300
 end
 
+@testset "the text of a `SystemError` is that of Julia for each number" begin
+    text = """
+        function describe_exception(exception::Exception)::String
+            io = IOBuffer()
+            showerror(io, exception)
+            return String(Base.take!(io))
+        end
+
+        function describe_numbers(prefix::String)::String
+            lines = String[]
+            numbers = [99999, 2147483647, -2147483648]
+            for number in -3:140
+                push!(numbers, number)
+            end
+            for number in numbers
+                push!(lines, describe_exception(SystemError(prefix, Int32(number), nothing)))
+            end
+            return join(lines, "\\n")
+        end
+
+        function describe_values(prefix::String)::String
+            lines = String[]
+            for value in Any["more", 5, 1.5, :name, 'c', "", (1, "a"), nothing]
+                push!(lines, describe_exception(SystemError(prefix, Int32(2), value)))
+                push!(lines, describe_exception(SystemError(prefix, Int32(41), value)))
+            end
+            return join(lines, "\\n")
+        end
+        """
+    program = compile_program(FILE_LIBRARY * "\n" * text)
+    julia_module = define_in_julia(text)
+    for (name, count) in ("describe_numbers" => 147, "describe_values" => 16), prefix in ("opening file \"a\"", "")
+        given = split(only(run_calls(program, [name => prefix])).text, '\n')
+        expected = split(Base.invokelatest(() -> getglobal(julia_module, Symbol(name))(prefix)), '\n')
+        @test length(given) == length(expected) == count
+        @test filter(pair -> pair[1] != pair[2], collect(zip(given, expected))) == []
+    end
+end
+
 # The random calls reach these cases only at times.
 @testset "a name in a folder without the right to write, and a move whose start goes away with the old target" begin
     make_tree = [("mkdir", "a", ""), ("write", "a/c", "x"), ("write", "b", "x")]

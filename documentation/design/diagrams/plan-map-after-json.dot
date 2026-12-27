@@ -12,7 +12,7 @@ digraph plan_map_after_json {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  M2 [label="Macros 2 · syntax\n(part 1 of 5 built, in work)", group=M];
+  M2 [label="Macros 2 · syntax\n(done on a branch)", group=M];
   P5 [label="Port 5 · the whole editor\n(starts on a real screen, in work)", group=M];
   B5 [label="B5 · exact codes\nof the tests\n(1 of 4 parts done, in work)"];
 

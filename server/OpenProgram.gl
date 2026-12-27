@@ -266,6 +266,9 @@ function give_all_inputs!(bound::BoundProgram, count::Int)
                 push!(slots, thing.slot)
             elseif thing.kind == NODE_CONSTANT
                 give_constants!(bound, thing.name)
+                if is_computed_constant(read_constant(program, get_definition_text(bound, index)))
+                    push!(slots, get_value_slot(program.names, thing.slot))
+                end
             elseif is_struct_thing(thing)
                 for field in list_struct_fields(bound, index)
                     add_field_owner!(bound, field, index)
@@ -302,11 +305,8 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
     if thing.kind == NODE_CONSTANT
         get_question!(program, ASK_CONSTANTS, thing.name)
     end
-    if thing.kind == NODE_FUNCTION
-        find_answer!(program, get_question!(program, ASK_FUNCTION, thing.slot))
-        find_answer!(program, get_question!(program, ASK_CODE, thing.slot))
-    elseif thing.slot != 0
-        find_answer!(program, get_question!(program, ASK_LAYOUT, thing.slot))
+    if thing.slot != 0
+        find_definition_answers!(program, thing.slot)
     end
 end
 

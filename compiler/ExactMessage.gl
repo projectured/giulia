@@ -201,10 +201,13 @@ function describe_exact_types(program::Program, slot::Int)
 end
 
 # Whether a slot that the compiler makes has errors that no definition has: those that its types bring to an exact code, and that of the call at the end of
-# `default f(Shape)`, which can fit two methods. When the method with the default values has an error, the errors of `default f(Shape)` count as those of the method.
+# `default f(Shape)`, which can fit two methods. When the method with the default values has an error, the errors of `default f(Shape)` count as those of the method, also when
+# the types of a call or the general code gave this small code an exact slot.
 function has_own_errors(program::Program, slot::Int)
     if is_exact_slot(program.names, slot)
-        return true
+        if find_code_definition(program, slot) != 0
+            return true
+        end
     elseif !has_slot_start(program.names, slot, DEFAULT_SLOT_START)
         return false
     end
@@ -296,13 +299,12 @@ function list_exact_warnings(bound::BoundProgram, slot::Int)
     return messages
 end
 
-# The errors of a slot for which `has_own_errors` holds, in the text of its method. The list is empty when no definition leads to the slot. A call that selects its
-# method in the run leads to a general code, and no answer about its caller names this code when the code has a result type in spite of its error.
+# The errors of a slot for which `has_own_errors` holds, in the text of its method. The caller knows that a definition needs the slot.
 function list_made_errors(bound::BoundProgram, slot::Int)
     program = bound.program
     messages = ExactMessage[]
     answer = find_function_answer!(program, slot)
-    if length(answer.error_nodes) == 0 || length(list_exact_ways(bound, slot)) == 0 && !is_selected_in_run(bound, slot)
+    if length(answer.error_nodes) == 0
         return messages
     end
     definition = find_message_definition(program, slot)

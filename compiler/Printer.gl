@@ -316,8 +316,16 @@ function print_simple_statement!(printer::Printer, node::Node, rest::Int)
     elseif node.kind == NODE_CONSTANT
         print!(printer, "const ")
         print_name!(printer, node.name)
-        print!(printer, " = ")
-        print_value!(printer, node.children[1], false, 0)
+        if is_computed_constant(node)
+            if node.children[2].kind != NODE_NONE
+                print!(printer, "::")
+                print_value!(printer, node.children[2], false, 0)
+            end
+            print_assigned_value!(printer, get_constant_value(node), rest)
+        else
+            print!(printer, " = ")
+            print_value!(printer, node.children[1], false, 0)
+        end
     elseif node.kind == NODE_ASSIGNMENT
         print_assignment!(printer, node, false, rest)
     elseif node.kind == NODE_RETURN
@@ -1264,7 +1272,7 @@ function print_written_text!(printer::Printer, written::String)
             append_byte!(printer.bytes, byte)
         else
             end_line!(printer)
-            if is_filled || get_byte(written, index + 1) != 10
+            if is_filled || peek_byte(written, index + 1) != 10
                 print_spaces!(printer, size)
             end
         end

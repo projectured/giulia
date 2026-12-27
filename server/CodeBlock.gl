@@ -25,6 +25,11 @@ const LLVM_TEXT_END = "attributes #0 = { nounwind \"no-builtins\" \"no-realign-s
 !8 = !{!4, !4, i64 0}
 "
 
+# The start of the reason why a function can have no block, and the start of the message about such a function. The function is right, and the server too:
+# LLVM needs memory for it that is no part of its code.
+const SECTION_REASON = "LLVM needs the section "
+const NO_BLOCK_START = "Giulia can not make the machine code of "
+
 # A section of an object file in the 64-bit ELF format. `first` is the offset of its first byte in the file, and `place` is its offset in the block, or -1.
 mutable struct ObjectSection
     name::String
@@ -89,6 +94,18 @@ function read_sections(object::Vector{UInt8})
     return sections
 end
 
+# Tell whether an object file has a section that the code or the system changes, such as one with addresses. A block can not have it.
+function has_changed_section(object::Vector{UInt8})
+    table = read_number(object, 40, 8)
+    for index in 0:read_number(object, 60, 2) - 1
+        flags = read_number(object, table + 64 * index + 8, 8)
+        if (flags & FLAG_MEMORY) != 0 && (flags & FLAG_WRITE) != 0 && read_number(object, table + 64 * index + 32, 8) > 0
+            return true
+        end
+    end
+    return false
+end
+
 # The block of the function that an object file gives to others. This function starts at the first byte, and its helpers come after it.
 function make_code_block(object::Vector{UInt8})
     return join_sections!(object, read_sections(object))
@@ -131,7 +148,7 @@ function add_section!(block::Vector{UInt8}, object::Vector{UInt8}, section::Obje
         return
     end
     if section.type != SECTION_PROGRAM || (section.flags & FLAG_WRITE) != 0
-        error(combine_texts(["the machine code needs the section ", section.name]))
+        error(combine_texts([SECTION_REASON, section.name, " for it, which Giulia does not take"]))
     end
     if section.alignment > BLOCK_ALIGNMENT
         error(combine_texts(["the section ", section.name, " of the machine code needs the alignment ", make_number_text(section.alignment)]))

@@ -538,6 +538,21 @@ Stages 8 and 9 do not need each other. The plans of the language keep the order 
 Stage 2 makes the compiler, the server and the tools branches of a store. After it, the copy of stage 7 also carries the system between two
 computers.
 
+### 7.1 The plans that work on the same parts
+
+Five plans want to remove the same time: the search for free memory, and the check of the types that waits for it. In the first check of a program with 13,763 definitions, the search needs 13.5 of 44.5 seconds of processor time
+(one run on 2026-12-27, beside other work). So the gains of these plans do not add up. Other plans change the same files. The owner approved these five rules on 2026-12-27, as a proposal of the assistant. They approve no step and no land.
+
+| | Rule | Plans |
+|---|---|---|
+| 1 | **The memory has one owner.** One agent does all work on the search, the arenas and the garbage of the compiler. The open arenas are step 2 of the first plan, and nobody builds them as step 7 of the second one. | [a task has a memory of its own](a-task-has-a-memory-of-its-own.md), [a part of a program runs without a search](a-part-of-a-program-runs-without-a-search.md), [the compiler makes less garbage](the-compiler-makes-less-garbage.md) |
+| 2 | **The check on all processors waits for the memory.** Its agent builds nothing for the memory. It can do the open measure with 32 processors of step 4 of the first plan. It goes on when the first change of the memory is on `main`. | [the check of a program uses all processors](the-check-of-a-program-uses-all-processors.md), [the processors share the answers of a check](the-processors-share-the-answers-of-a-check.md) |
+| 3 | **One measurement decides.** All five plans use the same program and one table of times, so each second counts one time. The owner then chooses which change of the memory comes first: the open arenas, a search on many threads, or a search of only the new values. | the five plans of rules 1 and 2 |
+| 4 | **Branches that need a new seed land in pairs,** so that one seed and one run of the tests serve both. The first pair is `computed-constants` with `own-convert`, and the second is `line-codes` with `function-types`. When one branch of a pair is red, both wait. Each land needs its own word of the owner. | the branches that change `compiler/` or `server/` |
+| 5 | **What a thread owns has one design,** [memory with threads](../../documentation/design/memory-with-threads.md). Step 5 of the plan of the tasks uses it and makes no other. **The write of a reference has one change at a time:** step 2 of the plan of the loops waits until the owner chose under rule 3, because a search of only the new values needs a check at the same writes. | [the tasks](a-program-has-tasks-files-and-processes.md), [the loops](a-loop-over-an-array-is-as-fast-as-in-julia.md) |
+
+The order of the owner from 2026-12-26 stays: the new measurement, the open arenas on one thread, and then the check on all processors. If the measurement shows that another change of the memory must come first, the order goes back to the owner.
+
 ## 8. Not in this roadmap
 
 - **Two program tables in one process** (proposal 7). `giulia compare-test-runs` keeps its two tables.

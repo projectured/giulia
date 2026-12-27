@@ -278,6 +278,14 @@ function show_function_types(text::String)
                 while get_byte(text, index) != 125
                     index = index + 1
                 end
+            elseif has_text_at(text, index, CONSTANT_SLOT_START)
+                # `value WHITE()` stands for the constant.
+                index = index + ncodeunits(CONSTANT_SLOT_START)
+                while get_byte(text, index) != 40
+                    append_byte!(bytes, get_byte(text, index))
+                    index = index + 1
+                end
+                index = index + 2
             end
         elseif has_text_at(text, index, NAMED_FUNCTION_TYPE_START)
             append_text!(bytes, "typeof(")

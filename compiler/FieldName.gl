@@ -425,6 +425,9 @@ function find_setfield_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     struct_type = find_field_struct(program, type)
+    if node.name == NAME_SETPROPERTY
+        found = place_child!(checker, node, 3, found, field_type)
+    end
     if struct_type == 0 && field_type == 0
         checker.uses_condition = checker.uses_condition || length(list_conditioned_structs(program, type)) > 0
     elseif struct_type != 0 && field_type == 0 && find_any_field_type!(checker, node, struct_type) == 0
@@ -667,7 +670,7 @@ function write_setproperty!(writer::LlvmWriter, node::Node)
     new_type = node.children[3].type
     object = write_value!(writer, node.children[1])
     if use.name != 0
-        return write_field_store!(writer, node, use, object, write_value!(writer, node.children[3]), new_type)
+        return write_field_store!(writer, node, use, object, write_value!(writer, get_unplaced_value(node.children[3])), node.children[3])
     end
     name = write_called_name!(writer, node)
     value = write_value!(writer, node.children[3])
@@ -675,8 +678,21 @@ function write_setproperty!(writer::LlvmWriter, node::Node)
     owner = write_converted!(writer, object, type, NAME_ANY)
     new_value = write_converted!(writer, value, new_type, NAME_ANY)
     note_node!(writer, node)
+    change = find_change_slot(writer.checker.program, new_type)
+    round = ""
+    types = ""
+    if change != 0
+        round = write_change_start!(writer, new_value)
+        new_value = combine_texts(["%given", round])
+        types = write_change_types!(writer)
+    else
+        types = write_language_types!(writer)
+    end
     written = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_WRITE_CALLED_FIELD), "(ptr %table, i64 ", name.slot, ", ptr ", owner, ", i64 ", name.symbol, ", ptr ",
-        new_value, ", ptr ", write_language_types!(writer), ")"])
+        new_value, ", ptr ", types, ")"])
+    if change != 0
+        write_change_end!(writer, change, round, written)
+    end
     return write_converted!(writer, written, NAME_ANY, node.type)
 end
 

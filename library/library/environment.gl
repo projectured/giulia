@@ -1,5 +1,5 @@
-# The variables of the environment of the process with the functions of Julia for `ENV`, the home folder, and the number of the process. Each one calls the C library. A
-# test that uses one of them needs `declares(outside_effect)`, because all of them are the outside.
+# The variables of the environment of the process with the functions of Julia for `ENV`, the home folder, the name of the user, and the number of the process.
+# Each one calls the C library. A test that uses one of them needs `declares(outside_effect)`, because all of them are the outside.
 
 struct EnvDict₈₃₇₄
 end
@@ -128,6 +128,35 @@ function keys₇₁₅₃(environment::EnvDict)::Vector{String}
     return names
 end
 
+# Give a variable of a dictionary or of the environment a value. The value `nothing` takes the variable away.
+function change_variable!₈₉₀₃(variables, name::String, value)
+    if value === nothing
+        delete!(variables, name)
+    else
+        variables[name] = string(value)
+    end
+    return nothing
+end
+
+# Call a function while some variables have other values. The value `nothing` takes a variable away for this time. All tasks see the change.
+function withenv₈₉₀₄(action::Function, pairs::Pair{<:AbstractString}...)
+    before = Dict{String,Union{Nothing,String}}()
+    for pair in pairs
+        name = string(pair.first)
+        if !haskey(before, name)
+            before[name] = find_variable(name)
+        end
+        change_variable!(ENV, name, pair.second)
+    end
+    try
+        return action()
+    finally
+        for (name, value) in before
+            change_variable!(ENV, name, value)
+        end
+    end
+end
+
 function homedir₈₃₈₃()::String
     path = find_variable("HOME")
     if path isa String && ncodeunits(path) > 0
@@ -138,4 +167,49 @@ end
 
 function getpid₈₃₈₄()::Int32
     return ccall((:getpid, LIBC), Int32, ())
+end
+
+# How many bytes the texts of a user of the system get at first, and the numbers of two errors: C has no memory, and the texts need more bytes.
+const USER_SIZE₈₉₂₇ = 2000
+const NO_MEMORY₈₉₂₈ = 12
+const RESULT_TOO_LARGE₈₉₂₉ = 34
+
+# The name of a user in the list of the users of the system, or the number of the error below 0. C writes the `size` bytes of texts into `memory`, and into
+# `entry` the address of each text, first that of the name. `memory` belongs to C, because nothing keeps an array alive while the program reads the name.
+function find_user_name₈₉₃₀(user::UInt32, size::Int)::Union{Int,String}
+    memory = ccall((:malloc, LIBC), Ptr{UInt8}, (Int,), size)
+    if memory == C_NULL
+        return -NO_MEMORY
+    end
+    entry = Vector{Ptr{UInt8}}(undef, 6)
+    found = Vector{Ptr{UInt8}}(undef, 1)
+    error = Int(ccall((:getpwuid_r, LIBC), Int32,
+                      (UInt32, Ptr{Ptr{UInt8}}, Ptr{UInt8}, Int, Ptr{Ptr{UInt8}}), user, entry,
+                      memory, size, found))
+    name = ""
+    if error == 0 && found[1] != C_NULL
+        name = unsafe_string(entry[1])
+    end
+    ccall((:free, LIBC), Cvoid, (Ptr{UInt8},), memory)
+    if error == RESULT_TOO_LARGE
+        return find_user_name(user, 2 * size)
+    elseif error == INTERRUPTED
+        return find_user_name(user, size)
+    elseif error != 0
+        return -error
+    elseif found[1] == C_NULL
+        return -NO_ENTRY
+    end
+    return name
+end
+
+# The name of the user as whom the process runs. Julia has it as `Sys.username`.
+function username₈₉₃₁()::String
+    name = find_user_name(ccall((:geteuid, LIBC), UInt32, ()), USER_SIZE)
+    if name isa Int
+        throw_file_error("getpw", name, "")
+    elseif name == ""
+        throw_file_error("username", -NO_ENTRY, "")
+    end
+    return name
 end
