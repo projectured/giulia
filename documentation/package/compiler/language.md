@@ -2293,6 +2293,7 @@ reach the method.
 | ``the value of the constant NAMES never changes, so nothing can write into it`` | a write that names the constant, such as `push!(NAMES, "a")` or `NAMES[1] = "a"` |
 | ``make_names() can have an effect outside of the program, and nothing says when a constant computes its value`` | a constant whose computation prints, or calls a function of C that is not pure |
 | `` `time_ns` can give another result each time, and the value of a constant never changes`` | a constant whose computation reads the clock, a random number, a file or a scoped value |
+| ``walk is a function, and a constant is no second name of one; write a closure, …`` | `const RUN = walk` |
 | ``the value of the constant FIRST needs the constant itself through SECOND`` | a circle of constants with written types. Without a written type, the message is ``the constant FIRST needs itself through SECOND, and none of them has a written type``. |
 | ``the type of the constant NAMES is Vector{Any}, make_names() gives Vector{String}`` | a value that does not fit the written type |
 | `` `restrictions(…)` stands only as the value of a constant`` | a set of restrictions at another place |

@@ -108,6 +108,10 @@ function compute_layout(program::Program, name::Int)
         meaning = find_type_meaning(program, name, ask_type_names(program), Int[])
         if meaning == 0
             add_layout_error!(layout, tree.children[1], combine_texts(["the meaning of ", get_text(names, name), " needs ", get_text(names, name), " itself"]))
+        elseif is_function_name(program, meaning)
+            function_name = get_text(names, meaning)
+            add_layout_error!(layout, tree.children[1], combine_texts([function_name, " is a function, and a constant is no second name of one; write a closure, such as `const ",
+                get_text(names, name), " = value -> ", function_name, "(value)`"]))
         else
             add_field_type!(program, layout, tree.children[1], meaning)
         end
