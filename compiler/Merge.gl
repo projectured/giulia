@@ -113,6 +113,7 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
     remove_emptied_things!(merge)
     join_fields!(merge)
     separate_fields!(merge)
+    add_owner_conflicts!(merge)
     if bound.fault != "" || length(bound.error_lines) > 0
         return MergeConflict[]
     end
@@ -704,6 +705,33 @@ function keep_members!(merge::Merge, owner::Int)
         end
         if !is_known
             add_conflict!(merge, index, PART_CONTENT, "", load_thing!(bound, index).content)
+        end
+    end
+end
+
+# One side can write a constant in the place of a function or of a type, while the other side has a method of it. A constant has no method, as in Julia. So the method
+# is a conflict, and an agent removes it, or changes one of the two branches.
+function add_owner_conflicts!(merge::Merge)
+    bound = merge.bound
+    owners = Int[]
+    for index in merge.places
+        owner = index
+        if load_thing!(bound, index).kind == NODE_FUNCTION
+            owner = load_thing!(bound, index).owner
+        end
+        if load_thing!(bound, owner).kind == NODE_CONSTANT && !has_number(owners, owner)
+            push!(owners, owner)
+        end
+    end
+    for owner in owners
+        for index in list_thing_methods(bound, owner)
+            if has_conflict(merge, index, PART_CONTENT)
+                continue
+            elseif has_number(merge.taken_things, index)
+                add_conflict!(merge, index, PART_CONTENT, load_thing!(bound, index).content, "")
+            else
+                add_conflict!(merge, index, PART_CONTENT, "", load_thing!(bound, index).content)
+            end
         end
     end
 end
