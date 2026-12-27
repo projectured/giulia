@@ -103,6 +103,22 @@ rule adds a slot or a type:
 - **The text does not cover a missing block of data.** The run process reads some slots as data, such as the lists of types and the blocks `forms`. When one of them is not in the file, the run can end with a signal and no text.
 - **An open `getindex` or `setindex!` keeps the text of its index.** The error of an index that is no number shows the index, such as `invalid index: Level(2, "b") of type Level`. So the code names a slot `ended T` (`find_index_end`), and the builder keeps it.
 
+### The time of the search
+
+The whole editor has about 130,000 functions, and its open calls can select many thousands of methods. A comparison of each of these methods with each made type would need most of the time of the build. So the builder compares as few pairs as it can:
+
+- **Methods that wait for the same thing share one search.** A `PlaceSearch` stands for a pair of types: that of a place in the call, and that of the method at this place. It compares each made type one time, and each `WaitingMethod` has the numbers of its searches.
+- **A search looks only at the made types with the names of its place.** A value can be at a place only when the name of its type, or of a type above it, is the name of the type of the place. So `MadeTypes` has a list of made types for each name. A place for `Shape` never
+  meets a `String`. A union has the names of its members, all tuples share one name, and a place of the type `Any` meets each made type. `list_place_names` gives the names of a place, and `list_made_names` those of a made type.
+  **A new rule of `can_meet` needs a look at these two functions:** when a value fits a place and the two have no name in common, the builder leaves out a method that a run needs.
+- **The lists keep what they read.** `list_direct_names!` reads the slots of a code one time, and `can_write_end!` keeps the slots whose code it knows.
+
+The row "a build without an edit, 2000 methods behind open calls" of [run-measures.jl](../../../test/run-measures.jl) guards this. Two times as many methods need 2.1 to 2.3 times as many instructions:
+
+| Methods behind open calls | 1,000 | 2,000 | 4,000 |
+| --- | --- | --- | --- |
+| Instructions of a build without an edit, on 2026-12-27 | 0.56 G | 1.20 G | 2.79 G |
+
 A new form of the language needs a rule here and a program in [ExecutableSlotsTest.jl](../../../test/ExecutableSlotsTest.jl) in two cases: it makes a value in an open place and its code does not name the type, or the code of an open call names a new kind of slot.
 
 ## The processor
@@ -189,7 +205,7 @@ The print of a value is code of the language ([machine-code.md](../compiler/mach
    stands for all types, and the file then has no other of these functions.
 3. **The run process calls the function** before the run leaves its stack, so the value is still in memory. `write_end_text` of [Executable.c](../../../runtime/Executable.c) finds it by the type of the value. The function calls `showerror` with a buffer. When
    `showerror` throws, a `catch` in the function gives the name of the type and the type of the second exception.
-4. **Without the function, the text is the name of the type.** The build leaves the function out when it can reach an own `show` with an error (`can_write_end`). The program itself does not call this `show`, so
+4. **Without the function, the text is the name of the type.** The build leaves the function out when it can reach an own `show` with an error (`can_write_end!`). The program itself does not call this `show`, so
    the build does not stop for it.
 
 A run in `giulia` prints such a value in C, so a test compiles nothing for the slot `ended NoLabel`. A file that can end only with a fault, or with the text of an `error`, has no print of a value.

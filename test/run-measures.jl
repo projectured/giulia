@@ -13,7 +13,7 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `closures`, `open-calls`, `circles`, `errors`, `open-properties`, `field-names`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
+# `closures`, `open-calls`, `open-builds`, `circles`, `errors`, `open-properties`, `field-names`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, and stops when the job has fewer. Run `times` in a job with 8
 # cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
@@ -546,6 +546,38 @@ function measure_open_calls()
             measure_run!(() -> send_edit(server.folder, "set"; input = method(index)), samples, server, index, warm_count)
         end
         return make_request_results("a new method of a function with $OPEN_METHOD_COUNT methods that have an error", samples)
+    end
+end
+
+# The methods that the open calls of a program can select, in `BUILD_FUNCTION_COUNT` functions with a method for each struct.
+const BUILD_METHOD_COUNT, BUILD_FUNCTION_COUNT = 2_000, 10
+
+"A program that makes a value of each second struct of an abstract type, and gives each value to each function in an open call."
+function make_selecting_program()
+    type_count = BUILD_METHOD_COUNT ÷ BUILD_FUNCTION_COUNT
+    method(index, type) = "function measure_$index(value::Shape$type)::Int\n    return value.size + $(index * type)\nend\n"
+    return "abstract type Shape end\n" * join("struct Shape$type <: Shape\n    size::Int\nend\n" for type in 1:type_count) *
+           join(method(index, type) for index in 1:BUILD_FUNCTION_COUNT for type in 1:type_count) *
+           "function sum_shapes()::Int\n    values = Any[]\n" * join("    push!(values, Shape$type($type))\n" for type in 1:2:type_count) *
+           "    sum = 0\n    for value in values\n" * join("        sum = sum + measure_$index(value)::Int\n" for index in 1:BUILD_FUNCTION_COUNT) *
+           "    end\n    return sum\nend\n"
+end
+
+"""
+Build a program without a change, so that the build compiles nothing. The time is that of the search for the methods that an executable needs: the builder must not compare each method with
+each type of a value.
+"""
+function measure_open_builds()
+    with_counted_server(; program = make_selecting_program()) do server
+        file = joinpath(server.folder, "sum-shapes")
+        build() = send_checked(server.folder, "build", "main", "sum_shapes()", file)
+        build()
+        samples = RequestSamples()
+        warm_count, counted_count = OTHER_RUNS
+        for index in 1:warm_count+counted_count
+            measure_run!(build, samples, server, index, warm_count)
+        end
+        return make_request_results("a build without an edit, $BUILD_METHOD_COUNT methods behind open calls", samples)
     end
 end
 
@@ -1176,7 +1208,7 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
                 "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
                 "queries" => [measure_queries], "executables" => [measure_executables],
-                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
+                "quiet-edits" => [measure_quiet_edits], "closures" => [measure_closures], "open-calls" => [measure_open_calls], "open-builds" => [measure_open_builds], "circles" => [measure_ring], "errors" => [measure_stopped_functions], "open-properties" => [measure_open_properties], "field-names" => [measure_field_names], "whole-texts" => [measure_whole_texts],
                 "renames" => [measure_renames, measure_field_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
                 "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],
