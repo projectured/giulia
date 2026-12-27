@@ -902,7 +902,7 @@ const ENDS = """
                 index = only(filter(has_mark, 1:block_count))
                 # The block gets the slot of another one, so the slot of the method has no code.
                 bytes[entries+16*(index-1)+1:entries+16*index] = bytes[entries+1:entries+16]
-                write(path, bytes)
+                replace_program(path, bytes)
                 text = "internal error: this file has no code for a method that the program selected. Please report it, and use `giulia run` for this program."
                 code, output, errors = run_file(path)
                 @test (code, output) == (1, "small\n") && startswith(errors, "damaged: $text\ndamaged: made from program ")
