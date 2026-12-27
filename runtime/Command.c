@@ -23,6 +23,16 @@ static struct { int source, target; } outputs[2];           // the two ends of t
 
 static TakeOutput *get_output(const Machine *machine, int index) { return index == 0 ? machine->take_output : machine->take_error_output; }
 
+static int open_output(int index) {
+    if (outputs[index].target > 0) return outputs[index].target;
+    int ends[2];
+    if (pipe2(ends, O_CLOEXEC) < 0) return -errno;
+    fcntl(ends[0], F_SETFL, O_NONBLOCK);
+    outputs[index].source = ends[0];
+    outputs[index].target = ends[1];
+    return outputs[index].target;
+}
+
 // A text that no answer takes, as in a test, goes nowhere.
 static int find_output(const Machine *machine, int file) {
     static int nowhere;
@@ -31,21 +41,14 @@ static int find_output(const Machine *machine, int file) {
         if (nowhere <= 0) nowhere = open("/dev/null", O_RDWR | O_CLOEXEC);
         return nowhere < 0 ? -errno : nowhere;
     }
-    if (outputs[index].target == 0) {
-        int ends[2];
-        if (pipe2(ends, O_CLOEXEC) < 0) return -errno;
-        fcntl(ends[0], F_SETFL, O_NONBLOCK);
-        outputs[index].source = ends[0];
-        outputs[index].target = ends[1];
-    }
-    return outputs[index].target;
+    return open_output(index);
 }
 
 // An instance makes the pipes before the copy that waits for the end of a request. When the request fails, the copy is the instance, and it still gets the text of
 // the programs of the request.
-void open_outputs(const Machine *machine) {
-    find_output(machine, STDOUT_FILENO);
-    find_output(machine, STDERR_FILENO);
+void open_outputs(void) {
+    open_output(0);
+    open_output(1);
 }
 
 static int list_outputs(int files[2]) {
