@@ -220,6 +220,7 @@ request. A request is refused when one of these functions has an error: `a varia
 
 **A function with an error** stops each request whose code reaches it, also through other functions, or through a struct whose call has the error. The answer names
 the definition: `the request can not run, because compute_total(Vector{Item}) has an error`. The variables stay as they are, and other requests run.
+This also holds for a method with type parameters when only the values of the request need its code: the program can call `weigh(box::Box{T})` with a `Box{Int}` only, and the request with a `Box{String}`.
 
 **A struct with a method of its call** ([language.md](../compiler/language.md#a-struct-that-is-a-function)) is a function too. So a request that can hold the struct in such a place brings the description of the struct, with the
 calls that the program of now has. The first method of a struct that a variable holds already works after the next update, and a method that is gone throws a

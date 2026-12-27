@@ -80,7 +80,7 @@ function answer_profile(store::Store, holder::Holder, branch::String, reference:
         refuse_request(store, show_names(bound, reason))
     end
     result_type = get_text(program.names, ask_function_answer(bound, slot).result_type)
-    run = run_profile(program, slot, result_type, request.time_limit)
+    run = run_profile(bound, slot, result_type, request.time_limit)
     writer = make_json_writer()
     open_object!(writer)
     write_number_field!(writer, "program", number)
@@ -126,11 +126,12 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------ the run
 
 # Compile what the function reaches, and run it for its profile.
-function run_profile(program::Program, slot::Int, result_type::String, time_limit::Int)
+function run_profile(bound::BoundProgram, slot::Int, result_type::String, time_limit::Int)
+    program = bound.program
     reached = find_reached_slots(program, ASK_CODE, [slot])
     use = use_code!(program, reached, [result_type])
     if use.fault != ""
-        error(use.fault)
+        error(show_names(bound, use.fault))
     end
     slots = make_number_map()
     largest = 0
