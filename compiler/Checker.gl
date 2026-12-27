@@ -949,7 +949,7 @@ end
 function join_slots(names::TextTable, slots::Vector{Int})
     texts = String[]
     for slot in slots
-        push!(texts, get_text(names, slot))
+        push!(texts, get_text(names, get_shown_convert(names, slot)))
     end
     return join_texts(texts, ", ")
 end
@@ -2628,7 +2628,7 @@ function describe_value(checker::FunctionChecker, node::Node)::String
         if has_slot_start(checker.program.names, slot, SELECT_SLOT_START)
             slot = get_shown_call(checker.program.names, get_inner_slot(checker.program.names, slot))
         elseif has_slot_start(checker.program.names, slot, LANGUAGE_SLOT_START)
-            slot = get_inner_slot(checker.program.names, slot)
+            slot = get_shown_method(checker.program.names, slot)
         elseif has_slot_start(checker.program.names, slot, SPREAD_SLOT_START)
             slot = get_spread_call(checker.program.names, slot)
         elseif node.kind == NODE_EMPTY_ARRAY

@@ -363,7 +363,7 @@ end
 function write_parts!(writer::JsonWriter, bound::BoundProgram, key::String, parts::Vector{CausePart})
     write_key!(writer, key)
     open_list!(writer)
-    for part in parts
+    for part in drop_placed_parts(bound.program.names, parts)
         write_part!(writer, bound, "method", part)
     end
     close_list!(writer)
@@ -373,7 +373,7 @@ end
 function write_part!(writer::JsonWriter, bound::BoundProgram, key::String, part::CausePart)
     start_value!(writer)
     open_object!(writer)
-    write_text_field!(writer, key, get_text(bound.program.names, get_shown_slot(bound.program.names, part.method)))
+    write_text_field!(writer, key, get_text(bound.program.names, get_shown_convert(bound.program.names, get_shown_slot(bound.program.names, part.method))))
     line = find_cause_line(bound, part.step)
     if line != 0
         write_number_field!(writer, "line", line)

@@ -363,3 +363,111 @@ const CONSTANT_PROGRAM = PLACE_PROGRAM * """
     # Julia computes the value when it reads the definition, so the error stands at another place there.
     @test find_errors(ask_about(PLACE_PROGRAM * "const WRONG::Radius = \"text\"\n")) |> !isempty
 end
+
+# A method of `convert` with a type parameter can stop because of the type of the place: `Radius` has one field, and the method gives it two values. Julia throws at the place, after the values that it
+# computes before the change, so the program runs until there.
+const STOPPING_PROGRAM = """
+    abstract type Length end
+    struct Radius <: Length
+        size::Int
+    end
+    struct Edge <: Length
+        low::Int
+        high::Int
+    end
+    mutable struct Disc
+        limit::Radius
+        other::Union{Nothing,Radius}
+    end
+    struct Span
+        low::Radius
+        count::Int
+    end
+    struct Closed
+        low::Radius
+        count::Int
+        function Closed(low::Int, notes::Vector{Int})
+            return new(low, note!(notes))
+        end
+    end
+    const SCOPED = ScopedValue{Union{Nothing,Radius}}(nothing)
+    function Base.convert(::Type{T}, value::Int) where {T<:Length}
+        return T(value, value)
+    end
+    function note!(notes::Vector{Int})::Int
+        push!(notes, 1)
+        return length(notes)
+    end
+    function give_radius(value::Int)::Radius
+        return value
+    end
+    function give_some(value::Int)::Union{Nothing,Radius}
+        return value
+    end
+    function run_place(name::Symbol, notes::Vector{Int})
+        disc = Disc(Radius(1), nothing)
+        items = Radius[Radius(1)]
+        if name == :field
+            disc.limit = note!(notes)
+        elseif name == :union
+            disc.other = note!(notes)
+        elseif name == :setproperty
+            setproperty!(disc, :limit, note!(notes))
+        elseif name == :push
+            push!(items, note!(notes))
+        elseif name == :element
+            items[note!(notes)] = note!(notes)
+        elseif name == :array
+            items = Radius[1, Radius(note!(notes)), note!(notes)]
+        elseif name == :fields
+            return string(Span(1, note!(notes)).low.size)
+        elseif name == :new
+            return string(Closed(1, notes).low.size)
+        elseif name == :scoped
+            return with(() -> string(note!(notes)), SCOPED => note!(notes))
+        elseif name == :result
+            return string(give_radius(note!(notes)).size)
+        elseif name == :union_result
+            return string(give_some(note!(notes)) === nothing)
+        elseif name == :closure
+            give = value::Int -> give_radius(value)
+            return string(give(note!(notes)).size)
+        end
+        note!(notes)
+        return string(disc.limit.size, " ", length(items))
+    end
+    function try_place(name::Symbol)
+        notes = Int[]
+        try
+            return string(run_place(name, notes), " after ", length(notes))
+        catch exception
+            return string(typeof(exception), " after ", length(notes))
+        end
+    end
+    function give_edge(value::Int)::Edge
+        return value
+    end
+    """
+
+@testset "a place whose convert stops because of the types gives an exception of the run" begin
+    @test find_errors(ask_about(STOPPING_PROGRAM)) == []
+    names = ["field", "union", "setproperty", "push", "element", "array", "fields", "new", "scoped", "result", "union_result", "closure", "none"]
+    @test find_call_differences(STOPPING_PROGRAM, [["try_place(:$name)" for name in names]; "string(give_edge(3).high)"; "string(give_radius(3).size)"; "string(give_some(3) === nothing)"]) == []
+end
+
+# Nobody writes the call that the compiler puts around the value of a place, so a message names the `convert` in it.
+@testset "a message names the convert of a place" begin
+    printing = STOPPING_PROGRAM * "function Base.convert(::Type{Radius}, value::Int)\n println(\"change\")\n return Radius(value)\nend\n"
+    circle = STOPPING_PROGRAM * "function Base.convert(::Type{Radius}, value::Int)\n return get_loop()\nend\nfunction get_loop()\n items = Radius[1]\n return items[1]\nend\n"
+    for (text, name) in (printing * "const FIRST::Radius = 1\n" => "convert(Type{Radius}, Int)", printing * "const OTHER::Union{Nothing,Radius} = 1\n" => "convert(Type{Radius}, Int)",
+                         printing * "function use_it()::Radius\n declares(no_outside_effect)\n return 1\nend\n" => "convert(Type{Radius}, Int)",
+                         printing * "function use_it()::Radius\n keeps(no_outside_effect)\n return 1\nend\n" => "convert(Type{Radius}, Int)",
+                         printing * "function use_it()\n keeps(no_outside_effect)\n return with(() -> 1, SCOPED => 1)\nend\n" => "convert(Type{Radius}, Int)",
+                         STOPPING_PROGRAM * "function Base.convert(::Type{Union{Nothing,Radius}}, value::Int)\n println(\"change\")\n return Radius(value)\nend\n" *
+                             "function use_it()\n keeps(no_outside_effect)\n return with(() -> 1, SCOPED => 1)\nend\n" => "convert(Type{Union{Nothing,Radius}}, Int)",
+                         circle => "convert(Type{Radius}, Int)")
+        messages = [message for (_, _, message) in find_errors(ask_about(text))]
+        @test any(contains(name), messages)
+        @test filter(message -> contains(message, "%placed") || contains(message, "%converted"), messages) == []
+    end
+end

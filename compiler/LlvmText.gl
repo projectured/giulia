@@ -1166,6 +1166,10 @@ end
 # The value of a type in a field, in an element or as a result, where a number changes into the type of the place. `node` is the one that throws when the
 # number does not fit.
 function write_placed!(writer::LlvmWriter, node::Node, value::String, from::Int, to::Int)::String
+    if from == NAME_NOTHING
+        # The call of a `convert` that never comes back gives no value, and the code behind it never runs.
+        return "zeroinitializer"
+    end
     program = writer.checker.program
     type = find_placed_type(program, from, to)
     if needs_run_change(program, from, to)

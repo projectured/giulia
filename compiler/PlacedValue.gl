@@ -82,7 +82,33 @@ function put_convert!(checker::FunctionChecker, node::Node, index::Int, name::In
     written.type = NAME_DATA_TYPE
     call = Node(NODE_CALL, name, [written, value], value.first, value.last, value.line, value.number, 0, 0)
     node.children[index] = call
-    return keep_call_type!(call, find_method_result_type!(checker, call, make_selection_slot(names, LANGUAGE_SLOT_START, make_convert_slot(names, name, type, found))))
+    result = keep_call_type!(call, find_method_result_type!(checker, call, make_selection_slot(names, LANGUAGE_SLOT_START, make_convert_slot(names, name, type, found))))
+    if result == NEVER
+        # The run stops in the `convert`. The code of the place stays behind the call, because the code computes the other values of an array or of a struct before the call.
+        return type
+    end
+    return result
+end
+
+# Whether a slot is that of the call around the value of a place, such as `language %placed(Type{Radius}, Int)`.
+function is_placed_slot(names::TextTable, slot::Int)
+    return has_slot_start(names, slot, "language %placed(") || has_slot_start(names, slot, "language %converted(")
+end
+
+# The slot that a message names. For the call around the value of a place it is that of the `convert` in it, because nobody writes `%placed`. Each other slot stays as it is.
+function get_shown_convert(names::TextTable, slot::Int)
+    if !is_placed_slot(names, slot)
+        return slot
+    end
+    types = get_slot_types(names, get_inner_slot(names, slot))
+    if types[1] == NAME_TYPE_TYPE
+        return get_slot!(names, NAME_CONVERT, types)
+    end
+    type = get_type_of_value(names, types[1])
+    if has_slot_start(names, slot, "language %placed(")
+        type = get_needed_type(names, type)
+    end
+    return make_convert_slot(names, NAME_CONVERT, type, types[2])
 end
 
 # The text of the tree of `%placed` or `%converted`, with `Int` in the place of each type.

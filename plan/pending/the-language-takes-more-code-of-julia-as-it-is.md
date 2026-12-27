@@ -663,6 +663,11 @@ end
 - **A constant with a type needed no code here.** `const FIRST_RADIUS::Radius = 2` is a method with a written result type, so it calls a method of `convert` as each `return` does. `ConvertPlaceTest` has the test.
 - **An error of a constant that nothing reads stays in the list of the errors.** The repair of fault 177 lists the error of a slot without a definition only when the program needs this slot. The method that gives the value of a constant is such a
   slot, so the program now needs the method of each constant that it has.
+- **An error in a method of `convert` also stops each function whose place only the run finds** (fault 243). No question of such a function names the method, so the server looks for these functions in the whole program.
+- **A `convert` that stops for the type of a place is no error of the edit** (fault 244). The call around the value then never comes back, and the check of the place compared this mark as if it were a type. Now the check takes the type of the
+  place, and the code of the place stays behind the call. So an array and a struct still compute all their values before the first change, as in Julia.
+- **A message names `convert(Type{Radius}, Int)`** and not the call `%placed`, which nobody writes. The list of the calls of a run that stopped, `explain` and `profile` still show `language %placed(Type{Radius}, Int)`, because both servers show each call there
+  as the run has it.
 - **`ListPartTest` is two files.** It needed 98 % of its limit before this step and 100 % after it. `FlagListTest` has the last three of its tests, and no check went away.
 
 **What can go wrong:**

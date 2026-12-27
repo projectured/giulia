@@ -510,6 +510,7 @@ The call `convert(Radius, 2)` then gives `Radius(2.0)`. A place with a type call
 - **A place with the type `Union{Nothing,Radius}`** calls the method for `Radius`, and never one for `nothing`.
 - **A value that fits calls no method.** Only a scoped value in a `with` asks `convert` for each value, as in Julia.
 - **The result must fit in the place.** For another value, the place throws the `TypeError` of Julia.
+- **A method with a type parameter can stop for the type of a place,** such as `T(value, value)` for a struct with one field. The place is then no error of the edit. As at a call by name, the run stops there, and the definition with the place gets a warning.
 - **A method `convert(::Type{Radius}, value)` with an open value also takes a `Radius`.** The method of Julia for a value that has the type takes it too, and none of the two is more exact. So `convert(Radius, Radius(1.0))` is
   an ambiguous call, in Julia and here. Write `value::Real`, or another type without `Radius`.
 - **A method between two types of the language is refused,** such as `convert(::Type{Int}, value::String)`, when the language computes a call that it takes.
