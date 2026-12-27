@@ -8,6 +8,7 @@
 int main(int argument_count, char **arguments) {
     set_value_print(print_open_value);
     call_test_files = call_system_in_test;
+    server_programs = &SERVER_PROGRAMS;
     int help_code = answer_help(argument_count - 1, arguments + 1);
     if (help_code >= 0) return help_code;
     if (argument_count == 4 && strcmp(arguments[1], "run-tests") == 0) {
