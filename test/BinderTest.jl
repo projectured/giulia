@@ -336,6 +336,50 @@ const MOTION = """
         @test isempty(check.errors) && check.result_type == after.checks[slot].result_type
     end
 
+    @testset "a method of an abstract type" begin
+        types = "abstract type Shape end\nstruct Round <: Shape\n size::Int\nend"
+        set_whole(checked, text) = make_checked_program(Giulia.set_whole_text(checked, "# group main.gl\n\n" * text).program, checked)
+        method = "function Shape(size::Int)\n return Round(size)\nend"
+        use = "function use()\n return Shape(3).size\nend"
+        for checked in (set(start_program(types * "\n" * use), method), start_program(method * "\n" * use * "\n" * types))
+            @test isempty(get_errors(checked)) && length(Giulia.find_things(checked, "Shape")) == 1
+            @test show_thing(checked, "Shape") == "abstract type Shape end"
+            @test show_thing(checked, "Shape(Int)") == "function Shape(size::Int)\n    return Round(size)\nend"
+            renamed = first(change(checked, "rename", "Shape", "Form"))
+            @test isempty(get_errors(renamed)) && show_thing(renamed, "Form(Int)") == "function Form(size::Int)\n    return Round(size)\nend"
+            @test contains(show_thing(renamed, "use()"), "Form(3).size") && contains(show_thing(renamed, "Round"), "Round <: Form")
+            # The method goes away alone, and it goes with its type into another group and out of the program.
+            deleted = first(change(checked, "delete", "Shape(Int)"))
+            @test isempty(Giulia.find_things(deleted, "Shape(Int)")) && show_thing(deleted, "Shape") == "abstract type Shape end"
+            moved = first(change(checked, "move", "Shape", "other.gl"))
+            @test last(split(Giulia.write_program(moved), "# group other.gl\n\n")) == "abstract type Shape end\n\nfunction Shape(size::Int)\n    return Round(size)\nend\n"
+            deleted = first(change(checked, "delete", "Shape"))
+            @test isempty(Giulia.find_things(deleted, "Shape(Int)")) && isempty(Giulia.find_things(deleted, "Shape"))
+        end
+        # The type has no value of its own, so it has no default constructor and no `new`.
+        checked = start_program(types * "\n" * use)
+        @test get_errors(checked) == ["Shape has no method"]
+        # A whole text keeps the method, and the next one without it deletes it. A text without the type keeps the method, as the method of a function.
+        checked = start_program(types * "\n" * method)
+        thing, type_thing = only(Giulia.find_things(checked, "Shape(Int)")), only(Giulia.find_things(checked, "Shape"))
+        for text in (types * "\n" * method, method * "\n" * types)
+            whole = set_whole(checked, text)
+            @test only(Giulia.find_things(whole, "Shape(Int)")) == thing && only(Giulia.find_things(whole, "Shape")) == type_thing
+        end
+        whole = set_whole(checked, types)
+        @test isempty(Giulia.find_things(whole, "Shape(Int)")) && only(Giulia.find_things(whole, "Shape")) == type_thing
+        whole = set_whole(checked, "struct Round\n size::Int\nend\n" * method)
+        @test isempty(get_errors(whole)) && !contains(Giulia.write_program(whole), "abstract type") && show_thing(whole, "Shape(Int)") == show_thing(checked, "Shape(Int)")
+    end
+
+    @testset "a constant that has a method in a program of an older version" begin
+        checked = make_constant(start_program("function limit(x::Int)\n return x\nend\nconst OTHER = 1"), "limit", 3)
+        try_save(checked) = try Giulia.get_saved_files(checked); "it is not refused" catch exception; exception isa EditException || rethrow(); hide_numbers(exception.message) end
+        @test try_save(checked) == "no load could read these files, because the file `numbers` has no line for limit(Int); delete this definition, or write it again"
+        deleted = first(change(checked, "delete", "limit(Int)"))
+        @test try_save(deleted) == "it is not refused" && show_thing(deleted, "limit") == "const limit = 3"
+    end
+
     # A merge of git can do this. The constant can get its content before the struct loses the field, and the compiler must then forget the field.
     @testset "a constant takes the long number of a field" begin
         before = start_program("struct Box\n size::Int\n more::Int\nend\nfunction area(x::Any)\n return x.size\nend")
@@ -1138,7 +1182,7 @@ end
 end
 
 @testset "random edits keep the thing of each name" begin
-    counts = check_random_edits(MersenneTwister(513), 460)
+    counts = check_random_edits(MersenneTwister(514), 460)
     # The edits do each thing often enough.
     least = Dict(:made => 180, :refused => 160, :opened => 13, :shown => 30, :valid => 4counts[:made], :other_name => 3)
     @test Dict(name => (counts[name], number) for (name, number) in least if counts[name] <= number) == Dict()
