@@ -5449,7 +5449,7 @@ end
 function test_checker_gives_no_error_for_an_index_behind_a_blocked_call()
     return find_wrong_blocked_case([
         " return take_all(items[make_span(n)])", " return (items[make_span(n)]...,)", " items[make_span(n)][1].size == 1 && return 1\n return 2",
-        " for item in items[make_span(n)]\n take(item)\n end\n return 1", " rest = items[make_span(n)]\n return length(rest)"]) == ""
+        " for item in items[make_span(n)]\n take(item)\n end\n return 1", " for place in 1:n\n take_all(items)\n end\n return 1", " rest = items[make_span(n)]\n return length(rest)"]) == ""
 end
 
 function test_checker_gives_no_error_for_a_variable_with_an_unknown_value()

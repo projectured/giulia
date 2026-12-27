@@ -2267,6 +2267,10 @@ function find_range_type!(checker::FunctionChecker, values::Node)
     values.type = 0
     values.target = 0
     types = find_argument_types!(checker, values)
+    if checker.hides_types && has_number(types, 0)
+        values.type = get_hidden_type(names)      # the values can be of each type that has a method for the range
+        return 0
+    end
     counts = true
     for type in types
         counts = counts && (type == 0 || type == NAME_INT && values.name == NAME_COLON || is_vector_type(names, type) && values.name == NAME_EACHINDEX)
