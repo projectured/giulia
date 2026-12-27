@@ -136,15 +136,20 @@ function setenv₈₃₆₃(command::Cmd; dir::String = command.dir)::Cmd
     return Cmd(command; dir)
 end
 
+function setenv₈₃₆₃(command::Cmd, pair::Pair{<:AbstractString}, others::Pair{<:AbstractString}...;
+                    dir::String = command.dir)::Cmd
+    return Cmd(command; env = (pair, others...), dir)
+end
+
 # The texts such as `A=1` of an environment.
 function list_variable_texts₈₃₆₄(env::Nothing)
     return nothing
 end
 
-function list_variable_texts₈₃₆₄(env::Vector{String})::Vector{String}
+function list_variable_texts₈₃₆₄(env::Vector{S})::Vector{String} where {S<:AbstractString}
     texts = String[]
     for text in env
-        push!(texts, check_command_text(text))
+        push!(texts, check_command_text(get_string(text)))
     end
     return texts
 end
@@ -157,40 +162,83 @@ function list_variable_texts₈₃₆₄(env::EnvDict)::Vector{String}
     return texts
 end
 
-function find_variable_name₈₃₆₅(text::String)::String
-    place = find_name_end(text)
-    if place == 0
-        throw(ArgumentError("malformed environment entry"))
+# The pairs of a dictionary, an array or a tuple. Each value gives its text, as in Julia, so `nothing` gives the text `nothing`.
+function list_variable_texts₈₃₆₄(env::Dict{K,V})::Vector{String} where {K, V}
+    texts = String[]
+    for (name, value) in env
+        push!(texts, make_variable_text(name, value))
     end
-    return copy_bytes(text, 1, place - 1)
+    return texts
+end
+
+function list_variable_texts₈₃₆₄(env::Vector{P})::Vector{String} where {P<:Pair{<:AbstractString}}
+    texts = String[]
+    for (name, value) in env
+        push!(texts, make_variable_text(name, value))
+    end
+    return texts
+end
+
+function list_variable_texts₈₃₆₄(env::Tuple)::Vector{String}
+    texts = String[]
+    for pair in env
+        push!(texts, make_variable_text((pair::Pair).first, (pair::Pair).second))
+    end
+    return texts
+end
+
+function make_variable_text₈₅₅₇(name, value)::String
+    return check_command_text(string(name, "=", value))
 end
 
 # A command with more variables than before. Without an environment of its own, it starts from that of this process, or from an empty one.
 function addenv₈₃₆₆(command::Cmd, env::Vector{String}; inherit::Bool = true)::Cmd
-    texts = String[]
+    variables = find_command_variables(command, inherit)
+    for text in env
+        add_variable_text!(variables, text)
+    end
+    return setenv(command, variables)
+end
+
+# A value `nothing` takes the variable away.
+function addenv₈₃₆₆(command::Cmd, env::Dict{K,V}; inherit::Bool = true)::Cmd where {K, V}
+    variables = find_command_variables(command, inherit)
+    for (name, value) in env
+        change_variable!(variables, string(name), value)
+    end
+    return setenv(command, variables)
+end
+
+function addenv₈₃₆₆(command::Cmd, pairs::Pair{<:AbstractString}...; inherit::Bool = true)::Cmd
+    variables = find_command_variables(command, inherit)
+    for pair in pairs
+        change_variable!(variables, string(pair.first), pair.second)
+    end
+    return setenv(command, variables)
+end
+
+# The variables that a program of the command gets.
+function find_command_variables₈₅₅₈(command::Cmd, inherit::Bool)::Dict{String,String}
+    variables = Dict{String,String}()
     own = command.env
     if own !== nothing
         for text in own
-            set_variable_text!(texts, text)
+            add_variable_text!(variables, text)
         end
     elseif inherit
-        texts = list_variable_texts(ENV)
-    end
-    for text in env
-        set_variable_text!(texts, text)
-    end
-    return setenv(command, texts)
-end
-
-function set_variable_text!₈₃₆₇(texts::Vector{String}, text::String)
-    name = find_variable_name(text)
-    for index in 1:length(texts)
-        if find_variable_name(texts[index]) == name
-            texts[index] = text
-            return nothing
+        for name in keys(ENV)
+            variables[name] = ENV[name]
         end
     end
-    push!(texts, text)
+    return variables
+end
+
+function add_variable_text!₈₅₅₉(variables::Dict{String,String}, text::String)
+    place = find_name_end(text)
+    if place == 0
+        throw(ArgumentError("malformed environment entry"))
+    end
+    variables[copy_bytes(text, 1, place - 1)] = copy_bytes(text, place + 1, ncodeunits(text))
     return nothing
 end
 

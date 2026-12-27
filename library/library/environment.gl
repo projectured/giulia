@@ -128,6 +128,35 @@ function keys₇₁₅₃(environment::EnvDict)::Vector{String}
     return names
 end
 
+# Give a variable of a dictionary or of the environment a value. The value `nothing` takes the variable away.
+function change_variable!₈₅₆₀(variables, name::String, value)
+    if value === nothing
+        delete!(variables, name)
+    else
+        variables[name] = string(value)
+    end
+    return nothing
+end
+
+# Call a function while some variables have other values. The value `nothing` takes a variable away for this time. All tasks see the change.
+function withenv₈₅₆₁(action::Function, pairs::Pair{<:AbstractString}...)
+    before = Dict{String,Union{Nothing,String}}()
+    for pair in pairs
+        name = string(pair.first)
+        if !haskey(before, name)
+            before[name] = find_variable(name)
+        end
+        change_variable!(ENV, name, pair.second)
+    end
+    try
+        return action()
+    finally
+        for (name, value) in before
+            change_variable!(ENV, name, value)
+        end
+    end
+end
+
 function homedir₈₃₈₃()::String
     path = find_variable("HOME")
     if path isa String && ncodeunits(path) > 0

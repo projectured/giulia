@@ -3,7 +3,8 @@
 load_helpers("NewServerUse", "StreamComparison")
 
 # Each group has its name, because the first comment of a text for a server belongs to a group.
-const OUTSIDE_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "file.gl", "stream.gl", "output.gl", "array.gl", "set.gl", "standard.gl", "environment.gl")
+const OUTSIDE_GROUPS = ("text.gl", "character.gl", "number.gl", "path.gl", "file.gl", "stream.gl", "output.gl", "array.gl", "set.gl", "standard.gl", "environment.gl", "pair.gl", "dictionary.gl",
+                        "reference.gl", "order.gl", "list.gl", "function.gl")
 const OUTSIDE_LIBRARY = join((["# group library/$name\n" * read_library_file(name) for name in OUTSIDE_GROUPS]..., "# group use.gl\n\nstruct EOFError <: Exception end"), "\n")
 
 const FAILURE_TEXT = """
