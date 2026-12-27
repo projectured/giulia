@@ -129,18 +129,20 @@ static const char *find_source_line(const char *source, const char *head, int *s
 static bool empty_output_buffer(void);
 
 // Writes the calls that waited at a fault, the innermost one first: the slot of each function, and the place behind the call in its code. When each task waits for
-// another one, these are the calls of each task. `giulia explain-fault` gives their names.
+// another one, these are the calls of each task. Two points behind a call say that the calls between it and the next one are not known, because a `finally` or
+// a `catch` threw the exception again. `giulia explain-fault` gives the names of the calls.
 static void write_calls(const Fault *fault) {
     const WaitingCalls *list = fault->tasks.count ? fault->tasks.calls : &fault->calls;
-    const char *start = "; its calls are";
+    const char *start = "; calls";
     for (int64_t rest = fault->tasks.count ? fault->tasks.count : fault->calls.count > 0; rest > 0 && list < fault->tasks.calls + WAITING_TASK_LIMIT; rest--, list++) {
         fprintf(stderr, "%s", start);
         start = " |";
         for (int64_t place = 0; place < list->count && place < WAITING_CALL_LIMIT; place++) {
             int64_t index = find_call_index(list->count, place);
-            fprintf(stderr, " %d:%x", list->calls[index].slot, (unsigned)list->calls[index].call);
+            int call = list->calls[index].call;
+            fprintf(stderr, " %d:%x%s", list->calls[index].slot, abs(call), call < 0 ? ".." : "");
         }
-        if (list->count > WAITING_CALL_LIMIT) fprintf(stderr, " (%d calls)", (int)list->count);
+        if (list->count > WAITING_CALL_LIMIT) fprintf(stderr, " (of %d)", (int)list->count);
     }
 }
 

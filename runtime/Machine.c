@@ -623,17 +623,37 @@ __attribute__((visibility("hidden"))) const char *const *entry_stack;
 // The end of the calls that a throw leaves: the stack pointer of the function with the handler, or NULL for the start of the run.
 static const char *get_throw_end(const Handler *handler) { return handler ? handler->registers[2] : NULL; }
 
+// Whether a throw in an executable goes to a `try` of the program. A program can throw often, so the list of such a throw is only the place of the throw. Its
+// count is `PLACE_ONLY`, and its first call holds the address.
+enum { PLACE_ONLY = -1 };
+static bool keeps_place_only(const Handler *handler) { return lists_each_fault && handler && handler != &main_tasks.current->base; }
+
+static void keep_place(const char *instruction) {
+    thrown_calls.count = PLACE_ONLY;
+    memcpy(thrown_calls.calls, &instruction, sizeof instruction);
+}
+
 // Lists the calls of a throw. The code that throws called the machine last.
 static void list_thrown_calls(const Handler *handler) {
     thrown_calls.count = 0;
-    add_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
+    if (keeps_place_only(handler)) keep_place(*entry_stack - 1);
+    else add_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
 }
 
-// The calls of a list that a `catch` or a `finally` kept, and then the calls that wait for its function. The kept list ends with the call in this function, so
-// the function itself is not in the list a second time.
-static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, const char *end) {
+// The calls of a list that a `catch` or a `finally` kept, and then the calls that wait for its function, up to the function with the handler. The kept list ends
+// with the call in this function, so the function itself is not in the list a second time. When the list has only the place of the throw, nobody knows the calls
+// between this place and the function, and the call at the place has a negative number.
+static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, const Handler *handler) {
     *list = *kept;
-    add_calls(list, *entry_stack - 1, false, entry_stack + 1, end);
+    if (keeps_place_only(handler)) return;
+    if (kept->count == PLACE_ONLY) {
+        const char *instruction;
+        memcpy(&instruction, kept->calls, sizeof instruction);
+        list->count = 0;
+        add_calls(list, instruction, true, entry_stack, (const char *)entry_stack);
+        list->calls[0].call = -list->calls[0].call;
+    }
+    add_calls(list, *entry_stack - 1, kept->count == PLACE_ONLY, entry_stack + 1, get_throw_end(handler));
 }
 
 // Lists the calls of each task that waits. The task that runs called the machine last, and each other one called it before the switch to the next task.
@@ -896,7 +916,8 @@ RARE const Handler *throw_full_stack(const Program *program, const char *instruc
         list_thrown_calls(handler);
     } else {
         thrown_calls.count = 0;
-        if (is_code) add_calls(&thrown_calls, instruction, false, stack, get_throw_end(handler));
+        if (keeps_place_only(handler)) keep_place(NULL);                    // the instruction is no call
+        else if (is_code) add_calls(&thrown_calls, instruction, false, stack, get_throw_end(handler));
     }
     if (!handler) {
         write_fault(program->table, FAULT_STACK, 0, 0);
@@ -1072,7 +1093,7 @@ _Noreturn static void throw_exception(char **table, char *exception) {
 
 // Throws an exception that a `catch` or a `finally` took. `calls` is the list that it kept.
 _Noreturn static void rethrow(char **table, char *exception, const WaitingCalls *calls) {
-    continue_calls(&thrown_calls, calls, get_throw_end(get_machine(table)->handler));
+    continue_calls(&thrown_calls, calls, get_machine(table)->handler);
     continue_throw(table, exception);
 }
 
@@ -1883,10 +1904,11 @@ static char *make_call_list(char **table, const WaitingCalls *calls, int64_t typ
     return make_word(table, type, (int64_t)array);
 }
 
-// Makes the value of `catch_backtrace()` from the list that its `catch` kept.
+// Makes the value of `catch_backtrace()` from the list that its `catch` kept. It has no calls in an executable.
 static char *make_backtrace(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
     WaitingCalls all;
     continue_calls(&all, calls, NULL);
+    if (calls->count == PLACE_ONLY) all.count = 0;
     return make_call_list(table, &all, type, array_type);
 }
 
