@@ -20,6 +20,9 @@
 enum { TYPE_FORM_MADE = TYPE_FORM_REPEATED + 1, TYPE_FORM_MADE_TUPLE };
 
 // The type of a type parameter whose value is a tuple in the place of an open type. The value has the types of its parts, and the selection only finds `Tuple`.
+//
+// A program can also write `Tuple` or `NamedTuple` as the type of a type parameter, as in `Box{NamedTuple}`. This is an open type as each other one. In a list with the types of
+// type parameters, such a written type stands as a negative number, and the positive number of `Tuple` or `NamedTuple` is that of a value.
 enum { TUPLE_IN_RUN = -1 };
 
 // A type in braces or a type of a field. As an open type it stands for each type below it, as `Item` in `Vector{<:Item}`.
@@ -1020,13 +1023,15 @@ static void complete_new_types(char **table) {
     ready_count = made_count;
 }
 
+// Whether a type is `Tuple` or `NamedTuple`, which each tuple in the place of an open type has as its type.
+static bool is_any_tuple(char **table, int64_t type) { return ((const TypeDescription *)table[type])->kind == DESCRIPTION_TUPLE; }
+
 // The number of the type of a form in which `count` type parameters have some types. No form names a type parameter that stands for the value in a `Val`.
 static int64_t read_made_type(char **table, const int64_t *form, const int64_t *types, int64_t count) {
     FormType filled[count];
     for (int64_t index = 0; index < count; index++) {
         int64_t type = is_part_value(types[index]) ? 0 : types[index];
-        bool is_tuple = type && ((const TypeDescription *)table[type])->kind == DESCRIPTION_TUPLE;
-        filled[index] = (FormType){false, is_tuple ? TUPLE_IN_RUN : type};
+        filled[index] = (FormType){false, type < 0 ? -type : type && is_any_tuple(table, type) ? TUPLE_IN_RUN : type};
     }
     int64_t type = read_form(table, &form, filled).type;
     if (ready_count < made_count) complete_new_types(table);
@@ -1054,7 +1059,10 @@ static const int64_t *keep_selected_types(char **table, const int64_t *method, c
         }
         FormTypes members = {0};
         for (int64_t place = 0; place < found[index].count; place++) add_form_type(&members, false, llabs(found[index].types[place]));
+        // The match has the type of a tuple that is a value of the call as a negative number, and this list has the written type as a negative one.
+        bool is_written_tuple = members.count == 1 && found[index].types[0] > 0 && is_any_tuple(table, members.items[0].type);
         if (members.count) selected[index] = find_union(table, &members);
+        if (is_written_tuple) selected[index] = -selected[index];
     }
     if (ready_count < made_count) complete_new_types(table);
     for (const KeptTypes *kept = kept_types; kept; kept = kept->next) {

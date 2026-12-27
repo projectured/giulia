@@ -739,7 +739,10 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         print_result(table, second);
         fault.second = 0;
         break;
-    case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(get_machine(table)))); break;
+    case FAULT_MEMORY:
+        if (first) set_fault(sprintf(fault_text, "the run used %zu bytes of memory, and the system has only %" PRId64 " more for it", get_used_memory(), second));
+        else set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(get_machine(table))));
+        break;
     case FAULT_C_FUNCTION: set_fault(strlen(fault_text)); break;
     case FAULT_METHOD:
     case FAULT_NOT_YET:
@@ -1479,7 +1482,7 @@ static void check_same_result(char **table, const char *function_name) {
 static Text *copy_c_text(char **table, const char *address, bool has_count, int64_t count, int64_t type) {
     check_same_result(table, "unsafe_string");
     if (!address) stop(table, FAULT_NULL_ADDRESS, 0, 0);
-    if (has_count && (count < 0 || (size_t)count > MEMORY_LIMIT)) stop(table, FAULT_MEMORY, 0, 0);
+    if (has_count && (count < 0 || (size_t)count > get_memory_size(get_machine(table)))) stop(table, FAULT_MEMORY, 0, 0);
     const Array bytes = {.elements = (char *)address, .count = has_count ? count : (int64_t)strlen(address)};
     return make_text(table, &bytes, type);
 }
@@ -4220,7 +4223,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
 enum { PAGE_SIZE = 1 << 16, LARGE_SIZE = PAGE_SIZE / 4, FREE_PATTERN = 0xdb };
 enum { HELD_WORD_ROOM = 1 << 20 };     // the held words of `hold_words`
 enum { HELD_ROOM = 1 << 16 };          // the first size of the list of the held values, which grows with the stacks of the tasks
-static const int64_t SMALLEST_SEARCH_SIZE = (int64_t)64 << 20, LARGEST_SEARCH_SIZE = (int64_t)256 << 20;
+static const int64_t SMALLEST_SEARCH_SIZE = (int64_t)64 << 20, LARGEST_SEARCH_SIZE = (int64_t)256 << 20, LARGEST_DELAY = (int64_t)1 << 30;
 enum { SEARCH_FACTOR = 32 };
 enum PageState { PAGE_UNUSED, PAGE_SMALL, PAGE_LARGE_FIRST, PAGE_LARGE_REST };
 
@@ -4259,8 +4262,12 @@ typedef struct {
     int64_t taken;                      // the bytes that the runs of the process took for values until now, but for those in the room of the machine
     int64_t limit;                      // the bytes, or the values, after which the next search starts; 0 while a search works, for a sample of the run
     int64_t kept_limit;                 // the limit that a delay replaced, or 0
-    int64_t (*read_free_memory)(void);  // in a process whose searches wait (`delay_searches`), or NULL
-    int64_t delay_reserve;              // and the bytes that this function must give, so that a search waits
+    int64_t (*read_free_memory)(void);  // in a process that uses it (`delay_searches`, `watch_free_memory`), or NULL
+    bool is_delayed;                    // a search that is due waits (`delay_searches`)
+    int64_t delay_reserve;              // while this function gives as many bytes or more
+    int64_t watched_page;               // the first page that `watch_free_memory` watches, or the number of the pages of the region
+    int64_t watch_reserve;              // the bytes that the system must have beside a new page from there on
+    int64_t watched_room;               // the bytes that the run can take from the system before it reads the free memory again
     bool is_searched;                   // a search ended since the region was empty, so its pages have marks
     int64_t live_values;                // the values that the last search marked
     char **work;                        // the marked values whose pointers the search did not follow yet
@@ -4796,16 +4803,20 @@ static void read_system_file(const char *path, char *text, size_t room) {
     errno = error;
 }
 
+// The number after a name in the text of a file of the system, or 0 without the name.
+static int64_t find_count(const char *text, const char *name) {
+    const char *place = strstr(text, name);
+    if (place == NULL) return 0;
+    place += strlen(name);
+    return read_count(place + strspn(place, " "));
+}
+
 // The bytes of memory that this process can still take: the free memory of the machine, with the memory of files that the system can take back, or less when
 // the control group of the process, or a group above it, has a limit. 0 when the system does not say it.
 static int64_t read_free_memory(void) {
-    static const char NAME[] = "MemAvailable:";
-    char text[512], groups[4200], path[4300];
+    char text[4096], groups[4200], path[4300];
     read_system_file("/proc/meminfo", text, sizeof text);
-    const char *place = strstr(text, NAME);
-    if (place == NULL) return 0;
-    place += strlen(NAME);
-    int64_t free = read_count(place + strspn(place, " ")) * 1024;
+    int64_t free = find_count(text, "MemAvailable:") * 1024;
     read_system_file("/proc/self/cgroup", groups, sizeof groups);
     const char *group = strstr(groups, "0::/");
     if (group == NULL) return free;
@@ -4819,34 +4830,62 @@ static int64_t read_free_memory(void) {
         snprintf(path, sizeof path, "/sys/fs/cgroup%.*s/memory.current", length, group);
         read_system_file(path, text, sizeof text);
         rest -= read_count(text);
+        snprintf(path, sizeof path, "/sys/fs/cgroup%.*s/memory.stat", length, group);
+        read_system_file(path, text, sizeof text);
+        rest += find_count(text, "\ninactive_file ") + find_count(text, "\nactive_file ");
         if (rest < free) free = rest > 0 ? rest : 0;
     }
     return free;
 }
 
-static bool has_delay_reserve(void) { return memory.read_free_memory != NULL && memory.read_free_memory() >= memory.delay_reserve; }
+static bool has_delay_reserve(void) { return memory.is_delayed && memory.read_free_memory() >= memory.delay_reserve; }
+
+// The most bytes that a run takes before a search that waits: `LARGEST_DELAY`, or a quarter of a smaller region.
+static int64_t get_last_delay(void) { return (int64_t)memory.size / 4 < LARGEST_DELAY ? (int64_t)memory.size / 4 : LARGEST_DELAY; }
 
 // Whether a search that is due waits, in a process that `delay_searches` prepared. It waits for `LARGEST_SEARCH_SIZE` more bytes, and then the free memory
-// decides again, because other processes take memory at the same time. The last limit is a quarter of the region.
+// decides again, because other processes take memory at the same time.
 static bool delay_search(void) {
-    int64_t last = memory.size / 4;
+    int64_t last = get_last_delay();
     if (memory.limit >= last || memory.since >= last || !has_delay_reserve()) return false;
     if (!memory.kept_limit) memory.kept_limit = memory.limit;
     memory.limit = memory.since + LARGEST_SEARCH_SIZE < last ? memory.since + LARGEST_SEARCH_SIZE : last;
     return true;
 }
 
-// For a process that ends soon, whose memory then goes back to the system: from now on, a search that is due waits until the run took a quarter of the
-// region, as long as the process can still take `reserve` bytes of memory. The pages that a search frees stay for the run until then. Only this function names
-// `read_free_memory`, so the run process of an executable does not have it.
+// For a process that ends soon, whose memory then goes back to the system: from now on, a search that is due waits until the run took the bytes of
+// `get_last_delay`, as long as the process can still take `reserve` bytes of memory. The pages that a search frees stay for the run until then. Only this
+// function and `watch_free_memory` name `read_free_memory`, so the run process of an executable does not have it.
 void delay_searches(int64_t reserve) {
+    memory.is_delayed = true;
     memory.delay_reserve = reserve;
     memory.read_free_memory = read_free_memory;
 }
 
+// From now on, the runs of this process use the pages of the region behind the first `size` bytes only while the system has `reserve` bytes more than they need.
+void watch_free_memory(int64_t size, int64_t reserve) {
+    memory.watched_page = size / PAGE_SIZE;
+    memory.watch_reserve = reserve;
+    memory.read_free_memory = read_free_memory;
+}
+
+// Whether the system has the memory for `count` pages from `first` on, in a process that `watch_free_memory` prepared. The run reads the free memory again after
+// `LARGEST_SEARCH_SIZE` more bytes, because other processes take memory at the same time. A page that the run wrote before needs no new memory.
+static bool has_system_memory(int64_t first, int64_t count) {
+    if (first + count <= memory.watched_page) return true;
+    int64_t size = 0;
+    for (int64_t page = first; page < first + count; page++) size += memory.pages[page].is_dirty ? 0 : PAGE_SIZE;
+    if (size > memory.watched_room) {
+        if (memory.read_free_memory() < size + memory.watch_reserve) return false;
+        memory.watched_room = size + LARGEST_SEARCH_SIZE;
+    }
+    memory.watched_room -= size;
+    return true;
+}
+
 // The searches start at their usual limits again.
 void end_search_delay(void) {
-    memory.read_free_memory = NULL;
+    memory.is_delayed = false;
     if (memory.kept_limit) memory.limit = memory.kept_limit;
     memory.kept_limit = 0;
 }
@@ -4916,7 +4955,7 @@ static __attribute__((noinline)) bool search_pages(char **table, int64_t most_li
         for (int64_t page = 0; page < memory.page_count; page++)
             if (memory.pages[page].is_emptied) memory.pages[page].live = 0;
     }
-    int64_t size = compute_search_size(free_pages()), last = memory.size / 4;
+    int64_t size = compute_search_size(free_pages()), last = get_last_delay();
     give_back_pages(size < last && has_delay_reserve() ? last : size);
     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_fixed = memory.pages[page].is_target = false;
     memory.since = memory.kept_limit = 0;
@@ -5020,10 +5059,13 @@ static int64_t find_free_pages(int64_t count) {
 static int64_t take_pages(char **table, int64_t count, enum PageState state) {
     if (!memory.values_between_searches && memory.since >= memory.limit && !delay_search()) search_memory(table, get_most_live());
     int64_t first = find_free_pages(count);
-    if (first < 0 && memory.since > 0) {
+    bool has_memory = first < 0 || has_system_memory(first, count);
+    if ((first < 0 || !has_memory) && memory.since > 0) {
         search_memory(table, INT64_MAX);
         first = find_free_pages(count);
+        has_memory = first < 0 || has_system_memory(first, count);
     }
+    if (!has_memory) stop(table, FAULT_MEMORY, 1, memory.read_free_memory());
     if (first < 0) stop(table, FAULT_MEMORY, 0, 0);
     for (int64_t page = first; page < first + count; page++) {
         if (memory.pages[page].is_dirty) memset(get_page_start(page), 0, PAGE_SIZE);
@@ -5149,8 +5191,9 @@ void set_value_print(PrintValue *function) { print_value = function; }
 // Gives the text of each `print` of the next runs to a function of the process. `finish` writes what this function kept, or it is NULL.
 static void (*finish_kept_output)(bool is_signal);
 
-void set_output(TakeOutput *take_output, void (*finish)(bool is_signal)) {
+void set_output(TakeOutput *take_output, TakeOutput *take_error_output, void (*finish)(bool is_signal)) {
     machine.take_output = take_output;
+    machine.take_error_output = take_error_output;
     finish_kept_output = finish;
 }
 
@@ -5167,7 +5210,7 @@ void prepare_pages(size_t size, void (*leave)(void)) {
                       .checks_between_searches = read_count(getenv("GIULIA_SEARCH_EACH_CHECKS")),
                       .move_below = getenv("GIULIA_MOVE_ALL") ? PAGE_SIZE + 1 : PAGE_SIZE / 2, .region = machine.region,
                       .report_path = getenv("GIULIA_SEARCH_REPORT"),
-                              .size = size, .page_room = size / PAGE_SIZE};
+                              .size = size, .page_room = size / PAGE_SIZE, .watched_page = size / PAGE_SIZE};
     memory.pages = map_memory(memory.page_room * sizeof *memory.pages + 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     memory.marks = map_memory(size / 64 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     memory.work = map_memory(size / 2 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);                          // a value has 16 bytes or more

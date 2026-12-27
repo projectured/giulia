@@ -5408,10 +5408,11 @@ end
 
 # A call behind a blocked call has no known type. So nothing that depends on it is an error.
 
-# The definitions for a method behind `broken()`, which has the only error. `make_span(n)` gives a list of places, and `fail()` never comes back.
+# The definitions for a method behind `broken()`, which has the only error. `make_span(n)` and `1:n` give a list of places, and `fail()` never comes back.
 function make_blocking_text()::String
     return combine_texts(["function broken()\n return missing()\nend\nstruct Item\n size::Int\nend\nstruct Span\n last::Int\nend\n",
                           "function Base.getindex(items::Vector{T}, span::Span)::Vector{T} where {T}\n return items\nend\nfunction make_span(n::Int)\n return Span(n)\nend\n",
+                          "function Base.:(:)(first::Int, last::Int)\n return Span(last)\nend\n",
                           "function find(items::Vector{Item}, n::Int)\n for item in items\n if item.size == n\n return item\n end\n end\n return nothing\nend\n",
                           "function pick(items::Vector{Item})\n return items[1]\nend\nfunction fail()\n throw(ErrorException(\"no item\"))\nend\nfunction scale(n::Int)\n return 1.5\nend\n",
                           "function take(item::Item)\n return item.size\nend\nfunction take_all(items::Vector{Item})\n return length(items)\nend\n",
@@ -5449,7 +5450,8 @@ end
 function test_checker_gives_no_error_for_an_index_behind_a_blocked_call()
     return find_wrong_blocked_case([
         " return take_all(items[make_span(n)])", " return (items[make_span(n)]...,)", " items[make_span(n)][1].size == 1 && return 1\n return 2",
-        " for item in items[make_span(n)]\n take(item)\n end\n return 1", " for place in 1:n\n take_all(items)\n end\n return 1", " rest = items[make_span(n)]\n return length(rest)"]) == ""
+        " for item in items[make_span(n)]\n take(item)\n end\n return 1", " for place in 1:n\n take_all(items)\n end\n return 1", " rest = items[make_span(n)]\n return length(rest)",
+        " return take_all(items[(n + 1):end])", " rest = items[n:(n + 1)]\n return take_all(rest)"]) == ""
 end
 
 function test_checker_gives_no_error_for_a_variable_with_an_unknown_value()
@@ -5478,13 +5480,6 @@ end
 function test_checker_gives_no_error_for_a_joined_value_behind_a_blocked_call()
     return find_wrong_blocked_case([
         " return take_floats([1, scale(n)])", " return take_floats([scale(n), 1])", " x = 2.5\n if n > 1\n x = scale(n)\n end\n return take_float(x)", " return take_float(1 + scale(n))", " return take_float(scale(n) ^ -1)"]) == ""
-end
-
-# The check of a method with a type parameter ends when a variable gets `nothing`, a known value and then one without a known type.
-function test_checker_ends_for_a_variable_with_an_unknown_value_in_a_loop()
-    text = combine_texts([make_blocking_text(), "function f(items::Vector{Item}, n::Int, other::T) where {T}\n next = nothing\n while n < 3\n if next === nothing\n next = find(items, n)\n else\n",
-                          " next = pick(items)\n end\n n = n + broken()\n end\n return n\nend"])
-    return find_wrong_messages(text, "f(Vector{Item}, Int, Any)", LineMessage[], LineMessage[]) == ""
 end
 
 # The check of a method with a type parameter does not know what `find_size` gives for a value of this type. So an array, a tuple and a variable that get this value have no known type.
@@ -5524,6 +5519,17 @@ function test_checker_knows_the_element_only_for_an_index_that_is_a_number()
         make_silent_case(combine_texts([head, "<:Integer}\n return take(items[place])\nend"]), "g(Vector{Item}, Integer)"),
         make_message_error_case(combine_texts([head, "<:Integer}\n return take_all(items[place])\nend"]), "g(Vector{Item}, Integer)", 2,
             "there is no take_all(Item); take_all exists as take_all(Vector{Item})")]) == ""
+end
+
+# The check of a method with a type parameter ends when a variable of a loop gets `nothing`, a known value and one without a known type. The first text is a correct program. In the second one, the
+# value has no known type because `broken()` has an error.
+function test_checker_ends_for_a_variable_of_a_loop_with_a_value_of_an_unknown_type()
+    text = "function find_size(value::T, size::Int) where {T}\n return size\nend\nfunction f(value::T, n::Int)::T where {T}\n size = nothing\n for place in 1:n\n if size === nothing\n size = 1\n else\n size = find_size(value, size)\n end\n end\n return value\nend"
+    if find_wrong_check_errors(text, SlotError[]) != ""
+        return false
+    end
+    text = "function broken()\n return missing_definition()\nend\nfunction f(value::T, n::Int) where {T}\n size = nothing\n while n < 3\n if size === nothing\n size = 1\n else\n size = broken()\n end\n n = n + 1\n end\n return n\nend"
+    return find_wrong_check_errors(text, [SlotError("broken()", 2, "there is no function or struct missing_definition"), make_blocked_slot("f(Any, Int)", "broken()")]) == ""
 end
 
 # The answers do not depend on the order of the checks
