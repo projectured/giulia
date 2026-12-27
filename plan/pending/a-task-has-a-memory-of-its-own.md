@@ -429,6 +429,27 @@ fast with 8 threads. Only the first number of the first row is measured. [calcul
 - **How the 8 threads are calculated.** The work outside of the searches is 6.2 times as fast as with one thread, as in the probe of the processors. The searches stop all threads.
 - **What today's compiler does not do.** The compiler has one thread, so the column with 8 threads needs the check on all processors first.
 
+#### How to run it again
+
+The hooks are in [memory-measurement.patch](../../probe/memory-measurement.patch), for `main` 431f12112. They never come to `main` as code. A worktree with the whole patch counts, and one with only the part of `runtime/` gives the times.
+Start a server with the settings below, `load` the program into a new store, and end the server.
+
+| Setting of the server | What it does |
+| --- | --- |
+| `GIULIA_SEARCH_RESERVE=0` | each search that is due waits, up to 1 GB of new bytes. With 100000000, none waits |
+| `GIULIA_SEARCH_STEPS=<file>` | writes the steps of each search, for [search-steps-report.py](../../probe/search-steps-report.py) |
+| `GIULIA_SEARCH_BY_AGE=1` | marks the old values first, and gives them a time of their own |
+| `GIULIA_MARK_TRIAL=<bytes>` | at the first search with so many live bytes, marks again with 1, 2, 4 and 8 threads |
+| `GIULIA_ARENA_REPORT=<file>`, `GIULIA_ARENA_PROCESSES=1`, `GIULIA_ARENA_SEARCH=100` | runs with the open arenas, for [open-arenas-report.py](../../probe/open-arenas-report.py) |
+| `GIULIA_ARENA_BESIDE=<slots>` | the functions that use `make_beside`, by their numbers in `build/slots` |
+| `GIULIA_ARENA_CHECK=1` | fills the free values with a pattern, so a use of a free value shows |
+| `GIULIA_WRITE_COUNTS=<file>` | counts the writes of each process |
+
+[calculate-ways.py](../../probe/calculate-ways.py) makes the comparison from these files. [early-release.jl](../../probe/early-release.jl) compiles the programs for the price of the check: `text-sort`, `text-dictionary`, `reference-loop` and `compiler`, each one
+also with `plain:` and `checked:` before its name.
+
+The changed scripts fit to this patch. The older [open-arenas.patch](../../probe/open-arenas.patch) needs `early-release.jl` and `open-arenas-report.py` of commit 98ded2415.
+
 #### The price of the check that C needs
 
 Measured on 2026-12-27. Each program ran three times without and three times with a check at each place that writes a reference, and the table has the instructions of the middle run. The check is a stand-in: it compares two addresses, and it never finds an old value. A real check also notes the old value, so its price is a little higher in a program that writes into many old values.
