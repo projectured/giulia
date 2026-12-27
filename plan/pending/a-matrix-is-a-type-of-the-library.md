@@ -177,7 +177,7 @@ Each of the seven files changes to a list of lists, or to a list with a computed
 The number of steps is fixed. Each step lands alone, and each start and each land need the word of the owner. All steps except step 3 need a new seed.
 
 - [ ] **Step 1: a struct takes a number as a type parameter.** `struct Point{N,T}` with a field `parts::NTuple{N,T}`, `Point{2,Int}` as a type, and methods with `where {N}` that read `N` as a value. *Done when* 10,000 random structs and calls agree with stock Julia, also with a value whose
-  type only the run knows, and the print of such a type is that of Julia. *First,* a read of the compiler says which files know a type parameter, and what the step costs.
+  type only the run knows, and the print of such a type is that of Julia. [What it costs](#what-step-1-costs) stands below.
 - [ ] **Step 2: the matrix.** The library gets `Array{T,N}` with `Matrix`, and `BitMatrix`: `size`, `length`, `axes`, `getindex`, `setindex!`, the loop, `==`, `isequal`, `hash`, `copy`, `print`, `show`, `zeros`, `fill`, `falses` and `trues` with two sizes, `hcat`, and `reduce(hcat, lists)`. The
   language gets `Matrix{T}(undef, m, n)` and `:` as an index. *Done when* 10,000 random calls agree with stock Julia, the matrix code of `PivotChartView.jl`, `CellTable.jl`, `ChartDocument.jl` and `OllamaLlm.jl` runs with the results of Julia, and the sum over all elements of a large matrix is at
   most 10 % slower than in Julia, with one check for each element. *Needs* step 1.
@@ -188,6 +188,25 @@ The number of steps is fixed. Each step lands alone, and each start and each lan
   are. The replacement by hand in the converter then goes away. *Needs* steps 3 and 4.
 - [ ] **Step 6: a block of memory with a fixed size** holds the elements of a matrix, and `matrix * matrix`, `matrix'`, `reshape` and `permutedims` come after it. *Done when* no program can change the length of `items`, the sum of step 2 is not slower than before, a loop that writes elements reads
   their place in memory one time, and random calls of the four functions agree with stock Julia. *Needs* step 2.
+
+### What step 1 costs
+
+This is from a read of the compiler on 2026-12-27, without a build. The counts of lines are estimates.
+
+- **The size:** about 900 to 1,300 lines with tests, in about 15 files of the compiler and 3 of the run process, with one land and one seed. The first commit of `Val` had 980 lines.
+- **The base is `AbstractArray{T,2}`,** which has a number in its braces today. `Val` is no base, because all its values have one type, and `Point{2,Int}` must be a type of its own with its own layout.
+- **The large part is `NTuple{N,T}`** with a type parameter as its count. A tuple with `N` parts needs a form of its own until `N` is known. The number in the braces is the small part.
+- **`N` as a value costs nothing** when the compiler knows the type, because it becomes a number in the code. When only the run knows the type, the code reads it from the selection of the method, as for `Val{K}`.
+- **The store has no new form.** The name of the type is its text, `Point{2,Int}`. A rename, the uses and the change of old values skip a number today already.
+- **The largest risk** is the order of two methods, such as `f(::NTuple{N,T})` and `f(::Tuple{Int,Int})`. The compiler and the run process each have this rule, and both must agree with Julia. So the random comparison has such pairs from the first day.
+
+**The scope of step 1,** as a proposal of the assistant:
+
+- The braces take whole numbers and `Bool`, and a tuple has at most 100 parts, as a written `NTuple` today.
+- Three forms of Julia come later, each with a clear message until then: a symbol in the braces, as in `Tagged{:meter}`; `Point(values)` with a tuple whose type only the run knows; and a type that no text names, in a program that can change. The last two are limits of each type with parameters today.
+  No step of the matrices needs one of the three.
+
+**The order with other work:** after the short codes of the line numbers and after the type of a function in an argument, because both change the same files. The simple forms of the texts need no order.
 
 **Parts of other work:** `falses(n)`, `BitVector` and `view` belong to the work on ranges and lists. A dictionary with the element type `Matrix{Bool}` that gets a `BitMatrix` converts it, as in Julia. This needs [the own `convert` of a type](the-language-takes-more-code-of-julia-as-it-is.md).
 
@@ -207,7 +226,7 @@ The owner answered all of them on 2026-12-27.
 | Risk | What shows it | What then |
 | --- | --- | --- |
 | The struct is much slower than a matrix of Julia, also with one check for each element | the sum over all elements, in step 2, with the limit of 10 % | step 2 stops and asks the owner; step 6 can come first |
-| A number as a type parameter touches more files of the compiler than expected | the read of the compiler before step 1 | the owner sees the cost before the build |
+| A number as a type parameter touches more files of the compiler than expected | the count of the changed files against [the estimate](#what-step-1-costs) | the step stops and asks the owner |
 | `===` of two matrices differs from Julia for an empty matrix | a test with two empty matrices | each new matrix has its own `items`, also when it is empty |
 | `:` as an index is read as the start of a symbol, as in `matrix[:a]` | the comparison of the reader with Julia | `:` is the value `Colon()` only before `,`, `]` and `)` |
 | The library grows, and so does the load into a new store | the exact measures | the load of today and the new one stand in this plan |
