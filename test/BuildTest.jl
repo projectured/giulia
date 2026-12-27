@@ -73,7 +73,7 @@ set of the table of `Processor.c`, or because LLVM uses them only for a call tha
 const UNUSED_INSTRUCTION_SETS = split("""
     64bit cmov cx8 fxsr mmx sse sse2 crc32
     avx10.1 ccmp cf jmpabs ndd nf ppx push2pop2 zu
-    amx-avx512 amx-bf16 amx-complex amx-fp16 amx-fp8 amx-int8 amx-movrs amx-tile avx512bmm cldemote clflushopt clwb clzero enqcmd fsgsbase hreset invpcid kl lwp
+    evex512 amx-avx512 amx-bf16 amx-complex amx-fp16 amx-fp8 amx-int8 amx-movrs amx-tile avx512bmm cldemote clflushopt clwb clzero enqcmd fsgsbase hreset invpcid kl lwp
     movdir64b movdiri movrs mwaitx pconfig pku prefetchi prfchw ptwrite raoint rdpid rdpru rdrnd rdseed rtm serialize sgx sha512 shstk sm3 sm4 tsxldtrk uintr
     usermsr waitpkg wbnoinvd widekl xsave xsavec xsaveopt xsaves""")
 
