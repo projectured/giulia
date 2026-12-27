@@ -7,7 +7,7 @@ const FAULT_PROGRAM_TEXT = ": made from program "
 const FAULT_CALLS_TEXT = "; calls"
 const FAULT_LINE_FORM = "the input is the output of a run that a fault ended, with the line `…: made from program 12 of main; calls 512:1a 77:3f`"
 const EXECUTABLE_END_SIZE = 16               # the place of the list, and the mark
-const EXECUTABLE_HEADER_SIZE = 14 * 8        # the numbers of the list before the blocks
+const EXECUTABLE_HEADER_SIZE = 112           # 14 numbers of the list before the blocks
 
 # The calls of a task in the line, the innermost one first. `count` is the count of all calls, of which the line has at most `WAITING_CALL_LIMIT`.
 mutable struct FaultCalls
