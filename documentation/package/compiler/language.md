@@ -241,7 +241,8 @@ such a call can fit two methods without a winner, the answer of an edit has a wa
 `===` compares two values of open types, and two structs with a field of an open type, as Julia does
 ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). The checker knows the type of a
 variable behind a test: `isa`, `=== nothing`, `!`, `&&`, `||`, and a guard such as `x isa Label || return 0`
-([decision 102](../../design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)). A branch whose test can
+([decision 102](../../design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)). `===` with each other value that is the
+only one of its type is such a test too, as in Julia: `=== missing`, and `=== ABSENT` after `struct Absent end` and `const ABSENT = Absent()`. A branch whose test can
 never hold for the types of the values, such as `x isa Label` for `x::Int`, never runs. As in Julia, it gives no error, no result type and no code.
 
 A variable that gets values of two types has the wider of the two types, or a union with `Nothing`, as in `best = nothing` and later

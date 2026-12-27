@@ -178,6 +178,104 @@ const MISSING = """
     @test find_call_differences(MISSING, ["string($call)" for call in calls]) == []
 end
 
+const COMPARED = """
+    const missing = Missing()
+    struct Absent
+    end
+    const ABSENT = Absent()
+    mutable struct Token
+    end
+    const TOKEN = Token()
+    function leave_missing(value::Union{Missing,Int})
+        if value === missing
+            return 0
+        end
+        return value
+    end
+    function leave_left(value::Union{Missing,Int})
+        if missing !== value
+            return value
+        end
+        return 0
+    end
+    function leave_own(value::Union{Absent,String})
+        if value === ABSENT
+            return "absent"
+        end
+        return value
+    end
+    function leave_made(value::Union{Absent,String})
+        if !(value !== Absent())
+            return "absent"
+        end
+        return value
+    end
+    function leave_variable(value::Union{Missing,Int}, other::Missing)
+        if value === other
+            return 0
+        end
+        return value
+    end
+    function call_function(value)
+        if value === leave_missing
+            return value(3)
+        end
+        return 0
+    end
+    function leave_item(items::Vector{T}) where {T}
+        for item in items
+            item === missing || return item
+        end
+        return nothing
+    end
+    function leave_two(value::Union{Missing,Nothing,Int})
+        if value === missing || value === nothing
+            return 0
+        end
+        return value
+    end
+    # Two values of a struct that can change are two values, so another `Token` reaches the end.
+    function leave_token(value::Union{Token,Int})
+        if value === TOKEN
+            return 0
+        end
+        if value isa Token
+            return 1
+        end
+        return value
+    end
+    function give_token(value::Union{Token,Int})
+        if value === TOKEN
+            return 0
+        end
+        return value
+    end
+    function give_missing(value)
+        if value === missing
+            return value
+        end
+        return missing
+    end
+    function never_missing(value::Int)
+        if value === missing
+            return "a text"
+        end
+        return value
+    end
+    """
+
+@testset "`===` with the only value of a type tells the type" begin
+    calls = ["leave_missing(missing)", "leave_missing(3)", "leave_left(missing)", "leave_left(3)", "leave_own(ABSENT)", "leave_own(Absent())", "leave_own(\"a\")", "leave_made(ABSENT)", "leave_made(\"a\")", "leave_variable(missing, missing)",
+             "leave_variable(3, missing)", "call_function(leave_missing)", "call_function(leave_left)", "call_function(3)", "leave_item([missing, 3, 4])", "leave_item([missing])", "leave_item([1.5])", "leave_two(missing)", "leave_two(nothing)", "leave_two(3)",
+             "leave_token(TOKEN)", "leave_token(Token())", "leave_token(3)", "give_missing(missing)", "give_missing(3)", "never_missing(3)"]
+    @test find_call_differences(COMPARED, ["string($call)" for call in calls]) == []
+    program = ask_about(COMPARED)
+    @test find_errors(program) == []
+    types = ["leave_missing(Union{Missing,Int})" => "Int", "leave_left(Union{Missing,Int})" => "Int", "leave_own(Union{Absent,String})" => "String", "leave_made(Union{Absent,String})" => "String", "leave_variable(Union{Missing,Int}, Missing)" => "Int",
+             "leave_two(Union{Missing,Nothing,Int})" => "Int", "give_token(Union{Int,Token})" => "Union{Int,Token}", "give_missing(Any)" => "Missing", "call_function(Any)" => "Int", "never_missing(Int)" => "Int"]
+    @test [slot => string(get_answer(program, Compiler.ASK_RESULT_TYPE, slot)) for (slot, _) in types] == types
+end
+
 @testset "Julia has no method or another exception for `missing`" begin
     actions = ["length(#)", "#[1]", "copy(#)", "#(1)", "choose(#)", "# << 1", "1 >> #", "# + hide(\"a\")", "# & hide(1.5)", "# + hide(nothing)", "hide(Label(1)) + #",
                "hide([1]) + #", "Int(#)", "Float64(#)", "give_int(#)", "ncodeunits(#)", "push!(#, 1)",

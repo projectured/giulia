@@ -1966,12 +1966,17 @@ function set_test_types!(checker::FunctionChecker, node::Node, is_true::Bool)
         set_tested_type!(checker, node.children[1], node.children[2].name, is_true)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
         is_same = is_true == (node.name == NAME_IDENTICAL)
-        if node.children[2].kind == NODE_NAME && node.children[2].name == NAME_NOTHING
-            set_tested_type!(checker, node.children[1], NAME_NOTHING_TYPE, is_same)
-        elseif node.children[1].kind == NODE_NAME && node.children[1].name == NAME_NOTHING
-            set_tested_type!(checker, node.children[2], NAME_NOTHING_TYPE, is_same)
+        if has_only_value(checker, node.children[2])
+            set_tested_type!(checker, node.children[1], node.children[2].type, is_same)
+        elseif has_only_value(checker, node.children[1])
+            set_tested_type!(checker, node.children[2], node.children[1].type, is_same)
         end
     end
+end
+
+# Whether a value is the only one of its type, such as `nothing` and `missing`. Then `===` with it tests the type, as `isa` does.
+function has_only_value(checker::FunctionChecker, value::Node)::Bool
+    return value.type != 0 && has_one_value(checker.program, value.type)
 end
 
 # Whether `isa` can test a type: a value of it can exist, and the check does not refuse it. `Type{Label}` has values, but only an argument has it as its type, and no
@@ -2010,10 +2015,10 @@ function can_hold(checker::FunctionChecker, node::Node, is_true::Bool)::Bool
         return can_have_tested_type(checker, node.children[1], node.children[2].name, is_true)
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
         is_same = is_true == (node.name == NAME_IDENTICAL)
-        if node.children[2].kind == NODE_NAME && node.children[2].name == NAME_NOTHING
-            return can_have_tested_type(checker, node.children[1], NAME_NOTHING_TYPE, is_same)
-        elseif node.children[1].kind == NODE_NAME && node.children[1].name == NAME_NOTHING
-            return can_have_tested_type(checker, node.children[2], NAME_NOTHING_TYPE, is_same)
+        if has_only_value(checker, node.children[2])
+            return can_have_tested_type(checker, node.children[1], node.children[2].type, is_same)
+        elseif has_only_value(checker, node.children[1])
+            return can_have_tested_type(checker, node.children[2], node.children[1].type, is_same)
         elseif runs_exact_code(checker) && get_named_type(checker, node.children[1]) != 0 && get_named_type(checker, node.children[2]) != 0
             type = get_named_type(checker, node.children[1])
             other = get_named_type(checker, node.children[2])

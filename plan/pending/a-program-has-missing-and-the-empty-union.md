@@ -105,6 +105,12 @@ nonmissingtype(::Type{Missing}) = Union{}
 - *Stock Julia:* with both methods, `nonmissingtype(Missing)` is `Union{}`. With only the first one, the call reaches it, and the use of `T` throws an `UndefVarError`.
 - *The rule stands in no decision of the owner,* only in [language.md](../../documentation/package/compiler/language.md). It changes what the compiler refuses, so the question for the land names it.
 
+**M7. `===` with the only value of a type tells the type of a variable,** as `=== nothing` does today. After `item === missing || return item`, the compiler knows that the result is an `Int` for a `Vector{Union{Missing,Int}}`.
+
+- *Without it,* a loop over `skipmissing(sizes)` gives items of the type `Union{Missing,Int}`, and each value behind `value !== missing` stays open. Step 3 found this.
+- *Stock Julia* does the same for each type with one value: `Nothing`, `Missing`, a struct without fields that can not change, and a function. The editor compares 18 times with `missing`, and it has marks of its own, such as `_NOT_REACHED`.
+- *It is no new mechanism.* The rule of [decision 102](../../documentation/design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test) asks if the type has only one value, and not if the text has the word `nothing`.
+
 These rules are [decision 276](../../documentation/design/architecture-decisions.md#276-an-operation-that-gives-missing-in-julia-ends-the-run).
 
 ## 5. `MethodError(f, args)`
