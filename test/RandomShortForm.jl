@@ -25,10 +25,12 @@ const SHORT_FORM_DEFINITIONS = """
         return shelf
     end
 
+    Base.in(item::Int, shelf::FormShelf) = item == note_form!(shelf.log, 94, shelf.items[1])
+
     Base.lastindex(shelf::FormShelf) = note_form!(shelf.log, 93, length(shelf.items))
 
     "The value, after its number is in the log."
-    function note_form!(log::FormLog, step::Int, value)
+    function note_form!(log::FormLog, step::Int, value::T) where {T}
         log.text = string(log.text, step, " ")
         return value
     end
@@ -108,8 +110,8 @@ function write_form_condition(writer, place, depth)
     for value in values[2:end]
         text *= " $(rand(random, FORM_COMPARISONS)) $value"
     end
-    # Behind the last value, a chain can ask for a list or for a type.
-    return text * rand(random, ("", "", "", " in items", " isa Int"))
+    # Behind the last value, a chain can ask for the first item of the shelf or for a type.
+    return text * rand(random, ("", "", "", " in shelf", " isa Int"))
 end
 
 "The place that an update changes. A closed one has a known type, and only the run knows the type of an open one."

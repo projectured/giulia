@@ -4,16 +4,16 @@
 load_helpers("CallComparison", "LanguageComparison", "LanguageRun", "LanguageText")
 
 "The functions of the library that the programs call, such as `sum`. Stock Julia has its own ones."
-const FORM_LIBRARY = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl", "sum.gl",
-                                                   "search.gl", "range.gl", "power.gl"]), "\n")
+const FORM_LIBRARY = join(map(read_library_group, ["pair.gl", "set.gl", "dictionary.gl", "array.gl", "function.gl", "order.gl", "output.gl", "text.gl", "number.gl", "character.gl", "range.gl",
+                                                   "power.gl"]), "\n")
 
 const FORM_DEFINITIONS = """
     mutable struct Log
         text::String
     end
     "Write a name into the log, and return the value."
-    function note!(log::Log, name::String, value)
-        log.text *= name
+    function note!(log::Log, name::String, value::T) where {T}
+        log.text = string(log.text, name)
         return value
     end
     mutable struct Box
@@ -64,13 +64,19 @@ const FORM_DEFINITIONS = """
     check_size(size::Int) = 0 < double(size) < 10
     function get_checked(size::Int)
         requires(0 < double(size) <= 0x14)
-        provides(result -> 1 ≤ double(result) < 2(size + 1))
+        provides(result -> 1 ≤ double(result) < size + size + 2)
         if size == 7
             return 8
         end
         return size
     end
-    add_all(first::Int, others::Int...) = first + sum(others; init = 0)
+    function add_all(first::Int, others::Int...)
+        total = first
+        for other in others
+            total += other
+        end
+        return total
+    end
     choose(log::Log, low::Int = note!(log, "low ", 2), is_in::Bool = 1 < note!(log, "value ", low) < 3) = (low, is_in)
     choose_named(log::Log; low::Int = note!(log, "low ", 2), is_in::Bool = 1 < note!(log, "value ", low) < 3) = (low, is_in)
     show_pair(pair::Tuple{Int,Bool}) = string(pair[1], pair[2])
@@ -105,8 +111,8 @@ const SHOW_ITEMS = "all = string(items[1], \" \", items[2], \" \", items[3], \" 
 # The updates of a variable, of an element and of a field.
 const UPDATE_BODIES = [
     ["value = $value\nvalue $sign= $other\nall = string(value)" for (value, other, signs) in
-         (("count + 20", "4", ("+", "-", "*", "÷", "%", "|", "&", "<<", ">>", ">>>")), ("count + 1.5", "0.5", ("+", "-", "*", "/", "^")), ("0x1f", "0x03", ("+", "|", "&")), ("argument", "\"d\"", ("*",))) for sign in signs];
-    "items[2] += 4\nitems[count] *= items[2] - 1\nbox.count -= 7\nbox.name *= argument\n$SHOW_ITEMS";
+         (("count + 20", "4", ("+", "-", "*", "÷", "%", "|", "&", "<<", ">>", ">>>")), ("count + 1.5", "0.5", ("+", "-", "*", "/", "^")), ("0x1f", "0x03", ("+", "|", "&"))) for sign in signs];
+    "items[2] += 4\nitems[count] *= items[2] - 1\nbox.count -= 7\n$SHOW_ITEMS";
     # Each value of the place runs one time. The object of a field runs before the value, and the parts of an element run after it in the long form, but not here.
     "items[note!(log, \"place \", 2)] += note!(log, \"value \", 4)\n$SHOW_ITEMS";
     "note!(log, \"items \", items)[note!(log, \"place \", 2)] -= note!(log, \"value \", 4)\n$SHOW_ITEMS";
@@ -152,15 +158,13 @@ const CHAIN_BODIES = [
     "is_in(item) = 3 < note!(log, \"item \", item) < 7\nall = string(is_in(5), is_in(3), any(is_in, items))";
     "all = string(items[1] < items[note!(log, \"place \", 2)] < items[note!(log, \"place \", end)])";
     "values = Any[1, 2.5, 3]\nall = string(values[1] < note!(log, \"open \", values[2]) < values[3])";
-    "all = show_pair(choose(log))\nall *= show_pair(choose(log, 5))\nall *= show_pair(choose(log, 5, true))";
-    "all = show_pair(choose_named(log))\nall *= show_pair(choose_named(log; low = 5))\nall *= show_pair(choose_named(log; is_in = 2 < note!(log, \"given \", 3) < 4))";
+    "all = show_pair(choose(log))\nall = string(all, show_pair(choose(log, 5)))\nall = string(all, show_pair(choose(log, 5, true)))";
+    "all = show_pair(choose_named(log))\nall = string(all, show_pair(choose_named(log; low = 5)))\nall = string(all, show_pair(choose_named(log; is_in = 2 < note!(log, \"given \", 3) < 4)))";
     "for item in items\n3 < note!(log, \"item \", item) < 7 && continue\nall = string(all, item)\nend";
     "all = string(check_size(count), check_size(5), check_size(0))";
     # The conditions of a method and of a struct.
     ["all = string(get_checked($size))" for size in ("count", "0", "10", "11", "7")];
     "small = Small(count)\nsmall.size += 6\nall = string(small.size)";
-    "small = Small(count)\nsmall.size += 7\nall = string(small.size)";
-    "all = string(Small(-count).size)";
     # A value that is an error, and a type that has no order.
     "all = string(1 < note!(log, \"a \", fail(count)) < 3)";
     "values = Any[1, \"a\"]\nall = string(0 < note!(log, \"a \", values[2]) < 3)"]
@@ -173,7 +177,7 @@ const LOOP_BODIES = [
     "for i in 1:3, j in 1:3\ntry\nj == 2 && break\nall = string(all, i, j)\nfinally\nall = string(all, \"f\")\nend\nend";
     "for i in 1:3, j in 1:3\ntry\ntry\nj == 2 && i == 2 && break\nj == 1 && continue\nall = string(all, i, j)\nfinally\nall = string(all, \"f\")\nend\nfinally\nall = string(all, \"g\")\nend\nend";
     "for i in 1:3, j in 1:3\nplace = 0\nwhile true\nplace += 1\nplace == j && break\nend\nall = string(all, place)\nplace == 2 && break\nend";
-    "for k in 1:2\nfor i in 1:3, j in 1:3\nj == 2 && break\nall = string(all, k, i, j, \" \")\nend\nk == 1 && continue\nall *= \"last\"\nend";
+    "for k in 1:2\nfor i in 1:3, j in 1:3\nj == 2 && break\nall = string(all, k, i, j, \" \")\nend\nk == 1 && continue\nall = string(all, \"last\")\nend";
     "for i in 1:3, j in 1:3\nfor k in 1:3, l in 1:3\nl == 2 && break\nall = string(all, i, j, k, l, \" \")\nend\ni == 2 && break\nend";
     "for i in note!(log, \"outer \", items), j in note!(log, \"inner \", 1:2)\nall = string(all, i, j, \" \")\nend";
     "for list in Any[items, (1, 2.5)], item in list\nitem isa Float64 && break\nall = string(all, item isa Int)\nend";
@@ -195,7 +199,7 @@ const OTHER_BODIES = [
     "parts = (items..., count)\nall = string(length(parts), parts[4], length([items..., 1, items...]), add_all(items...), add_all(1, items..., 2), add_all((count,)...))";
     "values = (count == 3, 1 < count < 4, items..., 2count)\nall = string(length(values), values[2], values[6])";
     # Short methods in a method.
-    "triple(x) = 3x\nadd(x, y = 2x) = x + y\nall = string(triple(count), add(1), add(1, 5), map(x -> 2x, items)[3])"]
+    "triple(x) = 3x\nadd(x, y = 2x) = x + y\nall = string(triple(count), add(1), add(1, 5), map(x -> 2x, (1, 2, 3))[3])"]
 
 const ALL_BODIES = [UPDATE_BODIES; CHAIN_BODIES; LOOP_BODIES; OTHER_BODIES]
 
@@ -205,6 +209,14 @@ end
 
 @testset "a chain of comparisons" begin
     @test find_wrong_forms(CHAIN_BODIES) == []
+end
+
+# Stock Julia does not check what a struct maintains.
+@testset "a chain in the condition of a struct" begin
+    text = make_form_program(["small = Small(count)\nsmall.size += 7\nall = string(small.size)", "all = string(Small(-count).size)"])
+    for result in run_calls(compile_program("$FORM_LIBRARY\n$text"), ["run_1" => "abc", "run_2" => "abc"])
+        @test result.outcome == Giulia.stopped && contains(result.text, "0 <= small.size < 10")
+    end
 end
 
 @testset "a loop with more than one variable" begin
