@@ -100,6 +100,8 @@ The processor ran at about 2.2 GHz in place of 5.2 GHz in this evening, because 
   functions, a second and a third edit with the same text change exactly the two functions that read a field. The editor has 1,573 such functions of 21,005. Their methods leave and come back, so the check also looks at each function that reads the
   lists of these methods.
 - **The parts:** 86 % of the time is the work after the read of the text. The rest is about 6 s, which is an estimate of the time without this fault.
-- **The place of a repair:** `set_definition_text!` in [Binder.gl](../../compiler/Binder.gl) can take the stored numbers when the new definition is equal to the stored one with the names of the fields in place of their numbers. A function whose check has
-  another answer after the edit, or an error, must bind its names again, because the same edit can change the type of the value.
+- **The place of a repair:** `set_whole_text!` in [WholeText.gl](../../compiler/WholeText.gl) can do what `load` does in [Load.gl](../../compiler/Load.gl): it keeps each definition whose shown text is equal, and does not read it. After the check, it reads
+  a kept function again that has an error at a field with a number, because the same edit can change the type of the value.
+- **Why this rule is enough:** a trial compared the kept function with the function that is read again in 12 cases, such as another struct, a union of two structs, `Any`, a new field with the old name, and an own `getproperty`. The kept function meant
+  the same, or it had an error at the field. This is a proof by examples. The random comparison of whole texts must guard the repair.
 - **State:** the repair is not built. It needs a word of the owner.
