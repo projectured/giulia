@@ -40,12 +40,32 @@ A program with many methods behind open calls shows the growth. These are the in
 
 - [x] **Step 1: the repair of the search.** The table above has its numbers.
 - [x] **Step 2: a guard.** The row "a build without an edit, 2000 methods behind open calls" of the exact measures, in the group `open-builds`.
-- [ ] **Step 3: the proof that the list is the same.** A method that is missing in the file ends the program in the run. So a second server makes the list in the old way and in the new way in each build, and stops when the two differ.
+- [x] **Step 3: the proof that the list is the same.** A method that is missing in the file ends the program in the run. So a second server makes the list in the old way and in the new way in each build, and stops when the two differ.
   - [x] `ExecutableSlotsTest` and `BuildTest`: 764 checks.
-  - [ ] Random programs, 8 rounds of the comparison `executables`.
-  - [ ] The whole editor.
-- [ ] **Step 4: the first build** in a new store, with 8 processors and 14 GB. It shows how much time the check, the text for LLVM, LLVM and the list need.
-- [ ] **Step 5: a build after a change of one function.** The profile of step 4 decides the way. Known now: 46 % of the 31 s is the search for free memory in a job of 4 GB, and the methods of each block are found two times, for the list and for the names.
-- [ ] **Step 6: the land,** with the open tuples and the repair of fault 249, with a new seed when a clone needs it.
+  - [x] Random programs, 8 rounds of the comparison `executables`: 160 programs with 960 calls, no difference.
+  - [x] The whole editor: both ways give the same list for 129,774 functions, and the file has the same bytes. The build with both ways needed 62 minutes.
+- [ ] **Step 4: the first build** in a new store, with 8 processors and 14 GB. It shows how much time the check, the text for LLVM, LLVM and the list need. A first run with one processor and 8 GB is done
+  ([section 4](#4-the-first-build-with-one-processor)).
+- [ ] **Step 5: the check is fast.** 53 % of the check of the bodies is `find_possible_methods`. The branch `possible-methods-kept` keeps its answer in the store, and the check needs about half the time.
+- [ ] **Step 6: a build after a change of one function.** The profile of step 4 decides the way. Known now: 46 % of the 31 s is the search for free memory in a job of 4 GB, and the methods of each block are found two times, for the list and for the names.
+- [ ] **Step 7: the land,** with the open tuples and the repair of fault 249, with a new seed when a clone needs it.
 
 A later table compares the whole editor in both languages, when the editor runs in both: the first build, a change of an agent, the start, the memory, a key and a draw.
+
+## 4. The first build with one processor
+
+The commit a465eb3ff, a new store, a job with 8 GB, code for x86-64, on 2026-12-27. The text has 473,299 lines with 45 tests. The parts come from samples, so they have an error of about 5 %.
+
+| The step | The time | What it does |
+| --- | --- | --- |
+| the start of the store | 96 s | it compiles the changed server with the older seed |
+| the first `set`: the check of the bodies | 605 s | 53 % is `find_possible_methods`. 46 % is the search for free memory, which is also a part of the other numbers |
+| the first `set`: the rest without the tests | about 200 s | 72 % is `answer_made_slots!`, which answers the functions that the compiler makes itself |
+| the first `set`: the code of the 45 tests | more than 200 s | then the memory of the job was full: 5 GB for the request and 3.9 GB for the holder |
+| the first build | 409 s | 129,714 functions |
+| a build without a change | 31.7 s | the file has the same bytes |
+| `set` of one function, with the 45 tests | 51 s | |
+| the build after it | 36.6 s | |
+
+- **The text of the program counts most.** An older text of the editor with 22,401 definitions in place of 31,554 needs 307 s for the complete `load` in the same job.
+- **8 GB are too small** for the first `set` of a text with tests. Without the tests, the peak was 6.4 GB.
