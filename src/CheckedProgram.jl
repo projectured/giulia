@@ -2,8 +2,8 @@
 
 """
 A program with the check of each definition and the key of the code of each valid function. `records` says which record the last answer about each
-definition has: for a function, the answer with its code, which also read the answer with its check. `made_callers` are the functions that need a slot
-without a definition: a C function, the description of a type, or a slot behind a call with values of open types. The programs of one chain of edits share `questions`, which has the last of them.
+definition has: for a function, the answer with its code, which also read the answer with its check. `made_callers` are the functions and the constants that need a slot
+without a definition: a C function, the value of a computed constant, the description of a type, or a slot behind a call with values of open types. The programs of one chain of edits share `questions`, which has the last of them.
 """
 struct CheckedProgram
     program::Program

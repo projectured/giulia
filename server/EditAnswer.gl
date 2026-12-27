@@ -757,7 +757,15 @@ function has_text(texts::Vector{String}, text::String)
     return false
 end
 
-# Write the rest of what an answer says about a change. The callers matter when the result type changed, because their types can change too. Without
+# The slot with the code of the value of a computed constant with a tree, or 0 for each other tree.
+function find_constant_code(names::TextTable, slot::Int, tree::Node)
+    if tree.kind == NODE_CONSTANT && is_computed_constant(tree)
+        return get_value_slot(names, slot)
+    end
+    return 0
+end
+
+# Write the rest of what an answer says about a change. A method and a computed constant have a result type. The callers matter when the result type changed, because their types can change too. Without
 # `has_callers`, the answer has only their number.
 function write_change!(writer::JsonWriter, bound::BoundProgram, changed::ChangedThings, read_callers::ReadCallers, kind::ThingChange, has_callers::Bool)
     program = bound.program
@@ -776,13 +784,24 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, changed::Changed
         write_number_field!(writer, "old_number", before.short_number)
         write_number_field!(writer, "number", thing.short_number)
         return
-    elseif get_function(bound, index, before) == 0
-        return
     end
     slot = get_number!(program.names, kind.slot)
     old_slot = move_name(bound, old_bound, slot)
-    old_result = get_name_text(old_bound, read_old_result_type(old_bound, old_slot))
-    result = get_name_text(bound, read_result_type(program, ask(program, ASK_FUNCTION, slot)))
+    if get_function(bound, index, before) == 0
+        slot = find_constant_code(program.names, slot, ask_tree(program, slot))
+        old_slot = find_constant_code(old_bound.program.names, old_slot, read_old_tree(old_bound.program, old_slot))
+        if slot == 0 && old_slot == 0
+            return
+        end
+    end
+    old_result = ""
+    if old_slot != 0
+        old_result = get_name_text(old_bound, read_old_result_type(old_bound, old_slot))
+    end
+    result = ""
+    if slot != 0
+        result = get_name_text(bound, read_result_type(program, ask(program, ASK_FUNCTION, slot)))
+    end
     write_key!(writer, "result")
     open_object!(writer)
     write_open_field!(writer, "old", show_changed_names(bound, changed, old_result))
@@ -790,11 +809,15 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, changed::Changed
     close_object!(writer)
     if old_result != result
         callers = Int[]
-        for caller in list_old_calling_definitions!(read_callers.before, old_slot)
-            push!(callers, move_name(old_bound, bound, caller))
+        if old_slot != 0
+            for caller in list_old_calling_definitions!(read_callers.before, old_slot)
+                push!(callers, move_name(old_bound, bound, caller))
+            end
         end
-        for caller in find_method_callers!(read_callers.after, slot).definitions
-            add_number!(callers, caller)
+        if slot != 0
+            for caller in find_method_callers!(read_callers.after, slot).definitions
+                add_number!(callers, caller)
+            end
         end
         shown = Int[]
         for caller in callers

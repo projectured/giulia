@@ -145,12 +145,15 @@ when it is computed, a set of restrictions, a name for a type or a scoped value.
 function make_check(questions::Questions, slot::String)
     (; program) = questions
     definition = questions.known.definitions[slot]
-    definition isa ConstantDefinition && isempty(get_answer_text(questions, slot)) && return StructCheck([], nothing)
+    definition isa ConstantDefinition && isempty(get_answer_text(questions, slot)) && return StructCheck([], nothing, nothing)
     number = Compiler.get_number!(program.names, slot)
     answer = read_answer(questions, slot)
     errors = map(CodeError, Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
     obstacle = find_name(questions, answer.obstacle)
-    definition isa FunctionDefinition || return StructCheck(errors, obstacle)
+    if !(definition isa FunctionDefinition)
+        kind, code_slot = find_answer_kind(questions, slot)
+        return StructCheck(errors, obstacle, kind == Compiler.ASK_FUNCTION ? code_slot : nothing)
+    end
     called_slots = [program.names.texts[name] for name in answer.called_slots]
     warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
     value_slots = [program.names.texts[name] for name in answer.value_slots]
@@ -292,12 +295,12 @@ is_exact_slot(slot::String) = endswith(slot, '}') && Compiler.find_slot_byte(slo
 is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)
 
 """
-The slots without a definition that the functions in some slots need, and the slots without a definition that the code of these needs in turn, such as
+The slots without a definition that the functions and the constants in some slots need, and the slots without a definition that the code of these needs in turn, such as
 the block and the entries behind a call with values of open types.
 """
 function get_made_slots(checks::Dict{String,Check}, slots)
     found = Set{String}()
-    waiting = [called_slot for slot in slots for check in (checks[slot],) if check isa FunctionCheck for called_slot in get_needed_made_slots(check)]
+    waiting = [made_slot for slot in slots for made_slot in get_needed_made_slots(checks[slot])]
     while !isempty(waiting)
         slot = pop!(waiting)
         slot in found && continue
@@ -310,10 +313,11 @@ end
 
 """
 The slots without a definition that a function calls, the trees of the comparisons that it has as values, and the exact code that blocks it. This code can be
-behind another exact code whose method has an error, and then no called slot names it.
+behind another exact code whose method has an error, and then no called slot names it. A computed constant needs the slot of its value.
 """
 get_needed_made_slots(check::FunctionCheck) = [filter(is_made_slot, check.called_slots); filter(has_made_tree, check.value_slots);
                                                filter(is_exact_slot, [something(check.blocked_by, "")])]
+get_needed_made_slots(check::StructCheck) = check.value_slot === nothing ? String[] : [check.value_slot]
 
 """
 The check for a slot without a definition. Its called slots are those of its code and of its tree. A slot with keywords, a method of default values or a
@@ -325,11 +329,12 @@ function make_made_check(questions::Questions, slot::String)
     (; program) = questions
     number = Compiler.get_number!(program.names, slot)
     called_slots, value_slots = last(get_llvm_text(questions, slot)), String[]
-    errors, warnings = CodeError[], CodeError[]
+    errors, warnings, result_type = CodeError[], CodeError[], nothing
     code_definition = Compiler.find_code_definition(program, number)
     if has_made_tree(slot) && !isempty(get_answer_text(questions, slot))
         # The text for LLVM has copies of small functions, with the slots that these call. The answer has only the calls of the function itself.
         answer = read_answer(questions, slot)
+        result_type = find_name(questions, answer.result_type)
         called_slots = program.names.texts[answer.called_slots]
         append!(value_slots, (program.names.texts[name] for name in answer.value_slots))
         # The other slots have the errors and the warnings of their definitions.
@@ -342,7 +347,7 @@ function make_made_check(questions::Questions, slot::String)
     end
     definition = find_name(questions, Compiler.find_made_method(program, number))
     obstacle = isempty(errors) ? find_made_obstacle(questions, slot) : nothing
-    return FunctionCheck(nothing, filter(!=(slot), called_slots), errors, obstacle, warnings, value_slots, definition, code_definition != 0)
+    return FunctionCheck(result_type, filter(!=(slot), called_slots), errors, obstacle, warnings, value_slots, definition, code_definition != 0)
 end
 
 """

@@ -162,14 +162,15 @@ is_test(program::Program, slot::String) =
 
 abstract type Check end
 
-"What the compiler knows about a struct or a constant."
+"What the compiler knows about a struct or a constant. `value_slot` is the slot of the method of a computed constant, such as `value WHITE()`, or `nothing`."
 struct StructCheck <: Check
     errors::Vector{CodeError}
     blocked_by::Union{String,Nothing}
+    value_slot::Union{String,Nothing}
 end
 
 """
-What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked. A warning names a call that can
+What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked, and for a slot without a tree. A warning names a call that can
 stop the run, and it blocks nothing. `value_slots` holds the slots that the closures of the function call, the slot `type Typeof {f}` of each function
 `f` that it has as a value, and the tree of a comparison `f`, such as `language >=(Any, Any)`, which calls the methods of `<`. `definition` is the slot
 of the function itself, or the one of the definition that the compiler makes the slot from, and `nothing` for a slot of no definition. `has_body` says
@@ -283,6 +284,12 @@ function find_calling_definitions(checks::Dict{String,Check}, direct_callers::Di
         end
     end
     return found
+end
+
+"The slot with the code of a definition among the checks of a program: that of the value for a computed constant, or the slot itself."
+function get_code_slot(checks::Dict{String,Check}, slot::String)
+    check = get(checks, slot, nothing)
+    return check isa StructCheck ? something(check.value_slot, slot) : slot
 end
 
 """

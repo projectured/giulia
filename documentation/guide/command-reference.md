@@ -92,7 +92,7 @@ long lists of names are replaced by numbers:
 
 | Instead of | The answer has | In |
 | --- | --- | --- |
-| `callers` | `caller_count` | a change to a function whose result type changed |
+| `callers` | `caller_count` | a change to a function or a computed constant whose result type changed |
 | `used`, `calls`, `tasks` | `used_count`, `call_count`, `task_count` | a problem of a test |
 | `compiled`, `ran` | `compiled_count`, `ran_count` | the answer of `test` |
 
@@ -195,6 +195,8 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
 - **Exit status.** It is 0 if the edit was stored, even if a test does not pass. If you interrupt the command while a test is running, the edit stays.
 - **`changes`** is sorted by slot. If two changes have the same slot, such as a method that was deleted and written again, they are sorted by the long numbers of their things, so every server gives the same
   answer.
+- **`result`** has the result type of a function before and after the edit, or `null` where there is none. A constant with a computed value, such as `const WHITE = make_color(255, 255, 255)`, has it too;
+  one with a written value, such as `const LIMIT = 640`, does not. If the type changed, `callers` lists the definitions that use the function or the constant.
 - **`errors`** has every error in the program, and `blocked_count` is the number of other functions that cannot run because of them. `load` reports both as well.
 - **`compiled_count` and `ran_count`** are only numbers, because agents seldom need the names. `giulia test` prints them.
 - **`move`** runs no tests, because it changes no code.

@@ -51,6 +51,10 @@ const CONSTANT_PROGRAM = """
         answer = ask("set"; input = CONSTANT_PROGRAM)
         @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 3") && count_runs(answer) == 3
         @test ask("show", "WHITE", "MANY") |> contains("const WHITE = Color(SIZE * 50, 255)")
+        # A computed constant has a result type and callers, as a method. A constant with a written value has none, because its text says the type.
+        @test contains(answer, """{"slot": "WHITE", "change": "added", "result": {"old": null, "new": "Color"}, "callers": ["test_color()"]}""")
+        @test ask("show", "SIZE") |> contains("\"result\": \"Int\", \"callers\": [\"WHITE\"]")
+        @test ask("list", "--in", "main.gl") |> contains("""{"slot": "NAMES", "kind": "constant", "result": "Vector{String}"}""")
         @test ask("uses", "SIZE") |> contains("""{"slot": "WHITE", "lines": ["const WHITE = Color(SIZE * 50, 255)"]}""")
         # Only `test_color` needs the size, through the value of another constant.
         answer = ask("set"; input = "function make_size()\n    return 6\nend")
@@ -61,6 +65,9 @@ const CONSTANT_PROGRAM = """
         @test find_problems(answer) == [] && count_runs(answer) == 1
         answer = ask("set"; input = "const SIZE = 2 + 3")
         @test find_problems(answer) == [] && count_runs(answer) == 1
+        @test contains(answer, """{"slot": "SIZE", "change": "changed", "result": {"old": null, "new": "Int"}, "callers": ["WHITE"]}""")
+        answer = ask("set"; input = "const SIZE = 2.0 + 3")
+        @test contains(answer, """{"slot": "SIZE", "change": "changed", "result": {"old": "Int", "new": "Float64"}, "callers": ["WHITE"]}""")
         answer = ask("set"; input = "const SIZE = \"5\"")
         @test find_messages_of(answer) == ["WHITE" => "`*` needs two numbers, it gets String and Int"]
         @test ask("show", "WHITE") |> contains("`*` needs two numbers, it gets String and Int")
